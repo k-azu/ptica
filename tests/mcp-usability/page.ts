@@ -11,17 +11,16 @@ import { toolError, toolErrorBody } from "../../apps/vscode/src/tool-error.ts";
 import { textMeasurement } from "../../apps/vscode/src/view-data.ts";
 
 const root = "file:///workspace";
-const path = "slides/support.ptica.json";
-const uri = `${root}/${path}`;
+type Fixture = { target: string; documents: { path: string; deck: Deck }[] };
 const { sdk } = vscodeEditorUi();
-function trial(deck: Deck) {
+function openDeck(deck: Deck, proposalId: () => string) {
   const assets = new Map<string, string>();
-  const session = new DocumentSession(deck, async () => false, { acceptAsset: (asset) => assets.has(asset.id) });
-  const prepare = (id: string) =>
-    session.prepareProposal(id, async (proposal) => {
-      const input = textMeasurement(proposal);
-      return input ? measureView(input) : [];
-    });
+  const session = new DocumentSession(deck, async () => true, { proposalId, acceptAsset: (asset) => assets.has(asset.id) });
+  const measure = async (proposal: Awaited<ReturnType<DocumentSession["prepareProposal"]>>) => {
+    const input = textMeasurement(proposal);
+    return input ? measureView(input) : [];
+  };
+  const prepare = (id: string) => session.prepareProposal(id, measure);
   const host: HostDocument = {
     editor: session.editor,
     tools: session.tools,
@@ -52,29 +51,43 @@ function trial(deck: Deck) {
     },
     proposed: async () => {},
   };
-  function checkUri(value: string) {
-    if (value !== uri) throw toolError("document-not-open", "Open the fixture document returned by list_documents.");
+  return { host, session, prepare, accept: (id: string) => session.accept(id, measure) };
+}
+function trial(fixture: Fixture) {
+  let sequence = 0;
+  const docs = new Map(fixture.documents.map(({ path, deck }) => [`${root}/${path}`, { path, ...openDeck(deck, () => `p${++sequence}`) }]));
+  const uri = `${root}/${fixture.target}`;
+  function documentAt(value: string) {
+    const doc = docs.get(value);
+    if (!doc) throw toolError("document-not-open", "Use a document URI from list_documents.");
+    return doc;
   }
+  const target = documentAt(uri);
+  const session = target.session;
+  const owner = (id: string) => Array.from(docs).find(([, d]) => d.session.tools.proposalStatus(id).status !== "unknown")?.[0];
   const workspace: HostWorkspace = {
     reference: session.tools,
     listDocuments: async () => ({
       workspaces: [{ name: "workspace", workspace: root }],
-      documents: [{ document: uri, path, open: true, dirty: false, version: session.editor.version }],
+      documents: Array.from(docs, ([document, d]) => ({
+        document,
+        path: d.path,
+        open: true,
+        dirty: false,
+        version: d.session.editor.version,
+      })),
     }),
-    openDocument: async (value) => {
-      checkUri(value);
-      return { document: uri, version: session.editor.version, dirty: false };
-    },
-    document: async (value) => {
-      checkUri(value);
-      return host;
-    },
+    openDocument: async (document) => ({ document, version: documentAt(document).session.editor.version, dirty: false }),
+    document: async (document) => documentAt(document).host,
     createDocument: async () => {
-      throw toolError("unsupported", "This trial uses one existing document.");
+      throw toolError("unsupported", "This trial edits existing documents.");
     },
-    proposalDocument: (id) => (session.tools.proposalStatus(id).status === "unknown" ? undefined : uri),
+    proposalDocument: owner,
   };
   return {
+    targets: (id: string) => owner(id) === uri,
+    accept: (id: string) => target.accept(id),
+    all: () => Array.from(docs.values(), (d) => d.session.editor.deck),
     definitions: () => hostToolDefinitions(workspace.reference),
     async call(name: string, args: unknown) {
       try {
@@ -104,14 +117,14 @@ function trial(deck: Deck) {
     current: () => session.editor.deck,
     async preview(id: string) {
       if (session.tools.proposalStatus(id).status !== "pending") return null;
-      return (await prepare(id)).preview ?? null;
+      return (await target.prepare(id)).preview ?? null;
     },
   };
 }
 declare global {
   interface Window {
     mcpTrial: ReturnType<typeof trial>;
-    startMcpTrial: (deck: Deck) => void;
+    startMcpTrial: (deck: Fixture) => void;
   }
 }
 window.startMcpTrial = (deck) => {

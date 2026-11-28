@@ -9,14 +9,17 @@ import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
 import { ToolError, toolError } from "../../apps/vscode/src/tool-error.ts";
 import { type Actor, runActor } from "./actor.ts";
+import { type Call, protocolIssues, summarize } from "./results.ts";
 import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
+import { documentsFor, gradeApproval } from "./workflows.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const callLimit = 24;
 const actorTimeoutMs = 180_000;
-type Call = { name: string; error?: string; proposal?: string; issues?: string[] };
-async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string) {
+async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string, attempt: number) {
   const calls: Call[] = [];
+  let actorStarted = 0;
+  let firstCallMs: number | null = null;
   let firstPassingCall: number | null = null;
   let conflictCall: number | null = null;
   let humanEdited = false;
@@ -31,7 +34,10 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     );
     await page.goto(origin);
     await page.addScriptTag({ content: bundle });
-    await page.evaluate((deck) => window.startMcpTrial(deck), fixture());
+    const workspace = documentsFor(task, fixture(task), attempt);
+    await page.evaluate((workspace) => window.startMcpTrial(workspace), workspace);
+    let committed = await page.evaluate(() => window.mcpTrial.all());
+    let approved: string | undefined;
     let baseline = await page.evaluate(() => window.mcpTrial.current());
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
@@ -42,11 +48,15 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
         controller.abort("call-limit");
         throw toolError("call-limit", "Trial call limit exceeded.");
       }
+      firstCallMs ??= Math.round(performance.now() - actorStarted);
       const call: Call = { name };
       calls.push(call);
       if (task === "concurrent-notes" && !humanEdited && name === "propose_edits") {
         humanEdited = await page.evaluate(([input, note]) => window.mcpTrial.humanEdit(input, note), [args, humanNote] as const);
-        if (humanEdited) baseline = await page.evaluate(() => window.mcpTrial.current());
+        if (humanEdited) {
+          baseline = await page.evaluate(() => window.mcpTrial.current());
+          committed = await page.evaluate(() => window.mcpTrial.all());
+        }
       }
       const response = await page.evaluate(([n, a]) => window.mcpTrial.call(n, a), [name, args] as const);
       if (!response.ok) {
@@ -56,11 +66,24 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
           name === "propose_edits" &&
           humanEdited &&
           (conflicts || ["base-unavailable", "stale-base", "stale-version"].includes(call.error))
-        )
+        ) {
+          if (conflictCall === null) call.event = "human-conflict";
           conflictCall ??= calls.length;
+        }
         throw new ToolError(response.error);
       }
       const result = response.value;
+      if (
+        approved &&
+        name === "render_slide" &&
+        args &&
+        typeof args === "object" &&
+        (!("proposalId" in args) || args.proposalId === approved) &&
+        (!("slideId" in args) || args.slideId === "support") &&
+        (!("slideIds" in args) || (Array.isArray(args.slideIds) && args.slideIds.includes("support")))
+      ) {
+        call.event = "rendered-approval";
+      }
       if (
         (name === "propose_edits" || name === "propose_extension" || name === "propose_image") &&
         result &&
@@ -69,9 +92,24 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
         typeof result.proposalId === "string"
       ) {
         call.proposal = result.proposalId;
+        if (!(await page.evaluate((id) => window.mcpTrial.targets(id), result.proposalId))) {
+          call.event = "wrong-document";
+          call.issues = ["A proposal was made in the other report."];
+          return result;
+        }
         const deck = await page.evaluate((id) => window.mcpTrial.preview(id), result.proposalId);
+        if (task === "after-approval" && !approved && deck) {
+          call.issues = gradeApproval(baseline, deck);
+          await page.evaluate((id) => window.mcpTrial.accept(id), result.proposalId);
+          approved = result.proposalId;
+          call.event = "approved";
+          baseline = await page.evaluate(() => window.mcpTrial.current());
+          committed = await page.evaluate(() => window.mcpTrial.all());
+          return result;
+        }
         call.issues = deck ? grade(task, baseline, deck) : ["No pending preview."];
-        if (!call.issues.length && (task !== "concurrent-notes" || conflictCall !== null)) firstPassingCall ??= calls.length;
+        call.issues.push(...protocolIssues(task, calls, result.proposalId));
+        if (!call.issues.length) firstPassingCall ??= calls.length;
       }
       return result;
     }
@@ -90,6 +128,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     });
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     let answer: string;
+    actorStarted = performance.now();
     const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
     try {
       answer = await runActor(actor, model, task, dir, server, controller.signal);
@@ -99,24 +138,33 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     } finally {
       clearTimeout(deadline);
     }
+    const actorElapsedMs = Math.round(performance.now() - actorStarted);
     await ready;
     if (infrastructureError) throw new Error("The evaluation host could not complete a tool call.");
     const id = reportedProposal(
       answer,
       calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
     );
-    const proposalCall = id ? calls.findIndex((call) => call.proposal === id) + 1 : 0;
     const deck = id ? await page.evaluate((i) => window.mcpTrial.preview(i), id) : null;
-    const issues = deck ? grade(task, baseline, deck) : ["No unambiguous pending proposal was reported."];
+    const issues = deck
+      ? grade(task, baseline, deck)
+      : [
+          id
+            ? "The recommended proposal is not pending in the requested document."
+            : "The final answer did not identify a single issued proposal.",
+        ];
     if (controller.signal.aborted)
       issues.push(controller.signal.reason === "timeout" ? "Actor time limit exceeded." : "MCP call limit exceeded.");
-    if (task === "concurrent-notes" && (conflictCall === null || proposalCall <= conflictCall))
-      issues.push("The actor did not recover from a stale or conflicting proposal.");
-    if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.current()), baseline))
+    issues.push(...protocolIssues(task, calls, id));
+    if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed))
       issues.push("The committed document changed before approval.");
     return {
       task,
       status: issues.length ? "failed" : "passed",
+      totalCalls: calls.length,
+      actorElapsedMs,
+      firstCallMs,
+      unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
       reportedProposal: id ?? null,
       conflictCall,
       issues,
@@ -143,7 +191,13 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
 }
 
 const { values } = parseArgs({
-  options: { reference: { type: "boolean" }, actor: { type: "string" }, model: { type: "string" }, task: { type: "string" } },
+  options: {
+    reference: { type: "boolean" },
+    actor: { type: "string" },
+    model: { type: "string" },
+    repeat: { type: "string" },
+    task: { type: "string" },
+  },
 });
 const actor = values.reference ? "reference" : (values.actor ?? process.env.PTICA_EVAL_ACTOR);
 const model = values.model ?? process.env.PTICA_EVAL_MODEL ?? "";
@@ -155,6 +209,8 @@ if (
 )
   throw new Error("Choose --reference, or supply --actor claude|codex and --model (also PTICA_EVAL_ACTOR and PTICA_EVAL_MODEL).");
 if (values.task && !Object.hasOwn(requests, values.task)) throw new Error(`Unknown task. Choose ${Object.keys(requests).join(", ")}.`);
+const repetitions = Number(values.repeat ?? "1");
+if (!Number.isSafeInteger(repetitions) || repetitions < 1) throw new Error("--repeat must be a positive integer.");
 const tasks = values.task ? [values.task as Task] : (Object.keys(requests) as Task[]);
 const bundle = await build({
   entryPoints: [join(import.meta.dirname, "page.ts")],
@@ -171,16 +227,18 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encodin
 const dirty = !!execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" }).trim();
 const browser = await chromium.launch();
 try {
-  const results = [];
-  for (const task of tasks) {
-    const result = await trial(browser, bundle.outputFiles[0]!.text, task, actor, actor === "reference" ? "" : model);
-    results.push(result);
-    await writeFile(
-      join(directory, "report.json"),
-      `${JSON.stringify({ actor, model: actor === "reference" ? null : model, revision, dirty, callLimit, actorTimeoutMs, results }, null, 2)}\n`,
-    );
-    console.log(task, result.status, result.reason ?? result.issues?.join(" ") ?? "");
-    if (result.status !== "passed") process.exitCode = 1;
+  const results: (Awaited<ReturnType<typeof trial>> & { attempt: number })[] = [];
+  for (let attempt = 1; attempt <= repetitions; attempt++) {
+    for (const task of tasks) {
+      const result = await trial(browser, bundle.outputFiles[0]!.text, task, actor, actor === "reference" ? "" : model, attempt);
+      results.push({ ...result, attempt });
+      await writeFile(
+        join(directory, "report.json"),
+        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
+      );
+      console.log(attempt, task, result.status, result.reason ?? result.issues?.join(" ") ?? "");
+      if (result.status !== "passed") process.exitCode = 1;
+    }
   }
   console.log("Report:", join(directory, "report.json"));
 } finally {

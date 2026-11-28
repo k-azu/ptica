@@ -76,7 +76,7 @@ export const suites = {
   "mcp-usability": {
     environment: "Live model",
     checks: [
-      { evidence: "A real model discovers native chart authoring and recovers from a concurrent edit through MCP", args: ["mcp-eval"] },
+      { evidence: "A real model selects, edits, verifies and continues work on synthetic slide documents through MCP", args: ["mcp-eval"] },
     ],
   },
   imports: {

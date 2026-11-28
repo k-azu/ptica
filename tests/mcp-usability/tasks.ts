@@ -13,17 +13,20 @@ import {
   points,
 } from "@ptica/extension-office/model";
 
+import { gradeWorkflow, prepareFixture, workflowRequests } from "./workflows.ts";
+
 export const requests = {
   "native-chart":
     'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
   "concurrent-notes":
     'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
+  ...workflowRequests,
 };
 export type Task = keyof typeof requests;
 export const humanNote = "Owner: service team.";
 export const requestedNote = "Review again in July.";
 
-export function fixture(): Deck {
+export function fixture(task: Task = "native-chart"): Deck {
   const heading = (id: string, title: string) =>
     createTextBox(
       id,
@@ -36,11 +39,13 @@ export function fixture(): Deck {
     createSlide("appendix", [heading("archive", "Last quarter")]),
   );
   deck.slides[0]!.notes = "Draft for review.";
+  prepareFixture(task, deck);
   return deck;
 }
 
 // Compare the entire deck, allowing only the requested chart or notes change.
 export function grade(task: Task, before: Deck, after: Deck): string[] {
+  if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];
   const original = before.slides[0]!;

@@ -10,7 +10,7 @@ import { requestedNote, requests, type Task } from "./tasks.ts";
 
 export type Actor = "reference" | "claude" | "codex";
 const instructions =
-  "Use only the Ptica MCP tools to edit the open presentation. Leave the proposal for the user to approve. End with just the single proposal ID you recommend.";
+  "Use the Ptica MCP tools to carry out the request. Leave your final proposal for the user to approve. End with just the single proposal ID you recommend.";
 // CLI prompts are passed as arguments. Codex also reads piped input until EOF before starting a turn.
 export async function runCli(command: string, args: string[], directory: string, signal: AbortSignal) {
   const result = promisify(execFile)(command, args, {
@@ -115,7 +115,17 @@ async function reference(task: Task, server: { command: string; args: string[] }
         throw new Error(`Unexpected reference response from ${name}: ${JSON.stringify(result.content).slice(0, 400)}`);
       return JSON.parse(result.content[0].text);
     }
-    const document = (await call("list_documents", {})).documents[0].document;
+    const documents = (await call("list_documents", {})).documents as { document: string }[];
+    let document = documents[0]!.document;
+    if (task === "select-document") {
+      for (const candidate of documents) {
+        const cover = await call("read_deck", { document: candidate.document, elementId: "heading", includeModel: true });
+        if (cover.element.text.paragraphs[0].inlines[0].text === "Second-quarter support report") {
+          document = candidate.document;
+          break;
+        }
+      }
+    }
     const read = () => call("read_deck", { document, slideId: "support", includeModel: true });
     let view = await read();
     const propose = (edits: unknown[], expectedError = false) =>
@@ -145,6 +155,37 @@ async function reference(task: Task, server: { command: string; args: string[] }
           },
         ])
       ).proposalId as string;
+    }
+    if (task === "select-document")
+      return (await propose([{ type: "replaceAllText", elementId: "status", query: "Draft", replacement: "Final" }])).proposalId;
+    if (task === "precise-cell" || task === "linked-data") {
+      const cellId = task === "precise-cell" ? "volumes.r2c2" : "volumes.r2c1";
+      const edits: unknown[] = [{ type: "replaceAllText", elementId: "volumes", cellId, query: "42", replacement: "47" }];
+      if (task === "linked-data") {
+        const chart = view.slide.elements.find((el: { id: string }) => el.id === "volume-trend");
+        chart.data.series[0].values[1] = 47;
+        edits.push({ type: "setCustomData", elementId: chart.id, dataVersion: chart.dataVersion, data: chart.data });
+      }
+      return (await propose(edits)).proposalId;
+    }
+    if (task === "extend-flow")
+      return (
+        await propose([
+          {
+            type: "addContent",
+            slideId: "support",
+            content: { type: "text", id: "resolve", x: 380, y: 150, width: 116, height: 48, text: "Resolve", fill: "accent1" },
+          },
+          { type: "addConnector", id: "next", startId: "triage", endId: "resolve" },
+        ])
+      ).proposalId;
+    if (task === "after-approval") {
+      const first = await propose([
+        { type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: "Support outlook" },
+      ]);
+      await call("render_slide", { document, proposalId: first.proposalId, slideId: "support" });
+      view = await read();
+      return (await propose([{ type: "updateContent", elementId: "heading", bold: true }])).proposalId;
     }
     const append = () => [{ type: "setSlideProps", slideId: "support", props: { notes: `${view.slide.notes} ${requestedNote}` } }];
     await propose(append(), true);
