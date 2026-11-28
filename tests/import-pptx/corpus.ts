@@ -9,11 +9,12 @@
 // 資料は Open XML SDK の試験資料（MIT）を固定したコミットから取得する。暗号化・Strict形式など、
 // 意図的に特殊な資料も含むので、合否は「基準と同じ結果か」で判定する。成功だった資料の失敗、
 // エラーの種類の変化、決定性の崩れを退行とする。成功への変化や診断の減少は改善として表示する。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { importPptx, PptxImportError } from "../../packages/extension-office/src/pptx.ts";
 import { compareCorpus, type Outcome } from "./corpus-baseline.ts";
+import { readAsset } from "./external.ts";
 import { hash, ROOT } from "./fixtures.ts";
 
 const COMMIT = "431ab05cf160248cc3885a4a766026d4f8243792";
@@ -28,7 +29,6 @@ interface Entry {
 }
 
 const { values } = parseArgs({ options: { fetch: { type: "boolean" }, update: { type: "boolean" }, freeze: { type: "boolean" } } });
-const local = (entry: Entry) => resolve(DATA, entry.path.replaceAll("/", "__"));
 const raw = (path: string) => `https://raw.githubusercontent.com/${REPOSITORY}/${COMMIT}/${path}`;
 
 async function download(path: string): Promise<Uint8Array> {
@@ -57,17 +57,7 @@ async function freeze(): Promise<Entry[]> {
 }
 
 async function load(entry: Entry, allowFetch: boolean): Promise<Uint8Array> {
-  const path = local(entry);
-  let bytes = await readFile(path).catch(() => undefined);
-  if (!bytes) {
-    if (!allowFetch) throw new Error(`資料がありません: ${entry.path}。--fetch を付けて実行してください`);
-    bytes = Buffer.from(await download(entry.path));
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(`${path}.tmp`, bytes);
-    await rename(`${path}.tmp`, path);
-  }
-  if (hash(bytes) !== entry.sha256) throw new Error(`資料のSHA-256が一致しません: ${entry.path}`);
-  return new Uint8Array(bytes);
+  return readAsset({ file: entry.path.replaceAll("/", "__"), sha256: entry.sha256, url: raw(entry.path) }, DATA, allowFetch);
 }
 
 function run(bytes: Uint8Array): Outcome {
@@ -96,7 +86,10 @@ function run(bytes: Uint8Array): Outcome {
 
 const entries = values.freeze ? await freeze() : (JSON.parse(await readFile(MANIFEST, "utf8")) as { entries: Entry[] }).entries;
 const outcomes: Record<string, Outcome> = {};
-for (const entry of entries) outcomes[entry.sha256] = { ...run(await load(entry, !!values.fetch || !!values.freeze)) };
+for (const entry of entries) {
+  const bytes = await load(entry, !!values.fetch || !!values.freeze);
+  outcomes[entry.sha256] ??= run(bytes);
+}
 
 const total = entries.length;
 const tally = (key: (o: Outcome) => string) =>

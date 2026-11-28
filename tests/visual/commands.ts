@@ -47,6 +47,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   interface DeckModule {
     deck: Deck;
     images: Record<string, Uint8Array>;
+    originalPptx?: { path: string; sha256: string };
     caseIds?: string[];
     anchors?: TextAnchor[];
     requiredFonts?: string[];
@@ -125,7 +126,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
 
   function powerPointReference(mod: DeckModule, reference: PowerPointReference): Reference {
     // 別の資料・別の版の出力と比べないよう、同じPPTXから出力したことを確かめる。
-    const pptx = hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data);
+    const pptx = mod.originalPptx?.sha256 ?? hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data);
     if (reference.pptxSha256 !== pptx) throw new Error("PowerPointの出力と比較するPPTXが異なります。出力し直してください");
     const expected = [WIDTH, Math.round((WIDTH * mod.deck.slideSize.cy) / mod.deck.slideSize.cx)];
     assertSameSize([reference.width, reference.height], expected, "PowerPointのPNGの寸法");
@@ -357,7 +358,8 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       referenceSha256: hash(pdf),
       webPdfSha256: hash(webPdf),
       deckSha256: hash(JSON.stringify(mod.deck)),
-      pptxSha256: hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data),
+      pptxOrigin: mod.originalPptx ? "import-source" : "ptica-export",
+      pptxSha256: mod.originalPptx?.sha256 ?? hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data),
       node: process.version,
       platform: process.platform,
       chromium: page.context().browser()?.version(),
@@ -412,10 +414,14 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
     } else if (command === "compare") {
       await compare(mod, () => loadReference(mod, rest[0]!), outDir, page, limits);
     } else if (command === "powerpoint") {
-      const pptx = resolve(outDir, "deck.pptx");
-      const { data, diagnostics } = exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
-      for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`);
-      writeFileSync(pptx, data);
+      const pptx = mod.originalPptx?.path ?? resolve(outDir, "deck.pptx");
+      if (mod.originalPptx) {
+        if (hash(readFileSync(pptx)) !== mod.originalPptx.sha256) throw new Error("The original PPTX changed after import.");
+      } else {
+        const { data, diagnostics } = exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
+        for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`);
+        writeFileSync(pptx, data);
+      }
       // 前回の出力と混ざらないよう、PowerPointの出力先は毎回作り直す。
       const directory = resolve(outDir, "powerpoint");
       rmSync(directory, { recursive: true, force: true });

@@ -3,6 +3,7 @@
   "fixtures": [
     {
       "id": "layout-2",
+      "functional": true,
       "sha256": "3ea9757438b57005e9f28c19393774dcd06d2953e162688f60a63780d4ae5dcd",
       "source": {
         "kind": "layout",
@@ -96,6 +97,7 @@
     },
     {
       "id": "group-text-6",
+      "functional": true,
       "sha256": "66d74bea8179c2e24cd6f38b3b9806ce0eaa541a6252fd52f1b46b44e30c652f",
       "source": {
         "kind": "group-text",

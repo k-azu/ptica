@@ -54,7 +54,7 @@ try {
  Copy-Item -LiteralPath $pdf -Destination (Join-Path $OutputDirectory 'slides.pdf')
  @{
   kind='powerpoint-slide-export-png'
-  pptxSha256=(Get-FileHash -LiteralPath $InputFile -Algorithm SHA256).Hash.ToLowerInvariant()
+  pptxSha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
   powerpoint=$app.Version
   width=$Width
   height=$height

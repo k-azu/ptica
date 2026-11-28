@@ -1,19 +1,20 @@
 import { strict as assert } from "node:assert";
-import { parseArgs } from "node:util";
 import { unzipSync } from "fflate";
 import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
-import { type Fixture, hash, load, manifest, prepare, verifyInventory } from "./fixtures.ts";
-import { packageInventory, sourceInventory } from "./probe.ts";
+import { type Fixture, generateFixture, hash, manifest, verifyBytes, verifyInventory } from "./fixtures.ts";
+import { extract, packageInventory, sourceInventory } from "./probe.ts";
+import { NS, parseSaxes, textOf, walk, type XmlNode } from "./xml.ts";
 
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? flatten(e.children) : [e]));
+const textBodies = (els: SlideElement[]) =>
+  flatten(els).flatMap((e) => (e.type === "table" ? e.cells.map((c) => c.text) : e.type === "shape" && e.text ? [e.text] : []));
 const texts = (els: SlideElement[]) =>
-  flatten(els)
-    .flatMap((e) => (e.type === "table" ? e.cells.map((c) => c.text) : e.type === "shape" && e.text ? [e.text] : []))
-    .flatMap((text) => text.paragraphs.flatMap((p) => p.inlines.filter((i) => i.type === "text").map((i) => i.text)));
-export function verifyImport(input: Fixture, bytes: Uint8Array) {
+  textBodies(els).flatMap((text) => text.paragraphs.flatMap((p) => p.inlines.filter((i) => i.type === "text").map((i) => i.text)));
+type Contract = Omit<Fixture, "source" | "sha256" | "functional">;
+export function verifyImport(input: Contract, bytes: Uint8Array) {
   const original = sourceInventory(bytes);
   verifyInventory(input, original);
   const pkg = openPptxPackage(bytes);
@@ -49,7 +50,7 @@ export function verifyImport(input: Fixture, bytes: Uint8Array) {
   return result;
 }
 
-function verifyRoundTrip(input: Fixture, bytes: Uint8Array) {
+export function verifyRoundTrip(input: Contract, bytes: Uint8Array) {
   const result = verifyImport(input, bytes);
   const media = unzipSync(bytes, { filter: (part) => part.name.startsWith("ppt/media/") });
   const sourceMedia = new Set(Object.values(media).map((part) => hash(part)));
@@ -93,13 +94,66 @@ function verifyRoundTrip(input: Fixture, bytes: Uint8Array) {
   if (first) assert.ok(texts(reopened.deck.slides[0]!.elements).join("").includes("編集確認"), input.id);
 }
 
-if (import.meta.main) {
-  const { values } = parseArgs({ options: { fetch: { type: "boolean" } } });
-  const fixtures = await manifest();
-  await prepare(fixtures, values.fetch ?? false);
-  for (const input of fixtures) {
-    verifyRoundTrip(input, await load(input));
-    console.log(input.id);
+function children(node: XmlNode, namespace: string, name: string) {
+  return node.children.filter(
+    (child): child is XmlNode => typeof child !== "string" && child.namespace === namespace && child.name === name,
+  );
+}
+
+function sourceParagraphs(xml: Uint8Array) {
+  const paragraphs: string[] = [];
+  for (const node of walk(parseSaxes(new TextDecoder().decode(xml)))) {
+    if (!(node.name === "sp" && node.namespace === NS.presentation) && !(node.name === "tc" && node.namespace === NS.drawing)) continue;
+    for (const body of children(node, node.namespace, "txBody")) {
+      for (const paragraph of children(body, NS.drawing, "p")) {
+        // Page numbers and other dynamic fields are resolved during import.
+        if (children(paragraph, NS.drawing, "fld").length) continue;
+        const text = children(paragraph, NS.drawing, "r")
+          .flatMap((run) => children(run, NS.drawing, "t").map(textOf))
+          .join("")
+          .replace(/[\r\n\v]/g, "");
+        if (text.trim()) paragraphs.push(text);
+      }
+    }
   }
-  console.log(`Verified ${fixtures.length} pinned PPTX inputs.`);
+  return paragraphs;
+}
+
+export function verifyPublishedImport(id: string, slides: number, bytes: Uint8Array, result: ReturnType<typeof importPptx>) {
+  const parts = extract(bytes);
+  const original = openPptxPackage(bytes);
+  assert.equal(original.slides.length, slides, id);
+  assert.equal(result.deck.slides.length, slides, id);
+  let paragraphs = 0;
+  for (const [index, part] of original.slides.entries()) {
+    const remaining = new Map<string, number>();
+    for (const body of textBodies(result.deck.slides[index]!.elements)) {
+      for (const paragraph of body.paragraphs) {
+        const value = paragraph.inlines
+          .filter((i) => i.type === "text")
+          .map((i) => i.text)
+          .join("");
+        remaining.set(value, (remaining.get(value) ?? 0) + 1);
+      }
+    }
+    for (const expected of sourceParagraphs(parts[part.part]!)) {
+      const count = remaining.get(expected) ?? 0;
+      assert.ok(count > 0, `${id}: missing source paragraph on slide ${index + 1} (${part.part})`);
+      remaining.set(expected, count - 1);
+      paragraphs++;
+    }
+  }
+  const reopened = loadDocument(saveDocument(result.deck, result.images));
+  assert.deepEqual(reopened.deck, result.deck, id);
+  assert.deepEqual({ ...reopened.images }, { ...result.images }, id);
+  return { slides, paragraphs };
+}
+
+if (import.meta.main) {
+  for (const fixture of (await manifest()).filter((input) => !input.functional)) {
+    const bytes = generateFixture(fixture.source);
+    verifyBytes(fixture, bytes);
+    verifyRoundTrip(fixture, bytes);
+    console.log(fixture.id);
+  }
 }

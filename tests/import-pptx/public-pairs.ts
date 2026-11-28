@@ -2,23 +2,12 @@ import type { Deck } from "../../packages/extension-office/src/model.ts";
 import { bool } from "../../packages/ooxml/src/import/helpers.ts";
 import { PptxPackage } from "../../packages/ooxml/src/import/index.ts";
 
-export interface PublicPair {
-  id: string;
-  title: string;
-  author: string;
-  source: string;
-  license: string;
-  licenseUrl: string;
-  pptx: { file: string; url: string; sha256: string };
-  pdf: { file: string; url: string; sha256: string };
-  slides: number;
-  hiddenSlides: number[];
-  pages: number;
-  producer: string;
-}
+import type { ExternalDeck } from "./external.ts";
+
+type PageMap = Pick<ExternalDeck, "slides"> & Pick<NonNullable<ExternalDeck["publisher"]>, "hiddenSlides" | "pages">;
 
 /** PDFにない非表示スライドだけを除く。ページ対応を順序や見た目の推測でずらさない。 */
-export function publicPairPages(bytes: Uint8Array, pair: Pick<PublicPair, "slides" | "hiddenSlides" | "pages">): number[] {
+export function publicPairPages(bytes: Uint8Array, pair: PageMap): number[] {
   const pkg = new PptxPackage(bytes);
   const hidden = pkg.slides.flatMap((s, i) => (bool(pkg.xml(s.part).attributes.show, true) ? [] : [i + 1]));
   if (pkg.slides.length !== pair.slides || JSON.stringify(hidden) !== JSON.stringify(pair.hiddenSlides))

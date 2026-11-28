@@ -76,6 +76,15 @@ export const suites = {
         evidence: "Native XML text, media and documented diagnostics in fixed decks; saved edits and re-exported XML",
         args: ["import-pptx-check"],
       },
+    ],
+  },
+  scale: {
+    environment: "Pinned inputs",
+    checks: [{ evidence: "Larger generated inputs with pinned bytes and round-trip expectations", args: ["test:import-scale"] }],
+  },
+  corpus: {
+    environment: "Pinned inputs",
+    checks: [
       {
         evidence: "Importer stability against reviewed Ptica model digests, diagnostics, counts and expected rejections",
         args: ["import-pptx-corpus-check"],
@@ -105,7 +114,7 @@ export const suites = {
       {
         evidence:
           "Import published PPTX and compare visible pages with the publisher's paired PDF, pinned by both digests and PDF producer",
-        args: ["public-pairs-check"],
+        args: ["import-pptx-check", "--compare", "pdf"],
       },
     ],
   },
@@ -172,9 +181,9 @@ if (import.meta.main) {
   if (
     positionals.length > 1 ||
     (id && id !== "ci" && !Object.hasOwn(groups, id)) ||
-    (values.fetch && (!id || !["imports", "publications"].includes(id)))
+    (values.fetch && (!id || !["imports", "corpus", "publications"].includes(id)))
   ) {
-    throw new Error("Use pnpm verify [ci | suite] [--list]. Use --fetch only with imports or publications.");
+    throw new Error("Use pnpm verify [ci | suite] [--list]. Use --fetch only with imports, corpus or publications.");
   }
   const selected = id && id !== "ci" ? [id] : !id && values.list ? Object.keys(groups) : ciSuites;
   let ok = true;

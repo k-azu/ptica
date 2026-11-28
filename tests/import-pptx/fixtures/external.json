@@ -1,0 +1,237 @@
+{
+  "fixtures": [
+    {
+      "id": "powerpoint-image",
+      "tier": "required",
+      "title": "Image_Small.pptx",
+      "author": "Open XML SDK contributors",
+      "source": "https://github.com/dotnet/Open-XML-SDK/tree/431ab05cf160248cc3885a4a766026d4f8243792/test",
+      "license": "MIT (upstream repository)",
+      "licenseUrl": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+      "pptx": {
+        "file": "powerpoint-image.pptx",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Image_Small.pptx",
+        "sha256": "4ff51b76e674e792a845c632e44bc129b3598603119f8a262506418b6e62cf1e"
+      },
+      "slides": 1,
+      "contract": {
+        "expected": {
+          "application": "Microsoft Office PowerPoint",
+          "slides": 1,
+          "shapes": 1,
+          "pictures": 1,
+          "tables": 0,
+          "cells": 0,
+          "runs": 2,
+          "characters": 13,
+          "placeholders": 2,
+          "inheritedFrames": 1,
+          "masters": 1,
+          "layouts": 11
+        },
+        "media": {
+          "parts": 1,
+          "bytes": 6639,
+          "logicalPixels": 40832
+        },
+        "hiddenLayoutPageNumbers": {
+          "1": "1"
+        },
+        "expectedDiagnostics": [
+          {
+            "code": "unsupported-animation",
+            "action": "omitted"
+          }
+        ]
+      }
+    },
+    {
+      "id": "powerpoint-text",
+      "tier": "required",
+      "title": "Text_100chars.pptx",
+      "author": "Open XML SDK contributors",
+      "source": "https://github.com/dotnet/Open-XML-SDK/tree/431ab05cf160248cc3885a4a766026d4f8243792/test",
+      "license": "MIT (upstream repository)",
+      "licenseUrl": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+      "pptx": {
+        "file": "powerpoint-text.pptx",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Text_100chars.pptx",
+        "sha256": "f6669e619a088bc4a451e5991a8bef9795e00589e4281102d1348238793c2f95"
+      },
+      "slides": 1,
+      "contract": {
+        "expected": {
+          "application": "Microsoft Office PowerPoint",
+          "slides": 1,
+          "shapes": 2,
+          "pictures": 0,
+          "tables": 0,
+          "cells": 0,
+          "runs": 3,
+          "characters": 113,
+          "placeholders": 2,
+          "inheritedFrames": 2,
+          "masters": 1,
+          "layouts": 11
+        },
+        "media": {
+          "parts": 0,
+          "bytes": 0,
+          "logicalPixels": 0
+        },
+        "hiddenLayoutPageNumbers": {
+          "1": "1"
+        }
+      }
+    },
+    {
+      "id": "powerpoint-table",
+      "tier": "required",
+      "title": "Table_Small.pptx",
+      "author": "Open XML SDK contributors",
+      "source": "https://github.com/dotnet/Open-XML-SDK/tree/431ab05cf160248cc3885a4a766026d4f8243792/test",
+      "license": "MIT (upstream repository)",
+      "licenseUrl": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+      "pptx": {
+        "file": "powerpoint-table.pptx",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Table_Small.pptx",
+        "sha256": "9bc9d6c5830d93e4e8c8e6ac8bf58c919692616432c53e5bb108415d6184ac46"
+      },
+      "slides": 1,
+      "contract": {
+        "expected": {
+          "application": "Microsoft Office PowerPoint",
+          "slides": 1,
+          "shapes": 1,
+          "pictures": 0,
+          "tables": 1,
+          "cells": 18,
+          "runs": 18,
+          "characters": 132,
+          "placeholders": 2,
+          "inheritedFrames": 1,
+          "masters": 1,
+          "layouts": 11
+        },
+        "media": {
+          "parts": 0,
+          "bytes": 0,
+          "logicalPixels": 0
+        },
+        "hiddenLayoutPageNumbers": {
+          "1": "1"
+        },
+        "expectedDiagnostics": [
+          {
+            "code": "table-row-height-pending",
+            "action": "approximated"
+          },
+          {
+            "code": "unsupported-animation",
+            "action": "omitted"
+          }
+        ]
+      }
+    },
+    {
+      "id": "digital-intro",
+      "title": "お手軽導入編",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_01.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/345e25bc/20240527_resources_open_data_materials-for-learning_text_01.pptx",
+        "sha256": "f48b0e0a7d8c8105b5539d727070d29620c2d359e2abb1d7fb7a75c79c1d4175"
+      },
+      "slides": 30,
+      "tier": "optional",
+      "publisher": {
+        "pdf": {
+          "file": "digital-20240527_resources_open_data_materials-for-learning_text_02.pdf",
+          "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/a4ba69c0/20240527_resources_open_data_materials-for-learning_text_02.pdf",
+          "sha256": "7c1717860775b0db242fb37c581e45bbd67806ff8b915c8c3c17f8e3ff28dc3d"
+        },
+        "hiddenSlides": [20],
+        "pages": 29,
+        "producer": "Microsoft® PowerPoint® for Microsoft 365"
+      }
+    },
+    {
+      "id": "digital-basic",
+      "title": "初級編",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_03.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/a4a16866/20240527_resources_open_data_materials-for-learning_text_03.pptx",
+        "sha256": "5e5b57193244f18b1fc783c98862d61bb4696afba8608fe034128d3f018a4f0f"
+      },
+      "slides": 49,
+      "tier": "optional",
+      "publisher": {
+        "pdf": {
+          "file": "digital-20240527_resources_open_data_materials-for-learning_text_04.pdf",
+          "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/85885959/20240527_resources_open_data_materials-for-learning_text_04.pdf",
+          "sha256": "ce098ed453a25fb3ceaf8c599529d2524178dfa3a488aea9c6a130bb54c4ed6e"
+        },
+        "hiddenSlides": [30],
+        "pages": 48,
+        "producer": "Microsoft® PowerPoint® for Microsoft 365"
+      }
+    },
+    {
+      "id": "digital-workshop",
+      "title": "ワークショップカタログ集",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20230330_resources_open_data_materials-for-learning_catalog_06.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/8d792100/20230330_resources_open_data_materials-for-learning_catalog_06.pptx",
+        "sha256": "ff27a38668e0201328e82ddf0d62339ae18da5d47f223e141abd7a6395d42cb2"
+      },
+      "slides": 66,
+      "tier": "optional",
+      "publisher": {
+        "pdf": {
+          "file": "digital-20230330_resources_open_data_materials-for-learning_catalog_06.pdf",
+          "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/b19755ad/20230330_resources_open_data_materials-for-learning_catalog_06.pdf",
+          "sha256": "c0eb855f434eccd23028b1bf91ee57656daf2d16ceda091e8912cb17b3a0beff"
+        },
+        "hiddenSlides": [],
+        "pages": 66,
+        "producer": "Microsoft® PowerPoint® for Microsoft 365"
+      }
+    },
+    {
+      "id": "hci-motivation",
+      "title": "HCI Motivation",
+      "author": "Albrecht Schmidt / HCI Lecture",
+      "source": "https://hci-lecture.org/introduction/",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "pptx": {
+        "file": "hci-motivation.pptx",
+        "url": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pptx",
+        "sha256": "e495c3b39a63fd00e8c73d345c5bc1de7644072fe8ee3e136f519f783a4766be"
+      },
+      "slides": 24,
+      "tier": "optional",
+      "publisher": {
+        "pdf": {
+          "file": "hci-motivation.pdf",
+          "url": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pdf",
+          "sha256": "c5c94466bbf338ea8c4a3a1fd5c6adfd2a900fd024b06165b0b62cb670c0f4ab"
+        },
+        "hiddenSlides": [],
+        "pages": 24,
+        "producer": "Microsoft® PowerPoint® 2016"
+      }
+    }
+  ]
+}

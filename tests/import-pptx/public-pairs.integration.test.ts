@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { catalog, readAsset, selectExternal } from "./external.ts";
+import { hash } from "./fixtures.ts";
 import { publicPairPages, selectPublicPairPages } from "./public-pairs.ts";
 
 function fixture(show: string) {
@@ -53,16 +55,56 @@ it("原本のハッシュ不一致を失敗として保存し、以前の比較�
     writeFileSync(join(caseOutput, "report.html"), "以前の成功");
     const run = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL("public-pairs-check.ts", import.meta.url)), "--source", directory, "--out", output, "--id", "hci-motivation"],
+      [
+        fileURLToPath(new URL("external-check.ts", import.meta.url)),
+        "--compare",
+        "pdf",
+        "--source",
+        directory,
+        "--out",
+        output,
+        "--id",
+        "hci-motivation",
+      ],
       { encoding: "utf8" },
     );
     expect(run.status).toBe(1);
     const result = JSON.parse(readFileSync(join(caseOutput, "result.json"), "utf8"));
     expect(result).toMatchObject({ imported: false, completed: false, passed: false, failedStage: "source" });
-    expect(result.error).toContain("ハッシュが一致しません");
+    expect(result.error).toContain("SHA-256 mismatch");
     expect(existsSync(join(caseOutput, "report.json"))).toBe(false);
     expect(existsSync(join(caseOutput, "report.html"))).toBe(false);
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("selects tiers independently of reference availability", async () => {
+  const entries = await catalog();
+  expect(selectExternal(entries, undefined, undefined, "import")).toEqual(entries.filter((e) => e.tier === "required"));
+  const small = entries.find((e) => !e.publisher)!;
+  expect(selectExternal(entries, undefined, small.id, "desktop")).toEqual([small]);
+  expect(() => selectExternal(entries, undefined, small.id, "pdf")).toThrow("No matching");
+  expect(() => selectExternal(entries, "sometimes", undefined, "import")).toThrow("--tier");
+  expect(() => selectExternal(entries, "all", "unknown", "import")).toThrow("No matching");
+});
+
+it("checks downloads before caching and verifies cached bytes even with --fetch", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ptica-catalog-"));
+  const asset = { file: "case.pptx", url: "https://example.org/case.pptx", sha256: hash("original") };
+  const request = vi.fn().mockResolvedValueOnce(new Response("wrong")).mockResolvedValueOnce(new Response("original"));
+  vi.stubGlobal("fetch", request);
+  try {
+    await expect(readAsset(asset, directory, false)).rejects.toThrow("--fetch");
+    await expect(readAsset(asset, directory, true)).rejects.toThrow("SHA-256");
+    expect(existsSync(join(directory, asset.file))).toBe(false);
+    await readAsset(asset, directory, true);
+    expect((await readAsset(asset, directory, true)).toString()).toBe("original");
+    writeFileSync(join(directory, asset.file), "changed");
+    await expect(readAsset(asset, directory, true)).rejects.toThrow("SHA-256");
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
     rmSync(directory, { recursive: true, force: true });
   }
 });
