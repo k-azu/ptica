@@ -18,7 +18,7 @@ Run `pnpm verify --list` from the repository root to see each suite, the observa
 ## Running compatibility checks
 
 - `pnpm verify imports --fetch` prepares the pinned importer inputs and checks them. Omit `--fetch` to use the verified local copies.
-- `pnpm verify desktop` runs the native editing case and the direct rendering comparisons on Windows or WSL with desktop PowerPoint, Excel and the reference fonts. The comparison records a report for each deck under `out/visual-desktop/`. Use the slide and element results to locate differences in pixels, line breaks, positions, and spacing.
+- `pnpm verify desktop` runs the native editing case and the direct rendering comparisons on Windows or WSL with desktop PowerPoint, Excel and the reference fonts. The comparison records a report for each deck under `out/visual-desktop/`. A required comparison with an unresolved active font is reported as `font-substitution`, even when the measured pixels match. The report retains the raw `visualMatch`. Use the slide and element results to locate differences in pixels, line breaks, positions, and spacing.
 - `pnpm verify publications --fetch` checks publisher-provided pairs and writes results under `out/public-pairs/current/`. Active font substitutions can prevent a pass. The result records how far each pair got.
 - For a published compatibility claim, record the suite, covered feature, input, reference, environment and remaining differences. A passing CI run alone supplies no fresh desktop result. A missing reference is unverified. PowerPoint UI repair warnings and unrestricted compatibility across Office versions need separate evidence.
 

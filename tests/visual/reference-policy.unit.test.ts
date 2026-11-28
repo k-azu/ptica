@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkReferenceFormat, comparisonExitCode, referencePolicy } from "./reference-policy.ts";
+import { checkReferenceFormat, comparisonExitCode, referencePolicy, visualVerdict } from "./reference-policy.ts";
 
 describe("PowerPoint参照の優先順位", () => {
   it("指定しない場合はデスクトップ版の不一致で失敗する", () => {
@@ -27,4 +27,12 @@ it("requires direct PowerPoint exports for desktop claims and keeps PDF differen
   expect(() => checkReferenceFormat(pdf, false)).not.toThrow();
   expect(() => checkReferenceFormat(pdf, true)).toThrow();
   expect(comparisonExitCode(false, pdf)).toBe(1);
+});
+
+it("separates comparable desktop mismatches from measurements using substitute fonts", () => {
+  const desktop = referencePolicy("desktop");
+  expect(visualVerdict(desktop, true, [])).toBe("matched");
+  expect(visualVerdict(desktop, false, [])).toBe("different");
+  expect(visualVerdict(desktop, true, ["Missing face"])).toBe("font-substitution");
+  expect(visualVerdict(referencePolicy("pdf"), false, ["Missing face"])).toBe("font-substitution");
 });

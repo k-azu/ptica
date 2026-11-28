@@ -22,9 +22,9 @@ import {
   type SlideReport,
   summarizeBoxes,
 } from "./compare.ts";
-import { assertRequiredFonts, fileFontMetrics, fontEnvironment, hash } from "./environment.ts";
+import { assertRequiredFonts, fileFontMetrics, fontEnvironment, fontEvidence, hash } from "./environment.ts";
 import { exportPowerPoint, type PowerPointReference, readPowerPointReference } from "./powerpoint.ts";
-import { checkReferenceFormat, comparisonExitCode, type ReferencePolicy, referencePolicy } from "./reference-policy.ts";
+import { checkReferenceFormat, comparisonExitCode, type ReferencePolicy, referencePolicy, visualVerdict } from "./reference-policy.ts";
 import { compareRegions, slideRegions } from "./regions.ts";
 export async function runVisual(args: string[], page?: Page): Promise<number> {
   let exitCode = 0;
@@ -145,7 +145,14 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     return { ratio, rawRatio };
   }
 
-  function writeReport(outDir: string, mod: DeckModule, slides: SlideReport[], metadata: Record<string, unknown>, limits: Limits): boolean {
+  function writeReport(
+    outDir: string,
+    mod: DeckModule,
+    slides: SlideReport[],
+    metadata: Record<string, unknown>,
+    limits: Limits,
+    missingFonts: string[],
+  ): boolean {
     const deck = mod.deck;
     const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
     const rows = slides
@@ -179,7 +186,9 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
       .join("");
     const checks = { layout: slides.every((s) => s.checks.layout), appearance: slides.every((s) => s.checks.appearance) };
     const all = slides.flatMap((s) => s.boxes);
-    const passed = slides.length > 0 && slides.every((s) => s.passed);
+    const visualMatch = slides.length > 0 && slides.every((s) => s.passed);
+    const verdict = visualVerdict(policy, visualMatch, missingFonts);
+    const passed = verdict === "matched";
     const cases = mod.caseIds ? all.filter((b) => mod.caseIds!.includes(b.elementId)) : all;
     const points = all.flatMap((b) => b.anchors);
     const metrics = {
@@ -198,7 +207,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
       .join(
         "、",
       )}（分母は計測できたボックス数）。全体画素差の合格 ${slides.filter((s) => s.diffRatio <= limits.pixelRatio).length}/${slides.length} 枚。要素領域の合格 ${slides.flatMap((s) => s.regions).filter((r) => r.passed).length}/${slides.flatMap((s) => s.regions).length} 個。`;
-    const summary = `${policy.label} ${passed ? "合格" : "不合格"}：テキストボックス ${all.length} 個中、折り返し一致 ${all.filter((b) => b.breaksMatch).length} 個。検証対象 ${cases.length} 個中、合格 ${cases.filter((b) => b.passed).length} 個。文字境界 ${metrics.anchors.passed}/${metrics.anchors.total} 個合格（未計測 ${metrics.anchors.total - metrics.anchors.measured} 個）`;
+    const summary = `${policy.label} ${verdict === "font-substitution" ? `unverified (font substitution: ${missingFonts.join(", ")})` : passed ? "合格" : "不合格"}：テキストボックス ${all.length} 個中、折り返し一致 ${all.filter((b) => b.breaksMatch).length} 個。検証対象 ${cases.length} 個中、合格 ${cases.filter((b) => b.passed).length} 個。文字境界 ${metrics.anchors.passed}/${metrics.anchors.total} 個合格（未計測 ${metrics.anchors.total - metrics.anchors.measured} 個）`;
 
     writeFileSync(
       resolve(outDir, "report.html"),
@@ -220,6 +229,9 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
           reference: policy,
           limits,
           passed,
+          verdict,
+          visualMatch,
+          missingFonts,
           checks,
           summary,
           metrics,
@@ -326,6 +338,10 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
         passed: checks.passed,
       });
     }
+    const fonts = fontEnvironment(mod.deck, resolve(here, "fonts.conf"));
+    const missingFonts = fontEvidence(mod.deck, fonts)
+      .filter((f) => f.active && !f.available)
+      .map((f) => f.requested);
     const metadata = {
       referenceKind: policy.label,
       referenceImage: reference.pngs ? "PowerPointの直接PNG" : "参照PDFをpdf.jsで画像化",
@@ -346,11 +362,11 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       chromium: page.context().browser()?.version(),
       pdfjs: JSON.parse(readFileSync(fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")), "utf8")).version,
       fontconfigSha256: hash(readFileSync(resolve(here, "fonts.conf"))),
-      fonts: fontEnvironment(mod.deck, resolve(here, "fonts.conf")),
+      fonts,
       width: WIDTH,
       deviceScaleFactor: 1,
     };
-    exitCode = comparisonExitCode(writeReport(outDir, mod, slides, metadata, limits), policy);
+    exitCode = comparisonExitCode(writeReport(outDir, mod, slides, metadata, limits, missingFonts), policy);
   }
 
   // ---------------------------------------------------------------------------

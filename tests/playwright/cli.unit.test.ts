@@ -32,7 +32,9 @@ it.each([0, 1])("通常の検証の終了コード%sによらず、測定を別�
 it.each(["complexity-check", "page-numbering-check", "visual"])("%sを指定した実行へ他の検証を混ぜない", (name) => {
   let count = 0;
   expect(
-    runBrowserCheck(name, ["--reference", "desktop"], (_command, _args, options) => {
+    runBrowserCheck(name, ["--reference", "desktop"], (_command, args, options) => {
+      expect(args.at(-2)).toBe("--output");
+      expect(args.at(-1)).toContain(`${process.pid}-${name}`);
       count++;
       expect(options.env!.PTICA_BROWSER_CASE).toBe(name);
       expect(JSON.parse(options.env!.PTICA_CHECK_ARGS!)).toEqual(["--reference", "desktop"]);

@@ -1,4 +1,5 @@
 import { type SpawnSyncOptions, type SpawnSyncReturns, spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { root } from "./config.ts";
 import { checks } from "./registry.ts";
@@ -20,7 +21,9 @@ export function runBrowserCheck(name?: string, args: string[] = [], run: Runner 
       ];
   let failed = false;
   for (const selected of runs) {
-    const result = run(process.execPath, [cli, "test", "--config", "tests/playwright/playwright.config.ts"], {
+    // Playwright clears its output directory at startup. Keep concurrent reference comparisons independent.
+    const output = resolve(root, "out/browser-results", `${process.pid}-${selected ?? "functional"}`);
+    const result = run(process.execPath, [cli, "test", "--config", "tests/playwright/playwright.config.ts", "--output", output], {
       cwd: root,
       stdio: "inherit",
       env: {

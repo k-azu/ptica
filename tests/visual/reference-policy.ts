@@ -22,3 +22,12 @@ export function checkReferenceFormat(policy: ReferencePolicy, directory: boolean
 export function comparisonExitCode(passed: boolean, policy: ReferencePolicy): number {
   return policy.required && !passed ? 1 : 0;
 }
+
+export function visualVerdict(
+  policy: ReferencePolicy,
+  matched: boolean,
+  missingFonts: string[],
+): "matched" | "different" | "font-substitution" {
+  if ((policy.kind === "desktop" || policy.kind === "pdf") && missingFonts.length) return "font-substitution";
+  return matched ? "matched" : "different";
+}

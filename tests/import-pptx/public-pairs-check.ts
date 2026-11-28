@@ -121,7 +121,8 @@ for (const pair of pairs) {
       throw new Error("The comparison report does not identify the pinned publisher PDF.");
     result.completed = report.slides.length === pair.pages;
     result.passed = result.completed && report.passed && processResult.status === 0 && activeSubstitutions.length === 0;
-    result.visualPassed = report.passed;
+    result.visualPassed = report.visualMatch;
+    result.verdict = report.verdict;
     result.metrics = report.metrics;
     const boxes = report.slides.flatMap(
       (s: { slideId: string; boxes: { elementId: string; passed: boolean; measurementIssues: string[]; differences: string[] }[] }) =>
