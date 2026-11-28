@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -8,14 +8,33 @@ import { checks as registeredChecks, standaloneChecks } from "./testing-policy.t
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 const scripts = Object.keys((JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts);
-const checks = scripts.filter((name) => name.endsWith("-check") || name === "vscode:check");
+const checks = scripts.filter(
+  (name) => name.endsWith("-check") || name.endsWith("-perf") || name.startsWith("test:powerpoint") || name === "vscode:check",
+);
 const rows = Object.entries(registeredChecks).map(([name, place]) => ({ name, place }));
 const ci = read(".github/workflows/ci.yml");
-const inCi = new Set([...ci.matchAll(/\bpnpm ([\w:-]+)/g)].map(([, name]) => name!));
-if (inCi.has("browser-check")) for (const [name, check] of Object.entries(browserChecks)) if (check.place === "A") inCi.add(name);
+// Match executable workflow steps. Comments often mention deliberately manual checks.
+const steps = [...ci.matchAll(/^ *-? *run: *(?:node tools\/guard-run\.ts )?pnpm ([\w:-]+)([^\n#]*)/gm)];
+const inCi = new Set(steps.map(([, name]) => name!));
+for (const [, name, args] of steps) {
+  if (name !== "browser-check") continue;
+  const selected = args?.trim().split(/\s+/)[0];
+  if (selected) inCi.add(`browser-check ${selected}`);
+  else for (const [key, check] of Object.entries(browserChecks)) if (check.place === "A") inCi.add(`browser-check ${key}`);
+}
 
 it("ブラウザ検証は登録を正本とし、テスト本体と対応する", () => {
   const commands = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
+  const importsBrowserTest =
+    /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*["'](?:[^"']*\/browser\/fixtures\.ts|(?:@playwright|playwright)\/test)["']/;
+  const cases = globSync(["tools/checks/**/*.ts", "tools/import-pptx/**/*.ts", "tools/visual/**/*.ts"], { cwd: root })
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => importsBrowserTest.test(read(path)));
+  expect(cases.sort()).toEqual(
+    Object.values(browserChecks)
+      .map((check) => check.file)
+      .sort(),
+  );
   for (const [name, check] of Object.entries(browserChecks)) {
     expect(read(check.file)).toContain(`test("${name}"`);
     expect(read(check.file)).not.toMatch(/chromium\.launch|startPlayground|server\.kill|process\.exit\(/);
@@ -28,16 +47,18 @@ it("ブラウザ検証は登録を正本とし、テスト本体と対応する"
 it("検証のスクリプトはすべて登録され、ブラウザと単独実行で重複しない", () => {
   expect(rows.length).toBeGreaterThan(0);
   expect(Object.keys(standaloneChecks).filter((name) => name in browserChecks)).toEqual([]);
-  expect(Object.keys(standaloneChecks).sort()).toEqual(checks.sort());
+  expect(checks.filter((name) => !(name in standaloneChecks))).toEqual([]);
+  expect(Object.keys(standaloneChecks).filter((name) => !scripts.includes(name))).toEqual([]);
 });
 
 it("置き場所Aの検証はCIで実行し、A以外はCIで実行しない", () => {
+  expect(steps.some(([, name, args]) => name === "visual" && args?.trimStart().startsWith("self-test "))).toBe(true);
   expect(rows.filter((r) => r.place === "A" && !inCi.has(r.name)).map((r) => r.name)).toEqual([]);
   expect(rows.filter((r) => r.place !== "A" && inCi.has(r.name)).map((r) => r.name)).toEqual([]);
 });
 
 it("CIが実行するスクリプトはpackage.jsonにある", () => {
   // ブラウザ検証は browser-check がまとめて実行するので、名前ごとのscriptは持たない。
-  const missing = [...inCi].filter((name) => !["install", "exec"].includes(name) && !(name in browserChecks) && !scripts.includes(name));
+  const missing = steps.map(([, name]) => name!).filter((name) => !["install", "exec"].includes(name) && !scripts.includes(name));
   expect(missing).toEqual([]);
 });

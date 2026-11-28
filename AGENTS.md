@@ -12,6 +12,16 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 
 ## Verification
 
-Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`. The root `package.json` defines the available build and verification commands. Run the checks for the affected packages during development and the full check before pushing.
+Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`. Use `pnpm test:unit` for individual operations and `pnpm check` before pushing. CI also exercises packed packages and the reference hosts.
+
+| Change | Evidence to keep |
+| --- | --- |
+| Document model, human edits, and agent proposals | Exercise the same editor operations headlessly. Verify conflict reporting, non-conflicting edits, undo/redo, and persistence of content and images. |
+| Public SDK and extensions | Exercise a minimal host with an optional extension. Verify public types and package boundaries. `pnpm package-check` packs the packages and runs the installed SDK outside the workspace. |
+| PPTX import and export | Compare supported content and diagnostics, deterministic output, and native structures using the Open XML SDK. Chromium covers editing an imported deck and recovering from a failed or cancelled import. |
+| Canvas, VS Code, and MCP | Use a real host for input, focus, document discovery, save/reopen, and proposal review. Keep calculations and editor semantics in unit or headless integration tests. |
+| Rendering fidelity and performance | CI compares the screen and PDF paths. Use `pnpm test:powerpoint` with desktop PowerPoint and reference fonts for Office rendering changes. Use the pinned public corpus for importer comparisons and a specified benchmark environment for elapsed-time claims. |
+
+`tools/browser/registry.ts` selects Chromium cases. `tools/testing-policy.ts` distinguishes CI checks from checks that require reference data or a specific environment. The public importer corpus can be prepared with `pnpm import-pptx-prepare --fetch --inheritance --layout`. Use `pnpm import-pptx-convert-check --local-source <directory>` to include the separately archived historical samples.
 
 Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control. Check new dependencies for compatibility with the project's permissive licensing policy.
