@@ -14,6 +14,8 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 
 Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`.
 
+When changing repository tools, follow the [tool contribution guidelines](tools/AGENTS.md).
+
 Start with a failure a host or document author could observe. Choose the reference that can detect it. See [Verification](docs/verification.md) for evidence, prerequisites and acceptance criteria.
 
 Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. Use `pnpm test:unit` for fast feedback and `pnpm check` before pushing. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
