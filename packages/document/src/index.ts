@@ -25,7 +25,7 @@ export interface SaveDocumentOptions {
 
 function checkedDeck(input: unknown): Deck {
   const errors = validateDeck(input).filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`文書が不正または未対応のバージョンです: ${errors.map((e) => e.message).join(" / ")}`);
+  if (errors.length) throw new Error(`Invalid document or unsupported version: ${errors.map((e) => e.message).join(" / ")}`);
   return input as Deck;
 }
 
@@ -39,7 +39,7 @@ const mib = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
 function checkDocumentSize(bytes: number, maxBytes: number): void {
   if (bytes > maxBytes)
     throw new Error(
-      `文書のサイズ（約${mib(bytes)}MiB）が上限（${mib(maxBytes)}MiB）を超えるため保存できません。保存すると開けなくなります。画像を減らすか小さくしてください。`,
+      `Cannot save this document (about ${mib(bytes)} MiB). It exceeds the ${mib(maxBytes)} MiB limit for reopening. Remove or resize images.`,
     );
 }
 
@@ -60,7 +60,7 @@ function saveArchive(
   if (template) put("template-set.json", strToU8(JSON.stringify(template)), 6);
   for (const asset of deck.assets) {
     const bytes = images[asset.id];
-    if (!bytes?.length) throw new Error(`画像のデータがありません: ${asset.id}`);
+    if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
     put(`assets/${asset.id}`, bytes, 0);
   }
   checkDocumentSize(
@@ -79,21 +79,22 @@ export function loadDocument(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMENT_B
 }
 
 function loadArchive(data: Uint8Array, maxBytes: number): Record<string, Uint8Array> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || data.length > maxBytes) throw new Error("文書ファイルのサイズ上限を超えています");
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || data.length > maxBytes)
+    throw new Error("The document file exceeds the size limit.");
   const archive = new DocumentArchive(data, maxBytes);
   return Object.fromEntries(archive.names().map((name) => [name, archive.read(name)]));
 }
 
 function readDocument(parts: Record<string, Uint8Array>): DocumentData {
   const manifest = parts["document.json"];
-  if (!manifest) throw new Error("文書JSONがありません");
+  if (!manifest) throw new Error("Missing document JSON.");
   const input = JSON.parse(strFromU8(manifest));
-  if (input?.format !== "cupptx" || input.version !== 1) throw new Error("未対応の文書ファイル形式です");
+  if (input?.format !== "cupptx" || input.version !== 1) throw new Error("Unsupported document file format.");
   const deck = migrateDeck(input.deck) as Deck;
   const images: Record<string, Uint8Array> = Object.create(null);
   for (const asset of deck.assets) {
     const bytes = parts[`assets/${asset.id}`];
-    if (!bytes?.length) throw new Error(`画像のデータがありません: ${asset.id}`);
+    if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
     images[asset.id] = bytes;
   }
   return { deck, images };
@@ -118,10 +119,10 @@ export function saveTemplateSet(
 export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMENT_BYTES): TemplateSetData {
   const parts = loadArchive(data, maxBytes);
   const metadata = parts["template-set.json"];
-  if (!metadata) throw new Error("テンプレートセットの情報がありません。セット情報を含む文書ファイルを指定してください");
+  if (!metadata) throw new Error("Missing template set information. Select a document containing a template set.");
   const { deck, images } = readDocument(parts);
   const raw = JSON.parse(strFromU8(metadata));
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw) throw new Error("テンプレートセットの情報が不正です");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw) throw new Error("Invalid template set information.");
   const template = { ...raw, deck };
   assertTemplateSet(template);
   return { template: { ...template, deck }, images };
@@ -130,7 +131,7 @@ export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMEN
 /** 再利用用のスライドと、そのスライドで使う画像だけを保存する。 */
 export function saveSlideTemplate(deck: Deck, slideId: string, images: Readonly<Record<string, Uint8Array>>): Uint8Array {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new Error("保存するスライドがありません");
+  if (!slide) throw new Error("No slide to save.");
   const ids = new Set<string>();
   for (const surface of [slide, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
     for (const id of surfaceAssetIds(surface)) ids.add(id);

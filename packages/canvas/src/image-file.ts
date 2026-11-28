@@ -10,7 +10,7 @@ const isSvg = (bytes: Uint8Array) =>
 /** 属性の幅・高さ、なければ viewBox を寸法にする。単位付きは数として読む（比率にだけ使う）。 */
 function svgSize(bytes: Uint8Array, doc: Document): { width: number; height: number } {
   const root = new doc.defaultView!.DOMParser().parseFromString(new TextDecoder().decode(bytes), "image/svg+xml").documentElement;
-  if (root.localName !== "svg") throw new Error("SVGを読めません");
+  if (root.localName !== "svg") throw new Error("Cannot read the SVG.");
   const length = (name: string) => {
     const value = root.getAttribute(name) ?? "";
     return /%\s*$/.test(value) ? Number.NaN : Number.parseFloat(value);
@@ -21,7 +21,7 @@ function svgSize(bytes: Uint8Array, doc: Document): { width: number; height: num
     .map(Number);
   const width = length("width") || box[2]!,
     height = length("height") || box[3]!;
-  if (!(width > 0) || !(height > 0)) throw new Error("SVGの寸法を取得できません");
+  if (!(width > 0) || !(height > 0)) throw new Error("Cannot determine SVG dimensions.");
   return { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
 }
 
@@ -40,7 +40,7 @@ async function decodeImage(file: File, doc: Document, allowSvg: boolean, validat
   else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mimeType = "image/jpeg";
   else if (["GIF87a", "GIF89a"].includes(String.fromCharCode(...bytes.slice(0, 6)))) mimeType = "image/gif";
   else if (allowSvg && isSvg(bytes)) mimeType = "image/svg+xml";
-  else throw new Error(allowSvg ? "PNG・JPEG・GIF・SVGの画像を選んでください" : "PNG・JPEG・GIFの画像を選んでください");
+  else throw new Error(allowSvg ? "Select a PNG, JPEG, GIF, or SVG image." : "Select a PNG, JPEG, or GIF image.");
   if (mimeType === "image/svg+xml") validateSvg?.(bytes);
   const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
   const image = doc.createElement("img");
@@ -51,10 +51,10 @@ async function decodeImage(file: File, doc: Document, allowSvg: boolean, validat
       const size = svgSize(bytes, doc);
       return { bytes, mimeType, pixelWidth: size.width, pixelHeight: size.height };
     }
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error("画像の寸法を取得できません");
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error("Cannot determine image dimensions.");
     return { bytes, mimeType, pixelWidth: image.naturalWidth, pixelHeight: image.naturalHeight };
   } catch {
-    throw new Error("画像を読み込めません。ファイルが壊れていないか確認してください");
+    throw new Error("Cannot read the image. Check the file for corruption.");
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -82,10 +82,10 @@ async function rasterizeSvg(bytes: Uint8Array, size: { width: number; height: nu
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("画像の変換に失敗しました");
+  if (!context) throw new Error("Image conversion failed.");
   context.drawImage(image, 0, 0, width, height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("画像の変換に失敗しました");
+  if (!blob) throw new Error("Image conversion failed.");
   return new Uint8Array(await blob.arrayBuffer());
 }
 

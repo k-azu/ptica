@@ -74,10 +74,10 @@ describe("文書ファイル", () => {
     expect(methods).toEqual({ "document.json": 8, "assets/image": 0 });
   });
   it("画像の欠落を保存時と読み込み時に拒否する", () => {
-    expect(() => saveDocument(deck, {})).toThrow("画像");
+    expect(() => saveDocument(deck, {})).toThrow("image data");
     const parts = unzipSync(saveDocument(deck, images));
     delete parts["assets/image"];
-    expect(() => loadDocument(zipSync(parts))).toThrow("画像");
+    expect(() => loadDocument(zipSync(parts))).toThrow("image data");
   });
   it("不正・未知のスキーマと展開サイズ超過を拒否する", () => {
     const parts = unzipSync(saveDocument(deck, images));
@@ -85,7 +85,7 @@ describe("文書ファイル", () => {
     expect(() => loadDocument(zipSync(parts))).toThrow("Unsupported document schema version");
     expect(() => loadDocument(new Uint8Array([1, 2, 3]))).toThrow();
     const saved = saveDocument(deck, images);
-    expect(() => loadDocument(saved, saved.length)).toThrow("上限");
+    expect(() => loadDocument(saved, saved.length)).toThrow("limit");
   });
 });
 
@@ -107,7 +107,7 @@ it("圧縮データの実展開量と両ヘッダーの宣言サイズを照合�
   const central = view.getUint32(bytes.length - 6, true);
   view.setUint32(22, 10, true);
   view.setUint32(central + 24, 10, true);
-  expect(() => loadDocument(bytes)).toThrow(/展開量/);
+  expect(() => loadDocument(bytes)).toThrow(/expanded size/);
 });
 
 it("各粒度のメタデータをJSONの予約語も解釈せず保存・再読込する", async () => {
@@ -161,12 +161,12 @@ const canSave = (deck: Deck, images: Record<string, Uint8Array>, maxBytes: numbe
 
 it("読み込めない大きさの文書は保存の時点で失敗する", () => {
   const { large, data } = largeDocument(2000);
-  expect(() => saveDocument(large, data, { maxBytes: 1000 })).toThrow("上限");
+  expect(() => saveDocument(large, data, { maxBytes: 1000 })).toThrow("limit");
   // 保存を通る最小の上限でも読み込める。保存と読み込みの判定がずれると、保存した文書を開けなくなる。
   let limit = 2000;
   while (!canSave(large, data, limit)) limit++;
   const saved = saveDocument(large, data, { maxBytes: limit });
   expect(loadDocument(saved, limit).images.big!.length).toBe(2000);
-  expect(() => loadDocument(saved, limit - 1)).toThrow("上限");
+  expect(() => loadDocument(saved, limit - 1)).toThrow("limit");
   expect(DEFAULT_MAX_DOCUMENT_BYTES).toBe(1024 * 1024 * 1024);
 });

@@ -13,15 +13,14 @@ function partName(name: string): string {
     name.split("/").some((p) => !p || p === "." || p === "..") ||
     [...name].some((c) => c.charCodeAt(0) < 32)
   )
-    throw new Error("文書ZIPのファイル名が不正です");
+    throw new Error("Invalid ZIP filename.");
   return name;
 }
 const partKey = (name: string) => name;
 function utf8(bytes: Uint8Array, _context: string): string {
   const name = strFromU8(bytes);
   const encoded = strToU8(name);
-  if (encoded.length !== bytes.length || encoded.some((b, i) => b !== bytes[i]))
-    throw new Error("文書ZIPのファイル名がUTF-8ではありません");
+  if (encoded.length !== bytes.length || encoded.some((b, i) => b !== bytes[i])) throw new Error("ZIP filenames must use UTF-8.");
   return name;
 }
 
@@ -52,9 +51,10 @@ export class DocumentArchive {
   constructor(bytes: Uint8Array, maxBytes: number) {
     this.bytes = bytes;
     this.limits = { compressedBytes: maxBytes, expandedBytes: maxBytes, files: 10000 };
-    if (bytes.length > this.limits.compressedBytes) throw new ArchiveError("limit-exceeded", "文書の圧縮サイズが上限を超えています");
+    if (bytes.length > this.limits.compressedBytes)
+      throw new ArchiveError("limit-exceeded", "The compressed document exceeds the size limit.");
     if (bytes[0] === 0xd0 && bytes[1] === 0xcf)
-      throw new ArchiveError("unsupported-format", "暗号化されたOfficeファイル・旧PPT形式には対応していません");
+      throw new ArchiveError("unsupported-format", "Encrypted Office files and legacy PPT files are unsupported.");
     this.index();
   }
 
@@ -72,8 +72,8 @@ export class DocumentArchive {
     if (this.failed) throw this.failed;
     const key = partKey(name);
     const entry = this.entries.get(key);
-    if (!entry) throw new ArchiveError("missing-part", `部品がありません: ${name}`, name);
-    if (entry.size > maxBytes) throw new ArchiveError("limit-exceeded", "部品のサイズが上限を超えています", name);
+    if (!entry) throw new ArchiveError("missing-part", `Missing archive part: ${name}`, name);
+    if (entry.size > maxBytes) throw new ArchiveError("limit-exceeded", "The archive part exceeds the size limit.", name);
     const cached = this.cache.get(key);
     if (cached) return cached;
     this.stats.reads++;
@@ -84,8 +84,9 @@ export class DocumentArchive {
       // 宣言サイズを偽装したデータも、次の圧縮チャンクを与える前に止める。
       this.stats.expandedBytes += chunk.length;
       if (this.stats.expandedBytes > this.limits.expandedBytes || used + chunk.length > maxBytes)
-        throw new ArchiveError("limit-exceeded", "実際の展開量が上限を超えています", name);
-      if (used + chunk.length > entry.size) throw new ArchiveError("invalid-archive", "展開量がZIPの宣言サイズを超えています", name);
+        throw new ArchiveError("limit-exceeded", "The actual expanded size exceeds the limit.", name);
+      if (used + chunk.length > entry.size)
+        throw new ArchiveError("invalid-archive", "The expanded size exceeds the declared ZIP size.", name);
       output.set(chunk, used);
       used += chunk.length;
       for (const byte of chunk) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff]!;
@@ -97,7 +98,7 @@ export class DocumentArchive {
       } else {
         const inflater = new Inflate(receive);
         const end = entry.start + entry.compressedSize;
-        if (!entry.compressedSize) throw new ArchiveError("invalid-archive", "圧縮データが空です", name);
+        if (!entry.compressedSize) throw new ArchiveError("invalid-archive", "Empty compressed data.", name);
         // 大きな画像で小チャンクごとの履歴バッファのコピーが増えすぎるのを防ぐ。
         // 小さい宣言サイズでは1KiBを維持し、サイズ偽装も早く停止する。
         const chunkBytes = entry.size < 65536 ? 1024 : 8192;
@@ -109,10 +110,10 @@ export class DocumentArchive {
         }
       }
       if (used !== entry.size || (crc ^ 0xffffffff) >>> 0 !== entry.crc)
-        throw new ArchiveError("invalid-archive", "部品の展開サイズまたはCRCが一致しません", name);
+        throw new ArchiveError("invalid-archive", "The expanded size or CRC differs from the archive entry.", name);
     } catch (error) {
       this.failed =
-        error instanceof ArchiveError ? error : new ArchiveError("invalid-archive", `ZIPの展開に失敗しました: ${String(error)}`, name);
+        error instanceof ArchiveError ? error : new ArchiveError("invalid-archive", `Cannot decompress ZIP: ${String(error)}`, name);
       throw this.failed;
     }
     this.cache.set(key, output);
@@ -126,7 +127,7 @@ export class DocumentArchive {
       throw new ArchiveError("invalid-archive", message);
     };
     const range = (offset: number, size: number, end = bytes.length) => {
-      if (offset < 0 || size < 0 || offset + size > end) fail("ZIPのヘッダーまたはデータが切れています");
+      if (offset < 0 || size < 0 || offset + size > end) fail("Truncated ZIP header or data.");
     };
     const u16 = (offset: number) => {
       range(offset, 2);
@@ -143,7 +144,7 @@ export class DocumentArchive {
         const id = u16(at),
           size = u16(at + 2);
         range(at + 4, size, end);
-        if (id === 1) throw new ArchiveError("unsupported-format", "ZIP64には対応していません");
+        if (id === 1) throw new ArchiveError("unsupported-format", "ZIP64 is unsupported.");
         at += 4 + size;
       }
     };
@@ -154,22 +155,22 @@ export class DocumentArchive {
         break;
       }
     }
-    if (eocd < 0) fail("ZIPの終端レコードがありません");
+    if (eocd < 0) fail("Missing end-of-central-directory record.");
     const count = u16(eocd + 10),
       size = u32(eocd + 12),
       start = u32(eocd + 16);
     if (count === 0xffff || size === 0xffffffff || start === 0xffffffff)
-      throw new ArchiveError("unsupported-format", "ZIP64には対応していません");
+      throw new ArchiveError("unsupported-format", "ZIP64 is unsupported.");
     if (u16(eocd + 4) || u16(eocd + 6) || u16(eocd + 8) !== count)
-      throw new ArchiveError("unsupported-format", "分割ZIPには対応していません");
-    if (count > this.limits.files) throw new ArchiveError("limit-exceeded", "ZIP内のファイル数が上限を超えています");
-    if (start + size !== eocd) fail("ZIPの中央ディレクトリの範囲が不正です");
+      throw new ArchiveError("unsupported-format", "Multi-disk ZIP archives are unsupported.");
+    if (count > this.limits.files) throw new ArchiveError("limit-exceeded", "The archive exceeds the file count limit.");
+    if (start + size !== eocd) fail("Invalid ZIP central directory bounds.");
     const names = new Set<string>();
     const spans: [number, number][] = [];
     let at = start;
     for (let i = 0; i < count; i++) {
       range(at, 46, eocd);
-      if (u32(at) !== 0x02014b50) fail("ZIPの中央ディレクトリが不正です");
+      if (u32(at) !== 0x02014b50) fail("Invalid ZIP central directory.");
       const flags = u16(at + 8),
         method = u16(at + 10),
         crc = u32(at + 16);
@@ -180,30 +181,30 @@ export class DocumentArchive {
         commentLength = u16(at + 32),
         local = u32(at + 42);
       if (compressedSize === 0xffffffff || originalSize === 0xffffffff || local === 0xffffffff)
-        throw new ArchiveError("unsupported-format", "ZIP64には対応していません");
+        throw new ArchiveError("unsupported-format", "ZIP64 is unsupported.");
       if (flags & ~0x080e || (method !== 0 && method !== 8) || u16(at + 34))
-        throw new ArchiveError("unsupported-format", "ZIPの暗号化・圧縮方式に対応していません");
+        throw new ArchiveError("unsupported-format", "Unsupported ZIP encryption or compression method.");
       range(at + 46, nameLength + extraLength + commentLength, eocd);
       const rawName = bytes.subarray(at + 46, at + 46 + nameLength);
       if (!(flags & 0x800) && rawName.some((byte) => byte >= 128))
-        throw new ArchiveError("unsupported-format", "UTF-8以外のZIP部品名には対応していません");
-      const decoded = utf8(rawName, "ZIP部品名");
+        throw new ArchiveError("unsupported-format", "ZIP part names must use UTF-8.");
+      const decoded = utf8(rawName, "ZIP part name");
       const directory = decoded.endsWith("/");
       const name = partName(directory ? decoded.slice(0, -1) : decoded);
       const key = partKey(name);
-      if (names.has(key)) fail(`ZIP内の部品名が重複しています: ${name}`);
+      if (names.has(key)) fail(`Duplicate ZIP part name: ${name}`);
       names.add(key);
       extra(at + 46 + nameLength, extraLength);
       this.stats.declaredBytes += originalSize;
       if (this.stats.declaredBytes > this.limits.expandedBytes)
-        throw new ArchiveError("limit-exceeded", "ZIPの宣言展開量が上限を超えています");
+        throw new ArchiveError("limit-exceeded", "The declared expanded size exceeds the limit.");
       range(local, 30, start);
       if (u32(local) !== 0x04034b50 || u16(local + 6) !== flags || u16(local + 8) !== method || u16(local + 26) !== nameLength)
-        fail("ZIPのローカルヘッダーと中央ディレクトリが一致しません");
+        fail("The ZIP local header differs from the central directory.");
       const localExtra = u16(local + 28),
         dataStart = local + 30 + nameLength + localExtra;
       range(local + 30, nameLength + localExtra, start);
-      if (rawName.some((byte, index) => byte !== bytes[local + 30 + index])) fail("ZIPの部品名がヘッダー間で一致しません");
+      if (rawName.some((byte, index) => byte !== bytes[local + 30 + index])) fail("ZIP part names differ between headers.");
       extra(local + 30 + nameLength, localExtra);
       for (const [offset, expected] of [
         [14, crc],
@@ -211,7 +212,7 @@ export class DocumentArchive {
         [22, originalSize],
       ] as const) {
         const actual = u32(local + offset);
-        if (actual !== expected && (!(flags & 8) || actual !== 0)) fail("ZIPのサイズまたはCRCがヘッダー間で一致しません");
+        if (actual !== expected && (!(flags & 8) || actual !== 0)) fail("ZIP sizes or CRCs differ between headers.");
       }
       range(dataStart, compressedSize, start);
       let dataEnd = dataStart + compressedSize;
@@ -224,18 +225,18 @@ export class DocumentArchive {
             u32(dataEnd + skip + 4) === compressedSize &&
             u32(dataEnd + skip + 8) === originalSize,
         );
-        if (descriptor === undefined) fail("ZIPのデータ記述子が一致しません");
+        if (descriptor === undefined) fail("ZIP data descriptor mismatch.");
         dataEnd += descriptor! + 12;
       }
-      if (method === 0 && compressedSize !== originalSize) fail("非圧縮部品のサイズが一致しません");
-      if (directory && originalSize) fail("ZIPディレクトリにデータが含まれています");
+      if (method === 0 && compressedSize !== originalSize) fail("Stored ZIP part size mismatch.");
+      if (directory && originalSize) fail("ZIP directory contains file data.");
       spans.push([local, dataEnd]);
       if (!directory) this.entries.set(key, { name, method, start: dataStart, size: originalSize, compressedSize, crc });
       at += 46 + nameLength + extraLength + commentLength;
     }
-    if (at !== eocd) fail("ZIPの中央ディレクトリの件数が一致しません");
+    if (at !== eocd) fail("ZIP central directory entry count mismatch.");
     spans.sort((a, b) => a[0] - b[0]);
-    for (let i = 1; i < spans.length; i++) if (spans[i]![0] < spans[i - 1]![1]) fail("ZIP部品のデータ領域が重なっています");
+    for (let i = 1; i < spans.length; i++) if (spans[i]![0] < spans[i - 1]![1]) fail("ZIP part data regions overlap.");
     this.stats.entries = count;
   }
 }

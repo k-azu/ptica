@@ -25,9 +25,9 @@ it("名前・テーマ・複数レイアウト・画像を決定的に保存し�
 it("メタ情報・画像の欠落、不正な版、サイズ上限で拒否する", () => {
   const data = sample(),
     bytes = saveTemplateSet(data.template, data.images);
-  expect(() => loadTemplateSet(saveDocument(data.template.deck, data.images))).toThrow("情報がありません");
-  expect(() => saveTemplateSet(data.template, {})).toThrow("画像");
-  expect(() => loadTemplateSet(bytes, 10)).toThrow("上限");
+  expect(() => loadTemplateSet(saveDocument(data.template.deck, data.images))).toThrow("Missing template set information");
+  expect(() => saveTemplateSet(data.template, {})).toThrow("image data");
+  expect(() => loadTemplateSet(bytes, 10)).toThrow("limit");
   for (const patch of [{ version: data.template.version + 1 }, { layouts: [{ slideId: "missing", name: "表紙" }] }, { deck: {} }]) {
     const parts = unzipSync(bytes);
     const { deck: _, ...metadata } = data.template;
@@ -36,5 +36,5 @@ it("メタ情報・画像の欠落、不正な版、サイズ上限で拒否す�
   }
   const parts = unzipSync(bytes);
   delete parts["assets/image"];
-  expect(() => loadTemplateSet(zipSync(parts))).toThrow("画像");
+  expect(() => loadTemplateSet(zipSync(parts))).toThrow("image data");
 });

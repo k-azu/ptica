@@ -165,8 +165,8 @@ it("上限を超える文書は保存を失敗させ、ディスクの文書を�
   };
   const doc = new ArchiveDocument(path, bytes, storage, undefined, 4000);
   doc.edit(small.deck, { big: new Uint8Array(5000).fill(1) });
-  await expect(doc.save()).rejects.toThrow("保存できません");
-  await expect(doc.saveAs(uri("/other.cupptx"))).rejects.toThrow("保存できません");
+  await expect(doc.save()).rejects.toThrow("Cannot save");
+  await expect(doc.saveAs(uri("/other.cupptx"))).rejects.toThrow("Cannot save");
   expect(storage.write).not.toHaveBeenCalled();
   expect(files.get(path.toString())).toBe(bytes);
   expect(doc.isDirty).toBe(true);

@@ -46,7 +46,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
       frame: { x: 50, y: 50, width: 200, height: 100 },
       mode: "cover",
     };
-    await assert.rejects(() => call("propose_image", { ...input, path: "broken.png" }), /PNG・JPEG・GIF/);
+    await assert.rejects(() => call("propose_image", { ...input, path: "broken.png" }), /PNG, JPEG, (?:GIF, or SVG|or GIF)/);
     assert.deepEqual(await read(), initial);
     const proposal = (await call("propose_image", input)) as { proposalId: string; assetId: string };
     const preview = await read(proposal.proposalId);
@@ -176,7 +176,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
           label: "SVGの検証",
           edits: [{ ...inline, content: { ...inline.content, svg: unsafe } }],
         }),
-      /SVGにイベント属性/,
+      /SVG must omit event handlers/,
     );
     const standalone = (await call("propose_image", {
       ...input,

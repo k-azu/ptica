@@ -46,7 +46,7 @@ export async function layoutView(
 
 /** 提案の文字量に合わせて自動調整の枠を伸ばす操作。 */
 export async function measureView(proposal: ProposalPreview): Promise<Operation[]> {
-  if (!proposal.preview) throw new Error("提案が競合しています");
+  if (!proposal.preview) throw new Error("The proposal conflicts with a document change.");
   await document.fonts.ready;
   return deriveTextLayout(proposal.preview, proposal.changes, { document });
 }
