@@ -11,6 +11,18 @@ import { requestedNote, requests, type Task } from "./tasks.ts";
 export type Actor = "reference" | "claude" | "codex";
 const instructions =
   "Use only the Ptica MCP tools to edit the open presentation. Leave the proposal for the user to approve. End with just the single proposal ID you recommend.";
+// CLI prompts are passed as arguments. Codex also reads piped input until EOF before starting a turn.
+export async function runCli(command: string, args: string[], directory: string, signal: AbortSignal) {
+  const result = promisify(execFile)(command, args, {
+    cwd: directory,
+    signal,
+    maxBuffer: 8 * 1024 * 1024,
+    killSignal: "SIGKILL",
+  });
+  result.child.stdin?.end();
+  return result;
+}
+
 export async function runActor(
   actor: Actor,
   model: string,
@@ -21,11 +33,9 @@ export async function runActor(
 ) {
   if (actor === "reference") return reference(task, server, signal);
   const prompt = `${instructions}\n\n${requests[task]}`;
-  const options = { cwd: directory, signal, maxBuffer: 8 * 1024 * 1024, killSignal: "SIGKILL" as const };
-  const exec = promisify(execFile);
   if (actor === "claude") {
     const config = JSON.stringify({ mcpServers: { ptica: server } });
-    const { stdout } = await exec(
+    const { stdout } = await runCli(
       "claude",
       [
         "-p",
@@ -46,7 +56,8 @@ export async function runActor(
         instructions,
         requests[task],
       ],
-      options,
+      directory,
+      signal,
     );
     const output = JSON.parse(stdout);
     if (output.is_error || typeof output.result !== "string") throw new Error("Claude did not complete the trial.");
@@ -90,7 +101,7 @@ export async function runActor(
     join(directory, "answer.txt"),
     prompt,
   ];
-  await exec("codex", args, options);
+  await runCli("codex", args, directory, signal);
   return readFile(join(directory, "answer.txt"), "utf8");
 }
 async function reference(task: Task, server: { command: string; args: string[] }, signal: AbortSignal) {
