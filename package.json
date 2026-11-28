@@ -15,6 +15,7 @@
     "example": "node packages/ooxml/examples/basic.ts",
     "gen-schema": "node tools/gen-schema.ts",
     "gen-public-api": "node tools/public-api.ts",
+    "package-check": "pnpm build && node tools/package-contents.ts",
     "check-licenses": "node tools/check-licenses.ts",
     "validate-pptx": "dotnet run --project tools/ooxml-validate --",
     "visual": "node tools/visual/run.ts",

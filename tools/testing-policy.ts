@@ -2,6 +2,7 @@ import { checks as browserChecks } from "./browser/registry.ts";
 
 // AはCI、Cは資料・フォント・基準環境が必要な検証。ブラウザの分類はランナーと共有する。
 export const standaloneChecks = {
+  "package-check": "A",
   "browser-check": "A",
   "core-retention-check": "A",
   "vscode:check": "A",

@@ -65,13 +65,13 @@ test("authoring-check", async ({ context }) => {
   await setEditorProperty(page, "横幅(cm)", "4");
   await setEditorProperty(page, "高さ(cm)", "1.6");
   // はみ出しは書式パネルの先頭の問題の通知に出す。
-  assert.ok(await page.locator(".pg-issue").getByText("Text overflows the frame.", { exact: true }).count());
+  assert.ok(await page.locator(".pg-issue").getByText("text overflows the frame", { exact: true }).count());
   await (await panelField(page, "テキストの自動調整")).selectOption("resizeShape");
   await page.waitForFunction((id) => {
     const pg = window.playground;
     return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === id)!.frame.cy > 576000;
   }, textId);
-  await page.locator(".pg-issue").getByText("Text overflows the frame.", { exact: true }).waitFor({ state: "hidden" });
+  await page.locator(".pg-issue").getByText("text overflows the frame", { exact: true }).waitFor({ state: "hidden" });
   await click("元に戻す");
   await (await panelField(page, "テキストの自動調整")).selectOption("shrinkText");
   await page.waitForFunction(() => !document.querySelector('.pg-issue[data-severity="error"]'));

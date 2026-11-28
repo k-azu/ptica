@@ -24,6 +24,7 @@ jobs:
       - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm package-check
 
   # 実ブラウザでの編集操作・Undo/Redo・フォーカス・保存・PPTX出力と、入力1回の仕事の回数。
   browser:

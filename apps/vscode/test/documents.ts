@@ -110,7 +110,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
       (error: unknown) =>
         error instanceof ToolError &&
         error.body.code === "stale-version" &&
-        error.message.includes(`版 ${accepted.version} で承認されています`),
+        error.message.includes(`was accepted at version ${accepted.version}`),
     );
     const snapshot = (await call(name, { ...args, version: accepted.version })) as { version: number };
     assert.equal(snapshot.version, accepted.version);
