@@ -1,0 +1,243 @@
+// テキストの位置と置き換え。
+//
+// 位置はテキスト全体を通した整数（UTF-16 のコード単位）で表す。
+// 段落の区切りと段落内の改行（LineBreak）はそれぞれ1として数える。
+//
+//   "ab" | "c"  → 位置 0 a 1 b 2 ¶ 3 c 4
+
+import type { Deck, Inline, Paragraph, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
+import { mapElementTextBodies } from "./element-traits.ts";
+
+export class TextRangeError extends Error {
+  readonly code = "invalid-range";
+}
+
+export function inlineLength(inline: Inline): number {
+  return inline.type === "text" ? inline.text.length : 1;
+}
+
+export function paragraphLength(p: Paragraph): number {
+  let n = 0;
+  for (const i of p.inlines) n += inlineLength(i);
+  return n;
+}
+
+export function textLength(body: TextBody): number {
+  return body.paragraphs.reduce((n, p) => n + paragraphLength(p), 0) + body.paragraphs.length - 1;
+}
+
+/** 位置を「段落の番号」と「段落内の位置」に変換する。 */
+export function resolvePosition(body: TextBody, pos: number): { index: number; offset: number } {
+  if (!Number.isInteger(pos) || pos < 0) throw new TextRangeError(`位置が不正です: ${pos}`);
+  let start = 0;
+  for (let index = 0; index < body.paragraphs.length; index++) {
+    const len = paragraphLength(body.paragraphs[index]!);
+    if (pos <= start + len) {
+      const offset = pos - start;
+      assertNotInsideSurrogate(body.paragraphs[index]!, offset);
+      return { index, offset };
+    }
+    start += len + 1;
+  }
+  throw new TextRangeError(`位置がテキストの長さを超えています: ${pos}`);
+}
+
+/** 段落の先頭の位置。 */
+export function paragraphStart(body: TextBody, index: number): number {
+  let start = 0;
+  for (let i = 0; i < index; i++) start += paragraphLength(body.paragraphs[i]!) + 1;
+  return start;
+}
+
+function assertNotInsideSurrogate(p: Paragraph, offset: number): void {
+  let start = 0;
+  for (const inline of p.inlines) {
+    const len = inlineLength(inline);
+    if (inline.type === "text" && offset > start && offset < start + len) {
+      const code = inline.text.charCodeAt(offset - start);
+      if (code >= 0xdc00 && code <= 0xdfff) throw new TextRangeError("サロゲートペアの途中は指定できません");
+    }
+    start += len;
+  }
+}
+
+/** 段落内の [from, to) のインライン要素を、テキストを分割して取り出す。 */
+export function sliceInlines(inlines: Inline[], from: number, to: number): Inline[] {
+  const out: Inline[] = [];
+  let start = 0;
+  for (const inline of inlines) {
+    const len = inlineLength(inline);
+    const end = start + len;
+    if (end > from && start < to) {
+      if (inline.type === "text") {
+        const text = inline.text.slice(Math.max(0, from - start), Math.min(len, to - start));
+        if (text) out.push({ ...inline, text });
+      } else {
+        out.push(inline);
+      }
+    }
+    start = end;
+  }
+  return out;
+}
+
+/**
+ * [from, to) の内容を段落の配列として取り出す。
+ * 先頭の段落はインライン要素だけが意味を持つ（置き換え時に元の段落の書式が使われる）。
+ * 2つ目以降の段落は書式も含めて意味を持つ。
+ */
+export function extractText(body: TextBody, from: number, to: number): Paragraph[] {
+  const a = resolvePosition(body, from);
+  const b = resolvePosition(body, to);
+  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  const pa = body.paragraphs[a.index]!;
+  if (a.index === b.index) return [{ ...pa, inlines: sliceInlines(pa.inlines, a.offset, b.offset) }];
+  const pb = body.paragraphs[b.index]!;
+  return [
+    { ...pa, inlines: sliceInlines(pa.inlines, a.offset, paragraphLength(pa)) },
+    ...body.paragraphs.slice(a.index + 1, b.index),
+    { ...pb, inlines: sliceInlines(pb.inlines, 0, b.offset) },
+  ];
+}
+
+/** 段落の配列としての内容の長さ（段落の区切りを含む）。 */
+export function fragmentLength(paragraphs: Paragraph[]): number {
+  return paragraphs.reduce((n, p) => n + paragraphLength(p), 0) + paragraphs.length - 1;
+}
+
+/**
+ * [from, to) を段落の配列で置き換える。
+ *
+ * - 1段落: 元の段落の書式のまま、範囲の前後をつないで内容を差し込む
+ * - n段落: 先頭は元の段落の書式、2つ目以降はそれぞれの書式を使う。
+ *   最後の段落の後ろに、範囲の後ろの内容が続く
+ *
+ * extractText で取り出した内容で置き換えると元に戻る（Undo に使う）。
+ */
+export function replaceText(body: TextBody, from: number, to: number, fragment: Paragraph[]): TextBody {
+  if (fragment.length === 0) throw new TextRangeError("置き換える内容には少なくとも1つの段落が必要です");
+  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  const a = resolvePosition(body, from);
+  const b = resolvePosition(body, to);
+  const pa = body.paragraphs[a.index]!;
+  const pb = body.paragraphs[b.index]!;
+  const head = sliceInlines(pa.inlines, 0, a.offset);
+  const tail = sliceInlines(pb.inlines, b.offset, paragraphLength(pb));
+
+  let replaced: Paragraph[];
+  if (fragment.length === 1) {
+    replaced = [{ ...pa, inlines: [...head, ...fragment[0]!.inlines, ...tail] }];
+  } else {
+    const last = fragment.at(-1)!;
+    replaced = [
+      { ...pa, inlines: [...head, ...fragment[0]!.inlines] },
+      ...fragment.slice(1, -1),
+      { ...last, inlines: [...last.inlines, ...tail] },
+    ];
+  }
+  return {
+    ...body,
+    paragraphs: [...body.paragraphs.slice(0, a.index), ...replaced.map(normalizeParagraph), ...body.paragraphs.slice(b.index + 1)],
+  };
+}
+
+export type TextStylePatch = Partial<Omit<TextStyle, "link" | "fonts">> & {
+  fonts?: Partial<TextStyle["fonts"]>;
+  link?: NonNullable<TextStyle["link"]> | null;
+};
+
+/** [from, to) の文字の書式を変える。段落の書式（段落末の書式を含む）は変えない。 */
+export function formatText(body: TextBody, from: number, to: number, patch: TextStylePatch): TextBody {
+  const fragment = extractText(body, from, to).map((p) => ({
+    ...p,
+    inlines: p.inlines.map((i) => ({ ...i, style: applyStylePatch(i.style, patch) })),
+  }));
+  // 書式は先頭以外の段落の書式も含めて fragment から取られるが、extractText は元の書式を持つので変わらない。
+  return replaceText(body, from, to, fragment);
+}
+
+export function applyStylePatch(style: TextStyle, patch: TextStylePatch): TextStyle {
+  const { link, fonts, ...rest } = patch;
+  const out: TextStyle = { ...style, ...rest, fonts: { ...style.fonts, ...fonts } };
+  if (link === null) delete out.link;
+  else if (link !== undefined) out.link = link;
+  return out;
+}
+
+/** 隣り合う同じ書式のテキストを1つにまとめ、空のテキストを除く。 */
+export function normalizeParagraph(p: Paragraph): Paragraph {
+  const inlines: Inline[] = [];
+  for (const inline of p.inlines) {
+    if (inline.type === "text" && inline.text === "") continue;
+    const prev = inlines.at(-1);
+    if (prev?.type === "text" && inline.type === "text" && sameStyle(prev.style, inline.style)) {
+      inlines[inlines.length - 1] = { ...prev, text: prev.text + inline.text };
+    } else {
+      inlines.push(inline);
+    }
+  }
+  return inlines.length === p.inlines.length && inlines.every((x, i) => x === p.inlines[i]) ? p : { ...p, inlines };
+}
+
+export function normalizeTextBody(body: TextBody): TextBody {
+  const paragraphs = body.paragraphs.map(normalizeParagraph);
+  return paragraphs.every((p, i) => p === body.paragraphs[i]) ? body : { ...body, paragraphs };
+}
+
+/** ドキュメント中のすべてのテキストを正規化する。編集を始める前に一度だけ行う。 */
+export function normalizeDeck(deck: Deck): Deck {
+  const element = (el: SlideElement): SlideElement =>
+    el.type === "group" ? { ...el, children: el.children.map(element) } : mapElementTextBodies(el, normalizeTextBody);
+  return { ...deck, slides: deck.slides.map((s) => ({ ...s, elements: s.elements.map(element) })) };
+}
+
+/** 位置 pos の直前の文字の書式。段落の先頭なら直後の文字、空の段落なら段落末の書式。 */
+export function styleAt(body: TextBody, pos: number): TextStyle {
+  const { index, offset } = resolvePosition(body, pos);
+  const p = body.paragraphs[index]!;
+  let start = 0;
+  let after: TextStyle | undefined;
+  for (const inline of p.inlines) {
+    const end = start + inlineLength(inline);
+    if (offset > start && offset <= end) return inline.style;
+    if (offset <= start && !after) after = inline.style;
+    start = end;
+  }
+  return after ?? p.endStyle;
+}
+
+export function sameStyle(a: TextStyle, b: TextStyle): boolean {
+  // 入力はTextStyleのスキーマで検証済み。段落の正規化で毎回JSONを生成・整列する費用を避ける。
+  return (
+    a === b ||
+    (a.lang === b.lang &&
+      a.size === b.size &&
+      a.bold === b.bold &&
+      a.italic === b.italic &&
+      a.caps === b.caps &&
+      a.underline === b.underline &&
+      a.strike === b.strike &&
+      a.baseline === b.baseline &&
+      a.characterSpacing === b.characterSpacing &&
+      a.kerning === b.kerning &&
+      a.color.kind === b.color.kind &&
+      a.color.value === b.color.value &&
+      a.color.alpha === b.color.alpha &&
+      a.fonts.latin.kind === b.fonts.latin.kind &&
+      a.fonts.latin.value === b.fonts.latin.value &&
+      a.fonts.eastAsian.kind === b.fonts.eastAsian.kind &&
+      a.fonts.eastAsian.value === b.fonts.eastAsian.value &&
+      a.link?.url === b.link?.url)
+  );
+}
+
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`)
+    .join(",")}}`;
+}

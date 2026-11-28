@@ -1,0 +1,95 @@
+import { applyOperation, createEmptyDeck, type Deck, duplicateSlide, type Operation, sameJson, surfaceAssetIds } from "@ptica/core/engine";
+import { basicDocumentCodec } from "./document-codec.ts";
+import { planSlideImport } from "./slide-import-plan.ts";
+
+export const SLIDE_CLIPBOARD = "application/x-cupptx-slides";
+export const SLIDE_CLIPBOARD_PREFIX = "cupptx-slides:";
+const MAX_BYTES = 100 * 1024 * 1024;
+
+export function encodeSlides(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
+  const selected = new Set(ids);
+  const slides = deck.slides.filter((s) => selected.has(s.id));
+  if (!slides.length || slides.length !== selected.size) throw new Error("コピーするスライドを選んでください");
+  const layouts = (deck.masterLayouts ?? []).filter((l) => slides.some((s) => s.masterLayoutId === l.id));
+  const masters = (deck.masters ?? []).filter((m) => layouts.some((l) => l.masterId === m.id));
+  const assets = new Set([...slides, ...layouts, ...masters].flatMap((s) => surfaceAssetIds(s)));
+  const snapshot: Deck = {
+    ...createEmptyDeck(),
+    slideSize: deck.slideSize,
+    theme: deck.theme,
+    ...(deck.strictFirstAndLastChars !== undefined ? { strictFirstAndLastChars: deck.strictFirstAndLastChars } : {}),
+    masters,
+    masterLayouts: layouts,
+    assets: deck.assets.filter((a) => assets.has(a.id)),
+    slides,
+  };
+  const data = codec.saveDocument(snapshot, images, { maxBytes: MAX_BYTES });
+  let raw = "";
+  for (let i = 0; i < data.length; i += 4096) raw += String.fromCharCode(...data.subarray(i, i + 4096));
+  return SLIDE_CLIPBOARD_PREFIX + btoa(raw);
+}
+
+export function decodeSlides(deck: Deck, images: Record<string, Uint8Array>, text: string, index: number, codec = basicDocumentCodec) {
+  if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX) || text.length > Math.ceil(MAX_BYTES / 3) * 4 + SLIDE_CLIPBOARD_PREFIX.length)
+    throw new Error("cupptxのスライドクリップボードではありません");
+  const source = codec.loadDocument(
+    Uint8Array.from(atob(text.slice(SLIDE_CLIPBOARD_PREFIX.length)), (c) => c.charCodeAt(0)),
+    MAX_BYTES,
+  );
+  if (!source.deck.slides.length) throw new Error("貼り付けるスライドがありません");
+  if (deck.slideSize.cx !== source.deck.slideSize.cx || deck.slideSize.cy !== source.deck.slideSize.cy)
+    throw new Error("スライド寸法が異なるため貼り付けできません");
+  const compatible =
+    sameJson(deck.theme, source.deck.theme) &&
+    deck.strictFirstAndLastChars === source.deck.strictFirstAndLastChars &&
+    source.deck.masters?.every((m) =>
+      sameJson(
+        m,
+        deck.masters?.find((v) => v.id === m.id),
+      ),
+    ) &&
+    source.deck.masterLayouts?.every((l) =>
+      sameJson(
+        l,
+        deck.masterLayouts?.find((v) => v.id === l.id),
+      ),
+    ) &&
+    source.deck.assets.every((a) => {
+      const bytes = images[a.id],
+        original = source.images[a.id]!;
+      return (
+        sameJson(
+          a,
+          deck.assets.find((v) => v.id === a.id),
+        ) &&
+        bytes?.length === original.length &&
+        bytes.every((b, i) => b === original[i])
+      );
+    });
+  const prefix = `paste-${crypto.randomUUID()}-`;
+  // 同じ原本と画像がある資料ではレイアウト参照を保ち、コピー後の本文変更は取り込まない。
+  if (compatible) {
+    const operations: Operation[] = [];
+    for (const [i, slide] of source.deck.slides.entries()) {
+      const snapshot = { ...slide, id: `${prefix}s${i}` };
+      const copied = duplicateSlide({ ...deck, slides: [...deck.slides, snapshot] }, snapshot.id);
+      for (const op of copied) {
+        const next = op.type === "insertSlide" ? { ...op, index: index + i } : op;
+        operations.push(next);
+        deck = applyOperation(deck, next).deck;
+      }
+    }
+    return { operations, images: {} as Record<string, Uint8Array> };
+  }
+  const result = planSlideImport(
+    deck,
+    source.deck,
+    source.deck.slides.map((s) => s.id),
+    index,
+    prefix,
+  );
+  return {
+    operations: result.operations,
+    images: Object.fromEntries(Object.entries(result.assetIds).map(([id, original]) => [id, source.images[original]!])),
+  };
+}

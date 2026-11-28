@@ -1,0 +1,41 @@
+{
+  "name": "@ptica/extension-chart",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./renderer": "./src/chart.ts",
+    "./pptx": "./src/pptx.ts"
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/drawingml": "workspace:*",
+    "typebox": "1.4.3",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/ooxml": "workspace:*"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./renderer": {
+        "types": "./dist/chart.d.ts",
+        "default": "./dist/chart.js"
+      },
+      "./pptx": {
+        "types": "./dist/pptx.d.ts",
+        "default": "./dist/pptx.js"
+      }
+    }
+  },
+  "devDependencies": {
+    "@ptica/extension-office": "workspace:*"
+  }
+}

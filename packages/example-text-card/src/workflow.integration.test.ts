@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+
+import { SlideCanvas } from "@ptica/canvas";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { createEmptyDeck, createFrame, createSlide, Editor, getTextBody, setPlainText } from "@ptica/extension-office/model";
+import { exportPptx } from "@ptica/extension-office/pptx";
+import { createDeckTools } from "@ptica/llm-tools";
+import { strFromU8, unzipSync } from "fflate";
+import { afterEach, expect, it } from "vitest";
+import { createTextCard, createTextCardExtensions } from "./index.ts";
+import { createTextCardRenderers, textCardPlugin } from "./ui.ts";
+
+const mounted: SlideCanvas[] = [];
+afterEach(() => {
+  for (const canvas of mounted.splice(0)) canvas.dispose();
+  document.body.replaceChildren();
+});
+function sample() {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createTextCard("card", createFrame(100000, 100000, 4000000, 2200000))]));
+  return deck;
+}
+function setup() {
+  const editor = new Editor(sample(), { extensions: createTextCardExtensions() });
+  const root = document.createElement("div");
+  document.body.append(root);
+  const canvas = new SlideCanvas(root, { editor, customRenderers: createTextCardRenderers(), plugins: [textCardPlugin] });
+  mounted.push(canvas);
+  return { editor, root, canvas, tools: createDeckTools(editor) };
+}
+function plain(editor: Editor, name: string) {
+  return getTextBody(editor.deck, "card", undefined, name)
+    .paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))
+    .join("\n");
+}
+it("本体に拡張名を追加せず、LLMの能力発見・提案・人間との両立・承認・Undoを通す", () => {
+  const { editor, tools } = setup();
+  const capabilities = JSON.parse(tools.execute("get_extensions", {}).content);
+  expect(capabilities.commands.some((c: { name: string }) => c.name === "example.textCard.title")).toBe(true);
+  expect(JSON.parse(tools.execute("read_deck", { includeElements: true }).content).slides[0].elements[0].textSlots.title).toBe("見出し");
+  const response = tools.execute("propose_extension", {
+    baseVersion: 0,
+    command: "example.textCard.title",
+    arguments: { elementId: "card", text: "AIの見出し" },
+    label: "見出し",
+  });
+  expect(response.isError, response.content).toBe(false);
+  expect(plain(editor, "title")).toBe("見出し");
+  editor.transact({ operations: setPlainText(editor.deck, "card", "人間の本文", undefined, "body") });
+  const before = editor.deck;
+  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  expect(plain(editor, "title")).toBe("AIの見出し");
+  expect(plain(editor, "body")).toBe("人間の本文");
+  editor.undo();
+  expect(editor.deck).toEqual(before);
+});
+it("本文領域を直接編集して部分書式・Undo・別の領域への切替を行える", () => {
+  const { canvas, root, editor } = setup();
+  const title = root.querySelector<HTMLElement>('[data-text-slot="title"]')!;
+  title.dispatchEvent(new MouseEvent("mousedown", { detail: 2, button: 0, bubbles: true, cancelable: true }));
+  expect(canvas.textTargets()[0]?.textSlot).toBe("title");
+  canvas.setEditingSelection(0, 2);
+  canvas.formatSelection({ bold: true });
+  expect(getTextBody(editor.deck, "card", undefined, "title").paragraphs[0]!.inlines[0]!.style.bold).toBe(true);
+  canvas.undo();
+  canvas.startEditing("card", undefined, undefined, "body");
+  canvas.setEditingSelection(0, 2);
+  root
+    .querySelector('[data-text-slot="body"]')!
+    .dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "入力", bubbles: true, cancelable: true }));
+  expect(plain(editor, "body")).toBe("入力");
+  expect(plain(editor, "title")).toBe("見出し");
+});
+it("入力プラグインのCommandがLLMと同じRegistryを使い、Undoできる", () => {
+  const { canvas, root, editor } = setup();
+  root
+    .querySelector(".pg-canvas")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "T", code: "KeyT", altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  expect(editor.deck.slides[0]!.elements).toHaveLength(2);
+  canvas.undo();
+  expect(editor.deck.slides[0]!.elements).toHaveLength(1);
+});
+it("保存と未登録での再読込を保ち、PPTXへネイティブ文字を決定的に出力する", () => {
+  const { editor } = setup();
+  editor.transact({ operations: setPlainText(editor.deck, "card", "保存した見出し", undefined, "title") });
+  const loaded = new Editor(loadDocument(saveDocument(editor.deck, {})).deck);
+  expect(loaded.deck).toEqual(editor.deck);
+  const options = { extensions: createTextCardExtensions() };
+  const first = exportPptx(loaded.deck, options),
+    second = exportPptx(loaded.deck, options);
+  expect(first.data).toEqual(second.data);
+  const xml = strFromU8(unzipSync(first.data)["ppt/slides/slide1.xml"]!);
+  expect(xml).toContain("保存した見出し");
+  expect(xml).toContain("<p:grpSp>");
+  expect(first.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
+});
+
+it("拡張Commandを知らない汎用LLMツールも本文領域を編集できる", () => {
+  const editor = new Editor(sample());
+  const tools = createDeckTools(editor);
+  const response = tools.execute("propose_edits", {
+    baseVersion: 0,
+    label: "汎用の本文編集",
+    edits: [{ type: "setPlainText", elementId: "card", textSlot: "body", text: "汎用ツールの本文" }],
+  });
+  expect(response.isError, response.content).toBe(false);
+  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  expect(plain(editor, "body")).toBe("汎用ツールの本文");
+  expect(plain(editor, "title")).toBe("見出し");
+});
+
+it("LLMが複数行と空行を持つ本文を挿入できる", () => {
+  const { tools, editor } = setup();
+  const response = tools.execute("propose_extension", {
+    baseVersion: 0,
+    command: "example.textCard.insert",
+    label: "複数行",
+    arguments: { slideId: "s", id: "multiline", title: "", body: "一行目\r\n\r\n三行目" },
+  });
+  expect(response.isError, response.content).toBe(false);
+  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  const paragraphs = getTextBody(editor.deck, "multiline", undefined, "body").paragraphs;
+  expect(paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))).toEqual(["一行目", "", "三行目"]);
+  expect(paragraphs[1]!.endStyle.size).toBe(1800);
+  expect(getTextBody(editor.deck, "multiline", undefined, "title").paragraphs[0]!.endStyle.size).toBe(2400);
+});

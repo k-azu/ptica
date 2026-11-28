@@ -1,0 +1,206 @@
+import { expect, it } from "vitest";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createImage,
+  createLine,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  Editor,
+  type Fill,
+  frameCapabilities,
+  type GroupElement,
+  type Line,
+  locateElement,
+  mixedTextKeys,
+  patchCellBorders,
+  patchLine,
+  type ShapeElement,
+  type SlideElement,
+  selectionFormat,
+  setElementFrame,
+  setSelectionFill,
+  setSelectionLine,
+  setTableCellSize,
+  type TableElement,
+  tableCellFormat,
+  textFontName,
+  textFormat,
+  underlineFor,
+  uniformCellBorders,
+} from "./index.ts";
+
+const frame = createFrame(100, 200, 1000, 2000);
+const red: Fill = { kind: "solid", color: { kind: "rgb", value: "FF0000" } };
+const none: Line = { kind: "none" };
+
+function deckOf(...elements: SlideElement[]): Deck {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "img", kind: "image", uri: "memory:img", mimeType: "image/png", pixelWidth: 10, pixelHeight: 10 });
+  deck.slides.push(createSlide("s", elements));
+  return deck;
+}
+const shape = (id: string, overrides: Partial<ShapeElement> = {}) => createShape(id, "rect", frame, overrides);
+const element = (deck: Deck, id: string) => locateElement(deck, id)!.element;
+function applied(deck: Deck, operations: ReturnType<typeof setElementFrame>): Deck {
+  const editor = new Editor(deck);
+  const result = editor.transact({ operations });
+  if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
+  return editor.deck;
+}
+
+it("揃っている値と混在を区別し、先頭の値を返す", () => {
+  const deck = deckOf(shape("a", { fill: red }), shape("b", { fill: red }), shape("c"));
+  expect(selectionFormat(deck, ["a", "b"]).fill).toEqual({ value: red, mixed: false });
+  expect(selectionFormat(deck, ["a", "c"]).fill).toEqual({ value: red, mixed: true });
+  expect(selectionFormat(deck, ["a", "b"]).line?.mixed).toBe(false);
+});
+
+it("設定できない要素を含む選択では共通の書式を返さず、文書にないIDを除く", () => {
+  const deck = deckOf(shape("a"), createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }), createImage("i", "img", frame));
+  expect(selectionFormat(deck, ["a", "l"]).fill).toBeNull();
+  expect(selectionFormat(deck, ["a", "l"]).line).not.toBeNull();
+  expect(selectionFormat(deck, ["a", "i"]).fill).toBeNull();
+  expect(selectionFormat(deck, ["a", "i"]).line).not.toBeNull();
+  expect(selectionFormat(deck, ["a", "missing"]).elements.map((el) => el.id)).toEqual(["a"]);
+  expect(selectionFormat(deck, [])).toEqual({ elements: [], fill: null, line: null });
+});
+
+it("塗りと線は対象にできる要素だけへ適用する", () => {
+  const deck = deckOf(shape("a"), createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }), createImage("i", "img", frame));
+  expect(setSelectionFill(deck, ["a", "l", "i"], red)).toEqual([{ type: "setElementProps", elementId: "a", props: { fill: red } }]);
+  expect(setSelectionLine(deck, ["a", "l", "i"], none).map((op) => (op as { elementId: string }).elementId)).toEqual(["a", "l", "i"]);
+});
+
+it("要素の種類ごとの変形の可否を返す", () => {
+  const table = createTable("t", frame, 2, 2);
+  const group = createGroup("g", [shape("c")]);
+  expect(frameCapabilities(shape("a"))).toEqual({ line: false, resize: true, rotate: true });
+  expect(frameCapabilities(createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }))).toEqual({ line: true, resize: true, rotate: true });
+  expect(frameCapabilities(table)).toEqual({ line: false, resize: true, rotate: false });
+  expect(frameCapabilities(group)).toEqual({ line: false, resize: false, rotate: true });
+});
+
+it("指定した項目だけを変え、回転は0以上360度未満にする", () => {
+  const deck = deckOf(shape("a"));
+  const next = applied(deck, setElementFrame(deck, "a", { x: 500, rot: -5400000 }));
+  expect(element(next, "a").frame).toEqual({ ...frame, x: 500, rot: 16200000 });
+});
+
+it("表は行列の寸法も一緒に変える", () => {
+  const deck = deckOf(createTable("t", frame, 2, 2));
+  const next = applied(deck, setElementFrame(deck, "t", { cx: 2000 }));
+  const table = element(next, "t") as TableElement;
+  expect(table.frame.cx).toBe(2000);
+  expect(table.columns.reduce((sum, column) => sum + column.width, 0)).toBe(2000);
+});
+
+it("グループの移動は子も動かし、回転は枠だけを変える", () => {
+  const deck = deckOf(createGroup("g", [shape("c")]));
+  const before = element(deck, "g") as GroupElement;
+  const moved = applied(deck, setElementFrame(deck, "g", { x: before.frame.x + 50 }));
+  expect(element(moved, "c").frame.x).toBe(frame.x + 50);
+  const turned = applied(deck, setElementFrame(deck, "g", { x: before.frame.x + 50, rot: 5400000 }));
+  expect(element(turned, "g").frame).toMatchObject({ x: before.frame.x + 50, rot: 5400000 });
+  expect(element(turned, "c").frame.rot).toBe(0);
+});
+
+it("存在しない要素の変形はエラーにする", () => {
+  expect(() => setElementFrame(deckOf(), "missing", { x: 0 })).toThrow("要素が見つかりません");
+});
+
+it("文字の書式の混在を項目ごとに返す", () => {
+  const box = (id: string, style: Parameters<typeof createTextRun>[1]) =>
+    createTextBox(id, frame, createTextBody([createParagraph([createTextRun("本文", style)])]));
+  const deck = deckOf(
+    box("a", { size: 1800, bold: true }),
+    box("b", { size: 2400, bold: true }),
+    box("c", { size: 1800, underline: "double" }),
+  );
+  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "b" }])]).toEqual(["size"]);
+  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "c" }])].sort()).toEqual(["bold", "underlineOn"]);
+  expect(mixedTextKeys(deck, [{ elementId: "a" }]).size).toBe(0);
+});
+
+it("線がないときは既定の線から始め、変更した項目だけを重ねる", () => {
+  const solid = patchLine(none, { width: 25400 });
+  expect(solid).toMatchObject({ kind: "solid", width: 25400, dash: "solid", color: { kind: "rgb", value: "000000" } });
+  const next = patchLine(solid, { dash: "dash", tailEnd: "arrow" });
+  expect(next).toMatchObject({ width: 25400, dash: "dash", tailEnd: { type: "arrow", width: "med", length: "med" } });
+  expect(next.headEnd.type).toBe("none");
+});
+
+it("下線を付けるときは今の種類を保つ", () => {
+  const box = createTextBox("x", frame, createTextBody([createParagraph([createTextRun("本文", { underline: "double" })])]));
+  const deck = deckOf(box);
+  const style = textFormat(deck, [{ elementId: "x" }])!.style;
+  expect(underlineFor(style, true)).toBe("double");
+  expect(underlineFor(style, false)).toBe("none");
+  expect(underlineFor({ ...style, underline: "none" }, true)).toBe("single");
+});
+
+it("文字の書式は段落と本文も返し、テーマのフォントを名前へ解決する", () => {
+  const box = createTextBox(
+    "x",
+    frame,
+    createTextBody([createParagraph([createTextRun("一")]), createParagraph([createTextRun("二")], { align: "right" })]),
+  );
+  const deck = deckOf(box);
+  const format = textFormat(deck, [{ elementId: "x", from: 2, to: 3 }])!;
+  expect(format.paragraph.align).toBe("right");
+  expect(format.body.paragraphs).toHaveLength(2);
+  const style = {
+    ...format.style,
+    fonts: { latin: { kind: "theme", value: "major" }, eastAsian: { kind: "name", value: "游ゴシック" } },
+  } as const;
+  expect(textFontName(style, "latin", deck.theme)).toBe(deck.theme.fonts.major.latin);
+  expect(textFontName(style, "eastAsian", deck.theme)).toBe("游ゴシック");
+});
+
+it("セルの現在の書式を読み、太さ0は罫線なしにする", () => {
+  const table = createTable("t", frame, 2, 2);
+  const cell = table.cells[3]!;
+  const format = tableCellFormat(table, cell.id)!;
+  expect(format.columnWidth).toBe(table.columns[1]!.width);
+  expect(format.rowHeight).toBe(table.rows[1]!.height);
+  expect(tableCellFormat(table, "missing")).toBeNull();
+  const color = { kind: "rgb", value: "112233" } as const;
+  expect(uniformCellBorders(color, 0).top).toEqual({ kind: "none" });
+  expect(uniformCellBorders(color, 12700).left).toEqual({ kind: "solid", color, width: 12700, dash: "solid" });
+});
+
+it("セルの寸法の変更は表の枠も合わせる", () => {
+  const table = createTable("t", frame, 2, 2);
+  const deck = deckOf(table);
+  const cell = table.cells[0]!;
+  const next = element(applied(deck, setTableCellSize(table, cell.id, { width: 3000 })), "t") as TableElement;
+  expect(next.columns[0]!.width).toBe(3000);
+  expect(next.frame.cx).toBe(3000 + table.columns[1]!.width);
+  expect(next.frame.cy).toBe(table.frame.cy);
+  expect(() => setTableCellSize(table, "missing", {})).toThrow("セルがありません");
+});
+
+it("patchCellBorders は辺ごとの線種と不透明度を保ち、色を省くと辺ごとの色も保つ", () => {
+  const red = { kind: "rgb", value: "FF0000", alpha: 40000 } as const,
+    blue = { kind: "rgb", value: "0000FF" } as const;
+  const dashed = { kind: "solid", color: red, width: 12700, dash: "dash" } as const;
+  const borders = { left: dashed, top: { kind: "none" }, right: dashed, bottom: dashed } as const;
+  expect(patchCellBorders(borders, { width: 25400 }, blue)).toEqual({
+    left: { ...dashed, width: 25400 },
+    top: { kind: "solid", color: blue, width: 25400, dash: "solid" },
+    right: { ...dashed, width: 25400 },
+    bottom: { ...dashed, width: 25400 },
+  });
+  expect(patchCellBorders(borders, { paint: { kind: "color", color: blue } }).left).toEqual({
+    ...dashed,
+    color: { ...blue, alpha: 40000 },
+  });
+  expect(patchCellBorders(borders, { width: 0 }).left).toEqual({ kind: "none" });
+});

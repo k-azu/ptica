@@ -1,0 +1,961 @@
+import { officeCanvasOptions } from "@ptica/extension-office/canvas";
+import { duplicateSlides, type Editor, moveSlides, type Slide, slideMoveTargets } from "@ptica/extension-office/model";
+import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
+import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
+import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
+import { PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
+import { shapeGallery } from "./shape-gallery.ts";
+
+// プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
+// 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
+
+import {
+  type CanvasChrome,
+  createDocumentEditor,
+  type DocumentEditorOptions,
+  imageMatchesAsset,
+  readImageFile,
+  SlideCanvas,
+  type SlideCanvasOptions,
+  type ViewGuides,
+} from "@ptica/canvas";
+import type { Deck as StoredDeck } from "@ptica/core";
+import { Editor as BasicEditor } from "@ptica/core/engine";
+import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
+import type { DocumentData } from "@ptica/extension-office/document";
+import type { FontCheckOptions } from "@ptica/extension-office/model";
+import {
+  addSlide,
+  type Deck,
+  duplicateElements,
+  getTextBody,
+  locateElement,
+  type Operation,
+  resolvePosition,
+  styleAt,
+} from "@ptica/extension-office/model";
+import { ColorPicker } from "./color-picker.ts";
+import { DocumentTitle } from "./document-title.ts";
+import { decorateButton, EditorShell } from "./editor-shell.ts";
+import type { EditorUiExtension } from "./extensions.ts";
+import { FormatPanel } from "./format-panel.ts";
+import { present } from "./presentation.ts";
+import { renderSelectionBubble } from "./selection-bubble.ts";
+import { SlideImport } from "./slide-import.ts";
+import { SlideListPanel } from "./slide-list-panel.ts";
+
+export type StandardEditorFileActions = {
+  newDocument?(): void;
+  /** PowerPointの資料を取り込んで新しい文書にする。ホストが指定したときだけメニューに出す。 */
+  importPptx?(): void;
+  /** 拡張子を除く名前を渡す。失敗は例外で返し、正規化した名前を返せる。 */
+  rename?(name: string): Promise<string | void>;
+  save(): void | Promise<unknown>;
+  open(): void;
+  exportPptx(): void;
+  download?(data: Uint8Array, name: string): void;
+  loadDocumentSource?(): Promise<DocumentData | undefined>;
+};
+
+export interface StandardEditorOptions extends Omit<SlideCanvasOptions, "editor" | "images" | "customRenderers"> {
+  /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
+  deck: Deck;
+  images?: Record<string, Uint8Array>;
+  /**
+   * 文書のモデル・描画・PPTX入出力の構成。SDKの利用者と同じく createSlideSdk の結果を渡す。
+   * 省略時は拡張を登録しない createSlideSdk()。
+   */
+  sdk?: SlideSdk;
+  uiExtensions?: readonly EditorUiExtension[];
+  /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
+  toolbarInsertions?: readonly string[];
+  /**
+   * Editorを包むホスト（提案の接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
+   * options は sdk の拡張と描画の対応を含むので、そのまま Editor（または部分クラス）へ渡す。
+   */
+  createEditor?: NonNullable<DocumentEditorOptions["createEditor"]>;
+  /** 保存・読み込みをホストに委ねる場合の接続先。 */
+  files?: StandardEditorFileActions;
+  /** 選択した要素の上に、塗り・線・文字の主要な書式を変えるバブルを出す。既定は true。 */
+  selectionBubble?: boolean;
+  /**
+   * 書式パネルの部品の置き場所。要素を渡すとその中に置き、false で出さない。省略時は書式パネルの先頭。
+   * 範囲の階層（文書 › スライド › 要素 › 文字）と、問題の通知（はみ出しなどと直す操作）を、ホストの画面構成に合わせて置ける。
+   */
+  inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false };
+  /**
+   * 対応フォントの一覧（catalog）と、文書を開くと想定するPowerPointの環境（targets）。
+   * 書式の選択欄は一覧のフォントだけを候補にし、PPTXの出力はこの条件で置き換わりうるフォントを診断する。省略時は標準の一覧。
+   * 端末のフォントを候補にするときは、ホストが取得して extendFontCatalog で足し、setFonts で渡す。
+   */
+  fonts?: FontCheckOptions;
+}
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+const VIEW_GUIDES_KEY = "cupptx.view-guides";
+
+export class StandardEditor {
+  private _disposed = false;
+  private _propertySettled = () => {
+    if (!this._disposed) this._format?.renderPanels();
+  };
+  private _format!: FormatPanel;
+  private _list!: SlideListPanel;
+
+  /** 範囲の階層の部品。 */
+  get scopeBar(): InspectorScopeBar {
+    return this._format.scopeBar;
+  }
+  /** 問題の通知の部品。 */
+  get issues(): InspectorIssues {
+    return this._format.issues;
+  }
+  get inspectorScope(): InspectorScope {
+    return this._format.inspectorScope;
+  }
+  /**
+   * 対応フォントの一覧と想定する環境を差し替え、書式の選択欄を作り直す。以後のPPTX出力の診断にも使う。
+   * 例えば利用者の操作で queryLocalFontFamilies を呼び、extendFontCatalog で足した一覧を渡す。開いている原本編集には反映しない。
+   */
+  setFonts(fonts: StandardEditorOptions["fonts"]): void {
+    if (fonts) this._options.fonts = fonts;
+    else delete this._options.fonts;
+    this._format.renderPanels();
+  }
+  showScope(scope: InspectorScope): void {
+    this._format.showScope(scope);
+  }
+  showInspectorTab(id: string): void {
+    this._format.showInspectorTab(id);
+  }
+
+  /** 編集領域。選択・書式・履歴などの操作はここから行う。 */
+  readonly canvas: SlideCanvas;
+  private readonly _root: HTMLElement;
+  private readonly _options: StandardEditorOptions;
+  private readonly _sdk: SlideSdk;
+  private readonly _doc: Document;
+  private _hostFiles: StandardEditorFileActions | undefined;
+  private _closePresentation: (() => void) | undefined;
+  protected _colorPicker!: ColorPicker;
+  protected _shell!: EditorShell;
+  protected _shapeMenu!: HTMLElement;
+  private _shapeGalleryReady = false;
+  /** UI拡張が足したツールバーのメニュー。文書を入れ替えたら出すかどうかを決め直す。 */
+  private _toolbarMenus: { details: HTMLElement; available?: (canvas: SlideCanvas) => boolean }[] = [];
+  protected _slideImport!: SlideImport;
+  protected _openSlideLayout?: (index: number) => void;
+  protected _openLayoutChange?: () => void;
+  protected _zoomSelect!: HTMLSelectElement;
+  protected _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
+
+  dispose(): void {
+    if (this._disposed) return;
+    this._disposed = true;
+    this._root.removeEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    this._title?.dispose();
+    if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
+    this._bubbleFrame = undefined;
+    try {
+      this._format?.releaseExtension();
+    } finally {
+      this.canvas.dispose();
+      // Canvasの破棄の途中で予約された処理も残さない。
+      this._format?.stopTimers();
+      this._closePresentation?.();
+      this._list?.dispose();
+      this._slideImport?.dispose();
+      this._colorPicker?.dispose();
+      this._shell?.dispose();
+    }
+  }
+
+  private _el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+    const el = this._doc.createElement(tag);
+    el.className = className;
+    return el;
+  }
+  private _button(parent: HTMLElement, label: string, shortcut: string, onClick: () => void): HTMLButtonElement {
+    const button = this._el("button", "");
+    button.type = "button";
+    button.textContent = label;
+    if (shortcut) button.title = shortcut;
+    button.addEventListener("click", onClick);
+    parent.append(button);
+    return button;
+  }
+
+  private _createDocumentEditor(deck: Deck): Editor {
+    const sdk = this._sdk,
+      create = this._options.createEditor ?? ((document, options) => new BasicEditor(document, options));
+    return createDocumentEditor(sdk.storeDocument(deck), {
+      document: this._doc,
+      extensions: sdk.extensions,
+      createEditor: (document, options) => create(document, sdk.editorOptions(options)),
+    });
+  }
+
+  /** 別の文書へ切り替える。ホストの更新を反映するときはpreserveViewで表示を保つ。 */
+  replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
+    if (this.canvas.busy) throw new Error("IME変換中です");
+    const previous = this.canvas.editor;
+    const next = this._createDocumentEditor(deck);
+    this.canvas.setDocument(next, createImageStore(images), options);
+    if (previous.drawingProfile !== next.drawingProfile || previous.extensions !== next.extensions) this._resetShapeMenu();
+    for (const menu of this._toolbarMenus) menu.details.hidden = !(menu.available?.(this.canvas) ?? true);
+    if (!options.preserveView) this._title?.reset();
+  }
+
+  private _resetShapeMenu(): void {
+    const shapeMenu = this._shapeMenu;
+    shapeMenu.replaceChildren();
+    this._shapeGalleryReady = false;
+    for (const extension of this._options.uiExtensions ?? [])
+      for (const item of extension.shapeMenu ?? [])
+        if (item.available?.(this.canvas) ?? true) this._button(shapeMenu, item.label, item.title ?? "", () => item.run(this.canvas));
+  }
+  private _initializeShapeGallery(): void {
+    if (this._shapeGalleryReady) return;
+    // 描画ツールを検索・矢印キーの巡回に含めず、標準図形だけを別の領域へ生成する。
+    const gallery = this._el("div", "");
+    this._shapeMenu.append(gallery);
+    const extra = (this._options.uiExtensions ?? []).flatMap((extension) => extension.geometries?.(this.canvas) ?? []);
+    shapeGallery(gallery, (geometry) => this.canvas.insertBasic(geometry), extra);
+    this._shapeGalleryReady = true;
+  }
+
+  /** スライド一覧の周辺UIの操作を、Canvasへ渡す接続にまとめる。 */
+  private _canvasChrome(): CanvasChrome {
+    return {
+      openShapeGallery: () => {
+        const menu = this._shapeMenu.closest<HTMLDetailsElement>("details");
+        if (!menu) return;
+        this._initializeShapeGallery();
+        menu.open = true;
+        menu.querySelector<HTMLInputElement>("input")?.focus();
+      },
+      openFormatPanel: () => this._shell?.showTab("design"),
+      openSlideSettings: (section) => this.showSlideSettings(section),
+      showProposals: () => this._shell?.showTab("ai"),
+      // 連続操作はキャンバスへ反映しながら続けるので、その描き直しではパネルを閉じない。
+      closePopups: () => {
+        if (!propertyEditing(this._root)) this._colorPicker?.close();
+      },
+      cancelInteractions: () => {
+        this._slideImport?.close();
+        this._list?.cancelInteractions();
+      },
+      documentReplaced: (change) => this._list?.reset(change),
+      zoomChanged: (zoom) => this._showCustomZoom(zoom),
+      focusSlideList: () => this._list?.focus(),
+      handleKey: (event, key, mod) => this._list?.handleKey(event, key, mod) ?? false,
+      rendered: () => this._positionBubble(),
+      layoutChanged: () => this._positionBubble(),
+      bottomInset: () => (this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0)),
+      showNotes: () => this._format.revealNotes(),
+      renderProperties: (immediate) => this._format?.renderPanels(immediate),
+      updateSlideList: (deck, content) => this._list?.update(deck, content),
+      updateFrame: (deck, slide) => this._updateFrame(deck, slide),
+      capturePropertyFocus: () => this._format?.capturePropertyFocus(),
+    };
+  }
+
+  private _showCustomZoom(zoom: number): void {
+    if (!this._zoomSelect) return;
+    if (this.canvas.fit) {
+      this._zoomSelect.value = "fit";
+      return;
+    }
+    const value = String(zoom);
+    if ([...this._zoomSelect.options].some((option) => option.value === value)) {
+      this._zoomSelect.value = value;
+      return;
+    }
+    let option = this._zoomSelect.querySelector<HTMLOptionElement>("[data-custom-zoom]");
+    if (!option) {
+      option = this._el("option", "");
+      option.dataset.customZoom = "true";
+      this._zoomSelect.append(option);
+    }
+    option.value = String(zoom);
+    option.textContent = `${Math.round(zoom * 100)}%`;
+    this._zoomSelect.value = option.value;
+  }
+
+  readonly aside: HTMLElement;
+  private _title!: DocumentTitle;
+  private _saveState!: HTMLElement;
+  private _savedDeck: Deck | undefined;
+  private _fileDirty: boolean | undefined;
+  private _saving = false;
+  private _savedDownload = false;
+  private _formatBrushButton!: HTMLButtonElement;
+  /** ホストが管理するファイル名・保存状態を、文書やUndo履歴を置き換えずに反映する。 */
+  setFileState(state: { title?: string; dirty?: boolean; saving?: boolean }): void {
+    if (state.title !== undefined) this._title.setTitle(state.title);
+    if (state.dirty !== undefined) this._fileDirty = state.dirty;
+    if (state.saving !== undefined) this._saving = state.saving;
+    this._renderFileState();
+  }
+  get documentTitle(): string {
+    return this._title.title;
+  }
+  private _renderFileState(): void {
+    if (!this._saveState) return;
+    const dirty = this._hostFiles ? this._fileDirty : this.canvas.editor.deck !== this._savedDeck;
+    const text = this._saving
+      ? "保存中…"
+      : dirty
+        ? "未保存"
+        : this._hostFiles
+          ? dirty === false
+            ? "保存済み"
+            : ""
+          : this._savedDownload
+            ? "書き出し済み"
+            : "";
+    if (this._saveState.textContent !== text) this._saveState.textContent = text;
+  }
+  private async _saveFile(): Promise<void> {
+    if (this._saving) return;
+    this._saving = true;
+    this._renderFileState();
+    try {
+      if (this._hostFiles) await this._hostFiles.save();
+      else {
+        const source = this.canvas.editor.deck;
+        this._download(await this.saveAsync(), `${this.documentTitle}.cupptx`, "application/zip");
+        this._savedDeck = source;
+        this._savedDownload = true;
+      }
+    } catch (error) {
+      this.canvas.setStatus(String(error), true);
+    } finally {
+      this._saving = false;
+      this._renderFileState();
+    }
+  }
+  constructor(root: HTMLElement, options: StandardEditorOptions) {
+    this._sdk = options.sdk ?? createSlideSdk();
+    this._root = root;
+    // setFonts で一覧を差し替えるので、ホストの設定オブジェクトは書き換えずに複製を持つ。
+    this._options = { ...options };
+    this._doc = root.ownerDocument;
+    this.canvas = new SlideCanvas(root, {
+      adjustments: officeCanvasOptions.adjustments,
+      ...options,
+      configureRendering: (base) => {
+        const configured = this._sdk.renderOptions(base);
+        return { ...configured, ...options.configureRendering?.(configured) };
+      },
+      customRenderers: this._sdk.customRenderers,
+      editor: this._createDocumentEditor(options.deck),
+      images: createImageStore(options.images),
+    });
+    this.canvas.connectChrome(this._canvasChrome());
+    this._hostFiles = options.files;
+    root.classList.remove("pg-canvas-host");
+    const stage = this.canvas.layout.surface;
+    const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this.canvas.refresh());
+    this._shell = shell;
+    this._savedDeck = this.canvas.editor.deck;
+    this._title = new DocumentTitle(
+      this._doc,
+      options.title ?? "プレゼンテーション",
+      options.designMode
+        ? undefined
+        : options.files
+          ? options.files.rename
+            ? (name) => options.files!.rename!(name)
+            : undefined
+          : async () => {},
+    );
+    shell.name.replaceWith(this._title.element);
+    this._saveState = this._el("span", "pg-save-state");
+    this._saveState.setAttribute("role", "status");
+    const toolbar = shell.toolbar;
+    const extensionIds = new Set<string>();
+    for (const extension of options.uiExtensions ?? []) {
+      if (extensionIds.has(extension.id)) throw new Error(`UI拡張が重複しています: ${extension.id}`);
+      extensionIds.add(extension.id);
+      if (extension.insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
+        this._button(toolbar, extension.label, "", () => extension.insert!(this.canvas));
+    }
+    const mainMenu = shell.menu(shell.header, "メインメニュー", "menu", true);
+    shell.header.prepend(mainMenu.parentElement!);
+    const group = (label: string) => {
+      const section = this._el("div", "pg-menu-group");
+      section.setAttribute("role", "group");
+      section.setAttribute("aria-label", label);
+      const heading = this._el("span", "pg-menu-heading");
+      heading.textContent = label;
+      section.append(heading);
+      mainMenu.append(section);
+      return section;
+    };
+    const fileMenu = group("文書");
+    const editMenu = group("編集");
+    const slideMenu = shell.menu(shell.slideActions, "スライド操作", "more", true);
+    const shapeMenu = shell.menu(toolbar, "図形", "shape");
+    this._shapeMenu = shapeMenu;
+    this._resetShapeMenu();
+    const toolbarMenus = (options.uiExtensions ?? []).flatMap((extension) =>
+      (extension.toolbarMenus ?? []).map((menu) => {
+        const host = shell.menu(toolbar, menu.label, menu.icon);
+        menu.render(host, this.canvas);
+        const details = host.parentElement!;
+        details.hidden = !(menu.available?.(this.canvas) ?? true);
+        return { details, ...(menu.available && { available: menu.available }) };
+      }),
+    );
+    this._toolbarMenus = toolbarMenus;
+    const exportMenu = shell.menu(shell.actions, "書き出す", "download");
+    if (options.designMode) {
+      fileMenu.hidden = true;
+      exportMenu.closest("details")!.hidden = true;
+    }
+    this._buttons = {
+      undo: this._button(shell.history, "元に戻す", "Ctrl+Z", () => this.canvas.undo()),
+      redo: this._button(shell.history, "やり直し", "Ctrl+Shift+Z", () => this.canvas.redo()),
+      delete: this._button(editMenu, "削除", "Delete", () => this.canvas.deleteSelection()),
+    };
+    decorateButton(this._buttons.undo, "undo");
+    decorateButton(this._buttons.redo, "redo");
+    this._button(shell.file, "文書を保存", "", () => {
+      void this._saveFile();
+    });
+    shell.file.append(this._saveState);
+    if (options.files?.newDocument) this._button(fileMenu, "新しいスライド文書", "", () => options.files!.newDocument!());
+    this._button(fileMenu, "文書を開く", "", () => {
+      if (this._hostFiles) return this._hostFiles.open();
+      const input = this._doc.createElement("input");
+      input.type = "file";
+      input.accept = ".cupptx";
+      input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (file)
+          void file
+            .arrayBuffer()
+            .then((data) => this.open(new Uint8Array(data), file.name.replace(/\.cupptx$/i, "")))
+            .catch((error) => this.canvas.setStatus(error.message, true));
+      });
+      input.click();
+    });
+    if (options.files?.importPptx)
+      this._button(fileMenu, "PPTXを取り込む", "新しいcupptx文書として開く", () => options.files!.importPptx!());
+    if (!options.designMode) {
+      this._button(shell.slideActions, "スライドを追加", "", () =>
+        this.canvas.editStructure(
+          () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, this.canvas.slideIndex + 1),
+          "スライドの追加",
+        ),
+      );
+      this._button(shell.slideActions, "レイアウトから追加", "マスターのレイアウトを選んで追加", () =>
+        this._openSlideLayout?.(this.canvas.slideIndex + 1),
+      );
+    }
+    shell.slideActions.append(slideMenu.parentElement!);
+    this._button(slideMenu, "スライドを複製", "", () =>
+      this.canvas.editStructure(
+        () => duplicateSlides(this.canvas.editor.deck, this.canvas.selectedSlideIds()),
+        "スライドの複製",
+        this.canvas.selectedSlideIds(),
+      ),
+    );
+    this._button(slideMenu, "スライドを削除", "", () =>
+      this.canvas.editStructure(
+        () => this.canvas.selectedSlideIds().map((slideId) => ({ type: "deleteSlide", slideId })),
+        "スライドの削除",
+        this.canvas.selectedSlideIds(),
+      ),
+    );
+    for (const [label, delta] of [
+      ["スライドを前へ", -1],
+      ["スライドを後へ", 1],
+    ] as const)
+      this._button(slideMenu, label, "", () => {
+        const ids = this.canvas.selectedSlideIds(),
+          slots = slideMoveTargets(this.canvas.editor.deck, ids);
+        this.canvas.editStructure(
+          () => moveSlides(this.canvas.editor.deck, ids, delta < 0 ? slots.previous : slots.next),
+          "スライドの移動",
+          ids,
+        );
+      });
+    this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
+    // 1回押すと次の1回、2回押すとEscまで続けて貼り付ける（PowerPointの書式のコピーと同じ）。
+    const brush = this._button(this._doc.createElement("div"), "書式のコピー", "", () => {
+      if (this.canvas.formatBrush) this.canvas.setFormatBrush(null);
+      else this.canvas.copyFormat("once");
+    });
+    this._formatBrushButton = brush;
+    decorateButton(brush, "brush");
+    brush.ondblclick = () => this.canvas.copyFormat("sticky");
+    this.canvas.subscribe(() => brush.setAttribute("aria-pressed", String(this.canvas.formatBrush !== null)));
+    shapeMenu.classList.add("pg-shape-menu");
+    // 未使用の187種類のプレビューを各編集画面で作らず、初回表示時にだけ生成する。
+    const shapeDetails = shapeMenu.closest<HTMLDetailsElement>("details")!;
+    shapeDetails.querySelector("summary")!.addEventListener("click", () => this._initializeShapeGallery());
+    shapeDetails.addEventListener("toggle", () => {
+      if (shapeDetails.open) this._initializeShapeGallery();
+    });
+    this._button(editMenu, "検索と置換", "Ctrl+F", () => this.canvas.find.open(true));
+    this._button(editMenu, "書式をコピー", "Ctrl+Shift+C", () => this.canvas.copyFormat());
+    this._button(editMenu, "書式を貼り付け", "Ctrl+Shift+V", () => this.canvas.pasteFormat());
+    const viewMenu = shell.menu(shell.dock, "表示", "view", true, true);
+    const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
+      const node = this._button(viewMenu, label, "", () => {
+        this.canvas.setViewGuides({ [key]: !this.canvas.viewGuides[key] });
+        node.setAttribute("aria-pressed", String(this.canvas.viewGuides[key]));
+        this._saveViewGuides();
+      });
+      node.setAttribute("aria-pressed", String(this.canvas.viewGuides[key]));
+    };
+    this._restoreViewGuides();
+    guideButton("ルーラー", "rulers");
+    guideButton("グリッド線", "grid");
+    guideButton("グリッドに吸着", "snapToGrid");
+    const spacingLabel = this._doc.createElement("label");
+    spacingLabel.className = "pg-menu-field";
+    spacingLabel.textContent = "グリッドの間隔";
+    const spacing = this._doc.createElement("select");
+    for (const [value, text] of [
+      [90000, "0.25cm"],
+      [180000, "0.5cm"],
+      [360000, "1cm"],
+      [720000, "2cm"],
+    ] as const) {
+      const option = this._doc.createElement("option");
+      option.value = String(value);
+      option.textContent = text;
+      spacing.append(option);
+    }
+    spacing.value = String(this.canvas.viewGuides.gridSpacing);
+    spacing.onchange = () => {
+      this.canvas.setViewGuides({ gridSpacing: Number(spacing.value) });
+      this._saveViewGuides();
+    };
+    spacingLabel.append(spacing);
+    viewMenu.append(spacingLabel);
+    this._button(editMenu, "要素を複製", "Ctrl+D", () =>
+      this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.selection]), "要素の複製"),
+    );
+    this._button(editMenu, "要素をコピー", "Ctrl+C", () => this.canvas.clipboard.copySelection());
+    this._button(editMenu, "要素を貼り付け", "Ctrl+V", () => {
+      if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
+    });
+    this._button(toolbar, "画像を挿入", "", () => this.canvas.chooseImage());
+    this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.insertTable());
+    this._format = new FormatPanel({
+      canvas: this.canvas,
+      options: this._options,
+      shell,
+      bubble: () => this._bubble,
+      colorPicker: () => this._colorPicker,
+      propertyEditing: () => propertyEditing(root),
+      renderBubble: () => this._renderBubble(),
+      openLayoutChange: () => this._openLayoutChange?.(),
+    });
+    // 範囲の階層が対象の名前を示すので、パネルの見出しは出さない。
+    shell.context.hidden = true;
+
+    if (!options.designMode)
+      this._button(shell.actions, "発表を開始", "", () => {
+        if (this.canvas.busy) return;
+        this.canvas.stopEditing();
+        this._closePresentation?.();
+        this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.slideIndex, this.canvas.renderOptions());
+      });
+    if (!options.designMode)
+      this._button(
+        shell.menu(shell.actions, "発表オプション", "chevronDown", true),
+        "発表者ビュー",
+        "ノート・次のスライド・タイマー",
+        () => {
+          if (this.canvas.busy) return;
+          this.canvas.stopEditing();
+          this._closePresentation?.();
+          this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.slideIndex, this.canvas.renderOptions(), {
+            presenter: true,
+          });
+        },
+      );
+    this._button(slideMenu, "スライドを検査", "文字のはみ出し・スライド外の要素を選択して示す", () => this.canvas.showInspection());
+    this._button(exportMenu, "PNG をダウンロード", "現在のスライド", () => {
+      void this.canvas
+        .renderSlidePng()
+        .then((data) => this._download(data, "slide.png", "image/png"))
+        .catch((error) => this.canvas.setStatus(String(error), true));
+    });
+    this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
+      void this.canvas
+        .exportPdf()
+        .then((data) => this._download(data, "slides.pdf", "application/pdf"))
+        .catch((error) => this.canvas.setStatus(String(error), true));
+    });
+    this._button(exportMenu, "PPTX をダウンロード", "", () => this.downloadPptx());
+
+    const zoom = this._el("select", "");
+    this._zoomSelect = zoom;
+    zoom.setAttribute("aria-label", "表示倍率");
+    for (const [value, label] of [
+      ["fit", "画面に合わせる"],
+      ["0.25", "25%"],
+      ["0.5", "50%"],
+      ["0.75", "75%"],
+      ["1", "100%"],
+      ["1.5", "150%"],
+      ["2", "200%"],
+    ]) {
+      const option = this._el("option", "");
+      option.value = value!;
+      option.textContent = label!;
+      zoom.append(option);
+    }
+    zoom.value = this.canvas.fit ? "fit" : "1";
+    shell.dock.append(zoom);
+    for (const [label, iconName, short] of [
+      ["文書を保存", "save", undefined],
+      ["スライドを追加", "plus", undefined],
+      ["レイアウトから追加", "chevronDown", undefined],
+      ["テキストを挿入", "text", "テキスト"],
+      ["画像を挿入", "image", "画像"],
+      ["表を挿入", "table", "表"],
+      ["発表を開始", "play", "発表"],
+    ] as const) {
+      const button = [
+        ...shell.header.querySelectorAll("button"),
+        ...shell.slideActions.querySelectorAll("button"),
+        ...toolbar.querySelectorAll("button"),
+      ].find((b) => b.textContent === label);
+      if (button) decorateButton(button, iconName, short);
+    }
+    const textTool = [...toolbar.children].find((n) => n.getAttribute("aria-label") === "テキストを挿入");
+    if (textTool) toolbar.prepend(textTool);
+    // UI拡張のメニューはツールバーの末尾に置く。
+    for (const menu of toolbarMenus) toolbar.append(menu.details);
+    const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表を開始");
+    presentButton?.classList.add("pg-primary");
+    shell.header.append(shell.history, shell.actions);
+    zoom.onchange = () => {
+      if (this.canvas.busy) {
+        zoom.value = this.canvas.fit ? "fit" : String(this.canvas.zoom);
+        return;
+      }
+      this.canvas.setZoom(zoom.value === "fit" ? "fit" : Number(zoom.value));
+    };
+    this._list = new SlideListPanel({
+      canvas: this.canvas,
+      options,
+      root,
+      shell,
+      showSlideSettings: (section) => this.showSlideSettings(section),
+      openSlideLayout: (index) => this._openSlideLayout?.(index),
+      openLayoutChange: () => this._openLayoutChange?.(),
+    });
+    this.canvas.layout.status.hidden = false;
+    this.aside = shell.assistant;
+    this._bubble = this._el("div", "pg-bubble");
+    this._bubble.setAttribute("role", "toolbar");
+    this._bubble.setAttribute("aria-label", "選択要素のクイック書式");
+    this._bubble.hidden = true;
+    // 文字の編集中にボタンを押しても、編集中の文字の選択を保つ。
+    this._bubble.addEventListener("mousedown", (event) => {
+      if ((event.target as Element).closest(".pg-toggle, .pg-segments button")) event.preventDefault();
+    });
+    for (const container of [this._format.element, this._bubble]) this._format.watchChanges(container);
+    this.canvas.layout.surface.addEventListener("scroll", () => this._positionBubble(), { passive: true });
+    this.canvas.layout.surface.addEventListener("pointerdown", () => {
+      this._bubble.hidden = true;
+    });
+    for (const type of ["pointerup", "pointercancel"]) this.canvas.layout.surface.addEventListener(type, () => this._positionBubble());
+    shell.design.append(this._format.element);
+    shell.slidePanel.append(this._list.element);
+    shell.workspace.prepend(stage, this.canvas.layout.marqueeLayer);
+    shell.workspace.append(this._bubble);
+    const footer = this._el("footer", "pg-footer");
+    footer.append(shell.position, this.canvas.layout.status);
+    this.canvas.layout.status.setAttribute("role", "status");
+    root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
+    root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    this._colorPicker = new ColorPicker(root, () => this.canvas.themedDeck().theme, {
+      mergeEdits: (key, run) => this.canvas.mergeEdits(key, run),
+    });
+    const loadSource = options.files?.loadDocumentSource?.bind(options.files);
+    const loadDocumentSource =
+      loadSource &&
+      (async () => {
+        const source = await loadSource();
+        return source && { ...source, deck: this._sdk.storeDocument(source.deck) };
+      });
+    this._slideImport = new SlideImport(root, {
+      sdk: this._sdk,
+      slideSize: () => this.canvas.editor.deck.slideSize,
+      load: loadDocumentSource,
+      insert: (source, ids) => this.canvas.insertSlides(source, ids),
+    });
+    if (!options.designMode)
+      this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => this._slideImport.open());
+
+    if (!options.designMode) {
+      const designOptions = {
+        sdk: this._sdk,
+        loadDocumentSource,
+        current: () => ({
+          deck: this.canvas.editor.deck,
+          images: this.canvas.images,
+          slideId: this.canvas.currentSlideId(),
+          slideIds: this.canvas.selectedSlideIds(),
+          version: this.canvas.editor.version,
+        }),
+        apply: (operations: Operation[], images: Record<string, Uint8Array> = {}) => {
+          Object.assign(this.canvas.images, images);
+          if (this.canvas.execute(operations, "マスター・レイアウトの変更")) return true;
+          for (const id of Object.keys(images)) delete this.canvas.images[id];
+          return false;
+        },
+        insert: (layoutId: string, index: number) => {
+          const before = this.canvas.editor.deck;
+          this.canvas.editStructure(
+            () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, index, layoutId),
+            "レイアウトから追加",
+          );
+          return before !== this.canvas.editor.deck;
+        },
+        edit: (host: HTMLElement, data: DocumentData) =>
+          new StandardEditor(host, {
+            ...data,
+            sdk: this._sdk,
+            ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
+            ...(options.uiExtensions ? { uiExtensions: options.uiExtensions } : {}),
+            ...(this._options.fonts ? { fonts: this._options.fonts } : {}),
+            designMode: true,
+            title: "原本編集",
+            fitToViewport: true,
+          }),
+      };
+      this._openSlideLayout = (index) => {
+        if (this.canvas.previewId || this.canvas.busy) return;
+        this.canvas.stopEditing();
+        openLayoutPicker(root, designOptions, index);
+      };
+      this._openLayoutChange = () => {
+        if (this.canvas.previewId || this.canvas.busy) return;
+        this.canvas.stopEditing();
+        openLayoutPicker(root, designOptions);
+      };
+      this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
+        if (this.canvas.previewId || this.canvas.busy) return;
+        this.canvas.stopEditing();
+        openMasterLibrary(root, designOptions);
+      });
+    }
+    this._button(slideMenu, "スライドの設定", "レイアウト・背景・配色・ページ番号", () => this.showSlideSettings());
+    this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
+
+    this.canvas.refresh();
+  }
+  protected _bubble!: HTMLElement;
+  protected _renderBubble(): void {
+    const el = this.canvas.selection.length === 1 ? locateElement(this.canvas.editor.deck, this.canvas.selection[0]!)?.element : undefined;
+    const target = el && this.canvas.textTargets()[0];
+    let text: Parameters<typeof renderSelectionBubble>[1]["text"];
+    if (target) {
+      const body = getTextBody(this.canvas.editor.deck, target.elementId, target.cellId, target.textSlot);
+      const pos = target.from ?? 0;
+      text = {
+        style: this.canvas.textEditing?.currentStyle ?? styleAt(body, pos),
+        paragraph: body.paragraphs[resolvePosition(body, pos).index]!,
+        body,
+      };
+    }
+    // 線のオプションなどを開いたまま値を変えたときは、作り直した後も開いたままにする。
+    // キャンバスのクリックなどでフォーカスがバブルの外へ移った後は開き直さない。開き直すとメニューの
+    // ボタンがフォーカスを奪い、直後にブラウザが外側のクリックとして閉じるので、フォーカスが本文から外れる。
+    const open = this._bubble.contains(this._doc.activeElement)
+      ? this._bubble.querySelector(".pg-popover:popover-open")?.getAttribute("aria-label")
+      : undefined;
+    const shown =
+      (this._options as StandardEditorOptions).selectionBubble !== false &&
+      this.canvas.previewId === null &&
+      !!el &&
+      renderSelectionBubble(this._bubble, {
+        element: el,
+        deck: this.canvas.themedDeck(),
+        text,
+        apply: (run, label) => this.canvas.editStructure(run, label),
+        ...(el?.type === "table" ? { tableActions: this._format.tableActions(el) } : {}),
+        formatTextColor: (map) => this.canvas.formatSelectionColor(map),
+        formatText: (style, paragraph, anchor) => {
+          try {
+            this.canvas.formatSelection(style, paragraph, anchor);
+          } catch (error) {
+            this.canvas.setStatus((error as Error).message, true);
+          }
+        },
+      });
+    if (!shown) this._bubble.replaceChildren();
+    else this._bubble.append(this._formatBrushButton);
+    this._positionBubble();
+    if (open && !this._bubble.hidden)
+      this._bubble.querySelector<HTMLButtonElement>(`button[aria-haspopup][aria-label="${CSS.escape(open)}"]`)?.click();
+  }
+  /** 選択枠の上に置く。上に入らなければ下に、どちらにも入らなければ表示領域の上端に置く。 */
+  protected _positionBubble(): void {
+    const bubble = this._bubble;
+    if (!bubble) return;
+    const busy = this.canvas.interacting || this.canvas.croppingId || this.canvas.previewId !== null;
+    const anchor = this._bubbleAnchor();
+    if (!anchor || busy || !bubble.childElementCount) {
+      bubble.hidden = true;
+      return;
+    }
+    bubble.hidden = false;
+    // 位置はレイアウトを確定させないと求められない。文字の入力などで描画するたびに同期で求めると、
+    // 要素の多いスライドで入力ごとにスライド全体のレイアウトが何度も走るため、次のフレームの前にまとめる。
+    if (this._bubbleFrame !== undefined) return;
+    const win = this._doc.defaultView;
+    if (!win?.requestAnimationFrame) {
+      this._placeBubble(anchor);
+      return;
+    }
+    this._bubbleFrame = win.requestAnimationFrame(() => {
+      this._bubbleFrame = undefined;
+      // 待つ間に選択や描画が変わっていれば、その時点の対象で求め直す。
+      const current = this._bubbleAnchor();
+      if (current && !bubble.hidden) this._placeBubble(current);
+    });
+  }
+  protected _bubbleFrame: number | undefined;
+  protected _bubbleAnchor(): HTMLElement | null {
+    const id = this.canvas.selection.length === 1 ? this.canvas.selection[0]! : undefined;
+    return id ? this.canvas.elementAnchor(id) : null;
+  }
+  protected _placeBubble(anchor: HTMLElement): void {
+    const bubble = this._bubble;
+    const space = this._shell.workspace.getBoundingClientRect(),
+      view = this.canvas.layout.surface.getBoundingClientRect(),
+      rect = anchor.getBoundingClientRect(),
+      size = bubble.getBoundingClientRect();
+    // 回転ハンドル（枠の28px上、直径18px）と重ならない高さに置く。
+    const gap = 46;
+    let top = rect.top - gap - size.height;
+    if (top < view.top + 8) {
+      const move = this.canvas.moveHandleRect();
+      top = Math.max(rect.bottom + 16, move ? move.bottom + 8 : 0);
+    }
+    if (top + size.height > view.bottom - 8) top = view.top + 8;
+    const left = Math.max(view.left + 8, Math.min(rect.left + rect.width / 2 - size.width / 2, view.right - size.width - 8));
+    // 色見本の4px角が小数座標でぼけないよう、画面のピクセル境界に揃える。
+    bubble.style.left = `${Math.round(left) - space.left}px`;
+    bubble.style.top = `${Math.round(top) - space.top}px`;
+  }
+
+  protected _saveViewGuides(): void {
+    try {
+      this._doc.defaultView?.localStorage.setItem(VIEW_GUIDES_KEY, JSON.stringify(this.canvas.viewGuides));
+    } catch {
+      // VSCodeのWebviewなど、保存できないホストでは開いている間だけ保つ。
+    }
+  }
+
+  protected _restoreViewGuides(): void {
+    try {
+      const saved = JSON.parse(this._doc.defaultView?.localStorage.getItem(VIEW_GUIDES_KEY) ?? "null") as Partial<ViewGuides> | null;
+      if (saved)
+        this.canvas.setViewGuides({
+          rulers: saved.rulers === true,
+          grid: saved.grid === true,
+          snapToGrid: saved.snapToGrid === true,
+          ...(typeof saved.gridSpacing === "number" && saved.gridSpacing > 0 ? { gridSpacing: saved.gridSpacing } : {}),
+        });
+    } catch {
+      // 壊れた設定は既定へ戻す。
+    }
+  }
+
+  /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
+  showSlideSettings(section?: "page-numbering"): void {
+    if (this.canvas.previewId || this.canvas.busy) return;
+    this._shell.showTab("design");
+    this._format.showScope(section === "page-numbering" ? "document" : "slide");
+    const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+  }
+
+  async saveAsync(): Promise<Uint8Array> {
+    const prepared = await this.canvas.prepareDocument();
+    return saveDocument(prepared.deck as StoredDeck, prepared.images);
+  }
+
+  save(): Uint8Array {
+    return saveDocument(this.canvas.editor.deck as StoredDeck, this.canvas.images);
+  }
+
+  async open(bytes: Uint8Array, title?: string): Promise<void> {
+    const previous = this.canvas.editor;
+    const data = loadDocument(bytes);
+    // 壊れた画像も、現在の文書を置き換える前に検出する。
+    for (const asset of data.deck.assets) {
+      const image = await readImageFile(new File([data.images[asset.id]! as Uint8Array<ArrayBuffer>], asset.id), this._doc, {
+        allowSvg: true,
+      });
+      if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+    }
+    if (this.canvas.editor !== previous || this.canvas.busy) throw new Error("文書の切り替え中またはIME変換中です");
+    this.replaceDocument(data.deck, data.images);
+    this._savedDeck = this.canvas.editor.deck;
+    this._savedDownload = false;
+    if (title !== undefined) this.setFileState({ title });
+    this._renderFileState();
+  }
+
+  protected _download(data: Uint8Array, name: string, mimeType: string): void {
+    if (this._hostFiles?.download) {
+      this._hostFiles.download(data, name);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType }));
+    const link = this._doc.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async downloadPptx(): Promise<void> {
+    if (this._hostFiles) {
+      this._hostFiles.exportPptx();
+      return;
+    }
+    try {
+      const { data, diagnostics } = await this._sdk.exportPptx(
+        this.canvas.editor.deck as unknown as Parameters<SlideSdk["exportPptx"]>[0],
+        this.canvas.images,
+        this._options.fonts ? { fonts: this._options.fonts } : {},
+        { document: this._doc },
+      );
+      const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));
+      const link = this._doc.createElement("a");
+      link.href = url;
+      link.download = `${this.documentTitle}.pptx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`, d.path);
+      this.canvas.setStatus(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
+    } catch (error) {
+      this.canvas.setStatus(`PPTX を出力できませんでした: ${(error as Error).message}`, true);
+    }
+  }
+  private _updateFrame(deck: Deck, slide: Slide | undefined): void {
+    if (!this._shell || !this._buttons) return;
+    this._renderFileState();
+    this._shell.count.textContent = `スライド · ${deck.slides.length}${this.canvas.selectedSlides.size > 1 ? `（${this.canvas.selectedSlides.size}枚選択）` : ""}`;
+    this._shell.position.textContent = slide ? `${this.canvas.slideIndex + 1} / ${deck.slides.length}` : "スライドなし";
+    this._buttons.undo.disabled = this.canvas.previewId !== null || !this.canvas.editor.canUndo;
+    this._buttons.redo.disabled = this.canvas.previewId !== null || !this.canvas.editor.canRedo;
+    this._buttons.delete.disabled = this.canvas.previewId !== null || !this.canvas.selection.length;
+  }
+}

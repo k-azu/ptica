@@ -1,0 +1,95 @@
+import { OperationError } from "./apply.ts";
+import { resolveColor } from "./color.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { Color, Deck, Slide, Theme, ThemeColorName } from "./drawing-view.ts";
+
+/** レイアウトが所属するマスターのテーマ。旧文書と原本を使わないスライドには文書の既定を使う。 */
+export function slideTheme(deck: Deck, slide: Slide): Theme {
+  const layout = deck.masterLayouts?.find((l) => l.id === slide.masterLayoutId);
+  return deck.masters?.find((m) => m.id === layout?.masterId)?.theme ?? deck.theme;
+}
+
+/** 原本から切り離すとき、配色とフォントの参照を具体値にして見た目を維持する。 */
+export function resolveThemeReferences<T>(value: T, theme: Theme): T {
+  const resolve = (value: unknown, key = ""): unknown => {
+    if (Array.isArray(value)) return value.map((v) => resolve(v, key));
+    if (!value || typeof value !== "object") return value;
+    const obj = value as Record<string, unknown>;
+    if (obj.kind === "theme" && typeof obj.value === "string") {
+      if (Object.hasOwn(theme.colors, obj.value)) return { ...obj, kind: "rgb", value: theme.colors[obj.value as keyof Theme["colors"]] };
+      if ((obj.value === "major" || obj.value === "minor") && (key === "latin" || key === "eastAsian"))
+        return { kind: "name", value: theme.fonts[obj.value][key] };
+    }
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, k === "metadata" ? v : resolve(v, k)]));
+  };
+  return resolve(value) as T;
+}
+
+/**
+ * 配色・フォントを変更する。masterIdを指定し、そのマスターが独自のテーマを持つ場合はマスターを、
+ * それ以外は文書のテーマを変える。スライドの見た目に効くテーマを変えるにはslideThemeOwnerで対象を求める。
+ */
+export function setTheme(deck: Deck, theme: Theme, masterId?: string): Operation[] {
+  if (masterId === undefined) return [{ type: "setDeckProps", props: { theme } }];
+  const masters = deck.masters ?? [];
+  const index = masters.findIndex((m) => m.id === masterId);
+  if (index < 0) throw new OperationError("not-found", `マスターがありません: ${masterId}`);
+  return [{ type: "setDeckProps", props: { masters: masters.map((m, i) => (i === index ? { ...m, theme } : m)) } }];
+}
+
+/** スライドに効いているテーマを持つマスターのID。文書のテーマならundefined。 */
+export function slideThemeOwner(deck: Deck, slide: Slide): string | undefined {
+  const layout = deck.masterLayouts?.find((l) => l.id === slide.masterLayoutId);
+  const master = deck.masters?.find((m) => m.id === layout?.masterId);
+  return master?.theme ? master.id : undefined;
+}
+
+export interface ThemePaletteEntry {
+  /** 指定に使う参照。濃淡は PowerPoint と同じく lumMod・lumOff で表す。 */
+  color: Color;
+  /** テーマで解決した RGB（大文字16進6桁）。 */
+  rgb: string;
+  /** 濃淡の説明（例: 明るく80%・暗く25%）。基本色では空。 */
+  tone: string;
+}
+
+const PALETTE_BASES = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"] as const;
+
+/**
+ * PowerPoint のテーマ色の一覧と同じ並び（基本10色 × 基本色と5段階の濃淡）と、リンクの2色。
+ * 白は暗く、黒は明るく、その他は明るく80/60/40%・暗く25/50%にする。編集画面の色選択と LLM の読み取りで共通に使う。
+ */
+export function themePalette(theme: Theme): { name: ThemeColorName; base: ThemePaletteEntry; variants: ThemePaletteEntry[] }[] {
+  const entry = (color: Color, tone: string): ThemePaletteEntry => ({ color, rgb: resolveColor(color, theme), tone });
+  const tone = (amount: number) => (amount > 0 ? `明るく${amount / 1000}%` : `暗く${-amount / 1000}%`);
+  return [...PALETTE_BASES, "hlink" as const, "folHlink" as const].map((name) => {
+    const base: Color = { kind: "theme", value: name };
+    const rgb = resolveColor(base, theme);
+    const amounts = (PALETTE_BASES as readonly string[]).includes(name)
+      ? rgb === "FFFFFF"
+        ? [-5000, -15000, -25000, -35000, -50000]
+        : rgb === "000000"
+          ? [50000, 35000, 25000, 15000, 5000]
+          : [80000, 60000, 40000, -25000, -50000]
+      : [];
+    return {
+      name,
+      base: entry(base, ""),
+      variants: amounts.map((amount) =>
+        entry(
+          {
+            ...base,
+            transforms:
+              amount > 0
+                ? [
+                    { kind: "lumMod", value: 100000 - amount },
+                    { kind: "lumOff", value: amount },
+                  ]
+                : [{ kind: "lumMod", value: 100000 + amount }],
+          },
+          tone(amount),
+        ),
+      ),
+    };
+  });
+}

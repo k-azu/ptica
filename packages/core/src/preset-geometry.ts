@@ -1,0 +1,76 @@
+import {
+  connectionDefinition,
+  geometryGuideValues,
+  geometryOutline,
+  type PresetOutline,
+  presetDefinition,
+  presetOutline,
+} from "@ptica/drawingml/geometry";
+import type { Connection, PresetGeometry, ShapeElement } from "./drawing-view.ts";
+
+export {
+  geometryOutline,
+  isLineGeometry,
+  isPresetGeometry,
+  PRESET_NAMES,
+  type PresetDefinition,
+  type PresetOutline,
+  type PresetPath,
+  presetOutline,
+} from "@ptica/drawingml/geometry";
+
+/** 旧形式の折れ線も標準プリセットに解決し、描画・調整・出力で同じ形状を使う。 */
+export function shapeGeometry(shape: Pick<ShapeElement, "geometry"> & { routing?: ShapeElement["routing"] }): PresetGeometry {
+  return shape.geometry === "line" && (shape.routing === "elbow" || shape.routing === "auto") ? "bentConnector3" : shape.geometry;
+}
+export function shapeOutline(shape: ShapeElement, width = shape.frame.cx, height = shape.frame.cy): PresetOutline {
+  return shape.customGeometry
+    ? geometryOutline(shape.customGeometry, width, height, shape.adjustments, "custom", { width: shape.frame.cx, height: shape.frame.cy })
+    : presetOutline(shapeGeometry(shape), width, height, shape.adjustments);
+}
+
+/** 図形内の文字領域。TextBody.insets はこの領域からさらに差し引く。 */
+export function shapeTextRect(shape: ShapeElement): PresetOutline["textRect"] {
+  if (shape.geometry === "rect" && !shape.customGeometry) return { x: 0, y: 0, cx: shape.frame.cx, cy: shape.frame.cy };
+  return shapeOutline(shape).textRect;
+}
+/** 文書の4方向の接続を、その方向に最も近いプリセット接続点へ対応させる。 */
+export function presetConnection(shape: ShapeElement, side: Connection["side"]): { index: number; x: number; y: number } {
+  const { cx, cy } = shape.frame;
+  const x = side === "left" ? 0 : side === "right" ? cx : cx / 2,
+    y = side === "top" ? 0 : side === "bottom" ? cy : cy / 2;
+  const definition = shape.customGeometry ?? connectionDefinition(shapeGeometry(shape));
+  const value = geometryGuideValues(definition, shape.frame.cx, shape.frame.cy, shape.adjustments);
+  const points = definition.connections.map(([x, y]) => ({ x: shape.frame.cx ? value(x) : 0, y: shape.frame.cy ? value(y) : 0 }));
+  let index = 0,
+    distance = Infinity;
+  for (const [i, p] of points.entries()) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < distance) {
+      distance = d;
+      index = i;
+    }
+  }
+  return { index, ...(points[index] ?? { x, y }) };
+}
+
+/** プリセット定義順の全調整値。省略値を解決し、ハンドルのない内部調整も含める。文書は変更しない。 */
+export function shapeAdjustmentValues(
+  shape: Pick<ShapeElement, "geometry" | "frame" | "adjustments" | "connectorPath" | "customGeometry"> & {
+    routing?: ShapeElement["routing"];
+  },
+): Record<string, number> {
+  if (shape.connectorPath) {
+    const path = shape.connectorPath;
+    return Object.fromEntries(
+      path.points.slice(1, -2).map((p, i) => {
+        const axis = i % 2 === 0 ? path.axis : path.axis === "x" ? "y" : "x";
+        return [`bend${i}`, (p[axis] * shape.frame[axis === "x" ? "cx" : "cy"]) / path[axis === "x" ? "width" : "height"]];
+      }),
+    );
+  }
+  const geometry = shapeGeometry(shape);
+  const definition = shape.customGeometry ?? presetDefinition(geometry);
+  const value = geometryGuideValues(definition, shape.frame.cx, shape.frame.cy, shape.adjustments);
+  return Object.fromEntries(definition.adjustments.map(([name]) => [name!, value(name)]));
+}

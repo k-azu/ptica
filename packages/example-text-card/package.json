@@ -1,0 +1,39 @@
+{
+  "name": "@ptica/example-text-card",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui": "./src/ui.ts"
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/canvas": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "typebox": "1.4.3"
+  },
+  "devDependencies": {
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "fflate": "0.8.3",
+    "@ptica/extension-office": "workspace:*"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
+      }
+    }
+  }
+}

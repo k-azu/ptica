@@ -1,0 +1,45 @@
+{
+  "name": "@ptica/editor-ui",
+  "version": "0.0.0",
+  "description": "ホストに保存・履歴を接続できるスライド編集UI",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./office": "./src/office-ui.ts",
+    "./style.css": "./style.css"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./office": {
+        "types": "./dist/office-ui.d.ts",
+        "default": "./dist/office-ui.js"
+      },
+      "./style.css": "./style.css"
+    }
+  },
+  "files": [
+    "dist",
+    "style.css"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/text-editor": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/interaction": "workspace:*",
+    "@ptica/canvas": "workspace:*",
+    "@ptica/drawingml": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/sdk": "workspace:*"
+  }
+}

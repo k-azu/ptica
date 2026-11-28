@@ -1,0 +1,109 @@
+import {
+  applyOperation,
+  changeTableAxis,
+  type createFrame,
+  createTable,
+  createTextBody,
+  createTextStyle,
+  type Deck,
+  locateElement,
+  type Operation,
+  type TableElement,
+} from "@ptica/core/engine";
+import { clipboardHtmlRoot, parseClipboardHtml } from "@ptica/text-editor";
+
+/** HTML表の格子を明示してから作る。結合の重なりや上限超過は部分的に取り込まない。 */
+export function parseClipboardTable(
+  doc: Document,
+  html: string,
+  id: string,
+  frame: ReturnType<typeof createFrame>,
+): TableElement | undefined {
+  const root = clipboardHtmlRoot(doc, html),
+    table = root?.querySelector("table");
+  if (!table || table.querySelector("table")) return;
+  const rows = [...table.querySelectorAll("tr")];
+  if (!rows.length || rows.length > 100) return;
+  const occupied = new Set<string>();
+  const cells: { row: number; column: number; rowSpan: number; columnSpan: number; node: HTMLTableCellElement }[] = [];
+  let columns = 0;
+  for (const [row, node] of rows.entries()) {
+    let column = 0;
+    for (const cell of [...node.children].filter((el) => el.matches("td,th")) as HTMLTableCellElement[]) {
+      while (occupied.has(`${row}:${column}`)) column++;
+      const rowSpan = cell.rowSpan === 0 ? rows.length - row : cell.rowSpan,
+        columnSpan = cell.colSpan;
+      if (column + columnSpan > 100 || row + rowSpan > rows.length) return;
+      for (let r = row; r < row + rowSpan; r++)
+        for (let c = column; c < column + columnSpan; c++) {
+          const key = `${r}:${c}`;
+          if (occupied.has(key)) return;
+          occupied.add(key);
+        }
+      cells.push({ row, column, rowSpan, columnSpan, node: cell });
+      column += columnSpan;
+      columns = Math.max(columns, column);
+    }
+  }
+  if (!columns) return;
+  const result = createTable(id, frame, rows.length, columns);
+  const origins = new Map(cells.map((c) => [`${c.row}:${c.column}`, c]));
+  result.cells = result.cells.flatMap((cell) => {
+    const key = `${cell.row}:${cell.column}`,
+      source = origins.get(key);
+    if (!source) return occupied.has(key) ? [] : [cell];
+    return [
+      {
+        ...cell,
+        rowSpan: source.rowSpan,
+        columnSpan: source.columnSpan,
+        text: createTextBody(parseClipboardHtml(doc, source.node.outerHTML, createTextStyle({ bold: source.node.tagName === "TH" }))),
+      },
+    ];
+  });
+  return result;
+}
+
+/** 対象範囲を丸ごと置き換える。範囲外まで結合されているセルは壊さない。 */
+export function pasteClipboardTable(deck: Deck, id: string, row: number, column: number, source: TableElement): Operation[] {
+  const operations: Operation[] = [];
+  let target = locateElement(deck, id)?.element;
+  if (target?.type !== "table") throw new Error("貼り付け先の表がありません");
+  const bottom = row + source.rows.length,
+    right = column + source.columns.length;
+  if (bottom > 100 || right > 100) throw new Error("表の行列は100までです");
+  const add = (ops: Operation[]) => {
+    for (const op of ops) {
+      deck = applyOperation(deck, op).deck;
+      operations.push(op);
+    }
+  };
+  while (target.rows.length < bottom) {
+    add(changeTableAxis(deck, id, "row", target.rows.length, "insert"));
+    target = locateElement(deck, id)!.element as TableElement;
+  }
+  while (target.columns.length < right) {
+    add(changeTableAxis(deck, id, "column", target.columns.length, "insert"));
+    target = locateElement(deck, id)!.element as TableElement;
+  }
+  const outside = target.cells.filter((cell) => {
+    const intersects = cell.row < bottom && cell.row + cell.rowSpan > row && cell.column < right && cell.column + cell.columnSpan > column;
+    if (intersects && (cell.row < row || cell.column < column || cell.row + cell.rowSpan > bottom || cell.column + cell.columnSpan > right))
+      throw new Error("貼り付け範囲外まで結合されたセルがあります。結合を解除してください");
+    return !intersects;
+  });
+  const imported = source.cells.map((cell) => ({
+    ...cell,
+    id: `${id.slice(0, 60)}.paste-${crypto.randomUUID()}`,
+    row: cell.row + row,
+    column: cell.column + column,
+  }));
+  add([
+    {
+      type: "setElementProps",
+      elementId: id,
+      props: { cells: [...outside, ...imported].sort((a, b) => a.row - b.row || a.column - b.column) },
+    },
+  ]);
+  return operations;
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@ptica/renderer",
+  "version": "0.0.0",
+  "description": "DOM/SVG renderer for cupptx documents",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/basic.ts",
+    "./basic": "./src/basic.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./basic": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./adapter": {
+        "types": "./dist/adapter.d.ts",
+        "default": "./dist/adapter.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/drawingml": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/extension-chart": "workspace:*"
+  }
+}

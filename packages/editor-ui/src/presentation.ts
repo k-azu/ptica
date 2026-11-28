@@ -1,0 +1,285 @@
+import type { Deck, Slide } from "@ptica/extension-office/model";
+import { disposeRenderedSlide, type RenderOptions, refreshTextLayout, renderSlide } from "@ptica/renderer/adapter";
+
+export interface PresentationOptions {
+  /** 発表者ビュー（現在と次のスライド・ノート・タイマー）で開く。 */
+  presenter?: boolean;
+  /** タイマーと時計の時刻（ミリ秒）。省略時は実行環境の時計。 */
+  now?: () => number;
+}
+
+/** 発表者ビューの描画の基準の幅。小さい幅で描くと文字の丸めで折り返しが変わるので、同じ幅で描いて縮小する。 */
+const BASE_WIDTH = 1280;
+const CONTROLS_IDLE_MS = 3000;
+
+/** 枠に収まるよう縮小したスライドを描く。 */
+function drawScaled(box: HTMLElement, deck: Deck, slide: Slide | undefined, options: RenderOptions): void {
+  release(box);
+  if (!slide) {
+    box.replaceChildren();
+    return;
+  }
+  const doc = box.ownerDocument;
+  const ratio = deck.slideSize.cy / deck.slideSize.cx;
+  const scale = Math.min(box.clientWidth / BASE_WIDTH, box.clientHeight / (BASE_WIDTH * ratio)) || 1;
+  const node = renderSlide(deck, slide, { ...options, document: doc, width: BASE_WIDTH, customInteractive: false });
+  Object.assign(node.style, { transform: `scale(${scale})`, transformOrigin: "0 0" });
+  const frame = doc.createElement("div");
+  Object.assign(frame.style, { width: `${BASE_WIDTH * scale}px`, height: `${BASE_WIDTH * ratio * scale}px`, overflow: "hidden" });
+  frame.append(node);
+  box.replaceChildren(frame);
+  refreshTextLayout(box);
+}
+
+function release(box: HTMLElement): void {
+  for (const node of box.querySelectorAll<HTMLElement>(".cx-slide")) disposeRenderedSlide(node);
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+function duration(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const hours = Math.floor(seconds / 3600);
+  return `${hours ? `${hours}:` : ""}${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
+
+/** 編集時の文書のスナップショットを表示する。終了時に元のフォーカスへ戻す。 */
+export function present(deck: Deck, index: number, options: RenderOptions, presentation: PresentationOptions = {}): () => void {
+  const doc = options.document ?? document,
+    win = doc.defaultView!,
+    previous = doc.activeElement as HTMLElement | null,
+    presenter = !!presentation.presenter,
+    now = presentation.now ?? (() => Date.now());
+  const host = doc.createElement("section");
+  host.className = "pg-presentation";
+  if (presenter) host.classList.add("pg-presenter");
+  host.setAttribute("role", "dialog");
+  host.setAttribute("aria-modal", "true");
+  host.setAttribute("aria-label", presenter ? "発表者ビュー" : "スライド発表");
+  host.tabIndex = 0;
+  Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "10000", background: "#111" });
+  if (!presenter) Object.assign(host.style, { display: "flex", alignItems: "center", justifyContent: "center" });
+  const canvas = doc.createElement("div"),
+    controls = doc.createElement("div");
+  controls.className = "pg-presentation-controls";
+  const counter = doc.createElement("span");
+  counter.setAttribute("aria-live", "polite");
+  let closed = false;
+  let blank = false;
+  let audience: Window | null = null;
+  const next = doc.createElement("div"),
+    notes = doc.createElement("div"),
+    timer = doc.createElement("span"),
+    clock = doc.createElement("span");
+  const shade = doc.createElement("div");
+  Object.assign(shade.style, { position: "absolute", inset: "0", background: "#000", pointerEvents: "none" });
+  shade.hidden = true;
+
+  const nextShown = () => {
+    for (let i = index + 1; i < deck.slides.length; i++) if (!deck.slides[i]!.hidden) return deck.slides[i];
+    return undefined;
+  };
+  const drawAudience = (slide: Slide | undefined) => {
+    if (!audience || audience.closed) return;
+    const body = audience.document.body;
+    release(body);
+    if (blank || !slide) {
+      body.replaceChildren();
+      return;
+    }
+    const box = audience.document.createElement("div");
+    Object.assign(box.style, { width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center" });
+    body.replaceChildren(box);
+    drawScaled(box, deck, slide, options);
+  };
+  const draw = () => {
+    release(canvas);
+    index = Math.min(Math.max(0, index), Math.max(0, deck.slides.length - 1));
+    const slide = deck.slides[index];
+    const shown = deck.slides.filter((s) => !s.hidden);
+    if (!slide) canvas.textContent = "スライドがありません";
+    else if (presenter) {
+      drawScaled(canvas, deck, slide, options);
+      drawScaled(next, deck, nextShown(), options);
+      if (!nextShown()) next.textContent = "発表の終わりです";
+      notes.textContent = slide.notes || "（ノートはありません）";
+      notes.scrollTop = 0;
+    } else {
+      const width = Math.max(1, Math.min(win.innerWidth, (win.innerHeight * deck.slideSize.cx) / deck.slideSize.cy));
+      canvas.replaceChildren(renderSlide(deck, slide, { ...options, width, customInteractive: true }));
+      refreshTextLayout(canvas);
+    }
+    shade.hidden = !blank;
+    drawAudience(slide);
+    counter.textContent = ` ${slide?.hidden ? "非表示" : shown.indexOf(slide!) + 1} / ${shown.length} `;
+  };
+  /** 非表示スライドを飛ばして移動する。先がなければ止まる。 */
+  const go = (delta: number, from = index) => {
+    let target = from + delta;
+    while (deck.slides[target]?.hidden) target += delta;
+    if (deck.slides[target]) index = target;
+    draw();
+  };
+
+  // タイマーは発表者ビューの間だけ動かす。止めている間の時間は数えない。
+  let elapsed = 0,
+    running: number | null = now();
+  const time = () => elapsed + (running === null ? 0 : now() - running);
+  const tick = () => {
+    timer.textContent = duration(time());
+    const date = new Date(now());
+    clock.textContent = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+  const interval = presenter ? win.setInterval(tick, 1000) : undefined;
+
+  let idle: number | undefined;
+  const showControls = () => {
+    controls.style.opacity = "1";
+    win.clearTimeout(idle);
+    if (!presenter)
+      idle = win.setTimeout(() => {
+        if (!controls.contains(doc.activeElement)) controls.style.opacity = "0";
+      }, CONTROLS_IDLE_MS);
+  };
+  const onFullscreen = () => {
+    // 全画面のEscapeはブラウザが処理してキーが届かないので、全画面を抜けたら発表も終える。
+    if (!presenter && !doc.fullscreenElement && entered) close();
+    if (doc.fullscreenElement === host) entered = true;
+    draw();
+  };
+  let entered = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    release(canvas);
+    release(next);
+    if (interval !== undefined) win.clearInterval(interval);
+    win.clearTimeout(idle);
+    if (audience && !audience.closed) {
+      release(audience.document.body);
+      audience.close();
+    }
+    doc.removeEventListener("fullscreenchange", onFullscreen);
+    if (doc.fullscreenElement === host) void doc.exitFullscreen?.().catch(() => {});
+    host.remove();
+    win.removeEventListener("resize", draw);
+    previous?.focus();
+  };
+  const button = (parent: HTMLElement, label: string, run: () => void) => {
+    const node = doc.createElement("button");
+    node.type = "button";
+    node.textContent = label;
+    node.onclick = run;
+    parent.append(node);
+    return node;
+  };
+  const fullscreen = () => {
+    if (doc.fullscreenElement === host) void doc.exitFullscreen?.().catch(() => {});
+    else void host.requestFullscreen?.().catch(() => {});
+  };
+  const openAudience = (notice: HTMLElement) => {
+    if (audience && !audience.closed) return audience.focus();
+    audience = win.open("", "cupptx-audience", "popup,width=1280,height=720");
+    if (!audience) {
+      notice.textContent = "このホストでは別のウィンドウを開けません";
+      return;
+    }
+    notice.textContent = "";
+    audience.document.title = "スライド発表";
+    Object.assign(audience.document.body.style, { margin: "0", background: "#000", overflow: "hidden" });
+    audience.addEventListener("keydown", onKey);
+    audience.addEventListener("resize", () => drawAudience(deck.slides[index]));
+    draw();
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]') && event.key !== "Escape") return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (event.key === "Escape") close();
+    else if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) go(1);
+    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) go(-1);
+    else if (event.key === "Home") go(1, -1);
+    else if (event.key === "End") go(-1, deck.slides.length);
+    else if (event.key === "b" || event.key === "B") {
+      blank = !blank;
+      draw();
+    } else if (event.key === "Tab") {
+      const buttons = [...host.querySelectorAll("button")];
+      const current = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+      buttons[(current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]!.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  if (presenter) {
+    const bar = doc.createElement("div");
+    bar.className = "pg-presenter-bar";
+    timer.className = "pg-presenter-timer";
+    timer.setAttribute("aria-label", "経過時間");
+    clock.setAttribute("aria-label", "時刻");
+    const pause = button(bar, "一時停止", () => {
+      if (running === null) running = now();
+      else {
+        elapsed += now() - running;
+        running = null;
+      }
+      pause.textContent = running === null ? "再開" : "一時停止";
+      tick();
+    });
+    bar.prepend(timer);
+    button(bar, "リセット", () => {
+      elapsed = 0;
+      if (running !== null) running = now();
+      tick();
+    });
+    bar.append(clock);
+    const notice = doc.createElement("span");
+    notice.setAttribute("role", "status");
+    button(bar, "聴衆用ウィンドウ", () => openAudience(notice));
+    button(bar, "全画面", fullscreen);
+    bar.append(notice);
+    const current = doc.createElement("div");
+    current.className = "pg-presenter-current";
+    canvas.className = "pg-presenter-slide";
+    current.append(canvas, shade, controls);
+    const side = doc.createElement("div");
+    side.className = "pg-presenter-side";
+    const heading = doc.createElement("h2");
+    heading.textContent = "次のスライド";
+    next.className = "pg-presenter-next";
+    next.setAttribute("aria-label", "次のスライド");
+    notes.className = "pg-presenter-notes";
+    notes.tabIndex = 0;
+    notes.setAttribute("aria-label", "発表者ノート");
+    let size = 18;
+    const sizes = doc.createElement("div");
+    sizes.className = "pg-presenter-sizes";
+    const resize = (delta: number) => {
+      size = Math.min(48, Math.max(10, size + delta));
+      notes.style.fontSize = `${size}px`;
+    };
+    button(sizes, "文字を小さく", () => resize(-2));
+    button(sizes, "文字を大きく", () => resize(2));
+    side.append(heading, next, sizes, notes);
+    host.append(bar, current, side);
+    tick();
+  } else {
+    host.append(canvas, shade, controls);
+    controls.classList.add("pg-presentation-bar");
+    host.addEventListener("pointermove", showControls);
+    controls.addEventListener("focusin", showControls);
+  }
+  button(controls, "前のスライド", () => go(-1));
+  controls.append(counter);
+  button(controls, "次のスライド", () => go(1));
+  button(controls, "発表を終了", close);
+  host.addEventListener("keydown", onKey);
+  doc.body.append(host);
+  win.addEventListener("resize", draw);
+  doc.addEventListener("fullscreenchange", onFullscreen);
+  draw();
+  showControls();
+  host.focus();
+  // VSCodeのWebviewなどでは拒否される。そのときは編集画面を覆う表示のまま続ける。
+  if (!presenter) void host.requestFullscreen?.().catch(() => {});
+  return close;
+}

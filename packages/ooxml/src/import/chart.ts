@@ -1,0 +1,388 @@
+import type { Color } from "@ptica/core/engine";
+import { AXIS_CHART_KINDS, type ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
+import { nodes, textOf } from "./helpers.ts";
+import { NS, type XmlNode } from "./xml.ts";
+
+export const CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+export const CHART_URI = CHART_NS;
+export const CHART_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+
+const c = (node: XmlNode | undefined, name: string) =>
+  node?.children.find((n): n is XmlNode => typeof n !== "string" && n.namespace === CHART_NS && n.name === name);
+const cs = (node: XmlNode | undefined, name: string) => nodes(node).filter((n) => n.namespace === CHART_NS && n.name === name);
+const val = (node: XmlNode | undefined) => node?.attributes.val;
+
+/** Coreの種類と、近似して表す OOXML の種類。株価・等高線などは対応しない。 */
+const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> = {
+  barChart: { kind: "bar" },
+  bar3DChart: { kind: "bar", approximated: "3Dの棒グラフを平面で表示します" },
+  lineChart: { kind: "line" },
+  line3DChart: { kind: "line", approximated: "3Dの折れ線グラフを平面で表示します" },
+  pieChart: { kind: "pie" },
+  pie3DChart: { kind: "pie", approximated: "3Dの円グラフを平面で表示します" },
+  ofPieChart: { kind: "pie", approximated: "補助グラフ付き円グラフを円グラフで近似します" },
+  doughnutChart: { kind: "doughnut" },
+  areaChart: { kind: "area" },
+  area3DChart: { kind: "area", approximated: "3Dの面グラフを平面で表示します" },
+  radarChart: { kind: "radar" },
+  scatterChart: { kind: "scatter" },
+  bubbleChart: { kind: "bubble" },
+};
+const UNSUPPORTED_GROUPS = new Set(["stockChart", "surfaceChart", "surface3DChart"]);
+const LIMITS = { categories: 100, series: 10, label: 256, value: 1e12 };
+
+/** キャッシュの点を位置の順に並べる。抜けた位置は undefined。 */
+function points(source: XmlNode | undefined): { values: (string | undefined)[]; count: number } | undefined {
+  const cache = [
+    c(c(source, "strRef"), "strCache"),
+    c(c(source, "numRef"), "numCache"),
+    c(source, "strLit"),
+    c(source, "numLit"),
+    // 複数段の分類は、軸に最も近い段（最初の lvl）を使う。
+    cs(c(c(source, "multiLvlStrRef"), "multiLvlStrCache"), "lvl").at(0),
+  ].find(Boolean);
+  if (!cache) return undefined;
+  const count = Number(val(c(cache, "ptCount")) ?? cs(cache, "pt").length);
+  if (!Number.isSafeInteger(count) || count < 0) return undefined;
+  const values: (string | undefined)[] = new Array(Math.min(count, 10000)).fill(undefined);
+  for (const pt of cs(cache, "pt")) {
+    const index = Number(pt.attributes.idx);
+    if (Number.isSafeInteger(index) && index >= 0 && index < values.length) values[index] = textOf(c(pt, "v"));
+  }
+  return { values, count };
+}
+
+// Coreのラベルは制御文字を許さない。
+const label = (text: string) =>
+  [...text]
+    .filter((char) => (char.codePointAt(0) ?? 0) >= 32 && char !== "￾" && char !== "￿")
+    .join("")
+    .slice(0, LIMITS.label);
+
+const numberOf = (text: string | undefined) => {
+  const value = Number(text);
+  return text === undefined || text === "" || !Number.isFinite(value) ? undefined : value;
+};
+const clampValue = (value: number) => Math.max(-LIMITS.value, Math.min(LIMITS.value, value));
+const drawing = (node: XmlNode | undefined, name: string) => nodes(node).find((n) => n.namespace === NS.drawing && n.name === name);
+
+// c:CT_Booleanは、要素がありvalを省略したときtrue。要素自体の省略とは区別する。
+const flag = (node: XmlNode | undefined) => !!node && (val(node) === undefined || val(node) === "1" || val(node) === "true");
+const CHART_FORMAT = /^(General|[¥$]?(#,##0|0)(\.0{1,6})?%?)$/;
+const LABEL_POSITIONS: Record<string, NonNullable<NonNullable<ChartData["dataLabels"]>["position"]>> = {
+  ctr: "center",
+  inEnd: "insideEnd",
+  inBase: "insideBase",
+  outEnd: "outsideEnd",
+  t: "above",
+  b: "below",
+  l: "left",
+  r: "right",
+};
+const LEGEND_POSITIONS: Record<string, "top" | "bottom" | "left" | "right"> = { t: "top", b: "bottom", l: "left", r: "right", tr: "right" };
+
+function formatOf(node: XmlNode | undefined, warn: (code: string, message: string) => void): string | undefined {
+  const format = c(node, "numFmt");
+  const code = format?.attributes.formatCode;
+  if (!code || flag({ ...format!, attributes: { val: format!.attributes.sourceLinked ?? "0" } }) || code === "General") return undefined;
+  if (CHART_FORMAT.test(code)) return code;
+  warn("approximated-chart-format", "対応していない表示形式を標準の形式で表示します");
+  return undefined;
+}
+
+/** グラフ全体→系列の順に指定を解決する。明示した非表示も保持する。 */
+function readDataLabels(
+  result: ChartData,
+  sources: XmlNode[],
+  warn: (code: string, message: string) => void,
+): ChartData["dataLabels"] | undefined {
+  const property = (name: string) => sources.map((source) => c(source, name)).findLast(Boolean);
+  if (flag(property("delete"))) return undefined;
+  const circular = result.kind === "pie" || result.kind === "doughnut";
+  const labels: NonNullable<ChartData["dataLabels"]> = {
+    value: flag(property("showVal")),
+    category: flag(property("showCatName")),
+    percent: circular && flag(property("showPercent")),
+  };
+  if (flag(property("showSerName"))) labels.seriesName = true;
+  if (flag(property("showLegendKey"))) labels.legendKey = true;
+  if (result.kind === "bubble" && flag(property("showBubbleSize"))) labels.bubbleSize = true;
+  const separator = property("separator");
+  if (separator && textOf(separator) !== ", ") labels.separator = textOf(separator);
+  if (!labels.value && !labels.category && !labels.percent && !labels.seriesName && !labels.legendKey && !labels.bubbleSize)
+    return undefined;
+  const position = LABEL_POSITIONS[val(property("dLblPos")) ?? ""];
+  const usable = result.series.map((s) => chartLabelPositions(result, chartSeriesKind(result, s)));
+  if (position && usable.every((list) => list.includes(position)) && !usable.every((list) => list[0] === position))
+    labels.position = position;
+  const numberFormat = formatOf(
+    sources.findLast((source) => !!c(source, "numFmt")),
+    warn,
+  );
+  if (numberFormat && (labels.value || labels.bubbleSize)) labels.numberFormat = numberFormat;
+  return labels;
+}
+
+function readAxis(
+  node: XmlNode | undefined,
+  options: { scale: boolean; title: boolean; gridlines: boolean | undefined; percent?: boolean },
+  warn: (code: string, message: string) => void,
+): ChartData["valueAxis"] {
+  if (!node) return undefined;
+  const axis: NonNullable<ChartData["valueAxis"]> = {};
+  const title = nodes(c(c(c(node, "title"), "tx"), "rich"))
+    .filter((n) => n.namespace === NS.drawing && n.name === "p")
+    .map((p) => textOf(p))
+    .join(" ")
+    .trim();
+  if (title && options.title) axis.title = label(title);
+  if (flag(c(node, "delete"))) axis.hidden = true;
+  const grid = !!c(node, "majorGridlines");
+  if (options.gridlines !== undefined && grid !== options.gridlines) axis.gridlines = grid;
+  if (options.scale) {
+    const scaling = c(node, "scaling");
+    const min = numberOf(val(c(scaling, "min"))),
+      max = numberOf(val(c(scaling, "max"))),
+      unit = numberOf(val(c(node, "majorUnit")));
+    if (min !== undefined && (max === undefined || min < max)) axis.min = clampValue(min);
+    if (max !== undefined && (min === undefined || min < max)) axis.max = clampValue(max);
+    if (unit !== undefined && unit > 0 && unit <= LIMITS.value) axis.majorUnit = unit;
+    const format = formatOf(node, warn);
+    if (format && !(options.percent && format === "0%")) axis.numberFormat = format;
+  }
+  return Object.keys(axis).length ? axis : undefined;
+}
+
+/**
+ * グラフの部品（c:chartSpace）を、保存されたキャッシュの値から Core のグラフにする。埋め込みのワークブックは開かない。
+ * 棒・折れ線・面の組み合わせは系列ごとの種類（複合グラフ）、別の値の軸を使う種類は第2軸にする。
+ * Coreで表せない条件は、近似できれば warn で知らせ、表せなければ undefined を返す（呼び出し側が代替の枠にする）。
+ */
+export function readChart(
+  root: XmlNode,
+  styles: { color(parent: XmlNode): Color },
+  warn: (code: string, message: string) => void,
+): ChartData | undefined {
+  const chart = c(root, "chart");
+  const plot = c(chart, "plotArea");
+  const all = nodes(plot).filter((n) => n.namespace === CHART_NS && (n.name in KINDS || UNSUPPORTED_GROUPS.has(n.name)));
+  const groups = all.filter((n) => n.name in KINDS);
+  if (!groups.length) return undefined;
+  const base = groups[0]!;
+  const kind = KINDS[base.name]!.kind;
+  // 棒・折れ線・面は同じ分類の軸に重ねられる。それ以外の種類は1つだけ表す。
+  const used = AXIS_CHART_KINDS.has(kind) ? groups.filter((g) => AXIS_CHART_KINDS.has(KINDS[g.name]!.kind)) : [base];
+  if (used.length < all.length) warn("approximated-chart-kind", "組み合わせられない種類のグラフを省略し、表せる種類だけを表示します");
+  for (const group of used) {
+    const approximated = KINDS[group.name]!.approximated;
+    if (approximated) warn("approximated-chart-kind", approximated);
+  }
+
+  // 値の軸のID。最初の種類の値の軸を第1軸とし、別の値の軸を使う種類の系列を第2軸にする。
+  const valueAxes = new Set(cs(plot, "valAx").map((axis) => val(c(axis, "axId"))));
+  const valueAxisOf = (group: XmlNode) =>
+    cs(group, "axId")
+      .map(val)
+      .find((id) => valueAxes.has(id));
+  const primaryAxis = valueAxisOf(base);
+
+  const result: ChartData = { kind, title: "", categories: [], series: [] };
+  const legacyNode = c(root, "style");
+  const modernNode = nodes(root).find((n) => n.namespace === CHART_MODERN_NS && n.name === "style");
+  if (legacyNode || modernNode) {
+    const legacy = styleNumber(legacyNode, 1, 48),
+      modern = styleNumber(modernNode, 101, 148);
+    if (legacy !== undefined || modern !== undefined) {
+      result.style = { legacy: legacy ?? 2, ...(modern !== undefined ? { modern } : {}) };
+      warn("approximated-chart-style", "PowerPointのスタイル番号を保持しました。番号による外観はプレビューに反映されません");
+    }
+    if ((legacyNode && legacy === undefined) || (modernNode && modern === undefined))
+      warn("unsupported-chart-style", "範囲外または未知の指定を含むグラフスタイルを省略しました");
+  }
+  const horizontal = (g: XmlNode) => g.name.startsWith("bar") && val(c(g, "barDir")) === "bar";
+  if (kind === "bar" && horizontal(base)) {
+    if (used.every((g) => KINDS[g.name]!.kind === "bar")) result.direction = "horizontal";
+    else warn("approximated-chart-kind", "横棒と他の種類の組み合わせを縦棒で表示します");
+  }
+  if (used.some((g) => KINDS[g.name]!.kind === "bar" && horizontal(g) !== horizontal(base)))
+    warn("approximated-chart-kind", "縦棒と横棒の組み合わせを、最初の棒の向きで表示します");
+  const groupingOf = (g: XmlNode) => {
+    const value = val(c(g, "grouping"));
+    return value === "stacked" || value === "percentStacked" ? value : undefined;
+  };
+  const grouping = AXIS_CHART_KINDS.has(kind) ? groupingOf(base) : undefined;
+  if (grouping) result.grouping = grouping;
+  if (used.slice(1).some((g) => groupingOf(g) && (KINDS[g.name]!.kind !== kind || groupingOf(g) !== grouping)))
+    warn("approximated-chart-stacked", "複合グラフの2つ目以降の種類の積み上げを、並べて表示します");
+
+  let elements = used.flatMap((group) => cs(group, "ser").map((ser) => ({ group, ser })));
+  if (!elements.length) return undefined;
+  if ((kind === "pie" || kind === "doughnut") && elements.length > 1) {
+    warn("approximated-chart-series", "円・ドーナツグラフの2つ目以降の系列を省略しました");
+    elements = elements.slice(0, 1);
+  }
+  if (elements.length > LIMITS.series) return undefined;
+
+  const scatter = kind === "scatter" || kind === "bubble";
+  const valuesOf = (ser: XmlNode) => points(c(ser, scatter ? "yVal" : "val"));
+  const length = Math.max(...elements.map(({ ser }) => valuesOf(ser)?.count ?? 0));
+  if (length < 1 || length > LIMITS.categories) return undefined;
+  const categorySource = points(c(elements[0]!.ser, scatter ? "xVal" : "cat"));
+  result.categories = Array.from({ length }, (_, i) => label(categorySource?.values[i] ?? String(i + 1)));
+  let missing = false;
+  if (scatter) {
+    // 数でないX値（文字の分類）は、Excelと同じく1から順の番号にする。
+    const numeric = categorySource?.values.slice(0, length).map(numberOf);
+    if (numeric?.every((v) => v !== undefined) && numeric.length === length) result.xValues = numeric.map((v) => clampValue(v!));
+  }
+
+  for (const [index, { group, ser }] of elements.entries()) {
+    const values = valuesOf(ser);
+    if (!values) return undefined;
+    const numbers = Array.from({ length }, (_, i) => {
+      const value = numberOf(values.values[i]);
+      if (value === undefined) {
+        missing = true;
+        return 0;
+      }
+      return clampValue(value);
+    });
+    const tx = c(ser, "tx");
+    const name = label(points(tx)?.values[0] ?? textOf(c(tx, "v")) ?? "") || `系列${index + 1}`;
+    const groupKind = KINDS[group.name]!.kind;
+    const spPr = c(ser, "spPr");
+    const fill = drawing(spPr, "solidFill");
+    const line = drawing(drawing(spPr, "ln"), "solidFill");
+    const markerFill = drawing(c(c(ser, "marker"), "spPr"), "solidFill");
+    const lined = groupKind === "line" || groupKind === "scatter" || (groupKind === "radar" && val(c(group, "radarStyle")) !== "filled");
+    const source = lined ? (line ?? markerFill ?? fill) : (fill ?? line);
+    // 色の指定がなければ、PowerPointと同じく系列の番号（c:idx）の順にアクセント色を使い、一巡したら明度を変える。
+    const idx = Number(val(c(ser, "idx")));
+    const auto = chartAutoColor(Number.isSafeInteger(idx) && idx >= 0 ? idx : index);
+    const series: ChartData["series"][number] = { name, values: numbers, color: source ? styles.color(source) : auto };
+    if (kind === "bubble") {
+      const sizes = points(c(ser, "bubbleSize"));
+      series.bubbleSizes = Array.from({ length }, (_, i) => {
+        const value = numberOf(sizes?.values[i]);
+        if (value === undefined) {
+          missing = true;
+          return 0;
+        }
+        return clampValue(value);
+      });
+      if (flag(c(ser, "bubble3D") ?? c(base, "bubble3D"))) series.bubble3D = true;
+      if (c(ser, "invertIfNegative")) series.bubbleInvertIfNegative = flag(c(ser, "invertIfNegative"));
+    }
+    if (scatter) {
+      const sourceX = points(c(ser, "xVal"));
+      const xs = Array.from({ length }, (_, i) => clampValue(numberOf(sourceX?.values[i]) ?? i + 1));
+      const common = result.xValues ?? result.categories.map((_, i) => i + 1);
+      if (xs.some((v, i) => v !== common[i])) series.xValues = xs;
+    }
+    if (AXIS_CHART_KINDS.has(kind)) {
+      if (groupKind !== kind) series.kind = groupKind as "bar" | "line" | "area";
+      if (primaryAxis !== undefined && valueAxisOf(group) !== undefined && valueAxisOf(group) !== primaryAxis) series.secondaryAxis = true;
+    }
+    result.series.push(series);
+  }
+  if (missing) warn("approximated-chart-value", "値のない点を0として表示します");
+  if (kind === "pie" || kind === "doughnut") {
+    // 円グラフは負の値を絶対値で描く（Excel・PowerPointと同じ）。Coreは非負で合計が正の値だけを表せる。
+    const values = result.series[0]!.values;
+    if (values.some((v) => v < 0)) {
+      warn("approximated-chart-value", "円・ドーナツグラフの負の値を絶対値で表示します");
+      result.series[0]!.values = values.map(Math.abs);
+    }
+    if (!result.series[0]!.values.some((v) => v > 0)) return undefined;
+  }
+  if (kind === "doughnut") {
+    const hole = numberOf(val(c(base, "holeSize")));
+    if (hole !== undefined) result.holeSize = Math.max(10, Math.min(90, Math.round(hole)));
+  }
+  if (kind === "radar") {
+    const style = val(c(base, "radarStyle"));
+    // PowerPointは線だけのレーダーも marker と書き、マーカーを symbol="none" で消す。
+    const markers = elements.some(({ ser }) => val(c(c(ser, "marker"), "symbol")) !== "none");
+    if (style === "filled") result.radarStyle = "filled";
+    else if (style === "standard" || !markers) result.radarStyle = "standard";
+  }
+  if (kind === "bubble") {
+    const scale = numberOf(val(c(base, "bubbleScale")));
+    if (scale !== undefined && scale !== 100) result.bubbleScale = Math.max(0, Math.min(300, Math.round(scale)));
+    const represents = val(c(base, "sizeRepresents"));
+    if (represents === "w") result.bubbleSizeRepresents = "w";
+    else if (represents && represents !== "area") warn("approximated-chart-value", "未知のバブルの対応量を面積として保持します");
+    if (flag(c(base, "showNegBubbles"))) result.showNegativeBubbles = true;
+    warn(
+      "approximated-bubble-rendering",
+      "バブルのデータ・倍率・面積または直径の比率を保持します。画面上の自動軸・サイズ・立体効果は近似して表示します",
+    );
+  }
+  if (kind === "scatter") {
+    // PowerPointの「マーカーのみ」は lineMarker と書き、系列の線を noFill にする。
+    const style = val(c(base, "scatterStyle")) ?? "marker";
+    const lines = style !== "marker" && style !== "none" && elements.some(({ ser }) => !drawing(drawing(c(ser, "spPr"), "ln"), "noFill"));
+    if (lines) result.scatterLines = true;
+  }
+  const titleNode = c(chart, "title");
+  const runs = nodes(c(c(titleNode, "tx"), "rich"))
+    .filter((n) => n.namespace === NS.drawing && n.name === "p")
+    .map((p) => textOf(p));
+  const deleted = val(c(chart, "autoTitleDeleted"));
+  // 題名の文字がなく自動の題名が有効なとき、PowerPointは系列が1つなら系列名を題名にする。
+  const title =
+    runs.join(" ").trim() ||
+    (titleNode && deleted !== "1" && deleted !== "true" && result.series.length === 1 ? result.series[0]!.name : "");
+  result.title = label(title);
+
+  const legend = c(chart, "legend");
+  const circular = kind === "pie" || kind === "doughnut";
+  const position = legend ? (LEGEND_POSITIONS[val(c(legend, "legendPos")) ?? "r"] ?? "right") : "none";
+  if (position !== (circular ? "right" : "bottom")) result.legend = position;
+
+  const defaults = elements.map(({ group }, index) =>
+    readDataLabels(
+      { ...result, series: [result.series[index]!] },
+      [c(group, "dLbls")].filter((n): n is XmlNode => !!n),
+      warn,
+    ),
+  );
+  if (defaults[0] && defaults.every((labels) => JSON.stringify(labels) === JSON.stringify(defaults[0]))) result.dataLabels = defaults[0];
+  for (const [index, { group, ser }] of elements.entries()) {
+    const own = c(ser, "dLbls");
+    const groupDefault = defaults[index];
+    if (own || JSON.stringify(groupDefault) !== JSON.stringify(result.dataLabels)) {
+      const labels = readDataLabels(
+        { ...result, series: [result.series[index]!] },
+        [c(group, "dLbls"), own].filter((n): n is XmlNode => !!n),
+        warn,
+      );
+      result.series[index]!.dataLabels = labels ?? null;
+    }
+  }
+
+  if (!circular) {
+    const baseAxes = cs(base, "axId").map(val);
+    const axisById = (id: string | undefined) =>
+      nodes(plot).find((n) => n.namespace === CHART_NS && n.name.endsWith("Ax") && val(c(n, "axId")) === id);
+    const valueNode = axisById(primaryAxis);
+    const otherNode = axisById(baseAxes.find((id) => id !== primaryAxis));
+    // 散布図は値の軸が2本で、下または上にあるほうがXの軸。
+    const horizontalAxis = (n: XmlNode | undefined) => ["b", "t"].includes(val(c(n, "axPos")) ?? "");
+    const [xNode, yNode] = scatter && horizontalAxis(valueNode) ? [valueNode, otherNode] : [otherNode, valueNode];
+    const percent = result.grouping === "percentStacked";
+    const value = readAxis(yNode, { scale: true, title: kind !== "radar", gridlines: true, percent }, warn);
+    if (value) result.valueAxis = value;
+    if (kind !== "radar") {
+      const category = readAxis(xNode, { scale: scatter, title: true, gridlines: false }, warn);
+      if (category) result.categoryAxis = category;
+    }
+    if (result.series.some((s) => s.secondaryAxis)) {
+      const secondary = used.map(valueAxisOf).find((id) => id !== undefined && id !== primaryAxis);
+      const axis = readAxis(axisById(secondary), { scale: true, title: true, gridlines: undefined, percent }, warn);
+      if (axis) result.secondaryValueAxis = axis;
+    }
+  }
+  return result;
+}

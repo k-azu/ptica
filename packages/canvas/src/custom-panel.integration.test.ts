@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+// 公開APIだけで作る独自の書式パネルの試作。標準UI（@ptica/editor-ui）を使わずに組めることを確かめる。
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  frameCapabilities,
+  resolveColor,
+  selectionFormat,
+  setElementFrame,
+  setSelectionFill,
+  textFormat,
+} from "@ptica/core/engine";
+import { afterEach, expect, it } from "vitest";
+import { createDocumentEditor, SlideCanvas, type SlideCanvasOptions } from "./index.ts";
+
+function sample(): Deck {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createShape("a", "rect", createFrame(0, 0, 1000000, 1000000), { fill: { kind: "solid", color: { kind: "rgb", value: "FF0000" } } }),
+      createShape("b", "rect", createFrame(0, 0, 1000000, 1000000), { fill: { kind: "solid", color: { kind: "rgb", value: "00FF00" } } }),
+      createTable("t", createFrame(0, 2000000, 2000000, 1000000), 2, 2),
+      createTextBox("x", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("本文")])])),
+    ]),
+  );
+  return deck;
+}
+
+/** アプリが書く想定の書式パネル。 */
+function mountPanel(host: HTMLElement, canvas: SlideCanvas) {
+  const color = document.createElement("input");
+  const x = document.createElement("input");
+  const rotate = document.createElement("input");
+  host.append(color, x, rotate);
+  const update = () => {
+    const format = selectionFormat(canvas.editor.deck, canvas.selection);
+    color.hidden = !format.fill;
+    if (format.fill?.value.kind === "solid") color.value = resolveColor(format.fill.value.color, canvas.themedDeck().theme);
+    color.dataset.mixed = String(!!format.fill?.mixed);
+    const single = format.elements.length === 1 ? format.elements[0] : undefined;
+    x.hidden = !single;
+    if (single) x.value = String(single.frame.x);
+    rotate.hidden = !single || !frameCapabilities(single).rotate;
+  };
+  color.onchange = () => {
+    const fill = { kind: "solid", color: { kind: "rgb", value: color.value } } as const;
+    canvas.execute(setSelectionFill(canvas.editor.deck, canvas.selection, fill), "塗りの変更");
+  };
+  x.onchange = () => {
+    canvas.execute(setElementFrame(canvas.editor.deck, canvas.selection[0]!, { x: Number(x.value) }), "位置の変更");
+  };
+  const stop = canvas.subscribe(update);
+  update();
+  return { color, x, rotate, stop };
+}
+
+let canvas: SlideCanvas | undefined;
+afterEach(() => {
+  canvas?.dispose();
+  canvas = undefined;
+  document.body.replaceChildren();
+});
+
+function setup() {
+  const root = document.createElement("div");
+  const host = document.createElement("aside");
+  document.body.append(root, host);
+  canvas = new SlideCanvas(root, { editor: createDocumentEditor(sample(), { document }) });
+  return { canvas, panel: mountPanel(host, canvas) };
+}
+const change = (input: HTMLInputElement, value: string) => {
+  input.value = value;
+  input.onchange?.(new Event("change"));
+};
+
+it("選択に合わせて欄の表示と値が変わる", () => {
+  const { canvas, panel } = setup();
+  canvas.select(["a"]);
+  expect(panel.color.value).toBe("FF0000");
+  expect(panel.color.dataset.mixed).toBe("false");
+  canvas.select(["a", "b"]);
+  expect(panel.color.dataset.mixed).toBe("true");
+  expect(panel.x.hidden).toBe(true);
+  canvas.select(["t"]);
+  expect(panel.color.hidden).toBe(true);
+  expect(panel.rotate.hidden).toBe(true);
+});
+
+it("欄の変更が1回のUndoで戻り、表示も更新される", () => {
+  const { canvas, panel } = setup();
+  canvas.select(["a", "b"]);
+  change(panel.color, "0000FF");
+  expect(panel.color.dataset.mixed).toBe("false");
+  canvas.undo();
+  expect(panel.color.dataset.mixed).toBe("true");
+});
+
+it("位置の変更を文書へ反映する", () => {
+  const { canvas, panel } = setup();
+  canvas.select(["a"]);
+  change(panel.x, "500");
+  expect(canvas.selection).toEqual(["a"]);
+  expect(panel.x.value).toBe("500");
+});
+
+it("提案の表示中は書式の変更で文書を変えない", () => {
+  const { canvas, panel } = setup();
+  canvas.select(["a"]);
+  const proposal = canvas.editor.propose({
+    baseVersion: canvas.editor.version,
+    operations: [{ type: "setElementProps", elementId: "a", props: { name: "提案" } }],
+  });
+  canvas.showProposal({ id: "p", label: "提案", proposal });
+  canvas.select(["a"]);
+  const before = canvas.editor.deck;
+  change(panel.x, "700");
+  expect(canvas.editor.deck).toBe(before);
+  expect(canvas.execute(setElementFrame(before, "a", { x: 700 }), "直接の確定")).toBe(false);
+  expect(canvas.editor.deck).toBe(before);
+});
+
+it("連続した変更を1回のUndoにまとめられる", () => {
+  const { canvas } = setup();
+  canvas.select(["a"]);
+  const before = canvas.editor.deck;
+  for (const x of [10, 20, 30]) canvas.execute(setElementFrame(canvas.editor.deck, "a", { x }), "位置の変更", "drag:a");
+  canvas.undo();
+  expect(canvas.editor.deck).toEqual(before);
+});
+
+it("文字の書式の現在の値と混在を読める", () => {
+  const { canvas } = setup();
+  canvas.select(["x"]);
+  const format = textFormat(canvas.editor.deck, canvas.textTargets());
+  expect(format?.style.bold).toBe(false);
+  expect(format?.mixed.size).toBe(0);
+  canvas.formatSelection({ bold: true });
+  expect(textFormat(canvas.editor.deck, canvas.textTargets())?.style.bold).toBe(true);
+  expect(textFormat(canvas.editor.deck, [])).toBeNull();
+});
+
+it("文書を入れ替えてもパネルは新しい文書を読む", () => {
+  const { canvas, panel } = setup();
+  canvas.select(["a"]);
+  canvas.setDocument(createDocumentEditor(sample(), { document }), {});
+  expect(panel.x.hidden).toBe(true);
+  canvas.select(["b"]);
+  expect(panel.color.value).toBe("00FF00");
+});
+
+it("入力中は次に入力する文字の書式を読める", () => {
+  const { canvas } = setup();
+  canvas.select(["x"]);
+  canvas.startEditing("x");
+  canvas.setEditingSelection(1, 1);
+  canvas.formatSelection({ bold: true });
+  expect(canvas.currentTextFormat()?.style.bold).toBe(true);
+  expect(textFormat(canvas.editor.deck, canvas.textTargets())?.style.bold).toBe(false);
+  canvas.stopEditing();
+});
+
+function openMenu(root: HTMLElement): string[] {
+  root
+    .querySelector(".pg-stage")!
+    .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }));
+  return [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
+}
+
+function mount(options: Partial<SlideCanvasOptions>) {
+  const root = document.createElement("div");
+  document.body.append(root);
+  canvas = new SlideCanvas(root, { editor: createDocumentEditor(sample(), { document }), ...options });
+  return { root, canvas };
+}
+
+it("表示する文言を差し替えられる", () => {
+  const { root, canvas } = mount({
+    translate: (text) => (text === "テキストを挿入" ? "Insert text" : text === "保存しました" ? "Saved" : text),
+  });
+  expect(openMenu(root)).toContain("Insert text");
+  canvas.setStatus("保存しました");
+  expect(root.querySelector(".pg-status")?.textContent).toBe("Saved");
+});
+
+it("既定の右クリックメニューを変更・無効化できる", () => {
+  const changed = mount({ contextMenu: (items) => [...items, { label: "独自の操作" }] });
+  expect(openMenu(changed.root)).toContain("独自の操作");
+  changed.canvas.dispose();
+  const disabled = mount({ contextMenu: false });
+  const surface = disabled.root.querySelector(".pg-stage")!;
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  surface.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(disabled.root.querySelector('[role="menuitem"]')).toBeNull();
+});
+
+it("標準の検索パネルを出さないとCtrl+Fをホストへ渡す", () => {
+  const { root } = mount({ findPanel: false });
+  expect(root.querySelector(".pg-find")).toBeNull();
+  const event = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+  root.querySelector(".pg-canvas")!.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+});

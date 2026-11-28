@@ -1,0 +1,68 @@
+{
+  "name": "@ptica/extension-office",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pptx": "./src/pptx.ts",
+    "./document": "./src/document.ts",
+    "./renderer": "./src/renderer.ts",
+    "./model": "./src/model.ts",
+    "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
+    "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+    "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
+    "./canvas": "./src/canvas.ts"
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/drawingml": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "typebox": "1.4.3",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/sdk": "workspace:*"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./pptx": {
+        "types": "./dist/pptx.d.ts",
+        "default": "./dist/pptx.js"
+      },
+      "./document": {
+        "types": "./dist/document.d.ts",
+        "default": "./dist/document.js"
+      },
+      "./renderer": {
+        "types": "./dist/renderer.d.ts",
+        "default": "./dist/renderer.js"
+      },
+      "./model": {
+        "types": "./dist/model.d.ts",
+        "default": "./dist/model.js"
+      },
+      "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
+      "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+      "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
+      "./canvas": {
+        "types": "./dist/canvas.d.ts",
+        "default": "./dist/canvas.js"
+      }
+    }
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "fflate": "0.8.3"
+  }
+}

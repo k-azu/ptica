@@ -1,0 +1,33 @@
+import { PptxImportError } from "./diagnostics.ts";
+import { elements, NS, type XmlNode } from "./xml.ts";
+
+export const child = (node: XmlNode | undefined, namespace: string, name: string): XmlNode | undefined =>
+  node?.children.find((c): c is XmlNode => typeof c !== "string" && c.namespace === namespace && c.name === name);
+export const a = (node: XmlNode | undefined, name: string) => child(node, NS.drawing, name);
+export const p = (node: XmlNode | undefined, name: string) => child(node, NS.presentation, name);
+export const nodes = (node: XmlNode | undefined) => (node ? elements(node) : []);
+export const textOf = (node: XmlNode | undefined): string =>
+  node?.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("") ?? "";
+export function number(value: string | undefined, fallback: number, part: string): number {
+  if (value === undefined) return fallback;
+  if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+    throw new PptxImportError("invalid-value", "OOXMLの整数値が不正です", part);
+  return Number(value);
+}
+export function percentage(value: string | undefined, part: string): number {
+  if (value !== undefined && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%$/.test(value)) {
+    const result = Number(value.slice(0, -1)) / 100;
+    if (!Number.isFinite(result)) throw new PptxImportError("invalid-value", "OOXMLの百分率が不正です", part);
+    return result;
+  }
+  return number(value, 100000, part) / 100000;
+}
+
+export function bool(value: string | undefined, fallback = false): boolean {
+  return value === undefined ? fallback : value === "true" || value === "1";
+}
+export function placeholder(node: XmlNode): XmlNode | undefined {
+  const nv = nodes(node).find((n) => n.namespace === NS.presentation && n.name.startsWith("nv"));
+  return p(p(nv, "nvPr"), "ph");
+}
+export const shapeTree = (root: XmlNode | undefined) => p(p(root, "cSld"), "spTree");

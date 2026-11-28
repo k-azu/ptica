@@ -1,0 +1,49 @@
+import type { CustomElement } from "@ptica/core";
+import { Color } from "@ptica/drawingml";
+import {
+  ChartDirection,
+  ChartLabel,
+  ChartLegend,
+  ChartStyle,
+  ChartValue,
+  chartAutoColor,
+  type ChartData as NativeChart,
+} from "@ptica/drawingml/chart";
+import Type, { type Static } from "typebox";
+import Value from "typebox/value";
+
+export const BAR_CHART_ID = "cupptx:bar-chart";
+const label = ChartLabel;
+export const value = ChartValue;
+const points = Type.Array(Type.Object({ label, value }, { additionalProperties: false }), { minItems: 1, maxItems: 100 });
+const fields = { title: label, seriesName: label, points, direction: Type.Optional(ChartDirection), color: Type.Optional(Color) };
+export const inputSchema = Type.Object(fields, { additionalProperties: false });
+export const BarChartData = Type.Object(
+  {
+    ...fields,
+    legend: Type.Optional(ChartLegend),
+    style: Type.Optional(ChartStyle),
+    // 書き戻すと消えるブックの情報がある場合だけ元のブックと系列を保持する。
+    source: Type.Optional(
+      Type.Object({ workbook: Type.String({ minLength: 1 }), seriesName: label, points }, { additionalProperties: false }),
+    ),
+  },
+  { additionalProperties: false },
+);
+export type BarChartData = Static<typeof BarChartData>;
+export function barChartData(element: CustomElement): BarChartData {
+  if (element.extension !== BAR_CHART_ID || element.dataVersion !== 1 || !Value.Check(BarChartData, element.data))
+    throw new Error("棒グラフのデータまたは版が不正です");
+  return element.data;
+}
+export function toNativeChart(data: BarChartData): NativeChart {
+  return {
+    kind: "bar",
+    title: data.title,
+    categories: data.points.map((p) => p.label),
+    series: [{ name: data.seriesName, values: data.points.map((p) => p.value), color: data.color ?? chartAutoColor(0) }],
+    ...(data.direction ? { direction: data.direction } : {}),
+    ...(data.style ? { style: data.style } : {}),
+    ...(data.legend ? { legend: data.legend } : {}),
+  };
+}

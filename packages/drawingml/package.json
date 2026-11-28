@@ -1,0 +1,52 @@
+{
+  "name": "@ptica/drawingml",
+  "version": "0.0.0",
+  "description": "DrawingMLの型と値の計算",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./chart": "./src/chart.ts",
+    "./diagram": "./src/diagram.ts",
+    "./geometry": "./src/geometry.ts",
+    "./paint": "./src/paint.ts",
+    "./geometry-schema": "./src/geometry-schema.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./chart": {
+        "types": "./dist/chart.d.ts",
+        "default": "./dist/chart.js"
+      },
+      "./diagram": {
+        "types": "./dist/diagram.d.ts",
+        "default": "./dist/diagram.js"
+      },
+      "./geometry": {
+        "types": "./dist/geometry.d.ts",
+        "default": "./dist/geometry.js"
+      },
+      "./paint": {
+        "types": "./dist/paint.d.ts",
+        "default": "./dist/paint.js"
+      },
+      "./geometry-schema": {
+        "types": "./dist/geometry-schema.d.ts",
+        "default": "./dist/geometry-schema.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "third-party"
+  ],
+  "dependencies": {
+    "typebox": "1.4.3"
+  }
+}

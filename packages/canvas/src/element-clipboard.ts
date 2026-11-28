@@ -1,0 +1,34 @@
+import { applyOperation, createEmptyDeck, createSlide, type Deck, pasteElements, slideTheme } from "@ptica/core/engine";
+import { basicDocumentCodec } from "./document-codec.ts";
+
+export const ELEMENT_CLIPBOARD = "application/x-cupptx-elements";
+const PREFIX = "cupptx-elements:";
+export function encodeElements(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
+  const slide = deck.slides.find((s) => s.elements.some((e) => ids.includes(e.id)));
+  if (!slide) throw new Error("コピーする要素を選んでください");
+  let snapshot: Deck = {
+    ...createEmptyDeck(),
+    theme: slideTheme(deck, slide),
+    slideSize: deck.slideSize,
+    slides: [createSlide("clipboard")],
+  };
+  const copied = pasteElements(snapshot, "clipboard", deck, ids, 0, 0);
+  for (const op of copied.operations) snapshot = applyOperation(snapshot, op).deck;
+  const copiedImages = Object.fromEntries(Object.entries(copied.assetIds).map(([id, old]) => [id, images[old]!]));
+  const data = codec.saveDocument(snapshot, copiedImages);
+  let raw = "";
+  for (let i = 0; i < data.length; i += 4096) raw += String.fromCharCode(...data.subarray(i, i + 4096));
+  return PREFIX + btoa(raw);
+}
+export function decodeElements(
+  deck: Deck,
+  slideId: string,
+  text: string,
+  offset = 0,
+  codec = basicDocumentCodec,
+): ReturnType<typeof pasteElements> & { images: Record<string, Uint8Array> } {
+  if (!text.startsWith(PREFIX) || text.length > 140 * 1024 * 1024) throw new Error("cupptxの要素クリップボードではありません");
+  const source = codec.loadDocument(Uint8Array.from(atob(text.slice(PREFIX.length)), (c) => c.charCodeAt(0)));
+  const pasted = pasteElements(deck, slideId, source.deck, source.deck.slides[0]?.elements.map((e) => e.id) ?? [], offset, offset);
+  return { ...pasted, images: Object.fromEntries(Object.entries(pasted.assetIds).map(([id, old]) => [id, source.images[old]!])) };
+}

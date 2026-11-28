@@ -1,0 +1,118 @@
+import { expect, it } from "vitest";
+import {
+  addSlide,
+  addStandardMaster,
+  createDeck,
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createImage,
+  createLine,
+  createMasterLayout,
+  createShape,
+  createTable,
+  Editor,
+  importMasters,
+  masterPlaceholder,
+  upsertSlideMaster,
+  validateDeck,
+} from "./index.ts";
+
+function source() {
+  const deck = createEmptyDeck();
+  deck.theme.colors.accent1 = "123456";
+  deck.assets = ["image", "unused"].map((id) => ({
+    id,
+    kind: "image",
+    uri: `asset:${id}`,
+    mimeType: "image/png",
+    pixelWidth: 1,
+    pixelHeight: 1,
+  }));
+  const editor = new Editor(deck);
+  const frame = createFrame(0, 0, 1000000, 1000000);
+  expect(
+    editor.transact({
+      operations: upsertSlideMaster(editor.deck, {
+        id: "standard",
+        name: "取り込み原本",
+        background: { kind: "solid", color: { kind: "theme", value: "accent1" } },
+        elements: [
+          masterPlaceholder("title", "title"),
+          masterPlaceholder("number", "slideNumber"),
+          createGroup("group", [
+            createImage("logo", "image", frame),
+            createShape("box", "rect", frame),
+            createLine(
+              "connector",
+              { x: 1000000, y: 500000 },
+              { x: 2000000, y: 500000 },
+              { connections: { start: { elementId: "box", side: "right" } } },
+            ),
+          ]),
+          createTable("table", frame, 2, 2),
+        ],
+      }),
+    }).ok,
+  ).toBe(true);
+  expect(editor.transact({ operations: createMasterLayout(editor.deck, "standard", "layout", "本文") }).ok).toBe(true);
+  expect(editor.transact({ operations: addStandardMaster(editor.deck, "other") }).ok).toBe(true);
+  return editor.deck;
+}
+
+it("選択したマスターと全レイアウトだけを独立コピーし、参照・画像・テーマ・番号枠を保持する", () => {
+  const original = source(),
+    before = JSON.stringify(original);
+  const editor = new Editor(createDeck());
+  editor.transact({ operations: addSlide(editor.deck, "s") });
+  const target = editor.deck;
+  const imported = importMasters(target, original, ["standard", "standard"]);
+  expect(editor.transact({ operations: imported.operations })).toMatchObject({ ok: true });
+  expect(editor.deck.slides).toEqual(target.slides);
+  expect(editor.deck.defaultMasterLayoutId).toBe(target.defaultMasterLayoutId);
+  expect(editor.deck.theme).toEqual(target.theme);
+  expect(editor.deck.masters).toHaveLength(2);
+  expect(editor.deck.masterLayouts).toHaveLength(7);
+  expect(Object.values(imported.assetIds)).toEqual(["image"]);
+  const master = editor.deck.masters![1]!;
+  expect(master.id).toBe(imported.masterIds[0]);
+  expect(master.theme!.colors.accent1).toBe("123456");
+  expect(master.elements[1]).toMatchObject({ placeholder: { kind: "slideNumber" }, pageNumber: { visible: true } });
+  const layout = editor.deck.masterLayouts![6]!;
+  expect(layout.masterId).toBe(master.id);
+  expect(layout.elements[0]!.placeholder!.sourceId).toBe(master.elements[0]!.id);
+  const group = master.elements[2]!;
+  if (group.type !== "group") throw new Error("グループがありません");
+  expect(group.children[0]).toMatchObject({ assetId: Object.keys(imported.assetIds)[0] });
+  expect(group.children[2]).toMatchObject({ connections: { start: { elementId: group.children[1]!.id, side: "right" } } });
+  expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
+  const after = editor.deck;
+  expect(editor.undo().ok).toBe(true);
+  expect(editor.deck).toEqual(target);
+  expect(editor.redo().ok).toBe(true);
+  expect(editor.deck).toEqual(after);
+  expect(editor.transact({ operations: importMasters(editor.deck, original, ["standard", "other"]).operations }).ok).toBe(true);
+  expect(editor.deck.masters).toHaveLength(4);
+  expect(JSON.stringify(original)).toBe(before);
+});
+
+it("空文書への取り込みでも既定は設定せず、適用は別操作にする", () => {
+  const editor = new Editor(createEmptyDeck());
+  expect(editor.transact({ operations: importMasters(editor.deck, source(), ["other"]).operations }).ok).toBe(true);
+  expect(editor.deck.defaultMasterLayoutId).toBeUndefined();
+  expect(editor.deck.slides).toEqual([]);
+  expect(editor.deck.assets).toEqual([]);
+});
+
+it("寸法違い・不正な原本・空の選択は変更を返さず失敗する", () => {
+  const target = createDeck(),
+    original = structuredClone(source());
+  expect(() => importMasters(target, original, [])).toThrow("マスター");
+  expect(() => importMasters(target, original, ["missing"])).toThrow("マスター");
+  expect(() => importMasters(target, original, ["standard"], "不正")).toThrow("接頭辞");
+  original.slideSize.cx++;
+  expect(() => importMasters(target, original, ["standard"])).toThrow("寸法");
+  original.slideSize = target.slideSize;
+  original.masterLayouts![0]!.masterId = "missing";
+  expect(() => importMasters(target, original, ["standard"])).toThrow("マスター");
+});

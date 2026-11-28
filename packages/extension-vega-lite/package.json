@@ -1,0 +1,64 @@
+{
+  "name": "@ptica/extension-vega-lite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui": "./src/ui.ts",
+    "./host": "./src/host.ts",
+    "./renderer": "./src/renderer.ts"
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "typebox": "1.4.3",
+    "vega": "workspace:@ptica/vega-runtime@*",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0"
+  },
+  "devDependencies": {
+    "@ptica/document": "workspace:*",
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
+  },
+  "publishConfig": {
+    "exports": {
+      "./host": {
+        "types": "./dist/host.d.ts",
+        "default": "./dist/host.js"
+      },
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
+      },
+      "./renderer": {
+        "types": "./dist/renderer.d.ts",
+        "default": "./dist/renderer.js"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/editor-ui": {
+      "optional": true
+    },
+    "@ptica/canvas": {
+      "optional": true
+    }
+  },
+  "files": [
+    "dist"
+  ]
+}

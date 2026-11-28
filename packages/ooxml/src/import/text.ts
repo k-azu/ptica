@@ -1,0 +1,291 @@
+import {
+  type Bullet,
+  createParagraph,
+  createTextBody,
+  createTextStyle,
+  type Inline,
+  type Paragraph,
+  TEXT_VERTICAL_MODES,
+  type TextBody,
+  type TextStyle,
+} from "@ptica/core/engine";
+import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
+import { masterPlaceholderType, type Styles } from "./styles.ts";
+import type { TableTextDefaults } from "./table-style.ts";
+import { expandedName, NS, type XmlNode } from "./xml.ts";
+
+export function readText(
+  body: XmlNode,
+  chain: XmlNode[],
+  styles: Styles,
+  part: string,
+  tableText?: TableTextDefaults,
+  preserveSlideNumber = false,
+  independentDrawing = false,
+): TextBody {
+  const ph = placeholder(chain.at(-1)!);
+  const type = ph?.attributes.type ?? (ph ? chain.map((n) => placeholder(n)?.attributes.type).findLast(Boolean) : undefined) ?? "obj";
+  const major = type === "title" || type === "ctrTitle";
+  // タイトルの入力枠は titleStyle、本文と内容の入力枠（副題・画像・表なども含む）は bodyStyle、
+  // 日付・フッター・番号とテキストボックスは otherStyle を使う。
+  const kind = ph ? masterPlaceholderType(type) : undefined;
+  const masterStyle = p(p(styles.master, "txStyles"), kind === "title" ? "titleStyle" : kind === "body" ? "bodyStyle" : "otherStyle");
+  const presentationStyle = p(styles.pkg.xml(styles.pkg.presentationPart), "defaultTextStyle");
+  const bodies = body.namespace === NS.drawing ? [body] : chain.map((n) => p(n, "txBody")).filter((n): n is XmlNode => !!n);
+  const bodyAttrs = Object.assign({}, ...bodies.map((n) => a(n, "bodyPr")?.attributes)) as Record<string, string>;
+  const base = createTextStyle({
+    kerning: 0,
+    color: { kind: "rgb", value: "000000" },
+    fonts: { latin: styles.font(undefined, false, major), eastAsian: styles.font(undefined, true, major) },
+  });
+  for (const node of chain) {
+    const fontRef = a(p(node, "style"), "fontRef");
+    if (fontRef) {
+      base.color = styles.color(fontRef);
+      const ref = fontRef.attributes.idx === "major";
+      base.fonts = { latin: styles.font(undefined, false, ref), eastAsian: styles.font(undefined, true, ref) };
+    }
+  }
+  const applyStyle = (style: TextStyle, node: XmlNode | undefined): TextStyle => {
+    if (!node) return style;
+    const attr = node.attributes;
+    const result: TextStyle = { ...style, fonts: { ...style.fonts } };
+    const ints = { sz: "size", baseline: "baseline", spc: "characterSpacing" } as const;
+    for (const [key, field] of Object.entries(ints)) if (attr[key] !== undefined) result[field] = number(attr[key], 0, part);
+    if (attr.kern !== undefined) {
+      const kerning = number(attr.kern, 0, part);
+      if (kerning === 1200) delete result.kerning;
+      else result.kerning = kerning;
+    }
+    if (attr.lang) result.lang = attr.lang;
+    if (attr.b !== undefined) result.bold = bool(attr.b);
+    if (attr.i !== undefined) result.italic = bool(attr.i);
+    if (attr.u !== undefined) {
+      result.underline = attr.u === "none" ? "none" : attr.u === "dbl" ? "double" : "single";
+      if (!["none", "sng", "dbl"].includes(attr.u)) styles.warn("unsupported-underline", "下線の種類を単純化しました");
+    }
+    if (attr.strike !== undefined) result.strike = attr.strike !== "noStrike";
+    if (a(node, "solidFill")) result.color = styles.color(a(node, "solidFill"));
+    for (const [tag, key] of [
+      ["latin", "latin"],
+      ["ea", "eastAsian"],
+    ] as const) {
+      const font = a(node, tag)?.attributes.typeface;
+      if (font) result.fonts[key] = styles.font(font, key === "eastAsian", major);
+    }
+    const link = a(node, "hlinkClick");
+    if (link) {
+      const rel = styles.pkg.relationships(part).get(link.attributes[expandedName(NS.relationships, "id")] ?? "");
+      if (rel?.external && /^https?:|^mailto:/i.test(rel.target)) result.link = { url: rel.target };
+      else styles.warn("unsupported-link", "未対応のリンクを省略しました");
+    }
+    if (attr.cap !== undefined) {
+      if (attr.cap === "none" || attr.cap === "all" || attr.cap === "small") result.caps = attr.cap;
+      else styles.warn("unsupported-text-style", "未知の大文字表示を省略しました");
+    }
+    return result;
+  };
+  let inheritedSourceCount = 0;
+  const paragraphSources = (level: number): XmlNode[] => {
+    const out: XmlNode[] = [];
+    const list = (node: XmlNode | undefined) => {
+      for (const tag of ["defPPr", `lvl${level + 1}pPr`]) {
+        const n = a(node, tag);
+        if (n) out.push(n);
+      }
+    };
+    // SmartArtの保存済み描画はスライドの入力枠ではなく、描画部品自身の書式を使う。
+    if (!independentDrawing) {
+      list(presentationStyle);
+      list(masterStyle);
+    }
+    inheritedSourceCount = out.length;
+    for (const n of bodies) {
+      list(a(n, "lstStyle"));
+      if (n !== body) {
+        const para = nodes(n).find(
+          (x) => x.namespace === NS.drawing && x.name === "p" && number(a(x, "pPr")?.attributes.lvl, 0, part) === level,
+        );
+        const prop = a(para, "pPr");
+        if (prop) out.push(prop);
+      }
+    }
+    return out;
+  };
+  const paragraphs: Paragraph[] = [];
+  for (const para of nodes(body).filter((n) => n.namespace === NS.drawing && n.name === "p")) {
+    const direct = a(para, "pPr");
+    const level = number(direct?.attributes.lvl, 0, part);
+    const sources = [...paragraphSources(level), ...(direct ? [direct] : [])];
+    let style = base;
+    for (const [index, source] of sources.entries()) {
+      if (tableText && index === inheritedSourceCount) style = { ...style, ...tableText, fonts: { ...style.fonts, ...tableText.fonts } };
+      style = applyStyle(style, a(source, "defRPr"));
+    }
+    if (tableText && inheritedSourceCount === sources.length)
+      style = { ...style, ...tableText, fonts: { ...style.fonts, ...tableText.fonts } };
+    const props = createParagraph([], { level, endStyle: style });
+    let bullet: Bullet = { kind: "none" };
+    let bulletFont: string | undefined,
+      bulletColor: TextStyle["color"] | undefined,
+      bulletSize = 100000,
+      bulletSizePoints: number | undefined;
+    for (const source of sources) {
+      const attrs = source.attributes;
+      if (attrs.algn) {
+        const align = { l: "left", ctr: "center", r: "right", just: "justify" } as const;
+        props.align = align[attrs.algn as keyof typeof align] ?? "left";
+        if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "段落の揃えを左揃えで近似しました");
+      }
+      props.marginLeft = number(attrs.marL, props.marginLeft, part);
+      props.indent = number(attrs.indent, props.indent, part);
+      if (attrs.latinLnBrk !== undefined) props.latinLineBreak = bool(attrs.latinLnBrk);
+      if (attrs.defTabSz) props.defaultTabSize = number(attrs.defTabSz, 457200, part);
+      const tabs = a(source, "tabLst");
+      if (tabs)
+        props.tabs = nodes(tabs)
+          .filter((t) => t.name === "tab")
+          .map((t) => ({
+            position: number(t.attributes.pos, 0, part),
+            align: ({ l: "left", ctr: "center", r: "right", dec: "decimal" } as const)[t.attributes.algn as "l"] ?? "left",
+          }));
+      for (const [tag, key] of [
+        ["lnSpc", "lineSpacing"],
+        ["spcBef", "spaceBefore"],
+        ["spcAft", "spaceAfter"],
+      ] as const) {
+        const n = nodes(a(source, tag))[0];
+        if (n) props[key] = { kind: n.name === "spcPct" ? "percent" : "points", value: number(n.attributes.val, 0, part) };
+      }
+      const bf = a(source, "buFont");
+      if (bf) bulletFont = bf.attributes.typeface;
+      if (a(source, "buFontTx")) bulletFont = undefined;
+      if (a(source, "buClr")) bulletColor = styles.color(a(source, "buClr"));
+      if (a(source, "buClrTx")) bulletColor = undefined;
+      if (a(source, "buSzPct")) {
+        bulletSize = number(a(source, "buSzPct")?.attributes.val, 100000, part);
+        bulletSizePoints = undefined;
+      }
+      if (a(source, "buSzTx")) {
+        bulletSize = 100000;
+        bulletSizePoints = undefined;
+      }
+      if (a(source, "buSzPts")) bulletSizePoints = number(a(source, "buSzPts")?.attributes.val, 100, part);
+      if (a(source, "buNone")) bullet = { kind: "none" };
+      const char = a(source, "buChar")?.attributes.char;
+      if (char) bullet = { kind: "char", char, size: bulletSize };
+      const num = a(source, "buAutoNum");
+      if (num) {
+        const scheme = num.attributes.type ?? "arabicPeriod";
+        if (
+          ["arabicPeriod", "arabicParenR", "romanUcPeriod", "romanLcPeriod", "alphaUcPeriod", "alphaLcPeriod", "circleNumDbPlain"].includes(
+            scheme,
+          )
+        )
+          bullet = {
+            kind: "number",
+            scheme: scheme as "arabicPeriod",
+            startAt: number(num.attributes.startAt, 1, part),
+            ...(source === direct && num.attributes.startAt !== undefined ? { restart: true } : {}),
+          };
+        else {
+          bullet = { kind: "number", scheme: "arabicPeriod", startAt: 1 };
+          styles.warn("unsupported-bullet", "番号形式を算用数字で近似しました");
+        }
+      }
+      const picture = a(source, "buBlip");
+      if (picture) {
+        const assetId = styles.image(styles.sourcePart(source), a(picture, "blip")?.attributes[expandedName(NS.relationships, "embed")]);
+        bullet = assetId ? { kind: "image", assetId, size: bulletSize } : { kind: "none" };
+      }
+      if (bool(attrs.rtl)) styles.warn("unsupported-paragraph", "右から左の段落は未対応です");
+    }
+    if (bullet.kind !== "none") {
+      if (bullet.kind !== "number" || bulletSize !== 100000) bullet.size = bulletSize;
+      if (bulletSizePoints !== undefined) bullet.sizePoints = bulletSizePoints;
+    }
+    if (bullet.kind === "char" || bullet.kind === "number") {
+      if (bulletFont) bullet.font = styles.font(bulletFont, false);
+      if (bulletColor) bullet.color = bulletColor;
+    }
+    props.bullet = bullet;
+    const inlines: Inline[] = [];
+    for (const run of nodes(para)) {
+      if (run.namespace !== NS.drawing) {
+        styles.warn("unsupported-text-element", "未知のテキスト拡張を省略しました");
+        continue;
+      }
+      if (run.name === "pPr" || run.name === "endParaRPr") continue;
+      if (!["r", "br", "fld"].includes(run.name)) {
+        styles.warn("unsupported-text-element", "未対応のテキスト要素を省略しました");
+        continue;
+      }
+      const runStyle = applyStyle(style, a(run, "rPr"));
+      if (run.name === "br") inlines.push({ type: "break", style: runStyle });
+      else {
+        // ページ番号のフィールドは、保存値ではなくスライドの実際の位置を表示する（保存値は並べ替えで古くなる）。
+        const slideNumber =
+          run.name === "fld" && run.attributes.type === "slidenum" && !preserveSlideNumber ? styles.slideNumber : undefined;
+        const text = slideNumber !== undefined ? String(slideNumber) : textOf(a(run, "t"));
+        for (const [i, segment] of text.split(/\r\n|\r|\n/).entries()) {
+          if (i) inlines.push({ type: "break", style: runStyle });
+          if (segment) inlines.push({ type: "text", text: segment, style: runStyle });
+        }
+        if (slideNumber !== undefined) styles.warn("field-as-text", "文字と混在するページ番号を、現在の番号の文字へ変換しました");
+        else if (run.name === "fld" && !(preserveSlideNumber && run.attributes.type === "slidenum") && !styles.dateFieldSlot)
+          styles.warn("field-as-text", "フィールドを保存済みの表示文字列へ変換しました");
+      }
+    }
+    props.inlines = inlines;
+    const end = a(para, "endParaRPr");
+    // 省略時にマスターの大きな文字サイズへ戻すと、見えない段落末が行高を広げる。
+    // 明示された段落末書式は従来どおり解決し、省略時だけ末尾のラン（なければ段落の既定）を使う。
+    props.endStyle = end ? applyStyle(style, end) : (inlines.at(-1)?.style ?? style);
+    paragraphs.push(props);
+  }
+  const result = createTextBody(paragraphs);
+  for (const [key, attr] of [
+    ["left", "lIns"],
+    ["top", "tIns"],
+    ["right", "rIns"],
+    ["bottom", "bIns"],
+  ] as const)
+    result.insets[key] = number(bodyAttrs[attr], result.insets[key], part);
+  result.anchor = bodyAttrs.anchor === "ctr" ? "middle" : bodyAttrs.anchor === "b" ? "bottom" : "top";
+  result.wrap = bodyAttrs.wrap !== "none";
+  const vertical = readTextVertical(bodyAttrs.vert, styles);
+  if (vertical !== undefined) result.vertical = vertical;
+  if (bodyAttrs.spcFirstLastPara !== undefined) result.paragraphSpacingAtEdges = bool(bodyAttrs.spcFirstLastPara);
+  const autofit = bodies
+    .flatMap((n) =>
+      nodes(a(n, "bodyPr")).filter((c) => c.namespace === NS.drawing && ["noAutofit", "normAutofit", "spAutoFit"].includes(c.name)),
+    )
+    .at(-1);
+  if (autofit?.name === "normAutofit") {
+    const scale = Math.round(percentage(autofit.attributes.fontScale, part) * 100000);
+    const reduction = Math.round(percentage(autofit.attributes.lnSpcReduction ?? "0", part) * 100000);
+    result.autofit = {
+      kind: "shrinkText",
+      fontScale: scale,
+      ...(autofit.attributes.lnSpcReduction !== undefined ? { lineSpacingReduction: reduction } : {}),
+    };
+  }
+  if (autofit?.name === "spAutoFit") result.autofit = { kind: "resizeShape" };
+  if (number(bodyAttrs.numCol, 1, part) !== 1 || number(bodyAttrs.rot, 0, part) !== 0)
+    styles.warn("unsupported-text-layout", "複数段組み・文字単独の回転は未対応です");
+  return result;
+}
+
+export function readTextVertical(value: string | undefined, styles: Styles): TextBody["vertical"] {
+  if (value === undefined) return;
+  if (TEXT_VERTICAL_MODES.includes(value as NonNullable<TextBody["vertical"]>)) return value as TextBody["vertical"];
+  styles.warn("unsupported-text-layout", "未知の文字方向を横書きとして取り込みました");
+  return "horz";
+}
+
+/** 整数だけの番号枠として復元できる本文に限定する。混在フィールドは診断付きで文字にする。 */
+export function isSlideNumberBody(body: XmlNode | undefined): boolean {
+  const paragraphs = nodes(body).filter((n) => n.namespace === NS.drawing && n.name === "p");
+  const runs = paragraphs.flatMap((n) => nodes(n).filter((r) => r.namespace === NS.drawing && !["pPr", "endParaRPr"].includes(r.name)));
+  return paragraphs.length === 1 && runs.length === 1 && runs[0]!.name === "fld" && runs[0]!.attributes.type === "slidenum";
+}

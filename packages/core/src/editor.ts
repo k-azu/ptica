@@ -1,0 +1,621 @@
+// ドキュメントの編集の窓口。人間のUIもLLMも、Editor を通してドキュメントを変更する。
+import { applyOperation, type Changes, emptyChanges, mergeChanges, OperationError } from "./apply.ts";
+import { coreValidation, type ModelValidation } from "./check-schemas.ts";
+import { connectionOperations } from "./connectors.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { Deck } from "./drawing-view.ts";
+import { ExtensionRegistry } from "./extensions.ts";
+import { headerFooterOperations } from "./header-footer.ts";
+import { attachmentOperations } from "./image-attachments.ts";
+import { prepareEditorDeck, requireValid } from "./initialize.ts";
+import { masterLayoutOperations } from "./masters.ts";
+import { pageNumberOperations, resolvePageNumbers } from "./page-numbering.ts";
+import { type CommittedOperation, type Conflict, rebase } from "./rebase.ts";
+import { sectionOperations } from "./sections.ts";
+import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
+import { normalizeDeck } from "./text.ts";
+import { type Diagnostic, validateDeck, validateOperations, validateSlideChanges } from "./validate.ts";
+
+export interface TransactionInput {
+  operations: Operation[];
+  /** 変更の出どころ。例: "user"、"llm"。履歴と通知に記録する。 */
+  origin?: string;
+  /** Undo の表示などに使う説明。 */
+  label?: string;
+  /**
+   * 直前の履歴と同じキーなら、Undo の単位を1つにまとめる。
+   * 例: 同じ図形への連続した文字入力に "typing:<要素ID>" を指定する。
+   */
+  mergeKey?: string;
+}
+
+export type TransactionResult =
+  | { ok: true; version: number; changes: Changes; diagnostics: Diagnostic[] }
+  | { ok: false; errors: Diagnostic[] };
+
+export interface ChangeEvent {
+  /** 導出した操作を含む確定済みの操作列。外部ホストへの同期に使う。 */
+  operations: readonly Operation[];
+  version: number;
+  kind: "transact" | "undo" | "redo";
+  origin: string;
+  changes: Changes;
+}
+
+export interface ProposalInput {
+  /** 提案を作るときに見ていた版。 */
+  baseVersion: number;
+  operations: Operation[];
+  origin?: string;
+  label?: string;
+}
+
+/** 提案を最新版に載せ直した結果。承認すると accept で確定する。 */
+export interface Proposal {
+  input: ProposalInput;
+  /** 載せ直した版。 */
+  version: number;
+  /** 載せ直した操作。競合やエラーがあれば null。 */
+  operations: Operation[] | null;
+  /** 適用後のドキュメント（差分の表示用）。 */
+  preview: Deck | null;
+  changes: Changes;
+  conflicts: Conflict[];
+  errors: Diagnostic[];
+}
+
+interface HistoryEntry {
+  forward: Operation[];
+  inverse: Operation[];
+  origin: string;
+  label?: string;
+  mergeKey?: string;
+  /** この履歴を最後に更新した版。 */
+  version: number;
+}
+
+interface LogEntry {
+  version: number;
+  operations: CommittedOperation[];
+}
+
+/** 確定前の変更の検査（checkTransaction）に渡す内容。値はすべて凍結済み。 */
+export interface TransactionCheck {
+  /** 変更前の文書。 */
+  before: Deck;
+  /** 導出した操作まで適用した後の文書。 */
+  after: Deck;
+  /** 導出した操作を含む、適用する操作列。 */
+  operations: readonly Operation[];
+  changes: Changes;
+  /** 変更の出どころ（TransactionInput.origin・ProposalInput.origin）。 */
+  origin: string;
+  /** transact は確定の直前、proposal は提案のプレビューの作成時。 */
+  kind: "transact" | "proposal";
+}
+
+interface DrawingDiagnosticReuse {
+  readonly resolve: EditorDrawing["resolve"];
+  readonly validate: NonNullable<EditorDrawing["validate"]>;
+  /** 保存用の検証を通った操作列（導出操作を含む）が、診断とそのパスを一切変えないときだけ true。 */
+  preservesDiagnostics(operations: readonly Operation[]): boolean;
+}
+
+/** 保存文書と描画用文書を対応付ける。ID・要素順・枠は両方で共通。
+ * store/resolve で表現を変えてよい値は、SDKの drawingPropertyChecks が描画属性として扱う操作が運ぶものに限る。 */
+export interface EditorDrawing {
+  profile?: "basic" | "office";
+  validate?(view: Deck): Diagnostic[];
+  /** 指定した描画変換と検証器の組み合わせでのみ、前の版の診断を再利用できる。 */
+  diagnosticReuse?: DrawingDiagnosticReuse | undefined;
+  resolve(deck: Deck): Deck;
+  store(deck: Deck): Deck;
+  storeOperations(document: Deck, view: Deck, operations: Operation[]): Operation[];
+}
+
+export interface EditorOptions {
+  drawing?: EditorDrawing;
+  extensions?: ExtensionRegistry;
+  /** 検証済みの変更結果から追加操作を導出する。1回だけ実行し、同じUndo単位に含める。
+   * 再適用時に追加変更を生まない純粋な関数にする。Undo/Redoでは呼ばない。
+   * deckは採番済み。changesにはCoreが導出した番号更新の範囲を含めず、本文の再配置を元の操作範囲に限定する。
+   * previousは変更前の文書。変わっていない部分の計算を省くのに使う。 */
+  deriveOperations?: (deck: Deck, changes: Changes, previous: Deck) => Operation[];
+  /**
+   * 購読者が例外を投げたときに呼ぶ。購読者の失敗でドキュメントや履歴が食い違わないよう、
+   * 例外は編集の処理から切り離す。既定では console.error に報告する。
+   * このコールバック自体が例外を投げた場合もログに報告し、残りの購読者への通知を続ける。
+   */
+  onListenerError?: (error: unknown, event: ChangeEvent) => void;
+  /**
+   * 変更を確定する前に検査する（権限の確認、利用側の規則の強制など）。severity が error の診断を返すと、
+   * 変更は何も適用されずに失敗し、その診断が結果のエラーになる。warning は結果の diagnostics に加わる。
+   * 文書の検証と deriveOperations の後に1回呼ぶ。提案（propose）でも呼び、承認時の transact でも改めて呼ぶ。
+   * Undo/Redo では呼ばない（検査を通った状態へ戻すだけのため）。例外は error の診断として扱う。
+   */
+  checkTransaction?: (check: TransactionCheck) => Diagnostic[];
+  /** 保持する Undo の数。 */
+  historyLimit?: number;
+  /** 提案の載せ直しのために保持する版の数。これより古い版をもとにした提案は受け付けない。 */
+  logLimit?: number;
+}
+
+export interface EditorCreateOptions extends EditorOptions {
+  /** ホストへ制御を返す。キャンセル時はrejectする。Promise.resolveだけではブラウザの描画を挟めない。 */
+  yieldControl: () => Promise<void>;
+}
+
+export class Editor {
+  static readonly validation: ModelValidation = coreValidation;
+  get validation(): ModelValidation {
+    return (this.constructor as typeof Editor).validation;
+  }
+  readonly extensions: ExtensionRegistry;
+  readonly drawing: EditorDrawing | undefined;
+  readonly #drawingViews = new WeakMap<Deck, Deck>();
+  static readonly #prepared = new WeakSet<Deck>();
+  #deck: Deck;
+  #inHook = false;
+  #hookReentered = false;
+  #version = 0;
+  #undo: HistoryEntry[] = [];
+  #redo: HistoryEntry[] = [];
+  #log: LogEntry[] = [];
+  #listeners = new Set<(e: ChangeEvent) => void>();
+  #pendingEvents: ChangeEvent[] = [];
+  #notifying = false;
+  readonly #deriveOperations: EditorOptions["deriveOperations"];
+  readonly #checkTransaction: EditorOptions["checkTransaction"];
+  readonly #historyLimit: number;
+  readonly #logLimit: number;
+  readonly #onListenerError: (error: unknown, event: ChangeEvent) => void;
+
+  constructor(deck: Deck, options: EditorOptions = {}) {
+    this.drawing = options.drawing;
+    this.extensions = options.extensions ?? new ExtensionRegistry();
+    // Editor.create で検証済みの文書は、拡張データの移行で変わらなければ検証し直さない。
+    let prepared = Editor.#prepared.delete(deck);
+    if (options.extensions) {
+      if (!prepared) requireValid(validateDeck(deck, this.validation));
+      const migrated = this.extensions.prepare(deck);
+      if (migrated !== deck) prepared = false;
+      deck = migrated;
+    }
+    if (prepared) this.#deck = deck;
+    else {
+      requireValid(validateDeck(deck, this.validation));
+      // 隣り合う同じ書式のテキストをまとめておく。Undo で元と同じ形に戻すための前提。
+      this.#deck = freezeSnapshot(resolvePageNumbers(normalizeDeck(copyJson(deck))));
+    }
+    // 凍結後の要素で検証し、結果を以後の編集で使い回せるようにする。正規化は独自データを変えない。
+    if (options.extensions) requireValid(this.extensions.diagnostics(this.#deck));
+    // 提案は正本を進めない。各版に診断を結び、同じ版からの編集には既存の警告もそのまま返す。
+    const drawingDiagnostics = new WeakMap<Deck, { reuse: DrawingDiagnosticReuse; diagnostics: Diagnostic[] }>();
+    const validateDrawing = (document: Deck, check?: TransactionCheck): Diagnostic[] => {
+      const drawing = this.drawing;
+      if (!drawing?.validate) return [];
+      const reuse = drawing.diagnosticReuse;
+      if (!reuse || reuse.resolve !== drawing.resolve || reuse.validate !== drawing.validate)
+        return drawing.validate(this.drawingDeck(document));
+      const previous = check && reuse.preservesDiagnostics(check.operations) ? drawingDiagnostics.get(check.before) : undefined;
+      const entry = previous?.reuse === reuse ? previous : { reuse, diagnostics: copyJson(drawing.validate(this.drawingDeck(document))) };
+      drawingDiagnostics.set(document, entry);
+      return entry.diagnostics;
+    };
+    requireValid(validateDrawing(this.#deck));
+    this.#deriveOperations = (next, changes, previous) => {
+      const extra = this.extensions.derive(next, changes, previous, this.validation);
+      let current = next;
+      for (const op of extra) current = applyOperation(current, op).deck;
+      return [...extra, ...(options.deriveOperations?.(freezeSnapshot(current), changes, previous) ?? [])];
+    };
+    this.#checkTransaction = (check) => [
+      ...validateDrawing(check.after, check),
+      ...this.extensions.checkHooks(check),
+      ...(options.checkTransaction?.(check) ?? []),
+    ];
+    this.#historyLimit = options.historyLimit ?? 500;
+    this.#logLimit = options.logLimit ?? 1000;
+    this.#onListenerError = options.onListenerError ?? reportListenerError;
+  }
+
+  /** 初期化を分割する。入力は完了まで変更せず、既存Editorとの切替は成功後に行う。 */
+  static async create<D extends Deck, T extends Editor>(
+    this: { new (deck: D, options?: EditorOptions): T; validation: ModelValidation },
+    deck: D,
+    options: EditorCreateOptions,
+  ): Promise<T> {
+    const { yieldControl, ...editorOptions } = options;
+    const prepared = (await prepareEditorDeck(deck, yieldControl, this.validation)) as D;
+    // 内部で検証・コピー・正規化・凍結を終えた値だけを、一度限り採用する。
+    Editor.#prepared.add(prepared);
+    return new this(prepared, editorOptions);
+  }
+
+  /** 登録Commandの実行もフックと同じ再入禁止・不変入力の境界で行う。 */
+  command(name: string, input: unknown, deck = this.#deck): Operation[] {
+    this.#assertOutsideHook();
+    return this.#runHook(() => this.extensions.command(name, deck, input, this.validation));
+  }
+
+  get drawingProfile(): "basic" | "office" {
+    return this.drawing?.profile ?? "basic";
+  }
+  get deck(): Deck {
+    return this.#deck;
+  }
+
+  /** Canvasの描画・操作・提案に同じ解決結果を使う。変更可能な外部入力はキャッシュしない。 */
+  drawingDeck(deck = this.deck): Deck {
+    if (!this.drawing) return deck;
+    if (!isSnapshot(deck)) return this.drawing.resolve(deck);
+    const cached = this.#drawingViews.get(deck);
+    if (cached) return cached;
+    const resolved = freezeSnapshot(this.drawing.resolve(deck));
+    this.#drawingViews.set(deck, resolved);
+    return resolved;
+  }
+
+  /** 解決済みの描画から作った操作を、transactやproposeに渡す保存形式へ戻す。 */
+  storeDrawingOperations(operations: Operation[]): Operation[] {
+    return this.drawing ? this.drawing.storeOperations(this.deck, this.drawingDeck(), operations) : operations;
+  }
+
+  get version(): number {
+    return this.#version;
+  }
+
+  get canUndo(): boolean {
+    return this.#undo.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#redo.length > 0;
+  }
+
+  subscribe(listener: (e: ChangeEvent) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** 操作をまとめて適用する。1つでも失敗するか、結果が検証を通らなければ何も変えない。 */
+  transact(input: TransactionInput): TransactionResult {
+    this.#assertOutsideHook();
+    const invalid = validateOperations(input.operations, this.validation);
+    if (invalid.length) return { ok: false, errors: invalid };
+    input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
+    const applied = this.#applyAll(this.#deck, input.operations, true);
+    if (!applied.ok) return applied;
+    // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
+    if (sameJson(applied.deck, this.#deck))
+      return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
+    const result = this.#commit(applied, "transact", input.origin ?? "user");
+    if (!result.ok) return result;
+    const entry: HistoryEntry = {
+      forward: result.forward,
+      inverse: result.inverse,
+      origin: input.origin ?? "user",
+      version: this.#version,
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.mergeKey !== undefined ? { mergeKey: input.mergeKey } : {}),
+    };
+    const last = this.#undo.at(-1);
+    if (input.mergeKey && last?.mergeKey === input.mergeKey && last.version === this.#version - 1) {
+      last.forward = [...last.forward, ...entry.forward];
+      last.inverse = [...entry.inverse, ...last.inverse];
+      last.version = this.#version;
+    } else {
+      this.#undo.push(entry);
+      if (this.#undo.length > this.#historyLimit) this.#undo.shift();
+    }
+    this.#redo = [];
+    this.#notify(result.event);
+    return result.public;
+  }
+
+  undo(): TransactionResult | null {
+    this.#assertOutsideHook();
+    const entry = this.#undo.pop();
+    if (!entry) return null;
+    const applied = this.#applyAll(this.#deck, entry.inverse);
+    const result = applied.ok ? this.#commit(applied, "undo", entry.origin) : applied;
+    if (!result.ok) {
+      this.#undo.push(entry);
+      return result;
+    }
+    this.#redo.push({ ...entry, version: this.#version });
+    this.#notify(result.event);
+    return result.public;
+  }
+
+  redo(): TransactionResult | null {
+    this.#assertOutsideHook();
+    const entry = this.#redo.pop();
+    if (!entry) return null;
+    const applied = this.#applyAll(this.#deck, entry.forward);
+    const result = applied.ok ? this.#commit(applied, "redo", entry.origin) : applied;
+    if (!result.ok) {
+      this.#redo.push(entry);
+      return result;
+    }
+    this.#undo.push({ ...entry, version: this.#version });
+    this.#notify(result.event);
+    return result.public;
+  }
+
+  /**
+   * 古い版をもとにした操作列（LLMの提案など）を、最新版に載せ直して試しに適用する。
+   * ドキュメントは変えない。承認するときは accept に渡す。
+   */
+  propose(input: ProposalInput): Proposal {
+    this.#assertOutsideHook();
+    const invalid = validateOperations(input.operations, this.validation);
+    if (!invalid.length) input = freezeSnapshot(copyJson(input));
+    const base: Proposal = {
+      input,
+      version: this.#version,
+      operations: null,
+      preview: null,
+      changes: emptyChanges(),
+      conflicts: [],
+      errors: [],
+    };
+    if (invalid.length) return { ...base, errors: invalid };
+    const concurrent = this.#operationsSince(input.baseVersion);
+    if (!concurrent) {
+      return {
+        ...base,
+        errors: [{ severity: "error", code: "base-too-old", message: `版 ${input.baseVersion} は古すぎるか存在しません`, path: [] }],
+      };
+    }
+    const rebased = rebase(input.operations, concurrent, this.#deck);
+    if (!rebased.ok) return { ...base, conflicts: rebased.conflicts };
+    const applied = this.#applyAll(this.#deck, rebased.operations, true);
+    if (!applied.ok) return { ...base, errors: applied.errors };
+    const checked = this.#check(applied, "proposal", input.origin ?? "llm");
+    if (checked.some((d) => d.severity === "error")) return { ...base, errors: checked.filter((d) => d.severity === "error") };
+    return freezeSnapshot({ ...base, operations: applied.committed.map((c) => c.op), preview: applied.deck, changes: applied.changes });
+  }
+
+  /** 提案を確定する。提案の後にドキュメントが変わっていれば、載せ直し直してから確定する。 */
+  accept(proposal: Proposal): TransactionResult {
+    this.#assertOutsideHook();
+    const current = proposal.version === this.#version ? proposal : this.propose(proposal.input);
+    if (!current.operations) {
+      const errors: Diagnostic[] = [
+        ...current.errors,
+        ...current.conflicts.map((c) => ({
+          severity: "error" as const,
+          code: c.code,
+          message: c.message,
+          path: ["operations", c.index],
+        })),
+      ];
+      return { ok: false, errors };
+    }
+    return this.transact({
+      operations: current.operations,
+      origin: proposal.input.origin ?? "llm",
+      ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
+    });
+  }
+
+  /**
+   * 履歴まで確定した後に通知する。購読者の例外は編集の結果に影響させない。
+   * 通知の中で編集されたときは、今の通知を全購読者へ届けてから次を届け、どの購読者にも版の順に見せる。
+   */
+  #notify(event: ChangeEvent): void {
+    this.#pendingEvents.push(event);
+    if (this.#notifying) return;
+    this.#notifying = true;
+    try {
+      for (let next = this.#pendingEvents.shift(); next; next = this.#pendingEvents.shift()) this.#deliver(next);
+    } finally {
+      this.#notifying = false;
+    }
+  }
+
+  #deliver(event: ChangeEvent): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        try {
+          this.#onListenerError(error, event);
+        } catch (reportError) {
+          reportListenerError(reportError, event);
+        }
+      }
+    }
+  }
+
+  #assertOutsideHook(): void {
+    if (!this.#inHook) return;
+    this.#hookReentered = true;
+    throw new OperationError("hook-reentry", "検査・導出フックから同じEditorを再操作できません");
+  }
+
+  #runHook<T>(callback: () => T): T {
+    this.#inHook = true;
+    this.#hookReentered = false;
+    try {
+      const result = callback();
+      if (this.#hookReentered) throw new OperationError("hook-reentry", "検査・導出フックからの再入を拒否しました");
+      return result;
+    } finally {
+      this.#inHook = false;
+    }
+  }
+
+  /** checkTransaction を呼ぶ。例外は、変更を確定させない error の診断にする。 */
+  #check(
+    applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes },
+    kind: TransactionCheck["kind"],
+    origin: string,
+  ): Diagnostic[] {
+    if (!this.#checkTransaction) return [];
+    try {
+      const result = this.#runHook(() =>
+        this.#checkTransaction!(
+          freezeSnapshot({
+            before: this.#deck,
+            after: freezeSnapshot(applied.deck),
+            operations: applied.committed.map((c) => c.op),
+            changes: applied.changes,
+            origin,
+            kind,
+          }),
+        ),
+      );
+      if (!Array.isArray(result) || !result.every((d) => d?.severity === "error" || d?.severity === "warning"))
+        throw new Error("診断の配列を返してください");
+      return copyJson(result);
+    } catch (error) {
+      return [{ severity: "error", code: "transaction-check", message: `変更の検査に失敗しました: ${String(error)}`, path: [] }];
+    }
+  }
+
+  #operationsSince(version: number): CommittedOperation[] | null {
+    if (version === this.#version) return [];
+    if (version > this.#version) return null;
+    const first = this.#log[0];
+    if (!first || first.version > version + 1) return null;
+    return this.#log.filter((e) => e.version > version).flatMap((e) => e.operations);
+  }
+
+  #applyAll(
+    deck: Deck,
+    operations: Operation[],
+    derive = false,
+  ):
+    | { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] }
+    | { ok: false; errors: Diagnostic[] } {
+    let next = deck;
+    let changes = emptyChanges();
+    const committed: CommittedOperation[] = [];
+    for (let i = 0; i < operations.length; i++) {
+      const op = operations[i]!;
+      try {
+        const r = applyOperation(next, op);
+        next = r.deck;
+        changes = mergeChanges(changes, r.changes);
+        committed.push({ op, inverse: r.inverse });
+      } catch (e) {
+        if (!(e instanceof OperationError)) throw e;
+        return { ok: false, errors: [{ severity: "error", code: e.code, message: e.message, path: ["operations", i] }] };
+      }
+    }
+    let layoutChanges = changes;
+    try {
+      for (const op of [...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]) {
+        const result = applyOperation(next, op);
+        next = result.deck;
+        changes = mergeChanges(changes, result.changes);
+        committed.push({ op, inverse: result.inverse });
+      }
+      // 画像に結び付けた囲みを先に動かし、その囲みにつないだ線も同じ編集で追従させる。
+      for (const op of attachmentOperations(deck, next, changes.slides)) {
+        const result = applyOperation(next, op);
+        next = result.deck;
+        changes = mergeChanges(changes, result.changes);
+        committed.push({ op, inverse: result.inverse });
+      }
+      for (const op of connectionOperations(deck, next, changes.slides)) {
+        const result = applyOperation(next, op);
+        next = result.deck;
+        changes = mergeChanges(changes, result.changes);
+        committed.push({ op, inverse: result.inverse });
+      }
+      layoutChanges = changes;
+      for (const op of [...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]) {
+        const result = applyOperation(next, op);
+        next = result.deck;
+        changes = mergeChanges(changes, result.changes);
+        committed.push({ op, inverse: result.inverse });
+      }
+    } catch (error) {
+      // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
+      if (!(error instanceof OperationError)) throw error;
+      return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
+    }
+    // 前の版は検証済みなので、文書全体の値が変わっていなければ、変わったスライドだけのスキーマを調べれば足りる。
+    // 並べ替えだけなら、検証済みのスライドと共通設定はそのままなので再検証は不要。
+    const diagnostics = changes.orderOnly
+      ? []
+      : changes.deck && changes.allSlides !== false
+        ? validateDeck(next, this.validation)
+        : validateSlideChanges(next, changes.slides, deck, this.validation);
+    diagnostics.push(...this.extensions.check(deck, next, operations));
+    const errors = diagnostics.filter((d) => d.severity === "error");
+    if (errors.length) return { ok: false, errors };
+    if (derive && this.#deriveOperations) {
+      let extra: Operation[];
+      try {
+        // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
+        extra = this.#runHook(() => this.#deriveOperations!(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
+        const invalid = validateOperations(extra, this.validation);
+        if (invalid.length) return { ok: false, errors: invalid };
+        extra = freezeSnapshot(copyJson(extra));
+      } catch (error) {
+        return {
+          ok: false,
+          errors: [{ severity: "error", code: "derived-operation", message: `追加操作を生成できません: ${String(error)}`, path: [] }],
+        };
+      }
+      if (extra.length) {
+        const result = this.#applyAll(next, extra);
+        if (!result.ok) return result;
+        return {
+          ...result,
+          committed: [...committed, ...result.committed],
+          changes: mergeChanges(changes, result.changes),
+          warnings: [...diagnostics, ...result.warnings],
+        };
+      }
+    }
+    return { ok: true, deck: next, committed, changes, warnings: diagnostics };
+  }
+
+  #commit(
+    applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] },
+    kind: ChangeEvent["kind"],
+    origin: string,
+  ):
+    | { ok: true; forward: Operation[]; inverse: Operation[]; event: ChangeEvent; public: TransactionResult }
+    | { ok: false; errors: Diagnostic[] } {
+    const checked = kind === "transact" ? this.#check(applied, "transact", origin) : [];
+    const rejected = checked.filter((d) => d.severity === "error");
+    if (rejected.length) return { ok: false, errors: rejected };
+    const warnings = [...applied.warnings, ...checked];
+    this.#deck = freezeSnapshot(applied.deck);
+    this.#version++;
+    this.#log.push({ version: this.#version, operations: applied.committed });
+    if (this.#log.length > this.#logLimit) this.#log.shift();
+    // 逆操作は、後ろの操作から順に取り消す。
+    const inverse = applied.committed.toReversed().flatMap((c) => c.inverse);
+    const event: ChangeEvent = freezeSnapshot({
+      version: this.#version,
+      kind,
+      origin,
+      changes: applied.changes,
+      operations: applied.committed.map((c) => c.op),
+    });
+    return {
+      ok: true,
+      inverse,
+      forward: applied.committed.map((c) => c.op),
+      event,
+      public: { ok: true, version: this.#version, changes: applied.changes, diagnostics: warnings },
+    };
+  }
+}
+
+function reportListenerError(error: unknown, event: ChangeEvent): void {
+  try {
+    // Core の型を DOM / Node.js に依存させず、ホストにコンソールがあれば使う。
+    const host = globalThis as { console?: { error(...args: unknown[]): void } };
+    host.console?.error("cupptx: 変更通知中にエラーが発生しました", error, event);
+  } catch {
+    // ホスト側がログ出力を差し替えていても、確定済みの編集や残りの通知を妨げない。
+  }
+}

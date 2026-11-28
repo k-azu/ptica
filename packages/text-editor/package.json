@@ -1,0 +1,29 @@
+{
+  "name": "@ptica/text-editor",
+  "version": "0.0.0",
+  "description": "contenteditable text input (including IME composition) for cupptx shapes",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/extension-office": "workspace:*"
+  }
+}

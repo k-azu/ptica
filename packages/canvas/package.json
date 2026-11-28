@@ -1,0 +1,32 @@
+{
+  "name": "@ptica/canvas",
+  "version": "0.0.0",
+  "description": "スライドの表示と編集操作の領域。周辺UIは利用側が組み立てる",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./canvas.css": "./canvas.css"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./canvas.css": "./canvas.css"
+    }
+  },
+  "files": [
+    "dist",
+    "canvas.css"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/text-editor": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/interaction": "workspace:*"
+  }
+}

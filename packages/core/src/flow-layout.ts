@@ -1,0 +1,176 @@
+import { applyOperation, type Changes, OperationError } from "./apply.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { Deck, FlowLayout, ImageElement } from "./drawing-view.ts";
+import { createFrame } from "./factory.ts";
+import { hasImageCrop, imagePlacement, imageSource, visibleImageSize } from "./image.ts";
+import { pageNumberElement } from "./page-numbering.ts";
+import { sameJson } from "./snapshot.ts";
+import { autoFitTextBox, minimumTextHeight, type TextMeasurer } from "./text-fit.ts";
+
+/** 初回と再配置で同じ整数丸め・行高の計算を使う。 */
+export function resolveFlowLayout(
+  layout: FlowLayout,
+  available: number,
+  leaf: (node: Extract<FlowLayout, { type: "element" }>, x: number, y: number, width: number, height?: number) => number,
+  strict = false,
+): void {
+  let count = 0;
+  const fail = (message: string): never => {
+    throw new OperationError("invalid-layout", message);
+  };
+  const place = (node: FlowLayout, x: number, y: number, available: number, depth: number): number => {
+    if (++count > 1000 || depth > 12) fail("レイアウトは1000ノード・12階層以内にしてください");
+    const width = node.width ?? available;
+    if (width < 1 || !Number.isSafeInteger(width)) fail("余白・間隔・幅を見直してください。配置幅がありません");
+    const fixedHeight = node.height;
+    if (node.type === "element") return leaf(node, x, y, width, fixedHeight);
+    if (node.widths && node.type !== "columns") fail("widthsはcolumnsだけに指定できます");
+    if (node.columns !== undefined && node.type !== "grid") fail("columnsはgridだけに指定できます");
+    const padding = node.padding,
+      gap = node.gap;
+    const inner = width - padding * 2;
+    if (inner <= 0) fail("paddingを引いた配置幅がありません");
+    const child = (n: FlowLayout, cx: number, cy: number, w: number) => {
+      if (node.type !== "absolute" && (n.x !== undefined || n.y !== undefined)) fail("x・yはabsoluteの子だけに指定できます");
+      return place(n, cx, cy, w, depth + 1);
+    };
+    let height = 0;
+    if (node.type === "absolute") {
+      for (const n of node.children) {
+        if (n.width === undefined) fail("absoluteの子にはwidth（pt）を指定してください");
+        const dy = n.y ?? 0;
+        height = Math.max(height, dy + child(n, x + padding + (n.x ?? 0), y + padding + dy, inner));
+      }
+    } else if (node.type === "rows") {
+      for (const [i, n] of node.children.entries()) {
+        if (i) height += gap;
+        height += child(n, x + padding, y + padding + height, inner);
+      }
+    } else {
+      const columns = node.type === "columns" ? node.children.length : (node.columns ?? 2);
+      const weights =
+        node.type === "columns" ? (node.widths ?? Array.from({ length: columns }, () => 1)) : Array.from({ length: columns }, () => 1);
+      if (weights.length !== columns) fail("widthsの数をchildrenの数に合わせてください");
+      const space = inner - gap * (columns - 1),
+        sum = weights.reduce((a, b) => a + b, 0);
+      if (space < columns) fail("gapを引いた列幅がありません");
+      let used = 0,
+        cumulative = 0;
+      const widths = weights.map((weight, i) => {
+        cumulative += weight;
+        const end = i === columns - 1 ? space : Math.round((space * cumulative) / sum);
+        const w = end - used;
+        used = end;
+        return w;
+      });
+      for (let start = 0; start < node.children.length; start += columns) {
+        if (start) height += gap;
+        let left = 0,
+          rowHeight = 0;
+        for (let col = 0; col < columns && start + col < node.children.length; col++) {
+          rowHeight = Math.max(rowHeight, child(node.children[start + col]!, x + padding + left, y + padding + height, widths[col]!));
+          left += widths[col]! + gap;
+        }
+        height += rowHeight;
+      }
+    }
+    if (strict && fixedHeight !== undefined && fixedHeight < height + padding * 2)
+      fail(`コンテナのheightが不足しています。少なくとも${Math.ceil(((height + padding * 2) / 12700) * 100) / 100}pt必要です`);
+    return Math.max(fixedHeight ?? 0, height + padding * 2);
+  };
+  if (layout.x !== undefined || layout.y !== undefined) fail("ルートの位置指定にはabsoluteを使ってください");
+  place(layout, 0, 0, available, 0);
+}
+
+/** 削除・手動移動した要素を制約から外す。複製ではIDの対応表を渡す。 */
+export function mapFlowLayout(layout: FlowLayout, id: (source: string) => string | undefined): FlowLayout | undefined {
+  if (layout.type === "element") {
+    const next = id(layout.elementId);
+    return next === layout.elementId ? layout : next ? { ...layout, elementId: next } : undefined;
+  }
+  const mapped = layout.children.map((child) => mapFlowLayout(child, id));
+  const children = mapped.filter((child): child is FlowLayout => !!child);
+  if (!children.length) return undefined;
+  if (children.length === layout.children.length && children.every((child, i) => child === layout.children[i])) return layout;
+  const widths = layout.widths?.filter((_, i) => !!mapped[i]);
+  return { ...layout, children, ...(widths ? { widths } : {}) };
+}
+
+/** 保存した配置構造と現在の本文からframeを更新する。固定高さは葉では保持し、コンテナでは下限にする。 */
+export function reflowSlide(deck: Deck, slideId: string, measure?: TextMeasurer): Operation[] {
+  const slide = deck.slides.find((s) => s.id === slideId);
+  if (!slide) throw new OperationError("not-found", "スライドがありません");
+  if (!slide.layout) return [];
+  const elements = new Map(slide.elements.map((element) => [element.id, element]));
+  const layout = mapFlowLayout(slide.layout, (id) => (elements.has(id) ? id : undefined));
+  if (!layout) return [];
+  const operations: Operation[] = [];
+  resolveFlowLayout(layout, deck.slideSize.cx, (node, x, y, width, fixedHeight) => {
+    const el = elements.get(node.elementId)!;
+    let height = fixedHeight ?? el.frame.cy;
+    if (fixedHeight === undefined && el.type === "shape" && el.text) {
+      if (!measure) throw new OperationError("measurement-required", "再配置には文字計測が必要です");
+      height = minimumTextHeight({ ...el.text, autofit: { kind: "none" } }, width, measure);
+    }
+    let frame = { ...el.frame, x, y, cx: width, cy: height };
+    let crop: ImageElement["crop"] | undefined;
+    if (el.type === "image" && node.imageMode) {
+      const asset = imageSource(deck, el);
+      if (!asset) throw new OperationError("not-found", "画像が登録されていません");
+      // 全体表示では、指定された切り抜き範囲を保ち、見えている範囲の縦横比で収める。
+      const keepCrop = node.imageMode === "contain" && hasImageCrop(el.crop);
+      const source = keepCrop ? visibleImageSize(asset, el.crop) : asset;
+      height = fixedHeight ?? Math.max(1, Math.round((width * source.pixelHeight) / source.pixelWidth));
+      const fit = imagePlacement(createFrame(x, y, width, height), source, node.imageMode);
+      frame = { ...frame, x: fit.frame.x, y: fit.frame.y, cx: fit.frame.cx, cy: fit.frame.cy };
+      crop = keepCrop ? el.crop : fit.crop;
+    }
+    if (!sameJson(frame, el.frame) || (crop && el.type === "image" && !sameJson(crop, el.crop)))
+      operations.push({ type: "setElementProps", elementId: el.id, preserveLayout: true, props: { frame, ...(crop ? { crop } : {}) } });
+    return height;
+  });
+  return operations;
+}
+
+/** 配置構造と自由配置の文字枠を共通の計測で更新し、元の編集と同じUndoへ含める。 */
+export function deriveTextBoxLayout(deck: Deck, changes: Changes, measure: TextMeasurer): Operation[] {
+  if (changes.orderOnly) return [];
+  const allSlides = changes.deck && changes.allSlides !== false;
+  const operations: Operation[] = [],
+    changed = new Set(changes.elements);
+  const numberIds = new Set(deck.slides.map((slide) => pageNumberElement(slide)?.id).filter((id) => id !== undefined));
+  if (!allSlides && changes.elements.length && changes.elements.every((id) => numberIds.has(id))) return [];
+  let working = deck;
+  for (const slide of deck.slides) {
+    if (!allSlides && !changes.slides.includes(slide.id)) continue;
+    const managed = new Set<string>();
+    if (slide.layout)
+      mapFlowLayout(slide.layout, (id) => {
+        managed.add(id);
+        return id;
+      });
+    const measureSlide: TextMeasurer = (body, width) => measure(body, width, slide.id);
+    const flow = reflowSlide(working, slide.id, measureSlide);
+    for (const op of flow) {
+      working = applyOperation(working, op).deck;
+      if ("elementId" in op) changed.add(op.elementId);
+    }
+    operations.push(...flow);
+    const visit = (elements: Deck["slides"][number]["elements"], inherited: boolean): void => {
+      for (const el of elements) {
+        const affected = inherited || changed.has(el.id);
+        if (el.type === "group") visit(el.children, affected);
+        else if (
+          affected &&
+          el.type === "shape" &&
+          !el.pageNumber &&
+          el.text &&
+          (!managed.has(el.id) || el.text.autofit.kind === "shrinkText")
+        )
+          operations.push(...autoFitTextBox(working, el.id, measureSlide));
+      }
+    };
+    visit(working.slides.find((s) => s.id === slide.id)!.elements, allSlides);
+  }
+  return operations;
+}

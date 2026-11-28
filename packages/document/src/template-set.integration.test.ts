@@ -1,0 +1,40 @@
+import { createEmptyDeck, createFrame, createImage, createSlide, createTemplateSet } from "@ptica/extension-office/model";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { expect, it } from "vitest";
+import { loadDocument, loadTemplateSet, saveDocument, saveTemplateSet } from "./index.ts";
+
+function sample() {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  deck.slides.push(createSlide("cover"), createSlide("body", [createImage("pic", "image", createFrame(0, 0, 100, 100))]));
+  return {
+    template: createTemplateSet(deck, "ブランド", [
+      { slideId: "cover", name: "表紙" },
+      { slideId: "body", name: "画像" },
+    ]),
+    images: { image: new Uint8Array([137, 80, 78, 71]) },
+  };
+}
+it("名前・テーマ・複数レイアウト・画像を決定的に保存し、通常の文書としても開ける", () => {
+  const data = sample(),
+    bytes = saveTemplateSet(data.template, data.images);
+  expect(loadTemplateSet(bytes)).toEqual(data);
+  expect(saveTemplateSet(data.template, data.images)).toEqual(bytes);
+  expect(loadDocument(bytes)).toEqual({ deck: data.template.deck, images: data.images });
+});
+it("メタ情報・画像の欠落、不正な版、サイズ上限で拒否する", () => {
+  const data = sample(),
+    bytes = saveTemplateSet(data.template, data.images);
+  expect(() => loadTemplateSet(saveDocument(data.template.deck, data.images))).toThrow("情報がありません");
+  expect(() => saveTemplateSet(data.template, {})).toThrow("画像");
+  expect(() => loadTemplateSet(bytes, 10)).toThrow("上限");
+  for (const patch of [{ version: data.template.version + 1 }, { layouts: [{ slideId: "missing", name: "表紙" }] }, { deck: {} }]) {
+    const parts = unzipSync(bytes);
+    const { deck: _, ...metadata } = data.template;
+    parts["template-set.json"] = strToU8(JSON.stringify({ ...metadata, ...patch }));
+    expect(() => loadTemplateSet(zipSync(parts))).toThrow();
+  }
+  const parts = unzipSync(bytes);
+  delete parts["assets/image"];
+  expect(() => loadTemplateSet(zipSync(parts))).toThrow("画像");
+});

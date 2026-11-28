@@ -1,0 +1,25 @@
+node_modules/
+dist/
+out/
+*.tsbuildinfo
+bin/
+obj/
+
+# エージェントの検証の状態とログ
+.harness/
+
+# 各自の環境の設定（API キーを取り出すコマンドなど）
+.env.local
+
+# VSCodeの拡張統合テスト用ランタイム
+.vscode-test/
+
+# 個人用の入力・設定・作業記録は公開しない
+/note/
+/.cupptx/
+/slides/
+.env.*
+!.env.example
+
+# Copied from the repository root by the VSIX build.
+/apps/vscode/LICENSE
