@@ -1,10 +1,11 @@
 import { strict as assert } from "node:assert";
 import { parseArgs } from "node:util";
+import { unzipSync } from "fflate";
 import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
-import { type Fixture, load, manifest, prepare, verifyInventory } from "./fixtures.ts";
+import { type Fixture, hash, load, manifest, prepare, verifyInventory } from "./fixtures.ts";
 import { packageInventory, sourceInventory } from "./probe.ts";
 
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? flatten(e.children) : [e]));
@@ -50,6 +51,10 @@ export function verifyImport(input: Fixture, bytes: Uint8Array) {
 
 function verifyRoundTrip(input: Fixture, bytes: Uint8Array) {
   const result = verifyImport(input, bytes);
+  const media = unzipSync(bytes, { filter: (part) => part.name.startsWith("ppt/media/") });
+  const sourceMedia = new Set(Object.values(media).map((part) => hash(part)));
+  for (const [id, image] of Object.entries(result.images))
+    assert.ok(sourceMedia.has(hash(image)), `${input.id}: imported image ${id} differs from the source media`);
   const saved = saveDocument(result.deck, result.images),
     loaded = loadDocument(saved);
   assert.deepEqual(loaded.deck, result.deck);
@@ -78,6 +83,11 @@ function verifyRoundTrip(input: Fixture, bytes: Uint8Array) {
     assert.equal(editor.redo()?.ok, true);
   }
   const exported = exportPptx(editor.deck, { resolveAsset: (asset) => result.images[asset.id]! });
+  // Read the emitted native XML independently of Ptica's importer.
+  const emitted = new Map(sourceInventory(exported.data).slideTexts.map((slide) => [slide.part, slide.texts.join("")]));
+  for (const [i, slide] of openPptxPackage(exported.data).slides.entries()) {
+    assert.equal(emitted.get(slide.part), texts(editor.deck.slides[i]!.elements).join(""), `${input.id}: exported slide ${i + 1}`);
+  }
   const reopened = importPptx(exported.data);
   assert.equal(reopened.deck.slides.length, result.deck.slides.length, input.id);
   if (first) assert.ok(texts(reopened.deck.slides[0]!.elements).join("").includes("編集確認"), input.id);

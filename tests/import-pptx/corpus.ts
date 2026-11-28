@@ -13,6 +13,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { importPptx, PptxImportError } from "../../packages/extension-office/src/pptx.ts";
+import { compareCorpus, type Outcome } from "./corpus-baseline.ts";
 import { hash, ROOT } from "./fixtures.ts";
 
 const COMMIT = "431ab05cf160248cc3885a4a766026d4f8243792";
@@ -24,15 +25,6 @@ const DATA = resolve(ROOT, "out/import-pptx/corpus/openxml");
 interface Entry {
   path: string;
   sha256: string;
-}
-interface Outcome {
-  /** "ok" か、PptxImportError の code。それ以外の例外は "crash"（不具合として扱う）。 */
-  result: string;
-  slides?: number;
-  elements?: number;
-  diagnostics?: Record<string, number>;
-  /** 取り込んだ文書のJSONのSHA-256。書式の値の変化も表れる。変わっても失敗にはせず、確認のために一覧にする。 */
-  content?: string;
 }
 
 const { values } = parseArgs({ options: { fetch: { type: "boolean" }, update: { type: "boolean" }, freeze: { type: "boolean" } } });
@@ -126,6 +118,8 @@ for (const [code, n] of Object.entries(diagnostics)
   console.log(`  ${code.padEnd(36)} ${n}`);
 
 if (values.update || values.freeze) {
+  if (!entries.length || Object.values(outcomes).some((o) => o.result === "crash" || o.result === "nondeterministic"))
+    throw new Error("Refusing to record an empty or failed import run as the baseline.");
   await writeFile(BASELINE, `${JSON.stringify(outcomes, null, 2)}\n`);
   console.log(`基準を書き出しました: ${BASELINE}（差分をレビューしてからコミットする）`);
   process.exit(0);
@@ -137,33 +131,8 @@ const name = (sha: string) =>
     .find((e) => e.sha256 === sha)
     ?.path.split("/")
     .pop() ?? sha;
-const regressions: string[] = [];
-const improvements: string[] = [];
-const changed: string[] = [];
-for (const [sha, now] of Object.entries(outcomes)) {
-  const before = baseline[sha];
-  if (!before) {
-    regressions.push(`${name(sha)}: 基準にない資料です（--update で基準を作り直す）`);
-    continue;
-  }
-  if (now.result === "crash" || now.result === "nondeterministic") regressions.push(`${name(sha)}: ${now.result}`);
-  else if (before.result !== now.result)
-    (now.result === "ok" ? improvements : regressions).push(`${name(sha)}: ${before.result} → ${now.result}`);
-  else if (now.result === "ok") {
-    for (const code of new Set([...Object.keys(before.diagnostics ?? {}), ...Object.keys(now.diagnostics ?? {})])) {
-      const a = before.diagnostics?.[code] ?? 0,
-        b = now.diagnostics?.[code] ?? 0;
-      if (a !== b) (b > a ? regressions : improvements).push(`${name(sha)}: 診断 ${code} ${a} → ${b}`);
-    }
-    if (before.content && before.content !== now.content) changed.push(name(sha));
-    if (before.slides !== now.slides || before.elements !== now.elements)
-      regressions.push(`${name(sha)}: スライド・要素数 ${before.slides}/${before.elements} → ${now.slides}/${now.elements}`);
-  }
-}
-if (changed.length)
-  console.log(`取り込んだ内容が基準から変わった資料: ${changed.length} 件（意図した変更か確かめる）\n  ${changed.join("\n  ")}`);
-for (const line of improvements) console.log(`改善  ${line}`);
-for (const line of regressions) console.log(`退行  ${line}`);
-console.log(regressions.length ? `基準と異なる結果が ${regressions.length} 件あります` : "基準と同じか改善した結果です");
-// 診断の増加や要素数の変化は、意図した変更でも起きる。内容を確かめて --update で基準を更新する。
-process.exit(regressions.length ? 1 : 0);
+const { failures, improvements } = compareCorpus(baseline, outcomes, name);
+for (const entry of improvements) console.log(`Improvement: ${entry}`);
+for (const entry of failures) console.error(`Regression: ${entry}`);
+console.log(`Reviewed importer baseline: ${failures.length} regressions.`);
+process.exitCode = failures.length ? 1 : 0;
