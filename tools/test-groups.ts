@@ -1,3 +1,6 @@
+// Discover unit and integration test files and assign them to Vitest projects.
+// vitest.config.ts calls testGroups() when a test run starts.
+
 import { globSync } from "node:fs";
 
 export type TestKind = "unit" | "integration";

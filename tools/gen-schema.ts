@@ -1,5 +1,6 @@
-// packages/core/schema/deck.v8.schema.json を生成する。
-// usage: pnpm gen-schema
+// Generate the core and Office JSON Schemas and the static validators for core, Office and SmartArt.
+// Run `pnpm gen-schema` after changing the source schemas.
+
 import { mkdirSync, writeFileSync } from "node:fs";
 import { deckJsonSchema, templateSetJsonSchema } from "../packages/core/src/json-schema.ts";
 import * as office from "../packages/extension-office/src/validation.ts";

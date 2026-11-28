@@ -1,3 +1,6 @@
+// Bundle the reference extension, webview and MCP server with their assets and third-party notices.
+// Run `pnpm vscode:build` to write the bundles to `apps/vscode/dist/`.
+
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";

@@ -1,3 +1,6 @@
+// Run named verification suites and validate PPTX files produced by the current run.
+// Use `pnpm verify --list` to see the suites or `pnpm verify sdk` to run one.
+
 import { spawnSync } from "node:child_process";
 import { globSync, statSync } from "node:fs";
 import { resolve } from "node:path";

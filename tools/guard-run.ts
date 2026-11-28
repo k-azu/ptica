@@ -1,11 +1,8 @@
-// CIで検証を実行するラッパー。検証が終わらないときや、終わった後にプロセスが残るとき、手がかりを出して止める
-// usage: node tools/guard-run.ts <command> [args...]
-//
-// - 子に tools/hang-guard.cjs を読み込ませる。GitHub Actions は $GITHUB_ENV で NODE_OPTIONS を設定できないため、
-//   ここで子の環境に渡す。検証のプロセスが150秒で終わらなければ、残っているハンドルを出して失敗する
-// - 180秒で終わらなければ、検証のプロセスグループのプロセスを出して止める
-// - 検証が終わった後もそのプロセスグループに残るプロセスは、出力を開いたままCIの手順を終わらせないことがある。
-//   一覧を警告として出してから止める
+// Run a verification command with a timeout and clean up its process group.
+// Run `node tools/guard-run.ts <command> [args...]`. Set GUARD_RUN_SECONDS to change the deadline.
+
+// Pass NODE_OPTIONS in the child environment because GitHub Actions restricts it in GITHUB_ENV.
+// A descendant can hold CI output pipes open after the command exits.
 import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";

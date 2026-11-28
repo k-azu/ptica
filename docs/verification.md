@@ -36,16 +36,4 @@ The import matrix crosses shared and distinct images with the presence of a tabl
 
 Keep document invariants and operation behavior in the package that owns them. Choose a shared test in `tests/` for an installed package, a cross-package workflow, a host or an external reference. Use the browser registry to attach a focused interaction to the existing Playwright suite. Add a suite or step in `tools/testing-policy.ts` when a new claim requires a different reference or execution environment. Keep private inputs, local reports and screenshots in the ignored output tree.
 
-## Tool responsibilities
-
-| Files under `tools/` | Why they exist |
-| --- | --- |
-| `gen-schema.ts`, `schema-check-code.ts`, `public-api.ts`, `public-api.json`, `gen-presets.ts`, `data/` | Generate schema checks and DrawingML preset geometry. Record the exported API and its types so a contract change appears in review. Generation tests catch stale outputs. |
-| `package-contents.ts`, `build-vscode.ts` | Inspect the published surface of every tarball and install the consumer fixture. Build the reference extension and its bundled assets for host verification. |
-| `dependency-policy.ts`, `repository-policy.ts`, `check-licenses.ts`, `licenses/` | Check declared dependencies and package boundaries, look for specific private-path patterns, and check dependency licenses and notices. A pattern scan still requires human review of newly tracked material. |
-| `ooxml-validate/` | Restore the pinned .NET validator and use Microsoft's SDK to open and validate real files, including embedded workbooks. Used by both package tests and host exports. |
-| `test-groups.ts`, `testing-policy.ts`, `guard-run.ts`, `hang-guard.cjs`, `timing-budget.ts` | Discover unit and integration tests, connect each suite to its reference, bound child processes, and record machine-dependent timing separately from functional assertions in CI. |
-| `harness/` | Run developer checks from edit, stop, commit and push hooks. The full-check runner coordinates environment checks, lint, types, tests and licenses, and keeps logs for diagnosing a failing step. |
-| `doctor.ts`, `tsconfig.json` | Diagnose toolchain prerequisites and type-check the tools and cross-package tests. |
-
-Tests in [tests/tools/](../tests/tools/) exercise the infrastructure in the corresponding row. For instance, a validator setup test checks restoration of the validator. Running it against an actual export supplies the structural evidence.
+For script entry points and their callers, see the [tools guide](../tools/README.md).

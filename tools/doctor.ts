@@ -1,4 +1,7 @@
-// 環境の不足はテストの期待値を変える前に直す。端末情報は追跡ファイルへ保存しない。
+// Check tool versions and installed workspace dependencies.
+// Run `pnpm doctor --integration` to include the Git hook tools and prepare the Open XML validator.
+
+// Keep machine-specific diagnostics out of tracked files.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";

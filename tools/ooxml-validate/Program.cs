@@ -1,6 +1,7 @@
-// Open XML SDK で PPTX をスキーマ（XSD）に照らして検証する。
-// usage: ooxml-validate [--json] [--version Office2007|Office2010|...|Microsoft365] <file.pptx>...
-// 終了コード: 0 = すべて妥当、1 = エラーあり、2 = 使い方の誤り
+// Validate PPTX parts, presentation relationships and embedded chart workbooks using the Open XML SDK.
+// Run `pnpm validate-pptx [--json] [--version Office2010] <file.pptx>...` from the repository root.
+// Exit codes are 0 for valid packages, 1 for validation errors and 2 for invalid arguments.
+
 using System.Text.Json;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;

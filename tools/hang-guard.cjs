@@ -1,6 +1,6 @@
-// CIで検証のプロセスが終わらないとき、親を生かしているもの（子プロセス・ソケット・タイマー）を出力して失敗させる。
-// 手順の時間の上限まで待たずに、止まった原因の手がかりを残す。
-// CIでは tools/guard-run.ts が子に読み込ませる。HANG_GUARD_SECONDS で待つ秒数を変える。
+// Report the active handles of a Node verification script that exceeds its deadline.
+// Preloaded by guard-run.ts through NODE_OPTIONS. HANG_GUARD_SECONDS controls the diagnostic timer.
+
 const seconds = Number(process.env.HANG_GUARD_SECONDS ?? 180);
 // NODE_OPTIONS は pnpm や開発サーバーにも引き継がれる。検証のスクリプト（tools/ の .ts）にだけ効かせる。
 const target = /[\\/]tools[\\/].+\.ts$/.test(process.argv[1] ?? "");

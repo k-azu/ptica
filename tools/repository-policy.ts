@@ -1,3 +1,6 @@
+// Identify private paths, connection details and machine-specific metadata in text.
+// The repository-policy integration tests apply these rules to repository files and commit messages.
+
 export interface RepositoryViolation {
   line: number;
   rule: string;

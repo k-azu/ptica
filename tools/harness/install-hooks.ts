@@ -1,4 +1,5 @@
-// linked worktree間でhook設定を上書きしない。既存の独自hookは自動置換しない。
+// Configure this Git worktree to use the repository's pre-commit and pre-push hooks.
+// Run `pnpm hooks:install` once in each worktree.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";

@@ -1,4 +1,6 @@
-// 外部検証を始める前に復元・ビルドと起動を確認する。欠落をスキップで隠さない。
+// Build the pinned .NET validator and check that its command-line entry point starts.
+// Used by the integration-sdk Vitest project and by `pnpm doctor --integration`.
+
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 

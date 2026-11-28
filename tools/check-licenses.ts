@@ -1,5 +1,6 @@
-// Verify the licenses of production dependencies against the project policy.
-// usage: pnpm check-licenses
+// Check the reported licenses of production dependencies against the project's allowlist.
+// Run `pnpm check-licenses`.
+
 import { execFileSync } from "node:child_process";
 
 const ALLOWED = new Set(["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "0BSD"]);

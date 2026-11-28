@@ -1,4 +1,6 @@
-// Inspect the published entry points and run a consumer outside the workspace.
+// Check the exports, licenses and compiled files in package tarballs and test an installed SDK consumer.
+// Run `pnpm package-check` to build the packages before packing and inspecting them.
+
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

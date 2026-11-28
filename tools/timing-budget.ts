@@ -1,5 +1,6 @@
-// 処理時間の予算。共有のCIランナーの速さは実行ごとに変わるため、CIでは合否に使わずに記録し、
-// 基準マシン（手元）でだけ合否に使う。計算量は時間ではなく回数で確かめる。
+// Check timing limits locally and record measurements and overruns in CI.
+// Browser and VS Code checks call timeBudget() with a measured duration in milliseconds.
+
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 

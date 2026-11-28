@@ -1,4 +1,6 @@
-// prekは作業ツリーを検証するため、Gitが渡した送信対象とHEADの一致を先に保証する。
+// Verify that the outgoing ref points to the clean, checked HEAD and run the configured pre-push checks.
+// Git's pre-push hook invokes this script with the outgoing ref updates on stdin.
+
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { verificationEnvironment } from "./git-env.ts";

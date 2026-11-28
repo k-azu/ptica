@@ -1,4 +1,6 @@
-// Stopは単体テスト全件を実行する。全件検証はpush前とCIが担う。
+// Run the unit suite on an agent Stop event and report failures to the agent.
+// Codex and Claude Code send the event as JSON on stdin and read the hook result on stdout.
+
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { type Runner, verify } from "./check.ts";

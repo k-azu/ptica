@@ -1,4 +1,6 @@
-// 実行結果はキャッシュせず、段階別の診断だけを作業ツリーに残す。
+// Run the unit or full verification sequence and record its logs and step timings in .harness/.
+// Run `pnpm check` for full verification. The agent Stop hook invokes unit mode.
+
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

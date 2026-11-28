@@ -1,3 +1,6 @@
+// Compile schema definitions into TypeScript validators that can run under a restrictive Content Security Policy.
+// The schema generator calls schemaCheckCode() during `pnpm gen-schema`.
+
 import { createRequire } from "node:module";
 import { checkSchemas } from "../packages/core/src/check-schemas.ts";
 import { jsonSchemaOf } from "../packages/core/src/json-schema.ts";

@@ -1,6 +1,7 @@
+// Record package entry points, exports and selected public class members for API review.
+// Run `pnpm gen-public-api` after an intended API change and review tools/public-api.json.
+
 import { execFileSync } from "node:child_process";
-// 公開APIの一覧を生成する。意図しない増減を tests/tools/public-api.integration.test.ts で検出する。
-// 各パッケージの index.ts の export と、主要なクラスの公開メンバーを文字列として読む。
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 

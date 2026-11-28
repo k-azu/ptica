@@ -1,4 +1,6 @@
-// エージェントごとの編集通知を、共通のBiome呼び出しへ正規化する。
+// Run Biome on files identified by an agent's edit event.
+// Codex and Claude Code send PostToolUse JSON on stdin and read the hook result on stdout.
+
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";

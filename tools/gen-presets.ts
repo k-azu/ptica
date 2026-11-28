@@ -1,4 +1,6 @@
-// Apache POI 5.4.1 の DrawingML 定義から、描画に必要なデータだけを取り出す。
+// Generate DrawingML preset names, shape geometry and connection sites from the Apache POI 5.4.1 definitions.
+// Run `node tools/gen-presets.ts` from the repository root to update the tables in `packages/drawingml/src/`.
+
 import { readFileSync, writeFileSync } from "node:fs";
 import { SaxesParser } from "saxes";
 
