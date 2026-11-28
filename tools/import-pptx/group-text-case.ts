@@ -1,6 +1,6 @@
-import { strToU8, type Zippable, zipSync } from "fflate";
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { zipFixture } from "./zip-fixture.ts";
 
 const xfrm = (cx: number, cy: number) =>
   `<a:xfrm><a:off x="1000000" y="1000000"/><a:ext cx="${cx}" cy="${cy}"/><a:chOff x="0" y="0"/><a:chExt cx="4000000" cy="2000000"/></a:xfrm>`;
@@ -41,8 +41,5 @@ export function groupTextCase(slideCount = 6): Uint8Array {
     const path = `ppt/slides/slide${i + 1}.xml`;
     parts.set(path, (parts.get(path) as string).replace("</p:spTree>", `${group(2, xfrm(cx!, cy!), children)}</p:spTree>`));
   }
-  const files: Zippable = {};
-  for (const [name, data] of parts)
-    files[name] = [typeof data === "string" ? strToU8(data) : data, { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(files, { level: 6 });
+  return zipFixture(parts);
 }

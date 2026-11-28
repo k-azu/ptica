@@ -1,6 +1,6 @@
-import { strToU8, type Zippable, zipSync } from "fflate";
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { zipFixture } from "./zip-fixture.ts";
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -159,8 +159,5 @@ export function inheritanceCase(slideCount = 4, completeTransforms = false): Uin
       parts.set(name, data.replace(/(<a:xfrm><a:off[^>]+\/>)(<\/a:xfrm>)/g, '$1<a:ext cx="10972800" cy="2743200"/>$2'));
     }
   }
-  const files: Zippable = {};
-  for (const [name, data] of parts)
-    files[name] = [typeof data === "string" ? strToU8(data) : data, { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(files, { level: 6 });
+  return zipFixture(parts);
 }

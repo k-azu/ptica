@@ -238,7 +238,7 @@ export const checks: Record<string, BrowserCheck> = {
   },
   "import-pptx-browser-check": {
     file: "tools/import-pptx/browser-check.ts",
-    place: "C",
+    place: "A",
     servers: [],
   },
   "import-pptx-preview-check": {

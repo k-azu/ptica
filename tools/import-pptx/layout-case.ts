@@ -1,6 +1,6 @@
-import { strToU8, type Zippable, zipSync } from "fflate";
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { zipFixture } from "./zip-fixture.ts";
 
 const shape = (id: number, props: string, text = "") =>
   `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="図形${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${props}<a:ln><a:noFill/></a:ln></p:spPr>${text ? `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP" sz="2400"/><a:t>${text}</a:t></a:r></a:p></p:txBody>` : ""}</p:sp>`;
@@ -41,8 +41,5 @@ export function layoutCase(slideCount = 2): Uint8Array {
     const label = shape(11, `${frame(500000, 300000, 10000000, 500000)}<a:noFill/>`, `グループと色 ${i + 1}`);
     parts.set(path, (parts.get(path) as string).replace("</p:spTree>", `${nested + patches + label}</p:spTree>`));
   }
-  const files: Zippable = {};
-  for (const [name, data] of parts)
-    files[name] = [typeof data === "string" ? strToU8(data) : data, { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(files, { level: 6 });
+  return zipFixture(parts);
 }

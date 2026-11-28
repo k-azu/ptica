@@ -1,5 +1,6 @@
-import { strFromU8, strToU8, unzipSync, type Zippable, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync } from "fflate";
 import { generate } from "./generate.ts";
+import { zipFixture } from "./zip-fixture.ts";
 
 export const TABLE_STYLE_ID = "{0D747A86-8D23-4410-AC24-100000000001}";
 const fill = (value: string) => `<a:fill><a:solidFill><a:srgbClr val="${value}"/></a:solidFill></a:fill>`;
@@ -22,7 +23,5 @@ export function tableStyleCase(slides: number): Uint8Array {
       ),
     );
   }
-  const files: Zippable = {};
-  for (const [path, data] of Object.entries(parts)) files[path] = [data, { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(files, { level: 6 });
+  return zipFixture(Object.entries(parts));
 }

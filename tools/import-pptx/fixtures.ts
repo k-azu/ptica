@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GeneratedCase, generate } from "./generate.ts";
@@ -26,6 +26,7 @@ export interface Fixture {
   expected: Partial<Inventory>;
   packageExpected?: Partial<Inventory>;
   referencePdf: string | null;
+  hiddenLayoutPageNumbers?: Record<number, string>;
   features: string[];
   media: { parts: number; bytes: number; logicalPixels: number };
   budget: { readMs: number; peakRssMiB: number };
@@ -59,21 +60,30 @@ export async function load(fixture: Fixture): Promise<Uint8Array> {
   return bytes;
 }
 
+export function generateFixture(source: Exclude<Fixture["source"], { kind: "download" }>): Uint8Array {
+  switch (source.kind) {
+    case "generated":
+      return generate(source.config);
+    case "inheritance":
+      return inheritanceCase(source.slides);
+    case "layout":
+      return layoutCase(source.slides);
+    case "table-style":
+      return tableStyleCase(source.slides);
+    case "group-text":
+      return groupTextCase(source.slides);
+  }
+}
+
 export async function prepare(fixtures: Fixture[], allowFetch: boolean): Promise<void> {
   await mkdir(DATA, { recursive: true });
   for (const fixture of fixtures) {
     const path = resolve(DATA, `${fixture.id}.pptx`);
     const existing = await readFile(path).catch(() => null);
-    if (existing) {
-      verifyBytes(fixture, existing);
-      continue;
-    }
+    if (existing && hash(existing) === fixture.sha256) continue;
+    if (existing && fixture.source.kind === "download") verifyBytes(fixture, existing);
     let bytes: Uint8Array;
-    if (fixture.source.kind === "generated") bytes = generate(fixture.source.config);
-    else if (fixture.source.kind === "inheritance") bytes = inheritanceCase(fixture.source.slides);
-    else if (fixture.source.kind === "layout") bytes = layoutCase(fixture.source.slides);
-    else if (fixture.source.kind === "table-style") bytes = tableStyleCase(fixture.source.slides);
-    else if (fixture.source.kind === "group-text") bytes = groupTextCase(fixture.source.slides);
+    if (fixture.source.kind !== "download") bytes = generateFixture(fixture.source);
     else {
       if (!allowFetch) throw new Error(`外部資料の取得には --fetch が必要です: ${fixture.id}`);
       const response = await fetch(fixture.source.url, { signal: AbortSignal.timeout(30000) });
@@ -81,8 +91,13 @@ export async function prepare(fixtures: Fixture[], allowFetch: boolean): Promise
       bytes = new Uint8Array(await response.arrayBuffer());
     }
     verifyBytes(fixture, bytes);
-    await writeFile(`${path}.tmp`, bytes);
-    await rename(`${path}.tmp`, path);
+    const temp = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temp, bytes);
+      await rename(temp, path);
+    } finally {
+      await rm(temp, { force: true });
+    }
   }
 }
 

@@ -11,11 +11,13 @@ import { LOCAL, loadLocal, localFixtures, prepareLocal } from "./local.ts";
 import { probe } from "./probe.ts";
 
 const { values } = parseArgs({ options: { "local-source": { type: "string" } } });
-if (values["local-source"]) await prepareLocal(values["local-source"]);
-const inputs = [
-  ...(await Promise.all((await manifest("all")).map(async (f) => ({ id: f.id, bytes: await load(f) })))),
-  ...(await Promise.all((await localFixtures()).map(async (f) => ({ id: f.id, bytes: await loadLocal(f.file, f.sha256) })))),
-];
+const inputs: { id: string; bytes: Uint8Array; hiddenLayoutPageNumbers?: Record<number, string> | undefined }[] = await Promise.all(
+  (await manifest("all")).map(async (f) => ({ id: f.id, bytes: await load(f), hiddenLayoutPageNumbers: f.hiddenLayoutPageNumbers })),
+);
+if (values["local-source"]) {
+  await prepareLocal(values["local-source"]);
+  for (const fixture of await localFixtures()) inputs.push({ id: fixture.id, bytes: await loadLocal(fixture.file, fixture.sha256) });
+}
 const reports = [];
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? flatten(e.children) : [e]));
 const texts = (els: SlideElement[]) =>
@@ -32,12 +34,21 @@ for (const input of inputs) {
   const affected = result.diagnostics.some((d) => d.action === "missing");
   assert.equal(result.deck.slides.length, original.slides);
   if (!affected)
-    for (const [i, part] of openPptxPackage(input.bytes).slides.entries())
-      assert.equal(
-        texts(result.deck.slides[i]!.elements).join(""),
-        original.slideTexts.find((s) => s.part === part.part)!.texts.join(""),
-        `${input.id}: 本文`,
-      );
+    for (const [i, part] of openPptxPackage(input.bytes).slides.entries()) {
+      let explicit = flatten(result.deck.slides[i]!.elements);
+      const expectedNumber = input.hiddenLayoutPageNumbers?.[i + 1];
+      if (expectedNumber !== undefined) {
+        // These source slides contain body text and inherit a hidden number from their layout.
+        const numbers = explicit.filter((e) => e.type === "shape" && e.pageNumber);
+        assert.equal(numbers.length, 1);
+        const number = numbers[0]!;
+        assert.ok(number.type === "shape" && number.placeholder?.kind === "slideNumber" && number.placeholder.sourceId);
+        assert.equal(number.pageNumber!.visible, false);
+        assert.equal(texts([number]).join(""), expectedNumber);
+        explicit = explicit.filter((e) => e !== number);
+      }
+      assert.equal(texts(explicit).join(""), original.slideTexts.find((s) => s.part === part.part)!.texts.join(""), `${input.id}: 本文`);
+    }
   const saved = saveDocument(result.deck, result.images),
     loaded = loadDocument(saved);
   assert.deepEqual(loaded.deck, result.deck);
@@ -83,5 +94,5 @@ for (const input of inputs) {
 }
 await writeFile(
   resolve(out, "report.json"),
-  `${JSON.stringify({ stage: "P2", scope: "単回の動作確認。速度の合否は別の30回測定で判定", localFiles: LOCAL, reports }, null, 2)}\n`,
+  `${JSON.stringify({ stage: "P2", scope: "単回の動作確認。速度の合否は別の30回測定で判定", localFiles: values["local-source"] ? LOCAL : undefined, reports }, null, 2)}\n`,
 );

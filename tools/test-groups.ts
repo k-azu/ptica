@@ -9,7 +9,7 @@ export const sdkTests = [
   "packages/example-kpi/src/workflow.integration.test.ts",
   "packages/example-text-card/src/headless.integration.test.ts",
 ];
-export const generationTests = ["tools/schema-checks.integration.test.ts"];
+export const generationTests = ["tools/import-pptx/fixture-generation.integration.test.ts", "tools/schema-checks.integration.test.ts"];
 
 export function testKind(name: string): TestKind {
   const match = /\.(unit|integration)\.test\.ts$/.exec(name);

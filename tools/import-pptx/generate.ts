@@ -1,4 +1,3 @@
-import { strToU8, type Zippable, zipSync } from "fflate";
 import { PNG } from "pngjs";
 import {
   createEmptyDeck,
@@ -11,6 +10,7 @@ import {
   createTextRun,
 } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { zipFixture } from "./zip-fixture.ts";
 
 export interface GeneratedCase {
   slides: number;
@@ -79,8 +79,5 @@ export function generate(config: GeneratedCase): Uint8Array {
       parts.set(name, (parts.get(name) as string).replace("</p:spTree>", `${table}</p:spTree>`));
     }
   }
-  const files: Zippable = {};
-  for (const [name, data] of parts)
-    files[name] = [typeof data === "string" ? strToU8(data) : data, { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(files, { level: 6 });
+  return zipFixture(parts);
 }

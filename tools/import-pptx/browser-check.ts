@@ -5,11 +5,13 @@ import { build } from "esbuild";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { loadDocument } from "../../packages/document/src/index.ts";
 import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { images, deck as sampleDeck } from "../../packages/ooxml/examples/sample-deck.ts";
 import { tableDeck } from "../../packages/ooxml/examples/table-deck.ts";
 import { measurementFonts, test } from "../browser/fixtures.ts";
-import { load, manifest, ROOT } from "./fixtures.ts";
+import { ROOT } from "./fixtures.ts";
+import { generate } from "./generate.ts";
 import type { ImportPage } from "./import-page.ts";
-import { loadLocal, localFixtures } from "./local.ts";
+import { tableStyleCase } from "./table-style-case.ts";
 
 test.use({
   viewport: { width: 1280, height: 800 },
@@ -17,8 +19,7 @@ test.use({
 });
 
 test("import-pptx-browser-check", async ({ context }) => {
-  const local = (await localFixtures()).find((f) => f.id === "basic")!,
-    bytes = await loadLocal(local.file, local.sha256);
+  const { data: bytes } = exportPptx(sampleDeck, { resolveAsset: (asset) => images[asset.id]! });
   const brokenParts = unzipSync(bytes);
   const imagePart = Object.keys(brokenParts).find((name) => name.startsWith("ppt/media/") && name.endsWith(".png"))!;
   brokenParts[imagePart] = brokenParts[imagePart]!.slice(0, 33);
@@ -28,8 +29,8 @@ test("import-pptx-browser-check", async ({ context }) => {
   );
   const undecodable = zipSync(brokenParts);
   const tables = exportPptx(tableDeck()).data;
-  const styled = await load((await manifest()).find((f) => f.id === "table-style-20")!);
-  const large = await load((await manifest()).find((f) => f.id === "shared-100")!);
+  const styled = tableStyleCase(20);
+  const large = generate({ slides: 100, media: "shared", table: false });
   const bundled = await build({
     entryPoints: ["tools/import-pptx/import-page.ts", "tools/import-pptx/import-worker.ts"],
     outdir: "out/import-pptx/browser",
