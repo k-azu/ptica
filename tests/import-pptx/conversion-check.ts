@@ -15,7 +15,8 @@ const texts = (els: SlideElement[]) =>
 export function verifyImport(input: Fixture, bytes: Uint8Array) {
   const original = sourceInventory(bytes);
   verifyInventory(input, original);
-  verifyInventory({ ...input, expected: { ...input.expected, ...input.packageExpected } }, packageInventory(bytes));
+  const pkg = openPptxPackage(bytes);
+  verifyInventory({ ...input, expected: { ...input.expected, ...input.packageExpected } }, packageInventory(pkg));
   const result = importPptx(bytes);
   assert.equal(result.deck.slides.length, original.slides, input.id);
   assert.deepEqual(
@@ -29,7 +30,7 @@ export function verifyImport(input: Fixture, bytes: Uint8Array) {
   );
   const diagnostics = result.diagnostics.map(({ code, action }) => ({ code, action })).sort((a, b) => a.code.localeCompare(b.code));
   assert.deepEqual(diagnostics, input.expectedDiagnostics ?? [], input.id);
-  for (const [i, part] of openPptxPackage(bytes).slides.entries()) {
+  for (const [i, part] of pkg.slides.entries()) {
     let explicit = flatten(result.deck.slides[i]!.elements);
     const expectedNumber = input.hiddenLayoutPageNumbers?.[i + 1];
     if (expectedNumber !== undefined) {
