@@ -71,7 +71,7 @@ describe("ZIP索引と展開", () => {
     view.setUint32(22, 256, true);
     view.setUint32(central + 24, 256, true);
     const archive = new PptxArchive(bytes, { expandedBytes: 512 });
-    expect(() => archive.read("bomb.xml")).toThrow(/actual expanded size/);
+    expect(() => archive.read("bomb.xml")).toThrow(/実際の展開量/);
     expect(archive.stats.compressedBytesFed).toBeLessThan(view.getUint32(central + 20, true));
     const fed = archive.stats.compressedBytesFed;
     expect(() => archive.read("bomb.xml")).toThrow();
@@ -102,11 +102,11 @@ describe("ZIP索引と展開", () => {
     for (const options of [{ compressedBytes: 1 }, { expandedBytes: 9 }, { files: 1 }, { files: 0 }, { xmlNodes: NaN }, { xmlDepth: 257 }])
       expect(() => new PptxArchive(bytes, options)).toThrow(PptxImportError);
     const archive = new PptxArchive(bytes);
-    expect(() => archive.read("a", 4)).toThrow(/limit/);
+    expect(() => archive.read("a", 4)).toThrow(/上限/);
   });
 
   it("暗号化・ZIP64・未対応圧縮を識別する", () => {
-    expect(() => new PptxArchive(new Uint8Array([0xd0, 0xcf]))).toThrow(/Encrypted Office files/);
+    expect(() => new PptxArchive(new Uint8Array([0xd0, 0xcf]))).toThrow(/暗号化/);
     for (const [offset, value] of [
       [8, 1],
       [10, 99],
