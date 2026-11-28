@@ -42,7 +42,20 @@ it("runs exactly the portable suites in CI using the local entry point", () => {
   for (const suite of Object.values(suites)) {
     for (const check of suite.checks) expect(scripts).toContain(check.args[0]);
   }
-  expect(scripts).toContain("validate-pptx");
+  const scheduled = new Set<string>();
+  for (const suite of Object.values(suites)) {
+    for (const step of suite.checks) {
+      scheduled.add(step.args[0]!);
+      if ("pptx" in step) scheduled.add("validate-pptx");
+    }
+  }
+  const entryPoints = scripts.filter(
+    (name) =>
+      name.endsWith("-check") ||
+      name.endsWith("-perf") ||
+      ["validate-pptx", "vscode:check", "vscode:package", "test:powerpoint"].includes(name),
+  );
+  expect(entryPoints.filter((name) => !scheduled.has(name))).toEqual([]);
   expect(suites.canvas.checks.filter((check) => check.args[0] === "browser-check")).toHaveLength(1);
   expect(browserChecks["editing-layout-check"]!.place).toBe("C");
 });

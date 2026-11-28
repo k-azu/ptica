@@ -35,7 +35,8 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   //   node tests/visual/run.ts pptx      <deck.ts> <out.pptx>              # PowerPointで開く用のPPTXを出力
   //   node tests/visual/run.ts render    <deck.ts> <outDir>                # Web で描いた PNG と行の位置を出力
   //   node tests/visual/run.ts powerpoint <deck.ts> <outDir>               # PowerPoint（COM）で参照を出力して比べる
-  //   node tests/visual/run.ts compare   <deck.ts> <reference> <outDir>    # export-powerpoint.ps1 の出力先か PDF と比べる
+  //   node tests/visual/run.ts compare   <deck.ts> <desktopExportDirectory> <outDir>
+  //   node tests/visual/run.ts compare   <deck.ts> <reference.pdf> <outDir> --reference pdf
   //   node tests/visual/run.ts self-test <deck.ts> <outDir>                # 自分の描画を PDF にして比べる（仕組みの確認）
   //
   // <deck.ts> は `deck`（Deck）と `images`（アセットIDからバイト列）を export するモジュール。
