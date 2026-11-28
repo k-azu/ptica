@@ -4,45 +4,55 @@ import { loadDocument, saveDocument } from "../../packages/extension-office/src/
 import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
-import { load, manifest, prepare, verifyInventory } from "./fixtures.ts";
+import { type Fixture, load, manifest, prepare, verifyInventory } from "./fixtures.ts";
 import { packageInventory, sourceInventory } from "./probe.ts";
 
-const { values } = parseArgs({ options: { fetch: { type: "boolean" } } });
-const fixtures = await manifest();
-await prepare(fixtures, values.fetch ?? false);
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? flatten(e.children) : [e]));
 const texts = (els: SlideElement[]) =>
   flatten(els)
     .flatMap((e) => (e.type === "table" ? e.cells.map((c) => c.text) : e.type === "shape" && e.text ? [e.text] : []))
     .flatMap((text) => text.paragraphs.flatMap((p) => p.inlines.filter((i) => i.type === "text").map((i) => i.text)));
-for (const input of fixtures) {
-  const bytes = await load(input);
+export function verifyImport(input: Fixture, bytes: Uint8Array) {
   const original = sourceInventory(bytes);
   verifyInventory(input, original);
   verifyInventory({ ...input, expected: { ...input.expected, ...input.packageExpected } }, packageInventory(bytes));
   const result = importPptx(bytes);
-  const affected = result.diagnostics.some((d) => d.action === "missing");
-  assert.equal(result.deck.slides.length, original.slides);
-  if (!affected)
-    for (const [i, part] of openPptxPackage(bytes).slides.entries()) {
-      let explicit = flatten(result.deck.slides[i]!.elements);
-      const expectedNumber = input.hiddenLayoutPageNumbers?.[i + 1];
-      if (expectedNumber !== undefined) {
-        // These source slides contain body text and inherit a hidden number from their layout.
-        const numbers = explicit.filter((e) => e.type === "shape" && e.pageNumber);
-        assert.equal(numbers.length, 1);
-        const number = numbers[0]!;
-        assert.ok(number.type === "shape" && number.placeholder?.kind === "slideNumber" && number.placeholder.sourceId);
-        assert.equal(number.pageNumber!.visible, false);
-        assert.equal(texts([number]).join(""), expectedNumber);
-        explicit = explicit.filter((e) => e !== number);
-      }
-      assert.equal(texts(explicit).join(""), original.slideTexts.find((s) => s.part === part.part)!.texts.join(""), `${input.id}: 本文`);
+  assert.equal(result.deck.slides.length, original.slides, input.id);
+  assert.deepEqual(
+    {
+      parts: result.deck.assets.length,
+      bytes: Object.values(result.images).reduce((sum, image) => sum + image.length, 0),
+      logicalPixels: result.deck.assets.reduce((sum, asset) => sum + asset.pixelWidth * asset.pixelHeight, 0),
+    },
+    input.media,
+    input.id,
+  );
+  const diagnostics = result.diagnostics.map(({ code, action }) => ({ code, action })).sort((a, b) => a.code.localeCompare(b.code));
+  assert.deepEqual(diagnostics, input.expectedDiagnostics ?? [], input.id);
+  for (const [i, part] of openPptxPackage(bytes).slides.entries()) {
+    let explicit = flatten(result.deck.slides[i]!.elements);
+    const expectedNumber = input.hiddenLayoutPageNumbers?.[i + 1];
+    if (expectedNumber !== undefined) {
+      // These source slides contain body text and inherit a hidden number from their layout.
+      const numbers = explicit.filter((e) => e.type === "shape" && e.pageNumber);
+      assert.equal(numbers.length, 1);
+      const number = numbers[0]!;
+      assert.ok(number.type === "shape" && number.placeholder?.kind === "slideNumber" && number.placeholder.sourceId);
+      assert.equal(number.pageNumber!.visible, false);
+      assert.equal(texts([number]).join(""), expectedNumber);
+      explicit = explicit.filter((e) => e !== number);
     }
+    assert.equal(texts(explicit).join(""), original.slideTexts.find((s) => s.part === part.part)!.texts.join(""), `${input.id}: 本文`);
+  }
+  return result;
+}
+
+function verifyRoundTrip(input: Fixture, bytes: Uint8Array) {
+  const result = verifyImport(input, bytes);
   const saved = saveDocument(result.deck, result.images),
     loaded = loadDocument(saved);
   assert.deepEqual(loaded.deck, result.deck);
-  assert.deepEqual(Object.values(loaded.images), Object.values(result.images));
+  assert.deepEqual({ ...loaded.images }, { ...result.images });
   const editor = new Editor(result.deck),
     first = flatten(editor.deck.slides[0]?.elements ?? []).find((e) => e.type === "table" || (e.type === "shape" && e.text));
   const beforeEdit = editor.deck;
@@ -68,8 +78,17 @@ for (const input of fixtures) {
   }
   const exported = exportPptx(editor.deck, { resolveAsset: (asset) => result.images[asset.id]! });
   const reopened = importPptx(exported.data);
-  assert.equal(reopened.deck.slides.length, original.slides, input.id);
+  assert.equal(reopened.deck.slides.length, result.deck.slides.length, input.id);
   if (first) assert.ok(texts(reopened.deck.slides[0]!.elements).join("").includes("編集確認"), input.id);
-  console.log(input.id);
 }
-console.log(`Verified ${fixtures.length} pinned PPTX inputs.`);
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { fetch: { type: "boolean" } } });
+  const fixtures = await manifest();
+  await prepare(fixtures, values.fetch ?? false);
+  for (const input of fixtures) {
+    verifyRoundTrip(input, await load(input));
+    console.log(input.id);
+  }
+  console.log(`Verified ${fixtures.length} pinned PPTX inputs.`);
+}

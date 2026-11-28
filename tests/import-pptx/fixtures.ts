@@ -25,6 +25,8 @@ export interface Fixture {
     | { kind: "table-style"; slides: number };
   expected: Partial<Inventory>;
   packageExpected?: Partial<Inventory>;
+  media: { parts: number; bytes: number; logicalPixels: number };
+  expectedDiagnostics?: { code: string; action: string }[];
   hiddenLayoutPageNumbers?: Record<number, string>;
 }
 

@@ -39,7 +39,13 @@
         "parts": 1,
         "bytes": 6639,
         "logicalPixels": 40832
-      }
+      },
+      "expectedDiagnostics": [
+        {
+          "code": "unsupported-animation",
+          "action": "omitted"
+        }
+      ]
     },
     {
       "id": "powerpoint-text",
@@ -142,7 +148,17 @@
         "parts": 0,
         "bytes": 0,
         "logicalPixels": 0
-      }
+      },
+      "expectedDiagnostics": [
+        {
+          "code": "table-row-height-pending",
+          "action": "approximated"
+        },
+        {
+          "code": "unsupported-animation",
+          "action": "omitted"
+        }
+      ]
     },
     {
       "id": "shared-20",
