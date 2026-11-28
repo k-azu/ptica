@@ -114,7 +114,7 @@ const tally = (key: (o: Outcome) => string) =>
       return m;
     }, {}),
   ).sort(([, a], [, b]) => b - a);
-console.log(`資料 ${total} 件の結果:`);
+console.log(`Checked ${total} corpus paths (${Object.keys(outcomes).length} distinct PPTX files).`);
 for (const [result, n] of tally((o) => o.result)) console.log(`  ${result.padEnd(28)} ${n}`);
 const diagnostics: Record<string, number> = {};
 for (const o of Object.values(outcomes))
