@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { timeBudget } from "./timing-budget.ts";
+import { timeBudget } from "../../tools/timing-budget.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 

@@ -48,4 +48,4 @@ Keep document invariants and operation behavior in the package that owns them. C
 | `harness/` | Run developer checks from edit, stop, commit and push hooks. The full-check runner coordinates environment checks, lint, types, tests and licenses, and keeps logs for diagnosing a failing step. |
 | `doctor.ts`, `tsconfig.json` | Diagnose toolchain prerequisites and type-check the tools and cross-package tests. |
 
-Co-located tests exercise the infrastructure in the corresponding row. For instance, a validator setup test checks restoration of the validator. Running it against an actual export supplies the structural evidence.
+Tests in [tests/tools/](../tests/tools/) exercise the infrastructure in the corresponding row. For instance, a validator setup test checks restoration of the validator. Running it against an actual export supplies the structural evidence.

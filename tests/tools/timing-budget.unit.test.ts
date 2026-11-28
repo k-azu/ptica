@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { timeBudget } from "./timing-budget.ts";
+import { timeBudget } from "../../tools/timing-budget.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 

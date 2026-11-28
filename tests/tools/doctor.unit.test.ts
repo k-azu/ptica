@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expect, it, vi } from "vitest";
-import { doctor, versionMatches } from "./doctor.ts";
-import { prepareValidator } from "./ooxml-validate/global-setup.ts";
+import { doctor, versionMatches } from "../../tools/doctor.ts";
+import { prepareValidator } from "../../tools/ooxml-validate/global-setup.ts";
 
 it("miseのメジャー指定と固定版を区別する", () => {
   expect(versionMatches("v24.2.0\n", "24")).toBe(true);
@@ -15,7 +15,7 @@ vi.mock("node:fs", () => ({
   existsSync: () => true,
 }));
 vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }));
-vi.mock("./ooxml-validate/global-setup.ts", () => ({ prepareValidator: vi.fn() }));
+vi.mock("../../tools/ooxml-validate/global-setup.ts", () => ({ prepareValidator: vi.fn() }));
 
 it("全件検証の環境診断は全ツールを確認し、SDKの準備はテスト開始時へ任せる", () => {
   const versions: Record<string, string> = { node: "v24.1.0", pnpm: "11.0.8", dotnet: "10.0.403", prek: "prek 0.5.10" };

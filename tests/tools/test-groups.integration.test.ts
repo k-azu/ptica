@@ -1,10 +1,10 @@
 import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
-import { generationTests, sdkTests, testGroups, testKind } from "./test-groups.ts";
-import { suites } from "./testing-policy.ts";
+import { generationTests, sdkTests, testGroups, testKind } from "../../tools/test-groups.ts";
+import { suites } from "../../tools/testing-policy.ts";
 
-const root = resolve(import.meta.dirname, "..");
+const root = resolve(import.meta.dirname, "../..");
 it("発見した全試験を一度ずつ実行し、環境の定義と検証対象を整合させる", () => {
   const groups = testGroups(root);
   const all = Object.values(groups).flat();

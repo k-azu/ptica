@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { publicApi, SUBPATH_AUDIENCE, subpathEntries } from "./public-api.ts";
+import { publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
 
 it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
   const api = publicApi();

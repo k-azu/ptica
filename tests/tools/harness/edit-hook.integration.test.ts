@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { editedFiles, handleEdit } from "./edit-hook.ts";
+import { editedFiles, handleEdit } from "../../../tools/harness/edit-hook.ts";
 
 const roots: string[] = [];
 function repo() {

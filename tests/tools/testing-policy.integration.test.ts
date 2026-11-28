@@ -1,11 +1,10 @@
 import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { checks as browserChecks } from "../tests/playwright/registry.ts";
-import { ciSuites, runChecks, suites } from "./testing-policy.ts";
+import { ciSuites, runChecks, suites } from "../../tools/testing-policy.ts";
+import { checks as browserChecks } from "../playwright/registry.ts";
 
-const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 const scripts = Object.keys((JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts);
 const ci = read(".github/workflows/ci.yml");

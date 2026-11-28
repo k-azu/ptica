@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { prepareValidator } from "./global-setup.ts";
+import { prepareValidator } from "../../../tools/ooxml-validate/global-setup.ts";
 
 it("SDK不足をテスト開始前のエラーにする", () => {
   expect(() => prepareValidator(() => ({ status: 1, stdout: "", stderr: "" }))).toThrow(".NET SDK");

@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { verificationEnvironment } from "./git-env.ts";
-import { installHooks } from "./install-hooks.ts";
-import { prePush, pushTarget } from "./pre-push.ts";
+import { verificationEnvironment } from "../../../tools/harness/git-env.ts";
+import { installHooks } from "../../../tools/harness/install-hooks.ts";
+import { prePush, pushTarget } from "../../../tools/harness/pre-push.ts";
 
 const roots: string[] = [];
 function repo() {

@@ -9,9 +9,9 @@ import {
   importSpecifiers,
   type WorkspacePackage,
   workspacePackages,
-} from "./dependency-policy.ts";
+} from "../../tools/dependency-policy.ts";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 function pkg(
   name: string,

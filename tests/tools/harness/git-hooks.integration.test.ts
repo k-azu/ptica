@@ -4,10 +4,10 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { verificationEnvironment } from "./git-env.ts";
-import { installHooks } from "./install-hooks.ts";
+import { verificationEnvironment } from "../../../tools/harness/git-env.ts";
+import { installHooks } from "../../../tools/harness/install-hooks.ts";
 
-const source = resolve(import.meta.dirname, "../..");
+const source = resolve(import.meta.dirname, "../../..");
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 // パッケージ間の依存の向きの方針。各 package.json の宣言と、本体コード・試験・作例の import を照合する。
-// 方針の正本はここと tools/dependency-policy.integration.test.ts。違反の一覧だけを返し、修正はしない。
+// 方針の正本はここと tests/tools/dependency-policy.integration.test.ts。違反の一覧だけを返し、修正はしない。
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
 

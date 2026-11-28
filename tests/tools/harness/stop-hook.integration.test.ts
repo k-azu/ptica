@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { type Runner, verify } from "./check.ts";
-import { handleStop } from "./stop-hook.ts";
+import { type Runner, verify } from "../../../tools/harness/check.ts";
+import { handleStop } from "../../../tools/harness/stop-hook.ts";
 
 const roots: string[] = [];
 const repo = () => {
@@ -69,6 +69,6 @@ it("競合する検証と実行例外を成功にせず、例外後もロック�
   expect(verify(root, "unit", { run: fake() }).ok).toBe(true);
 });
 it("CodexとClaudeのhook設定を揃える", () => {
-  const read = (path: string) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"));
+  const read = (path: string) => JSON.parse(readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8"));
   expect(read(".codex/hooks.json").hooks).toEqual(read(".claude/settings.json").hooks);
 });

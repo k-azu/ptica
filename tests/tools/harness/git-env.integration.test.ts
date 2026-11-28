@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { verificationEnvironment } from "./git-env.ts";
+import { verificationEnvironment } from "../../../tools/harness/git-env.ts";
 
 it("Gitが指定するローカル環境だけを取り除き、元の環境と他のツール設定を保つ", () => {
   const env: NodeJS.ProcessEnv = {

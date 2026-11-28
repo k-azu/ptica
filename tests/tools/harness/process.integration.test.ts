@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { runPnpm, verify } from "./check.ts";
+import { runPnpm, verify } from "../../../tools/harness/check.ts";
 
 function running(pid: number): boolean {
   try {
