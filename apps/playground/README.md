@@ -4,7 +4,7 @@ Run the reference web editor from the repository root, then open the URL printed
 
 ```sh
 pnpm playground
-pnpm playground tools/visual/fidelity-deck.ts
+pnpm playground tests/visual/fidelity-deck.ts
 PORT=8050 pnpm playground
 ```
 

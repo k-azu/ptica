@@ -2,7 +2,7 @@ import { createEmptyDeck, createSlide, Editor, setTableCellProps, type TableElem
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { TABLE_STYLE_ID, TABLE_STYLE_XML } from "../../../../tools/import-pptx/table-style-case.ts";
+import { TABLE_STYLE_ID, TABLE_STYLE_XML } from "../../../../tests/import-pptx/table-style-case.ts";
 import { NS } from "./xml.ts";
 
 function fixture(

@@ -1,4 +1,4 @@
-// 描いたテキストの行の位置を取り出す。PowerPointの描画結果との比較（tools/visual）に使う。
+// 描いたテキストの行の位置を取り出す。PowerPointの描画結果との比較（tests/visual）に使う。
 // ブラウザの上でだけ動く（レイアウトの計算が必要なため）。
 import { textAxes } from "./text-axes.ts";
 

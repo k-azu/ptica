@@ -292,7 +292,7 @@ describe("データラベル・軸・凡例", () => {
 });
 
 // 値の軸の回帰条件（データ・描画領域の長さ → 範囲と刻み）。
-// 文字10ptの補助条件と、tools/visual/charts-deck.tsのPowerPoint参照PDF（軸の文字11.97pt）を検査する。
+// 文字10ptの補助条件と、tests/visual/charts-deck.tsのPowerPoint参照PDF（軸の文字11.97pt）を検査する。
 describe("値の軸の範囲と刻み", () => {
   it.each([
     ["Word 正の値（最大21.4）", [21.4], 196.75, 10, [0, 25, 5]],

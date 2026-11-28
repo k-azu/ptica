@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // 入力イベントを合成して、Operation への変換と、IME の変換中・確定の扱いを確かめる。
-// tools/checks/text/ime-check.tsもChromiumによる模擬であり、実際のOSのIME操作は別に確認する。
+// tests/browser/text/ime-check.tsもChromiumによる模擬であり、実際のOSのIME操作は別に確認する。
 import {
   createEmptyDeck,
   createFrame,

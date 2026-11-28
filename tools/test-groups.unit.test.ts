@@ -12,7 +12,7 @@ it("未分類・綴り違いを黙って結合テストへ含めない", () => {
 });
 it("単体DOM部品と結合の実行環境を検証対象と区別する", () => {
   expect(testGroup("packages/editor-ui/src/shape-gallery.unit.test.ts")).toBe("unit");
-  expect(testGroup("tools/browser/lifecycle.integration.test.ts")).toBe("integration");
+  expect(testGroup("tests/playwright/lifecycle.integration.test.ts")).toBe("integration");
   expect(testGroup("packages/ooxml/src/openxml-sdk.integration.test.ts")).toBe("integration-sdk");
   expect(testGroup("tools/schema-checks.integration.test.ts")).toBe("integration-generation");
 });

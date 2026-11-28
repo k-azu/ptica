@@ -40,7 +40,7 @@ function verifyConsumer(cwd: string, packs: Packed[]): void {
   const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "ptica-consumer-test", private: true, packageManager, dependencies }));
   writeFileSync(join(cwd, "pnpm-workspace.yaml"), JSON.stringify({ overrides }));
-  copyFileSync(new URL("./fixtures/packed-sdk.mjs", import.meta.url), join(cwd, "packed-sdk.mjs"));
+  copyFileSync(new URL("../tests/fixtures/packed-sdk.mjs", import.meta.url), join(cwd, "packed-sdk.mjs"));
   execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile", "--ignore-scripts"], { cwd, stdio: "inherit" });
   execFileSync(process.execPath, ["packed-sdk.mjs"], { cwd, stdio: "inherit" });
 }

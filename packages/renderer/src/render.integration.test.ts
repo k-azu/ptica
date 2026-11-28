@@ -1,4 +1,4 @@
-// DOM の構造を確かめる。実際のレイアウト（行の折り返しなど）は tools/visual で確かめる。
+// DOM の構造を確かめる。実際のレイアウト（行の折り返しなど）は tests/visual で確かめる。
 import {
   createEmptyDeck,
   createFrame,

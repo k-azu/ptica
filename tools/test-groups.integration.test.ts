@@ -7,7 +7,9 @@ const root = resolve(import.meta.dirname, "..");
 it("発見した全試験を一度ずつ実行し、環境の定義と検証対象を整合させる", () => {
   const groups = testGroups(root);
   const all = Object.values(groups).flat();
-  const discovered = globSync(["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts", "tools/**/*.test.ts"], { cwd: root });
+  const discovered = globSync(["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts", "tools/**/*.test.ts", "tests/**/*.test.ts"], {
+    cwd: root,
+  });
   expect(all.toSorted()).toEqual(discovered.map((file) => file.replaceAll("\\", "/")).sort());
   expect(new Set(all).size).toBe(all.length);
   expect(groups["integration-sdk"].toSorted()).toEqual(sdkTests.toSorted());

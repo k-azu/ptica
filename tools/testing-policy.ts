@@ -1,4 +1,4 @@
-import { checks as browserChecks } from "./browser/registry.ts";
+import { checks as browserChecks } from "../tests/playwright/registry.ts";
 
 // A runs in CI. C uses reference material, an external application, or a benchmark environment.
 export const standaloneChecks = {

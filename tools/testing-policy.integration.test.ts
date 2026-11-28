@@ -2,7 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { checks as browserChecks } from "./browser/registry.ts";
+import { checks as browserChecks } from "../tests/playwright/registry.ts";
 import { checks as registeredChecks, standaloneChecks } from "./testing-policy.ts";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -26,8 +26,8 @@ for (const [, name, args] of steps) {
 it("ブラウザ検証は登録を正本とし、テスト本体と対応する", () => {
   const commands = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
   const importsBrowserTest =
-    /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*["'](?:[^"']*\/browser\/fixtures\.ts|(?:@playwright|playwright)\/test)["']/;
-  const cases = globSync(["tools/checks/**/*.ts", "tools/import-pptx/**/*.ts", "tools/visual/**/*.ts"], { cwd: root })
+    /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*["'](?:[^"']*\/playwright\/fixtures\.ts|(?:@playwright|playwright)\/test)["']/;
+  const cases = globSync(["tests/browser/**/*.ts", "tests/import-pptx/**/*.ts", "tests/visual/**/*.ts"], { cwd: root })
     .map((path) => path.replaceAll("\\", "/"))
     .filter((path) => importsBrowserTest.test(read(path)));
   expect(cases.sort()).toEqual(
@@ -41,7 +41,7 @@ it("ブラウザ検証は登録を正本とし、テスト本体と対応する"
   }
   // 個別の検証は pnpm browser-check <名前> で実行する。scriptsに名前ごとの入口を重ねて登録しない。
   for (const [name, command] of Object.entries(commands))
-    if (command.startsWith("node tools/browser/run.ts")) expect(name).toBe("browser-check");
+    if (command.startsWith("node tests/playwright/run.ts")) expect(name).toBe("browser-check");
 });
 
 it("検証のスクリプトはすべて登録され、ブラウザと単独実行で重複しない", () => {

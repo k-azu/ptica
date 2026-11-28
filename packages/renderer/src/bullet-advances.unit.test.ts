@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { quantizedTextAdvance } from "./bullet-advances.ts";
 
 // 入力の字幅とPowerPointのPNGで測った字送り。フォント本体や個人環境は試験へ持ち込まない。
-const reference = JSON.parse(readFileSync(new URL("../../../tools/visual/fixtures/bullet-advances.json", import.meta.url), "utf8")) as {
+const reference = JSON.parse(readFileSync(new URL("../../../tests/visual/fixtures/bullet-advances.json", import.meta.url), "utf8")) as {
   pointPixels: number;
   cases: { text: string; fontSize: number; glyphAdvances: number[]; shapedAdvance: number; expectedAdvance: number }[];
 };

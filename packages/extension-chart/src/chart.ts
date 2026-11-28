@@ -18,7 +18,7 @@ import { CHART_ID, type ChartElement, isChartElement } from "./index.ts";
 /**
  * グラフの割り付けの値（pt。グラフの枠の上端・左端から）。座標はグラフの枠と同じ大きさのptで、文字はptで固定し、
  * 題名・凡例・軸の文字を除いた残りを描画領域にする。余白や文字の位置は
- * tools/visual/charts-deck.tsのPowerPoint参照PDFに基づく。
+ * tests/visual/charts-deck.tsのPowerPoint参照PDFに基づく。
  */
 export const LAYOUT = {
   /** 枠の内側の余白。題名なしの描画領域の上端・右端、円の下端。 */

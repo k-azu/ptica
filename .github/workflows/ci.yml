@@ -87,19 +87,19 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium-headless-shell
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
-        run: node tools/guard-run.ts pnpm visual self-test tools/visual/regression-deck.ts out/visual-ci
+        run: node tools/guard-run.ts pnpm visual self-test tests/visual/regression-deck.ts out/visual-ci
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
         run: node tools/guard-run.ts pnpm visual self-test packages/ooxml/examples/table-deck.ts out/visual-table-ci
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
-        run: node tools/guard-run.ts pnpm visual self-test tools/visual/media-deck.ts out/visual-media-ci
+        run: node tools/guard-run.ts pnpm visual self-test tests/visual/media-deck.ts out/visual-media-ci
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
-        run: node tools/guard-run.ts pnpm visual self-test tools/visual/charts-deck.ts out/visual-charts-ci
+        run: node tools/guard-run.ts pnpm visual self-test tests/visual/charts-deck.ts out/visual-charts-ci
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
-        run: node tools/guard-run.ts pnpm visual pptx tools/visual/media-deck.ts out/media.pptx
+        run: node tools/guard-run.ts pnpm visual pptx tests/visual/media-deck.ts out/media.pptx
       - if: "!cancelled() && steps.ready.outcome == 'success'"
         timeout-minutes: 5
         run: node tools/guard-run.ts pnpm validate-pptx out/media.pptx

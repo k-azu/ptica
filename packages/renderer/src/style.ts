@@ -12,7 +12,7 @@ const EMU_PER_POINT = 12700;
 
 /**
  * PowerPointの行間 100% を、文字サイズに対する倍率で近似した値。
- * 実際はフォントの ascent・descent に依存する。差分の計測（tools/visual）で見直す。
+ * 実際はフォントの ascent・descent に依存する。差分の計測（tests/visual）で見直す。
  */
 export const LINE_HEIGHT_FACTOR = 1.2;
 

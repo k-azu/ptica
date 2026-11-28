@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { defaultBulletIndent } from "./bullet-defaults.ts";
 
-const reference = JSON.parse(readFileSync(new URL("../../../tools/visual/fixtures/bullet-defaults.json", import.meta.url), "utf8")) as {
+const reference = JSON.parse(readFileSync(new URL("../../../tests/visual/fixtures/bullet-defaults.json", import.meta.url), "utf8")) as {
   cases: { id: string; kind: string; size: number; marginLeft: number; indent: number }[];
 };
 it.each(reference.cases)("PowerPointの標準ボタンで設定される$idのぶら下げ幅に一致する", (c) => {

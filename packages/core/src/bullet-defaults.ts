@@ -1,7 +1,7 @@
 import { points } from "./factory.ts";
 
 // 標準ボタンを押したときの最小のぶら下げ幅。文字サイズの境界と記号・番号の差は
-// PowerPointの標準UIで確認し、期待値をtools/visual/fixtures/bullet-defaults.jsonに保持する。
+// PowerPointの標準UIで確認し、期待値をtests/visual/fixtures/bullet-defaults.jsonに保持する。
 const defaults = [
   [1200, 13.5, 18],
   [1800, 22.5, 27],

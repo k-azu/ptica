@@ -12,16 +12,17 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 
 ## Verification
 
-Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`. Use `pnpm test:unit` for individual operations and `pnpm check` before pushing. CI also exercises packed packages and the reference hosts.
+Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`.
 
-| Change | Evidence to keep |
+Start with a failure a host or document author could observe. Cover it in the owning package when possible. Put checks that need several packages, an installed consumer, a browser, or a reference deck in `tests/`. Add a standalone tool when reproducing the failure needs a separate executable or environment.
+
+| What must work | How to verify it |
 | --- | --- |
-| Document model, human edits, and agent proposals | Exercise the same editor operations headlessly. Verify conflict reporting, non-conflicting edits, undo/redo, and persistence of content and images. |
-| Public SDK and extensions | Exercise a minimal host with an optional extension. Verify public types and package boundaries. `pnpm package-check` packs the packages and runs the installed SDK outside the workspace. |
-| PPTX import and export | Compare supported content and diagnostics, deterministic output, and native structures using the Open XML SDK. Chromium covers editing an imported deck and recovering from a failed or cancelled import. |
-| Canvas, VS Code, and MCP | Use a real host for input, focus, document discovery, save/reopen, and proposal review. Keep calculations and editor semantics in unit or headless integration tests. |
-| Rendering fidelity and performance | CI compares the screen and PDF paths. Use `pnpm test:powerpoint` with desktop PowerPoint and reference fonts for Office rendering changes. Use the pinned public corpus for importer comparisons and a specified benchmark environment for elapsed-time claims. |
+| A host can install Ptica and edit slides without a browser. | `pnpm package-check` inspects every tarball, installs the SDK in an empty project, and exercises a human edit, a proposal, undo/redo, and editable PowerPoint text. |
+| Human and agent edits preserve other changes. Documents reopen with their content and images. | `pnpm check` runs the package and cross-package tests, including conflicts, extensions, native PPTX structures, unsupported-feature diagnostics, and deterministic archives. It also checks types, package boundaries, and licenses. |
+| An embedded canvas handles real input, clipboard, IME composition, and focus. A reference host can save and reopen an edit. | `pnpm browser-check` runs the Chromium cases. `pnpm vscode:check` exercises the VS Code host and MCP. CI also builds the VSIX and checks screen/PDF rendering. |
+| Supported Office features survive exchange with other applications. | `pnpm import-pptx-check --fetch` checks the pinned synthetic and public decks, their source inventories, editing, and re-export. Subsequent runs reuse verified downloads. Use `pnpm test:powerpoint` on a machine with desktop PowerPoint and reference fonts to compare Office rendering. |
 
-Use `pnpm import-pptx-check --fetch` to generate the synthetic decks, fetch the pinned public inputs, and check source inventories, document persistence, editing, and PPTX re-export. Subsequent runs reuse verified downloads. `pnpm import-pptx-corpus-check --fetch` covers the larger Open XML corpus.
+Run `pnpm test:unit` for the fast package and tooling tests. Run `pnpm check` before pushing. CI selects executable checks in `.github/workflows/ci.yml`. The additional importer corpus and paired PPTX/PDF comparisons use their pinned reference data.
 
 Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control. Check new dependencies for compatibility with the project's permissive licensing policy.
