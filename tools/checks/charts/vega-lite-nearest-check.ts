@@ -114,7 +114,7 @@ test("vega-lite-nearest-check", async ({ context }) => {
     assert.ok(graph.type === "custom" && graph.fallback);
     const pptx = exportPptx(archive.deck, { resolveAsset: (asset) => archive.images[asset.id]! });
     assert.ok(pptx.data.length > 1000);
-    writeFileSync(`out/vega-nearest-${kind}.cupptx`, bytes);
+    writeFileSync(`out/vega-nearest-${kind}.ptica`, bytes);
     writeFileSync(`out/vega-nearest-${kind}.pptx`, pptx.data);
     await page.evaluate(async (bytes) => {
       const p = window.playground;

@@ -38,7 +38,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
         }),
       ),
     );
-  const uri = vscode.Uri.joinPath(root, `slides/${name}-input.cupptx.json`);
+  const uri = vscode.Uri.joinPath(root, `slides/${name}-input.ptica.json`);
   await vscode.workspace.fs.writeFile(uri, Buffer.from(encodeProject(deck)));
   const call = (name: string) => bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString() } });
   const start = performance.now();

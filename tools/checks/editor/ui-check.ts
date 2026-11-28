@@ -472,7 +472,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   assert.equal(await title.textContent(), "四半期報告");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "文書を保存", exact: true }).click();
-  assert.equal((await download).suggestedFilename(), "四半期報告.cupptx");
+  assert.equal((await download).suggestedFilename(), "四半期報告.ptica");
   assert.equal(await page.locator(".pg-save-state").textContent(), "書き出し済み");
   assert.equal(
     await page
@@ -659,7 +659,7 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
     next.dataset.renameCalls = "[]";
     document.body.append(root, next);
     pg.dispose();
-    let activeDocument = "folder-a/資料.cupptx";
+    let activeDocument = "folder-a/資料.ptica";
     const calls: { document: string; name: string }[] = [];
     const UI = pg.constructor as typeof StandardEditor;
     const ui = new UI(root, {
@@ -677,7 +677,7 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
       },
     });
     next.onclick = () => {
-      activeDocument = "folder-b/資料.cupptx";
+      activeDocument = "folder-b/資料.ptica";
       ui.replaceDocument(structuredClone(ui.canvas.editor.deck), {});
       ui.setFileState({ title: "資料" });
     };

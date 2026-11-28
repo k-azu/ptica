@@ -140,7 +140,7 @@ test("masters-check", async ({ context }) => {
   assert.deepEqual(imported.diagnostics, []);
   assert.equal(imported.deck.sections!.length, 2);
   assert.equal(imported.deck.masters!.flatMap((m) => m.elements).filter((el) => el.type === "image").length, 1);
-  writeFileSync("out/masters.cupptx", bytes);
+  writeFileSync("out/masters.ptica", bytes);
   writeFileSync("out/masters.pptx", pptx.data);
   const withNotes = structuredClone(result.deck);
   withNotes.slides[0]!.notes = "マスターとノートの接続確認\n日本語 & <説明> 😀";
@@ -180,7 +180,7 @@ test("masters-check", async ({ context }) => {
     explicit.slides.filter((s) => explicit.masterLayouts!.find((l) => l.id === s.masterLayoutId)?.name === "画像と説明").length,
     1,
   );
-  writeFileSync("out/layout-defaults.cupptx", saveDocument(explicit, media));
+  writeFileSync("out/layout-defaults.ptica", saveDocument(explicit, media));
   // 上でテーマに選んだフォントは描画環境で変わるので、フォントの置き換わりの診断はここでは見ない。
   const exported = exportPptx(explicit, { resolveAsset: (a) => media[a.id]!, fonts: false });
   assert.deepEqual(
@@ -193,8 +193,8 @@ test("masters-check", async ({ context }) => {
   await edit.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
   assert.equal(await page.locator("dialog[open]").count(), 1);
   const sourceChooser = page.waitForEvent("filechooser");
-  await edit.getByRole("button", { name: "画像を含むcupptxファイルを選ぶ", exact: true }).click();
-  await (await sourceChooser).setFiles({ name: "source.cupptx", mimeType: "application/zip", buffer: Buffer.from(bytes) });
+  await edit.getByRole("button", { name: "画像を含むPticaファイルを選ぶ", exact: true }).click();
+  await (await sourceChooser).setFiles({ name: "source.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
   await edit.getByRole("checkbox", { name: "取り込む: 共通", exact: true }).check();
   await page.screenshot({ path: "out/master-import.png" });
   await edit.getByRole("button", { name: "選択したマスターを取り込む", exact: true }).click();

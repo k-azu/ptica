@@ -60,7 +60,7 @@ test("sections-check", async ({ context }) => {
       ["まとめ", 2],
     ],
   );
-  writeFileSync("out/sections.cupptx", bytes);
+  writeFileSync("out/sections.ptica", bytes);
   writeFileSync("out/sections.pptx", pptx.data);
   await page.evaluate(() => window.playground.canvas.undo());
   assert.deepEqual(await state(), before);

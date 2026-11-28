@@ -324,7 +324,7 @@ export class StandardEditor {
       if (this._hostFiles) await this._hostFiles.save();
       else {
         const source = this.canvas.editor.deck;
-        this._download(await this.saveAsync(), `${this.documentTitle}.cupptx`, "application/zip");
+        this._download(await this.saveAsync(), `${this.documentTitle}.ptica`, "application/zip");
         this._savedDeck = source;
         this._savedDownload = true;
       }
@@ -430,19 +430,19 @@ export class StandardEditor {
       if (this._hostFiles) return this._hostFiles.open();
       const input = this._doc.createElement("input");
       input.type = "file";
-      input.accept = ".cupptx";
+      input.accept = ".ptica";
       input.addEventListener("change", () => {
         const file = input.files?.[0];
         if (file)
           void file
             .arrayBuffer()
-            .then((data) => this.open(new Uint8Array(data), file.name.replace(/\.cupptx$/i, "")))
+            .then((data) => this.open(new Uint8Array(data), file.name.replace(/\.ptica$/i, "")))
             .catch((error) => this.canvas.setStatus(error.message, true));
       });
       input.click();
     });
     if (options.files?.importPptx)
-      this._button(fileMenu, "PPTXを取り込む", "新しいcupptx文書として開く", () => options.files!.importPptx!());
+      this._button(fileMenu, "PPTXを取り込む", "新しいPtica文書として開く", () => options.files!.importPptx!());
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(

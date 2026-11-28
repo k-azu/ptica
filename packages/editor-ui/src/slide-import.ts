@@ -183,7 +183,7 @@ export class SlideImport {
     };
     const file = el("input");
     file.type = "file";
-    file.accept = ".cupptx";
+    file.accept = ".ptica";
     file.hidden = true;
     file.onchange = () => {
       const selected = file.files?.[0];

@@ -79,7 +79,7 @@ for (const pair of pairs) {
     result.imported = true;
     result.diagnostics = imported.diagnostics;
     stage = "table-layout";
-    const preparedPath = resolve(directory, "imported.cupptx");
+    const preparedPath = resolve(directory, "imported.ptica");
     const preparation = spawnSync(
       process.execPath,
       [resolve(root, "tools/import-pptx/prepare-layout.ts"), resolve(source, pair.pptx.file), preparedPath],

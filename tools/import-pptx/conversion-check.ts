@@ -66,7 +66,7 @@ for (const input of inputs) {
     assert.equal(editor.redo()?.ok, true);
   }
   const exported = exportPptx(result.deck, { resolveAsset: (a) => result.images[a.id]! });
-  await writeFile(resolve(out, `${input.id}.cupptx`), saved);
+  await writeFile(resolve(out, `${input.id}.ptica`), saved);
   await writeFile(resolve(out, `${input.id}.pptx`), exported.data);
   await writeFile(resolve(out, `${input.id}.json`), JSON.stringify(result.deck));
   reports.push({

@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
-  const uri = vscode.Uri.joinPath(root, "slides/画像同梱.cupptx");
+  const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
   const call = (name: string, args: Record<string, unknown> = {}) =>
     bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
   await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
@@ -100,8 +100,8 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab!.isDirty, false);
   const created = (await bridgeRequest(root.fsPath, "/call", {
     name: "create_document",
-    arguments: { path: "slides/AI作成.cupptx" },
+    arguments: { path: "slides/AI作成.ptica" },
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
-  console.log("VSCode実機: .cupptxの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+  console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { CHART_ID } from "@ptica/extension-chart";
+import { saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
 
@@ -9,21 +10,28 @@ import { ToolError } from "../src/tool-error.ts";
 
 export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const call = (name: string, args: Record<string, unknown> = {}) => bridgeRequest(root.fsPath, "/call", { name, arguments: args });
-  const uriA = vscode.Uri.joinPath(root, "slides/企画書.cupptx.json");
+  const uriA = vscode.Uri.joinPath(root, "slides/企画書.ptica.json");
   await vscode.commands.executeCommand("cupptx.newDocument", { target: uriA });
-  const b = (await call("create_document", { path: "slides/報告書.cupptx.json" })) as { document: string; version: number };
+  const b = (await call("create_document", { path: "slides/報告書.ptica.json" })) as { document: string; version: number };
   assert.equal(b.version, 0);
   const a = uriA.toString();
   const raw = createEmptyDeck();
   raw.slides.push(createSlide("unopened"));
-  const uriC = vscode.Uri.joinPath(root, "slides/未表示.cupptx.json");
+  const uriC = vscode.Uri.joinPath(root, "slides/未表示.ptica.json");
   await vscode.workspace.fs.writeFile(uriC, Buffer.from(encodeProject(raw)));
+  const closedArchive = vscode.Uri.joinPath(root, "slides/unopened.ptica");
+  const internalArchive = vscode.Uri.joinPath(root, ".ptica/internal.ptica");
+  const archiveBytes = saveDocument(raw, {});
+  await vscode.workspace.fs.writeFile(closedArchive, archiveBytes);
+  await vscode.workspace.fs.writeFile(internalArchive, archiveBytes);
   const list = (await call("list_documents")) as { documents: { document: string; path: string; open: boolean }[] };
   assert.ok(list.documents.some((d) => d.document === uriC.toString() && !d.open));
+  assert.ok(list.documents.some((d) => d.document === closedArchive.toString() && !d.open));
+  assert.ok(!list.documents.some((d) => d.document === internalArchive.toString()));
   // 評価のワークスペースは、製品のlist_documentsと同じ形のURIをAIへ渡す。
   for (const { document, path } of list.documents)
     assert.equal(document.slice(document.length - encodedPath(path).length), encodedPath(path), "評価と製品で文書URIの形が同じ");
-  for (const name of ["報告 (改訂)!版*~'.cupptx.json", "a+b&c=d,e;f@g$h.cupptx.json"])
+  for (const name of ["報告 (改訂)!版*~'.ptica.json", "a+b&c=d,e;f@g$h.ptica.json"])
     assert.ok(
       vscode.Uri.joinPath(root, "slides", name)
         .toString()
@@ -115,7 +123,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
     const snapshot = (await call(name, { ...args, version: accepted.version })) as { version: number };
     assert.equal(snapshot.version, accepted.version);
   }
-  const empty = (await call("create_document", { path: "slides/雛形.cupptx.json", template: "empty" })) as { document: string };
+  const empty = (await call("create_document", { path: "slides/雛形.ptica.json", template: "empty" })) as { document: string };
   const outline = (await call("read_deck", { document: empty.document })) as { slides: unknown[]; designs?: { layouts: unknown[] } };
   assert.deepEqual(outline.slides, []);
   assert.deepEqual(outline.designs?.layouts ?? [], []);
@@ -205,8 +213,8 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const height = (id: string) => sizes.pt.slides[0]!.elements.find((el) => el.elementId === id)!.height;
   assert.equal(height("theme-text"), height("mono-text"));
   assert.ok(height("mono-text") > height("sans-text"));
-  await assert.rejects(() => call("create_document", { path: "slides/報告書.cupptx.json" }));
-  await assert.rejects(() => call("create_document", { path: "../outside.cupptx.json" }));
+  await assert.rejects(() => call("create_document", { path: "slides/報告書.ptica.json" }));
+  await assert.rejects(() => call("create_document", { path: "../outside.ptica.json" }));
   console.log("VSCode実機: 同じフォルダの複数文書を新規作成・列挙・開き、提案・承認・Undoを文書ごとに分離");
 }
 

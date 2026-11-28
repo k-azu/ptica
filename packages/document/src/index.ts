@@ -105,7 +105,7 @@ export interface TemplateSetData {
   images: Record<string, Uint8Array>;
 }
 
-/** 通常のcupptx文書にセット名・レイアウト名を添える。通常の文書として開いて編集することもできる。 */
+/** Add template and layout names to a Ptica archive that can also be opened as a regular document. */
 export function saveTemplateSet(
   template: TemplateSet,
   images: Readonly<Record<string, Uint8Array>>,

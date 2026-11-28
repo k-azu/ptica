@@ -174,9 +174,9 @@ it.each([false, true])("文書名の確定待ちは別文書への切替だけ�
   const root = document.createElement("div");
   const next = document.createElement("button");
   document.body.append(root, next);
-  let activeDocument = "folder-a/資料.cupptx";
+  let activeDocument = "folder-a/資料.ptica";
   const rename = vi.fn(async (name: string) => {
-    expect(activeDocument).toBe("folder-a/資料.cupptx");
+    expect(activeDocument).toBe("folder-a/資料.ptica");
     return name;
   });
   ui = new StandardEditor(root, {
@@ -188,7 +188,7 @@ it.each([false, true])("文書名の確定待ちは別文書への切替だけ�
   const input = root.querySelector<HTMLInputElement>(".pg-title-input")!;
   input.value = "旧文書の入力";
   next.focus();
-  if (!preserveView) activeDocument = "folder-b/資料.cupptx";
+  if (!preserveView) activeDocument = "folder-b/資料.ptica";
   ui.replaceDocument(createEmptyDeck(), {}, { preserveView });
   ui.setFileState({ title: "資料" });
   await new Promise((resolve) => setTimeout(resolve, 0));

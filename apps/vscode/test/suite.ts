@@ -384,8 +384,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     }
     throw new Error(`文書名が見つかりません: ${title}`);
   };
-  for (const suffix of [".cupptx.json", ".cupptx"]) {
-    const oldName = suffix === ".cupptx" ? "改名前ZIP" : "改名前JSON";
+  for (const suffix of [".ptica.json", ".ptica"]) {
+    const oldName = suffix === ".ptica" ? "改名前ZIP" : "改名前JSON";
     const newName = `${oldName}-改名後`;
     const source = vscode.Uri.joinPath(root, "slides", `${oldName}${suffix}`);
     const target = vscode.Uri.joinPath(root, "slides", `${newName}${suffix}`);
@@ -395,8 +395,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       createSlide("rename-second", [createShape("rename-shape", "rect", createFrame(100000, 100000, 1000000, 800000))]),
     );
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
-    await vscode.workspace.fs.writeFile(source, suffix === ".cupptx" ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck, {})));
-    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".cupptx" ? "cupptx.archive" : "cupptx.editor");
+    await vscode.workspace.fs.writeFile(source, suffix === ".ptica" ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck, {})));
+    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".ptica" ? "cupptx.archive" : "cupptx.editor");
     let frame = await find(oldName);
     await frame.locator(".pg-slide-marker").first().focus();
     await frame.page().keyboard.press("Enter");
@@ -449,7 +449,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     await vscode.commands.executeCommand("undo");
     const afterUndo = vscode.window.tabGroups.activeTabGroup.activeTab!.input;
     const renameUndone = afterUndo instanceof vscode.TabInputCustom && afterUndo.uri.toString() === source.toString();
-    assert.equal(renameUndone, suffix === ".cupptx.json", "JSONは改名を、画像同梱文書は直前の文書編集をUndoする");
+    assert.equal(renameUndone, suffix === ".ptica.json", "JSONは改名を、画像同梱文書は直前の文書編集をUndoする");
     console.log(`VSCode実機: ${suffix}の改名直後のUndoは${renameUndone ? "ファイル名" : "文書内容"}を戻す`);
     if (renameUndone) {
       frame = await find(oldName);
@@ -483,7 +483,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
     await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
     const bytes = await vscode.workspace.fs.readFile(target);
-    const saved = suffix === ".cupptx" ? loadDocument(bytes).deck : decodeProject(Buffer.from(bytes).toString());
+    const saved = suffix === ".ptica" ? loadDocument(bytes).deck : decodeProject(Buffer.from(bytes).toString());
     assert.equal(saved.slides[1]!.notes, "名前変更前の未保存の編集");
     const collision = vscode.Uri.joinPath(root, "slides", `既存${suffix}`);
     await vscode.workspace.fs.writeFile(collision, bytes);
@@ -496,7 +496,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     await failedInput.press("Escape");
     assert.equal(await frame.getByRole("button", { name: "文書名を変更" }).textContent(), newName);
     assert.deepEqual(await vscode.workspace.fs.readFile(collision), bytes);
-    if (suffix === ".cupptx") {
+    if (suffix === ".ptica") {
       if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
         await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
@@ -536,7 +536,7 @@ export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0]!.uri;
   await vscode.extensions.getExtension("ptica.ptica-vscode")!.activate();
   await vscode.commands.executeCommand("cupptx.createProject");
-  const uri = vscode.Uri.joinPath(root, "slides/presentation.cupptx.json");
+  const uri = vscode.Uri.joinPath(root, "slides/presentation.ptica.json");
   let doc = await vscode.workspace.openTextDocument(uri);
   const tool = async (name: string, args: Record<string, unknown> = {}) =>
     (await bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } })) as {
@@ -691,7 +691,7 @@ export async function run(): Promise<void> {
     source.masters![0]!.name = "別ファイルの原本";
     source.assets = [{ id: "logo", kind: "image", uri: "asset:logo", mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 }];
     source.masters![0]!.elements.push(createImage("logo-shape", "logo", createFrame(0, 0, 1000000, 1000000)));
-    const sourceUri = vscode.Uri.joinPath(root, "source/design.cupptx.json");
+    const sourceUri = vscode.Uri.joinPath(root, "source/design.ptica.json");
     const imagePath = `assets/${createHash("sha256").update(sampleImages.gradient!).digest("hex")}.bin`;
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(sourceUri, "..", "assets"));
     await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(sourceUri, "..", imagePath), sampleImages.gradient!);
@@ -701,7 +701,7 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
     await frame.locator(".pg-master-manage > summary").click();
     await frame.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
-    await frame.getByRole("button", { name: "cupptxファイルを選ぶ", exact: true }).click();
+    await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
     const filePathInput = frame.page().locator(".quick-input-widget input").first();
     await filePathInput.fill(sourceUri.fsPath);
     await filePathInput.press("Enter");
@@ -812,7 +812,7 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "別の資料からスライドを追加", exact: true }).click();
     const slideImport = frame.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
     await slideImport.locator('input[type="file"]').setInputFiles({
-      name: "source.cupptx",
+      name: "source.ptica",
       mimeType: "application/zip",
       buffer: Buffer.from(saveDocument(decodeProject(uiBefore), {})),
     });
@@ -1201,7 +1201,7 @@ export async function run(): Promise<void> {
       await canvas.press(key);
       await waitForSlide(id);
     }
-    const slideTab = frame.page().getByRole("tab", { name: /presentation\.cupptx\.json/u });
+    const slideTab = frame.page().getByRole("tab", { name: /presentation\.ptica\.json/u });
     // キャンバスにフォーカスが残っていない場合も、VS Codeのタブ選択だけで操作できる。
     await frame.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await vscode.window.showTextDocument(other, { preview: false });
@@ -1529,7 +1529,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(decodeProject(doc.getText()), dense, "提案承認は1回のUndoで戻る");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(decodeProject(doc.getText()), withImage);
-    const archive = vscode.Uri.joinPath(root, "export.cupptx");
+    const archive = vscode.Uri.joinPath(root, "export.ptica");
     await vscode.commands.executeCommand("cupptx.exportDocument", archive);
     const loaded = loadDocument(await readFile(archive.fsPath));
     assert.deepEqual(loaded.deck, withImage);
@@ -1537,7 +1537,7 @@ export async function run(): Promise<void> {
     const pptx = vscode.Uri.file(join(process.env.PTICA_ROOT!, "out/vscode.pptx"));
     await vscode.commands.executeCommand("cupptx.exportPptx", pptx);
     assert.ok((await readFile(pptx.fsPath)).length > 1000);
-    const imported = vscode.Uri.joinPath(root, "imported.cupptx");
+    const imported = vscode.Uri.joinPath(root, "imported.ptica");
     await vscode.commands.executeCommand("cupptx.importPptx", pptx, imported);
     assert.equal(loadDocument(await readFile(imported.fsPath)).deck.slides.length, withImage.slides.length, "書き出したPPTXを取り込める");
     const lowTableDeck = createEmptyDeck();
@@ -1545,7 +1545,7 @@ export async function run(): Promise<void> {
     lowTable.cells[0]!.text.paragraphs[0]!.inlines = [createTextRun("取り込んだ表の本文", { size: 2400 })];
     lowTableDeck.slides.push(createSlide("low-slide", [lowTable]));
     const tablePptx = vscode.Uri.joinPath(root, "low-table.pptx");
-    const tableArchive = vscode.Uri.joinPath(root, "low-table.cupptx");
+    const tableArchive = vscode.Uri.joinPath(root, "low-table.ptica");
     await vscode.workspace.fs.writeFile(tablePptx, exportPptx(lowTableDeck).data);
     await vscode.commands.executeCommand("cupptx.importPptx", tablePptx, tableArchive);
     const fitted = loadDocument(await readFile(tableArchive.fsPath)).deck;

@@ -143,7 +143,7 @@ test("vega-lite-check", async ({ context }) => {
   assert.ok(a.diagnostics.some((diagnostic) => diagnostic.code === "custom-rasterized"));
   mkdirSync("out", { recursive: true });
   writeFileSync("out/vega-lite.pptx", a.data);
-  writeFileSync("out/vega-lite.cupptx", new Uint8Array(saved));
+  writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));
   writeFileSync("out/vega-lite-chart.png", image);
   const parts = unzipSync(a.data);
   assert.ok(Object.entries(parts).some(([name, data]) => /^ppt\/slides\/slide\d+.xml$/.test(name) && strFromU8(data).includes("<p:pic>")));

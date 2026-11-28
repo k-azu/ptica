@@ -7,8 +7,8 @@ import { toolError } from "./tool-error.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
-  if (!path.trim() || !/\.cupptx(?:\.json)?$/.test(path) || path.includes("\0"))
-    throw toolError("invalid-input", "Specify a document path ending in .cupptx or .cupptx.json.");
+  if (!path.trim() || !/\.ptica(?:\.json)?$/.test(path) || path.includes("\0"))
+    throw toolError("invalid-input", "Specify a document path ending in .ptica or .ptica.json.");
   const target = resolve(root, path);
   const inside = (base: string, file: string) => {
     const rel = relative(base, file);
@@ -50,7 +50,7 @@ export async function createProjectDocument(root: string, path: string, template
     throw error;
   });
   try {
-    await file.writeFile(target.endsWith(".cupptx") ? saveDocument(deck, {}) : encodeProject(deck));
+    await file.writeFile(target.endsWith(".ptica") ? saveDocument(deck, {}) : encodeProject(deck));
   } finally {
     await file.close();
   }

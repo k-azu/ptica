@@ -1,4 +1,4 @@
-// node tools/import-pptx/prepare-layout.ts input.pptx output.cupptx
+// node tools/import-pptx/prepare-layout.ts input.pptx output.ptica
 // 本番SDKと同じ表の寸法確定経路を使い、比較可能な文書を保存する。
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { openPage } from "../visual/browser.ts";
 import { fileFontMetrics, hash } from "../visual/environment.ts";
 
 const [input, output] = process.argv.slice(2);
-assert.ok(input && output, "入力PPTXと出力cupptxのパスを指定してください");
+assert.ok(input && output, "入力PPTXと出力.pticaのパスを指定してください");
 assert.notEqual(resolve(input), resolve(output), "原本と異なる出力先を指定してください");
 const source = readFileSync(input);
 const imported = importPptx(source);

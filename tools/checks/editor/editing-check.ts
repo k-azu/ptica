@@ -135,7 +135,7 @@ test("editing-check", async ({ context }) => {
       const dialog = page.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
       await dialog
         .locator('input[type="file"]')
-        .setInputFiles({ name: "source.cupptx", mimeType: "application/zip", buffer: Buffer.from(bytes) });
+        .setInputFiles({ name: "source.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
       const sourceIndex = sourceTemplate.deck.slides.findIndex((s) => s.id === sourceTemplate.slide.id);
       await dialog.getByLabel(`${sourceIndex + 1}枚目を選択`, { exact: true }).check();
       await dialog.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();

@@ -83,7 +83,7 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
   };
   const file = doc.createElement("input");
   file.type = "file";
-  file.accept = ".cupptx";
+  file.accept = ".ptica";
   file.hidden = true;
   file.onchange = () => {
     const selected = file.files?.[0];
@@ -95,7 +95,7 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     });
     file.value = "";
   };
-  const browse = button(options.load ? "cupptxファイルを選ぶ" : "画像を含むcupptxファイルを選ぶ", () => {
+  const browse = button(options.load ? "Pticaファイルを選ぶ" : "画像を含むPticaファイルを選ぶ", () => {
     if (options.load)
       void run(async () => {
         clearSource();

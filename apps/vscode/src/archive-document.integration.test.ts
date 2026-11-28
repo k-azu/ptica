@@ -8,7 +8,7 @@ const uri = (path: string) => ({ path, toString: () => path }) as Uri;
 function setup() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const path = uri("/document.cupptx");
+  const path = uri("/document.ptica");
   const bytes = saveDocument(deck, {});
   const files = new Map([[path.toString(), bytes]]);
   const storage = {
@@ -96,11 +96,11 @@ it("外部の変更を黙って上書きせず、別名保存と変更の破棄�
   files.set(path.toString(), external);
   await expect(doc.save()).rejects.toThrow("changed externally");
   expect(storage.write).not.toHaveBeenCalled();
-  const target = uri("/別名.cupptx");
+  const target = uri("/別名.ptica");
   await doc.saveAs(target);
   expect(loadDocument(files.get(target.toString())!).deck.slides[0]!.notes).toBe("画面");
   expect(files.get(path.toString())).toBe(external);
-  await expect(doc.saveAs(uri("/wrong.json"))).rejects.toThrow(".cupptx file");
+  await expect(doc.saveAs(uri("/wrong.json"))).rejects.toThrow(".ptica file");
   doc.onRestore = vi.fn();
   await doc.revert();
   expect(doc.onRestore).toHaveBeenCalledWith(doc.data);
@@ -145,7 +145,7 @@ it(
     const { deck, images } = withImage(101 * 1024 * 1024);
     const bytes = saveDocument(deck, images);
     const storage = { read: vi.fn(), write: vi.fn(), remove: vi.fn() };
-    const doc = new ArchiveDocument(uri("/large.cupptx"), bytes, storage, bytes);
+    const doc = new ArchiveDocument(uri("/large.ptica"), bytes, storage, bytes);
     expect(doc.data.images.big!.length).toBe(images.big.length);
   },
   LARGE_TEST_TIMEOUT,
@@ -153,7 +153,7 @@ it(
 
 it("上限を超える文書は保存を失敗させ、ディスクの文書を書き換えない", async () => {
   const small = withImage(100);
-  const path = uri("/document.cupptx");
+  const path = uri("/document.ptica");
   const bytes = saveDocument(small.deck, small.images);
   const files = new Map([[path.toString(), bytes]]);
   const storage = {
@@ -166,7 +166,7 @@ it("上限を超える文書は保存を失敗させ、ディスクの文書を�
   const doc = new ArchiveDocument(path, bytes, storage, undefined, 4000);
   doc.edit(small.deck, { big: new Uint8Array(5000).fill(1) });
   await expect(doc.save()).rejects.toThrow("Cannot save");
-  await expect(doc.saveAs(uri("/other.cupptx"))).rejects.toThrow("Cannot save");
+  await expect(doc.saveAs(uri("/other.ptica"))).rejects.toThrow("Cannot save");
   expect(storage.write).not.toHaveBeenCalled();
   expect(files.get(path.toString())).toBe(bytes);
   expect(doc.isDirty).toBe(true);
@@ -178,7 +178,7 @@ it("改名先へ未保存の内容・保存位置・Undo履歴を渡し、ディ
   await doc.save();
   doc.edit(changed("未保存の編集"), {});
   const history = doc.captureHistory();
-  const target = uri("/renamed.cupptx");
+  const target = uri("/renamed.ptica");
   const disk = files.get(path.toString())!;
   files.set(target.toString(), disk);
   const renamed = new ArchiveDocument(target, disk, storage);

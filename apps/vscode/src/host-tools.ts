@@ -83,7 +83,7 @@ const HOST_TOOLS = {
   },
   create_document: {
     description:
-      "Create and open a workspace slide document at a new path, e.g. slides/report.cupptx for embedded images or slides/report.cupptx.json for external images. Use propose_edits to change its content.",
+      "Create and open a workspace slide document at a new path, e.g. slides/report.ptica for embedded images or slides/report.ptica.json for external images. Use propose_edits to change its content.",
     input: Type.Object(
       {
         path: Type.String(),

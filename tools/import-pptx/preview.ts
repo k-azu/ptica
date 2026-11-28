@@ -79,7 +79,7 @@ button("save").onclick = () => {
   const url = URL.createObjectURL(new Blob([new Uint8Array(api.save())], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${filename}.cupptx`;
+  link.download = `${filename}.ptica`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

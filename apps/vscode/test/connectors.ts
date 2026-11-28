@@ -94,7 +94,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
         { ...createLine("elbow", { x: 6500000, y: 1500000 }, { x: 9500000, y: 3500000 }), geometry: "bentConnector2" },
       ]),
     );
-    const uri = vscode.Uri.joinPath(root, `slides/コネクタ検証.${archive ? "cupptx" : "cupptx.json"}`);
+    const uri = vscode.Uri.joinPath(root, `slides/コネクタ検証.${archive ? "ptica" : "ptica.json"}`);
     await vscode.workspace.fs.writeFile(uri, archive ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck)));
     const open = () => vscode.commands.executeCommand("vscode.openWith", uri, archive ? "cupptx.archive" : "cupptx.editor");
     await open();
@@ -188,7 +188,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
     await editorFrame(browser);
     assert.deepEqual(await shape(), added, "再オープンしても経路・接続を保つ");
     console.log(
-      `VSCode実機: ${archive ? "cupptx" : "cupptx.json"}でグループ内吸着・Alt解除・向き変更・迂回・ネイティブUndo/Redo・保存再読込が合格`,
+      `VSCode実機: ${archive ? "ptica" : "ptica.json"}でグループ内吸着・Alt解除・向き変更・迂回・ネイティブUndo/Redo・保存再読込が合格`,
     );
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   }

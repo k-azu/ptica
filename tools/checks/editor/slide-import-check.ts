@@ -71,7 +71,7 @@ test("slide-import-check", async ({ context }) => {
   const bytes = saveDocument(editor.deck, { photo: png });
   await dialog
     .locator('input[type="file"]')
-    .setInputFiles({ name: "slides.cupptx", mimeType: "application/zip", buffer: Buffer.from(bytes) });
+    .setInputFiles({ name: "slides.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
   await dialog.getByLabel("3枚目を選択", { exact: true }).check();
   await dialog.getByLabel("1枚目を選択", { exact: true }).check();
   assert.deepEqual(await read(), before, "読み込みと選択だけでは変更しない");
@@ -102,17 +102,17 @@ test("slide-import-check", async ({ context }) => {
   const mismatch = { ...editor.deck, slideSize: { ...editor.deck.slideSize, cx: editor.deck.slideSize.cx + 1 } };
   await dialog
     .locator('input[type="file"]')
-    .setInputFiles({ name: "different.cupptx", mimeType: "application/zip", buffer: Buffer.from(saveDocument(mismatch, { photo: png })) });
+    .setInputFiles({ name: "different.ptica", mimeType: "application/zip", buffer: Buffer.from(saveDocument(mismatch, { photo: png })) });
   await dialog.getByRole("alert").filter({ hasText: "寸法" }).waitFor();
   assert.equal(await dialog.getByRole("button", { name: "選択したスライドを追加", exact: true }).isDisabled(), true);
   await dialog
     .locator('input[type="file"]')
-    .setInputFiles({ name: "broken.cupptx", mimeType: "application/zip", buffer: Buffer.from("broken") });
+    .setInputFiles({ name: "broken.ptica", mimeType: "application/zip", buffer: Buffer.from("broken") });
   await dialog.getByRole("alert").waitFor();
   assert.deepEqual(await read(), before);
   await dialog
     .locator('input[type="file"]')
-    .setInputFiles({ name: "slides.cupptx", mimeType: "application/zip", buffer: Buffer.from(bytes) });
+    .setInputFiles({ name: "slides.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
   await dialog.getByLabel("3枚目を選択", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "すべて選択", exact: true }).click();
   await dialog.getByRole("button", { name: "選択を解除", exact: true }).click();

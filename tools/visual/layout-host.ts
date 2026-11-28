@@ -6,7 +6,7 @@ import { toolErrorBody } from "../../apps/vscode/src/tool-error.ts";
 import { textMeasurement } from "../../apps/vscode/src/view-data.ts";
 import type { Deck, ExtensionRegistry } from "../../packages/extension-office/src/model.ts";
 
-const uri = "file:///workspace/deck.cupptx.json";
+const uri = "file:///workspace/deck.ptica.json";
 const unsupported = (): never => {
   throw new Error("Unexpected call in the text layout fixture");
 };

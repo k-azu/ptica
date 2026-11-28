@@ -211,7 +211,7 @@ test("slide-options-check", async ({ context }) => {
   const archive = readFileSync((await (await saving).path())!);
   await page.reload();
   await choose(page, () => clickEditorButton(page, "文書を開く"), {
-    name: "document.cupptx",
+    name: "document.ptica",
     mimeType: "application/zip",
     buffer: archive,
   });

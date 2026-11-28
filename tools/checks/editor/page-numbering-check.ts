@@ -96,7 +96,7 @@ test("page-numbering-check", async ({ context }) => {
   const bytes = saveDocument(result.deck, {});
   assert.deepEqual(loadDocument(bytes).deck, result.deck);
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/page-numbering.cupptx", bytes);
+  writeFileSync("out/page-numbering.ptica", bytes);
   writeFileSync("out/page-numbering.pptx", exportPptx(result.deck).data);
   await page.screenshot({ path: "out/page-numbering.png", fullPage: true });
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());

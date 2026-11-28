@@ -62,7 +62,7 @@ function setupImport() {
     button(root, "マスター編集").click();
     const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
     button(dialog, "別のファイルから取り込む").click();
-    button(dialog, "cupptxファイルを選ぶ").click();
+    button(dialog, "Pticaファイルを選ぶ").click();
     await vi.waitFor(() => expect(dialog.querySelector('[aria-label="取り込む: 外部デザイン"]')).not.toBeNull());
     expect(root.querySelectorAll("dialog[open]")).toHaveLength(1);
     expect(button(dialog, "選択したマスターを取り込む").disabled).toBe(true);
@@ -114,7 +114,7 @@ it("画像が欠落した原本は一部だけ取り込まず、原本編集に�
   const before = ui.canvas.editor.deck;
   button(root, "マスター編集").click();
   button(root, "別のファイルから取り込む").click();
-  button(root, "cupptxファイルを選ぶ").click();
+  button(root, "Pticaファイルを選ぶ").click();
   await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: 標準マスター"]')).not.toBeNull());
   root.querySelector<HTMLInputElement>('[aria-label="取り込む: 標準マスター"]')!.click();
   button(root, "選択したマスターを取り込む").click();
@@ -132,11 +132,11 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
   const before = ui.canvas.editor.deck;
   button(root, "マスター編集").click();
   button(root, "別のファイルから取り込む").click();
-  button(root, "cupptxファイルを選ぶ").click();
+  button(root, "Pticaファイルを選ぶ").click();
   await vi.waitFor(() => expect(root.querySelector(".pg-master-import [role=status]")!.textContent).toContain("寸法が異なる"));
   expect(button(root, "選択したマスターを取り込む").disabled).toBe(true);
   load.mockResolvedValueOnce({ deck: createEmptyDeck(), images: {} });
-  button(root, "cupptxファイルを選ぶ").click();
+  button(root, "Pticaファイルを選ぶ").click();
   await vi.waitFor(() => expect(root.querySelector(".pg-master-import [role=status]")!.textContent).toContain("マスターがありません"));
   let resolve!: (value: typeof data) => void;
   load.mockImplementationOnce(
@@ -145,7 +145,7 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
         resolve = done;
       }),
   );
-  button(root, "cupptxファイルを選ぶ").click();
+  button(root, "Pticaファイルを選ぶ").click();
   button(root, "マスター編集に戻る").click();
   resolve({ deck: createDeck(), images: {} });
   await Promise.resolve();

@@ -139,7 +139,7 @@ export class ArchiveDocument implements CustomDocument {
     return true;
   }
   async saveAs(destination: Uri, token?: CancellationToken): Promise<void> {
-    if (!destination.path.endsWith(".cupptx")) throw new Error("Save as a .cupptx file.");
+    if (!destination.path.endsWith(".ptica")) throw new Error("Save as a .ptica file.");
     if (destination.toString() === this.uri.toString()) {
       await this.save(token);
       return;

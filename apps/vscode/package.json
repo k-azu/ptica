@@ -18,8 +18,8 @@
     "workspace"
   ],
   "activationEvents": [
-    "workspaceContains:**/*.cupptx.json",
-    "workspaceContains:**/*.cupptx"
+    "workspaceContains:**/*.ptica.json",
+    "workspaceContains:**/*.ptica"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -84,7 +84,7 @@
         "displayName": "Ptica Slide Editor",
         "selector": [
           {
-            "filenamePattern": "*.cupptx.json"
+            "filenamePattern": "*.ptica.json"
           }
         ],
         "priority": "default"
@@ -94,7 +94,7 @@
         "displayName": "Ptica Slide Editor (embedded images)",
         "selector": [
           {
-            "filenamePattern": "*.cupptx"
+            "filenamePattern": "*.ptica"
           }
         ],
         "priority": "default"

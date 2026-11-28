@@ -69,7 +69,7 @@ test("layout-check: 固定行送りで重なる本文を検査し、MCPから標
   const call = (name: string, args: Record<string, unknown>) =>
     page.evaluate(([tool, input]) => (globalThis as unknown as EvalGlobal).layoutHost.call(tool, input), [
       name,
-      { document: "file:///workspace/deck.cupptx.json", ...args },
+      { document: "file:///workspace/deck.ptica.json", ...args },
     ] as const);
   const value = (result: Awaited<ReturnType<LayoutHost["call"]>>) => {
     assert.ok(result.ok, JSON.stringify(result));

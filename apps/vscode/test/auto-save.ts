@@ -43,7 +43,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       assert.ok(await vscode.workspace.applyEdit(edit));
       others.push(doc);
     }
-    for (const extension of ["cupptx", "cupptx.json"]) {
+    for (const extension of ["ptica", "ptica.json"]) {
       const otherBytes = await Promise.all(others.map((doc) => vscode.workspace.fs.readFile(doc.uri)));
       for (const doc of others) {
         const edit = new vscode.WorkspaceEdit();
@@ -55,7 +55,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       const shape = createShape("text", "rect", createFrame(500000, 500000, 4000000, 1000000));
       shape.text = createTextBody([createParagraph([createTextRun("保存テスト")])]);
       deck.slides = [createSlide("slide-1", [shape])];
-      const archive = extension === "cupptx";
+      const archive = extension === "ptica";
       await vscode.workspace.fs.writeFile(uri, archive ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck)));
       await vscode.commands.executeCommand("vscode.openWith", uri, archive ? "cupptx.archive" : "cupptx.editor");
       opened.push(uri);

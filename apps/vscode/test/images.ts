@@ -17,7 +17,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, "broken.png"), new Uint8Array([1, 2, 3]));
   const definitions = (await bridgeRequest(root.fsPath, "/tools")) as { tools: { name: string }[] };
   assert.ok(definitions.tools.some((tool) => tool.name === "propose_image"));
-  for (const suffix of ["cupptx.json", "cupptx"]) {
+  for (const suffix of ["ptica.json", "ptica"]) {
     const path = `slides/MCP画像.${suffix}`;
     const created = (await bridgeRequest(root.fsPath, "/call", { name: "create_document", arguments: { path } })) as { document: string };
     const uri = vscode.Uri.parse(created.document);
@@ -197,7 +197,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     await vscode.commands.executeCommand("workbench.action.files.save");
     const saved = await vscode.workspace.fs.readFile(uri);
     let deck: Deck, images: Record<string, Uint8Array>;
-    if (suffix === "cupptx") {
+    if (suffix === "ptica") {
       ({ deck, images } = loadDocument(saved));
       assert.deepEqual(await files(), originalFiles);
     } else {

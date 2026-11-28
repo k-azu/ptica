@@ -85,7 +85,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const workspace: HostWorkspace = {
     reference,
     async listDocuments() {
-      const files = await vscode.workspace.findFiles("**/*.{cupptx,cupptx.json}", "**/{node_modules,.git,.cupptx}/**");
+      const files = await vscode.workspace.findFiles("**/*.{ptica,ptica.json}", "**/{node_modules,.git,.ptica}/**");
       const all = new Map(files.map((uri) => [uri.toString(), uri]));
       for (const model of documents.values()) all.set(model.document.uri.toString(), model.document.uri);
       return {
@@ -518,7 +518,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register("open", async (value?: unknown) => {
     const uri = value instanceof vscode.Uri ? value : undefined;
     const file =
-      uri ?? (await vscode.window.showOpenDialog({ filters: { cupptx文書: ["cupptx", "cupptx.json"] }, canSelectMany: false }))?.[0];
+      uri ?? (await vscode.window.showOpenDialog({ filters: { "Ptica documents": ["ptica", "ptica.json"] }, canSelectMany: false }))?.[0];
     if (file) await openSlideDocument(file);
   });
   register("setupAI", installAI);
@@ -539,8 +539,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const uri =
       explicit ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(directory, "untitled.cupptx"),
-        filters: { "Ptica (embedded images)": ["cupptx"], "Ptica JSON (external image files)": ["cupptx.json"] },
+        defaultUri: vscode.Uri.joinPath(directory, "untitled.ptica"),
+        filters: { "Ptica (embedded images)": ["ptica"], "Ptica JSON (external image files)": ["ptica.json"] },
       }));
     if (!uri) return;
     const owner = vscode.workspace.getWorkspaceFolder(uri);
@@ -553,7 +553,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) throw new Error("Open the project folder first.");
     if (folder.uri.scheme !== "file") throw new Error("Open a local or remote project.");
-    const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.cupptx.json"));
+    const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.ptica.json"));
     await installAI();
     await openSlideDocument(uri);
   });
@@ -584,7 +584,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const result = await registry.export(id, model.session.editor.deck);
     await vscode.workspace.fs.writeFile(target, result.data);
   });
-  register("exportDocument", async (target) => exportFile(activeModel(), "cupptx", target instanceof vscode.Uri ? target : undefined));
+  register("exportDocument", async (target) => exportFile(activeModel(), "ptica", target instanceof vscode.Uri ? target : undefined));
   register("importPptx", async (value?: unknown, output?: unknown) => {
     const source =
       value instanceof vscode.Uri
@@ -605,9 +605,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
               `${source.path
                 .split("/")
                 .at(-1)!
-                .replace(/\.pptx$/i, "")}.cupptx`,
+                .replace(/\.pptx$/i, "")}.ptica`,
             ),
-            filters: { "Ptica (embedded images)": ["cupptx"] },
+            filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
     await vscode.workspace.fs.writeFile(target, saveDocument(result.deck, result.images));
@@ -637,10 +637,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (choice) importOutput.show(true);
   });
   register("importDocument", async () => {
-    const uri = (await vscode.window.showOpenDialog({ filters: { cupptx: ["cupptx"] }, canSelectMany: false }))?.[0];
+    const uri = (await vscode.window.showOpenDialog({ filters: { Ptica: ["ptica"] }, canSelectMany: false }))?.[0];
     if (!uri) return;
     const data = loadDocument(await vscode.workspace.fs.readFile(uri));
-    const target = await vscode.window.showSaveDialog({ filters: { "cupptx JSON": ["cupptx.json"] } });
+    const target = await vscode.window.showSaveDialog({ filters: { "Ptica JSON": ["ptica.json"] } });
     if (!target) return;
     const images = await writeImages(target, data.images);
     await vscode.workspace.fs.writeFile(target, Buffer.from(encodeProject(data.deck, images)));
@@ -707,7 +707,7 @@ function activeModel(): OpenDocument {
   return model;
 }
 async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
-  await vscode.commands.executeCommand("vscode.openWith", uri, uri.path.endsWith(".cupptx") ? "cupptx.archive" : "cupptx.editor");
+  await vscode.commands.executeCommand("vscode.openWith", uri, uri.path.endsWith(".ptica") ? "cupptx.archive" : "cupptx.editor");
   const model = documents.get(uri.toString());
   if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
   return model;
@@ -963,7 +963,7 @@ function fileState(model: OpenDocument): { title: string; dirty: boolean; restor
     title: model.document.uri.path
       .split("/")
       .pop()!
-      .replace(/\.cupptx(?:\.json)?$/i, ""),
+      .replace(/\.ptica(?:\.json)?$/i, ""),
     dirty: model.document.isDirty,
     restoring: Boolean(model.restoringHistory),
   };
@@ -1084,7 +1084,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
   if (method === "download") {
     const input = args as { data: number[]; name: string };
     if (
-      !["template.cupptx", "template-set.cupptx", "slide.png", "slides.pdf"].includes(input.name) ||
+      !["template.ptica", "template-set.ptica", "slide.png", "slides.pdf"].includes(input.name) ||
       !Array.isArray(input.data) ||
       input.data.length > 100 * 1024 * 1024 ||
       input.data.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
@@ -1106,7 +1106,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     )
       throw new Error("Enter a valid filename.");
     const source = model.document.uri;
-    const suffix = source.path.match(/\.cupptx(?:\.json)?$/i)?.[0];
+    const suffix = source.path.match(/\.ptica(?:\.json)?$/i)?.[0];
     if (!suffix || source.scheme === "untitled") throw new Error("Save the document before renaming it.");
     const target = vscode.Uri.joinPath(source, "..", `${name}${suffix}`);
     if (target.toString() === source.toString()) return name;
@@ -1135,7 +1135,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       (await vscode.window.showOpenDialog({
         title: "Select a presentation to import",
         canSelectMany: false,
-        filters: { cupptx: ["cupptx.json", "cupptx"] },
+        filters: { Ptica: ["ptica.json", "ptica"] },
       })) ?? [];
     if (!uri) return null;
     const read = async (file: vscode.Uri) => {
@@ -1187,7 +1187,7 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   broadcast(model);
   return true;
 }
-async function exportFile(model: OpenDocument, kind: "pptx" | "cupptx", output?: vscode.Uri): Promise<void> {
+async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
   if (model.panels.size) await requestView(model, "flush");
   await assertReady(model);
   const target =
@@ -1199,13 +1199,13 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "cupptx", output?:
         `${model.document.uri.path
           .split("/")
           .at(-1)!
-          .replace(/\.cupptx(?:\.json)?$/i, "")}.${kind}`,
+          .replace(/\.ptica(?:\.json)?$/i, "")}.${kind}`,
       ),
       filters: { [kind]: [kind] },
     }));
   if (!target) return;
   await assertReady(model);
-  if (kind === "cupptx" && model.document instanceof ArchiveDocument && target.toString() === model.document.uri.toString()) {
+  if (kind === "ptica" && model.document instanceof ArchiveDocument && target.toString() === model.document.uri.toString()) {
     await vscode.commands.executeCommand("workbench.action.files.save");
     return;
   }

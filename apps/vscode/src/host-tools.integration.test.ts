@@ -9,7 +9,7 @@ import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinition
 import { DocumentSession } from "./session.ts";
 import { ToolError } from "./tool-error.ts";
 
-const DOCUMENT = "file:///workspace/deck.cupptx.json";
+const DOCUMENT = "file:///workspace/deck.ptica.json";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。
 const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
 
@@ -98,7 +98,7 @@ it("文書の説明以外のツールは対象の文書を必須にし、ホス�
 it("誤りはllm-toolsの構造を保ち、ホストの誤りにもcodeを付ける", async () => {
   const { call, workspace } = setup();
   const read = (await call("read_deck")) as { version: number };
-  expect(await failure(callHostTool(workspace, "read_deck", { document: "file:///other.cupptx" }))).toMatchObject({
+  expect(await failure(callHostTool(workspace, "read_deck", { document: "file:///other.ptica" }))).toMatchObject({
     code: "document-not-open",
   });
   expect(await failure(callHostTool(workspace, "read_deck", {}))).toMatchObject({ code: "invalid-input" });
@@ -217,9 +217,9 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
   const cases: [string, Record<string, unknown>][] = [
     ["list_documents", {}],
     ["list_documents", { extra: true }],
-    ["create_document", { path: "slides/a.cupptx" }],
-    ["create_document", { path: "slides/a.cupptx", template: "empty" }],
-    ["create_document", { path: "slides/a.cupptx", template: "blank" }],
+    ["create_document", { path: "slides/a.ptica" }],
+    ["create_document", { path: "slides/a.ptica", template: "empty" }],
+    ["create_document", { path: "slides/a.ptica", template: "blank" }],
     ["create_document", {}],
     ["open_document", { document: DOCUMENT }],
     ["open_document", { document: 1 }],
@@ -259,7 +259,7 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
 it("文書をまたいで一意な提案IDを使い、別の文書の提案IDには対象の文書を示す", async () => {
   let sequence = 0;
   const proposalId = () => `p${++sequence}`;
-  const OTHER = "file:///workspace/other.cupptx.json";
+  const OTHER = "file:///workspace/other.ptica.json";
   const a = setup({ proposalId });
   const b = setup({ proposalId, uri: OTHER });
   const workspace: HostWorkspace = {

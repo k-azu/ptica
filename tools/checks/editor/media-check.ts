@@ -124,7 +124,7 @@ test("media-check", async ({ context }) => {
   await page.reload();
   const opening = page.waitForEvent("filechooser");
   await clickEditorButton(page, "文書を開く");
-  await (await opening).setFiles({ name: "document.cupptx", mimeType: "application/zip", buffer: archive });
+  await (await opening).setFiles({ name: "document.ptica", mimeType: "application/zip", buffer: archive });
   await page.waitForFunction(() => document.querySelector(".pg-status")?.textContent?.startsWith("文書を開きました"));
   assert.equal(await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck)), before);
   const afterDownload = page.waitForEvent("download");

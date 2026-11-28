@@ -84,7 +84,7 @@ function metadataDiagnostics(deck: Deck): Diagnostic[] {
       out.push({
         severity: "warning",
         code: "metadata-not-exported",
-        message: "利用側のメタデータはPPTXに保存しません。保持にはcupptx形式を使用してください",
+        message: "PPTX export omits application metadata. Save a .ptica document to keep it.",
         path: [...path, "metadata"],
       });
   };

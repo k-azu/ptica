@@ -10,16 +10,16 @@ import { decodeProject, projectImages } from "../src/project.ts";
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("cupptx");
   for (const [layout, format] of [
-    ["standard", "cupptx"],
-    ["canvas", "cupptx"],
-    ["standard", "cupptx.json"],
+    ["standard", "ptica"],
+    ["canvas", "ptica"],
+    ["standard", "ptica.json"],
   ] as const) {
     await config.update("editorLayout", layout, vscode.ConfigurationTarget.Workspace);
     const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.${format}`);
     await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
     const readSaved = async () => {
       const bytes = await vscode.workspace.fs.readFile(uri);
-      if (format === "cupptx") return loadDocument(bytes);
+      if (format === "ptica") return loadDocument(bytes);
       const text = Buffer.from(bytes).toString();
       const deck = decodeProject(text);
       const files = projectImages(text);

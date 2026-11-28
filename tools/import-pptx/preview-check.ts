@@ -50,7 +50,7 @@ test("import-pptx-preview-check", async ({ context }) => {
   const download = page.waitForEvent("download");
   await page.locator("#save").click();
   const saved = await download;
-  assert.equal(saved.suggestedFilename(), "表.cupptx");
+  assert.equal(saved.suggestedFilename(), "表.ptica");
   assert.deepEqual(loadDocument(new Uint8Array(await readFile((await saved.path())!))).deck, changed);
   await page.locator("#previous").click();
   assert.equal(await page.locator("#slide").inputValue(), "0");
