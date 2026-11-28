@@ -173,7 +173,7 @@ test("complexity-check", async ({ context, browser }) => {
         (window as unknown as Record<string, () => void>).deselectOne = () => ui.canvas.select([]);
       }, last);
       deselect.push(await measure(browser, page, "deselectOne"));
-      await page.locator(".pg-issue", { hasText: "スライドの外" }).waitFor();
+      await page.locator(".pg-issue", { hasText: "extends beyond the slide" }).waitFor();
     }
     return { input, drag, deselect };
   }

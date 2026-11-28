@@ -195,7 +195,7 @@ it("使用中・既定の原本は削除メニューを無効にし、理由を�
   const dialog = open(root);
   button(dialog, "選択した原本の操作").click();
   expect(button(dialog, "マスターを削除（配下のレイアウトを含む）").disabled).toBe(true);
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("既定");
+  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("default layout");
   button(dialog, "レイアウト: タイトル").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   expect(button(dialog, "追加時の既定に設定").disabled).toBe(true);
   expect(button(dialog, "レイアウトを削除").disabled).toBe(true);
