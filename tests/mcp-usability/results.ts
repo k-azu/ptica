@@ -1,7 +1,14 @@
 // Aggregate independent trials per task. Unavailable infrastructure has its own denominator.
 import type { Task } from "./tasks.ts";
 
-type Trial = { task: Task; status: string; firstPassingCall?: number | null; unexpectedToolErrors?: number; calls: unknown[] };
+type Trial = {
+  task: Task;
+  status: string;
+  firstPassingCall?: number | null;
+  reportedProposal?: string | null;
+  unexpectedToolErrors?: number;
+  calls: unknown[];
+};
 function median(values: number[]) {
   if (!values.length) return null;
   values.sort((a, b) => a - b);
@@ -12,11 +19,14 @@ export function summarize(results: Trial[]) {
   return Array.from(new Set(results.map((r) => r.task)), (task) => {
     const attempts = results.filter((r) => r.task === task);
     const measured = attempts.filter((r) => r.status !== "infrastructure-error");
+    const withPassingProposal = measured.filter((r) => r.firstPassingCall != null);
     const passed = measured.filter((r) => r.status === "passed");
     return {
       task,
       attempts: attempts.length,
       evaluated: measured.length,
+      withPassingProposal: withPassingProposal.length,
+      passingProposalWithoutReportedId: withPassingProposal.filter((r) => r.reportedProposal === null).length,
       passed: passed.length,
       failed: measured.length - passed.length,
       infrastructureErrors: attempts.length - measured.length,

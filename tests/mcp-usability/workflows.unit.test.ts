@@ -105,12 +105,14 @@ it("requires the approved rename, its render and a later pending proposal in tha
 it("keeps infrastructure failures out of success and effort denominators", () => {
   const results = summarize([
     { task: "precise-cell", status: "passed", firstPassingCall: 3, calls: [1, 2, 3, 4] },
-    { task: "precise-cell", status: "failed", unexpectedToolErrors: 2, calls: [1, 2] },
+    { task: "precise-cell", status: "failed", firstPassingCall: 2, reportedProposal: null, unexpectedToolErrors: 2, calls: [1, 2] },
     { task: "precise-cell", status: "infrastructure-error", calls: [] },
     { task: "select-document", status: "infrastructure-error", calls: [] },
   ]);
   expect(results[0]).toMatchObject({
     attempts: 3,
+    withPassingProposal: 2,
+    passingProposalWithoutReportedId: 1,
     evaluated: 2,
     passed: 1,
     failed: 1,
