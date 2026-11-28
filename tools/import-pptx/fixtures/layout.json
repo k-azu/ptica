@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "layout-2",
+      "sha256": "3eef9b7c24ffdb7ed3ffddaa920d54210c58c6dd8f4bd0c087458c8ae3c946a2",
+      "source": {
+        "kind": "layout",
+        "slides": 2
+      },
+      "expected": {
+        "slides": 2,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 16,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 2,
+        "placeholders": 0,
+        "characters": 16
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "入れ子・子座標原点・一様拡縮・回転・反転・グループの塗り継承",
+        "明度・彩度・透明度の順序付き変換"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "layout-20",
+      "sha256": "5d6887477b6154fced451b8045dc6f1bb7a8dc94b10b547336902a21568cf109",
+      "source": {
+        "kind": "layout",
+        "slides": 20
+      },
+      "expected": {
+        "slides": 20,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 160,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 20,
+        "placeholders": 0,
+        "characters": 171
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "入れ子・子座標原点・一様拡縮・回転・反転・グループの塗り継承",
+        "明度・彩度・透明度の順序付き変換"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "layout-100",
+      "sha256": "15c2ef63c1c16e6b6ce08bcd89fc9726e5707a9dd0fb53ee294b09dce746f369",
+      "source": {
+        "kind": "layout",
+        "slides": 100
+      },
+      "expected": {
+        "slides": 100,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 800,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 100,
+        "placeholders": 0,
+        "characters": 892
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "入れ子・子座標原点・一様拡縮・回転・反転・グループの塗り継承",
+        "明度・彩度・透明度の順序付き変換"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      }
+    },
+    {
+      "id": "group-text-6",
+      "sha256": "67dd5cc4138e72f7fa50f55e96defd3d0ac81764eba12fadadb616129c540378",
+      "source": {
+        "kind": "group-text",
+        "slides": 6
+      },
+      "expected": {
+        "slides": 6,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 6,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 18,
+        "placeholders": 0,
+        "characters": 84
+      },
+      "referencePdf": null,
+      "features": [
+        "座標倍率と文字・線の保存値を切り分けた合成資料。PowerPoint描画は未検証",
+        "等倍・半分・2倍・非一様拡縮・入れ子の相殺・保存済み文字縮小率",
+        "本文・明示改行・段落末尾・文字間隔・余白・固定/比例行間・箇条書き・矢印端"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "group-text-20",
+      "sha256": "f60219d448fff8870b6a6380b43039a55e013e793395b5362b7b6b738c70365f",
+      "source": {
+        "kind": "group-text",
+        "slides": 20
+      },
+      "expected": {
+        "slides": 20,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 20,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 60,
+        "placeholders": 0,
+        "characters": 291
+      },
+      "referencePdf": null,
+      "features": [
+        "座標倍率と文字・線の保存値を切り分けた合成資料。PowerPoint描画は未検証",
+        "等倍・半分・2倍・非一様拡縮・入れ子の相殺・保存済み文字縮小率",
+        "本文・明示改行・段落末尾・文字間隔・余白・固定/比例行間・箇条書き・矢印端"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "group-text-100",
+      "sha256": "425a0231ca74fc2f348bb6f816fd7c1c5def29a97daa8607dcf7419f8e55b46a",
+      "source": {
+        "kind": "group-text",
+        "slides": 100
+      },
+      "expected": {
+        "slides": 100,
+        "masters": 1,
+        "layouts": 1,
+        "shapes": 100,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 300,
+        "placeholders": 0,
+        "characters": 1492
+      },
+      "referencePdf": null,
+      "features": [
+        "座標倍率と文字・線の保存値を切り分けた合成資料。PowerPoint描画は未検証",
+        "等倍・半分・2倍・非一様拡縮・入れ子の相殺・保存済み文字縮小率",
+        "本文・明示改行・段落末尾・文字間隔・余白・固定/比例行間・箇条書き・矢印端"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      }
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/drawingml"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/extension-smartart"
+    },
+    {
+      "path": "packages/extension-chart"
+    },
+    {
+      "path": "packages/ooxml"
+    },
+    {
+      "path": "packages/renderer"
+    },
+    {
+      "path": "packages/llm-tools"
+    },
+    {
+      "path": "packages/text-editor"
+    },
+    {
+      "path": "packages/document"
+    },
+    {
+      "path": "packages/interaction"
+    },
+    {
+      "path": "packages/canvas"
+    },
+    {
+      "path": "packages/editor-ui"
+    },
+    {
+      "path": "packages/example-kpi"
+    },
+    {
+      "path": "packages/extension-bar-chart"
+    },
+    {
+      "path": "packages/extension-vega-lite"
+    },
+    {
+      "path": "packages/example-text-card"
+    },
+    {
+      "path": "packages/extension-office"
+    },
+    {
+      "path": "packages/sdk"
+    }
+  ]
+}

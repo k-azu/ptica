@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "powerpoint-image",
+      "sha256": "4ff51b76e674e792a845c632e44bc129b3598603119f8a262506418b6e62cf1e",
+      "source": {
+        "kind": "download",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Image_Small.pptx",
+        "license": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+        "usage": "取得元はMIT。個別素材の再配布確認は未完了のため、原本はout/に取得してローカル評価に使用しGitへ同梱しない。"
+      },
+      "expected": {
+        "application": "Microsoft Office PowerPoint",
+        "slides": 1,
+        "shapes": 1,
+        "pictures": 1,
+        "tables": 0,
+        "cells": 0,
+        "runs": 2,
+        "characters": 13,
+        "placeholders": 2,
+        "inheritedFrames": 1,
+        "masters": 1,
+        "layouts": 11,
+        "slideTexts": [
+          {
+            "part": "ppt/slides/slide1.xml",
+            "texts": ["Image ", "- Small"]
+          }
+        ]
+      },
+      "referencePdf": null,
+      "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Image_Small.pptx"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 6639,
+        "logicalPixels": 40832
+      }
+    },
+    {
+      "id": "powerpoint-text",
+      "sha256": "f6669e619a088bc4a451e5991a8bef9795e00589e4281102d1348238793c2f95",
+      "source": {
+        "kind": "download",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Text_100chars.pptx",
+        "license": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+        "usage": "取得元はMIT。個別素材の再配布確認は未完了のため、原本はout/に取得してローカル評価に使用しGitへ同梱しない。"
+      },
+      "expected": {
+        "application": "Microsoft Office PowerPoint",
+        "slides": 1,
+        "shapes": 2,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 3,
+        "characters": 113,
+        "placeholders": 2,
+        "inheritedFrames": 2,
+        "masters": 1,
+        "layouts": 11,
+        "slideTexts": [
+          {
+            "part": "ppt/slides/slide1.xml",
+            "texts": [
+              "Text: 100 characters",
+              "29% of slides created in a typical PowerPoint presentation contain only text",
+              "The percentage ha"
+            ]
+          }
+        ]
+      },
+      "referencePdf": null,
+      "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Text_100chars.pptx"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      }
+    },
+    {
+      "id": "powerpoint-table",
+      "sha256": "9bc9d6c5830d93e4e8c8e6ac8bf58c919692616432c53e5bb108415d6184ac46",
+      "source": {
+        "kind": "download",
+        "url": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/test/DocumentFormat.OpenXml.Tests.Assets/assets/TestDataStorage/v2FxTestFiles/presentation/Table_Small.pptx",
+        "license": "https://raw.githubusercontent.com/dotnet/Open-XML-SDK/431ab05cf160248cc3885a4a766026d4f8243792/LICENSE",
+        "usage": "取得元はMIT。個別素材の再配布確認は未完了のため、原本はout/に取得してローカル評価に使用しGitへ同梱しない。"
+      },
+      "expected": {
+        "application": "Microsoft Office PowerPoint",
+        "slides": 1,
+        "shapes": 1,
+        "pictures": 0,
+        "tables": 1,
+        "cells": 18,
+        "runs": 18,
+        "characters": 132,
+        "placeholders": 2,
+        "inheritedFrames": 1,
+        "masters": 1,
+        "layouts": 11,
+        "slideTexts": [
+          {
+            "part": "ppt/slides/slide1.xml",
+            "texts": [
+              "Small Table",
+              "Major",
+              "Minor",
+              "Office Theme",
+              "Cambria",
+              "Calibri",
+              "Atrium",
+              "Rockwell",
+              "Rockwell",
+              "Metro",
+              "Consolas",
+              "Corbel",
+              "Concourse",
+              "Arial",
+              "Arial",
+              "Civic",
+              "Arial",
+              "Times New Roman"
+            ]
+          }
+        ]
+      },
+      "referencePdf": null,
+      "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Table_Small.pptx"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      }
+    },
+    {
+      "id": "shared-20",
+      "sha256": "e7a629a3895cc28b64bbd222b190331cecc310a5b68ab51d6772fcb430a84165",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 0,
+        "cells": 0,
+        "runs": 1800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-40",
+      "sha256": "7235a29110059753db68b6e392440d90cefc35e3c25c933b917cd16cf219e2d7",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 40,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 40,
+        "shapes": 1200,
+        "pictures": 40,
+        "tables": 0,
+        "cells": 0,
+        "runs": 3600,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "40枚", "画像共有"],
+      "budget": {
+        "readMs": 500,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-80",
+      "sha256": "f7d0f7a7a6d70e4865b93ba09920d8284540c395d0f59d25fc19e213d193cb51",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 80,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 80,
+        "shapes": 2400,
+        "pictures": 80,
+        "tables": 0,
+        "cells": 0,
+        "runs": 7200,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "80枚", "画像共有"],
+      "budget": {
+        "readMs": 1000,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-100",
+      "sha256": "38da7d6ac873c33dd96b2c2072dc2f118012404f3267c274ab8e01061085a8b3",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 0,
+        "cells": 0,
+        "runs": 9000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有"],
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "unique-20",
+      "sha256": "fef21a45b5605ee26c00f8a5095eb02aad2c9fc6d23acbe0668d6ad87bc3eb16",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "unique",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 0,
+        "cells": 0,
+        "runs": 1800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像非共有"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 20,
+        "bytes": 4494299,
+        "logicalPixels": 1310720
+      }
+    },
+    {
+      "id": "unique-100",
+      "sha256": "a9e2b19f0f9552ac6ec8dbbfefbcb3eb2e3ff9e96aa871e026ac0b48abc4f44d",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "unique",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 0,
+        "cells": 0,
+        "runs": 9000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像非共有"],
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 100,
+        "bytes": 22470817,
+        "logicalPixels": 6553600
+      }
+    },
+    {
+      "id": "table-20",
+      "sha256": "9f0d134efbec60d443a6c353ace6e505be4f2b459c274f9760b182f349518cd1",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "shared",
+          "table": true
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 20,
+        "cells": 1000,
+        "runs": 2800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-100",
+      "sha256": "e9efe30976a5caeb44b5069e36da2a80407b5d55c0471bc2c9deff86ae4f3ada",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "shared",
+          "table": true
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 100,
+        "cells": 5000,
+        "runs": 14000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表"],
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-style-20",
+      "sha256": "8e0c98624e8600a125e80a627adabcb5d0376f84ed5977a95220effa5220931c",
+      "source": {
+        "kind": "table-style",
+        "slides": 20
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 20,
+        "cells": 1000,
+        "runs": 2800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-style-100",
+      "sha256": "b7405a416662bfd3479634ff4363934039df7d4828bc803f723e4ed0b6f19ac6",
+      "source": {
+        "kind": "table-style",
+        "slides": 100
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 100,
+        "cells": 5000,
+        "runs": 14000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      },
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    }
+  ]
+}

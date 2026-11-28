@@ -1,0 +1,732 @@
+{
+  "source": "Windows版PowerPointの標準箇条書き・段落番号ボタンとSlide.Export PNG",
+  "references": [
+    {
+      "pptxSha256": "81960bb72201afdfe6725dc2573111979b90c7b8f4974beb8ae09a51b3c9aa61",
+      "pngSha256": [
+        "f0c0a7cbc53bc5c725263de781960c1f5b2a071f9ca59b24d403be97519f0dbb",
+        "fd88a076fe9549f5e65304b6ab26567c23dfa9fad6b7d1caad5dcafd0df4205c",
+        "e88cbf6d36d24931355d7e9eb943e8fff48556eb4c4cbc05e935cf6b0201c220",
+        "31f7e23eec52d959d47d4d3321572746161963415ad2a494fde563d7e6c8c83f",
+        "fa95a93d2dc6b925b0c162fb4e6df375b164c6560db9ce3c73e46b6b28397ffc",
+        "9a21515ddb7fbf15b56af8bece22ee9fd323e056b1fe6fc81b18684c7f8f74ff",
+        "73e681dda16e91c3b41c165ec973f26df00f15f8a11023cf7abccb42f95f9e61"
+      ]
+    },
+    {
+      "pptxSha256": "49523bcc60d60ccbe9c160e8af314bee07c43b0b6e9a35030c31e19180d971b9",
+      "pngSha256": [
+        "7cf0096aa19bba924117dba37f2cb943834496438a9f9816208c64a915f8d0ec",
+        "f3114b069ae2e57041abf28beb8f8ae7b70ea245cf85ac2021779d4897c7d426",
+        "2b5a590e3d546510a3e97717e9ba50b359970ee7ec172db7ef4c3a6154a1dc68",
+        "0018c0e34cd76fcfcd1fb4dab5ddbff88c2f0481eb3387d792edabc68651d95a",
+        "06b433b801490d350e0f0d2bf824db3d33d223ddf651b22a478d420c8635c4a7",
+        "8e5c9ee53d20fc257bdef7d9a27bff94a52666f61926bc83cc08623678c95616",
+        "e212d3e487927bf5325c63fcf9fdaf0c3767047423683a3d3db918f86a4753ad",
+        "66bff3dd1d5f4e703972b85ef046d465c96d93dfe517b7e9f0aae8c597505168",
+        "6aa160c8ea25d23f6e07b20fd1d289ddd0b7f32738edcf584315adca9090182d"
+      ]
+    },
+    {
+      "pptxSha256": "f4bbf179f42c6a9b446617b65c708ab8c922df17970c75ad9c5a18814192b6d3",
+      "pngSha256": [
+        "1da942dbab64092d62a81835b3533eaeebbfc04ca18a95a1070dccf58860dca2",
+        "79df01b9769ddbb276cdb0fd2ea1015ba2acfba2710f621185010337c29630c6",
+        "3a1891be63d61bb3d865771a8461b38dac24b33b203674999d1a63769f04ad95",
+        "8f39692905df6822e6024990f8bd17d1fb1678700b20e89b94774caafcb01f6b",
+        "3543cc65b699edfc7d65eb78f15c73256c9c1f61b2c7111f50cc043a6d6f1ff9",
+        "3e3e7a7b7c78ab1fd4b68a6e37598b4636fb989307cdd84ed60865988f576204"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "char-Arial-800",
+      "kind": "char",
+      "font": "Arial",
+      "size": 800,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-900",
+      "kind": "char",
+      "font": "Arial",
+      "size": 900,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-1000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1000,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-1100",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1100,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-1200",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1200,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-1300",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1300,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1400,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1500",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1500,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1600,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1700",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1700,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1800",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1800,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1900",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1900,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2000,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2100",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2100,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2200",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2200,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2300",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2300,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2400,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2500",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2500,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2600,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-2700",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2700,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-2800",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2800,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3000,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3200",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3200,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3400,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3600,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-Arial-4000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4000,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-Arial-4200",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4200,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-Arial-4400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4400,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-Arial-4600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4600,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-4800",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4800,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5000,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5400,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-6000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 6000,
+      "marginLeft": 857250,
+      "indent": -857250
+    },
+    {
+      "id": "char-Arial-7200",
+      "kind": "char",
+      "font": "Arial",
+      "size": 7200,
+      "marginLeft": 857250,
+      "indent": -857250
+    },
+    {
+      "id": "char-Arial-100",
+      "kind": "char",
+      "font": "Arial",
+      "size": 100,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-400",
+      "kind": "char",
+      "font": "Arial",
+      "size": 400,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 600,
+      "marginLeft": 171450,
+      "indent": -171450
+    },
+    {
+      "id": "char-Arial-1201",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1201,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Arial-1801",
+      "kind": "char",
+      "font": "Arial",
+      "size": 1801,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Arial-2501",
+      "kind": "char",
+      "font": "Arial",
+      "size": 2501,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3499",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3499,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-3500",
+      "kind": "char",
+      "font": "Arial",
+      "size": 3500,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "char-Arial-4499",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4499,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-4500",
+      "kind": "char",
+      "font": "Arial",
+      "size": 4500,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5499",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5499,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5500",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5500,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-7201",
+      "kind": "char",
+      "font": "Arial",
+      "size": 7201,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-8000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 8000,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-10000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 10000,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-10100",
+      "kind": "char",
+      "font": "Arial",
+      "size": 10100,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-20000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 20000,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-20100",
+      "kind": "char",
+      "font": "Arial",
+      "size": 20100,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-40000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 40000,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Arial-400000",
+      "kind": "char",
+      "font": "Arial",
+      "size": 400000,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "char-Calibri-1800",
+      "kind": "char",
+      "font": "Calibri",
+      "size": 1800,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Calibri-2400",
+      "kind": "char",
+      "font": "Calibri",
+      "size": 2400,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Calibri-3600",
+      "kind": "char",
+      "font": "Calibri",
+      "size": 3600,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-Cambria-1800",
+      "kind": "char",
+      "font": "Cambria",
+      "size": 1800,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-Cambria-2400",
+      "kind": "char",
+      "font": "Cambria",
+      "size": 2400,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-Cambria-3600",
+      "kind": "char",
+      "font": "Cambria",
+      "size": 3600,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-メイリオ-1800",
+      "kind": "char",
+      "font": "メイリオ",
+      "size": 1800,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-メイリオ-2400",
+      "kind": "char",
+      "font": "メイリオ",
+      "size": 2400,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-メイリオ-3600",
+      "kind": "char",
+      "font": "メイリオ",
+      "size": 3600,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "char-游ゴシック-1800",
+      "kind": "char",
+      "font": "游ゴシック",
+      "size": 1800,
+      "marginLeft": 285750,
+      "indent": -285750
+    },
+    {
+      "id": "char-游ゴシック-2400",
+      "kind": "char",
+      "font": "游ゴシック",
+      "size": 2400,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "char-游ゴシック-3600",
+      "kind": "char",
+      "font": "游ゴシック",
+      "size": 3600,
+      "marginLeft": 571500,
+      "indent": -571500
+    },
+    {
+      "id": "number-Arial-1200",
+      "kind": "number",
+      "font": "Arial",
+      "size": 1200,
+      "marginLeft": 228600,
+      "indent": -228600
+    },
+    {
+      "id": "number-Arial-1201",
+      "kind": "number",
+      "font": "Arial",
+      "size": 1201,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "number-Arial-1800",
+      "kind": "number",
+      "font": "Arial",
+      "size": 1800,
+      "marginLeft": 342900,
+      "indent": -342900
+    },
+    {
+      "id": "number-Arial-1801",
+      "kind": "number",
+      "font": "Arial",
+      "size": 1801,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "number-Arial-2500",
+      "kind": "number",
+      "font": "Arial",
+      "size": 2500,
+      "marginLeft": 457200,
+      "indent": -457200
+    },
+    {
+      "id": "number-Arial-2501",
+      "kind": "number",
+      "font": "Arial",
+      "size": 2501,
+      "marginLeft": 514350,
+      "indent": -514350
+    },
+    {
+      "id": "number-Arial-3500",
+      "kind": "number",
+      "font": "Arial",
+      "size": 3500,
+      "marginLeft": 514350,
+      "indent": -514350
+    },
+    {
+      "id": "number-Arial-3501",
+      "kind": "number",
+      "font": "Arial",
+      "size": 3501,
+      "marginLeft": 742950,
+      "indent": -742950
+    },
+    {
+      "id": "number-Arial-4400",
+      "kind": "number",
+      "font": "Arial",
+      "size": 4400,
+      "marginLeft": 742950,
+      "indent": -742950
+    },
+    {
+      "id": "number-Arial-4401",
+      "kind": "number",
+      "font": "Arial",
+      "size": 4401,
+      "marginLeft": 914400,
+      "indent": -914400
+    },
+    {
+      "id": "number-Arial-5500",
+      "kind": "number",
+      "font": "Arial",
+      "size": 5500,
+      "marginLeft": 914400,
+      "indent": -914400
+    },
+    {
+      "id": "number-Arial-5501",
+      "kind": "number",
+      "font": "Arial",
+      "size": 5501,
+      "marginLeft": 914400,
+      "indent": -914400
+    },
+    {
+      "id": "number-Arial-5600",
+      "kind": "number",
+      "font": "Arial",
+      "size": 5600,
+      "marginLeft": 914400,
+      "indent": -914400
+    },
+    {
+      "id": "number-Arial-5601",
+      "kind": "number",
+      "font": "Arial",
+      "size": 5601,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "number-Arial-7200",
+      "kind": "number",
+      "font": "Arial",
+      "size": 7200,
+      "marginLeft": 1143000,
+      "indent": -1143000
+    },
+    {
+      "id": "number-Arial-7201",
+      "kind": "number",
+      "font": "Arial",
+      "size": 7201,
+      "marginLeft": 1371600,
+      "indent": -1371600
+    },
+    {
+      "id": "number-Arial-10000",
+      "kind": "number",
+      "font": "Arial",
+      "size": 10000,
+      "marginLeft": 1371600,
+      "indent": -1371600
+    },
+    {
+      "id": "char-Arial-5599",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5599,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5600",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5600,
+      "marginLeft": 685800,
+      "indent": -685800
+    },
+    {
+      "id": "char-Arial-5601",
+      "kind": "char",
+      "font": "Arial",
+      "size": 5601,
+      "marginLeft": 857250,
+      "indent": -857250
+    }
+  ]
+}

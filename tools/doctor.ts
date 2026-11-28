@@ -1,0 +1,40 @@
+// 環境の不足はテストの期待値を変える前に直す。端末情報は追跡ファイルへ保存しない。
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { prepareValidator } from "./ooxml-validate/global-setup.ts";
+
+export function versionMatches(actual: string, required: string): boolean {
+  const version = actual.trim().replace(/^v/, "");
+  return version === required || (!required.includes(".") && version.startsWith(`${required}.`));
+}
+
+export function doctor(root: string, integration = false, options: { toolsOnly?: boolean } = {}): void {
+  const config = readFileSync(resolve(root, "mise.toml"), "utf8");
+  for (const tool of ["node", "pnpm", ...(integration ? ["dotnet", "prek"] : [])]) {
+    const required = config.match(new RegExp(`^${tool} = "([^"\n]+)"`, "m"))?.[1];
+    const run = spawnSync(tool, ["--version"], { cwd: root, encoding: "utf8", timeout: 15_000 });
+    if (!required || run.status !== 0 || !versionMatches((run.stdout ?? "").replace(/^prek /, ""), required)) {
+      throw new Error(
+        `${tool}の指定版を利用できません。mise install 後、mise exec -- pnpm doctor${integration ? " --integration" : ""} で確認してください。`,
+      );
+    }
+  }
+  for (const pkg of ["vitest", "typescript", "@biomejs/biome"]) {
+    if (!existsSync(resolve(root, "node_modules", pkg, "package.json"))) {
+      throw new Error("依存が不足しています。mise exec -- pnpm install --frozen-lockfile を実行してください。");
+    }
+  }
+  // pnpm checkでは準備をVitestのglobalSetupへ集約する。単独の環境修復ではここで準備する。
+  if (integration && !options.toolsOnly) prepareValidator();
+}
+
+if (import.meta.main) {
+  try {
+    doctor(process.cwd(), process.argv.includes("--integration"), { toolsOnly: process.argv.includes("--tools-only") });
+    console.log("検証に必要な環境を確認しました。");
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+  }
+}

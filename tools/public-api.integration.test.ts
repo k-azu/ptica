@@ -1,0 +1,28 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { publicApi, SUBPATH_AUDIENCE, subpathEntries } from "./public-api.ts";
+
+it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
+  const api = publicApi();
+  for (const entry of ["@ptica/core", "@ptica/core/engine"]) expect(api[entry]).toContain("scanSlideIssues");
+  expect(api).toEqual(JSON.parse(readFileSync("tools/public-api.json", "utf8")));
+}, 120_000);
+
+it("基本のCanvasとSDKを組み込むアプリの実行時依存が標準UIやOffice拡張を要求しない", () => {
+  const packages = new Set(["canvas", "sdk"]);
+  for (const name of packages) {
+    const manifest = JSON.parse(readFileSync(`packages/${name}/package.json`, "utf8"));
+    for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.peerDependencies })) {
+      if (dependency.startsWith("@ptica/")) packages.add(dependency.slice("@ptica/".length));
+    }
+  }
+  expect([...packages].filter((name) => name === "editor-ui" || name.startsWith("extension-"))).toEqual([]);
+});
+
+it("公開する全てのサブパスに利用者を決めている", () => {
+  const paths = subpathEntries().map(([path]) => path);
+  expect(paths).toContain("@ptica/core/engine");
+  expect(paths).toContain("@ptica/renderer/adapter");
+  expect(paths.filter((path) => !(path in SUBPATH_AUDIENCE))).toEqual([]);
+  expect(Object.keys(SUBPATH_AUDIENCE).filter((path) => !paths.includes(path))).toEqual([]);
+});

@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "digital-intro",
+      "title": "お手軽導入編",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_01.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/345e25bc/20240527_resources_open_data_materials-for-learning_text_01.pptx",
+        "sha256": "f48b0e0a7d8c8105b5539d727070d29620c2d359e2abb1d7fb7a75c79c1d4175"
+      },
+      "pdf": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_02.pdf",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/a4ba69c0/20240527_resources_open_data_materials-for-learning_text_02.pdf",
+        "sha256": "7c1717860775b0db242fb37c581e45bbd67806ff8b915c8c3c17f8e3ff28dc3d"
+      },
+      "slides": 30,
+      "hiddenSlides": [20],
+      "pages": 29,
+      "producer": "Microsoft® PowerPoint® for Microsoft 365"
+    },
+    {
+      "id": "digital-basic",
+      "title": "初級編",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_03.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/a4a16866/20240527_resources_open_data_materials-for-learning_text_03.pptx",
+        "sha256": "5e5b57193244f18b1fc783c98862d61bb4696afba8608fe034128d3f018a4f0f"
+      },
+      "pdf": {
+        "file": "digital-20240527_resources_open_data_materials-for-learning_text_04.pdf",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/85885959/20240527_resources_open_data_materials-for-learning_text_04.pdf",
+        "sha256": "ce098ed453a25fb3ceaf8c599529d2524178dfa3a488aea9c6a130bb54c4ed6e"
+      },
+      "slides": 49,
+      "hiddenSlides": [30],
+      "pages": 48,
+      "producer": "Microsoft® PowerPoint® for Microsoft 365"
+    },
+    {
+      "id": "digital-workshop",
+      "title": "ワークショップカタログ集",
+      "author": "デジタル庁",
+      "source": "https://www.digital.go.jp/resources/open_data/materials-for-learning",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "pptx": {
+        "file": "digital-20230330_resources_open_data_materials-for-learning_catalog_06.pptx",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/8d792100/20230330_resources_open_data_materials-for-learning_catalog_06.pptx",
+        "sha256": "ff27a38668e0201328e82ddf0d62339ae18da5d47f223e141abd7a6395d42cb2"
+      },
+      "pdf": {
+        "file": "digital-20230330_resources_open_data_materials-for-learning_catalog_06.pdf",
+        "url": "https://www.digital.go.jp/assets/contents/node/basic_page/field_ref_resources/651e3f74-9a8e-4797-98e9-97f17b0dcce7/b19755ad/20230330_resources_open_data_materials-for-learning_catalog_06.pdf",
+        "sha256": "c0eb855f434eccd23028b1bf91ee57656daf2d16ceda091e8912cb17b3a0beff"
+      },
+      "slides": 66,
+      "hiddenSlides": [],
+      "pages": 66,
+      "producer": "Microsoft® PowerPoint® for Microsoft 365"
+    },
+    {
+      "id": "hci-motivation",
+      "title": "HCI Motivation",
+      "author": "Albrecht Schmidt / HCI Lecture",
+      "source": "https://hci-lecture.org/introduction/",
+      "license": "CC-BY-SA-4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "pptx": {
+        "file": "hci-motivation.pptx",
+        "url": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pptx",
+        "sha256": "e495c3b39a63fd00e8c73d345c5bc1de7644072fe8ee3e136f519f783a4766be"
+      },
+      "pdf": {
+        "file": "hci-motivation.pdf",
+        "url": "https://hci-lecture.de/HCI/topics/intro/01-Motivation/Motivation20200413.pdf",
+        "sha256": "c5c94466bbf338ea8c4a3a1fd5c6adfd2a900fd024b06165b0b62cb670c0f4ab"
+      },
+      "slides": 24,
+      "hiddenSlides": [],
+      "pages": 24,
+      "producer": "Microsoft® PowerPoint® 2016"
+    }
+  ]
+}

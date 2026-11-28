@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "inheritance-4",
+      "sha256": "53b5dbf79eba53ab90a37c5e37f62aaf3c4159a6d58f19806f9c8339e3e360da",
+      "source": {
+        "kind": "inheritance",
+        "slides": 4
+      },
+      "expected": {
+        "slides": 4,
+        "masters": 2,
+        "layouts": 2,
+        "shapes": 12,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 16,
+        "placeholders": 12,
+        "characters": 116
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "2マスター・2レイアウト・2テーマ",
+        "数値idx・位置の部分継承・段落レベル・日本語Jpanフォント",
+        "明示false・0・noFill・線端の部分指定"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "inheritance-20",
+      "sha256": "4805723afd1a517bcfb21c3657f1f083f89812b9975c9715f547804bbf6f0733",
+      "source": {
+        "kind": "inheritance",
+        "slides": 20
+      },
+      "expected": {
+        "slides": 20,
+        "masters": 2,
+        "layouts": 2,
+        "shapes": 60,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 80,
+        "placeholders": 60,
+        "characters": 591
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "2マスター・2レイアウト・2テーマ",
+        "数値idx・位置の部分継承・段落レベル・日本語Jpanフォント",
+        "明示false・0・noFill・線端の部分指定"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 250,
+        "peakRssMiB": 256
+      }
+    },
+    {
+      "id": "inheritance-100",
+      "sha256": "3ea83cc1ad0ac51a3c4b7898d1ced13d9ef2704cb4a7543952b0d2e2e19b4816",
+      "source": {
+        "kind": "inheritance",
+        "slides": 100
+      },
+      "expected": {
+        "slides": 100,
+        "masters": 2,
+        "layouts": 2,
+        "shapes": 300,
+        "pictures": 0,
+        "tables": 0,
+        "cells": 0,
+        "runs": 400,
+        "placeholders": 300,
+        "characters": 2992
+      },
+      "referencePdf": null,
+      "features": [
+        "仕様から組み立てた合成資料。PowerPoint描画は未検証",
+        "2マスター・2レイアウト・2テーマ",
+        "数値idx・位置の部分継承・段落レベル・日本語Jpanフォント",
+        "明示false・0・noFill・線端の部分指定"
+      ],
+      "media": {
+        "parts": 0,
+        "bytes": 0,
+        "logicalPixels": 0
+      },
+      "budget": {
+        "readMs": 1250,
+        "peakRssMiB": 512
+      }
+    }
+  ]
+}

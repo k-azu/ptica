@@ -1,0 +1,68 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { expect, it } from "vitest";
+import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
+import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { publicPairPages, selectPublicPairPages } from "./public-pairs.ts";
+
+function fixture(show: string) {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("one"), createSlide("hidden"), createSlide("three")];
+  const files = unzipSync(exportPptx(deck).data);
+  const path = "ppt/slides/slide2.xml";
+  files[path] = strToU8(strFromU8(files[path]!).replace("<p:sld ", `<p:sld show="${show}" `));
+  return { deck, bytes: zipSync(files) };
+}
+
+it.each(["0", "false"])("show=%sのスライドだけを除き、原本のページ順序を固定する", (show) => {
+  const { deck, bytes } = fixture(show);
+  const pages = publicPairPages(bytes, { slides: 3, hiddenSlides: [2], pages: 2 });
+  expect(pages).toEqual([1, 3]);
+  const selected = selectPublicPairPages(deck, pages);
+  expect(selected.slides.map((s) => s.id)).toEqual(["one", "three"]);
+  expect(selected.slides[1]).toBe(deck.slides[2]);
+  expect(deck.slides).toHaveLength(3);
+});
+
+it("枚数や非表示位置が変わった資料を同じ参照へ割り当てない", () => {
+  const { bytes } = fixture("0");
+  for (const record of [
+    { slides: 4, hiddenSlides: [2], pages: 3 },
+    { slides: 3, hiddenSlides: [1], pages: 2 },
+    { slides: 3, hiddenSlides: [2], pages: 3 },
+  ])
+    expect(() => publicPairPages(bytes, record)).toThrow(/一致しません/);
+});
+
+it("存在しないスライドを空の比較として成功させない", () => {
+  expect(() => selectPublicPairPages(createEmptyDeck(), [1])).toThrow(/スライドがありません/);
+});
+
+it("原本のハッシュ不一致を失敗として保存し、以前の比較レポートを残さない", () => {
+  const directory = mkdtempSync(join(tmpdir(), "cupptx-public-pair-"));
+  const output = join(directory, "output");
+  const caseOutput = join(output, "hci-motivation");
+  try {
+    mkdirSync(caseOutput, { recursive: true });
+    writeFileSync(join(directory, "hci-motivation.pptx"), "原本とは違う内容");
+    writeFileSync(join(caseOutput, "report.json"), '{"passed":true}');
+    writeFileSync(join(caseOutput, "report.html"), "以前の成功");
+    const run = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("public-pairs-check.ts", import.meta.url)), "--source", directory, "--out", output, "--id", "hci-motivation"],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(1);
+    const result = JSON.parse(readFileSync(join(caseOutput, "result.json"), "utf8"));
+    expect(result).toMatchObject({ imported: false, completed: false, passed: false, failedStage: "source" });
+    expect(result.error).toContain("ハッシュが一致しません");
+    expect(existsSync(join(caseOutput, "report.json"))).toBe(false);
+    expect(existsSync(join(caseOutput, "report.html"))).toBe(false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

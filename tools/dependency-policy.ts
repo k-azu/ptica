@@ -1,0 +1,220 @@
+// パッケージ間の依存の向きの方針。各 package.json の宣言と、本体コード・試験・作例の import を照合する。
+// 方針の正本はここと tools/dependency-policy.integration.test.ts。違反の一覧だけを返し、修正はしない。
+import { existsSync, globSync, readFileSync } from "node:fs";
+import { dirname, posix, relative, resolve } from "node:path";
+
+export interface WorkspacePackage {
+  /** リポジトリ相対のディレクトリ（packages/core など）。 */
+  dir: string;
+  name: string;
+  /** dependencies と peerDependencies。実行時に解決される依存。 */
+  runtime: Set<string>;
+  /** peerDependenciesMeta で optional とした依存。 */
+  optional: Set<string>;
+  dev: Set<string>;
+  /** exports の公開パス（"." や "./ui"）からリポジトリ相対のファイルへの対応。 */
+  exports: Map<string, string>;
+  /** tsconfig.json の references が指すパッケージ名。 */
+  references: Set<string>;
+}
+
+export type FileRole = "source" | "test" | "example";
+
+export interface ImportEdge {
+  /** リポジトリ相対の import 元ファイル。 */
+  file: string;
+  role: FileRole;
+  /** import した指定子（@ptica/core/engine、./model.ts など）。 */
+  specifier: string;
+  /** ワークスペース内のパッケージを指すときのパッケージ名。 */
+  target?: string;
+  /** 相対 import の解決先（リポジトリ相対）。 */
+  resolved?: string;
+}
+
+export function workspacePackages(root: string): WorkspacePackage[] {
+  return globSync(["packages/*/package.json", "apps/*/package.json"], { cwd: root })
+    .map((file) => file.replaceAll("\\", "/"))
+    .sort()
+    .map((file) => {
+      const dir = posix.dirname(file);
+      const json = JSON.parse(readFileSync(resolve(root, file), "utf8"));
+      const keys = (value: unknown) => Object.keys((value ?? {}) as object);
+      const exports = new Map<string, string>();
+      const raw = json.exports;
+      if (typeof raw === "string") exports.set(".", posix.join(dir, raw));
+      else
+        for (const [path, target] of Object.entries(raw ?? {})) if (typeof target === "string") exports.set(path, posix.join(dir, target));
+      return {
+        dir,
+        name: json.name as string,
+        runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
+        optional: new Set(
+          Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
+            (meta as { optional?: boolean }).optional ? [name] : [],
+          ),
+        ),
+        dev: new Set(keys(json.devDependencies)),
+        exports,
+        references: new Set<string>(),
+      };
+    })
+    .map((pkg, _, all) => {
+      const tsconfig = resolve(root, pkg.dir, "tsconfig.json");
+      if (!existsSync(tsconfig)) return pkg;
+      // tsconfig はコメントを含まない JSON として書かれている。
+      const json = JSON.parse(readFileSync(tsconfig, "utf8")) as { references?: { path: string }[] };
+      for (const { path } of json.references ?? []) {
+        const dir = posix.normalize(posix.join(pkg.dir, path));
+        const target = all.find((other) => other.dir === dir);
+        if (target) pkg.references.add(target.name);
+      }
+      return pkg;
+    });
+}
+
+const IMPORT =
+  /(?:^|[^\w.$])(?:import|export)\s*(?:type\s+)?(?:[\w*${}\s,]+?\s+from\s+)?["']([^"']+)["']|(?:^|[^\w.$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+/** 文字列・コメントを厳密に読まない近似。テンプレート文字列内のコードも import として数える。 */
+export function importSpecifiers(text: string): string[] {
+  const found: string[] = [];
+  for (const match of text.matchAll(IMPORT)) found.push((match[1] ?? match[2])!);
+  return found;
+}
+
+function role(path: string): FileRole {
+  if (/\.test\.ts$/.test(path) || /\/test\//.test(path)) return "test";
+  if (/^packages\/[^/]+\/examples\//.test(path)) return "example";
+  return "source";
+}
+
+export function importEdges(root: string, packages: WorkspacePackage[]): ImportEdge[] {
+  const names = packages.map((pkg) => pkg.name).sort((a, b) => b.length - a.length);
+  const edges: ImportEdge[] = [];
+  for (const pkg of packages) {
+    const files = globSync([`${pkg.dir}/src/**/*.{ts,tsx,mts}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`], { cwd: root })
+      .map((file) => file.replaceAll("\\", "/"))
+      .filter((file) => !file.includes("/node_modules/") && !file.endsWith(".d.ts"))
+      .sort();
+    for (const file of files) {
+      for (const specifier of importSpecifiers(readFileSync(resolve(root, file), "utf8"))) {
+        const edge: ImportEdge = { file, role: role(file), specifier };
+        if (specifier.startsWith(".")) {
+          edge.resolved = relative(root, resolve(root, dirname(file), specifier)).replaceAll("\\", "/");
+          const owner = packages.find((other) => edge.resolved!.startsWith(`${other.dir}/`));
+          if (owner && owner !== pkg) edge.target = owner.name;
+        } else {
+          const target = names.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+          if (target) edge.target = target;
+        }
+        edges.push(edge);
+      }
+    }
+  }
+  return edges;
+}
+
+/** 本体コードの公開入口から、相対 import を辿って届くファイルの集合。 */
+export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> {
+  const byFile = new Map<string, ImportEdge[]>();
+  for (const edge of edges)
+    if (edge.role === "source" && edge.resolved && !edge.target) byFile.set(edge.file, [...(byFile.get(edge.file) ?? []), edge]);
+  const seen = new Set<string>();
+  const stack = [entry];
+  while (stack.length > 0) {
+    const file = stack.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const edge of byFile.get(file) ?? []) stack.push(edge.resolved!);
+  }
+  return seen;
+}
+
+const UI_ONLY = "@ptica/editor-ui";
+// canvas などのDOM上の編集部品は、どの拡張を組み合わせるかをホストへ任せる。
+const EXTENSION_FREE = ["@ptica/canvas", "@ptica/interaction", "@ptica/text-editor", "@ptica/document"];
+// 最下層。core は drawingml だけに依存し、drawingml はワークスペースのどこにも依存しない。
+const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/core": ["@ptica/drawingml"] };
+
+const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
+const isExtension = (name: string) => /^@ptica\/extension-/.test(name);
+
+/** roles で import と宣言を照合するファイルの種類を選ぶ。試験・作例は devDependencies も宣言として数える。 */
+export function dependencyViolations(
+  packages: WorkspacePackage[],
+  edges: ImportEdge[],
+  roles: readonly FileRole[] = ["source", "test", "example"],
+): string[] {
+  const failures: string[] = [];
+  const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
+  for (const pkg of packages) {
+    const workspace = (deps: Set<string>) => [...deps].filter((name) => byName.has(name));
+    const runtime = workspace(pkg.runtime);
+    // 1. 宣言の向き
+    if (pkg.name in BASE) {
+      const extra = runtime.filter((name) => !BASE[pkg.name]!.includes(name));
+      if (extra.length > 0) failures.push(`${pkg.name}: 依存できるのは [${BASE[pkg.name]!.join(", ")}] だけです（${extra.join(", ")}）`);
+    }
+    if (!isApp(pkg) && pkg.name !== UI_ONLY && pkg.runtime.has(UI_ONLY) && !pkg.optional.has(UI_ONLY))
+      failures.push(`${pkg.name}: ${UI_ONLY} は参考実装です。apps 以外は省略可能な peerDependency にしてください`);
+    if (EXTENSION_FREE.includes(pkg.name))
+      for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: 拡張 ${name} に依存しないでください`);
+    // 2. tsc -b の references は、本体コードが import するパッケージと一致させる（試験は対象外）。
+    // apps は tsc -p で型検査し、references は先に作るパッケージの指定にだけ使う。
+    if (!isApp(pkg)) {
+      const imported = new Set(
+        edges.flatMap((edge) =>
+          edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`) ? [edge.target] : [],
+        ),
+      );
+      for (const name of imported)
+        if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json の references に ${name} がありません`);
+      for (const name of pkg.references)
+        if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: tsconfig.json の references の ${name} が dependencies にありません`);
+    }
+  }
+  // 3. import と宣言の一致
+  for (const edge of edges) {
+    if (!edge.target || !roles.includes(edge.role)) continue;
+    const pkg = packages.find((other) => edge.file.startsWith(`${other.dir}/`))!;
+    if (edge.target === pkg.name) continue;
+    // 試験・作例は別パッケージの作例などを相対パスで読んでよいが、そのパッケージへの依存は宣言する。
+    if (edge.specifier.startsWith(".") && edge.role === "source") {
+      failures.push(`${edge.file}: 別パッケージのファイルを相対パスで import しています（${edge.specifier}）`);
+      continue;
+    }
+    const declared = edge.role === "source" ? pkg.runtime : new Set([...pkg.runtime, ...pkg.dev]);
+    if (!declared.has(edge.target)) failures.push(`${edge.file}: ${edge.target} を import していますが package.json に宣言がありません`);
+    if (edge.role === "source" && EXTENSION_FREE.includes(pkg.name) && isExtension(edge.target))
+      failures.push(`${edge.file}: 拡張 ${edge.target} を import しないでください`);
+  }
+  // 4. 省略可能にした参考実装へ、ui 以外の入口から届かない。
+  for (const pkg of packages) {
+    if (!pkg.optional.has(UI_ONLY)) continue;
+    for (const [path, entry] of pkg.exports) {
+      if (path === "./ui" || path.startsWith("./ui/")) continue;
+      const files = reachableFiles(entry, edges);
+      for (const edge of edges)
+        if (files.has(edge.file) && edge.role === "source" && edge.target === UI_ONLY)
+          failures.push(`${pkg.name}: 入口 ${path} から ${edge.file} を通じて ${UI_ONLY} を import しています`);
+    }
+  }
+  // 5. 本体コードの依存に循環がない。
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const visit = (name: string, path: string[]) => {
+    if (done.has(name)) return;
+    if (visiting.has(name)) {
+      failures.push(`依存が循環しています: ${[...path.slice(path.indexOf(name)), name].join(" → ")}`);
+      return;
+    }
+    visiting.add(name);
+    for (const next of byName.get(name)!.runtime)
+      if (byName.has(next) && !byName.get(name)!.optional.has(next)) visit(next, [...path, name]);
+    visiting.delete(name);
+    done.add(name);
+  };
+  for (const pkg of packages) visit(pkg.name, []);
+  return failures;
+}

@@ -1,0 +1,26 @@
+// CIで検証のプロセスが終わらないとき、親を生かしているもの（子プロセス・ソケット・タイマー）を出力して失敗させる。
+// 手順の時間の上限まで待たずに、止まった原因の手がかりを残す。
+// CIでは tools/guard-run.ts が子に読み込ませる。HANG_GUARD_SECONDS で待つ秒数を変える。
+const seconds = Number(process.env.HANG_GUARD_SECONDS ?? 180);
+// NODE_OPTIONS は pnpm や開発サーバーにも引き継がれる。検証のスクリプト（tools/ の .ts）にだけ効かせる。
+const target = /[\\/]tools[\\/].+\.ts$/.test(process.argv[1] ?? "");
+const timer =
+  target &&
+  setTimeout(() => {
+    const describe = (h) => {
+      const name = h?.constructor?.name ?? typeof h;
+      if (name === "ChildProcess")
+        return `${name} pid=${h.pid} exitCode=${h.exitCode} signal=${h.signalCode} ${h.spawnargs?.join(" ").slice(0, 160)}`;
+      if (name === "Socket" || name === "Pipe")
+        return `${name} fd=${h._handle?.fd} readable=${h.readable} writable=${h.writable} destroyed=${h.destroyed}`;
+      if (name === "Timeout") return `${name} ${String(h._onTimeout).replace(/\s+/g, " ").slice(0, 120)}`;
+      return name;
+    };
+    console.error(`::error title=検証が${seconds}秒で終わりません::${process.argv.slice(1).join(" ")}`);
+    console.error("残っているハンドル:");
+    for (const h of process._getActiveHandles()) console.error(`  ${describe(h)}`);
+    for (const r of process._getActiveRequests()) console.error(`  request ${r?.constructor?.name}`);
+    process.exit(124);
+  }, seconds * 1000);
+// このタイマーだけでは終了を妨げない。
+if (timer) timer.unref();
