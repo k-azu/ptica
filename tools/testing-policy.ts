@@ -14,7 +14,7 @@ export interface Check {
   pptx?: { pattern: string; versions: string[] };
 }
 interface Suite {
-  environment: "CI" | "Pinned inputs" | "Desktop PowerPoint" | "Publisher references";
+  environment: "CI" | "Pinned inputs" | "Desktop PowerPoint" | "Publisher references" | "Live model";
   checks: Check[];
 }
 
@@ -42,6 +42,7 @@ export const suites = {
         pptx: { pattern: "out/*.pptx", versions: ["Office2007", "Office2010"] },
       },
       { evidence: "Released editor objects against heap retention assertions", args: ["core-retention-check"], guardSeconds: 180 },
+      { evidence: "Scripted references exercise the MCP usability tasks and their graders in Chromium", args: ["mcp-eval", "--reference"] },
     ],
   },
   host: {
@@ -70,6 +71,12 @@ export const suites = {
         guardSeconds: 180,
         pptx: { pattern: "out/media.pptx", versions: ["Office2007"] },
       },
+    ],
+  },
+  "mcp-usability": {
+    environment: "Live model",
+    checks: [
+      { evidence: "A real model discovers native chart authoring and recovers from a concurrent edit through MCP", args: ["mcp-eval"] },
     ],
   },
   imports: {

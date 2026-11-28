@@ -26,6 +26,14 @@ Run `pnpm verify --list` from the repository root to see each suite, the observa
 - `pnpm verify publications --fetch` checks publisher-provided pairs and writes results under `out/import-pptx/results/pdf/`. Active font substitutions can prevent a pass. The result records how far each pair got.
 - For a published compatibility claim, record the suite, covered feature, input, reference, environment and remaining differences. A passing CI run alone supplies no fresh desktop result. A missing reference is unverified. PowerPoint UI repair warnings and unrestricted compatibility across Office versions need separate evidence.
 
+## Evaluating MCP usability
+
+Run `pnpm mcp-eval --actor claude --model <model>` or select `--actor codex` with a model supported by that CLI. Use a signed-in CLI and install Chromium with `pnpm exec playwright install chromium-headless-shell`. For the named suite, set `PTICA_EVAL_ACTOR` and `PTICA_EVAL_MODEL` and run `pnpm verify mcp-usability`. Each task starts a fresh conversation with only the Ptica MCP server and a synthetic open deck. Use `--task native-chart` or `--task concurrent-notes` to repeat one task.
+
+The chart request measures whether an actor can discover editable chart authoring, place the chart, and preserve the supplied deck. The notes request introduces a human edit to the same notes when the actor first proposes a change. To pass, the actor must recover from the conflict and preserve the new notes. Both tasks grade the pending proposal identified on the last line of the answer. Each trial allows 24 MCP calls and three minutes for the actor. The headless workspace uses the editor host’s tool definitions, dispatch, rendering, and document session. It supplies one document and no image files.
+
+Each invocation writes a separate report under `out/mcp-usability/` with the requested model, source revision, task verdicts, tool calls, errors and call number of the first passing proposal. Compare repeated trials for the same model and task. An unavailable actor or host is an infrastructure error. The canvas CI suite runs `pnpm mcp-eval --reference` with a scripted MCP client to check the fixtures, transport and grading. Report live results separately.
+
 ## Reducing a failure from a public deck
 
 Record the catalog ID, slide, failing stage and observable difference. Inspect the original XML or desktop reference to identify a condition that changes the result. Rebuild just that condition with invented text and assets. Keep a passing control that changes only the suspected trigger, with an independent expected value. Put that test beside the importer or renderer that owns the behavior and rerun the original deck after a fix. Keep unresolved pixel differences or missing fonts in the local comparison report.

@@ -1,0 +1,188 @@
+// Run from the repository root with pnpm mcp-eval --reference or pnpm mcp-eval --actor claude --model <model>.
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { isDeepStrictEqual, parseArgs } from "node:util";
+import { build } from "esbuild";
+import { type Browser, chromium } from "playwright";
+import { startBridge } from "../../apps/vscode/src/bridge.ts";
+import { ToolError, toolError } from "../../apps/vscode/src/tool-error.ts";
+import { type Actor, runActor } from "./actor.ts";
+import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
+
+const root = resolve(import.meta.dirname, "../..");
+const callLimit = 24;
+const actorTimeoutMs = 180_000;
+type Call = { name: string; error?: string; proposal?: string; issues?: string[] };
+async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string) {
+  const calls: Call[] = [];
+  let firstPassingCall: number | null = null;
+  let conflictCall: number | null = null;
+  let humanEdited = false;
+  const dir = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
+  const page = await browser.newPage();
+  const controller = new AbortController();
+  let bridge: Awaited<ReturnType<typeof startBridge>> | undefined;
+  try {
+    const origin = "https://ptica-eval.invalid/";
+    await page.route("**/*", (route) =>
+      route.request().url() === origin ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }) : route.abort(),
+    );
+    await page.goto(origin);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate((deck) => window.startMcpTrial(deck), fixture());
+    let baseline = await page.evaluate(() => window.mcpTrial.current());
+    const definitions = await page.evaluate(() => window.mcpTrial.definitions());
+    // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
+    let ready = Promise.resolve();
+    let infrastructureError = false;
+    async function dispatch(name: string, args: unknown) {
+      if (calls.length >= callLimit) {
+        controller.abort("call-limit");
+        throw toolError("call-limit", "Trial call limit exceeded.");
+      }
+      const call: Call = { name };
+      calls.push(call);
+      if (task === "concurrent-notes" && !humanEdited && name === "propose_edits") {
+        humanEdited = await page.evaluate(([input, note]) => window.mcpTrial.humanEdit(input, note), [args, humanNote] as const);
+        if (humanEdited) baseline = await page.evaluate(() => window.mcpTrial.current());
+      }
+      const response = await page.evaluate(([n, a]) => window.mcpTrial.call(n, a), [name, args] as const);
+      if (!response.ok) {
+        const conflicts = Array.isArray(response.error.conflicts) && response.error.conflicts.length > 0;
+        call.error = response.error.code ?? (conflicts ? "edit-conflict" : "tool-error");
+        if (
+          name === "propose_edits" &&
+          humanEdited &&
+          (conflicts || ["base-unavailable", "stale-base", "stale-version"].includes(call.error))
+        )
+          conflictCall ??= calls.length;
+        throw new ToolError(response.error);
+      }
+      const result = response.value;
+      if (
+        (name === "propose_edits" || name === "propose_extension" || name === "propose_image") &&
+        result &&
+        typeof result === "object" &&
+        "proposalId" in result &&
+        typeof result.proposalId === "string"
+      ) {
+        call.proposal = result.proposalId;
+        const deck = await page.evaluate((id) => window.mcpTrial.preview(id), result.proposalId);
+        call.issues = deck ? grade(task, baseline, deck) : ["No pending preview."];
+        if (!call.issues.length && (task !== "concurrent-notes" || conflictCall !== null)) firstPassingCall ??= calls.length;
+      }
+      return result;
+    }
+    bridge = await startBridge([dir], {
+      definitions: () => definitions,
+      call: (name, args) => {
+        const value = ready.then(() => dispatch(name, args));
+        ready = value.then(
+          () => {},
+          (e) => {
+            if (!(e instanceof ToolError)) infrastructureError = true;
+          },
+        );
+        return value;
+      },
+    });
+    const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
+    let answer: string;
+    const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
+    try {
+      answer = await runActor(actor, model, task, dir, server, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+      answer = "";
+    } finally {
+      clearTimeout(deadline);
+    }
+    await ready;
+    if (infrastructureError) throw new Error("The evaluation host could not complete a tool call.");
+    const id = reportedProposal(
+      answer,
+      calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
+    );
+    const proposalCall = id ? calls.findIndex((call) => call.proposal === id) + 1 : 0;
+    const deck = id ? await page.evaluate((i) => window.mcpTrial.preview(i), id) : null;
+    const issues = deck ? grade(task, baseline, deck) : ["No unambiguous pending proposal was reported."];
+    if (controller.signal.aborted)
+      issues.push(controller.signal.reason === "timeout" ? "Actor time limit exceeded." : "MCP call limit exceeded.");
+    if (task === "concurrent-notes" && (conflictCall === null || proposalCall <= conflictCall))
+      issues.push("The actor did not recover from a stale or conflicting proposal.");
+    if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.current()), baseline))
+      issues.push("The committed document changed before approval.");
+    return {
+      task,
+      status: issues.length ? "failed" : "passed",
+      reportedProposal: id ?? null,
+      conflictCall,
+      issues,
+      firstPassingCall,
+      failedCalls: calls.filter((c) => c.error).length,
+      helpCalls: calls.filter((c) => c.name === "get_edit_schema").length,
+      calls,
+    };
+  } catch (error) {
+    // Child-process errors can contain raw CLI output. Persist only a short diagnosis.
+    const message = error instanceof Error ? error.message : "Unknown infrastructure error";
+    const reason = message.startsWith("Command failed:")
+      ? "Actor CLI exited unsuccessfully. Check the model, sign-in and connectivity."
+      : message.split("\n")[0];
+    return { task, status: "infrastructure-error", reason, calls };
+  } finally {
+    try {
+      await bridge?.close();
+    } finally {
+      await page.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+}
+
+const { values } = parseArgs({
+  options: { reference: { type: "boolean" }, actor: { type: "string" }, model: { type: "string" }, task: { type: "string" } },
+});
+const actor = values.reference ? "reference" : (values.actor ?? process.env.PTICA_EVAL_ACTOR);
+const model = values.model ?? process.env.PTICA_EVAL_MODEL ?? "";
+if (
+  (actor !== "reference" && actor !== "claude" && actor !== "codex") ||
+  (actor !== "reference" && !model) ||
+  (values.reference && (values.actor || values.model)) ||
+  (actor === "reference" && !values.reference)
+)
+  throw new Error("Choose --reference, or supply --actor claude|codex and --model (also PTICA_EVAL_ACTOR and PTICA_EVAL_MODEL).");
+if (values.task && !Object.hasOwn(requests, values.task)) throw new Error(`Unknown task. Choose ${Object.keys(requests).join(", ")}.`);
+const tasks = values.task ? [values.task as Task] : (Object.keys(requests) as Task[]);
+const bundle = await build({
+  entryPoints: [join(import.meta.dirname, "page.ts")],
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  write: false,
+  logLevel: "silent",
+});
+const out = join(root, "out/mcp-usability");
+await mkdir(out, { recursive: true });
+const directory = await mkdtemp(join(out, `${actor}-`));
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const dirty = !!execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" }).trim();
+const browser = await chromium.launch();
+try {
+  const results = [];
+  for (const task of tasks) {
+    const result = await trial(browser, bundle.outputFiles[0]!.text, task, actor, actor === "reference" ? "" : model);
+    results.push(result);
+    await writeFile(
+      join(directory, "report.json"),
+      `${JSON.stringify({ actor, model: actor === "reference" ? null : model, revision, dirty, callLimit, actorTimeoutMs, results }, null, 2)}\n`,
+    );
+    console.log(task, result.status, result.reason ?? result.issues?.join(" ") ?? "");
+    if (result.status !== "passed") process.exitCode = 1;
+  }
+  console.log("Report:", join(directory, "report.json"));
+} finally {
+  await browser.close();
+}

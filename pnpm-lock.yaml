@@ -14,6 +14,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.4
         version: 2.6.4
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
       '@ptica/canvas':
         specifier: workspace:*
         version: link:packages/canvas
@@ -147,6 +150,9 @@ importers:
 
   apps/vscode:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
       '@ptica/canvas':
         specifier: workspace:*
         version: link:../../packages/canvas
@@ -189,9 +195,6 @@ importers:
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.7)
       typebox:
         specifier: 1.4.3
         version: 1.4.3

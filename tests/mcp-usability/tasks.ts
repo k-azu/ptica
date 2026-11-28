@@ -1,0 +1,87 @@
+// Synthetic editing requests and document-based graders shared by live and reference trials.
+import { isDeepStrictEqual } from "node:util";
+import { isChartElement } from "@ptica/extension-chart";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  points,
+} from "@ptica/extension-office/model";
+
+export const requests = {
+  "native-chart":
+    'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
+  "concurrent-notes":
+    'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
+};
+export type Task = keyof typeof requests;
+export const humanNote = "Owner: service team.";
+export const requestedNote = "Review again in July.";
+
+export function fixture(): Deck {
+  const heading = (id: string, title: string) =>
+    createTextBox(
+      id,
+      createFrame(points(48), points(24), points(530), points(48)),
+      createTextBody([createParagraph([createTextRun(title)])]),
+    );
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("support", [heading("heading", "Support volume")]),
+    createSlide("appendix", [heading("archive", "Last quarter")]),
+  );
+  deck.slides[0]!.notes = "Draft for review.";
+  return deck;
+}
+
+// Compare the entire deck, allowing only the requested chart or notes change.
+export function grade(task: Task, before: Deck, after: Deck): string[] {
+  const slide = after.slides.find((s) => s.id === "support");
+  if (!slide) return ["The target slide is missing."];
+  const original = before.slides[0]!;
+  const expected = structuredClone(before);
+  if (task === "concurrent-notes") {
+    if (!original.notes?.includes(humanNote)) return ["The concurrent human edit was not exercised."];
+    const suffix = slide.notes?.slice(original.notes.length) ?? "";
+    if (!slide.notes?.startsWith(original.notes) || !/^\s/.test(suffix) || suffix.trim() !== requestedNote)
+      return ["The notes must retain the human edit and append the requested sentence."];
+    expected.slides[0]!.notes = slide.notes;
+  } else {
+    const added = slide.elements.filter((el) => !original.elements.some((previous) => previous.id === el.id));
+    const chart = added[0];
+    if (added.length !== 1 || !isChartElement(chart)) return ["Expected one new editable chart."];
+    const { data, frame } = chart;
+    if (
+      data.kind !== "bar" ||
+      data.title !== "Monthly inquiries" ||
+      !isDeepStrictEqual(data.categories, ["January", "February", "March", "April"]) ||
+      data.series.length !== 1 ||
+      !isDeepStrictEqual(data.series[0]?.values, [120, 135, 160, 150])
+    )
+      return ["The native chart type, title or data differs from the request."];
+    const heading = original.elements[0]!.frame;
+    if (
+      frame.cx <= 0 ||
+      frame.cy <= 0 ||
+      frame.x < 0 ||
+      frame.y < heading.y + heading.cy ||
+      frame.x + frame.cx > before.slideSize.cx ||
+      frame.y + frame.cy > before.slideSize.cy
+    )
+      return ["The chart must fit below the heading and inside the slide."];
+    expected.slides[0]!.elements.splice(slide.elements.indexOf(chart), 0, chart);
+  }
+  return isDeepStrictEqual(expected, after) ? [] : ["Unrequested changes elsewhere in the deck."];
+}
+
+/** Only the final recommendation identifies the proposal to grade, even after several revisions. */
+export function reportedProposal(answer: string, issued: readonly string[]): string | undefined {
+  const last = answer.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
+  const id = last.replace(/^(`|\*\*)(.+)\1$/, "$2");
+  return issued.includes(id) ? id : undefined;
+}
