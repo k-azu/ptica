@@ -3,26 +3,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { checks as browserChecks } from "../tests/playwright/registry.ts";
-import { checks as registeredChecks, standaloneChecks } from "./testing-policy.ts";
+import { ciSuites, runChecks, suites } from "./testing-policy.ts";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 const scripts = Object.keys((JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts);
-const checks = scripts.filter(
-  (name) => name.endsWith("-check") || name.endsWith("-perf") || name.startsWith("test:powerpoint") || name === "vscode:check",
-);
-const rows = Object.entries(registeredChecks).map(([name, place]) => ({ name, place }));
 const ci = read(".github/workflows/ci.yml");
-// Match executable workflow steps. Comments often mention deliberately manual checks.
-const steps = [...ci.matchAll(/^ *-? *run: *(?:node tools\/guard-run\.ts )?pnpm ([\w:-]+)([^\n#]*)/gm)];
-const inCi = new Set(steps.map(([, name]) => name!));
-for (const [, name, args] of steps) {
-  if (name !== "browser-check") continue;
-  const selected = args?.trim().split(/\s+/)[0];
-  if (selected) inCi.add(`browser-check ${selected}`);
-  else for (const [key, check] of Object.entries(browserChecks)) if (check.place === "A") inCi.add(`browser-check ${key}`);
-}
-
 it("ブラウザ検証は登録を正本とし、テスト本体と対応する", () => {
   const commands = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
   const importsBrowserTest =
@@ -44,21 +30,54 @@ it("ブラウザ検証は登録を正本とし、テスト本体と対応する"
     if (command.startsWith("node tests/playwright/run.ts")) expect(name).toBe("browser-check");
 });
 
-it("検証のスクリプトはすべて登録され、ブラウザと単独実行で重複しない", () => {
-  expect(rows.length).toBeGreaterThan(0);
-  expect(Object.keys(standaloneChecks).filter((name) => name in browserChecks)).toEqual([]);
-  expect(checks.filter((name) => !(name in standaloneChecks))).toEqual([]);
-  expect(Object.keys(standaloneChecks).filter((name) => !scripts.includes(name))).toEqual([]);
+it("runs exactly the portable suites in CI using the local entry point", () => {
+  expect(ci).toContain("run: pnpm verify ${{ matrix.suite }}");
+  expect(
+    ci
+      .match(/suite: \[([^\]]+)\]/)?.[1]
+      ?.split(",")
+      .map((id) => id.trim())
+      .sort(),
+  ).toEqual([...ciSuites].sort());
+  for (const suite of Object.values(suites)) {
+    for (const check of suite.checks) expect(scripts).toContain(check.args[0]);
+  }
+  expect(scripts).toContain("validate-pptx");
+  expect(suites.canvas.checks.filter((check) => check.args[0] === "browser-check")).toHaveLength(1);
+  expect(browserChecks["editing-layout-check"]!.place).toBe("C");
 });
 
-it("置き場所Aの検証はCIで実行し、A以外はCIで実行しない", () => {
-  expect(steps.some(([, name, args]) => name === "visual" && args?.trimStart().startsWith("self-test "))).toBe(true);
-  expect(rows.filter((r) => r.place === "A" && !inCi.has(r.name)).map((r) => r.name)).toEqual([]);
-  expect(rows.filter((r) => r.place !== "A" && inCi.has(r.name)).map((r) => r.name)).toEqual([]);
-});
-
-it("CIが実行するスクリプトはpackage.jsonにある", () => {
-  // ブラウザ検証は browser-check がまとめて実行するので、名前ごとのscriptは持たない。
-  const missing = steps.map(([, name]) => name!).filter((name) => !["install", "exec"].includes(name) && !scripts.includes(name));
-  expect(missing).toEqual([]);
+it("checks both schema versions on current exports even when a browser case fails", () => {
+  const step = suites.canvas.checks[0]!;
+  const calls: string[][] = [];
+  let n = 0;
+  const snapshot = () =>
+    new Map([
+      ["out/old.pptx", "old"],
+      ["out/current.pptx", String(n++)],
+    ]);
+  expect(
+    runChecks(
+      [step],
+      false,
+      (args) => {
+        calls.push(args);
+        return args[0] !== "browser-check";
+      },
+      snapshot,
+    ),
+  ).toBe(false);
+  expect(calls).toEqual([
+    ["browser-check"],
+    ["validate-pptx", "--version", "Office2007", "out/current.pptx"],
+    ["validate-pptx", "--version", "Office2010", "out/current.pptx"],
+  ]);
+  expect(
+    runChecks(
+      [step],
+      false,
+      () => true,
+      () => new Map([["out/old.pptx", "old"]]),
+    ),
+  ).toBe(false);
 });

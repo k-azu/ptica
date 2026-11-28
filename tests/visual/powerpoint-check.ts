@@ -1,35 +1,78 @@
-// 一部のコーパスで不一致があっても他の比較を続ける。参照PDFの欠落・実行エラーは参考でも失敗とする。
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { runPowerShell, windowsPath } from "./powerpoint.ts";
 import { referencePolicy } from "./reference-policy.ts";
 
-const { values } = parseArgs({ options: { reference: { type: "string", default: "desktop" } } });
-const policy = referencePolicy(values.reference);
-if (policy.kind !== "desktop" && policy.kind !== "web") throw new Error("Choose desktop or web for the PowerPoint suite.");
-const root = fileURLToPath(new URL("../../", import.meta.url));
-let failed = false;
-// 新しいフォントの参照はデスクトップ版を必須にする。Web版は既存の2コーパスを参考として維持する。
-for (const name of policy.kind === "desktop" ? ["fidelity", "punctuation", "fonts"] : ["fidelity", "punctuation"]) {
-  const output = `out/visual-${policy.kind}/${name}`;
-  const deck = `tests/visual/${name}-deck.ts`;
-  // デスクトップ版はPowerPointをCOMで操作して参照を毎回出力する。Web版はCOMを使えないため保存済みのPDFと比べる。
-  let args = ["tests/visual/run.ts", "powerpoint", deck, output];
-  if (policy.kind === "web") {
-    const pdf = `out/${name}.pdf`;
-    if (!existsSync(resolve(root, pdf))) {
-      console.error(
-        `参照PDFがありません: ${pdf}。out/${name}.pptx をPowerPoint Web版でPDF化して保存してください。未検証のため失敗とします。`,
-      );
-      failed = true;
-      continue;
-    }
-    args = ["tests/visual/run.ts", "compare", deck, pdf, output, "--reference", "web"];
-  }
-  const result = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" });
-  if (result.error) console.error(result.error.message);
-  if (result.status !== 0) failed = true;
+// Exercise these documents against both the browser print path and desktop Office.
+export const printDecks = {
+  regression: "tests/visual/regression-deck.ts",
+  table: "packages/ooxml/examples/table-deck.ts",
+  media: "tests/visual/media-deck.ts",
+  charts: "tests/visual/charts-deck.ts",
+};
+
+async function checkChartEditing() {
+  const { chartDeck } = await import("../../packages/ooxml/examples/chart-deck.ts");
+  const { exportPptx, importPptx } = await import("../../packages/extension-office/src/pptx.ts");
+  const { isChartElement } = await import("@ptica/extension-chart");
+  const root = resolve("out/office-chart");
+  mkdirSync(root, { recursive: true });
+  const directory = mkdtempSync(resolve(root, "run-"));
+  const fixture = chartDeck();
+  const result = exportPptx({ ...fixture, slides: fixture.slides.slice(0, 1) });
+  assert.deepEqual(
+    result.diagnostics.map(({ code, severity }) => [code, severity]),
+    [["chart-layout-approximation", "warning"]],
+  );
+  writeFileSync(resolve(directory, "input.pptx"), result.data);
+  runPowerShell(resolve("tests/visual/edit-chart.ps1"), ["-Directory", windowsPath(directory)], {
+    timeout: 90000,
+    pidFile: resolve(directory, "powershell.pid"),
+  });
+  const chart = importPptx(readFileSync(resolve(directory, "edited.pptx"))).deck.slides[0]?.elements[0];
+  assert.ok(isChartElement(chart));
+  assert.deepEqual(
+    chart.data.series.map((s) => s.values),
+    [
+      [37, 20, 15],
+      [-2, 5, 3],
+    ],
+  );
+  console.log("Desktop PowerPoint and Ptica reopened the edited bar chart with the expected series.");
 }
-process.exitCode = failed ? 1 : 0;
+
+async function main() {
+  const { values } = parseArgs({ options: { reference: { type: "string", default: "desktop" }, "edit-chart": { type: "boolean" } } });
+  const policy = referencePolicy(values.reference);
+  if (policy.kind !== "desktop" && policy.kind !== "web") throw new Error("Choose desktop or web for the PowerPoint suite.");
+  if (values["edit-chart"]) {
+    if (policy.kind !== "desktop") throw new Error("Editing charts requires desktop PowerPoint and Excel.");
+    return checkChartEditing();
+  }
+  const textDecks = { fidelity: "tests/visual/fidelity-deck.ts", punctuation: "tests/visual/punctuation-deck.ts" };
+  const decks = policy.kind === "desktop" ? { ...textDecks, fonts: "tests/visual/fonts-deck.ts", ...printDecks } : textDecks;
+  let failed = false;
+  for (const [name, deck] of Object.entries(decks)) {
+    const output = `out/visual-${policy.kind}/${name}`;
+    for (const file of ["report.json", "report.html"]) rmSync(resolve(output, file), { force: true });
+    let args = ["tests/visual/run.ts", "powerpoint", deck, output];
+    if (policy.kind === "web") {
+      const pdf = `out/${name}.pdf`;
+      if (!existsSync(pdf)) {
+        console.error(`Missing PowerPoint for the web PDF: ${pdf}`);
+        failed = true;
+        continue;
+      }
+      args = ["tests/visual/run.ts", "compare", deck, pdf, output, "--reference", "web"];
+    }
+    const result = spawnSync(process.execPath, args, { stdio: "inherit" });
+    if (result.error) throw result.error;
+    if (result.status !== 0) failed = true;
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
+if (import.meta.main) await main();

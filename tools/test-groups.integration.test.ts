@@ -2,6 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { generationTests, sdkTests, testGroups, testKind } from "./test-groups.ts";
+import { suites } from "./testing-policy.ts";
 
 const root = resolve(import.meta.dirname, "..");
 it("発見した全試験を一度ずつ実行し、環境の定義と検証対象を整合させる", () => {
@@ -27,5 +28,5 @@ it("Stopは単体、push前とCIは結合を含む全件検証の入口を保つ
       .reduce((command, name) => `${command} --project ${name}`, "vitest run"),
   );
   expect(scripts.check).toBe("node tools/harness/check.ts full");
-  expect(readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8")).toContain("run: pnpm check");
+  expect(suites.sdk.checks.some((step) => step.args[0] === "check")).toBe(true);
 });

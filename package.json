@@ -11,6 +11,7 @@
     "typecheck": "tsc -b && tsc -p tools && tsc -p apps/playground && tsc -p apps/vscode",
     "test": "vitest run",
     "fix": "biome check --write .",
+    "verify": "node tools/testing-policy.ts",
     "check": "node tools/harness/check.ts full",
     "example": "node packages/ooxml/examples/basic.ts",
     "gen-schema": "node tools/gen-schema.ts",
