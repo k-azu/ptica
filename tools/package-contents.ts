@@ -3,12 +3,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const packs: { name: string; files: { path: string }[] }[] = JSON.parse(
+type Packed = { name: string; files: { path: string }[] };
+const result: Packed | Packed[] = JSON.parse(
   execFileSync("pnpm", ["--filter", "./packages/**", "--recursive", "pack", "--dry-run", "--json"], {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
   }),
 );
+const packs = Array.isArray(result) ? result : [result];
 const contents = new Map(packs.map((pack) => [pack.name, new Set(pack.files.map((file) => file.path))]));
 function exportPaths(entry: unknown): string[] {
   if (typeof entry === "string") return [entry];

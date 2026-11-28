@@ -3,7 +3,7 @@
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { documentExtensions } from "./extensions.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
@@ -291,26 +291,39 @@ it("文書をまたいで一意な提案IDを使い、別の文書の提案IDに
   });
 });
 
-it("publishes English descriptions and schemas while preserving user text", async () => {
-  const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
-  const checkDescriptions = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    for (const [key, child] of Object.entries(value)) {
-      if (key === "description" && typeof child === "string") expect(child).not.toMatch(japanese);
-      else checkDescriptions(child);
+function nonEnglishDescriptions(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, child]) => {
+    if (key === "description" && typeof child === "string") {
+      return /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(child) ? [child] : [];
     }
-  };
-  checkDescriptions(hostToolDefinitions(reference));
+    return nonEnglishDescriptions(child);
+  });
+}
+
+describe("public MCP documentation", () => {
   const { call } = setup();
-  const catalog = (await call("get_edit_schema")) as {
+  const catalog = JSON.parse(reference.execute("get_edit_schema", {}).content) as {
     edits: { type: string }[];
     creatable: { extension: string }[];
     commands: { arguments: { command: string } }[];
   };
-  checkDescriptions(catalog);
-  for (const { type } of catalog.edits) checkDescriptions(await call("get_edit_schema", { type }));
-  for (const { extension } of catalog.creatable) checkDescriptions(await call("get_edit_schema", { extension }));
-  for (const { arguments: args } of catalog.commands) checkDescriptions(await call("get_edit_schema", args));
+  it("uses English for tool and catalog descriptions", () => {
+    expect(nonEnglishDescriptions(hostToolDefinitions(reference))).toEqual([]);
+    expect(nonEnglishDescriptions(catalog)).toEqual([]);
+  });
+  const lookups = [
+    ...catalog.edits.map(({ type }) => ({ name: type, args: { type } })),
+    ...catalog.creatable.map(({ extension }) => ({ name: extension, args: { extension } })),
+    ...catalog.commands.map(({ arguments: args }) => ({ name: args.command, args })),
+  ];
+  it.each(lookups)("documents $name in English", async ({ args }) => {
+    expect(nonEnglishDescriptions(await call("get_edit_schema", args))).toEqual([]);
+  });
+});
+
+it("preserves user text in a proposed slide edit", async () => {
+  const { call } = setup();
   const text = "明日の発表";
   const proposal = (await call("propose_edits", {
     baseVersion: 0,

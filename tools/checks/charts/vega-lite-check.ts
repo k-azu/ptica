@@ -86,7 +86,7 @@ test("vega-lite-check", async ({ context }) => {
   assert.equal(await page.getByRole("button", { name: "保存した状態に戻す", exact: true }).isDisabled(), true);
   assert.equal(await page.getByLabel("Vega-Lite仕様JSON", { exact: true }).isVisible(), false);
   // 範囲の階層の現在の範囲に、UI拡張の名前を出す。
-  assert.equal(await page.locator('.pg-scope-bar [aria-current="page"]').textContent(), "Vega-Lite chart");
+  assert.equal(await page.locator('.pg-scope-bar [aria-current="page"]').textContent(), "Vega-Liteグラフ");
   assert.equal(initial.element.type, "custom");
   // 実際のマウス入力でリサイズと移動を確認する。
   const resize = page.locator('.pg-canvas [data-handle="shape:se"]');
