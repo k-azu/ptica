@@ -9,9 +9,10 @@ import {
   chartLabelPosition,
   chartSeriesKind,
 } from "@ptica/drawingml/chart";
-import { strToU8, type Zippable, zipSync } from "fflate";
+import { strToU8, type Zippable } from "fflate";
 import { colorXml } from "./color.ts";
 import type { PptxGraphicData, PptxGraphicFrameContext, PptxGraphicPart } from "./graphic-frames.ts";
+import { zipParts } from "./package.ts";
 import { escapeText, NS, XML_DECL } from "./xml.ts";
 
 const C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -295,6 +296,6 @@ export function chartWorkbook(chart: ChartData): Uint8Array {
     "xl/worksheets/sheet1.xml": `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${sheetColumn(c)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
   };
   const zipped: Zippable = {};
-  for (const [path, xml] of Object.entries(files)) zipped[path] = [strToU8(xml), { mtime: new Date("1980-01-01T00:00:00Z") }];
-  return zipSync(zipped, { level: 6 });
+  for (const [path, xml] of Object.entries(files)) zipped[path] = strToU8(xml);
+  return zipParts(zipped);
 }

@@ -14,10 +14,10 @@ import {
   type TextBody,
   validateDeck,
 } from "@ptica/core/engine";
-import { strToU8, type Zippable, zipSync } from "fflate";
+import { strToU8, type Zippable } from "fflate";
 import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, type PptxGroupFrameWriter } from "./graphic-frames.ts";
 import { customSlidePlaceholders, designLayoutXml, designMasterXml, designPlaceholders, inheritDesign } from "./masters.ts";
-import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship } from "./package.ts";
+import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
 import {
   footerKinds,
   footerPlaceholders,
@@ -71,9 +71,6 @@ export class DeckValidationError extends Error {
     this.diagnostics = diagnostics;
   }
 }
-
-// ZIP内のタイムスタンプを固定し、同じ入力から同じバイト列を得る。
-const FIXED_MTIME = new Date("1980-01-01T00:00:00Z");
 
 const MEDIA_EXT = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/svg+xml": "svg" } as const;
 
@@ -457,7 +454,7 @@ export function writePptx(deck: Deck, options: ExportOptions, profile: PptxExpor
     // 画像（PNG・JPEG・GIF）と埋め込みのxlsxは圧縮済みなので、もう一度圧縮せずに格納する。
     // 大きな画像を含む文書で、出力時間の大半が縮まない再圧縮に使われていた。
     const level = typeof data === "string" ? 6 : 0;
-    files[path] = [typeof data === "string" ? strToU8(data) : data, { mtime: FIXED_MTIME, level }];
+    files[path] = [typeof data === "string" ? strToU8(data) : data, { level }];
   }
-  return { data: zipSync(files), diagnostics };
+  return { data: zipParts(files), diagnostics };
 }

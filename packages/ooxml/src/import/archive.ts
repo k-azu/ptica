@@ -1,4 +1,5 @@
-import { Inflate, type Zippable, zipSync } from "fflate";
+import { Inflate, type Zippable } from "fflate";
+import { zipParts } from "../package.ts";
 import { PptxImportError } from "./diagnostics.ts";
 import { utf8 } from "./encoding.ts";
 import { type ImportLimits, importLimits } from "./limits.ts";
@@ -106,9 +107,8 @@ export class PptxArchive {
     const key = partKey(name);
     if (!this.entries.has(key)) throw new PptxImportError("missing-part", "置換対象の部品がありません", name);
     const files: Zippable = Object.create(null);
-    for (const [id, entry] of this.entries)
-      files[entry.zipName] = [id === key ? data : this.read(entry.name), { mtime: new Date("1980-01-01T00:00:00Z") }];
-    return zipSync(files, { level: 6 });
+    for (const [id, entry] of this.entries) files[entry.zipName] = id === key ? data : this.read(entry.name);
+    return zipParts(files);
   }
 
   private index(): void {

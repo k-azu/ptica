@@ -1,5 +1,11 @@
 // OPCパッケージ（ZIP内のパーツとリレーションシップ）の組み立て。
+import { type Zippable, zipSync } from "fflate";
 import { attrs, XML_DECL } from "./xml.ts";
+
+export function zipParts(files: Zippable): Uint8Array {
+  // ZIP stores local calendar fields, so construct midnight in the current time zone.
+  return zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
+}
 
 export const REL = {
   officeDocument: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",

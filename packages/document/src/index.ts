@@ -54,7 +54,7 @@ function saveArchive(
   const files: Zippable = {};
   // 画像（PNG・JPEG・GIF）は圧縮済みなので、もう一度圧縮せずに格納する。
   const put = (path: string, data: Uint8Array, level: 0 | 6) => {
-    files[path] = [data, { mtime: new Date("1980-01-01T00:00:00Z"), level }];
+    files[path] = [data, { level }];
   };
   put("document.json", strToU8(JSON.stringify({ format: "cupptx", version: 1, deck })), 6);
   if (template) put("template-set.json", strToU8(JSON.stringify(template)), 6);
@@ -67,7 +67,8 @@ function saveArchive(
     Object.values(files).reduce((sum, file) => sum + (file as [Uint8Array, unknown])[0].length, 0),
     maxBytes,
   );
-  const archive = zipSync(files);
+  // ZIP stores local calendar fields, so construct midnight in the current time zone.
+  const archive = zipSync(files, { mtime: new Date(1980, 0, 1) });
   // 画像は無圧縮で格納するので、ZIPの見出しの分だけ展開後より大きくなることがある。
   checkDocumentSize(archive.length, maxBytes);
   return archive;
