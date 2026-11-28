@@ -17,7 +17,7 @@ describe("fitPlacement", () => {
   });
   it("枠より大きい図は縮小し、寸法の不正は拒否する", () => {
     expect(fitPlacement(100, 100, 400, 200)).toEqual({ scale: 0.25, x: 0, y: 25 });
-    expect(() => fitPlacement(100, 100, 0, 10)).toThrow("寸法");
+    expect(() => fitPlacement(100, 100, 0, 10)).toThrow("dimensions");
   });
 });
 
@@ -27,7 +27,7 @@ it("Vegaが出力したSVGの開始タグから図全体の寸法を読む", () 
       '<svg xmlns="http://www.w3.org/2000/svg" class="marks" width="834" height="328.5" viewBox="0 0 834 328.5"><rect width="1"/></svg>',
     ),
   ).toEqual({ width: 834, height: 328.5 });
-  expect(() => svgSize("<svg></svg>")).toThrow("寸法");
+  expect(() => svgSize("<svg></svg>")).toThrow("dimensions");
 });
 
 describe("mayBeComposite", () => {

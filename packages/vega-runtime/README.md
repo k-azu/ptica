@@ -1,5 +1,5 @@
-# Vega-Lite用のVega実行部
+# Vega runtime for Vega-Lite
 
-Vegaの公式モジュールを組み合わせる内部パッケージ。完全なVegaバンドルとのAPI互換は保証しない。依存の版とworkspace aliasは[package.json](package.json)を参照する。
+This internal adapter exposes the Vega modules used by the Vega-Lite extension. The workspace manifest pins the modules and resolves Vega through this package.
 
-標準のVoronoi変換は間接依存の`robust-predicates`がUnlicenseで許可対象外のため使わない。BSD-3-Clauseの`d3-voronoi`（MITの同梱記載あり）で置き換える。依存更新時もライセンス検査と近傍選択のテストで確認する。
+The standard Voronoi transform depends on `robust-predicates`, distributed under the Unlicense. The adapter instead uses BSD-3-Clause `d3-voronoi` with its bundled MIT notice. Validate dependency changes with the license check and nearest-point selection regression tests.

@@ -1,0 +1,210 @@
+import {
+  type Color,
+  type Deck,
+  type FlowLayout,
+  resolveColor,
+  type Slide,
+  type SlideElement,
+  slideTheme,
+  type TextBody,
+  type Theme,
+} from "@ptica/core/engine";
+
+export const pt = (emu: number) => emu / 12700;
+const uniform = <T>(values: T[]): T | undefined => (values.length && values.every((v) => v === values[0]) ? values[0] : undefined);
+/** 参照（テーマ色・濃淡）のまま揃っているときだけ返す。 */
+const uniformColor = (values: Color[]): Color | undefined => {
+  const keys = values.map((c) => JSON.stringify(c));
+  return values.length && keys.every((k) => k === keys[0]) ? values[0] : undefined;
+};
+
+/** 全体・スライドの要約に値を含める独自要素のデータの大きさの上限（JSONの文字数）。要素を指定した読み取りでは省略しない。 */
+const CUSTOM_DATA_LIMIT = 4000;
+
+/**
+ * 要約では既定値の項目を省く（読み取りは会話に残り、毎ターン送り直すため）。省いた項目の値は次のとおりで、
+ * read_deckの説明にも同じ値を書く: bold=false、align=left、verticalAlign=top、insets=すべて0、wrap=true、
+ * autofit=none、spaceBefore・spaceAfter=0、fill・line=なし、fontTheme=本文（minor）。
+ */
+export const OMITTED_DEFAULTS = {
+  bold: false,
+  align: "left",
+  verticalAlign: "top",
+  wrap: true,
+  autofit: "none",
+  spaceBefore: 0,
+  spaceAfter: 0,
+} as const;
+const omitDefaults = (result: Record<string, unknown>) => {
+  for (const [key, value] of Object.entries(OMITTED_DEFAULTS)) if (result[key] === value) delete result[key];
+  for (const key of Object.keys(result)) if (result[key] === undefined) delete result[key];
+  return result;
+};
+
+/** 本文の文字列と、揃っている文字書式・揃えを要約する。 */
+function textSummary(body: TextBody, theme: Theme): Record<string, unknown> {
+  const styles = body.paragraphs.flatMap((p) => [p.endStyle, ...p.inlines.map((i) => i.style)]);
+  const result: Record<string, unknown> = {
+    text: body.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n"),
+    fontSize: uniform(styles.map((s) => s.size / 100)),
+    bold: uniform(styles.map((s) => s.bold)),
+    fontFamily: uniform(
+      styles.flatMap((s) =>
+        (["latin", "eastAsian"] as const).map((kind) => {
+          const font = s.fonts[kind];
+          return font.kind === "name" ? font.value : theme.fonts[font.value][kind];
+        }),
+      ),
+    ),
+  };
+  // 見出しのフォントを参照しているときは、その参照も返す（updateContentのfontFamilyにそのまま渡せる）。
+  // 本文（minor）の参照は既定なので省く。
+  const fontTheme = uniform(
+    styles.flatMap((s) => [s.fonts.latin, s.fonts.eastAsian].map((f) => (f.kind === "theme" ? f.value : undefined))),
+  );
+  if (fontTheme && fontTheme !== "minor") result.fontTheme = { kind: "theme", value: fontTheme };
+  // 色は参照（テーマ色・濃淡）のまま返し、テーマで解決したRGBを併記する。RGBで指定した色は同じ値なので併記しない。
+  const color = uniformColor(styles.map((s) => s.color));
+  if (color) {
+    result.color = color;
+    if (color.kind !== "rgb") result.colorRgb = resolveColor(color, theme);
+  }
+  result.align = uniform(body.paragraphs.map((p) => p.align));
+  return omitDefaults(result);
+}
+
+/**
+ * 正本を変換せず、編集用の単位とコンテナーのパスを併記する。混在する書式と既定値の項目は省略する。
+ * cellsをfalseにすると表のセルを省く（全スライドの一覧では大きくなるため）。fullDataは独自要素の値を大きさによらず返す
+ * （要素を指定した読み取り）。
+ */
+export function readPoints(
+  deck: Deck,
+  slides: Slide[],
+  includeDesigns = false,
+  { cells = true, fullData = false }: { cells?: boolean; fullData?: boolean } = {},
+) {
+  const layout = (node: FlowLayout, path: number[]): unknown => {
+    const dimensions = Object.fromEntries(
+      (["x", "y", "width", "height"] as const).flatMap((key) => (node[key] === undefined ? [] : [[key, pt(node[key])]])),
+    );
+    if (node.type === "element")
+      return { type: node.type, elementId: node.elementId, ...dimensions, ...(node.imageMode ? { mode: node.imageMode } : {}) };
+    return {
+      type: node.type,
+      path,
+      ...dimensions,
+      gap: pt(node.gap),
+      padding: pt(node.padding),
+      ...(node.widths ? { widths: node.widths } : {}),
+      ...(node.columns !== undefined ? { columns: node.columns } : {}),
+      children: node.children.map((n, i) => layout(n, [...path, i])),
+    };
+  };
+  const element = (el: SlideElement, theme: Theme): unknown => {
+    const result: Record<string, unknown> = {
+      elementId: el.id,
+      type: el.type,
+      x: pt(el.frame.x),
+      y: pt(el.frame.y),
+      width: pt(el.frame.cx),
+      height: pt(el.frame.cy),
+      ...(el.frame.rot ? { rotation: el.frame.rot / 60000 } : {}),
+    };
+    if (el.type === "group") result.children = el.children.map((el) => element(el, theme));
+    if (el.type === "shape" && el.text) {
+      const body = el.text;
+      Object.assign(result, textSummary(body, theme));
+      result.verticalAlign = body.anchor;
+      // 内側の余白は、どれかの辺が0でなければ4辺とも返す。
+      if (Object.values(body.insets).some((value) => value !== 0))
+        result.insets = Object.fromEntries(Object.entries(body.insets).map(([key, value]) => [key, pt(value)]));
+      result.wrap = body.wrap;
+      result.autofit = body.autofit.kind;
+      for (const key of ["lineSpacing", "spaceBefore", "spaceAfter"] as const)
+        result[key] = uniform(body.paragraphs.map((p) => (p[key].kind === "points" ? p[key].value / 100 : undefined)));
+      omitDefaults(result);
+    }
+    if (el.type === "shape" && el.connections) result.connections = el.connections;
+    if (el.type === "table" && cells) {
+      result.columnWidths = el.columns.map((c) => pt(c.width));
+      result.rowHeights = el.rows.map((r) => pt(r.height));
+      // セルはIDと本文を返し、書式は揃っているものだけを併記する（setPlainTextのcellIdにそのまま使える）。
+      const cellViews: Record<string, unknown>[] = el.cells.map((cell) =>
+        omitDefaults({
+          cellId: cell.id,
+          row: cell.row,
+          column: cell.column,
+          ...(cell.rowSpan > 1 ? { rowSpan: cell.rowSpan } : {}),
+          ...(cell.columnSpan > 1 ? { columnSpan: cell.columnSpan } : {}),
+          ...textSummary(cell.text, theme),
+          verticalAlign: cell.text.anchor,
+        }),
+      );
+      // 全セルで揃っている書式はcellStyleに一度だけ書き、各セルには異なる値だけを残す。
+      const common: Record<string, unknown> = {};
+      for (const key of ["fontSize", "bold", "fontFamily", "fontTheme", "color", "colorRgb", "align", "verticalAlign"]) {
+        const values = cellViews.map((cell) => JSON.stringify(cell[key]));
+        if (cellViews.length > 1 && cellViews[0]![key] !== undefined && values.every((v) => v === values[0])) {
+          common[key] = cellViews[0]![key];
+          for (const cell of cellViews) delete cell[key];
+        }
+      }
+      if (Object.keys(common).length) result.cellStyle = common;
+      result.cells = cellViews;
+    }
+    if (el.type === "custom") {
+      // 拡張の値はsetCustomDataにそのまま渡せる。全体・スライドの要約で大きい値を省いたときは、読み方を示す。
+      const data = JSON.stringify(el.data);
+      result.custom = {
+        extension: el.extension,
+        dataVersion: el.dataVersion,
+        ...(fullData || data.length <= CUSTOM_DATA_LIMIT
+          ? { data: el.data }
+          : { dataChars: data.length, read: { tool: "read_deck", arguments: { elementIds: [el.id] } } }),
+      };
+    }
+    if (el.type === "shape") {
+      // 塗りなし・線なしは既定なので省く。
+      if (el.fill.kind === "gradient") result.gradient = el.fill;
+      else if (el.fill.kind === "pattern") result.pattern = el.fill;
+      else if (el.fill.kind === "image") result.imageFill = el.fill;
+      else if (el.fill.kind === "solid") {
+        result.fill = el.fill.color;
+        if (el.fill.color.kind !== "rgb") result.fillRgb = resolveColor(el.fill.color, theme);
+      }
+    }
+    if ("line" in el && el.line.kind === "solid")
+      result.line = {
+        width: pt(el.line.width),
+        color: el.line.color,
+        ...(el.line.color.kind !== "rgb" ? { rgb: resolveColor(el.line.color, theme) } : {}),
+      };
+    if (el.placeholder) result.placeholder = el.placeholder.kind;
+    return result;
+  };
+  return {
+    slideSize: { width: pt(deck.slideSize.cx), height: pt(deck.slideSize.cy) },
+    slides: slides.map((slide) => ({
+      id: slide.id,
+      ...(cells && slide.notes ? { notes: slide.notes } : {}),
+      elements: slide.elements.map((el) => element(el, slideTheme(deck, slide))),
+      ...(slide.layout ? { layout: layout(slide.layout, []) } : {}),
+    })),
+    // 原本もaddDesignContent・updateDesignContentと同じptで読めるようにする。
+    ...(includeDesigns
+      ? {
+          designs: [
+            ...(deck.masters ?? []).map((m) => ({ id: m.id, kind: "master", theme: m.theme ?? deck.theme, elements: m.elements })),
+            ...(deck.masterLayouts ?? []).map((l) => ({
+              id: l.id,
+              kind: "layout",
+              masterId: l.masterId,
+              theme: deck.masters?.find((m) => m.id === l.masterId)?.theme ?? deck.theme,
+              elements: l.elements,
+            })),
+          ].map(({ theme, elements, ...design }) => ({ ...design, elements: elements.map((el) => element(el, theme)) })),
+        }
+      : {}),
+  };
+}

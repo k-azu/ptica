@@ -76,10 +76,10 @@ function runtime(element: CustomElement, interactive: boolean, theme?: Theme) {
   // 出力寸法に入力ウィジェットを含めず、保存された初期値から同じ図を生成する。
   const dataLoader = loader();
   dataLoader.load = async () => {
-    throw new Error("Vega-Liteから外部データは取得できません");
+    throw new Error("Vega-Lite cannot fetch external data.");
   };
   dataLoader.sanitize = async () => {
-    throw new Error("Vega-Liteから外部URLは利用できません");
+    throw new Error("Vega-Lite cannot access external URLs.");
   };
   const parsed = parse(compiled, undefined, { ast: true });
   parsed.eventConfig = {
@@ -123,7 +123,7 @@ export const vegaLiteRenderer: CustomRenderer = {
     revision: VEGA_LITE_RENDER_REVISION,
     async render(element, context) {
       if ((Math.max(element.frame.cx, element.frame.cy) / 9525) * context.pixelRatio > 8192)
-        throw new Error("グラフ画像の各辺は8192px以内にしてください");
+        throw new Error("Each chart image dimension must be at most 8192 pixels.");
       await loadFonts(context.document, element, context.theme);
       const { view, warnings, composite } = createView(element, undefined, undefined, false, context.theme);
       try {
@@ -141,7 +141,7 @@ export const vegaLiteRenderer: CustomRenderer = {
           canvas.width = Math.max(1, Math.round((element.frame.cx / 9525) * ratio));
           canvas.height = Math.max(1, Math.round((element.frame.cy / 9525) * ratio));
           const g = canvas.getContext("2d");
-          if (!g) throw new Error("グラフをPNGにできません");
+          if (!g) throw new Error("Cannot render chart as PNG.");
           // 単一ビューと同じく、余白も図の背景で塗る。背景のない図は透明のまま残す。
           const background = view.background();
           if (background) {
@@ -152,7 +152,7 @@ export const vegaLiteRenderer: CustomRenderer = {
           g.drawImage(plot, Math.round(p.x * ratio), Math.round(p.y * ratio), plot.width, plot.height);
         }
         const blob = await new Promise<Blob>((resolve, reject) =>
-          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("グラフをPNGにできません"))), "image/png"),
+          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Cannot render chart as PNG."))), "image/png"),
         );
         return { data: new Uint8Array(await blob.arrayBuffer()), pixelWidth: canvas.width, pixelHeight: canvas.height };
       } finally {
@@ -258,7 +258,7 @@ export const vegaLiteRenderer: CustomRenderer = {
           if (disposed || token !== generation) return;
           if (created.composite) {
             const svg = plot.querySelector("svg");
-            if (!svg) throw new Error("グラフの寸法を測れません");
+            if (!svg) throw new Error("Cannot measure chart dimensions.");
             // 操作による絞り込みなどで図の寸法が変わったら、配置し直して枠に収める。
             const place = () => {
               const p = placement(next, { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) });
@@ -290,9 +290,9 @@ export const vegaLiteRenderer: CustomRenderer = {
         await pending;
         const active = view,
           token = generation;
-        if (!active || disposed) throw new Error("グラフが表示されていません");
+        if (!active || disposed) throw new Error("Chart is not visible.");
         await active.runAsync();
-        if (disposed || generation !== token) throw new Error("状態の取得中にグラフが更新されました");
+        if (disposed || generation !== token) throw new Error("The chart changed while reading its state.");
         return captureVegaLiteData(current.data as unknown as VegaLiteData, active) as unknown as JsonValue;
       },
       dispose() {

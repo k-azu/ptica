@@ -365,7 +365,7 @@ export class Editor {
     if (!concurrent) {
       return {
         ...base,
-        errors: [{ severity: "error", code: "base-too-old", message: `版 ${input.baseVersion} は古すぎるか存在しません`, path: [] }],
+        errors: [{ severity: "error", code: "base-too-old", message: `Version ${input.baseVersion} is too old or unavailable.`, path: [] }],
       };
     }
     const rebased = rebase(input.operations, concurrent, this.#deck);
@@ -432,7 +432,7 @@ export class Editor {
   #assertOutsideHook(): void {
     if (!this.#inHook) return;
     this.#hookReentered = true;
-    throw new OperationError("hook-reentry", "検査・導出フックから同じEditorを再操作できません");
+    throw new OperationError("hook-reentry", "Validation and derivation hooks cannot reenter the same editor.");
   }
 
   #runHook<T>(callback: () => T): T {
@@ -440,7 +440,7 @@ export class Editor {
     this.#hookReentered = false;
     try {
       const result = callback();
-      if (this.#hookReentered) throw new OperationError("hook-reentry", "検査・導出フックからの再入を拒否しました");
+      if (this.#hookReentered) throw new OperationError("hook-reentry", "Rejected a reentrant validation or derivation hook.");
       return result;
     } finally {
       this.#inHook = false;
@@ -468,10 +468,10 @@ export class Editor {
         ),
       );
       if (!Array.isArray(result) || !result.every((d) => d?.severity === "error" || d?.severity === "warning"))
-        throw new Error("診断の配列を返してください");
+        throw new Error("Return an array of diagnostics.");
       return copyJson(result);
     } catch (error) {
-      return [{ severity: "error", code: "transaction-check", message: `変更の検査に失敗しました: ${String(error)}`, path: [] }];
+      return [{ severity: "error", code: "transaction-check", message: `Change validation failed: ${String(error)}`, path: [] }];
     }
   }
 
@@ -559,7 +559,14 @@ export class Editor {
       } catch (error) {
         return {
           ok: false,
-          errors: [{ severity: "error", code: "derived-operation", message: `追加操作を生成できません: ${String(error)}`, path: [] }],
+          errors: [
+            {
+              severity: "error",
+              code: "derived-operation",
+              message: `Could not generate additional operations: ${String(error)}`,
+              path: [],
+            },
+          ],
         };
       }
       if (extra.length) {

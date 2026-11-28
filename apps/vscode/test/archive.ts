@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { loadDocument } from "@ptica/extension-office/document";
+import type { Slide } from "@ptica/extension-office/model";
+import type { Browser, Frame } from "playwright";
+import * as vscode from "vscode";
+import { bridgeRequest } from "../src/bridge.ts";
+
+export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
+  const uri = vscode.Uri.joinPath(root, "slides/画像同梱.cupptx");
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
+  await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
+  const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
+  const waitDirty = async (dirty: boolean) => {
+    for (let i = 0; i < 50 && vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty !== dirty; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab!;
+    assert.ok(tab.input instanceof vscode.TabInputCustom);
+    assert.equal(tab.input.uri.toString(), uri.toString());
+    assert.equal(tab.isDirty, dirty);
+  };
+  const original = await vscode.workspace.fs.readFile(uri);
+  const initial = await read();
+  assert.equal(loadDocument(original).deck.slides.length, 1);
+  const proposal = (await call("propose_edits", {
+    baseVersion: initial.version,
+    label: "バイナリ文書の編集",
+    edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "AIからの変更" } }],
+  })) as { proposalId: string };
+  assert.equal((await read()).slide.notes, "", "未承認の提案で文書を変えない");
+  await vscode.commands.executeCommand("cupptx.acceptProposal", proposal.proposalId);
+  assert.equal((await read()).slide.notes, "AIからの変更");
+  await waitDirty(true);
+  assert.deepEqual(await vscode.workspace.fs.readFile(uri), original, "編集ごとにZIPを書き直さない");
+  await vscode.commands.executeCommand("undo");
+  assert.equal((await read()).slide.notes, "");
+  await vscode.commands.executeCommand("redo");
+  assert.equal((await read()).slide.notes, "AIからの変更");
+
+  let frame: Frame | undefined;
+  for (const context of browser.contexts())
+    for (const page of context.pages())
+      for (const candidate of page.frames())
+        if (
+          await candidate
+            .locator(".pg-document-title")
+            .filter({ hasText: "画像同梱" })
+            .count()
+            .catch(() => 0)
+        )
+          frame = candidate;
+  assert.ok(frame);
+  const assetFiles = async () => {
+    try {
+      return await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(root, "slides/assets"));
+    } catch (error) {
+      if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return [];
+      throw error;
+    }
+  };
+  const beforeFiles = await assetFiles();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
+  const choosing = frame.page().waitForEvent("filechooser");
+  await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
+  await (await choosing).setFiles({ name: "archive.png", mimeType: "image/png", buffer: png });
+  for (let i = 0; i < 50 && !(await read()).slide.elements.some((el) => el.type === "image"); i++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  const withImage = (await read()).slide;
+  assert.ok(withImage.elements.some((el) => el.type === "image"));
+  await vscode.commands.executeCommand("undo");
+  assert.ok(!(await read()).slide.elements.some((el) => el.type === "image"));
+  await vscode.commands.executeCommand("redo");
+  assert.deepEqual((await read()).slide, withImage);
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab!.isDirty, false);
+  const saved = loadDocument(await vscode.workspace.fs.readFile(uri));
+  assert.deepEqual(saved.deck.slides[0], withImage);
+  assert.deepEqual(Buffer.from(saved.images[saved.deck.assets[0]!.id]!), png);
+  assert.deepEqual(await assetFiles(), beforeFiles, "外部の画像ファイルを作らない");
+
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  const list = (await bridgeRequest(root.fsPath, "/call", { name: "list_documents", arguments: {} })) as {
+    documents: { document: string; open: boolean }[];
+  };
+  assert.ok(list.documents.some((d) => d.document === uri.toString() && !d.open));
+  await vscode.commands.executeCommand("vscode.open", uri);
+  assert.deepEqual((await read()).slide, withImage, "通常のファイルを開く操作でバイナリエディタへ戻れる");
+  const reopened = await read();
+  const next = (await call("propose_edits", {
+    baseVersion: reopened.version,
+    label: "破棄する変更",
+    edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "破棄する" } }],
+  })) as { proposalId: string };
+  await vscode.commands.executeCommand("cupptx.acceptProposal", next.proposalId);
+  await waitDirty(true);
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  // VSCodeの破棄コマンドはCustomDocumentの非同期再読込を待たずに戻る。
+  for (let i = 0; i < 50 && (await read()).slide.notes !== withImage.notes; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual((await read()).slide, withImage);
+  assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab!.isDirty, false);
+  const created = (await bridgeRequest(root.fsPath, "/call", {
+    name: "create_document",
+    arguments: { path: "slides/AI作成.cupptx" },
+  })) as { document: string };
+  assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
+  console.log("VSCode実機: .cupptxの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+}

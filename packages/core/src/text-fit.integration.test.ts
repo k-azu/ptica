@@ -49,7 +49,7 @@ it("文字の最小寸法を守って縮小し、Undoできる。収まらない
   expect(el.text!.paragraphs[0]!.inlines[0]!.style.size).toBe(1500);
   editor.undo();
   expect(editor.deck).toEqual(before);
-  expect(() => fitTextBox(before, "t", "shrink", measure, 1600)).toThrow("最小文字サイズ");
+  expect(() => fitTextBox(before, "t", "shrink", measure, 1600)).toThrow("minimum font size");
   expect(editor.transact({ operations: fitTextBox(before, "t", "height", measure) }).ok).toBe(true);
   const original = before.slides[0]!.elements[0]!;
   if (original.type !== "shape") throw new Error("図形がありません");
@@ -102,7 +102,7 @@ it("折り返しONでは幅を固定し、中央・下揃えの基準点を保�
   expect(ops).toEqual([{ type: "setElementProps", elementId: "t", props: { frame: createFrame(1000, 72000, 100000, 30000) } }]);
   expect(editor.transact({ operations: ops }).ok).toBe(true);
   expect(autoFitTextBox(editor.deck, "t", () => ({ width: 20000, height: 30000 }))).toEqual([]);
-  expect(() => autoFitTextBox(editor.deck, "t", () => ({ width: NaN, height: 0 }))).toThrow("計測結果");
+  expect(() => autoFitTextBox(editor.deck, "t", () => ({ width: NaN, height: 0 }))).toThrow("Invalid text measurement");
 });
 
 it("ひし形では内側の文字領域を使って自動拡張・縮小・はみ出しを判定する", async () => {

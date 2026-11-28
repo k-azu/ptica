@@ -11,15 +11,15 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
     !("schemaVersion" in input) ||
     ![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(Number(input.schemaVersion))
   )
-    throw new Error("未対応の文書スキーマ版です");
-  if (typeof input.schemaVersion !== "number") throw new Error("未対応の文書スキーマ版です");
+    throw new Error("Unsupported document schema version.");
+  if (typeof input.schemaVersion !== "number") throw new Error("Unsupported document schema version.");
   if (input.schemaVersion === SCHEMA_VERSION) {
     const errors = validate(input).filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(`文書が不正です: ${errors.map((d) => d.message).join(" / ")}`);
+    if (errors.length) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
     return copyJson(input as Deck);
   }
   const invalidMetadata = metadataErrors(input);
-  if (invalidMetadata.length) throw new Error(`文書が不正です: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
+  if (invalidMetadata.length) throw new Error(`Invalid document: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
   const next = copyJson(input) as Record<string, unknown>;
   const used = new Set<string>();
   const collect = (value: unknown): void => {
@@ -39,18 +39,18 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
     if (!value || typeof value !== "object") return;
     const item = value as Record<string, unknown>;
     if (Number(input.schemaVersion) < 8 && item.type === "shape" && "attachedTo" in item)
-      throw new Error("旧版に画像への結び付けを含めることはできません");
+      throw new Error("Legacy documents cannot contain image attachments.");
     if (Number(input.schemaVersion) < 6 && item.type === "shape" && "connectorPath" in item)
-      throw new Error("旧版に折れ線の頂点経路を含めることはできません");
-    if (Number(input.schemaVersion) < 3 && item.type === "custom") throw new Error("旧版に独自要素を含めることはできません");
+      throw new Error("Legacy documents cannot contain polyline vertex paths.");
+    if (Number(input.schemaVersion) < 3 && item.type === "custom") throw new Error("Legacy documents cannot contain custom elements.");
     if (Number(input.schemaVersion) < 5 && item.type === "custom" && "textSlots" in item)
-      throw new Error("旧版に名前付き本文を含めることはできません");
+      throw new Error("Legacy documents cannot contain named text slots.");
     if (Number(input.schemaVersion) < 4 && item.type === "custom" && "fallback" in item)
-      throw new Error("旧版に代替画像メタ情報を含めることはできません");
-    if (input.schemaVersion === 1 && item.type === "table") throw new Error("v1に表を含めることはできません");
+      throw new Error("Legacy documents cannot contain fallback image metadata.");
+    if (input.schemaVersion === 1 && item.type === "table") throw new Error("Version 1 cannot contain tables.");
     if (Number(input.schemaVersion) < 3 && item.type === "table") {
       if ("rows" in item || "columns" in item || !Array.isArray(item.rowHeights) || !Array.isArray(item.columnWidths))
-        throw new Error("旧版の表の行列定義が不正です");
+        throw new Error("Invalid row or column definition in a legacy table.");
       const prefix = String(item.id).slice(0, 100);
       item.rows = item.rowHeights.map((height, i) => ({ id: id(`${prefix}.row${i}`), height }));
       item.columns = item.columnWidths.map((width, i) => ({ id: id(`${prefix}.col${i}`), width }));
@@ -63,6 +63,6 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
   visit(next);
   next.schemaVersion = SCHEMA_VERSION;
   const errors = validate(next).filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`文書が不正です: ${errors.map((d) => d.message).join(" / ")}`);
+  if (errors.length) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
   return next as unknown as Deck;
 }

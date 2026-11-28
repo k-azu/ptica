@@ -52,7 +52,7 @@ export function copier(deck: Deck, prefix = "") {
           Object.entries(el.references.elements).map(([key, id]) => {
             const target = mapping.get(id);
             if (!target && !allowExternalReferences)
-              throw new OperationError("external-element-reference", `独自要素の参照先も一緒にコピーしてください: ${id}`);
+              throw new OperationError("external-element-reference", `Copy the custom element's referenced target as well: ${id}`);
             return [key, target ?? id];
           }),
         );

@@ -15,8 +15,12 @@ it("仕様を検証し、文書外データと再現できない式を拒否す�
     validateVegaLite({ spec: { ...sampleVegaLiteSpec, params: [{ name: "nearest", select: { type: "point", nearest: true } }] } }),
   ).toEqual([]);
   expect(validateVegaLite({ spec: { mark: "invalid" } }).length).toBeGreaterThan(0);
-  expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, data: { url: "https://example.com/data.csv" } } }).join()).toContain("外部URL");
-  expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, transform: [{ calculate: "random()", as: "x" }] } }).join()).toContain("乱数");
+  expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, data: { url: "https://example.com/data.csv" } } }).join()).toContain(
+    "External URLs",
+  );
+  expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, transform: [{ calculate: "random()", as: "x" }] } }).join()).toContain(
+    "random values",
+  );
   expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, data: { values: [{ url: "ただの列名" }] } } })).toEqual([]);
 });
 it("人間とLLMが同じCommandで作成・更新し、Undoと文書保存で仕様を保持する", () => {
@@ -117,7 +121,7 @@ it("作成・更新のCommandの説明で、複合図の子グラフの寸法を
       .map((command) => [command.name, command.description]),
   );
   for (const name of ["vegaLite.insert", "vegaLite.update"]) {
-    expect(commands.get(name)).toContain("要素の枠に合わせて描く");
-    expect(commands.get(name)).toContain("子グラフ同士の比率");
+    expect(commands.get(name)).toContain("fit the element frame");
+    expect(commands.get(name)).toContain("relative sizes");
   }
 });

@@ -140,7 +140,7 @@ function updateChildren(deck: Deck, slideIndex: number, parentPath: number[], fn
     if (path.length === 0) return fn(list);
     const [i, ...rest] = path as [number, ...number[]];
     const group = list[i];
-    if (group?.type !== "group") throw new OperationError("invalid-target", "グループではありません");
+    if (group?.type !== "group") throw new OperationError("invalid-target", "Expected a group.");
     const copy = list.slice();
     copy[i] = { ...group, children: rec(group.children, rest) };
     return copy;
@@ -159,13 +159,13 @@ function updateElement(deck: Deck, loc: ElementLocation, fn: (el: SlideElement) 
 
 function requireElement(deck: Deck, id: string): ElementLocation {
   const loc = locateElement(deck, id);
-  if (!loc) throw new OperationError("not-found", `要素が見つかりません: ${id}`);
+  if (!loc) throw new OperationError("not-found", `Element not found: ${id}`);
   return loc;
 }
 
 function requireSlideIndex(deck: Deck, slideId: string): number {
   const i = findSlideIndex(deck, slideId);
-  if (i < 0) throw new OperationError("not-found", `スライドが見つかりません: ${slideId}`);
+  if (i < 0) throw new OperationError("not-found", `Slide not found: ${slideId}`);
   return i;
 }
 
@@ -174,8 +174,8 @@ function resolveParent(deck: Deck, slideId: string, parentId: string | null): { 
   const slideIndex = requireSlideIndex(deck, slideId);
   if (parentId === null) return { slideIndex, parentPath: [] };
   const loc = requireElement(deck, parentId);
-  if (loc.slideIndex !== slideIndex) throw new OperationError("invalid-target", `グループ ${parentId} はスライド ${slideId} にありません`);
-  if (loc.element.type !== "group") throw new OperationError("invalid-target", `グループではありません: ${parentId}`);
+  if (loc.slideIndex !== slideIndex) throw new OperationError("invalid-target", `Group ${parentId} is not on slide ${slideId}.`);
+  if (loc.element.type !== "group") throw new OperationError("invalid-target", `Expected a group: ${parentId}`);
   return { slideIndex, parentPath: loc.path };
 }
 
@@ -339,7 +339,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         changes.allSlides = false;
       } else if (target.kind === "section") {
         const index = deck.sections?.findIndex((s) => s.id === target.sectionId) ?? -1;
-        if (index < 0) throw new OperationError("not-found", `セクションが見つかりません: ${target.sectionId}`);
+        if (index < 0) throw new OperationError("not-found", `Section not found: ${target.sectionId}`);
         next = { ...deck, sections: deck.sections!.map((s, i) => (i === index ? replace(s) : s)) };
         changes.deck = true;
         changes.allSlides = false;
@@ -351,10 +351,10 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         const loc = requireElement(deck, target.elementId);
         next = updateElement(deck, loc, (el) => {
           if (target.kind === "element") return replace(el);
-          if (el.type !== "table") throw new OperationError("invalid-target", "表を指定してください");
+          if (el.type !== "table") throw new OperationError("invalid-target", "Specify a table.");
           const key = target.kind === "tableRow" ? "rows" : target.kind === "tableColumn" ? "columns" : "cells";
           const id = target.kind === "tableRow" ? target.rowId : target.kind === "tableColumn" ? target.columnId : target.cellId;
-          if (!el[key].some((item) => item.id === id)) throw new OperationError("not-found", `表の対象が見つかりません: ${id}`);
+          if (!el[key].some((item) => item.id === id)) throw new OperationError("not-found", `Table target not found: ${id}`);
           return { ...el, [key]: el[key].map((item) => (item.id === id ? replace(item) : item)) };
         });
         changes.slides.push(deck.slides[loc.slideIndex]!.id);
@@ -363,7 +363,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       return { deck: next, inverse: [{ ...op, metadata: previous ?? null }], changes };
     }
     case "insertSlide": {
-      if (findSlideIndex(deck, op.slide.id) >= 0) throw new OperationError("duplicate-id", `スライドのIDが重複しています: ${op.slide.id}`);
+      if (findSlideIndex(deck, op.slide.id) >= 0) throw new OperationError("duplicate-id", `Duplicate slide ID: ${op.slide.id}`);
       const slides = deck.slides.slice();
       slides.splice(clampIndex(op.index, slides.length), 0, op.slide);
       changes.deck = true;
@@ -407,7 +407,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     }
     case "insertElement": {
       for (const id of elementIds(op.element)) {
-        if (locateElement(deck, id)) throw new OperationError("duplicate-id", `要素のIDが重複しています: ${id}`);
+        if (locateElement(deck, id)) throw new OperationError("duplicate-id", `Duplicate element ID: ${id}`);
       }
       const { slideIndex, parentPath } = resolveParent(deck, op.slideId, op.parentId);
       changes.slides.push(op.slideId);
@@ -437,7 +437,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "moveElement": {
       const loc = requireElement(deck, op.elementId);
       if (op.parentId !== null && elementIds(loc.element).includes(op.parentId)) {
-        throw new OperationError("cycle", "グループを自分自身の中には移動できません");
+        throw new OperationError("cycle", "Cannot move a group into itself.");
       }
       const oldIndex = loc.path.at(-1)!;
       const oldSlideId = deck.slides[loc.slideIndex]!.id;
@@ -459,11 +459,11 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "deleteTableAxis":
     case "setTableAxisSize": {
       const table = requireElement(deck, op.elementId).element;
-      if (table.type !== "table") throw new OperationError("invalid-target", "表を指定してください");
+      if (table.type !== "table") throw new OperationError("invalid-target", "Specify a table.");
       const items = op.axis === "row" ? table.rows : table.columns;
       const target = op.type === "insertTableAxis" ? op.beforeId : op.axisId;
       const index = target === null ? items.length : items.findIndex((item) => item.id === target);
-      if (index < 0) throw new OperationError("not-found", "対象の行列が削除されています");
+      if (index < 0) throw new OperationError("not-found", "The target row or column was deleted.");
       const operations =
         op.type === "setTableAxisSize"
           ? planTableAxisResize(deck, op.elementId, op.axis, index, op.size)
@@ -486,15 +486,15 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "setCustomFallback": {
       const loc = requireElement(deck, op.elementId);
       const element = loc.element;
-      if (element.type !== "custom") throw new OperationError("invalid-target", "独自要素を指定してください");
+      if (element.type !== "custom") throw new OperationError("invalid-target", "Specify a custom element.");
       if ((op.fallback === null) !== (op.assetId === null))
-        throw new OperationError("invalid-fallback", "代替画像とアセットを一緒に指定してください");
+        throw new OperationError("invalid-fallback", "Supply the fallback image and asset together.");
       if (
         op.fallback &&
         op.fallback.assetKey !== element.fallback?.assetKey &&
         Object.hasOwn(element.references.assets, op.fallback.assetKey)
       )
-        throw new OperationError("invalid-fallback", "代替画像の参照キーが既存の参照と衝突しています");
+        throw new OperationError("invalid-fallback", "The fallback image reference key conflicts with an existing reference.");
       const assets = { ...element.references.assets };
       if (element.fallback) delete assets[element.fallback.assetKey];
       if (op.fallback && op.assetId) assets[op.fallback.assetKey] = op.assetId;
@@ -518,7 +518,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "setCustomData": {
       const loc = requireElement(deck, op.elementId);
       const element = loc.element;
-      if (element.type !== "custom") throw new OperationError("invalid-target", "独自要素を指定してください");
+      if (element.type !== "custom") throw new OperationError("invalid-target", "Specify a custom element.");
       changes.slides.push(deck.slides[loc.slideIndex]!.id);
       changes.elements.push(element.id);
       return {
@@ -532,10 +532,10 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       const allowed = [...PROPS_BY_TYPE[loc.element.type], "placeholder"];
       const keys = Object.keys(op.props) as (keyof SettableElementProps)[];
       for (const key of keys) {
-        if (!allowed.includes(key)) throw new OperationError("invalid-prop", `${loc.element.type} には ${key} を設定できません`);
+        if (!allowed.includes(key)) throw new OperationError("invalid-prop", `Cannot set ${key} on ${loc.element.type}.`);
       }
       if (loc.element.type !== "image" && (op.props.geometry === null || op.props.adjustments === null))
-        throw new OperationError("invalid-prop", "図形の形と調整値は省略できません");
+        throw new OperationError("invalid-prop", "Supply both shape geometry and adjustment values.");
       const optional = loc.element.type === "image" ? IMAGE_OPTIONAL : ELEMENT_OPTIONAL;
       const props = {
         ...op.props,
@@ -613,8 +613,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       };
     }
     case "insertAsset": {
-      if (deck.assets.some((a) => a.id === op.asset.id))
-        throw new OperationError("duplicate-id", `アセットのIDが重複しています: ${op.asset.id}`);
+      if (deck.assets.some((a) => a.id === op.asset.id)) throw new OperationError("duplicate-id", `Duplicate asset ID: ${op.asset.id}`);
       const assets = deck.assets.slice();
       assets.splice(clampIndex(op.index, assets.length), 0, op.asset);
       changes.deck = true;
@@ -622,7 +621,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     }
     case "deleteAsset": {
       const index = deck.assets.findIndex((a) => a.id === op.assetId);
-      if (index < 0) throw new OperationError("not-found", `アセットが見つかりません: ${op.assetId}`);
+      if (index < 0) throw new OperationError("not-found", `Asset not found: ${op.assetId}`);
       changes.deck = true;
       return {
         deck: { ...deck, assets: deck.assets.filter((_, i) => i !== index) },
@@ -638,9 +637,12 @@ type TextOperation = OperationOf<"replaceText" | "formatText" | "setParagraphPro
 function applyTextOperation(deck: Deck, op: TextOperation, changes: Changes): ApplyResult {
   const loc = requireElement(deck, op.elementId);
   if (op.type === "replaceText" && loc.element.type === "shape" && loc.element.pageNumber)
-    throw new OperationError("page-number-text", "ページ番号は文書の開始番号で変更してください。通常の文字への変換もできます");
+    throw new OperationError(
+      "page-number-text",
+      "Use the deck's starting number to change page numbers, or convert the field to ordinary text.",
+    );
   if (op.type === "replaceText" && loc.element.type === "shape" && loc.element.dateField)
-    throw new OperationError("date-field-text", "自動の日付は文字を編集できません。文書のフッターの設定で固定の日付にしてください");
+    throw new OperationError("date-field-text", "To edit an automatic date, change it to a fixed date in the deck footer settings.");
   const body = getTextBody(deck, op.elementId, op.cellId, op.textSlot);
   let next: TextBody;
   let inverse: Operation[];
@@ -660,7 +662,7 @@ function applyTextOperation(deck: Deck, op: TextOperation, changes: Changes): Ap
     }
     case "setParagraphProps": {
       const p = body.paragraphs[op.index];
-      if (!p) throw new OperationError("invalid-range", `段落がありません: ${op.index}`);
+      if (!p) throw new OperationError("invalid-range", `Paragraph not found: ${op.index}`);
       const paragraphs = body.paragraphs.slice();
       paragraphs[op.index] = mergeProps(p, op.props, PARAGRAPH_OPTIONAL);
       next = { ...body, paragraphs };
@@ -710,7 +712,7 @@ export function getTextBody(deck: Deck, elementId: string, cellId?: string, text
   const el = requireElement(deck, elementId).element;
   if (textSlot !== undefined) {
     if (cellId !== undefined || el.type !== "custom" || !el.textSlots || !Object.hasOwn(el.textSlots, textSlot))
-      throw new OperationError("invalid-target", `名前付き本文がありません: ${elementId} / ${textSlot}`);
+      throw new OperationError("invalid-target", `Named text slot not found: ${elementId} / ${textSlot}`);
     return el.textSlots[textSlot]!;
   }
   if (el.type === "shape" && el.text && cellId === undefined) return el.text;
@@ -718,5 +720,5 @@ export function getTextBody(deck: Deck, elementId: string, cellId?: string, text
     const cell = el.cells.find((cell) => cell.id === cellId);
     if (cell) return cell.text;
   }
-  throw new OperationError("invalid-target", `テキストの対象がありません: ${elementId}${cellId ? ` / ${cellId}` : ""}`);
+  throw new OperationError("invalid-target", `Text target not found: ${elementId}${cellId ? ` / ${cellId}` : ""}`);
 }

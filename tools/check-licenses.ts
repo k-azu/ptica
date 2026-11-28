@@ -1,4 +1,4 @@
-// 本番の依存関係のライセンスが許可リストに含まれるかを検査する（idea.md §1.4）。
+// Verify the licenses of production dependencies against the project policy.
 // usage: pnpm check-licenses
 import { execFileSync } from "node:child_process";
 

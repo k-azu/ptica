@@ -7,7 +7,7 @@ import { smartArtCompositeFrames } from "./smartart-layout.ts";
 function diagram(deck: Deck, id: string): GroupElement & { smartArt: SmartArt } {
   const element = locateElement(deck, id)?.element;
   const smartArt = element?.type === "group" ? readSmartArt(element) : undefined;
-  if (element?.type !== "group" || !smartArt) throw new OperationError("not-smartart", "編集可能なSmartArtがありません");
+  if (element?.type !== "group" || !smartArt) throw new OperationError("not-smartart", "Editable SmartArt not found.");
   return { ...element, smartArt };
 }
 
@@ -22,7 +22,7 @@ function reflow(group: GroupElement & { smartArt: SmartArt }): GroupElement {
     const shapeFrame = slot && frames.get(slot.shape),
       textFrame = slot && frames.get(slot.text);
     if (shape?.type !== "shape" || text?.type !== "shape" || !shapeFrame || !textFrame)
-      throw new OperationError("invalid-smartart", "SmartArtの図形・本文と配置定義を対応付けられません");
+      throw new OperationError("invalid-smartart", "Cannot match SmartArt shapes and text to the layout definition.");
     // 本文ノードが図形全体と同じ矩形なら、PowerPointは図形の内接文字領域を使う。
     // 独立した本文矩形が宣言されている場合は、その矩形をそのまま保持する。
     const sameFrame = (["x", "y", "cx", "cy"] as const).every((key) => shapeFrame[key] === textFrame[key]);
@@ -62,14 +62,14 @@ export function insertSmartArtNode(deck: Deck, elementId: string, id: string, in
   const group = diagram(deck, elementId),
     smartArt = Value.Clone(group.smartArt);
   if (smartArt.nodes.length >= smartArt.layout.maxChildren)
-    throw new OperationError("smartart-node-limit", "SmartArtの項目数が配置定義の上限に達しています");
+    throw new OperationError("smartart-node-limit", "The SmartArt layout has reached its item limit.");
   if (!Number.isInteger(index) || index < 0 || index > smartArt.nodes.length)
-    throw new OperationError("invalid-index", "SmartArtの挿入位置が不正です");
+    throw new OperationError("invalid-index", "Invalid SmartArt insertion position.");
   const template = smartArt.nodes[Math.max(0, index - 1)]!;
   const shape = Value.Clone(group.children.find((el) => el.id === template.shapeId)!) as ShapeElement;
   const body = Value.Clone(group.children.find((el) => el.id === template.textId)!) as ShapeElement;
   if (shape?.type !== "shape" || body?.type !== "shape" || !body.text)
-    throw new OperationError("invalid-smartart", "SmartArtの書式のひな型がありません");
+    throw new OperationError("invalid-smartart", "SmartArt style template not found.");
   shape.id = `${id}-shape`;
   body.id = `${id}-text`;
   shape.name = text;
@@ -86,7 +86,8 @@ export function insertSmartArtNode(deck: Deck, elementId: string, id: string, in
     shapePresentationId: modelId(`${seed}:shape`),
     textPresentationId: modelId(`${seed}:text`),
   };
-  if (smartArt.nodes.some((n) => n.modelId === node.modelId)) throw new OperationError("duplicate-id", "同じSmartArt項目が既にあります");
+  if (smartArt.nodes.some((n) => n.modelId === node.modelId))
+    throw new OperationError("duplicate-id", "A SmartArt item with this ID already exists.");
   smartArt.nodes.splice(index, 0, node);
   return [update(reflow({ ...group, smartArt, children: [...group.children, shape, body] }))];
 }
@@ -96,8 +97,8 @@ export function deleteSmartArtNode(deck: Deck, elementId: string, modelId: strin
   const group = diagram(deck, elementId),
     smartArt = Value.Clone(group.smartArt);
   const node = smartArt.nodes.find((n) => n.modelId === modelId);
-  if (!node) throw new OperationError("not-found", "SmartArtの項目がありません");
-  if (smartArt.nodes.length === 1) throw new OperationError("smartart-node-limit", "SmartArtには1つ以上の項目が必要です");
+  if (!node) throw new OperationError("not-found", "SmartArt item not found.");
+  if (smartArt.nodes.length === 1) throw new OperationError("smartart-node-limit", "SmartArt requires at least one item.");
   smartArt.nodes = smartArt.nodes.filter((n) => n !== node);
   const remaining = reflow({ ...group, smartArt });
   return [{ type: "deleteElement", elementId: node.shapeId }, { type: "deleteElement", elementId: node.textId }, update(remaining)];
@@ -108,9 +109,9 @@ export function moveSmartArtNode(deck: Deck, elementId: string, modelId: string,
   const group = diagram(deck, elementId),
     smartArt = Value.Clone(group.smartArt);
   const from = smartArt.nodes.findIndex((n) => n.modelId === modelId);
-  if (from < 0) throw new OperationError("not-found", "SmartArtの項目がありません");
+  if (from < 0) throw new OperationError("not-found", "SmartArt item not found.");
   if (!Number.isInteger(index) || index < 0 || index >= smartArt.nodes.length)
-    throw new OperationError("invalid-index", "SmartArtの移動先が不正です");
+    throw new OperationError("invalid-index", "Invalid SmartArt move destination.");
   smartArt.nodes.splice(index, 0, smartArt.nodes.splice(from, 1)[0]!);
   return [update(reflow({ ...group, smartArt }))];
 }

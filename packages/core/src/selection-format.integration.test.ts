@@ -113,7 +113,7 @@ it("グループの移動は子も動かし、回転は枠だけを変える", (
 });
 
 it("存在しない要素の変形はエラーにする", () => {
-  expect(() => setElementFrame(deckOf(), "missing", { x: 0 })).toThrow("要素が見つかりません");
+  expect(() => setElementFrame(deckOf(), "missing", { x: 0 })).toThrow("Element not found");
 });
 
 it("文字の書式の混在を項目ごとに返す", () => {
@@ -184,7 +184,7 @@ it("セルの寸法の変更は表の枠も合わせる", () => {
   expect(next.columns[0]!.width).toBe(3000);
   expect(next.frame.cx).toBe(3000 + table.columns[1]!.width);
   expect(next.frame.cy).toBe(table.frame.cy);
-  expect(() => setTableCellSize(table, "missing", {})).toThrow("セルがありません");
+  expect(() => setTableCellSize(table, "missing", {})).toThrow("Cell not found.");
 });
 
 it("patchCellBorders は辺ごとの線種と不透明度を保ち、色を省くと辺ごとの色も保つ", () => {

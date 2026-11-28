@@ -104,7 +104,7 @@ describe("表のモデルと操作", () => {
     expect(plain(table(), 0, 0)).toBe("甲\n乙");
     expect(tableCellAt(table(), 0, 0)!.text.paragraphs[1]!.inlines[0]!.style.bold).toBe(true);
     expect(table().cells).toHaveLength(6);
-    expect(() => mergeTableCells(editor.deck, "t", { row: 1, column: 1, rowSpan: 2, columnSpan: 2 })).toThrow("一部");
+    expect(() => mergeTableCells(editor.deck, "t", { row: 1, column: 1, rowSpan: 2, columnSpan: 2 })).toThrow("part of");
     apply(splitTableCell(editor.deck, "t", tableCellAt(table(), 0, 0)!.id));
     expect(table().cells).toHaveLength(9);
     expect(plain(table(), 0, 0)).toBe("甲\n乙");
@@ -239,7 +239,7 @@ describe("表のモデルと操作", () => {
     expect(migrateDeck(legacy)).toEqual(createEmptyDeck());
     expect(legacy.schemaVersion).toBe(1);
     expect(() => migrateDeck({ ...legacy, schemaVersion: 999 })).toThrow();
-    expect(() => migrateDeck({ ...setup().editor.deck, schemaVersion: 1 })).toThrow("v1");
+    expect(() => migrateDeck({ ...setup().editor.deck, schemaVersion: 1 })).toThrow("Version 1");
   });
 });
 
@@ -431,8 +431,8 @@ it("結合先に複数値が入る貼り付けと部分交差を拒否し、単�
   const { editor, table } = clipboardSetup();
   editor.transact({ operations: mergeTableCells(editor.deck, "t", { row: 0, column: 0, rowSpan: 2, columnSpan: 1 }) });
   const before = editor.deck;
-  expect(() => pasteTableTsv(editor.deck, "t", 0, 0, "A\tB\nC\tD")).toThrow("複数の値");
-  expect(() => pasteTableTsv(editor.deck, "t", 1, 0, "A\tB")).toThrow("結合セル全体");
+  expect(() => pasteTableTsv(editor.deck, "t", 0, 0, "A\tB\nC\tD")).toThrow("Multiple values");
+  expect(() => pasteTableTsv(editor.deck, "t", 1, 0, "A\tB")).toThrow("entire merged cell");
   expect(editor.deck).toBe(before);
   expect(editor.transact({ operations: pasteTableTsv(editor.deck, "t", 1, 0, "単一") }).ok).toBe(true);
   expect(getTextBody(editor.deck, "t", table().cells[0]!.id).paragraphs[0]!.inlines[0]).toMatchObject({ text: "単一" });

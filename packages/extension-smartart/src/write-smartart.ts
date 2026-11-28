@@ -43,7 +43,7 @@ export function smartArtXml(node: SmartArtXml, childrenXml?: string): string {
   };
   visit(node);
   const name = (uri: string, local: string) => {
-    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) throw new Error("SmartArtのXML名が不正です");
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) throw new Error("Invalid SmartArt XML name.");
     return uri ? `${namespaces.get(uri)}:${local}` : local;
   };
   const write = (n: SmartArtXml, root = false): string => {
@@ -80,17 +80,17 @@ export function smartArtParts(
   drawingRelId: string,
 ): { data: string; layout: string; colors: string; style: string; drawing: string } {
   const art = readSmartArt(group);
-  if (!art) throw new Error("SmartArtのデータがありません");
+  if (!art) throw new Error("SmartArt data not found.");
   const variant = art.layout.variants.find((v) => v.count === art.nodes.length);
-  if (!variant) throw new Error("SmartArtの項目数に対応する配置がありません");
+  if (!variant) throw new Error("No layout for this number of SmartArt items.");
   const sourcePoints = elements(child(art.source.data, "ptLst"));
   const sourceConnections = elements(child(art.source.data, "cxnLst"));
   const root = sourcePoints.find((p) => p.attributes.modelId === art.rootModelId);
   const sourceRootPres = sourcePoints.find((p) => child(p, "prSet")?.attributes.presAssocID === art.rootModelId);
-  if (!root || !sourceRootPres?.attributes.modelId) throw new Error("SmartArtのルートのデータ点がありません");
+  if (!root || !sourceRootPres?.attributes.modelId) throw new Error("SmartArt root data point not found.");
   const rootPresId = sourceRootPres.attributes.modelId;
   const template = sourcePoints.find((p) => !p.attributes.type || p.attributes.type === "node");
-  if (!template) throw new Error("SmartArtのデータ点のひな型がありません");
+  if (!template) throw new Error("SmartArt data point template not found.");
   const pointXml = [smartArtXml(root), smartArtXml(sourceRootPres)],
     connections: string[] = [],
     drawings: string[] = [];
@@ -121,11 +121,11 @@ export function smartArtParts(
   for (const [i, node] of art.nodes.entries()) {
     const shape = group.children.find((el) => el.id === node.shapeId) as ShapeElement;
     const text = group.children.find((el) => el.id === node.textId) as ShapeElement;
-    if (shape?.type !== "shape" || text?.type !== "shape" || !text.text) throw new Error("SmartArtの図形または本文がありません");
+    if (shape?.type !== "shape" || text?.type !== "shape" || !text.text) throw new Error("SmartArt shape or text not found.");
     const relative = { ...shape, frame: { ...shape.frame, x: shape.frame.x - group.frame.x, y: shape.frame.y - group.frame.y } };
     const xml = ctx.shape(relative, ["nodes", i]);
     const properties = /<p:spPr>([\s\S]*?)<\/p:spPr>/.exec(xml)?.[1];
-    if (properties === undefined) throw new Error("SmartArtの図形の書式を出力できません");
+    if (properties === undefined) throw new Error("Cannot export SmartArt shape formatting.");
     const body = ctx.text(text.text, ["nodes", i, "text"]);
     const textXml = body.replace(/^<p:txBody>/, "<dgm:t>").replace(/<\/p:txBody>$/, "</dgm:t>");
     const point = sourcePoints.find((p) => p.attributes.modelId === node.modelId) ?? template;

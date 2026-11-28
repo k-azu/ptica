@@ -99,7 +99,7 @@ export function mapFlowLayout(layout: FlowLayout, id: (source: string) => string
 /** 保存した配置構造と現在の本文からframeを更新する。固定高さは葉では保持し、コンテナでは下限にする。 */
 export function reflowSlide(deck: Deck, slideId: string, measure?: TextMeasurer): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "スライドがありません");
+  if (!slide) throw new OperationError("not-found", "Slide not found.");
   if (!slide.layout) return [];
   const elements = new Map(slide.elements.map((element) => [element.id, element]));
   const layout = mapFlowLayout(slide.layout, (id) => (elements.has(id) ? id : undefined));
@@ -109,14 +109,14 @@ export function reflowSlide(deck: Deck, slideId: string, measure?: TextMeasurer)
     const el = elements.get(node.elementId)!;
     let height = fixedHeight ?? el.frame.cy;
     if (fixedHeight === undefined && el.type === "shape" && el.text) {
-      if (!measure) throw new OperationError("measurement-required", "再配置には文字計測が必要です");
+      if (!measure) throw new OperationError("measurement-required", "Reflow requires text measurement.");
       height = minimumTextHeight({ ...el.text, autofit: { kind: "none" } }, width, measure);
     }
     let frame = { ...el.frame, x, y, cx: width, cy: height };
     let crop: ImageElement["crop"] | undefined;
     if (el.type === "image" && node.imageMode) {
       const asset = imageSource(deck, el);
-      if (!asset) throw new OperationError("not-found", "画像が登録されていません");
+      if (!asset) throw new OperationError("not-found", "Image is not registered.");
       // 全体表示では、指定された切り抜き範囲を保ち、見えている範囲の縦横比で収める。
       const keepCrop = node.imageMode === "contain" && hasImageCrop(el.crop);
       const source = keepCrop ? visibleImageSize(asset, el.crop) : asset;

@@ -20,11 +20,11 @@ export function snapMove(
   tolerance: number,
 ): { dx: number; dy: number; guides: SnapGuide[] } {
   if (![dx, dy, tolerance].every(Number.isFinite) || tolerance < 0)
-    throw new OperationError("invalid-snap", "有限の移動量と非負の許容幅を指定してください");
+    throw new OperationError("invalid-snap", "Supply a finite displacement and a nonnegative tolerance.");
   const selected = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = selected[0];
   if (!first || selected.some((loc) => !loc || loc.parentId !== null || loc.slideIndex !== first.slideIndex))
-    throw new OperationError("invalid-target", "同じスライドの直下の要素を選んでください");
+    throw new OperationError("invalid-target", "Select top-level elements on the same slide.");
   const boxes = selected.map((loc) => visualBounds(loc!.element));
   const x = Math.min(...boxes.map((b) => b.x)),
     y = Math.min(...boxes.map((b) => b.y));

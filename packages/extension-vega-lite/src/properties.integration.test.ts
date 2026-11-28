@@ -58,7 +58,7 @@ it("配置中は保存・復元を無効にし、操作モードを一つのボ�
   expect(button("グラフの操作を終了").getAttribute("aria-pressed")).toBe("true");
   expect(button("現在の状態を保存").disabled).toBe(false);
   // 説明は画面に置かず、ボタンのツールチップと読み上げに持たせる。
-  expect(button("グラフの操作を終了").title).toContain("終了すると未保存の変更は戻ります");
+  expect(button("グラフの操作を終了").title).toContain("Leaving this view discards unsaved changes");
   expect(host.querySelector(".pg-field-help")).toBeNull();
   button("グラフの操作を終了").click();
   expect(canvas.customInteractionId).toBeNull();

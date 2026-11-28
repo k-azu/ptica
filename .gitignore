@@ -16,7 +16,7 @@ obj/
 
 # 個人用の入力・設定・作業記録は公開しない
 /note/
-/.cupptx/
+/.ptica/
 /slides/
 .env.*
 !.env.example

@@ -354,13 +354,13 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100000,
-              "description": "1/1000%。100000で元の文字サイズ"
+              "description": "Thousandths of a percent. 100000 retains the original font size."
             },
             "lineSpacingReduction": {
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             }
           },
           "additionalProperties": false
@@ -409,7 +409,7 @@
               "type": "integer",
               "minimum": 25000,
               "maximum": 400000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "sizePoints": {
               "type": "integer",
@@ -481,7 +481,7 @@
               "type": "integer",
               "minimum": 25000,
               "maximum": 400000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "sizePoints": {
               "type": "integer",
@@ -513,7 +513,7 @@
               "type": "integer",
               "minimum": 25000,
               "maximum": 400000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "sizePoints": {
               "type": "integer",
@@ -541,13 +541,13 @@
             "value": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "alpha": {
               "type": "integer",
               "minimum": 0,
               "maximum": 100000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "transforms": {
               "type": "array",
@@ -666,7 +666,7 @@
                     "type": "integer",
                     "minimum": -2147483648,
                     "maximum": 2147483647,
-                    "description": "1/1000 %（100000 = 100%）"
+                    "description": "Thousandths of a percent (100000 = 100%)"
                   }
                 },
                 "additionalProperties": false
@@ -743,7 +743,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "transforms": {
               "type": "array",
@@ -862,7 +862,7 @@
                     "type": "integer",
                     "minimum": -2147483648,
                     "maximum": 2147483647,
-                    "description": "1/1000 %（100000 = 100%）"
+                    "description": "Thousandths of a percent (100000 = 100%)"
                   }
                 },
                 "additionalProperties": false
@@ -1136,7 +1136,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 21599999,
-              "description": "1/60000 度（時計回り）"
+              "description": "Clockwise rotation in 1/60000 degree"
             },
             "scaled": {
               "type": "boolean"
@@ -1154,7 +1154,7 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 100000,
-                    "description": "1/1000 %（100000 = 100%）"
+                    "description": "Thousandths of a percent (100000 = 100%)"
                   },
                   "color": {
                     "$ref": "#/$defs/Color"
@@ -1189,25 +1189,25 @@
                       "type": "integer",
                       "minimum": -2147483648,
                       "maximum": 2147483647,
-                      "description": "1/1000 %（100000 = 100%）"
+                      "description": "Thousandths of a percent (100000 = 100%)"
                     },
                     "top": {
                       "type": "integer",
                       "minimum": -2147483648,
                       "maximum": 2147483647,
-                      "description": "1/1000 %（100000 = 100%）"
+                      "description": "Thousandths of a percent (100000 = 100%)"
                     },
                     "right": {
                       "type": "integer",
                       "minimum": -2147483648,
                       "maximum": 2147483647,
-                      "description": "1/1000 %（100000 = 100%）"
+                      "description": "Thousandths of a percent (100000 = 100%)"
                     },
                     "bottom": {
                       "type": "integer",
                       "minimum": -2147483648,
                       "maximum": 2147483647,
-                      "description": "1/1000 %（100000 = 100%）"
+                      "description": "Thousandths of a percent (100000 = 100%)"
                     }
                   },
                   "additionalProperties": false
@@ -1401,25 +1401,25 @@
                   "type": "integer",
                   "minimum": -2147483648,
                   "maximum": 2147483647,
-                  "description": "1/1000 %（100000 = 100%）"
+                  "description": "Thousandths of a percent (100000 = 100%)"
                 },
                 "top": {
                   "type": "integer",
                   "minimum": -2147483648,
                   "maximum": 2147483647,
-                  "description": "1/1000 %（100000 = 100%）"
+                  "description": "Thousandths of a percent (100000 = 100%)"
                 },
                 "right": {
                   "type": "integer",
                   "minimum": -2147483648,
                   "maximum": 2147483647,
-                  "description": "1/1000 %（100000 = 100%）"
+                  "description": "Thousandths of a percent (100000 = 100%)"
                 },
                 "bottom": {
                   "type": "integer",
                   "minimum": -2147483648,
                   "maximum": 2147483647,
-                  "description": "1/1000 %（100000 = 100%）"
+                  "description": "Thousandths of a percent (100000 = 100%)"
                 }
               },
               "additionalProperties": false
@@ -1428,7 +1428,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "tile": {
               "type": "object",
@@ -1445,13 +1445,13 @@
                   "type": "integer",
                   "minimum": -204825600,
                   "maximum": 204825600,
-                  "description": "EMU（1in = 914400、1pt = 12700）"
+                  "description": "EMU (1 in = 914400, 1 pt = 12700)"
                 },
                 "y": {
                   "type": "integer",
                   "minimum": -204825600,
                   "maximum": 204825600,
-                  "description": "EMU（1in = 914400、1pt = 12700）"
+                  "description": "EMU (1 in = 914400, 1 pt = 12700)"
                 },
                 "scaleX": {
                   "type": "integer",
@@ -1554,25 +1554,25 @@
               "type": "integer",
               "minimum": -204825600,
               "maximum": 204825600,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "y": {
               "type": "integer",
               "minimum": -204825600,
               "maximum": 204825600,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "width": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "height": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "imageMode": {
               "anyOf": [
@@ -1622,37 +1622,37 @@
               "type": "integer",
               "minimum": -204825600,
               "maximum": 204825600,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "y": {
               "type": "integer",
               "minimum": -204825600,
               "maximum": 204825600,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "width": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "height": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "gap": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "padding": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "widths": {
               "type": "array",
@@ -1747,31 +1747,31 @@
           "type": "integer",
           "minimum": -204825600,
           "maximum": 204825600,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "y": {
           "type": "integer",
           "minimum": -204825600,
           "maximum": 204825600,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "cx": {
           "type": "integer",
           "minimum": 0,
           "maximum": 51206400,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "cy": {
           "type": "integer",
           "minimum": 0,
           "maximum": 51206400,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "rot": {
           "type": "integer",
           "minimum": 0,
           "maximum": 21599999,
-          "description": "1/60000 度（時計回り）"
+          "description": "Clockwise rotation in 1/60000 degree"
         },
         "flipH": {
           "type": "boolean"
@@ -2064,19 +2064,19 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "distance": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "angle": {
               "type": "integer",
               "minimum": 0,
               "maximum": 21599999,
-              "description": "1/60000 度（時計回り）"
+              "description": "Clockwise rotation in 1/60000 degree"
             },
             "rotateWithShape": {
               "type": "boolean"
@@ -2112,25 +2112,25 @@
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "top": {
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "right": {
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             },
             "bottom": {
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             }
           },
           "additionalProperties": false
@@ -2287,7 +2287,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 20116800,
-              "description": "EMU（0.75pt = 9525）"
+              "description": "EMU (0.75 pt = 9525)"
             },
             "dash": {
               "anyOf": [
@@ -2454,13 +2454,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 51206400,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "indent": {
           "type": "integer",
           "minimum": -204825600,
           "maximum": 204825600,
-          "description": "EMU（1in = 914400、1pt = 12700）"
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
         },
         "lineSpacing": {
           "$ref": "#/$defs/Spacing"
@@ -2487,7 +2487,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 51206400,
-                "description": "EMU（1in = 914400、1pt = 12700）"
+                "description": "EMU (1 in = 914400, 1 pt = 12700)"
               },
               "align": {
                 "anyOf": [
@@ -2672,19 +2672,19 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "distance": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "angle": {
               "type": "integer",
               "minimum": 0,
               "maximum": 21599999,
-              "description": "1/60000 度（時計回り）"
+              "description": "Clockwise rotation in 1/60000 degree"
             },
             "rotateWithShape": {
               "type": "boolean"
@@ -2890,13 +2890,13 @@
                     "type": "integer",
                     "minimum": -204825600,
                     "maximum": 204825600,
-                    "description": "EMU（1in = 914400、1pt = 12700）"
+                    "description": "EMU (1 in = 914400, 1 pt = 12700)"
                   },
                   "y": {
                     "type": "integer",
                     "minimum": -204825600,
                     "maximum": 204825600,
-                    "description": "EMU（1in = 914400、1pt = 12700）"
+                    "description": "EMU (1 in = 914400, 1 pt = 12700)"
                   }
                 },
                 "additionalProperties": false
@@ -2922,7 +2922,7 @@
               "const": "auto"
             }
           ],
-          "description": "straightは直線、elbowは固定のカギ線、autoは接続辺に応じて折れ点の数と向きを自動調整"
+          "description": "straight draws a straight line, elbow a fixed elbow, and auto adjusts the bends and direction to the connected sides."
         },
         "adjustments": {
           "type": "object",
@@ -3065,7 +3065,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 13200000,
-              "description": "1/1000 %（100000 = 100%）"
+              "description": "Thousandths of a percent (100000 = 100%)"
             }
           },
           "additionalProperties": false
@@ -3127,7 +3127,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "dash": {
               "anyOf": [
@@ -3360,7 +3360,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 51206400,
-                "description": "EMU（1in = 914400、1pt = 12700）"
+                "description": "EMU (1 in = 914400, 1 pt = 12700)"
               }
             },
             "additionalProperties": false
@@ -3402,25 +3402,25 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "top": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "right": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             },
             "bottom": {
               "type": "integer",
               "minimum": 0,
               "maximum": 51206400,
-              "description": "EMU（1in = 914400、1pt = 12700）"
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
             }
           },
           "additionalProperties": false
@@ -3547,7 +3547,7 @@
           "type": "integer",
           "minimum": -100000,
           "maximum": 100000,
-          "description": "1/1000 %（100000 = 100%）"
+          "description": "Thousandths of a percent (100000 = 100%)"
         },
         "characterSpacing": {
           "type": "integer",
@@ -3622,62 +3622,62 @@
             "dk1": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "lt1": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "dk2": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "lt2": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent1": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent2": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent3": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent4": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent5": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "accent6": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "hlink": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             },
             "folHlink": {
               "type": "string",
               "pattern": "^[0-9A-F]{6}$",
-              "description": "大文字16進6桁（例: FF8800）"
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
             }
           },
           "additionalProperties": false

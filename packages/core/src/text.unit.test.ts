@@ -33,7 +33,7 @@ describe("positions", () => {
 
   it("rejects positions inside a surrogate pair", () => {
     const body = createTextBody([createParagraph([createTextRun("a😀b")])]);
-    expect(() => resolvePosition(body, 2)).toThrow(/サロゲート/);
+    expect(() => resolvePosition(body, 2)).toThrow(/surrogate/);
     expect(resolvePosition(body, 3)).toEqual({ index: 0, offset: 3 });
   });
 });

@@ -23,11 +23,11 @@ it("指定した制御点を持つパスを、図形の枠へ正規化して作�
       true,
     ).customGeometry!.paths[0]!.commands.at(-1),
   ).toEqual(["close"]);
-  expect(() => createFreeform("bad", [{ x: 1, y: 1 }])).toThrow(/2点以上/);
+  expect(() => createFreeform("bad", [{ x: 1, y: 1 }])).toThrow(/2–1000/);
   expect(() =>
     createFreeform("bad", [
       { x: 0, y: 0 },
       { x: 1.2, y: 2 },
     ]),
-  ).toThrow(/整数/);
+  ).toThrow(/integer/);
 });

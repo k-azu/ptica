@@ -27,7 +27,7 @@ export const nativeChartWriter: PptxGraphicFrameWriter = {
   dataVersion: 1,
   write(element, context) {
     if (!isChartElement(element) || element.frame.rot || element.frame.flipH || element.frame.flipV)
-      throw new Error("グラフのデータ・枠が不正です");
+      throw new Error("Invalid chart data or frame.");
     return chartGraphicFrame(element.data, context);
   },
 };

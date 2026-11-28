@@ -961,7 +961,7 @@ const chartRenderer: CustomRenderer = {
     const host = context.document.createElement("div");
     Object.assign(host.style, { width: "100%", height: "100%" });
     const update: ReturnType<CustomRenderer["create"]>["update"] = (next, ctx) => {
-      if (!isChartElement(next)) throw new Error("グラフのデータが不正です");
+      if (!isChartElement(next)) throw new Error("Invalid chart data.");
       host.replaceChildren(renderChart(next, ctx.document, ctx.theme ?? ctx.deck.theme));
     };
     update(element, context);

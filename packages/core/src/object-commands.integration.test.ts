@@ -104,7 +104,7 @@ it("表と入れ子のグループを比例拡大し、文字とUndo/Redoを保�
   expect(validateDeck(after)).toEqual([]);
   const g = after.slides[0]!.elements[0]!;
   expect(g.frame.cx).toBe(2 * f.cx);
-  if (g.type !== "group" || g.children[0]!.type !== "table") throw new Error("表がありません");
+  if (g.type !== "group" || g.children[0]!.type !== "table") throw new Error("Table not found.");
   expect(g.children[0]!.columns.map((c) => c.width)).toEqual([2000000, 2000000, 2000000]);
   expect(g.children[0]!.cells[0]!.text.paragraphs[0]!.endStyle.size).toBe(3600);
   editor.undo();

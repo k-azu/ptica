@@ -77,8 +77,8 @@ it("登録・移行・能力照合の失敗は入力を変更しない", () => {
           { id: "test:card", version: 2, schema },
         ],
       }),
-  ).toThrow(/重複/);
-  expect(() => registry().assertCapabilities([])).toThrow(/一致/);
+  ).toThrow(/duplicate/);
+  expect(() => registry().assertCapabilities([])).toThrow(/different extension/);
   expect(() => registry().assertCapabilities(registry().capabilities())).not.toThrow();
   const source = deck();
   (source.slides[0]!.elements[0] as CustomElement).dataVersion = 0;
@@ -87,7 +87,7 @@ it("登録・移行・能力照合の失敗は入力を変更しない", () => {
   expect((new Editor(source, { extensions }).deck.slides[0]!.elements[0] as CustomElement).data).toEqual({ value: 5 });
   expect(JSON.stringify(source)).toBe(before);
   const broken = new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema, migrate: () => ({ value: "不正" }) }] });
-  expect(() => new Editor(source, { extensions: broken })).toThrow(/移行/);
+  expect(() => new Editor(source, { extensions: broken })).toThrow(/Invalid migrated extension data/);
 });
 it("複数の導出を登録順に一度実行し同じ履歴に入れる。例外で全体を取り消す", () => {
   const calls: string[] = [];
@@ -157,7 +157,7 @@ it("Commandの引数検証と再入禁止を守る", () => {
   editor = new Editor(deck(), { extensions });
   const before = editor.deck;
   expect(() => editor.command("test.change", { value: "不正" })).toThrow();
-  expect(() => editor.command("test.change", { value: 1 })).toThrow(/再入/);
+  expect(() => editor.command("test.change", { value: 1 })).toThrow(/reentrant/);
   expect(editor.deck).toBe(before);
 });
 it("独自要素の参照先削除を拒否する", () => {
@@ -224,7 +224,7 @@ it("別資料の同名IDへ独自参照を誤って接続しない", () => {
   (source.slides[0]!.elements[0] as CustomElement).references.elements.target = "target";
   const destination = deck();
   destination.slides[0]!.elements = [{ ...element(), id: "target", data: { value: 999 } }];
-  expect(() => pasteElements(destination, "s", source, ["custom"])).toThrow(/参照/);
+  expect(() => pasteElements(destination, "s", source, ["custom"])).toThrow(/referenced/);
 });
 it("CommandのJSON Schemaは登録ごとに一度だけ作り、書き換えられない値で返す", () => {
   const a = new ExtensionRegistry({ commands: [{ name: "test.noop", description: "何もしない", schema, execute: () => [] }] });

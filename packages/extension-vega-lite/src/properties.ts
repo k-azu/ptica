@@ -41,7 +41,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
     try {
       return JSON.parse(value);
     } catch {
-      throw new Error("JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。");
+      throw new Error("Check the JSON syntax, including double-quoted strings, brackets, and commas.");
     }
   };
   const report = (status: HTMLElement, error?: unknown) => {
@@ -102,7 +102,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
     describe(
       toggle,
       active
-        ? "グラフ内を直接操作できます。終了すると未保存の変更は戻ります"
+        ? "Interact with the chart directly. Leaving this view discards unsaved changes."
         : "グラフ内のズームや選択を操作します。配置中は移動・サイズ変更ができます",
     );
     toggle.setAttribute("aria-pressed", String(active));
@@ -137,7 +137,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
         try {
           const value: JsonValue = parse(field.value);
           if (!canvas.executeCommand("vegaLite.setParameter", { elementId: element.id, name: param.name, value }))
-            throw new Error("初期値を更新できませんでした。画面下のメッセージを確認してください。");
+            throw new Error("Could not update the initial value. Check the message below.");
           report(error);
         } catch (reason) {
           report(error, reason);
@@ -165,7 +165,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
         const errors = validateVegaLite({ spec: next });
         if (errors.length) throw new Error(errors.join(" / "));
         if (!canvas.executeCommand("vegaLite.update", { elementId: element.id, spec: next }))
-          throw new Error("仕様を更新できませんでした。画面下のメッセージを確認してください。");
+          throw new Error("Could not update the specification. Check the message below.");
         report(error);
       } catch (reason) {
         input.setAttribute("aria-invalid", "true");

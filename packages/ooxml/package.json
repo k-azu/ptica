@@ -1,7 +1,7 @@
 {
   "name": "@ptica/ooxml",
   "version": "0.0.0",
-  "description": "PPTX (OOXML) exporter for cupptx documents",
+  "description": "PPTX import and export for Ptica documents",
   "license": "MIT",
   "private": true,
   "type": "module",

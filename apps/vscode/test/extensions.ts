@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import { loadDocument } from "@ptica/extension-office/document";
+import type { CustomElement, Slide } from "@ptica/extension-office/model";
+import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
+import type { Browser, Frame } from "playwright";
+import * as vscode from "vscode";
+import { bridgeRequest } from "../src/bridge.ts";
+import { decodeProject, projectImages } from "../src/project.ts";
+
+export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
+  const config = vscode.workspace.getConfiguration("cupptx");
+  for (const [layout, format] of [
+    ["standard", "cupptx"],
+    ["canvas", "cupptx"],
+    ["standard", "cupptx.json"],
+  ] as const) {
+    await config.update("editorLayout", layout, vscode.ConfigurationTarget.Workspace);
+    const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.${format}`);
+    await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
+    const readSaved = async () => {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      if (format === "cupptx") return loadDocument(bytes);
+      const text = Buffer.from(bytes).toString();
+      const deck = decodeProject(text);
+      const files = projectImages(text);
+      const images = Object.fromEntries(
+        await Promise.all(
+          deck.assets.map(async (asset) => [
+            asset.id,
+            await vscode.workspace.fs.readFile(vscode.Uri.joinPath(uri, "..", files[asset.id]!)),
+          ]),
+        ),
+      );
+      return { deck, images };
+    };
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
+    const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
+    const card = async () => (await read()).slide.elements.find((e): e is CustomElement => e.type === "custom");
+    let frame: Frame | undefined;
+    for (let i = 0; i < 60 && !frame; i++) {
+      for (const context of browser.contexts())
+        for (const page of context.pages())
+          for (const candidate of page.frames())
+            if (
+              await candidate
+                .locator(layout === "canvas" ? '[data-canvas-toolbar="true"]' : ".pg-document-title")
+                .filter(layout === "canvas" ? {} : { hasText: "拡張-standard" })
+                .count()
+                .catch(() => 0)
+            )
+              frame = candidate;
+      if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(frame);
+    if (layout === "canvas") assert.equal(await frame.locator("#app header, #app .pg-inspector, #app .pg-slides").count(), 0);
+    for (const name of ["KPIカードを挿入", "Vega-Liteグラフを挿入", "一系列の棒グラフを挿入"])
+      assert.equal(
+        await frame.getByRole("button", { name, exact: true, includeHidden: true }).count(),
+        0,
+        "検証・拡張用の挿入ボタンを表示しない",
+      );
+    await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "example.kpi.insert",
+      label: "検証用KPIを提案から追加",
+      arguments: { slideId: "slide-1", id: "kpi-test", data: { title: "売上", value: 120, unit: "万円", color: "E8F0FF" } },
+    });
+    assert.equal(await card(), undefined);
+    // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
+    const accept = frame.getByRole("button", { name: "提案を反映", exact: true });
+    await accept.dblclick();
+    await frame.locator("#proposal").waitFor({ state: "detached" });
+    // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
+    for (let i = 0; i < 20; i++) {
+      assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    for (let i = 0; i < 40 && !(await card()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    const initial = (await card())!;
+    assert.equal(initial.extension, "example:kpi");
+    assert.equal((initial.data as { value: number }).value, 120);
+    await frame.locator(`.pg-canvas .cx-element[data-element-id="${initial.id}"]`).waitFor({ state: "visible" });
+    if (layout === "standard") {
+      await frame.locator(`.pg-canvas .cx-element[data-element-id="${initial.id}"]`).click();
+      await frame.getByLabel("KPIの値", { exact: true }).fill("240");
+      await frame.getByLabel("KPIの値", { exact: true }).press("Tab");
+      for (let i = 0; i < 40 && (await card())!.data && ((await card())!.data as { value: number }).value !== 240; i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(((await card())!.data as { value: number }).value, 240);
+    }
+    const before = await card();
+    const state = await read();
+    const proposal = (await call("propose_extension", {
+      baseVersion: state.version,
+      command: "example.kpi.update",
+      label: "KPIの更新",
+      arguments: { elementId: initial.id, data: { title: "予測", value: 360, unit: "万円", color: "DDEEFF" } },
+    })) as { proposalId: string };
+    assert.deepEqual(await card(), before, "提案だけでは正本を変更しない");
+    await vscode.commands.executeCommand("cupptx.acceptProposal", proposal.proposalId);
+    assert.equal(((await card())!.data as { value: number }).value, 360);
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual(await card(), before);
+    await vscode.commands.executeCommand("redo");
+    await vscode.commands.executeCommand("workbench.action.files.save");
+    const saved = await readSaved();
+    assert.deepEqual(
+      saved.deck.slides[0]!.elements.find((e) => e.id === initial.id),
+      await card(),
+    );
+    const output = vscode.Uri.joinPath(root, `kpi-${layout}.json`);
+    await vscode.commands.executeCommand("cupptx.exportWith", "example.kpi.json", output);
+    const exported = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(output)).toString());
+    assert.equal(exported[0].data.value, 360);
+    const pptx = vscode.Uri.joinPath(root, `kpi-${layout}.pptx`);
+    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", pptx);
+    assert.ok((await vscode.workspace.fs.stat(pptx)).size > 1000);
+    await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "vegaLite.insert",
+      label: "LLMからグラフを追加",
+      arguments: { slideId: "slide-1", id: "vega-test", spec: sampleVegaLiteSpec },
+    });
+    await frame.locator('#proposal [data-vega-ready="true"]').waitFor();
+    assert.equal(
+      (await read()).slide.elements.some((element) => element.id === "vega-test"),
+      false,
+    );
+    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
+    await frame.locator("#proposal").waitFor({ state: "detached" });
+    const graph = async () =>
+      (await read()).slide.elements.find(
+        (element): element is CustomElement => element.type === "custom" && element.extension === "cupptx:vega-lite",
+      );
+    for (let i = 0; i < 80 && !(await graph())?.fallback; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    const firstGraph = (await graph())!;
+    assert.ok(firstGraph?.fallback, "WebviewのCSP内で静止画像を生成し、同じ操作へ追加する");
+    await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] [data-vega-ready="true"]`).waitFor();
+    const graphProposal = (await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "vegaLite.setParameter",
+      label: "フィルタを保存",
+      arguments: { elementId: firstGraph.id, name: "minimum", value: 30 },
+    })) as { proposalId: string };
+    await vscode.commands.executeCommand("cupptx.acceptProposal", graphProposal.proposalId);
+    let changedGraph = (await graph())!;
+    assert.notEqual(changedGraph.fallback!.source, firstGraph.fallback!.source);
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual(await graph(), firstGraph, "グラフの内容と静止画像を一度のUndoで戻す");
+    await vscode.commands.executeCommand("redo");
+    assert.deepEqual(await graph(), changedGraph);
+    await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).click();
+    await frame.getByRole("button", { name: "グラフを操作", exact: true }).click();
+    const range = frame.locator('.pg-canvas input[type="range"]');
+    await range.fill("40");
+    await range.dispatchEvent("input");
+    assert.deepEqual(await graph(), changedGraph, "内部の操作だけでは文書に保存しない");
+    await frame.getByRole("button", { name: "現在の状態を保存", exact: true }).click();
+    for (let i = 0; i < 80 && ((await graph())!.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value !== 40; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    const savedStateGraph = (await graph())!;
+    assert.equal((savedStateGraph.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value, 40);
+    assert.notEqual(savedStateGraph.fallback!.source, changedGraph.fallback!.source);
+    await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual(await graph(), changedGraph, "表示状態と派生画像を同じUndo単位で戻す");
+    await vscode.commands.executeCommand("redo");
+    assert.deepEqual(await graph(), savedStateGraph);
+    changedGraph = savedStateGraph;
+    await vscode.commands.executeCommand("workbench.action.files.save");
+    const graphSaved = await readSaved();
+    assert.ok(graphSaved.images[changedGraph.references.assets[changedGraph.fallback!.assetKey]!]!.length > 500);
+    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-${layout}.pptx`));
+    const warningSpec = {
+      data: {
+        values: [
+          { category: "A", value: 2 },
+          { category: "B", value: 1 },
+        ],
+      },
+      layer: [
+        {
+          mark: "bar",
+          encoding: { x: { field: "category", type: "nominal", sort: "ascending" }, y: { field: "value", type: "quantitative" } },
+        },
+        {
+          mark: { type: "circle", size: 80 },
+          params: [{ name: "nearestHover", select: { type: "point", nearest: true, on: "pointerover", fields: ["category"] } }],
+          encoding: {
+            x: { field: "category", type: "nominal", sort: "descending" },
+            y: { field: "value", type: "quantitative" },
+            color: { condition: { param: "nearestHover", empty: false, value: "#f97316" }, value: "#2563eb" },
+          },
+        },
+      ],
+    };
+    await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "vegaLite.update",
+      label: "並び順に警告があるlayerを反映",
+      arguments: { elementId: firstGraph.id, spec: warningSpec },
+    });
+    await frame.locator('#proposal [data-vega-ready="true"]').last().waitFor();
+    assert.deepEqual(await graph(), changedGraph, "警告のある提案もプレビューだけでは正本を変えない");
+    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
+    await frame.locator("#proposal").waitFor({ state: "detached" });
+    const warningGraph = (await graph())!;
+    assert.deepEqual(warningGraph.data, { spec: warningSpec });
+    assert.notEqual(warningGraph.fallback!.source, changedGraph.fallback!.source);
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual(await graph(), changedGraph);
+    await vscode.commands.executeCommand("redo");
+    assert.deepEqual(await graph(), warningGraph);
+    await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).click();
+    await frame.getByRole("button", { name: "グラフを操作", exact: true }).click();
+    const nearPoint = frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] .mark-symbol.role-mark path`).first();
+    const pointBox = (await nearPoint.boundingBox())!;
+    await frame.page().mouse.move(pointBox.x + pointBox.width / 2 + 20, pointBox.y + pointBox.height / 2 + 20);
+    await frame.waitForFunction(
+      (id) =>
+        [...document.querySelectorAll(`.pg-canvas .cx-element[data-element-id="${id}"] .mark-symbol.role-mark path`)].some(
+          (node) => node.getAttribute("fill") === "#f97316",
+        ),
+      firstGraph.id,
+    );
+    assert.deepEqual(await graph(), warningGraph, "nearestホバーは一時表示として扱う");
+    await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
+    const png = (await call("render_slide", { slideId: "slide-1", width: 640 })) as { mimeType: string };
+    assert.equal(png.mimeType, "image/png");
+    await vscode.commands.executeCommand("workbench.action.files.save");
+    const warningSaved = await readSaved();
+    assert.ok(warningSaved.images[warningGraph.references.assets[warningGraph.fallback!.assetKey]!]!.length > 500);
+    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-warning-${layout}.pptx`));
+    const textProposal = (await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "example.textCard.insert",
+      label: "本文カードを追加",
+      arguments: { slideId: "slide-1", id: "text-card-test", title: "見出し", body: "本文" },
+    })) as { proposalId: string };
+    await vscode.commands.executeCommand("cupptx.acceptProposal", textProposal.proposalId);
+    const textCard = async () =>
+      (await read()).slide.elements.find((e): e is CustomElement => e.id === "text-card-test" && e.type === "custom");
+    const textValue = async (slot: string) =>
+      (await textCard())!
+        .textSlots![slot]!.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "\n")).join(""))
+        .join("\n");
+    const body = frame.locator('.pg-canvas [data-element-id="text-card-test"] [data-text-slot="body"]');
+    await body.dblclick();
+    await frame.page().keyboard.press("Control+a");
+    await frame.page().keyboard.insertText("人間の本文");
+    for (let i = 0; i < 40 && (await textValue("body")) !== "人間の本文"; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(await textValue("body"), "人間の本文");
+    await frame.page().keyboard.press("Escape");
+    const titleProposal = (await call("propose_extension", {
+      baseVersion: (await read()).version,
+      command: "example.textCard.title",
+      label: "見出しを変更",
+      arguments: { elementId: "text-card-test", text: "LLMの見出し" },
+    })) as { proposalId: string };
+    await vscode.commands.executeCommand("cupptx.acceptProposal", titleProposal.proposalId);
+    assert.equal(await textValue("title"), "LLMの見出し");
+    await vscode.commands.executeCommand("undo");
+    assert.equal(await textValue("title"), "見出し");
+    assert.equal(await textValue("body"), "人間の本文");
+    await vscode.commands.executeCommand("redo");
+    await vscode.commands.executeCommand("workbench.action.files.save");
+    const savedTextCard = await textCard();
+    assert.deepEqual(
+      (await readSaved()).deck.slides[0]!.elements.find((e) => e.id === "text-card-test"),
+      savedTextCard,
+    );
+    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `text-card-${layout}.pptx`));
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await vscode.commands.executeCommand("vscode.open", uri);
+    assert.deepEqual(await graph(), warningGraph, "警告のある図も仕様と画像を保存・再読込する");
+    assert.deepEqual(await textCard(), savedTextCard, "名前付き本文を保存・再読込する");
+    assert.deepEqual((await card())!.data, { title: "予測", value: 360, unit: "万円", color: "DDEEFF" });
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  }
+  await config.update("editorLayout", "standard", vscode.ConfigurationTarget.Workspace);
+  console.log(
+    "VSCode実機: 標準UI/Canvasで挿入ボタン非表示・LLM経由のKPI・Vega-Lite作成・プロパティ・提案・Undo/Redo・保存再読込・警告/nearestを含む図の反映・近傍ホバー・名前付き本文の直接編集とLLM変更・Exporter選択が合格",
+  );
+}

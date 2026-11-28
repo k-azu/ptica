@@ -20,7 +20,7 @@ it("バブルのX・Y・大きさをTSVで編集し、ラベルと種類変更�
   expect(scatter.series[1]!.xValues).toEqual([9, 8]);
   expect(changeChartKind(scatter, "bubble").series[1]!.bubbleSizes).toEqual([1, 1]);
   expect(chartDataErrors({ ...data, series: [{ ...data.series[0]!, bubbleSizes: [1] }] })).toContain(
-    "バブルの大きさはバブルだけで、項目と同じ数を指定してください",
+    "Bubble sizes require a bubble chart and must match the category count.",
   );
   const automatic = chartFromTsv("項目\t甲\nA\t10\nB\t20", "bubble");
   expect(chartFromTsv(chartToTsv(automatic), "bubble")).toEqual(automatic);

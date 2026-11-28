@@ -48,7 +48,7 @@ it("リポジトリへ個人パス・端末構成・ローカル成果物を追�
   for (const path of files) {
     if (!existsSync(resolve(root, path))) continue;
     // 強制追加されたローカル成果物も検出する。
-    if (/^(?:out|note|\.harness|\.cupptx|slides)\//.test(path) || (/(?:^|\/)\.env(?:\.|$)/.test(path) && !path.endsWith(".example"))) {
+    if (/^(?:out|note|\.harness|\.ptica|slides)\//.test(path) || (/(?:^|\/)\.env(?:\.|$)/.test(path) && !path.endsWith(".example"))) {
       failures.push(`${path}: ローカル成果物`);
       continue;
     }

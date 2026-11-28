@@ -39,7 +39,7 @@ export function createKpi(id: string, frame: Frame, data: KpiData): CustomElemen
     id,
     name: data.title,
     role: "none",
-    description: "KPIカード",
+    description: "KPI card",
     frame,
     extension: KPI_ID,
     dataVersion: 1,
@@ -55,17 +55,17 @@ export function createKpiExtensions(): ExtensionRegistry {
         version: 1,
         schema: KpiData,
         create: {
-          description: "KPIカード。inputは{ title, value, unit, color }で、colorは大文字の16進6桁",
+          description: "KPI card with { title, value, unit, color }. Use six uppercase hexadecimal digits for color.",
           schema: KpiData,
           aspectRatio: KPI_SIZE.width / KPI_SIZE.height,
-          build: (input) => ({ data: input, name: (input as KpiData).title, description: "KPIカード" }),
+          build: (input) => ({ data: input, name: (input as KpiData).title, description: "KPI card" }),
         },
         migrate: (data, from) => {
           const old = Type.Object(
             { title: Type.String(), amount: Type.Number(), unit: Type.String(), color: Type.String() },
             { additionalProperties: false },
           );
-          if (from !== 0 || !Value.Check(old, data)) throw new Error("KPIの旧データが不正です");
+          if (from !== 0 || !Value.Check(old, data)) throw new Error("Invalid legacy KPI data.");
           const source = data as { title: string; amount: number; unit: string; color: string };
           return { title: source.title, value: source.amount, unit: source.unit, color: source.color };
         },
@@ -99,12 +99,12 @@ export function createKpiExtensions(): ExtensionRegistry {
     commands: [
       {
         name: "example.kpi.insert",
-        description: "KPIカードを挿入する",
+        description: "Insert a KPI card.",
         schema: Type.Object({ slideId: Type.String(), id: Type.String(), data: KpiData }, { additionalProperties: false }),
         execute: (deck, input) => {
           const { slideId, id, data } = input as { slideId: string; id: string; data: KpiData };
           const slide = deck.slides.find((s) => s.id === slideId);
-          if (!slide) throw new Error("挿入先スライドがありません");
+          if (!slide) throw new Error("Target slide not found.");
           return [
             {
               type: "insertElement",
@@ -118,12 +118,12 @@ export function createKpiExtensions(): ExtensionRegistry {
       },
       {
         name: "example.kpi.update",
-        description: "KPIカードの値・見出し・単位・色を変更する",
+        description: "Change the value, title, unit, or color of a KPI card.",
         schema: Type.Object({ elementId: Type.String(), data: KpiData }, { additionalProperties: false }),
         execute: (deck, input) => {
           const { elementId, data } = input as { elementId: string; data: JsonValue };
           const el = locateElement(deck, elementId)?.element;
-          if (el?.type !== "custom" || el.extension !== KPI_ID || el.dataVersion !== 1) throw new Error("編集できるKPIカードがありません");
+          if (el?.type !== "custom" || el.extension !== KPI_ID || el.dataVersion !== 1) throw new Error("Editable KPI card not found.");
           return [{ type: "setCustomData", elementId, dataVersion: 1, data }] satisfies Operation[];
         },
       },

@@ -96,7 +96,7 @@ it("ヘッダー・スライドのスキーマとスライドをまたぐ意味�
   cases.push(unknownElement);
   for (const input of cases) {
     expect(() => new Editor(input as Deck)).toThrow();
-    await expect(Editor.create(input as Deck, { yieldControl: async () => {} })).rejects.toThrow(/ドキュメントが不正/);
+    await expect(Editor.create(input as Deck, { yieldControl: async () => {} })).rejects.toThrow(/Invalid document/);
   }
 });
 
@@ -126,7 +126,7 @@ it("分割初期化でも自動配置の構造と参照を検証し、文字の�
     const broken = structuredClone(input);
     Object.assign(broken.slides[0]!, { layout });
     expect(() => new Editor(broken)).toThrow();
-    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow(/ドキュメントが不正/);
+    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow(/Invalid document/);
   }
 });
 
@@ -134,7 +134,7 @@ it("要素が循環した入力は処理を続けず失敗する", async () => {
   const input = sample();
   const group = input.slides[0]!.elements[1]!;
   if (group.type === "group") group.children.push(group);
-  await expect(Editor.create(input, { yieldControl: async () => {} })).rejects.toThrow(/循環/);
+  await expect(Editor.create(input, { yieldControl: async () => {} })).rejects.toThrow(/cyclic/);
 });
 
 it("意味の警告だけなら同期初期化と同様に編集を開始できる", async () => {
@@ -237,7 +237,7 @@ it("表も同期初期化と同じ正規化・検証を行い、導出操作を�
   ]) {
     const broken = structuredClone(deck),
       group = broken.slides[0]!.elements[0]!;
-    if (group.type !== "group" || group.children[0]?.type !== "table") throw new Error("表がありません");
+    if (group.type !== "group" || group.children[0]?.type !== "table") throw new Error("Table not found.");
     mutate(group.children[0]);
     expect(() => new Editor(broken)).toThrow();
     await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow();

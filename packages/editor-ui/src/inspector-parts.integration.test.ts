@@ -101,14 +101,14 @@ const settled = async () => {
 it("要素の多いスライドの全体の検査は操作の後に分けて進め、結果を通知に出す", async () => {
   const root = largeEditor();
   await settled();
-  expect(root.querySelector(".pg-issue")?.textContent).toContain("スライドの外");
+  expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
   ui!.canvas.select(["e0"]);
   await settled();
   ui!.canvas.select([]);
   // 選択の解除の同期の処理では全要素を検査しない。
   expect(root.querySelector(".pg-issue")).toBeNull();
   await settled();
-  expect(root.querySelector(".pg-issue")?.textContent).toContain("スライドの外");
+  expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
 });
 
 it("検査の途中で要素を選ぶと、スライド全体の結果を出さない", async () => {
@@ -189,7 +189,7 @@ it("スライドの外に出た要素は、問題の通知から内側へ移動�
   });
   ui!.canvas.select(["rect"]);
   const issue = root.querySelector<HTMLElement>(".pg-issue")!;
-  expect(issue.textContent).toContain("スライドの外に出ています");
+  expect(issue.textContent).toContain("extends beyond the slide");
   issue.querySelector<HTMLButtonElement>("button")!.click();
   await frame();
   expect(shape("rect").frame.x).toBe(0);

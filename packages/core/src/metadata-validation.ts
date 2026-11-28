@@ -36,7 +36,7 @@ export function metadataErrors(input: unknown, prefix: (string | number)[] = [])
       out.push({
         severity: "error",
         code: "invalid-metadata",
-        message: "メタデータは深さ128以内のJSON値にしてください。循環参照やクラスのインスタンスは使えません",
+        message: "Metadata must be JSON with at most 128 levels. Cycles and class instances are unsupported.",
         path: [...path, "metadata"],
       });
     for (const key of ["extension", "geometryExtension"]) {
@@ -45,7 +45,7 @@ export function metadataErrors(input: unknown, prefix: (string | number)[] = [])
         out.push({
           severity: "error",
           code: "invalid-property-extension",
-          message: "拡張データは保存可能なJSON値で指定してください",
+          message: "Extension data must be serializable as JSON.",
           path: [...path, key, "data"],
         });
     }

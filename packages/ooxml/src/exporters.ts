@@ -13,7 +13,7 @@ export class ExporterRegistry {
   readonly #exporters = new Map<string, DocumentExporter>();
   constructor(exporters: readonly DocumentExporter[]) {
     for (const exporter of exporters) {
-      if (!exporter.id || this.#exporters.has(exporter.id)) throw new Error(`Exporterが重複しています: ${exporter.id}`);
+      if (!exporter.id || this.#exporters.has(exporter.id)) throw new Error(`Invalid or duplicate exporter: ${exporter.id}`);
       this.#exporters.set(exporter.id, Object.freeze({ ...exporter }));
     }
   }

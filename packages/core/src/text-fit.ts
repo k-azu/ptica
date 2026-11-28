@@ -21,7 +21,7 @@ export function minimumTextHeight(body: TextBody, width: number, measure: TextMe
   const extent = (text: TextBody, inline: number) => {
     const result = measure(text, inline);
     if (![result.width, result.height].every((n) => Number.isFinite(n) && n >= 0))
-      throw new OperationError("invalid-measurement", "テキストの計測結果が不正です");
+      throw new OperationError("invalid-measurement", "Invalid text measurement.");
     return result;
   };
   if (!isVerticalText(body)) return Math.max(1, Math.ceil(extent(body, width).height));
@@ -39,15 +39,15 @@ export function minimumTextHeight(body: TextBody, width: number, measure: TextMe
 /** 計測はホストへ委ね、解決済みの高さ・文字サイズを既存Operationで保存する。 */
 export function fitTextBox(deck: Deck, id: string, mode: "height" | "shrink", measure: TextMeasurer, minSize = 1200): Operation[] {
   const el = locateElement(deck, id)?.element;
-  if (el?.type !== "shape" || !el.text) throw new OperationError("invalid-target", "テキストのある図形を選んでください");
+  if (el?.type !== "shape" || !el.text) throw new OperationError("invalid-target", "Select a shape containing text.");
   if (!Number.isSafeInteger(minSize) || minSize < 100 || minSize > 400000)
-    throw new OperationError("invalid-size", "最小文字サイズは1〜4000ptで指定してください");
+    throw new OperationError("invalid-size", "Specify a minimum font size between 1 and 4000 points.");
   const body = mode === "height" ? { ...el.text, autofit: { kind: "none" as const } } : el.text,
     rect = shapeTextRect(el);
   const measured = (text: TextBody) => {
     const result = measure(text, inlineSize(text, rect));
     if (![result.width, result.height].every((n) => Number.isFinite(n) && n >= 0))
-      throw new OperationError("invalid-measurement", "テキストの計測結果が不正です");
+      throw new OperationError("invalid-measurement", "Invalid text measurement.");
     return result;
   };
   const initial = measured(body);
@@ -74,7 +74,7 @@ export function fitTextBox(deck: Deck, id: string, mode: "height" | "shrink", me
     })),
   });
   if (!fits(measured(scaled(0))))
-    throw new OperationError("text-overflow", "最小文字サイズでも収まりません。枠を広げるか文章を短くしてください");
+    throw new OperationError("text-overflow", "Text exceeds the frame at the minimum font size. Expand the frame or shorten the text.");
   let low = 0,
     high = 1;
   for (let i = 0; i < 16; i++) {
@@ -119,7 +119,7 @@ export function autoFitTextBox(deck: Deck, id: string, measure: TextMeasurer): O
   const measureBody = (text: TextBody): TextExtent => {
     const extent = measure(text, inlineSize(text, rect));
     if (![extent.width, extent.height].every((n) => Number.isFinite(n) && n >= 0))
-      throw new OperationError("invalid-measurement", "テキストの計測結果が不正です");
+      throw new OperationError("invalid-measurement", "Invalid text measurement.");
     return extent;
   };
   if (body.autofit.kind === "resizeShape") {
@@ -129,7 +129,7 @@ export function autoFitTextBox(deck: Deck, id: string, measure: TextMeasurer): O
     const emptyMeasure: TextMeasurer = (text, width) => {
       const extent = measure(text, width);
       if (![extent.width, extent.height].every((n) => Number.isFinite(n) && n >= 0))
-        throw new OperationError("invalid-measurement", "テキストの計測結果が不正です");
+        throw new OperationError("invalid-measurement", "Invalid text measurement.");
       // 本文へ仮の文字を足さず、1emと内余白を空の枠の幅にする。高さは空段落の実測値を使う。
       return isVerticalText(text)
         ? { ...extent, height: Math.max(extent.height, text.paragraphs[0]!.endStyle.size * 127 + text.insets.top + text.insets.bottom) }
@@ -195,7 +195,7 @@ function textSize(shape: ShapeElement, body: TextBody, measure: TextMeasurer, wi
     const rect = shapeTextRect({ ...shape, frame });
     const extent = measure(body, inlineSize(body, rect));
     if (![extent.width, extent.height].every((n) => Number.isFinite(n) && n >= 0))
-      throw new OperationError("invalid-measurement", "テキストの計測結果が不正です");
+      throw new OperationError("invalid-measurement", "Invalid text measurement.");
     const growX = width || isVerticalText(body),
       growY = width || !isVerticalText(body);
     if (shape.geometry === "rect" && !shape.customGeometry)
@@ -206,5 +206,5 @@ function textSize(shape: ShapeElement, body: TextBody, measure: TextMeasurer, wi
     if (cx > 51206400 || cy > 51206400) break;
     frame = { ...frame, cx, cy };
   }
-  throw new OperationError("text-overflow", "図形の文字領域に収まりません。枠や折り返し設定を変更してください");
+  throw new OperationError("text-overflow", "Text exceeds the shape's text region. Adjust the frame or wrapping.");
 }

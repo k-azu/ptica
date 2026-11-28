@@ -29,7 +29,7 @@ export function setTextStyle(deck: Deck, target: TextTarget, style: TextStylePat
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const from = target.from ?? 0,
     to = target.to ?? textLength(body);
-  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  if (from > to) throw new TextRangeError(`Reversed text range: ${from} > ${to}`);
   resolvePosition(body, from);
   resolvePosition(body, to);
   const ref = { elementId, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) };
@@ -50,7 +50,7 @@ export function mapTextColor(deck: Deck, target: TextTarget, map: (color: Color)
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const from = target.from ?? 0,
     to = target.to ?? textLength(body);
-  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  if (from > to) throw new TextRangeError(`Reversed text range: ${from} > ${to}`);
   resolvePosition(body, from);
   resolvePosition(body, to);
   const ref = { elementId, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) };
@@ -87,7 +87,7 @@ export function setParagraphStyle(
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const from = target.from ?? 0,
     to = target.to ?? textLength(body);
-  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  if (from > to) throw new TextRangeError(`Reversed text range: ${from} > ${to}`);
   const first = resolvePosition(body, from),
     last = resolvePosition(body, to);
   const end = (target.from !== undefined || target.to !== undefined) && to > from && last.offset === 0 ? last.index - 1 : last.index;

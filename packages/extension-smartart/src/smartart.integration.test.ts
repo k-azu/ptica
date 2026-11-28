@@ -157,10 +157,10 @@ it("複製したSmartArtは複製先の子を参照し、上限と不正な参�
   expect(readSmartArt(copy)!.nodes[0]!.textId).toBe(copy.children[1]!.id);
   expect(readSmartArt(copy)!.nodes[0]!.shapeId).not.toBe("shape");
   const node = readSmartArt(editor.deck.slides[0]!.elements[0] as GroupElement)!.nodes[0]!;
-  expect(() => deleteSmartArtNode(editor.deck, "diagram", node.modelId)).toThrow(/1つ以上/);
+  expect(() => deleteSmartArtNode(editor.deck, "diagram", node.modelId)).toThrow(/at least one/);
   for (let i = 0; i < 2; i++)
     expect(editor.transact({ operations: insertSmartArtNode(editor.deck, "diagram", `extra${i}`, 0, "追加") }).ok).toBe(true);
-  expect(() => insertSmartArtNode(editor.deck, "diagram", "overflow", 0, "追加")).toThrow(/上限/);
+  expect(() => insertSmartArtNode(editor.deck, "diagram", "overflow", 0, "追加")).toThrow(/limit/);
   const broken = structuredClone(editor.deck);
   const binding = (broken.slides[0]!.elements[0] as GroupElement).binding!;
   binding.elements[Object.keys(binding.elements)[0]!] = "absent";

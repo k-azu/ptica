@@ -126,7 +126,7 @@ export function addConnector(
     !isConnectionTarget(start.element) ||
     !isConnectionTarget(end.element)
   )
-    throw new OperationError("invalid-target", "同じスライドの図形を2個選んでください");
+    throw new OperationError("invalid-target", "Select two shapes on the same slide.");
   const facing =
     routing === "auto" ? facingBounds(visualBounds(start.element), visualBounds(end.element)) : facingSides(start.element, end.element);
   const sideOf = (el: SlideElement, side: ConnectorOptions["startSide"], world: Connection["side"], fallback: Connection["side"]) => {
@@ -162,7 +162,7 @@ export function addConnector(
 /** 同じ階層にある図形・画像・独自要素の4方向の標準接続点。回転・反転・形状調整を反映する。 */
 export function lineConnectionSites(deck: Deck, id: string): (Connection & LinePoint)[] {
   const loc = locateElement(deck, id);
-  if (!loc) throw new OperationError("not-found", "線がありません");
+  if (!loc) throw new OperationError("not-found", "Line not found.");
   const siblings = loc.parentId
     ? (locateElement(deck, loc.parentId)!.element as Extract<SlideElement, { type: "group" }>).children
     : deck.slides[loc.slideIndex]!.elements;
@@ -175,10 +175,10 @@ export function lineConnectionSites(deck: Deck, id: string): (Connection & LineP
 /** 端点を移動し、近い図形の接続点へ接続する。0は完全一致のみ、nullは接続しない。 */
 export function moveLineEnd(deck: Deck, id: string, end: "start" | "end", point: LinePoint, tolerance: number | null = 0): Operation[] {
   if (![point.x, point.y].every(Number.isFinite) || (tolerance !== null && (!Number.isFinite(tolerance) || tolerance < 0)))
-    throw new OperationError("invalid-point", "端点の座標が不正です");
+    throw new OperationError("invalid-point", "Invalid endpoint coordinates.");
   const loc = locateElement(deck, id);
   if (loc?.element.type !== "shape" || !isLineGeometry(loc.element.geometry) || loc.element.text)
-    throw new OperationError("invalid-target", "文字のない線・コネクタを選んでください");
+    throw new OperationError("invalid-target", "Select a line or connector without text.");
   const line = loc.element,
     ends = lineEndpoints(line),
     connections: Connections = { ...line.connections };
@@ -254,7 +254,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
           continue;
       }
       if (!isLineGeometry(el.geometry) || el.text)
-        throw new OperationError("invalid-connection", "接続は文字のない線・コネクタに設定してください");
+        throw new OperationError("invalid-connection", "Set a connection on a line or connector without text.");
       const originalEnds = lineEndpoints(el),
         ends = { ...originalEnds },
         connections = { ...el.connections };
@@ -263,7 +263,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
         if (!ref) continue;
         const destination = siblings.get(ref.elementId);
         if (!destination || !isConnectionTarget(destination)) {
-          if (!locateElement(before, ref.elementId)) throw new OperationError("invalid-connection", "接続先の図形がありません");
+          if (!locateElement(before, ref.elementId)) throw new OperationError("invalid-connection", "Connection target shape not found.");
           delete connections[side];
         } else ends[side] = connectionPoint(destination, ref.side);
       }

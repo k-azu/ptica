@@ -55,7 +55,7 @@ function axisFormatSources(table: TableElement, axis: "row" | "column", index: n
 /** 端数を分配し、整数の行列寸法の合計を枠の寸法に一致させる。 */
 function partition(total: number, count: number, minimum = 1): number[] {
   if (!Number.isInteger(total) || !Number.isInteger(count) || count < 1 || count > 100 || total < count * minimum)
-    throw new OperationError("invalid-table", "行列は1〜100、寸法は行列数以上の整数にしてください");
+    throw new OperationError("invalid-table", "Specify 1–100 rows and columns and integer dimensions at least as large as their counts.");
   return Array.from({ length: count }, (_, i) => Math.floor((total * (i + 1)) / count) - Math.floor((total * i) / count));
 }
 
@@ -94,7 +94,7 @@ export function tableCellFrame(table: TableElement, cell: TableCell): { x: numbe
 
 function requireTable(deck: Deck, id: string): TableElement {
   const el = locateElement(deck, id)?.element;
-  if (el?.type !== "table") throw new OperationError("invalid-target", `表がありません: ${id}`);
+  if (el?.type !== "table") throw new OperationError("invalid-target", `Table not found: ${id}`);
   return el;
 }
 
@@ -162,7 +162,7 @@ export function mergeTableCells(deck: Deck, id: string, range: TableRange): Oper
     row + rowSpan > table.rows.map((r) => r.height).length ||
     column + columnSpan > table.columns.map((c) => c.width).length
   )
-    throw new OperationError("invalid-range", "結合する範囲が表の外です");
+    throw new OperationError("invalid-range", "Merge range outside the table.");
   const selected = table.cells.filter(
     (c) => c.row < row + rowSpan && c.row + c.rowSpan > row && c.column < column + columnSpan && c.column + c.columnSpan > column,
   );
@@ -171,7 +171,7 @@ export function mergeTableCells(deck: Deck, id: string, range: TableRange): Oper
       (c) => c.row < row || c.column < column || c.row + c.rowSpan > row + rowSpan || c.column + c.columnSpan > column + columnSpan,
     )
   )
-    throw new OperationError("invalid-range", "結合済みセルの一部だけを結合することはできません");
+    throw new OperationError("invalid-range", "Cannot merge part of an already merged cell.");
   const first = tableCellAt(table, row, column)!;
   const paragraphs = selected
     .toSorted((a, b) => a.row - b.row || a.column - b.column)
@@ -204,7 +204,7 @@ function idGenerator(deck: Deck, reserved: string[] = [], prefix = "cell"): () =
 export function splitTableCell(deck: Deck, id: string, cellId: string): Operation[] {
   const table = requireTable(deck, id);
   const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) throw new OperationError("not-found", "解除するセルがありません");
+  if (!cell) throw new OperationError("not-found", "Cell to unmerge not found.");
   const nextId = idGenerator(deck);
   const cells = table.cells.filter((c) => c !== cell);
   const { metadata: _metadata, ...withoutMetadata } = cell;
@@ -244,7 +244,7 @@ export function planTableAxisChange(
     (action === "delete" && values.length === 1) ||
     (action === "insert" && values.length === 100)
   )
-    throw new OperationError("invalid-range", "行列の位置または個数が不正です（1〜100）");
+    throw new OperationError("invalid-range", "Invalid row or column position or count (1–100).");
   const span = axis === "row" ? "rowSpan" : "columnSpan";
   const cells: TableCell[] = [];
   for (const original of table.cells) {
@@ -265,7 +265,7 @@ export function planTableAxisChange(
   else {
     const value = size ?? values[Math.min(index, values.length - 1)]!;
     if (!Number.isInteger(value) || value < (axis === "row" ? 0 : 1))
-      throw new OperationError("invalid-range", "行高は0以上、列幅は1以上の整数にしてください");
+      throw new OperationError("invalid-range", "Row heights must be nonnegative integers and column widths must be positive integers.");
     values.splice(index, 0, value);
   }
   const columns = axis === "column" ? values : table.columns.map((c) => c.width);
@@ -280,7 +280,7 @@ export function planTableAxisChange(
         column = axis === "column" ? index : i;
       if (!tableCellAt({ ...table, cells }, row, column)) {
         const cellId = insertedCellIds ? insertedCellIds[cellIndex] : nextId();
-        if (!cellId) throw new OperationError("invalid-cell-ids", "追加するセルIDの数が不足しています");
+        if (!cellId) throw new OperationError("invalid-cell-ids", "Too few IDs for new cells.");
         // 起点となるセルがなければ、挿入位置に隣接する結合セルから書式を取る。
         const format = formats?.get(i) ?? (axis === "row" ? tableCellAt(table, neighbor, column) : tableCellAt(table, row, neighbor));
         cells.push(format ? blankCellWithFormat(cellId, row, column, format) : emptyCell(cellId, row, column));
@@ -288,7 +288,7 @@ export function planTableAxisChange(
       }
     }
   if (insertedCellIds && cellIndex !== insertedCellIds.length)
-    throw new OperationError("invalid-cell-ids", "追加するセルIDの数が一致しません");
+    throw new OperationError("invalid-cell-ids", "The number of new cell IDs does not match.");
   const columnIds = table.columns.map((c) => c.id),
     rowIds = table.rows.map((r) => r.id);
   const ids = axis === "row" ? rowIds : columnIds;
@@ -301,7 +301,7 @@ export function planTableAxisResize(deck: Deck, id: string, axis: "row" | "colum
   const table = requireTable(deck, id);
   const values = [...(axis === "row" ? table.rows.map((r) => r.height) : table.columns.map((c) => c.width))];
   if (!Number.isInteger(index) || index < 0 || index >= values.length || !Number.isInteger(size) || size < (axis === "row" ? 0 : 1))
-    throw new OperationError("invalid-range", "行列の位置・寸法が不正です");
+    throw new OperationError("invalid-range", "Invalid row or column position or size.");
   values[index] = size;
   return update(
     table,
@@ -318,7 +318,7 @@ export function setTableCellProps(
   props: Partial<Pick<TableCell, "text" | "fill" | "borders">>,
 ): Operation[] {
   const table = requireTable(deck, id);
-  if (!table.cells.some((c) => c.id === cellId)) throw new OperationError("not-found", "セルがありません");
+  if (!table.cells.some((c) => c.id === cellId)) throw new OperationError("not-found", "Cell not found.");
   return update(
     table,
     table.cells.map((c) => (c.id === cellId ? { ...c, ...props } : c)),
@@ -331,7 +331,7 @@ export function fitTableRows(deck: Deck, id: string, heights: Record<string, num
   const rows = mode === "grow" ? [...table.rows.map((r) => r.height)] : table.rows.map((r) => r.height).map(() => 1);
   for (const cell of table.cells.toSorted((a, b) => a.rowSpan - b.rowSpan || a.row - b.row || a.column - b.column)) {
     const height = heights[cell.id];
-    if (!Number.isSafeInteger(height) || height! < 1) throw new OperationError("invalid-size", `セルの計測高が不正です: ${cell.id}`);
+    if (!Number.isSafeInteger(height) || height! < 1) throw new OperationError("invalid-size", `Invalid measured cell height: ${cell.id}`);
     const current = rows.slice(cell.row, cell.row + cell.rowSpan).reduce((a, b) => a + b, 0);
     const deficit = height! - current;
     // 結合セルの不足分を、その結合が覆う行に均等に加える。後続の制約も単調に満たす。
@@ -354,7 +354,7 @@ export function distributeTableAxis(deck: Deck, id: string, axis: "row" | "colum
   const values = [...(axis === "row" ? table.rows.map((r) => r.height) : table.columns.map((c) => c.width))];
   count ??= values.length - start;
   if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 1 || start + count > values.length)
-    throw new OperationError("invalid-range", "均等にする範囲が表の外です");
+    throw new OperationError("invalid-range", "Distribution range outside the table.");
   values.splice(
     start,
     count,
@@ -381,7 +381,10 @@ export function resizeTable(deck: Deck, id: string, bounds: Pick<Frame, "x" | "y
     bounds.cx < table.columns.length ||
     (resizeHeight && bounds.cy < table.rows.length)
   )
-    throw new OperationError("invalid-size", "表の枠は整数で、幅・高さは列数・行数以上にしてください");
+    throw new OperationError(
+      "invalid-size",
+      "Use an integer table frame with width and height at least equal to the column and row counts.",
+    );
   const scale = (values: number[], total: number): number[] => {
     let cumulative = 0,
       previous = 0;
@@ -431,7 +434,8 @@ export function insertTableAxis(
 ): Operation[] {
   const table = requireTable(deck, id);
   const items = axis === "row" ? table.rows : table.columns;
-  if (beforeId !== null && !items.some((item) => item.id === beforeId)) throw new OperationError("not-found", "挿入先の行列がありません");
+  if (beforeId !== null && !items.some((item) => item.id === beforeId))
+    throw new OperationError("not-found", "Insertion row or column not found.");
   const index = beforeId === null ? items.length : items.findIndex((item) => item.id === beforeId);
   const plan = planTableAxisChange(deck, id, axis, index, "insert", size, axisId);
   const changed = plan[0];
@@ -460,7 +464,7 @@ export function changeTableAxis(
   const table = requireTable(deck, id);
   const items = axis === "row" ? table.rows : table.columns;
   if (!Number.isInteger(index) || index < 0 || index > items.length - (action === "delete" ? 1 : 0))
-    throw new OperationError("invalid-range", "行列の位置が不正です");
+    throw new OperationError("invalid-range", "Invalid row or column position.");
   planTableAxisChange(deck, id, axis, index, action, size);
   if (action === "delete") return deleteTableAxis(deck, id, axis, items[index]!.id);
   const defaultSize =
@@ -471,7 +475,7 @@ export function resizeTableAxis(deck: Deck, id: string, axis: "row" | "column", 
   const table = requireTable(deck, id);
   const item = (axis === "row" ? table.rows : table.columns)[index];
   if (!Number.isInteger(index) || !item || !Number.isSafeInteger(size) || size < (axis === "row" ? 0 : 1))
-    throw new OperationError("invalid-range", "行列の位置・寸法が不正です");
+    throw new OperationError("invalid-range", "Invalid row or column position or size.");
   if (size === (axis === "row" ? table.rows[index]!.height : table.columns[index]!.width)) return [];
   return resizeTableAxisById(deck, id, axis, item.id, size);
 }

@@ -13,14 +13,14 @@ export function importMasters(
   masterIds: readonly string[],
   idPrefix = "",
 ): { operations: Operation[]; assetIds: Record<string, string>; masterIds: string[] } {
-  if (!/^[A-Za-z0-9._:-]*$/.test(idPrefix)) throw new OperationError("invalid-id", "IDの接頭辞には英数字と._:-だけを指定してください");
+  if (!/^[A-Za-z0-9._:-]*$/.test(idPrefix)) throw new OperationError("invalid-id", "Use only letters, digits, and ._:- in the ID prefix.");
   const errors = validateDeck(source).filter((d) => d.severity === "error");
   if (errors.length) throw new OperationError("invalid-source", errors.map((e) => e.message).join(" / "));
   if (deck.slideSize.cx !== source.slideSize.cx || deck.slideSize.cy !== source.slideSize.cy)
-    throw new OperationError("invalid-size", "取り込み元と文書のスライド寸法を揃えてください");
+    throw new OperationError("invalid-size", "The source and target slide dimensions must match.");
   const ids = new Set(masterIds);
   if (!ids.size || [...ids].some((id) => !source.masters?.some((m) => m.id === id)))
-    throw new OperationError("not-found", "取り込むマスターを選択してください");
+    throw new OperationError("not-found", "Select a master to import.");
   const copy = copier(deck, idPrefix);
   const operations: Operation[] = [];
   const assetIds: Record<string, string> = {};

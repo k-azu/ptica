@@ -107,12 +107,12 @@ it("空文書への取り込みでも既定は設定せず、適用は別操作�
 it("寸法違い・不正な原本・空の選択は変更を返さず失敗する", () => {
   const target = createDeck(),
     original = structuredClone(source());
-  expect(() => importMasters(target, original, [])).toThrow("マスター");
-  expect(() => importMasters(target, original, ["missing"])).toThrow("マスター");
-  expect(() => importMasters(target, original, ["standard"], "不正")).toThrow("接頭辞");
+  expect(() => importMasters(target, original, [])).toThrow("master");
+  expect(() => importMasters(target, original, ["missing"])).toThrow("master");
+  expect(() => importMasters(target, original, ["standard"], "不正")).toThrow("prefix");
   original.slideSize.cx++;
-  expect(() => importMasters(target, original, ["standard"])).toThrow("寸法");
+  expect(() => importMasters(target, original, ["standard"])).toThrow("dimensions");
   original.slideSize = target.slideSize;
   original.masterLayouts![0]!.masterId = "missing";
-  expect(() => importMasters(target, original, ["standard"])).toThrow("マスター");
+  expect(() => importMasters(target, original, ["standard"])).toThrow("master");
 });

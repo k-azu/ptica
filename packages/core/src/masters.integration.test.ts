@@ -43,10 +43,10 @@ it("未使用のマスターは配下の全レイアウトごと削除し、1回
 it("既定や使用中のレイアウトを含むマスターは、一部も削除しない", () => {
   const e = new Editor(createDeck());
   run(e, addStandardMaster(e.deck, "spare"));
-  expect(() => deleteSlideMaster(e.deck, "standard")).toThrow("既定");
+  expect(() => deleteSlideMaster(e.deck, "standard")).toThrow("default");
   run(e, addSlide(e.deck, "s", 0, "spare.layout2"));
   const before = e.deck;
-  expect(() => deleteSlideMaster(e.deck, "spare")).toThrow("使用中");
+  expect(() => deleteSlideMaster(e.deck, "spare")).toThrow("using this");
   expect(e.deck).toBe(before);
   run(e, setDefaultMasterLayout(e.deck, "spare.layout1"));
   run(e, deleteSlideMaster(e.deck, "standard"));

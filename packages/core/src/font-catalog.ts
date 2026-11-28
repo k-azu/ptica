@@ -183,7 +183,7 @@ export function checkFonts(deck: Deck, options: FontCheckOptions = {}): FontDiag
       out.push({
         severity: "warning",
         code: "font-not-in-catalog",
-        message: `対応フォントの一覧にないフォントです: ${font}。開く環境で別のフォントに置き換わる可能性があります`,
+        message: `Font outside the supported catalog: ${font}. The host may substitute another font.`,
         path,
         font,
       });
@@ -194,7 +194,7 @@ export function checkFonts(deck: Deck, options: FontCheckOptions = {}): FontDiag
       out.push({
         severity: "warning",
         code: "font-not-bundled",
-        message: `${font} は${missing.map((t) => TARGET_NAMES[t]).join("・")}のPowerPointに標準で入っていないため、開く環境で別のフォントに置き換わる可能性があります`,
+        message: `${font} is not included with PowerPoint on ${missing.map((t) => TARGET_NAMES[t]).join(", ")}. The host may substitute another font.`,
         path,
         font,
         targets: missing,

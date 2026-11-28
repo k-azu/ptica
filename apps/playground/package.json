@@ -1,0 +1,35 @@
+{
+  "name": "@ptica/playground",
+  "version": "0.0.0",
+  "description": "Browser reference application for the Ptica SDK",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.ts"
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/text-editor": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/interaction": "workspace:*",
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/example-kpi": "workspace:*",
+    "@ptica/extension-vega-lite": "workspace:*",
+    "@ptica/canvas": "workspace:*",
+    "@ptica/example-text-card": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/extension-bar-chart": "workspace:*",
+    "@anthropic-ai/sdk": "1.3.0",
+    "esbuild": "0.28.2",
+    "openai": "7.46.0"
+  }
+}

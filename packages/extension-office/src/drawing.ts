@@ -54,8 +54,7 @@ export function officeFill(fill: Fill): import("@ptica/core").Fill {
 function decodeFill(fill: Fill): Fill {
   if (!fill.extension || !owns(fill.extension, gradientId)) return fill;
   const { extension, ...base } = fill;
-  if (base.kind !== "gradient" || !Value.Check(gradientOptions, extension.data))
-    throw new Error("Officeグラデーションの拡張データが不正です");
+  if (base.kind !== "gradient" || !Value.Check(gradientOptions, extension.data)) throw new Error("Invalid Office gradient data.");
   return { ...base, ...extension.data };
 }
 type GeometryElement = ShapeElement | ImageElement;
@@ -89,7 +88,7 @@ export function geometryProperties(
   if (source.type === "shape") {
     if (spec.customGeometry) source.customGeometry = spec.customGeometry;
     else delete source.customGeometry;
-  } else if (spec.customGeometry) throw new Error("画像の切り抜きにはプリセット図形を指定してください");
+  } else if (spec.customGeometry) throw new Error("Specify preset geometry for the image crop.");
   const encoded = form === "stored" ? encodeGeometry(source) : source;
   return {
     ...(form === "drawing" && el.type === "shape" && { customGeometry: spec.customGeometry ?? null }),
@@ -101,9 +100,9 @@ export function geometryProperties(
 function decodeGeometry(el: GeometryElement): GeometryElement {
   const slot = el.geometryExtension;
   if (!slot || !owns(slot, geometryId)) return el;
-  if (!Value.Check(geometryOptions, slot.data)) throw new Error("Office図形の拡張データが不正です");
+  if (!Value.Check(geometryOptions, slot.data)) throw new Error("Invalid Office shape data.");
   const { geometryExtension: _, ...rest } = el;
-  if (rest.type === "image" && slot.data.customGeometry) throw new Error("画像の切り抜き形状が不正です");
+  if (rest.type === "image" && slot.data.customGeometry) throw new Error("Invalid image crop geometry.");
   return { ...rest, ...slot.data };
 }
 

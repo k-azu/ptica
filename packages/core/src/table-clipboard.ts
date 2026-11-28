@@ -6,7 +6,7 @@ import { changeTableAxis, type TableRange, tableCellAt } from "./table.ts";
 
 function target(deck: Deck, id: string): TableElement {
   const table = locateElement(deck, id)?.element;
-  if (table?.type !== "table") throw new OperationError("invalid-target", "表がありません");
+  if (table?.type !== "table") throw new OperationError("invalid-target", "Table not found.");
   return table;
 }
 
@@ -22,7 +22,7 @@ function cellsIn(table: TableElement, range: TableRange) {
     row + rowSpan > table.rows.map((r) => r.height).length ||
     column + columnSpan > table.columns.map((c) => c.width).length
   )
-    throw new OperationError("invalid-range", "セル範囲が表の外です");
+    throw new OperationError("invalid-range", "Cell range outside the table.");
   const cells = table.cells.filter(
     (c) => c.row < row + rowSpan && c.row + c.rowSpan > row && c.column < column + columnSpan && c.column + c.columnSpan > column,
   );
@@ -31,7 +31,7 @@ function cellsIn(table: TableElement, range: TableRange) {
       (c) => c.row < row || c.column < column || c.row + c.rowSpan > row + rowSpan || c.column + c.columnSpan > column + columnSpan,
     )
   )
-    throw new OperationError("invalid-range", "結合セル全体を選択してください");
+    throw new OperationError("invalid-range", "Select the entire merged cell.");
   return cells;
 }
 
@@ -84,15 +84,15 @@ export function parseTableTsv(text: string): string[][] {
       if (ch === "\r" && text[i + 1] === "\n") i++;
     } else if (ch === '"' && value === "" && !closed) quoted = true;
     else {
-      if (closed) throw new OperationError("invalid-tsv", "引用符の後に区切り以外の文字があります");
+      if (closed) throw new OperationError("invalid-tsv", "Only delimiters may follow a closing quote.");
       value += ch;
     }
   }
-  if (quoted) throw new OperationError("invalid-tsv", "セルの引用符が閉じていません");
+  if (quoted) throw new OperationError("invalid-tsv", "Unclosed quote in cell.");
   field();
   if (rows.length > 1 && rows.at(-1)!.length === 1 && rows.at(-1)![0] === "" && /[\r\n]$/.test(text)) rows.pop();
   const columns = Math.max(...rows.map((r) => r.length));
-  if (rows.length > 100 || columns > 100) throw new OperationError("invalid-range", "貼り付けは100行100列までです");
+  if (rows.length > 100 || columns > 100) throw new OperationError("invalid-range", "Paste at most 100 rows and 100 columns.");
   return rows.map((r) => [...r, ...Array<string>(columns - r.length).fill("")]);
 }
 
@@ -100,7 +100,7 @@ export function parseTableTsv(text: string): string[][] {
 export function pasteTableTsv(deck: Deck, id: string, row: number, column: number, text: string): Operation[] {
   const values = parseTableTsv(text);
   if (![row, column].every(Number.isInteger) || row < 0 || column < 0 || row + values.length > 100 || column + values[0]!.length > 100)
-    throw new OperationError("invalid-range", "貼り付け先が表の上限を超えています");
+    throw new OperationError("invalid-range", "The paste exceeds table limits.");
   let next = deck;
   const operations: Operation[] = [];
   for (const [axis, length] of [
@@ -128,7 +128,7 @@ export function pasteTableTsv(deck: Deck, id: string, row: number, column: numbe
     for (let r = cell.row; r < cell.row + cell.rowSpan; r++)
       for (let c = cell.column; c < cell.column + cell.columnSpan; c++)
         if ((r !== cell.row || c !== cell.column) && values[r - row]![c - column] !== "")
-          throw new OperationError("invalid-range", "結合先に複数の値があります。結合を解除してから貼り付けてください");
+          throw new OperationError("invalid-range", "Multiple values target one merged cell. Unmerge before pasting.");
     operations.push(...setPlainText(next, id, values[cell.row - row]![cell.column - column]!, cell.id));
   }
   return operations;

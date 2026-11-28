@@ -173,7 +173,7 @@ export const Line = Type.Union([
   object({
     kind: Type.Literal("solid"),
     color: Color,
-    width: Type.Integer({ minimum: 0, maximum: 20116800, description: "EMU（0.75pt = 9525）" }),
+    width: Type.Integer({ minimum: 0, maximum: 20116800, description: "EMU (0.75 pt = 9525)" }),
     dash: Type.Union([
       Type.Literal("solid"),
       Type.Literal("dash"),
@@ -302,7 +302,9 @@ export const Autofit = Type.Union([
   /** 元の文字書式を保ち、計測済みの縮小率を持つ。省略時は未計測。 */
   object({
     kind: Type.Literal("shrinkText"),
-    fontScale: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000, description: "1/1000%。100000で元の文字サイズ" })),
+    fontScale: Type.Optional(
+      Type.Integer({ minimum: 1, maximum: 100000, description: "Thousandths of a percent. 100000 retains the original font size." }),
+    ),
     /** 割合指定の行間から差し引く値。固定のポイント行間は変更しない。単位は1/1000%。 */
     lineSpacingReduction: Type.Optional(percent(0, 2147483647)),
   }),
@@ -426,7 +428,7 @@ export const ConnectorPath = object({
   points: Type.Array(object({ x: Coordinate, y: Coordinate }), { minItems: 2, maxItems: 64 }),
 });
 export const ConnectorRouting = Type.Union([Type.Literal("straight"), Type.Literal("elbow"), Type.Literal("auto")], {
-  description: "straightは直線、elbowは固定のカギ線、autoは接続辺に応じて折れ点の数と向きを自動調整",
+  description: "straight draws a straight line, elbow a fixed elbow, and auto adjusts the bends and direction to the connected sides.",
 });
 const shapeFields = {
   type: Type.Literal("shape"),

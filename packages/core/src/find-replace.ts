@@ -77,7 +77,7 @@ export function findText(deck: Deck, query: string, options: FindOptions = {}): 
  * 書式は一致の先頭の文字に合わせる。改行を含む置換はしない。
  */
 export function replaceMatches(deck: Deck, matches: readonly TextMatch[], replacement: string): Operation[] {
-  if (replacement.includes("\n")) throw new Error("置換の文字に改行は使えません");
+  if (replacement.includes("\n")) throw new Error("Replacement text must fit on one line.");
   const operations: Operation[] = [];
   const notes = new Map<string, string>();
   for (const match of [...matches].sort((a, b) => b.from - a.from)) {

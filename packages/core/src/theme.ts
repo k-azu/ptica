@@ -33,7 +33,7 @@ export function setTheme(deck: Deck, theme: Theme, masterId?: string): Operation
   if (masterId === undefined) return [{ type: "setDeckProps", props: { theme } }];
   const masters = deck.masters ?? [];
   const index = masters.findIndex((m) => m.id === masterId);
-  if (index < 0) throw new OperationError("not-found", `マスターがありません: ${masterId}`);
+  if (index < 0) throw new OperationError("not-found", `Master not found: ${masterId}`);
   return [{ type: "setDeckProps", props: { masters: masters.map((m, i) => (i === index ? { ...m, theme } : m)) } }];
 }
 

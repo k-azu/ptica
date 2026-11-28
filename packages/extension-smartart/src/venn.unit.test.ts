@@ -22,8 +22,8 @@ it("原本なしで1〜7項目のベン図を作り、円と本文を編集可�
   }
   const single = createVennDiagram("one", createFrame(100, 200, 1000000, 1000000), ["単独"]);
   expect(single.children[0]!.frame).toMatchObject({ x: 50100, y: 50200, cx: 900000, cy: 900000 });
-  expect(() => createVennDiagram("bad", single.frame, [])).toThrow(/1〜7/);
-  expect(() => createVennDiagram("bad", single.frame, Array(8).fill("項目"))).toThrow(/1〜7/);
+  expect(() => createVennDiagram("bad", single.frame, [])).toThrow(/1–7/);
+  expect(() => createVennDiagram("bad", single.frame, Array(8).fill("項目"))).toThrow(/1–7/);
 });
 
 it("3項目のベン図は表示図形の外接枠を中央へ寄せ、本文も同じ量だけ移動する", () => {

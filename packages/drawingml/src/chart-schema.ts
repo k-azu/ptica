@@ -9,7 +9,7 @@ const ChartSeriesKind = Type.Union([Type.Literal("bar"), Type.Literal("line"), T
 /** 表示形式。Officeの書式コードのうち、描画でも解釈できる形だけを許す。 */
 const ChartNumberFormat = Type.String({
   pattern: "^(General|[¥$]?(#,##0|0)(\\.0{1,6})?%?)$",
-  description: "例: General, #,##0, 0.0%, ¥#,##0",
+  description: "Examples: General, #,##0, 0.0%, ¥#,##0",
 });
 /** 軸の指定。省略した項目はPowerPointの自動の値。 */
 export const ChartAxis = object({

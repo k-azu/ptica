@@ -20,7 +20,7 @@ export const VEGA_LITE_RENDER_REVISION = "vega-lite-6.5.0-cupptx-runtime-6.4.0-i
  * 描画時の寸法の決まり方（renderer.ts）。LLMが子グラフのwidth・heightを枠に合わせて調整しないよう、作成・更新の説明に含める。
  */
 const VEGA_LITE_SIZING =
-  "単一ビューとlayerは要素の枠に合わせて描く（最上位のwidth・heightは使わない）。concat・facet・repeatは子グラフのwidth・heightで描き、軸・凡例を含む図全体を縦横比を保って枠の中央へ拡縮するため、子グラフの寸法は枠の大きさではなく子グラフ同士の比率として決める";
+  "Single views and layers fit the element frame, ignoring top-level width and height. For concat, facet, and repeat, set child widths and heights as relative sizes. The complete chart, including axes and legends, is scaled proportionally and centered.";
 /** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
 const VEGA_LITE_SIZE = { width: 480, height: 300 };
 export const VegaLiteData = Type.Object({ spec: Type.Record(Type.String(), JsonValue) }, { additionalProperties: false });
@@ -42,16 +42,16 @@ export function validateVegaLite(data: Json): string[] {
     }
     if (!value || typeof value !== "object") return;
     for (const [name, entry] of Object.entries(value)) {
-      if (name === "url" || name === "href") errors.push("初版は外部URLを取得しません。データはvaluesまたはdatasetsに埋め込んでください");
+      if (name === "url" || name === "href") errors.push("Embed data in values or datasets. External URLs are unsupported.");
       if (name === "mark" && (entry === "image" || (entry && typeof entry === "object" && !Array.isArray(entry) && entry.type === "image")))
-        errors.push("初版はimageマークに対応していません");
+        errors.push("Image marks are unsupported.");
       if (
         (["expr", "calculate", "filter", "update", "signal"].includes(name) || name.endsWith("Expr")) &&
         typeof entry === "string" &&
         /\b(random|now|sampleNormal|sampleLogNormal|sampleUniform|sampleInteger)\s*\(/.test(entry)
       )
-        errors.push("保存・出力を再現するため、現在時刻や乱数を使う式には対応していません");
-      if (name === "sample") errors.push("再現可能な出力のためsample変換には対応していません");
+        errors.push("Expressions using the current time or random values prevent reproducible output.");
+      if (name === "sample") errors.push("The sample transform prevents reproducible output.");
       visit(entry, name);
     }
   };
@@ -68,9 +68,9 @@ export function createVegaLite(id: string, frame: Frame, spec: Record<string, Js
   return {
     type: "custom",
     id,
-    name: "Vega-Liteグラフ",
+    name: "Vega-Lite chart",
     role: "none",
-    description: "操作可能なグラフ",
+    description: "Interactive chart",
     frame,
     extension: VEGA_LITE_ID,
     dataVersion: 1,
@@ -82,7 +82,7 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
   const target = (deck: Parameters<ExtensionRegistry["command"]>[1], id: string) => {
     const element = locateElement(deck, id)?.element;
     if (element?.type !== "custom" || element.extension !== VEGA_LITE_ID || element.dataVersion !== 1)
-      throw new Error("編集できるVega-Liteグラフがありません");
+      throw new Error("Editable Vega-Lite chart not found.");
     return element;
   };
   return new ExtensionRegistry({
@@ -93,17 +93,17 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
         schema: VegaLiteData,
         validate: validateVegaLite,
         create: {
-          description: `Vega-Liteグラフ。inputは{ spec }で、specはVega-Lite 6仕様。データはdata.valuesまたはdatasetsへ埋め込む。${VEGA_LITE_SIZING}`,
+          description: `Vega-Lite chart. Supply { spec } using Vega-Lite 6 and embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
           schema: VegaLiteData,
           aspectRatio: VEGA_LITE_SIZE.width / VEGA_LITE_SIZE.height,
-          build: (input) => ({ data: input, name: "Vega-Liteグラフ", description: "操作可能なグラフ" }),
+          build: (input) => ({ data: input, name: "Vega-Lite chart", description: "Interactive chart" }),
         },
       },
     ],
     commands: [
       {
         name: "vegaLite.insert",
-        description: `Vega-Liteグラフを挿入する。specはVega-Lite 6仕様。データはdata.valuesまたはdatasetsへ埋め込む。${VEGA_LITE_SIZING}`,
+        description: `Insert a Vega-Lite chart using a Vega-Lite 6 spec. Embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
         schema: Type.Object(
           { slideId: Type.String(), id: Type.String(), spec: Type.Record(Type.String(), JsonValue) },
           { additionalProperties: false },
@@ -111,7 +111,7 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
         execute(deck, input) {
           const { slideId, id, spec } = input as { slideId: string; id: string; spec: VegaLiteData["spec"] };
           const slide = deck.slides.find((slide) => slide.id === slideId);
-          if (!slide) throw new Error("挿入先スライドがありません");
+          if (!slide) throw new Error("Target slide not found.");
           return [
             {
               type: "insertElement",
@@ -129,7 +129,7 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
       },
       {
         name: "vegaLite.update",
-        description: `Vega-Lite仕様を置き換える。位置やサイズは維持する。${VEGA_LITE_SIZING}`,
+        description: `Replace the Vega-Lite specification while preserving position and size. ${VEGA_LITE_SIZING}`,
         schema: Type.Object({ elementId: Type.String(), spec: Type.Record(Type.String(), JsonValue) }, { additionalProperties: false }),
         execute(deck, input) {
           const { elementId, spec } = input as { elementId: string; spec: VegaLiteData["spec"] };
@@ -140,7 +140,7 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
       },
       {
         name: "vegaLite.setData",
-        description: "最上位のdata.valuesを差し替える。dataset指定時はdatasetsの指定名を差し替える",
+        description: "Replace top-level data.values, or the named entry in datasets when dataset is specified.",
         schema: Type.Object(
           { elementId: Type.String(), values: Type.Array(JsonValue), dataset: Type.Optional(Type.String()) },
           { additionalProperties: false },
@@ -156,13 +156,14 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
       },
       {
         name: "vegaLite.setParameter",
-        description: "最上位の名前付き変数パラメーターの初期値を保存する。選択パラメーターや式の保存は対象外",
+        description:
+          "Save the initial value of a top-level named variable parameter. Selection parameters and expressions are unsupported here.",
         schema: Type.Object({ elementId: Type.String(), name: Type.String(), value: JsonValue }, { additionalProperties: false }),
         execute(deck, input) {
           const { elementId, name, value } = input as { elementId: string; name: string; value: Json };
           const spec = structuredClone((target(deck, elementId).data as unknown as VegaLiteData).spec);
           const parameter = (spec.params as Record<string, Json>[] | undefined)?.find((parameter) => parameter.name === name);
-          if (!parameter || parameter.select || parameter.expr) throw new Error("値を保存できる名前付き変数パラメーターがありません");
+          if (!parameter || parameter.select || parameter.expr) throw new Error("No named variable parameter supports saving this value.");
           parameter.value = value;
           assertData({ spec });
           return [{ type: "setCustomData", elementId, dataVersion: 1, data: { spec } }];

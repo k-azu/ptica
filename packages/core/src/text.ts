@@ -28,7 +28,7 @@ export function textLength(body: TextBody): number {
 
 /** 位置を「段落の番号」と「段落内の位置」に変換する。 */
 export function resolvePosition(body: TextBody, pos: number): { index: number; offset: number } {
-  if (!Number.isInteger(pos) || pos < 0) throw new TextRangeError(`位置が不正です: ${pos}`);
+  if (!Number.isInteger(pos) || pos < 0) throw new TextRangeError(`Invalid text offset: ${pos}`);
   let start = 0;
   for (let index = 0; index < body.paragraphs.length; index++) {
     const len = paragraphLength(body.paragraphs[index]!);
@@ -39,7 +39,7 @@ export function resolvePosition(body: TextBody, pos: number): { index: number; o
     }
     start += len + 1;
   }
-  throw new TextRangeError(`位置がテキストの長さを超えています: ${pos}`);
+  throw new TextRangeError(`Text offset exceeds the text length: ${pos}`);
 }
 
 /** 段落の先頭の位置。 */
@@ -55,7 +55,7 @@ function assertNotInsideSurrogate(p: Paragraph, offset: number): void {
     const len = inlineLength(inline);
     if (inline.type === "text" && offset > start && offset < start + len) {
       const code = inline.text.charCodeAt(offset - start);
-      if (code >= 0xdc00 && code <= 0xdfff) throw new TextRangeError("サロゲートペアの途中は指定できません");
+      if (code >= 0xdc00 && code <= 0xdfff) throw new TextRangeError("A text offset cannot split a surrogate pair.");
     }
     start += len;
   }
@@ -89,7 +89,7 @@ export function sliceInlines(inlines: Inline[], from: number, to: number): Inlin
 export function extractText(body: TextBody, from: number, to: number): Paragraph[] {
   const a = resolvePosition(body, from);
   const b = resolvePosition(body, to);
-  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  if (from > to) throw new TextRangeError(`Reversed text range: ${from} > ${to}`);
   const pa = body.paragraphs[a.index]!;
   if (a.index === b.index) return [{ ...pa, inlines: sliceInlines(pa.inlines, a.offset, b.offset) }];
   const pb = body.paragraphs[b.index]!;
@@ -115,8 +115,8 @@ export function fragmentLength(paragraphs: Paragraph[]): number {
  * extractText で取り出した内容で置き換えると元に戻る（Undo に使う）。
  */
 export function replaceText(body: TextBody, from: number, to: number, fragment: Paragraph[]): TextBody {
-  if (fragment.length === 0) throw new TextRangeError("置き換える内容には少なくとも1つの段落が必要です");
-  if (from > to) throw new TextRangeError(`範囲が逆です: ${from} > ${to}`);
+  if (fragment.length === 0) throw new TextRangeError("Replacement content requires at least one paragraph.");
+  if (from > to) throw new TextRangeError(`Reversed text range: ${from} > ${to}`);
   const a = resolvePosition(body, from);
   const b = resolvePosition(body, to);
   const pa = body.paragraphs[a.index]!;

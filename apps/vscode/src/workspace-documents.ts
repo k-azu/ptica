@@ -1,0 +1,58 @@
+import { mkdir, open, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { saveDocument } from "@ptica/extension-office/document";
+import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
+import { encodeProject } from "./project.ts";
+import { toolError } from "./tool-error.ts";
+
+/** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
+export async function documentPath(root: string, path: string): Promise<string> {
+  if (!path.trim() || !/\.cupptx(?:\.json)?$/.test(path) || path.includes("\0"))
+    throw toolError("invalid-input", "Specify a document path ending in .cupptx or .cupptx.json.");
+  const target = resolve(root, path);
+  const inside = (base: string, file: string) => {
+    const rel = relative(base, file);
+    return rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
+  };
+  if (!inside(resolve(root), target)) throw toolError("invalid-input", "Specify a document within the workspace.");
+  let ancestor = target;
+  while (true) {
+    try {
+      if (!inside(await realpath(root), await realpath(ancestor)))
+        throw toolError("invalid-input", "Links outside the workspace are unsupported.");
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = dirname(ancestor);
+      if (parent === ancestor) throw error;
+      ancestor = parent;
+    }
+  }
+  return target;
+}
+
+/** standardは標準マスター・6レイアウトと白紙の1枚、emptyはテーマだけでマスター・レイアウト・スライドを持たない。 */
+export type DocumentTemplate = "standard" | "empty";
+
+export async function createProjectDocument(root: string, path: string, template: DocumentTemplate = "standard"): Promise<string> {
+  const target = await documentPath(root, path);
+  await mkdir(dirname(target), { recursive: true });
+  let deck = createEmptyDeck();
+  if (template === "standard") {
+    const editor = new Editor(createDeck());
+    editor.transact({ operations: addSlide(editor.deck, "slide-1") });
+    deck = editor.deck;
+  }
+  // 存在確認と書込を分離すると、同時作成で既存文書を上書きしてしまう。
+  const file = await open(target, "wx").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST")
+      throw toolError("document-exists", "A document exists at this path. Use another path or call open_document.");
+    throw error;
+  });
+  try {
+    await file.writeFile(target.endsWith(".cupptx") ? saveDocument(deck, {}) : encodeProject(deck));
+  } finally {
+    await file.close();
+  }
+  return target;
+}

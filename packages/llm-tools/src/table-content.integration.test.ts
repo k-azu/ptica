@@ -1,0 +1,115 @@
+import { createEmptyDeck, createFrame, createTable, Editor, points } from "@ptica/extension-office/model";
+import { expect, it } from "vitest";
+import { createDeckTools } from "./index.ts";
+
+const table = {
+  type: "addTable",
+  slideId: "s",
+  id: "table",
+  rect: { x: 44, y: 143, width: 873, height: 266 },
+  values: [
+    ["業務", "回答数", "平均", "削減率"],
+    ["課題特定", 69, "52.5 → 37.5分", "28.6%"],
+  ],
+  columnWidths: [230, 65, 350, 228],
+  preset: "header",
+  fontSize: 17,
+  verticalAlign: "middle",
+  insets: { top: 0, bottom: 0, left: 8, right: 8 },
+  fontFamily: { kind: "theme", value: "minor" },
+  align: "center",
+};
+function setup(edit: unknown) {
+  const editor = new Editor(createEmptyDeck());
+  const tools = createDeckTools(editor);
+  const result = tools.execute("propose_edits", {
+    baseVersion: editor.version,
+    label: "標準表",
+    edits: [{ type: "addSlide", id: "s" }, edit],
+  });
+  return { editor, tools, result };
+}
+
+it("値・列幅・テーマ書式を一括指定して標準表を提案し、承認・Undo/Redoできる", () => {
+  const { editor, tools, result } = setup(table);
+  expect(result.isError, result.content).toBe(false);
+  const before = editor.deck;
+  const id = JSON.parse(result.content).proposalId;
+  const read = JSON.parse(tools.execute("read_deck", { includeModel: true, slideId: "s", proposalId: id }).content);
+  const el = read.slide.elements[0];
+  expect(el.type).toBe("table");
+  expect(el.columns.map((c: { width: number }) => c.width)).toEqual(table.columnWidths.map(points));
+  expect(el.cells.map((c: { text: { paragraphs: { inlines: { text: string }[] }[] } }) => c.text.paragraphs[0]!.inlines[0]!.text)).toEqual(
+    table.values.flat().map(String),
+  );
+  for (const cell of el.cells) {
+    expect(cell.text).toMatchObject({ anchor: "middle", insets: { top: 0, bottom: 0, left: points(8), right: points(8) } });
+    const header = cell.row === 0;
+    expect(cell.fill.color).toEqual({ kind: "theme", value: header ? "accent1" : "lt1" });
+    expect(cell.text.paragraphs[0]).toMatchObject({
+      align: "center",
+      endStyle: { size: 1700, bold: header, fonts: { eastAsian: { kind: "theme", value: "minor" } } },
+    });
+  }
+  expect(editor.deck).toBe(before);
+  expect(tools.accept(id).ok).toBe(true);
+  const accepted = editor.deck;
+  editor.undo();
+  expect(editor.deck).toEqual(before);
+  editor.redo();
+  expect(editor.deck).toEqual(accepted);
+});
+
+it("既存のrows・columns指定ではCoreと同じ表を作る", () => {
+  const frame = createFrame(0, 0, points(200), points(80));
+  const { tools, result } = setup({
+    type: "addTable",
+    slideId: "s",
+    id: "table",
+    rect: { x: 0, y: 0, width: 200, height: 80 },
+    rows: 2,
+    columns: 3,
+  });
+  expect(result.isError, result.content).toBe(false);
+  const preview = tools.pending()[0]!.proposal.preview;
+  expect(preview.slides[0]!.elements[0]).toEqual(createTable("table", frame, 2, 3));
+});
+
+it("空セル・ゼロ・改行・タブを値として保ち、列幅の丸めを枠に合わせる", () => {
+  const { tools, result } = setup({
+    type: "addTable",
+    slideId: "s",
+    id: "table",
+    rect: { x: 0, y: 0, width: 100, height: 80 },
+    values: [[null, 0, "a\tb\r\nc"]],
+    columnWidths: [33.33333, 33.33333, 33.33334],
+    preset: "plain",
+  });
+  expect(result.isError, result.content).toBe(false);
+  const el = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
+  if (el.type !== "table") throw new Error("標準表ではありません");
+  expect(el.columns.reduce((sum, c) => sum + c.width, 0)).toBe(el.frame.cx);
+  expect(
+    el.cells.map((c) => c.text.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n")),
+  ).toEqual(["", "0", "a\tb\nc"]);
+  expect(el.cells.every((c) => !c.text.paragraphs[0]!.endStyle.bold)).toBe(true);
+});
+
+it.each([
+  { values: undefined },
+  { values: [] },
+  { values: [["a"], ["b", "c"]] },
+  { rows: 3 },
+  { columns: 3 },
+  { columnWidths: [873] },
+  { columnWidths: [230, 65, 350, 229] },
+  { columnWidths: [0, 65, 350, 458] },
+  { insets: { top: -1 } },
+  { fontSize: 0 },
+  { verticalAlign: "center" },
+])("不正な表指定は提案・文書を残さない: %j", (patch) => {
+  const { editor, tools, result } = setup({ ...table, ...patch });
+  expect(result.isError).toBe(true);
+  expect(tools.pending()).toHaveLength(0);
+  expect(editor.deck.slides).toHaveLength(0);
+});

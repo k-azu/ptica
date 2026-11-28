@@ -34,7 +34,7 @@ export interface SlideIssue {
 /** 診断は変更を行わない。文字計測がないホストでは幾何だけを検査する。 */
 export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer): { issues: SlideIssue[]; textMeasured: boolean } {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "検査するスライドがありません");
+  if (!slide) throw new OperationError("not-found", "Slide to inspect not found.");
   const issues: SlideIssue[] = [];
   for (const el of slide.elements) {
     if (!isElementVisible(deck, el)) continue;
@@ -43,7 +43,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
       issues.push({
         code: "outside-slide",
         elementId: el.id,
-        message: "要素の枠がスライドの外に出ています",
+        message: "The element frame extends beyond the slide.",
         overflow: {
           left: Math.max(0, -b.x),
           top: Math.max(0, -b.y),
@@ -55,7 +55,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
             ? [
                 {
                   action: "move",
-                  message: "枠が収まる位置へ移動してください",
+                  message: "Move the frame inside the slide.",
                   dx: Math.max(0, Math.min(b.x, deck.slideSize.cx - b.cx)) - b.x,
                   dy: Math.max(0, Math.min(b.y, deck.slideSize.cy - b.cy)) - b.y,
                 },
@@ -63,7 +63,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
             : [
                 {
                   action: "resize",
-                  message: "見た目の枠をスライド以内に縮小してから位置を調整してください",
+                  message: "Shrink the visual bounds to fit the slide, then adjust the position.",
                   width: deck.slideSize.cx,
                   height: deck.slideSize.cy,
                 },
@@ -86,11 +86,11 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
           issues.push({
             code: "image-distorted",
             elementId: el.id,
-            message: `画像の表示範囲（元画像の x=${region.x} y=${region.y} ${region.width}×${region.height}px）と枠の縦横比が${Math.round(Math.abs(actual / expected - 1) * 100)}%違い、画像が伸び縮みして見えます`,
+            message: `The visible image region (x=${region.x} y=${region.y}, ${region.width}×${region.height}px in the original) and frame have aspect ratios differing by ${Math.round(Math.abs(actual / expected - 1) * 100)}%, which distorts the image.`,
             suggestions: [
               {
                 action: "resize",
-                message: "幅を保って高さを表示範囲の縦横比に合わせてください（またはcropで表示範囲を枠に合わせる）",
+                message: "Keep the width and adjust the height to match the visible aspect ratio, or use crop to fit the frame.",
                 width: el.frame.cx,
                 height: Math.round(el.frame.cx / expected),
               },
@@ -109,8 +109,8 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
         code: "text-line-overlap",
         elementId: el.id,
         ...(cellId ? { cellId } : {}),
-        message: "同じ枠内で文字の行が重なっています",
-        suggestions: [{ action: "increase-line-spacing", message: "行送りを広げるか、標準の行送り（100%）に戻してください" }],
+        message: "Text lines overlap in this frame.",
+        suggestions: [{ action: "increase-line-spacing", message: "Increase line spacing or restore standard spacing (100%)." }],
       });
     if (extent.width <= width + 9525 && extent.height <= height + 9525) return;
     const excess = { width: Math.max(0, extent.width - width), height: Math.max(0, extent.height - height) };
@@ -132,8 +132,8 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
       elementId: el.id,
       ...(cellId ? { cellId } : {}),
       message: withinInsets
-        ? "文字が枠の内側余白にはみ出しています（文字は枠内に描かれますが、行の高さが枠に収まっていません）"
-        : "文字が枠からはみ出しています",
+        ? "Text extends into the frame padding. The glyphs render inside the frame, but the lines exceed the available height."
+        : "Text overflows the frame.",
       available: { width, height },
       required: extent,
       excess,
@@ -142,12 +142,12 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
         {
           action: cellId ? "resize-cell" : "resize-text",
           message: cellId
-            ? "セルを構成する行の高さ・列の幅を広げて再計測してください（結合セルは合計寸法）"
-            : "枠を広げて再計測してください（width・heightは枠の寸法）。文字サイズは変更しません",
+            ? "Increase the cell row heights or column widths and remeasure. Merged cells use their combined dimensions."
+            : "Expand the frame and remeasure. width and height are frame dimensions. The font size is preserved.",
           width: frame.cx + excess.width,
           height: frame.cy + excess.height,
         },
-        { action: "shorten-text", message: "枠を変えられない場合は文章を短くしてください" },
+        { action: "shorten-text", message: "Shorten the text if the frame cannot be resized." },
       ],
     });
   };

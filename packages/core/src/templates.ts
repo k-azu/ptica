@@ -19,13 +19,13 @@ export function insertTemplateSlide(
   index = deck.slides.length,
 ): { operations: Operation[]; assetIds: Record<string, string> } {
   if (deck.slideSize.cx !== source.slideSize.cx || deck.slideSize.cy !== source.slideSize.cy)
-    throw new OperationError("invalid-size", "テンプレートと文書のスライド寸法を揃えてください");
+    throw new OperationError("invalid-size", "Template and document slide dimensions must match.");
   const sourceSlide = source.slides.find((s) => s.id === sourceSlideId);
   if (sourceSlide) source = { ...source, theme: slideTheme(source, sourceSlide) };
   if (source.slides.find((s) => s.id === sourceSlideId)?.masterLayoutId)
     for (const op of detachMasterLayout(source, sourceSlideId)) source = applyOperation(source, op).deck;
   const original = source.slides.find((s) => s.id === sourceSlideId);
-  if (!original) throw new OperationError("not-found", "テンプレートのスライドがありません");
+  if (!original) throw new OperationError("not-found", "Template slide not found.");
   const background = !sameJson(source.theme, deck.theme) ? resolveThemeReferences(original.background, source.theme) : original.background;
   // 背景の画像は要素の貼り付けとは別に写す。挿入の前に登録し、要素の貼り付けと同じIDを使わない。
   const backgroundAssets: Record<string, string> = {};
@@ -33,7 +33,7 @@ export function insertTemplateSlide(
   let working = deck;
   const mappedBackground = mapFillAssets(background, (sourceId) => {
     const asset = source.assets.find((a) => a.id === sourceId);
-    if (!asset) throw new OperationError("not-found", "背景の画像がありません");
+    if (!asset) throw new OperationError("not-found", "Background image not found.");
     const assetId = copier(working).id(asset.id);
     backgroundAssets[assetId] = asset.id;
     const op: Operation = { type: "insertAsset", index: working.assets.length, asset: { ...asset, id: assetId, uri: `asset:${assetId}` } };
@@ -74,7 +74,7 @@ export type TablePreset = "plain" | "header" | "banded";
 export function applyTablePreset(deck: Deck, id: string, preset: TablePreset): Operation[] {
   const table = locateElement(deck, id)?.element;
   if (table?.type !== "table" || !["plain", "header", "banded"].includes(preset))
-    throw new OperationError("invalid-target", "表と有効な書式を指定してください");
+    throw new OperationError("invalid-target", "Specify a table and valid formatting.");
   const cells = table.cells.map((cell) => {
     const header = preset !== "plain" && cell.row === 0;
     const color = { kind: "theme" as const, value: header ? ("lt1" as const) : ("dk1" as const) };

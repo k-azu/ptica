@@ -7,7 +7,7 @@ const set = (sections: Section[] | null): Operation[] => [{ type: "setDeckProps"
 /** 指定ページを先頭として、次のセクションまでを新しいセクションにする。 */
 export function addSection(deck: Deck, id: string, name: string, slideId: string): Operation[] {
   const index = deck.slides.findIndex((s) => s.id === slideId);
-  if (index < 0) throw new OperationError("not-found", "スライドがありません");
+  if (index < 0) throw new OperationError("not-found", "Slide not found.");
   const sections = (deck.sections ?? []).map((s) => ({ ...s, slideIds: [...s.slideIds] }));
   if (!sections.length) {
     const before = deck.slides.slice(0, index).map((s) => s.id);
@@ -22,14 +22,14 @@ export function addSection(deck: Deck, id: string, name: string, slideId: string
   return set(sections);
 }
 export function renameSection(deck: Deck, id: string, name: string): Operation[] {
-  if (!deck.sections?.some((s) => s.id === id)) throw new OperationError("not-found", "セクションがありません");
+  if (!deck.sections?.some((s) => s.id === id)) throw new OperationError("not-found", "Section not found.");
   return set(deck.sections.map((s) => (s.id === id ? { ...s, name } : s)));
 }
 /** セクションの解除ではページを削除せず、前（先頭なら次）のセクションへ統合する。 */
 export function removeSection(deck: Deck, id: string): Operation[] {
   const sections = (deck.sections ?? []).map((s) => ({ ...s, slideIds: [...s.slideIds] }));
   const at = sections.findIndex((s) => s.id === id);
-  if (at < 0) throw new OperationError("not-found", "セクションがありません");
+  if (at < 0) throw new OperationError("not-found", "Section not found.");
   if (sections.length === 1) return set(null);
   const removed = sections.splice(at, 1)[0]!;
   const target = sections[Math.max(0, at - 1)]!;
@@ -39,14 +39,14 @@ export function removeSection(deck: Deck, id: string): Operation[] {
 /** 区切りと所属ページをまとめて削除する。removeSectionはページを残す操作。 */
 export function deleteSection(deck: Deck, id: string): Operation[] {
   const section = deck.sections?.find((s) => s.id === id);
-  if (!section) throw new OperationError("not-found", "セクションがありません");
+  if (!section) throw new OperationError("not-found", "Section not found.");
   const rest = deck.sections!.filter((s) => s.id !== id);
   return [...section.slideIds.map((slideId) => ({ type: "deleteSlide" as const, slideId })), ...set(rest.length ? rest : null)];
 }
 export function moveSection(deck: Deck, id: string, index: number): Operation[] {
   const sections = [...(deck.sections ?? [])],
     at = sections.findIndex((s) => s.id === id);
-  if (at < 0) throw new OperationError("not-found", "セクションがありません");
+  if (at < 0) throw new OperationError("not-found", "Section not found.");
   const section = sections.splice(at, 1)[0]!;
   sections.splice(Math.max(0, Math.min(sections.length, index)), 0, section);
   const desired = sections.flatMap((s) => s.slideIds),

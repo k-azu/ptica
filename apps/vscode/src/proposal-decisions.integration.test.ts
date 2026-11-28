@@ -1,0 +1,71 @@
+// 画面の反映・破棄を、実際の文書セッションへ重ねて依頼する。拡張ホストは同じ部品で依頼をまとめる。
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { expect, it } from "vitest";
+import { type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
+import { DocumentSession } from "./session.ts";
+
+function setup() {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"));
+  let writes = 0;
+  const session = new DocumentSession(deck, async () => {
+    writes++;
+    // 書き込みに時間がかかる間に、次の依頼が届く状況を作る。
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return true;
+  });
+  const propose = (id: string) =>
+    JSON.parse(
+      session.execute("propose_edits", {
+        baseVersion: session.editor.version,
+        label: id,
+        edits: [{ type: "addTextBox", slideId: "s", id, rect: { x: 0, y: 0, width: 100, height: 40 }, text: id }],
+      }).content,
+    ).proposalId as string;
+  const decisions = new ProposalDecisions();
+  // 拡張ホストと同じく、状態から結果を決めてから実行する。
+  const decide = (id: string, method: Decision) =>
+    decisions.run(id, method, async () => {
+      const outcome = decisionOutcome(session.tools.proposalStatus(id).status, method);
+      if (outcome === "done") return true;
+      if (outcome !== "proceed") throw new Error(outcome.message);
+      if (method === "reject") session.tools.reject(id);
+      else await session.accept(id);
+      return true;
+    });
+  return { session, propose, decide, writes: () => writes };
+}
+
+it("同じ提案への反映が重なっても1回だけ反映し、反映済みの提案の再度の反映は誤りにしない", async () => {
+  const { session, propose, decide, writes } = setup();
+  const id = propose("a");
+  await expect(Promise.all([decide(id, "accept"), decide(id, "accept"), decide(id, "accept")])).resolves.toEqual([true, true, true]);
+  expect(writes()).toBe(1);
+  expect(session.editor.version).toBe(1);
+  await expect(decide(id, "accept")).resolves.toBe(true);
+  expect(writes()).toBe(1);
+});
+
+it("反映の途中の破棄は反映の完了を待ち、反映済みであることを利用者向けの文言で返す", async () => {
+  const { propose, decide } = setup();
+  const id = propose("a");
+  const accepted = decide(id, "accept");
+  const rejected = decide(id, "reject");
+  await expect(accepted).resolves.toBe(true);
+  await expect(rejected).rejects.toThrow("Proposal already applied");
+  // AI向けの案内（read_deckやbaseVersion）は利用者に見せない。
+  await expect(rejected).rejects.not.toThrow(/read_deck|baseVersion|proposal-/u);
+});
+
+it("使えない提案の反映は理由を利用者向けに返し、破棄済み・競合した提案の破棄は誤りにしない", async () => {
+  const { propose, decide, session } = setup();
+  const rejected = propose("a");
+  await decide(rejected, "reject");
+  await expect(decide(rejected, "reject")).resolves.toBe(true);
+  await expect(decide(rejected, "accept")).rejects.toThrow("Proposal discarded");
+  await expect(decide("p404", "accept")).rejects.toThrow("Proposal not found");
+  expect(decisionOutcome("conflicted", "accept")).toEqual({ message: expect.stringContaining("conflict") });
+  expect(decisionOutcome("conflicted", "reject")).toBe("proceed");
+  expect(decisionOutcome("replaced", "accept")).toEqual({ message: expect.stringContaining("replaced this proposal") });
+  expect(session.editor.version).toBe(0);
+});

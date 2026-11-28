@@ -33,7 +33,7 @@ export const BarChartData = Type.Object(
 export type BarChartData = Static<typeof BarChartData>;
 export function barChartData(element: CustomElement): BarChartData {
   if (element.extension !== BAR_CHART_ID || element.dataVersion !== 1 || !Value.Check(BarChartData, element.data))
-    throw new Error("棒グラフのデータまたは版が不正です");
+    throw new Error("Invalid bar chart data or version.");
   return element.data;
 }
 export function toNativeChart(data: BarChartData): NativeChart {

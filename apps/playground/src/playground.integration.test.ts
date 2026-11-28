@@ -1,0 +1,392 @@
+// @vitest-environment happy-dom
+// 画面の操作が、意図した Operation になって Editor に渡ることを確かめる。見た目はブラウザで確かめる。
+import {
+  addConnector,
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  locateElement,
+  type ShapeElement,
+} from "@ptica/extension-office/model";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPlayground, type Playground } from "./playground.ts";
+
+/** 幅 960px で描くので、1px は 12700 EMU。 */
+const PX = 12700;
+
+function sampleDeck(): Deck {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s1", [
+      createShape("a", "rect", createFrame(0, 0, 100 * PX, 100 * PX)),
+      createShape("b", "rect", createFrame(200 * PX, 0, 100 * PX, 100 * PX)),
+      createGroup("g", [
+        createShape("g1", "rect", createFrame(400 * PX, 0, 50 * PX, 50 * PX)),
+        createShape("g2", "rect", createFrame(500 * PX, 0, 50 * PX, 50 * PX)),
+      ]),
+    ]),
+    createSlide("s2", [createShape("c", "ellipse", createFrame(0, 0, PX, PX))]),
+  );
+  return deck;
+}
+
+let root: HTMLElement;
+let pg: Playground;
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  root = document.createElement("div");
+  document.body.append(root);
+  pg = createPlayground(root, { deck: sampleDeck(), width: 960 });
+});
+// 前のテストの画面が文書のキー入力を受け続けないようにする。
+afterEach(() => pg.dispose());
+
+const node = (id: string) => root.querySelector<HTMLElement>(`.pg-canvas [data-element-id="${id}"]`)!;
+const x = (id: string) => locateElement(pg.canvas.editor.deck, id)!.element.frame.x;
+
+function pointer(type: string, target: Element, clientX: number, clientY: number, init: PointerEventInit = {}) {
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY, ...init }));
+}
+
+/** init の修飾キーは移動と確定だけに付ける（ドラッグの途中で押したのと同じ）。 */
+function drag(id: string, dx: number, dy: number, init: PointerEventInit = {}) {
+  pointer("pointerdown", node(id), 10, 10);
+  pointer("pointermove", node(id), 10 + dx, 10 + dy, init);
+  pointer("pointerup", node(id), 10 + dx, 10 + dy, init);
+}
+
+function key(key: string, init: KeyboardEventInit = {}) {
+  root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
+}
+
+describe("Playground", () => {
+  it("renders the current slide and a thumbnail per slide", () => {
+    expect(root.querySelectorAll(".pg-thumb")).toHaveLength(2);
+    // サムネイルは本体と同じ幅で描いて縮小する（小さい幅で描くと折り返しが変わるため）。
+    const thumb = root.querySelector<HTMLElement>(".pg-thumb .cx-slide")!;
+    expect(thumb.style.width).toBe("960px");
+    expect(thumb.style.transform).toBe(`scale(${160 / 960})`);
+    expect(root.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")).toBe("s1");
+    root.querySelectorAll<HTMLButtonElement>(".pg-thumb")[1]!.click();
+    expect(root.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")).toBe("s2");
+  });
+
+  it("selects the top-level group when a child is pressed, and adds with Shift", () => {
+    pointer("pointerdown", node("g1"), 0, 0);
+    pointer("pointerup", node("g1"), 0, 0);
+    expect(pg.canvas.selection).toEqual(["g"]);
+    pointer("pointerdown", node("a"), 0, 0, { shiftKey: true });
+    pointer("pointerup", node("a"), 0, 0, { shiftKey: true });
+    expect(pg.canvas.selection).toEqual(["g", "a"]);
+    expect(root.querySelectorAll(".pg-selection")).toHaveLength(2);
+    pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
+    expect(pg.canvas.selection).toEqual([]);
+  });
+
+  it("moves the selection with one transaction per drag and undoes it", () => {
+    drag("a", 30, 20);
+    expect(x("a")).toBe(30 * PX);
+    expect(pg.canvas.editor.version).toBe(1);
+    key("z", { ctrlKey: true });
+    expect(x("a")).toBe(0);
+    key("z", { ctrlKey: true, shiftKey: true });
+    expect(x("a")).toBe(30 * PX);
+  });
+
+  it("moves a group together with its children", () => {
+    drag("g2", 10, 0, { altKey: true });
+    expect(x("g")).toBe(410 * PX);
+    expect(x("g1")).toBe(410 * PX);
+    expect(x("g2")).toBe(510 * PX);
+  });
+
+  it("グループの移動でスライド中央にスナップし、ガイドと確定位置が一致する", () => {
+    pointer("pointerdown", node("g2"), 10, 10);
+    pointer("pointermove", node("g2"), 20, 10);
+    expect(root.querySelectorAll(".pg-guide").length).toBeGreaterThan(0);
+    // ドラッグ中は DOM を描き直さず、translate だけで動かす。
+    expect(node("g").style.left).toBe("400px");
+    expect(node("g").style.translate).toBe("5px 0px");
+    expect(x("g")).toBe(400 * PX);
+    pointer("pointerup", node("g2"), 20, 10);
+    expect(x("g")).toBe(405 * PX);
+    expect(node("g").style.left).toBe("405px");
+    expect(node("g").style.translate).toBe("");
+    expect(root.querySelectorAll(".pg-guide")).toHaveLength(0);
+    pg.canvas.undo();
+    expect(x("g")).toBe(400 * PX);
+  });
+
+  it("図形だけが動くドラッグは DOM の位置を変えず、コネクタが追従するときは描き直す", () => {
+    pointer("pointerdown", node("a"), 10, 10);
+    pointer("pointermove", node("a"), 40, 30, { altKey: true });
+    expect(node("a").style.left).toBe("0px");
+    expect(node("a").style.translate).toBe("30px 20px");
+    expect(root.querySelector<HTMLElement>('.pg-selection[data-element-id="a"]')!.style.translate).toBe("30px 20px");
+    pointer("pointerup", node("a"), 40, 30, { altKey: true });
+    expect(node("a").style.left).toBe("30px");
+    expect(node("a").style.translate).toBe("");
+    pg.canvas.undo();
+
+    expect(pg.canvas.editor.transact({ operations: addConnector(pg.canvas.editor.deck, "line", "a", "b") }).ok).toBe(true);
+    const line = node("line").outerHTML;
+    pointer("pointerdown", node("a"), 10, 10);
+    pointer("pointermove", node("a"), 10, 60, { altKey: true });
+    expect(node("line").outerHTML).not.toBe(line);
+    expect(node("a").style.top).toBe("50px");
+    expect(node("a").style.translate).toBe("");
+    pointer("pointerup", node("a"), 10, 60, { altKey: true });
+    expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.y).toBe(50 * PX);
+  });
+
+  it("Shift でドラッグすると左右か上下に限り、ドラッグ中の押し離しも反映する", () => {
+    const y = (id: string) => locateElement(pg.canvas.editor.deck, id)!.element.frame.y;
+    drag("a", 30, 8, { shiftKey: true });
+    expect([x("a"), y("a")]).toEqual([30 * PX, 0]);
+    pg.canvas.undo();
+    drag("a", 4, 40, { shiftKey: true });
+    expect([x("a"), y("a")]).toEqual([0, 40 * PX]);
+    pg.canvas.undo();
+
+    pointer("pointerdown", node("a"), 10, 10);
+    pointer("pointermove", node("a"), 40, 30, { altKey: true });
+    expect(node("a").style.translate).toBe("30px 20px");
+    root
+      .querySelector(".pg-canvas")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, altKey: true, bubbles: true }));
+    expect(node("a").style.translate).toBe("30px 0px");
+    // 左右に限った移動では、動かす前の上下の中心（50px）に横の破線を示す。
+    const track = root.querySelector<HTMLElement>(".pg-guide[data-track]")!;
+    expect([track.style.top, track.style.width]).toEqual(["50px", "100%"]);
+    root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", altKey: true, bubbles: true }));
+    expect(node("a").style.translate).toBe("30px 20px");
+    expect(root.querySelector(".pg-guide[data-track]")).toBeNull();
+    pointer("pointerup", node("a"), 40, 30, { altKey: true, shiftKey: true });
+    expect([x("a"), y("a")]).toEqual([30 * PX, 0]);
+  });
+
+  it("スライドの上の Alt の押下はホストへ伝えず、他の場所の Alt は伝える", () => {
+    const host = vi.fn();
+    window.addEventListener("keydown", host);
+    try {
+      const alt = (target: Element) => target.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }));
+      alt(root.querySelector(".pg-canvas")!);
+      expect(host).not.toHaveBeenCalled();
+      // Alt を押したままのドラッグは吸着せず、確定もする。
+      drag("a", 30, 0, { altKey: true });
+      expect(x("a")).toBe(30 * PX);
+      alt(document.body);
+      expect(host).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", host);
+    }
+  });
+
+  it("Shift で押した要素を選択に加えてまとめて動かし、動かさずに離せば選択を切り替える", () => {
+    pg.canvas.select(["a"]);
+    const init = { shiftKey: true, altKey: true };
+    pointer("pointerdown", node("b"), 10, 10, init);
+    pointer("pointermove", node("b"), 10, 40, init);
+    pointer("pointerup", node("b"), 10, 40, init);
+    expect(pg.canvas.selection).toEqual(["a", "b"]);
+    expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.y).toBe(30 * PX);
+    expect(locateElement(pg.canvas.editor.deck, "b")!.element.frame.y).toBe(30 * PX);
+    pointer("pointerdown", node("a"), 10, 10, { shiftKey: true });
+    pointer("pointerup", node("a"), 11, 10, { shiftKey: true });
+    expect(pg.canvas.selection).toEqual(["b"]);
+    expect(pg.canvas.editor.version).toBe(1);
+  });
+
+  it("treats a short press on a multi-selection as selecting that element only", () => {
+    pg.canvas.select(["a", "b"]);
+    pointer("pointerdown", node("b"), 10, 10);
+    pointer("pointerup", node("b"), 11, 10);
+    expect(pg.canvas.selection).toEqual(["b"]);
+    expect(pg.canvas.editor.version).toBe(0);
+  });
+
+  it("nudges with arrow keys as one undo step, and deletes with Delete", () => {
+    pg.canvas.select(["a"]);
+    key("ArrowRight");
+    key("ArrowRight", { shiftKey: true });
+    expect(x("a")).toBe(11 * PX);
+    key("z", { ctrlKey: true });
+    expect(x("a")).toBe(0);
+    key("Delete");
+    expect(locateElement(pg.canvas.editor.deck, "a")).toBeUndefined();
+    expect(pg.canvas.selection).toEqual([]);
+  });
+});
+
+describe("links", () => {
+  function withLink(url: string) {
+    const deck = createEmptyDeck();
+    const run = createTextRun("link", { link: { url } });
+    deck.slides.push(
+      createSlide("s1", [createTextBox("t", createFrame(0, 0, 100 * PX, 100 * PX), createTextBody([createParagraph([run])]))]),
+    );
+    pg = createPlayground(root, { deck, width: 960 });
+    return root.querySelector<HTMLElement>(".pg-canvas [data-href]")!;
+  }
+
+  it("opens a link with Ctrl+click and selects the element with a plain click", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const run = withLink("https://example.com/");
+    pointer("pointerdown", run, 0, 0, { ctrlKey: true });
+    expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
+    expect(pg.canvas.selection).toEqual([]);
+    pointer("pointerdown", run, 0, 0);
+    expect(pg.canvas.selection).toEqual(["t"]);
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
+  it("does not open links with unsafe schemes", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    pointer("pointerdown", withLink("javascript:alert(1)"), 0, 0, { ctrlKey: true });
+    expect(open).not.toHaveBeenCalled();
+    expect(root.querySelector(".pg-status")?.hasAttribute("data-error")).toBe(true);
+    open.mockRestore();
+  });
+});
+
+describe("text editing", () => {
+  function withText() {
+    const deck = createEmptyDeck();
+    deck.slides.push(
+      createSlide("s1", [
+        createTextBox("t", createFrame(0, 0, 100 * PX, 100 * PX), createTextBody([createParagraph([createTextRun("abc")])])),
+      ]),
+    );
+    pg = createPlayground(root, { deck, width: 960 });
+  }
+
+  it("starts editing on a double click (mousedown detail 2) and ends with Escape", () => {
+    withText();
+    const target = node("t").querySelector(".cx-text")!;
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 2, button: 0 });
+    target.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true); // フォーカスが外れないように既定の動作を止める
+    expect(pg.canvas.textEditing?.elementId ?? null).toBe("t");
+    const editable = root.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(document.activeElement).toBe(editable);
+
+    editable.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "d", bubbles: true, cancelable: true }));
+    expect(textOf("t")).toBe("abcd");
+    // 描き直した後も編集が続き、新しい DOM が編集できる。
+    expect(root.querySelector('[contenteditable="true"]')).not.toBeNull();
+
+    root.querySelector('[contenteditable="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pg.canvas.textEditing?.elementId ?? null).toBeNull();
+    expect(root.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it("ends editing when clicking outside the text", () => {
+    withText();
+    pg.canvas.startEditing("t");
+    pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
+    expect(pg.canvas.textEditing?.elementId ?? null).toBeNull();
+  });
+});
+
+function textOf(id: string) {
+  const el = locateElement(pg.canvas.editor.deck, id)!.element as ShapeElement;
+  return el.text!.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")).join("\n");
+}
+
+it("外部ボタンへのUndo/Deleteは文書や選択を変更しない", () => {
+  drag("a", 30, 20);
+  const before = pg.canvas.editor.deck;
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.focus();
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+  expect(pg.canvas.editor.deck).toBe(before);
+  expect(pg.canvas.selection).toEqual(["a"]);
+});
+
+it.each([0.5, 1, 2])("リサイズのガイドとAltの即時切替・確定・Undoを倍率%sで揃える", (zoom) => {
+  pg.canvas.setZoom(zoom);
+  pg.canvas.select(["a"]);
+  const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;
+  const handle = root.querySelector('[data-handle="shape:e"]')!;
+  const before = pg.canvas.editor.deck;
+  pointer("pointerdown", handle, 100 * zoom, 50 * zoom);
+  pointer("pointermove", canvas, 200 * zoom - 5, 50 * zoom);
+  expect(node("a").style.width).toBe("200px");
+  expect(root.querySelector<HTMLElement>(".pg-guide")?.style.left).toBe("200px");
+  expect(pg.canvas.editor.deck).toBe(before);
+  const modifier = (type: string, altKey: boolean, repeat = false) =>
+    canvas.dispatchEvent(new KeyboardEvent(type, { key: "Alt", altKey, repeat, bubbles: true }));
+  modifier("keydown", true);
+  expect(node("a").style.width).toBe(`${200 - 5 / zoom}px`);
+  expect(root.querySelector(".pg-guide")).toBeNull();
+  const handles = root.querySelector(".cx-handles");
+  modifier("keydown", true, true);
+  expect(root.querySelector(".cx-handles")).toBe(handles);
+  modifier("keyup", false);
+  expect(node("a").style.width).toBe("200px");
+  expect(root.querySelector<HTMLElement>(".pg-guide")?.style.left).toBe("200px");
+  pointer("pointerup", canvas, 200 * zoom - 5, 50 * zoom);
+  expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.cx).toBe(200 * PX);
+  expect(root.querySelector(".pg-guide")).toBeNull();
+  expect(pg.canvas.editor.version).toBe(1);
+  pg.canvas.undo();
+  expect(pg.canvas.editor.deck).toEqual(before);
+  pg.canvas.redo();
+  expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.cx).toBe(200 * PX);
+});
+
+it("リサイズをAltで確定・Escapeで破棄・開始点に戻したときにガイドを残さない", () => {
+  pg.canvas.select(["a"]);
+  const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;
+  const start = () => pointer("pointerdown", root.querySelector('[data-handle="shape:e"]')!, 100, 50);
+  start();
+  pointer("pointermove", canvas, 196, 50);
+  pointer("pointerup", canvas, 196, 50, { altKey: true });
+  expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.cx).toBe(196 * PX);
+  expect(root.querySelector(".pg-guide")).toBeNull();
+  pg.canvas.undo();
+  const before = pg.canvas.editor.deck;
+  start();
+  pointer("pointermove", canvas, 196, 50);
+  key("Escape");
+  pointer("pointerup", canvas, 196, 50);
+  expect(pg.canvas.editor.deck).toBe(before);
+  expect(root.querySelector(".pg-guide")).toBeNull();
+  start();
+  pointer("pointermove", canvas, 196, 50);
+  pointer("pointermove", canvas, 100, 50);
+  expect(root.querySelector(".pg-guide")).toBeNull();
+  pointer("pointerup", canvas, 100, 50);
+  expect(pg.canvas.editor.deck).toBe(before);
+});
+
+it("提案した星形を承認・Undo・Redo・再読込の各段階で表示する", async () => {
+  const editor = pg.canvas.editor;
+  const response = pg.proposals.tools.execute("propose_extension", {
+    baseVersion: editor.version,
+    command: "office.setGeometry",
+    arguments: { elementId: "a", shape: { geometry: "star5" } },
+    label: "星形に変更",
+  });
+  expect(response.isError, response.content).toBe(false);
+  expect(pg.proposals.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  const shown = () => locateElement(pg.canvas.shownDeck(), "a")!.element;
+  expect(shown()).toMatchObject({ geometry: "star5" });
+  pg.canvas.undo();
+  expect(shown()).toMatchObject({ geometry: "rect" });
+  pg.canvas.redo();
+  expect(shown()).toMatchObject({ geometry: "star5" });
+  await pg.open(pg.save());
+  expect(shown()).toMatchObject({ geometry: "star5" });
+});

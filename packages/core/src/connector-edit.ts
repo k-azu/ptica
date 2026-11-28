@@ -22,7 +22,7 @@ export function connectorPathProps(
     input.length > 64 ||
     input.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))
   )
-    throw new OperationError("invalid-connector-path", "折れ線の頂点数と座標を確認してください");
+    throw new OperationError("invalid-connector-path", "Check the number and coordinates of polyline vertices.");
   const points = input.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
   const left = Math.min(...points.map((p) => p.x)),
     top = Math.min(...points.map((p) => p.y));
@@ -63,7 +63,7 @@ function check(shape: ShapeElement, index: number, point: LinePoint): LinePoint[
     !Number.isFinite(point.x) ||
     !Number.isFinite(point.y)
   )
-    throw new OperationError("invalid-adjustment", "折れ線の調整ハンドルと有限の座標を指定してください");
+    throw new OperationError("invalid-adjustment", "Specify a polyline adjustment handle and finite coordinates.");
   return points;
 }
 export function moveConnectorBend(shape: ShapeElement, index: number, point: LinePoint): Operation[] {
@@ -96,10 +96,10 @@ export function insertConnectorSegmentDetour(shape: ShapeElement, segment: numbe
     !Number.isFinite(point.x) ||
     !Number.isFinite(point.y)
   )
-    throw new OperationError("invalid-adjustment", "折れ線の辺と有限の座標を指定してください");
+    throw new OperationError("invalid-adjustment", "Specify a polyline segment and finite coordinates.");
   const tangent = connectorBendAxis(shape, segment),
     normal = tangent === "x" ? "y" : "x";
-  if (points.length > 60) throw new OperationError("invalid-adjustment", "折れ線の頂点は64個以内にしてください");
+  if (points.length > 60) throw new OperationError("invalid-adjustment", "A polyline supports at most 64 vertices.");
   const a = points[segment]!,
     b = points[segment + 1]!;
   if (Math.round(point[normal]) === Math.round(a[normal])) return [];
@@ -120,7 +120,7 @@ export function transposeConnectorPath(shape: ShapeElement): ShapeElement {
   const old = connectorLocalPoints(shape),
     axis = connectorAxis(shape) === "x" ? "y" : "x";
   if (!shapeGeometry(shape).startsWith("bentConnector") || old.length < 4)
-    throw new OperationError("invalid-adjustment", "調整ハンドルのある折れ線を指定してください");
+    throw new OperationError("invalid-adjustment", "Specify a polyline with adjustment handles.");
   const points = [{ ...old[0]! }];
   for (let i = 0; i < old.length - 3; i++) {
     const normal = i % 2 === 0 ? axis : axis === "x" ? "y" : "x";

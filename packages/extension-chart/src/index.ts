@@ -10,7 +10,7 @@ export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 function dataErrors(chart: ChartData): string[] {
   const errors = chartDataErrors(chart);
   if ([chart.title, ...chart.categories, ...chart.series.map((s) => s.name)].some((s) => /[\uD800-\uDFFF]/u.test(s)))
-    errors.push("グラフの文字に不正なサロゲートがあります");
+    errors.push("Chart text contains an invalid surrogate.");
   return errors;
 }
 
@@ -23,7 +23,7 @@ export const chartExtension: ExtensionOptions = {
       schema: ChartData,
       validate: (data) => dataErrors(data as ChartData),
       create: {
-        description: "PowerPointで系列・軸・ラベルを編集できるグラフ",
+        description: "Native chart with editable series, axes, and labels in PowerPoint",
         schema: ChartData,
         aspectRatio: 1.6,
         build(input) {
@@ -71,7 +71,7 @@ export function addChart(
   frame: Frame,
   chart: ChartData,
 ): Operation[] {
-  if (!deck.slides.some((s) => s.id === slideId)) throw new OperationError("not-found", "グラフを置くスライドがありません");
+  if (!deck.slides.some((s) => s.id === slideId)) throw new OperationError("not-found", "Target slide for the chart not found.");
   return [{ type: "insertElement", slideId, parentId: null, index: Number.MAX_SAFE_INTEGER, element: createChart(id, frame, chart) }];
 }
 /** 既存の編集APIが扱うエラーコードを保持する。 */

@@ -41,5 +41,5 @@ it("保存形式は v1〜現在の版を読み、未来の版は読まない", (
     const deck = migrateDeck({ ...empty, schemaVersion: version });
     expect(deck.schemaVersion, `v${version}`).toBe(SCHEMA_VERSION);
   }
-  expect(() => migrateDeck({ ...empty, schemaVersion: SCHEMA_VERSION + 1 })).toThrow("未対応の文書スキーマ版です");
+  expect(() => migrateDeck({ ...empty, schemaVersion: SCHEMA_VERSION + 1 })).toThrow("Unsupported document schema version.");
 });

@@ -24,7 +24,7 @@ function sourceBook(data: BarChartData): Uint8Array | undefined {
     source.points.length !== data.points.length ||
     source.points.some((p, i) => p.label !== data.points[i]!.label)
   )
-    throw new Error("元のブックを持つ棒グラフは分類と系列名を保持してください");
+    throw new Error("Preserve category and series names in bar charts with an original workbook.");
   const changes = new Map<string, number>();
   for (const [i, p] of data.points.entries()) if (p.value !== source.points[i]!.value) changes.set(`B${i + 2}`, p.value);
   return updateChartWorkbook(strToU8(atob(source.workbook), true), "Sheet1", changes);

@@ -105,7 +105,7 @@ it("画像IDを振り直し、寸法違い・存在しないレイアウトは�
   const before = e.deck;
   expect(() => insertTemplateLayout(e.deck, set, "missing", "bad")).toThrow();
   expect(() => insertTemplateLayout({ ...e.deck, slideSize: { ...deck.slideSize, cx: deck.slideSize.cx + 1 } }, set, "s", "bad")).toThrow(
-    "寸法",
+    "dimensions",
   );
   expect(e.deck).toBe(before);
 });

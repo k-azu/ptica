@@ -34,7 +34,7 @@ it("テンプレートの複製と表書式は内容を保ち、Undoで戻る", 
   expect(e.transact({ operations: result.operations }).ok).toBe(true);
   const copied = e.deck.slides[0]!.elements[1]!;
   expect(copied.id).not.toBe("s.table");
-  if (copied.type !== "table") throw new Error("表がありません");
+  if (copied.type !== "table") throw new Error("Table not found.");
   expect(copied.cells[0]!.text.paragraphs[0]!.inlines[0]).toMatchObject({ text: "A" });
   expect(copied.cells[0]!.fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent1" } });
   e.undo();

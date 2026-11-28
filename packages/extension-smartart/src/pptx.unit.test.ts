@@ -23,5 +23,5 @@ it("未知のレイアウトや条件を既知の配置に置き換えず、補�
   expect(
     smartArtXml({ name: "root", namespace: "urn:test:one", attributes: { "{urn:test:two}key": 'a"&' }, children: ["<text>"] }),
   ).toContain('ns6:key="a&quot;&amp;"');
-  expect(() => smartArtXml({ name: 'bad"', namespace: "", attributes: {}, children: [] })).toThrow(/XML名/);
+  expect(() => smartArtXml({ name: 'bad"', namespace: "", attributes: {}, children: [] })).toThrow(/XML name/);
 });

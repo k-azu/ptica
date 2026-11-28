@@ -32,19 +32,20 @@ export function snapResize(
   tolerance: number,
 ): { dx: number; dy: number; guides: SnapGuide[] } {
   if (!/^(nw|n|ne|e|se|s|sw|w)$/.test(direction) || ![dx, dy, tolerance].every(Number.isFinite) || tolerance < 0)
-    throw new OperationError("invalid-snap", "辺・角と有限の移動量、非負の許容幅を指定してください");
+    throw new OperationError("invalid-snap", "Supply an edge or corner, finite displacement, and a nonnegative tolerance.");
   const loc = locateElement(deck, id);
-  if (!loc || loc.parentId !== null) throw new OperationError("invalid-target", "スライド直下の要素を選んでください");
+  if (!loc || loc.parentId !== null) throw new OperationError("invalid-target", "Select a top-level slide element.");
   const el = loc.element,
     f = el.frame;
   const proportional = el.type === "image" || el.type === "group";
   const sx = direction.includes("w") ? -1 : direction.includes("e") ? 1 : 0;
   const sy = direction.includes("n") ? -1 : direction.includes("s") ? 1 : 0;
-  if (proportional && (!sx || !sy)) throw new OperationError("invalid-target", "画像・グループは角を指定してください");
-  if (proportional && (f.cx <= 0 || f.cy <= 0)) throw new OperationError("invalid-target", "寸法のない要素は比例拡縮できません");
+  if (proportional && (!sx || !sy)) throw new OperationError("invalid-target", "Select a corner for images and groups.");
+  if (proportional && (f.cx <= 0 || f.cy <= 0))
+    throw new OperationError("invalid-target", "Cannot proportionally resize an element with zero dimensions.");
   const resize = (x: number, y: number): Frame => {
     const op = proportional ? resizeImage(el, direction as "nw" | "ne" | "sw" | "se", x, y)[0]! : resizeShape(el, direction, x, y)[0]!;
-    if (op.type !== "setElementProps" || !op.props.frame) throw new OperationError("invalid-snap", "リサイズ後の枠がありません");
+    if (op.type !== "setElementProps" || !op.props.frame) throw new OperationError("invalid-snap", "Resized frame not found.");
     return op.props.frame;
   };
   const raw = resize(dx, dy),

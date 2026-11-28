@@ -12,12 +12,12 @@ function roots(deck: Deck, ids: string[]): { slideIndex: number; elements: Slide
   const chosen = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = chosen[0];
   if (!first || chosen.some((c) => !c || c.slideIndex !== first.slideIndex || c.parentId !== null))
-    throw new OperationError("invalid-target", "同じスライドの直下の要素を選んでください");
+    throw new OperationError("invalid-target", "Select top-level elements on the same slide.");
   return { slideIndex: first.slideIndex, elements: deck.slides[first.slideIndex]!.elements.filter((e) => ids.includes(e.id)) };
 }
 export function groupElements(deck: Deck, ids: string[], id: string): Operation[] {
   const { slideIndex, elements } = roots(deck, ids);
-  if (elements.length < 2) throw new OperationError("invalid-target", "グループ化する要素を2個以上選んでください");
+  if (elements.length < 2) throw new OperationError("invalid-target", "Select at least two elements to group.");
   const slide = deck.slides[slideIndex]!;
   const index = Math.max(...elements.map((e) => slide.elements.indexOf(e))) - elements.length + 1;
   return [
@@ -31,7 +31,7 @@ export function ungroupElements(deck: Deck, ids: string[]): Operation[] {
     slide = deck.slides[slideIndex]!;
   const operations: Operation[] = [];
   for (const source of elements.toReversed()) {
-    if (source.type !== "group") throw new OperationError("invalid-target", "解除するグループを選んでください");
+    if (source.type !== "group") throw new OperationError("invalid-target", "Select a group to ungroup.");
     const f = source.frame,
       rad = ((f.rot / 60000) * Math.PI) / 180;
     const move = (e: SlideElement, dx: number, dy: number): SlideElement => ({
@@ -57,7 +57,7 @@ export function ungroupElements(deck: Deck, ids: string[]): Operation[] {
         flipV: f.flipV !== c.flipV,
       };
       if (!supportsTransform(next) && (next.frame.rot || next.frame.flipH || next.frame.flipV))
-        throw new OperationError("invalid-table-transform", "表やグラフに回転・反転が残るグループは解除できません");
+        throw new OperationError("invalid-table-transform", "Cannot ungroup while a table or chart would retain rotation or reflection.");
       return next;
     });
     operations.push(
@@ -85,8 +85,8 @@ export function pasteElements(
 ): { operations: Operation[]; assetIds: Record<string, string> } {
   const { elements, slideIndex } = roots(source, ids),
     target = deck.slides.find((s) => s.id === slideId);
-  if (!target) throw new OperationError("not-found", "貼り付け先がありません");
-  if (![dx, dy].every(Number.isFinite)) throw new OperationError("invalid-offset", "貼り付け位置が不正です");
+  if (!target) throw new OperationError("not-found", "Paste destination not found.");
+  if (![dx, dy].every(Number.isFinite)) throw new OperationError("invalid-offset", "Invalid paste position.");
   const sourceTheme = slideTheme(source, source.slides[slideIndex]!);
   const copy = copier(deck),
     assetIds: Record<string, string> = {},
@@ -97,7 +97,7 @@ export function pasteElements(
       let id = mapped.get(sourceId);
       if (!id) {
         const asset = source.assets.find((a) => a.id === sourceId);
-        if (!asset) throw new OperationError("not-found", "画像がありません");
+        if (!asset) throw new OperationError("not-found", "Image not found.");
         id = copy.id(asset.id);
         mapped.set(asset.id, id);
         assetIds[id] = asset.id;

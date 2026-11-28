@@ -73,7 +73,7 @@ export function setShapeAdjustments(shape: ShapeElement, values: Readonly<Record
     for (const [name, value] of Object.entries(values)) {
       const h = handles.find((h) => h.controls[0]!.name === name);
       if (!h || !Number.isFinite(value))
-        throw new OperationError("invalid-adjustment", "折れ線に対応する調整名と有限の数値を指定してください");
+        throw new OperationError("invalid-adjustment", "Supply a supported polyline adjustment name and a finite value.");
       const axis = connectorBendAxis(shape, h.index);
       points[h.index + 1]![axis] = value;
       points[h.index + 2]![axis] = value;
@@ -90,7 +90,7 @@ export function setShapeAdjustments(shape: ShapeElement, values: Readonly<Record
   const names = new Set(definition.handles.flatMap((h) => h.controls.map((c) => c.name)));
   for (const [name, value] of Object.entries(values))
     if (!names.has(name) || !Number.isFinite(value))
-      throw new OperationError("invalid-adjustment", "図形に対応する調整名と有限の数値を指定してください");
+      throw new OperationError("invalid-adjustment", "Supply a supported shape adjustment name and a finite value.");
   const adjustments = {
     ...shape.adjustments,
     ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Math.round(clamp(v, -2147483647, 2147483647))])),
@@ -138,13 +138,13 @@ export function setShapeAdjustments(shape: ShapeElement, values: Readonly<Record
 /** ハンドル位置から調整値へ逆変換する。XYは二分探索、極座標は軌跡上の最近点を求める。 */
 export function moveShapeAdjustment(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[] {
   if (!Number.isInteger(index) || !Number.isFinite(point.x) || !Number.isFinite(point.y))
-    throw new OperationError("invalid-adjustment", "調整ハンドルと有限の座標を指定してください");
+    throw new OperationError("invalid-adjustment", "Supply an adjustment handle and finite coordinates.");
   if (shape.connectorPath) return moveConnectorBend(shape, index, point);
   const definition = shape.customGeometry ?? presetDefinition(shapeGeometry(shape));
   if (shape.customGeometry && index >= definition.handles.length)
     return moveCustomGeometryVertex(shape, index - definition.handles.length, point);
   const def = definition.handles[index];
-  if (!def) throw new OperationError("invalid-adjustment", "調整ハンドルがありません");
+  if (!def) throw new OperationError("invalid-adjustment", "Adjustment handle not found.");
   const adjustments = { ...shape.adjustments };
   const at = (name: string, n: number) => {
     const value = geometryGuideValues(definition, shape.frame.cx, shape.frame.cy, { ...adjustments, [name]: n });

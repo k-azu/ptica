@@ -55,14 +55,14 @@ export function geometryGuideValues(
     if (s === undefined) return 0;
     if (Object.hasOwn(vars, s)) return vars[s]!;
     const n = Number(s);
-    if (!/^[+-]?\d+$/u.test(s) || !Number.isSafeInteger(n)) throw new Error(`図形の未定義ガイド: ${name}.${s}`);
+    if (!/^[+-]?\d+$/u.test(s) || !Number.isSafeInteger(n)) throw new Error(`Undefined shape guide: ${name}.${s}`);
     return n;
   };
   const formula = (s: string): number => {
     const [op, ...args] = s.trim().split(/\s+/u),
       [x = 0, y = 0, z = 0] = args.map(value);
     // 標準プリセットにも末尾に余分な0を含む定義がある。既存と同じく必要な引数だけ使う。
-    if (!op || args.length < (FORMULA_ARGS[op] ?? Infinity)) throw new Error(`図形のガイド式の引数が不正です: ${name}.${s}`);
+    if (!op || args.length < (FORMULA_ARGS[op] ?? Infinity)) throw new Error(`Invalid shape guide formula argument: ${name}.${s}`);
     switch (op) {
       case "val":
         return x;
@@ -99,11 +99,11 @@ export function geometryGuideValues(
       case "sqrt":
         return Math.sqrt(Math.max(0, x));
       default:
-        throw new Error(`図形の未対応ガイド式: ${op}`);
+        throw new Error(`Unsupported shape guide formula: ${op}`);
     }
   };
   const set = (key: string, result: number) => {
-    if (!Number.isFinite(result)) throw new Error(`図形のガイドが有限ではありません: ${name}.${key}`);
+    if (!Number.isFinite(result)) throw new Error(`Nonfinite shape guide: ${name}.${key}`);
     vars[key] = result;
   };
   for (const [key, fmla] of def.adjustments) set(key!, Object.hasOwn(adjustments, key!) ? adjustments[key!]! : formula(fmla!));

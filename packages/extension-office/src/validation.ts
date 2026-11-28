@@ -20,7 +20,7 @@ export const validation: ModelValidation = {
           isLineGeometry(el.geometry) ||
           el.customGeometry.paths.reduce((sum, path) => sum + path.commands.length, 0) > 16384
         )
-          throw new Error("自由形状の種類またはパス数が不正です");
+          throw new Error("Invalid freeform type or path count.");
         geometryOutline(el.customGeometry, el.frame.cx, el.frame.cy, el.adjustments);
         const value = geometryGuideValues(el.customGeometry, el.frame.cx, el.frame.cy, el.adjustments);
         for (const handle of el.customGeometry.handles) {
@@ -29,7 +29,8 @@ export const validation: ModelValidation = {
             value(control.name);
             value(control.min);
             value(control.max);
-            if ((handle.kind === "xy") !== (control.axis === "x" || control.axis === "y")) throw new Error("自由形状の調整軸が不正です");
+            if ((handle.kind === "xy") !== (control.axis === "x" || control.axis === "y"))
+              throw new Error("Invalid freeform adjustment axis.");
           }
         }
         for (const connection of el.customGeometry.connections) value(connection[2]);
@@ -38,7 +39,7 @@ export const validation: ModelValidation = {
           {
             severity: "error",
             code: "invalid-custom-geometry",
-            message: `自由形状を評価できません: ${(error as Error).message}`,
+            message: `Cannot evaluate the freeform: ${(error as Error).message}`,
             path: [...path, "customGeometry"],
           },
         ];

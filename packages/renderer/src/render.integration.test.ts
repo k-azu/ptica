@@ -409,7 +409,7 @@ it("同じ要素を複数ビューに描いてもSVGマーカーの参照先を�
 
 it("線端の縦横サイズを独立して指定し、正方形に縮めない", () => {
   const line = createLine("asymmetric", { x: 0, y: 0 }, { x: 952500, y: 0 }, { arrow: true });
-  if (line.line.kind !== "solid") throw new Error("線がありません");
+  if (line.line.kind !== "solid") throw new Error("Line not found.");
   line.line.tailEnd = { type: "triangle", width: "lg", length: "sm" };
   const marker = render(deckWith(line)).querySelector("marker")!;
   expect(Number(marker.getAttribute("markerHeight"))).toBeGreaterThan(Number(marker.getAttribute("markerWidth")));
@@ -418,7 +418,7 @@ it("線端の縦横サイズを独立して指定し、正方形に縮めない"
 
 it("1ptの最大の三角矢印はPowerPointの1280px直接PNGで測った約13pxを保ち、縮小表示にも追従する", () => {
   const line = createLine("arrow", { x: 0, y: 0 }, { x: 952500, y: 0 }, { arrow: true });
-  if (line.line.kind !== "solid") throw new Error("線がありません");
+  if (line.line.kind !== "solid") throw new Error("Line not found.");
   line.line.width = 12700;
   line.line.tailEnd = { type: "triangle", width: "lg", length: "lg" };
   for (const width of [640, 1280]) {

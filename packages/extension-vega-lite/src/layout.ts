@@ -15,7 +15,7 @@ export interface FitPlacement {
  * 余る方向の余白は両側へ均等に分ける。
  */
 export function fitPlacement(frameWidth: number, frameHeight: number, width: number, height: number): FitPlacement {
-  if (!(frameWidth > 0 && frameHeight > 0 && width > 0 && height > 0)) throw new Error("グラフの寸法を測れません");
+  if (!(frameWidth > 0 && frameHeight > 0 && width > 0 && height > 0)) throw new Error("Cannot measure chart dimensions.");
   const scale = Math.min(frameWidth / width, frameHeight / height);
   return { scale, x: (frameWidth - width * scale) / 2, y: (frameHeight - height * scale) / 2 };
 }
@@ -26,7 +26,7 @@ export function svgSize(svg: string): { width: number; height: number } {
   const read = (name: string) => Number(new RegExp(`\\s${name}="([\\d.]+)"`).exec(tag)?.[1]);
   const width = read("width"),
     height = read("height");
-  if (!(width > 0 && height > 0)) throw new Error("グラフの寸法を測れません");
+  if (!(width > 0 && height > 0)) throw new Error("Cannot measure chart dimensions.");
   return { width, height };
 }
 

@@ -9,7 +9,7 @@ import { resolvePosition, styleAt, textLength } from "./text.ts";
 function requireElements(deck: Deck, ids: string[]): SlideElement[] {
   return ids.map((id) => {
     const loc = locateElement(deck, id);
-    if (!loc) throw new OperationError("not-found", `要素が見つかりません: ${id}`);
+    if (!loc) throw new OperationError("not-found", `Element not found: ${id}`);
     return loc.element;
   });
 }

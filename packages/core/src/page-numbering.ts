@@ -61,7 +61,7 @@ function createSlot(deck: Deck, slide: Slide, value: number, ids = documentIds(d
 export function setPageNumbering(deck: Deck, settings: { enabled: boolean; start?: number; hideFirst?: boolean }): Operation[] {
   const start = settings.start ?? deck.pageNumbering?.start ?? 1;
   if (!Number.isInteger(start) || start < 0 || start > 9999)
-    throw new OperationError("page-number-start", "開始番号は0以上9999以下の整数にしてください");
+    throw new OperationError("page-number-start", "The starting number must be an integer between 0 and 9999.");
   const operations: Operation[] = [{ type: "setDeckProps", props: { pageNumbering: { enabled: settings.enabled, start } } }];
   let ids: Set<string> | undefined;
   for (const [index, slide] of deck.slides.entries()) {
@@ -80,7 +80,7 @@ export function setPageNumbering(deck: Deck, settings: { enabled: boolean; start
 
 export function setSlideNumberVisibility(deck: Deck, slideId: string, visible: boolean): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "スライドがありません");
+  if (!slide) throw new OperationError("not-found", "Slide not found.");
   const slot = pageNumberElement(slide);
   if (slot) return [{ type: "setElementProps", elementId: slot.id, props: { pageNumber: { visible } } }];
   const element = createSlot(deck, slide, (deck.pageNumbering?.start ?? 1) + deck.slides.indexOf(slide));

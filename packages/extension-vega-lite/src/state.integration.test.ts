@@ -171,7 +171,7 @@ it("共有選択のビュー別状態は不正確な初期値へ変換せず拒�
     await view
       .data("brush_store", [{ unit: "concat_0", fields: [{ field: "amount", channel: "x", type: "R" }], values: [[1, 2]] }])
       .runAsync();
-    expect(() => captureVegaLiteData(data, view)).toThrow("複数ビュー");
+    expect(() => captureVegaLiteData(data, view)).toThrow("multiple views");
     expect(data).toEqual(before);
   } finally {
     view.finalize();

@@ -42,7 +42,7 @@ it("Officeのセル書式を二つのホストで保持し、文字だけの変�
   const initial = writeOffice(rich).data;
   const loaded = office.importPptx(initial).deck;
   const current = loaded.slides[0]!.elements[0]!;
-  if (current.type !== "table") throw new Error("表がありません");
+  if (current.type !== "table") throw new Error("Table not found.");
   expect(current.cells[0]!.fill.extension?.extension).toBe("cupptx.office.gradient");
   expect(loadDocument(saveOffice(rich, {})).deck.slides[0]!.elements[0]).toMatchObject({
     cells: [{ fill: { extension: { dataVersion: 1 } } }],

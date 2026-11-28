@@ -149,5 +149,5 @@ it("v7の文書は変えずにv8へ移し、v7に画像への結び付けを紛�
   const plain = { ...createEmptyDeck(), schemaVersion: 7 };
   expect(migrateDeck(plain)).toEqual({ ...plain, schemaVersion: SCHEMA_VERSION });
   const attached = { ...setup().deck, schemaVersion: 7 };
-  expect(() => migrateDeck(attached)).toThrow("旧版に画像への結び付け");
+  expect(() => migrateDeck(attached)).toThrow("Legacy documents cannot contain image attachments");
 });

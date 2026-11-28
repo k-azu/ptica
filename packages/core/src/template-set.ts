@@ -44,7 +44,7 @@ export function createTemplateSet(
   const used = new Set<string>();
   const slides = layouts.map((layout) => {
     const slide = deck.slides.find((s) => s.id === layout.slideId);
-    if (!slide) throw new OperationError("not-found", "レイアウトにするスライドがありません");
+    if (!slide) throw new OperationError("not-found", "Source slide for the layout not found.");
     const visit = (elements: typeof slide.elements): void => {
       for (const el of elements) {
         for (const id of elementAssetIds(el)) used.add(id);
@@ -90,6 +90,6 @@ export function insertTemplateLayout(
   model: ModelValidation = coreValidation,
 ): { operations: Operation[]; assetIds: Record<string, string> } {
   assertTemplateSet(set, model);
-  if (!set.layouts.some((l) => l.slideId === slideId)) throw new OperationError("not-found", "レイアウトがありません");
+  if (!set.layouts.some((l) => l.slideId === slideId)) throw new OperationError("not-found", "Layout not found.");
   return insertTemplateSlide(deck, { ...set.deck, theme: deck.theme }, slideId, id, index);
 }

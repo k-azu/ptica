@@ -1,7 +1,7 @@
 {
   "name": "@ptica/renderer",
   "version": "0.0.0",
-  "description": "DOM/SVG renderer for cupptx documents",
+  "description": "DOM and SVG rendering for Ptica documents",
   "license": "MIT",
   "private": true,
   "type": "module",

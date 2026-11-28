@@ -615,7 +615,7 @@ describe("3. operation validation", () => {
       expect.objectContaining({
         code: "invalid-operation",
         path: ["operations", 0, "props", "bogus"],
-        message: "定義にないプロパティです: bogus",
+        message: "Unknown property: bogus",
       }),
     ]);
   });

@@ -151,14 +151,15 @@ export class ExtensionRegistry {
   readonly #elementDiagnostics = new WeakMap<CustomElement, readonly Diagnostic[]>();
   constructor(options: ExtensionOptions = {}) {
     const add = <T>(map: Map<string, T>, name: string, value: T) => {
-      if (!/^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name) || map.has(name)) throw new Error(`拡張の名前が不正または重複しています: ${name}`);
+      if (!/^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name) || map.has(name)) throw new Error(`Invalid or duplicate extension name: ${name}`);
       map.set(name, value);
     };
     for (const definition of options.elements ?? []) {
-      if (!Number.isSafeInteger(definition.version) || definition.version < 0) throw new Error("拡張の版は0以上の整数にしてください");
+      if (!Number.isSafeInteger(definition.version) || definition.version < 0)
+        throw new Error("The extension version must be a nonnegative integer.");
       const create = definition.create;
       if (create && create.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
-        throw new Error(`作成の縦横比は正の数にしてください: ${definition.id}`);
+        throw new Error(`The creation aspect ratio must be positive: ${definition.id}`);
       add(
         this.#elements,
         definition.id,
@@ -171,7 +172,7 @@ export class ExtensionRegistry {
     }
     for (const group of options.groups ?? []) {
       if (this.#elements.has(group.id) || !Number.isSafeInteger(group.version) || group.version < 0)
-        throw new Error("グループ拡張のIDまたは版が不正です");
+        throw new Error("Invalid group extension ID or version.");
       add(this.#groups, group.id, Object.freeze({ ...group }));
     }
     for (const command of options.commands ?? [])
@@ -214,7 +215,7 @@ export class ExtensionRegistry {
       JSON.stringify(actual.map(({ id, version }) => ({ id, version })).sort((a, b) => a.id.localeCompare(b.id))) !==
         JSON.stringify(this.capabilities())
     )
-      throw new OperationError("extension-capabilities", "ホストと表示側の拡張ID・版が一致しません");
+      throw new OperationError("extension-capabilities", "The host and view have different extension IDs or versions.");
   }
   /** 作成できる独自要素。LLMへ引数の形と高さの決め方を示す。 */
   creatable() {
@@ -242,7 +243,7 @@ export class ExtensionRegistry {
    */
   createElement(extension: string, id: string, input: unknown, frame: Frame): CustomElement {
     const definition = this.#elements.get(extension);
-    if (!definition?.create) throw new OperationError("unknown-extension", `作成できる独自要素がありません: ${extension}`);
+    if (!definition?.create) throw new OperationError("unknown-extension", `No creatable custom element: ${extension}`);
     if (!Value.Check(definition.create.schema, input))
       throw new OperationError("extension-input", describeInputErrors(definition.create.schema, input));
     const content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
@@ -271,7 +272,7 @@ export class ExtensionRegistry {
   }
   command(name: string, deck: Deck, input: unknown, model: ModelValidation = coreValidation): Operation[] {
     const command = this.#commands.get(name);
-    if (!command) throw new OperationError("unknown-command", `拡張Commandがありません: ${name}`);
+    if (!command) throw new OperationError("unknown-command", `Extension command not found: ${name}`);
     if (!Value.Check(command.schema, input))
       throw new OperationError(
         "extension-input",
@@ -294,10 +295,10 @@ export class ExtensionRegistry {
     for (const element of customElements(next)) {
       if (!outdated(element)) continue;
       const definition = this.definition(element.extension)!;
-      if (!definition.migrate) throw new OperationError("extension-migration", `拡張データの移行がありません: ${element.extension}`);
+      if (!definition.migrate) throw new OperationError("extension-migration", `Extension data migration missing: ${element.extension}`);
       const data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
       if (!Value.Check(definition.schema, data))
-        throw new OperationError("extension-migration", `移行後の拡張データが不正です: ${element.id}`);
+        throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);
       element.data = copyJson(data);
       element.dataVersion = definition.version;
     }
@@ -385,7 +386,7 @@ export class ExtensionRegistry {
     for (const hook of this.#hooks) {
       const extra = hook.deriveOperations?.(freezeSnapshot(current), changes, previous) ?? [];
       const errors = validateOperations(extra, model);
-      if (errors.length) throw new OperationError("extension-hook", "拡張フックが不正な操作を返しました");
+      if (errors.length) throw new OperationError("extension-hook", "The extension hook returned an invalid operation.");
       const owned = copyJson(extra);
       for (const op of owned) current = applyOperation(current, op).deck;
       operations.push(...owned);
@@ -431,20 +432,23 @@ export class ExtensionRegistry {
         if (el.type !== "custom") return [el];
         const definition = this.definition(el.extension);
         if (definition?.version === el.dataVersion && (!Value.Check(definition.schema, el.data) || definition.validate?.(el.data).length))
-          throw new OperationError("invalid-custom-export", `独自要素のデータが不正です: ${el.id}`);
+          throw new OperationError("invalid-custom-export", `Invalid custom element data: ${el.id}`);
         if (keepCustom(el)) return [el];
         if (!definition?.toNative || el.dataVersion !== definition.version) {
           const image = customFallbackImage(el, source);
           if (image) return [image];
         }
         if (!definition?.toNative || el.dataVersion !== definition.version || !Value.Check(definition.schema, el.data))
-          throw new OperationError("unsupported-custom-export", `独自要素を変換できません: ${el.id} (${el.extension}@${el.dataVersion})`);
+          throw new OperationError(
+            "unsupported-custom-export",
+            `Cannot convert custom element ${el.id} (${el.extension}@${el.dataVersion}).`,
+          );
         const converted = definition.toNative(el, { deck: source, allocateId });
         if (
           !converted.length ||
           customElements({ ...source, slides: [{ ...source.slides[0]!, elements: converted }], masters: [], masterLayouts: [] }).length
         )
-          throw new OperationError("invalid-custom-export", "変換結果は1個以上の既定要素にしてください");
+          throw new OperationError("invalid-custom-export", "Conversion must return at least one built-in element.");
         return converted;
       });
     const diagnostics: Diagnostic[] = [];

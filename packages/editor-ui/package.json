@@ -1,7 +1,7 @@
 {
   "name": "@ptica/editor-ui",
   "version": "0.0.0",
-  "description": "ホストに保存・履歴を接続できるスライド編集UI",
+  "description": "Reference slide editor UI with host-provided persistence and history",
   "license": "MIT",
   "private": true,
   "type": "module",

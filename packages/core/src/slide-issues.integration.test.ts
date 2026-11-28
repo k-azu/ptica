@@ -9,7 +9,7 @@ it("画像の縦横比の崩れを文字のはみ出しと分けて示し、縦�
   deck.slides.push(createSlide("s", [createImage("img", "a", createFrame(0, 0, 800000, 300000))]));
   const [issue] = describeSlideIssues(deck, "s");
   expect(scanSlideIssues(deck, "s").next().value).toMatchObject([{ key: issue!.key }]);
-  expect(issue).toMatchObject({ elementId: "img", severity: "warning", message: "Picture img: 画像の縦横比が崩れています" });
+  expect(issue).toMatchObject({ elementId: "img", severity: "warning", message: "Picture img: image aspect ratio is distorted" });
   const editor = new Editor(deck);
   expect(editor.transact({ operations: issue!.fix!.operations(editor.deck), origin: "user" }).ok).toBe(true);
   expect(describeSlideIssues(editor.deck, "s")).toEqual([]);

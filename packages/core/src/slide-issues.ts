@@ -22,16 +22,16 @@ export function expandTextFrames(
   measure: TextMeasurer,
 ): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", `スライドがありません: ${slideId}`);
+  if (!slide) throw new OperationError("not-found", `Slide not found: ${slideId}`);
   const ids = elementIds ?? slide.elements.filter((el) => el.type === "shape" && el.text).map((el) => el.id);
   const operations: Operation[] = [];
   let layout = slide.layout;
   for (const id of ids) {
     const loc = locateElement(deck, id);
     if (!loc || loc.slideIndex !== deck.slides.indexOf(slide) || loc.parentId !== null)
-      throw new OperationError("invalid-target", `スライド直下の要素を指定してください: ${id}`);
+      throw new OperationError("invalid-target", `Specify a top-level slide element: ${id}`);
     const el = loc.element;
-    if (el.type !== "shape" || !el.text) throw new OperationError("invalid-target", `文字のある図形を指定してください: ${id}`);
+    if (el.type !== "shape" || !el.text) throw new OperationError("invalid-target", `Specify a shape containing text: ${id}`);
     // 自動拡張と同じ計算（図形の文字領域・縦揃えの基準点を保つ）で、収まる枠を求める。
     const probe: Deck = {
       ...deck,
@@ -135,11 +135,11 @@ function inspectElements(deck: Deck, slideId: string, ids: ReadonlySet<string> |
           code: "text-overflow",
           elementId: el.id,
           cellId: cell.id,
-          message: "文字が枠からはみ出しています",
+          message: "Text overflows the frame.",
           available: { width: frame.cx, height: frame.cy },
           required: { width: frame.cx, height: required },
           excess: { width: 0, height: required - frame.cy },
-          suggestions: [{ action: "resize-cell", message: "行の高さを広げてください", height: required }],
+          suggestions: [{ action: "resize-cell", message: "Increase the row height.", height: required }],
         });
     }
   }
@@ -203,9 +203,9 @@ function describeIssues(
       return {
         ...base,
         severity: "warning",
-        message: `${prefix(issue.elementId)}スライドの外に出ています`,
+        message: `${prefix(issue.elementId)}extends beyond the slide`,
         ...(move
-          ? { fix: { label: "内側へ移動", operations: (d: Deck) => moveBy(d, [issue.elementId], move.dx ?? 0, move.dy ?? 0) } }
+          ? { fix: { label: "Move inside slide", operations: (d: Deck) => moveBy(d, [issue.elementId], move.dx ?? 0, move.dy ?? 0) } }
           : {}),
       };
     }
@@ -214,11 +214,11 @@ function describeIssues(
       return {
         ...base,
         severity: "warning",
-        message: `${prefix(issue.elementId)}画像の縦横比が崩れています`,
+        message: `${prefix(issue.elementId)}image aspect ratio is distorted`,
         ...(resize?.height !== undefined
           ? {
               fix: {
-                label: "縦横比を戻す",
+                label: "Restore aspect ratio",
                 operations: (d: Deck) => {
                   const current = locateElement(d, issue.elementId)?.element;
                   return current
@@ -242,7 +242,7 @@ function describeIssues(
         severity: "error",
         message: `${prefix(issue.elementId)}${issue.message}`,
         fix: {
-          label: "標準の行送りに戻す",
+          label: "Restore standard line spacing",
           operations: (d) =>
             setParagraphStyle(
               d,
@@ -258,11 +258,11 @@ function describeIssues(
       return {
         ...base,
         severity: "error",
-        message: `${prefix(issue.elementId)}セルの文字が収まっていません`,
+        message: `${prefix(issue.elementId)}cell text does not fit`,
         ...(table?.type === "table" && options.fitTableRows
           ? {
               fix: {
-                label: "行高を合わせる",
+                label: "Fit row height",
                 operations: (d: Deck) => {
                   const current = locateElement(d, issue.elementId)?.element;
                   return current?.type === "table" ? options.fitTableRows!(d, current) : [];
@@ -276,11 +276,11 @@ function describeIssues(
     return {
       ...base,
       severity: issue.withinInsets ? "warning" : "error",
-      message: `${prefix(issue.elementId)}${issue.withinInsets ? "文字が余白に食い込んでいます" : "文字が枠からはみ出しています"}`,
+      message: `${prefix(issue.elementId)}${issue.withinInsets ? "text extends into the padding" : "text overflows the frame"}`,
       ...(top && options.measure
         ? {
             fix: {
-              label: "枠を広げる",
+              label: "Expand frame",
               operations: (d: Deck) => expandTextFrames(d, slideId, [issue.elementId], (body, width) => options.measure!(body, width)),
             },
           }

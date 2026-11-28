@@ -197,7 +197,7 @@ export function schemaErrors(schema: TSchema, input: unknown, code: string, pref
     // 定義にないプロパティは、プロパティ自体の位置で名前を示す（親の位置のエラーは省く）。
     if (e.keyword === "additionalProperties") continue;
     const path = parsePointer(e.instancePath);
-    const message = e.keyword === "boolean" ? `定義にないプロパティです: ${String(path.at(-1))}` : e.message;
+    const message = e.keyword === "boolean" ? `Unknown property: ${String(path.at(-1))}` : e.message;
     const key = `${e.instancePath} ${message}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -209,7 +209,7 @@ export function schemaErrors(schema: TSchema, input: unknown, code: string, pref
         : code;
     out.push({ severity: "error", code: diagnosticCode, message, path: [...prefix, ...path] });
   }
-  if (!out.length) out.push({ severity: "error", code, message: "形が不正です", path: prefix });
+  if (!out.length) out.push({ severity: "error", code, message: "Invalid structure.", path: prefix });
   return out;
 }
 
@@ -228,7 +228,7 @@ function parsePointer(pointer: string): (string | number)[] {
  */
 export function validateOperations(input: unknown, model: ModelValidation = coreValidation): Diagnostic[] {
   if (!Array.isArray(input))
-    return [{ severity: "error", code: "invalid-operation", message: "操作は配列で渡してください", path: ["operations"] }];
+    return [{ severity: "error", code: "invalid-operation", message: "Pass operations as an array.", path: ["operations"] }];
   const out: Diagnostic[] = metadataErrors(input, ["operations"]);
   if (out.length) return out;
   for (const [i, op] of input.entries()) {
@@ -239,7 +239,7 @@ export function validateOperations(input: unknown, model: ModelValidation = core
       out.push({
         severity: "error",
         code: "invalid-operation",
-        message: `操作の種類（type）が不正です: ${String(type)}。使える種類: ${known}`,
+        message: `Invalid operation type ${String(type)}. Supported types: ${known}`,
         path: ["operations", i, "type"],
       });
       continue;

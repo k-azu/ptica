@@ -12,7 +12,7 @@ export const barChartExtension: ExtensionOptions = {
       version: 1,
       schema: BarChartData,
       create: {
-        description: "一系列の棒グラフ。題名、系列名、分類名と値の組を指定する",
+        description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
         schema: inputSchema,
         aspectRatio: 1.6,
         build(input) {
@@ -25,7 +25,7 @@ export const barChartExtension: ExtensionOptions = {
   commands: [
     {
       name: "barChart.setValues",
-      description: "棒グラフの各分類の値を順番に変更する",
+      description: "Set bar chart values in category order.",
       schema: Type.Object(
         { elementId: Type.String(), values: Type.Array(value, { minItems: 1, maxItems: 100 }) },
         { additionalProperties: false },
@@ -33,9 +33,9 @@ export const barChartExtension: ExtensionOptions = {
       execute(deck, input) {
         const { elementId, values } = input as { elementId: string; values: number[] };
         const el = locateElement(deck, elementId)?.element;
-        if (el?.type !== "custom") throw new Error("編集対象の棒グラフがありません");
+        if (el?.type !== "custom") throw new Error("Editable bar chart not found.");
         const data = barChartData(el);
-        if (values.length !== data.points.length) throw new Error("分類と同じ個数の値を指定してください");
+        if (values.length !== data.points.length) throw new Error("Supply one value per category.");
         return [
           {
             type: "setCustomData",

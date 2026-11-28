@@ -59,8 +59,8 @@ it("縦長の親では高さ方向を中央に収め、右端・下端の制約�
 });
 
 it("未対応の項目数と解けない制約を推測で補わない", () => {
-  expect(() => smartArtCompositeFrames(layout, 8, createFrame(0, 0, 1000, 1000))).toThrow(/配置定義/);
+  expect(() => smartArtCompositeFrames(layout, 8, createFrame(0, 0, 1000, 1000))).toThrow(/layout definition/);
   const copy = structuredClone(layout);
   copy.variants[0]!.constraints = copy.variants[0]!.constraints.filter((c) => c.type !== "w");
-  expect(() => smartArtCompositeFrames(copy, 2, createFrame(0, 0, 1000, 1000))).toThrow(/幅と高さ/);
+  expect(() => smartArtCompositeFrames(copy, 2, createFrame(0, 0, 1000, 1000))).toThrow(/width and height/);
 });

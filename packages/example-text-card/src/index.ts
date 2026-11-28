@@ -46,7 +46,7 @@ export function createTextCard(id: string, frame: Frame, title = "見出し", bo
     type: "custom",
     id,
     name: "本文カード",
-    description: "名前付き本文の拡張例",
+    description: "Example extension with named text slots",
     role: "none",
     frame,
     extension: TEXT_CARD_ID,
@@ -64,7 +64,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
         version: 1,
         schema: Data,
         create: {
-          description: "見出しと本文を直接編集できるカード。inputは{ title, body }",
+          description: "Card with directly editable title and body. Supply { title, body }.",
           schema: Type.Object({ title: Type.String(), body: Type.String() }, { additionalProperties: false }),
           aspectRatio: TEXT_CARD_SIZE.width / TEXT_CARD_SIZE.height,
           build(input, { frame }) {
@@ -88,7 +88,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
           ];
           for (const [name, body] of Object.entries(element.textSlots ?? {})) {
             const rect = rects[name];
-            if (!rect) throw new Error(`未対応の本文領域です: ${name}`);
+            if (!rect) throw new Error(`Unsupported text slot: ${name}`);
             children.push(
               createTextBox(allocateId(`${element.id}.${name}`), createFrame(frame.x + rect.x, frame.y + rect.y, rect.cx, rect.cy), body),
             );
@@ -103,7 +103,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
     commands: [
       {
         name: "example.textCard.insert",
-        description: "見出しと本文を直接編集できるカードを追加する",
+        description: "Add a card with directly editable title and body.",
         schema: Type.Object(
           { slideId: Type.String(), id: Type.String(), title: Type.String(), body: Type.String() },
           { additionalProperties: false },
@@ -111,7 +111,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
         execute(deck, input) {
           const args = input as { slideId: string; id: string; title: string; body: string };
           const slide = deck.slides.find((slide) => slide.id === args.slideId);
-          if (!slide) throw new Error("挿入先スライドがありません");
+          if (!slide) throw new Error("Target slide not found.");
           return [
             {
               type: "insertElement",
@@ -130,12 +130,12 @@ export function createTextCardExtensions(): ExtensionRegistry {
       },
       {
         name: "example.textCard.title",
-        description: "カードの見出しを共通の本文操作で変更する",
+        description: "Update the card title using the shared text operations.",
         schema: Type.Object({ elementId: Type.String(), text: Type.String() }, { additionalProperties: false }),
         execute(deck, input) {
           const { elementId, text } = input as { elementId: string; text: string };
           const element = locateElement(deck, elementId)?.element;
-          if (element?.type !== "custom" || element.extension !== TEXT_CARD_ID) throw new Error("本文カードがありません");
+          if (element?.type !== "custom" || element.extension !== TEXT_CARD_ID) throw new Error("Text card not found.");
           return setPlainText(deck, elementId, text, undefined, "title");
         },
       },

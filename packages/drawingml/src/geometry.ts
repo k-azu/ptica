@@ -52,7 +52,7 @@ export function isLineGeometry(name: PresetGeometry): boolean {
 const RAD = Math.PI / 10800000;
 const FULL = 21600000;
 const num = (v: number) => {
-  if (!Number.isFinite(v)) throw new Error("図形の座標が有限ではありません");
+  if (!Number.isFinite(v)) throw new Error("Nonfinite shape coordinates.");
   return String(Math.round(v * 1e6) / 1e6);
 };
 
@@ -145,7 +145,7 @@ export function geometryOutline(
           break;
         }
         default:
-          throw new Error(`図形の未対応パス: ${cmd}`);
+          throw new Error(`Unsupported shape path command: ${cmd}`);
       }
     }
     return { d: d.join(" "), fill: (path.fill ?? "norm") as PresetPath["fill"], stroke: path.stroke !== "false" && path.stroke !== "0" };

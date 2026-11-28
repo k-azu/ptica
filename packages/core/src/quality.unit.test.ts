@@ -17,7 +17,7 @@ it("スライド外と結合セルのはみ出しをID付きで返し、未計�
   d.slides.push(createSlide("s", [createTable("t", createFrame(-1, 0, 3000000, 2000000), 1, 1)]));
   const before = JSON.stringify(d);
   expect(inspectSlide(d, "s")).toMatchObject({
-    issues: [{ code: "outside-slide", elementId: "t", message: "要素の枠がスライドの外に出ています" }],
+    issues: [{ code: "outside-slide", elementId: "t", message: "The element frame extends beyond the slide." }],
     textMeasured: false,
   });
   const r = inspectSlide(d, "s", () => ({ width: 4000000, height: 3000000 }));

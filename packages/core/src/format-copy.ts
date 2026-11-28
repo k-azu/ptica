@@ -34,7 +34,7 @@ function textFormat(deck: Deck, target: TextTarget): NonNullable<CopiedFormat["t
 /** 要素かセルの書式を読む。範囲のある target は、その先頭の文字の書式を読む。 */
 export function copyFormat(deck: Deck, target: TextTarget): CopiedFormat {
   const element = locateElement(deck, target.elementId)?.element;
-  if (!element) throw new OperationError("not-found", "書式をコピーする要素がありません");
+  if (!element) throw new OperationError("not-found", "Source element for formatting not found.");
   if (element.type === "custom" && target.textSlot) return { text: textFormat(deck, target) };
   if (element.type === "shape") {
     const { fill, line, shadow } = element;
@@ -45,7 +45,7 @@ export function copyFormat(deck: Deck, target: TextTarget): CopiedFormat {
     const cell = element.cells.find((c) => c.id === target.cellId) ?? element.cells[0]!;
     return { fill: cell.fill, text: textFormat(deck, { ...target, cellId: cell.id }) };
   }
-  throw new OperationError("invalid-target", "この要素の書式はコピーできません");
+  throw new OperationError("invalid-target", "Cannot copy formatting from this element.");
 }
 
 function textOperations(deck: Deck, target: TextTarget, text: NonNullable<CopiedFormat["text"]>): Operation[] {
@@ -96,7 +96,7 @@ function elementOperations(deck: Deck, element: SlideElement, format: CopiedForm
 /** 読み取った書式を要素・セル・文字の範囲へ写す。表せない項目（画像の塗りなど）は飛ばす。 */
 export function applyFormat(deck: Deck, target: TextTarget, format: CopiedFormat): Operation[] {
   const element = locateElement(deck, target.elementId)?.element;
-  if (!element) throw new OperationError("not-found", "書式を貼り付ける要素がありません");
+  if (!element) throw new OperationError("not-found", "Formatting destination not found.");
   const ranged = target.from !== undefined && target.from !== target.to;
   if (ranged || target.textSlot) return format.text ? textOperations(deck, target, format.text) : [];
   if (target.cellId && element.type === "table")

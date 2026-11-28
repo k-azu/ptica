@@ -77,7 +77,7 @@ function insertSlot(deck: Deck, slide: Slide, kind: HeaderFooterKind, settings: 
  */
 export function setHeaderFooter(deck: Deck, settings: HeaderFooter): Operation[] {
   if (settings.footer.text.includes("\n") || settings.date.text.includes("\n"))
-    throw new OperationError("invalid-header-footer", "フッターと日付は1行で入力してください");
+    throw new OperationError("invalid-header-footer", "Use a single line for footer and date text.");
   const operations: Operation[] = [{ type: "setDeckProps", props: { headerFooter: settings } }];
   const ids = documentIds(deck);
   for (const slide of deck.slides)
@@ -133,12 +133,11 @@ export function slideHeaderFooterKinds(deck: Deck): HeaderFooterKind[] {
 /** このスライドだけ枠を足す・消す。文書全体の設定は変えない。 */
 export function setSlideHeaderFooter(deck: Deck, slideId: string, kind: HeaderFooterKind, visible: boolean): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "スライドがありません");
+  if (!slide) throw new OperationError("not-found", "Slide not found.");
   const slot = headerFooterElement(slide, kind);
   if (!visible) return slot ? [{ type: "deleteElement", elementId: slot.id }] : [];
   if (slot) return [];
-  if (!deck.headerFooter || !shown(deck.headerFooter, kind))
-    throw new OperationError("not-found", "文書のフッターの文字を設定してください");
+  if (!deck.headerFooter || !shown(deck.headerFooter, kind)) throw new OperationError("not-found", "Set the deck footer text.");
   return [insertSlot(deck, slide, kind, deck.headerFooter, documentIds(deck))];
 }
 

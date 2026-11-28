@@ -12,10 +12,10 @@ export interface FreeformNode {
 /** 利用者が指定した点から、編集可能なDrawingMLの直線・三次ベジェのパスを作る。 */
 export function createFreeform(id: string, nodes: readonly FreeformNode[], closed = false): ShapeElement {
   if (nodes.length < (closed ? 3 : 2) || nodes.length > 1000)
-    throw new OperationError("invalid-freeform", "自由曲線には2点以上（閉じる場合は3点以上）、1000点以下を指定してください");
+    throw new OperationError("invalid-freeform", "Supply 2–1000 freeform points, with at least 3 for a closed path.");
   const points = nodes.flatMap((node) => [node, ...(node.incoming ? [node.incoming] : []), ...(node.outgoing ? [node.outgoing] : [])]);
   if (points.some((p) => !Number.isSafeInteger(p.x) || !Number.isSafeInteger(p.y)))
-    throw new OperationError("invalid-freeform", "自由曲線の座標は整数のEMUで指定してください");
+    throw new OperationError("invalid-freeform", "Specify freeform coordinates in integer EMU.");
   const left = Math.min(...points.map((p) => p.x)),
     top = Math.min(...points.map((p) => p.y));
   const width = Math.max(1, Math.max(...points.map((p) => p.x)) - left),

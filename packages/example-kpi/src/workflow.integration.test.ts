@@ -61,7 +61,7 @@ it("独自データをネイティブ文字・図形へ決定的に出力し、�
   expect(xml).toContain("売上");
   expect(exported.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
   expect(() => exportPptx(deck)).toThrow(/unsupported-custom-export/);
-  expect(() => exportPptx(deck, { extensions: new ExtensionRegistry() })).toThrow(/変換/);
+  expect(() => exportPptx(deck, { extensions: new ExtensionRegistry() })).toThrow(/convert/);
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {
   const deck = sample(),
@@ -69,7 +69,7 @@ it("Exporterの選択・入力の不変性・重複登録を保証する", async
   const before = JSON.stringify(deck);
   expect(strFromU8((await registry.export("example.kpi.json", deck)).data)).toContain("売上");
   expect(JSON.stringify(deck)).toBe(before);
-  expect(() => new ExporterRegistry([kpiJsonExporter, kpiJsonExporter])).toThrow(/重複/);
+  expect(() => new ExporterRegistry([kpiJsonExporter, kpiJsonExporter])).toThrow(/duplicate/);
   const bad = new ExporterRegistry([
     {
       ...kpiJsonExporter,

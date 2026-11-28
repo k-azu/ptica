@@ -121,7 +121,7 @@ it("v4から入力を変えずに移行し、旧版に新しい本文領域を�
   const before = JSON.stringify(old);
   expect(migrateDeck(old).schemaVersion).toBe(SCHEMA_VERSION);
   expect(JSON.stringify(old)).toBe(before);
-  expect(() => migrateDeck({ ...sample(), schemaVersion: 4 })).toThrow(/旧版/);
+  expect(() => migrateDeck({ ...sample(), schemaVersion: 4 })).toThrow(/Legacy/);
   expect(validateDeck(sample())).toEqual([]);
 });
 

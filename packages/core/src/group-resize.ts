@@ -7,10 +7,11 @@ import { resizeImage } from "./image.ts";
 export function resizeGroup(deck: Deck, id: string, corner: "nw" | "ne" | "sw" | "se", dx: number, dy: number): Operation[] {
   const group = locateElement(deck, id)?.element;
   if (group?.type !== "group" || !/^(nw|ne|sw|se)$/.test(corner) || ![dx, dy].every(Number.isFinite))
-    throw new OperationError("invalid-resize", "グループと角、有限の移動量を指定してください");
-  if (group.frame.cx <= 0 || group.frame.cy <= 0) throw new OperationError("invalid-resize", "寸法のないグループは拡大縮小できません");
+    throw new OperationError("invalid-resize", "Specify a group, a corner, and a finite displacement.");
+  if (group.frame.cx <= 0 || group.frame.cy <= 0) throw new OperationError("invalid-resize", "Cannot scale a group with zero dimensions.");
   const frameOp = resizeImage(group, corner, dx, dy)[0]!;
-  if (frameOp.type !== "setElementProps" || !frameOp.props.frame) throw new OperationError("invalid-resize", "寸法を計算できません");
+  if (frameOp.type !== "setElementProps" || !frameOp.props.frame)
+    throw new OperationError("invalid-resize", "Cannot calculate dimensions.");
   const target = frameOp.props.frame,
     source = group.frame,
     factor = target.cx / source.cx;

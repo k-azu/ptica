@@ -67,7 +67,7 @@ const isHeaderFooterKind = (kind: string): boolean => kind === "footer" || kind 
 
 function instance(source: SlideElement, owner: string, ids: Set<string>, definition = false): SlideElement {
   if (source.type !== "shape" || !source.placeholder)
-    throw new OperationError("master-placeholder", "原本の入力枠は図形で定義してください");
+    throw new OperationError("master-placeholder", "Define master placeholders as shapes.");
   let suffix = 1,
     id = `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${suffix}`;
   while (ids.has(id)) id = `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${++suffix}`;
@@ -178,7 +178,7 @@ export function upsertSlideMaster(deck: Deck, master: SlideMaster): Operation[] 
 }
 
 export function upsertMasterLayout(deck: Deck, layout: MasterLayout): Operation[] {
-  if (!deck.masters?.some((m) => m.id === layout.masterId)) throw new OperationError("not-found", "マスターがありません");
+  if (!deck.masters?.some((m) => m.id === layout.masterId)) throw new OperationError("not-found", "Master not found.");
   const current = deck.masterLayouts ?? [];
   return [
     {
@@ -194,7 +194,7 @@ export function upsertMasterLayout(deck: Deck, layout: MasterLayout): Operation[
 
 export function createMasterLayout(deck: Deck, masterId: string, id: string, name: string): Operation[] {
   const master = deck.masters?.find((m) => m.id === masterId);
-  if (!master) throw new OperationError("not-found", "マスターがありません");
+  if (!master) throw new OperationError("not-found", "Master not found.");
   const ids = documentIds(deck);
   return upsertMasterLayout(deck, {
     id,
@@ -252,7 +252,7 @@ export function prepareMasterStyles(deck: Deck): Operation[] {
 /** 標準構成も通常の原本として保存し、その後の編集・適用に専用経路を持たせない。 */
 export function addStandardMaster(deck: Deck, id: string, name = "標準マスター"): Operation[] {
   const ids = documentIds(deck);
-  if (ids.has(id)) throw new OperationError("duplicate-id", "マスターのIDが重複しています");
+  if (ids.has(id)) throw new OperationError("duplicate-id", "Duplicate master ID.");
   ids.add(id);
   const unique = (base: string) => {
     let value = base.slice(0, 90),
@@ -308,9 +308,9 @@ export function addStandardMaster(deck: Deck, id: string, name = "標準マス�
 
 export function deleteMasterLayout(deck: Deck, id: string): Operation[] {
   if (deck.defaultMasterLayoutId === id)
-    throw new OperationError("default-layout", "追加時の既定レイアウトです。別のレイアウトを既定にしてから削除してください");
+    throw new OperationError("default-layout", "Choose a different default layout before deleting this layout.");
   if (deck.slides.some((s) => s.masterLayoutId === id))
-    throw new OperationError("master-in-use", "使用中のレイアウトです。スライドを別のレイアウトに変更してから削除してください");
+    throw new OperationError("master-in-use", "Assign a different layout to slides using this layout before deleting it.");
   return [
     {
       type: "setDeckProps",
@@ -323,19 +323,16 @@ export function deleteMasterLayout(deck: Deck, id: string): Operation[] {
 
 /** 既定値は文書に保存し、既存スライドのレイアウトは変更しない。 */
 export function setDefaultMasterLayout(deck: Deck, id: string): Operation[] {
-  if (!deck.masterLayouts?.some((layout) => layout.id === id)) throw new OperationError("not-found", "既定にするレイアウトがありません");
+  if (!deck.masterLayouts?.some((layout) => layout.id === id)) throw new OperationError("not-found", "Default layout not found.");
   return [{ type: "setDeckProps", props: { defaultMasterLayoutId: id } }];
 }
 
 export function deleteSlideMaster(deck: Deck, id: string): Operation[] {
   const layouts = new Set(deck.masterLayouts?.filter((l) => l.masterId === id).map((l) => l.id));
   if (deck.defaultMasterLayoutId && layouts.has(deck.defaultMasterLayoutId))
-    throw new OperationError(
-      "default-layout",
-      "追加時の既定レイアウトを含むマスターです。別のマスターのレイアウトを既定にしてから削除してください",
-    );
+    throw new OperationError("default-layout", "Choose a default layout belonging to another master before deleting this master.");
   if (deck.slides.some((s) => s.masterLayoutId && layouts.has(s.masterLayoutId)))
-    throw new OperationError("master-in-use", "使用中のマスターです。スライドを別のマスターのレイアウトに変更してから削除してください");
+    throw new OperationError("master-in-use", "Assign a layout from another master to slides using this master before deleting it.");
   return [
     {
       type: "setDeckProps",
@@ -350,7 +347,7 @@ export function deleteSlideMaster(deck: Deck, id: string): Operation[] {
 export function applyMasterLayout(deck: Deck, slideId: string, layoutId: string): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId),
     layout = deck.masterLayouts?.find((l) => l.id === layoutId);
-  if (!slide || !layout) throw new OperationError("not-found", "スライドまたはレイアウトがありません");
+  if (!slide || !layout) throw new OperationError("not-found", "Slide or layout not found.");
   const ids = documentIds(deck),
     used = new Set<string>();
   const operations: Operation[] = [{ type: "setSlideProps", slideId, props: { masterLayoutId: layoutId, background: layout.background } }];
@@ -392,7 +389,7 @@ export function applyMasterLayout(deck: Deck, slideId: string, layoutId: string)
 
 export function resetMasterLayout(deck: Deck, slideId: string): Operation[] {
   const id = deck.slides.find((s) => s.id === slideId)?.masterLayoutId;
-  if (!id) throw new OperationError("not-found", "スライドにレイアウトがありません");
+  if (!id) throw new OperationError("not-found", "The slide has no layout.");
   return applyMasterLayout(deck, slideId, id);
 }
 
@@ -480,7 +477,7 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
 /** 原本への参照を解除し、現在の共通図形を編集可能な通常要素として複製する。 */
 export function detachMasterLayout(deck: Deck, slideId: string): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "スライドがありません");
+  if (!slide) throw new OperationError("not-found", "Slide not found.");
   const theme = slideTheme(deck, slide);
   const materialize = <T>(value: T): T => (sameJson(theme, deck.theme) ? value : resolveThemeReferences(value, theme));
   const copy = copier(deck),

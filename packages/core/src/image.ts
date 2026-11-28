@@ -10,7 +10,7 @@ export function imagePlacement(
 ): Pick<ImageElement, "frame" | "crop"> {
   const { pixelWidth: width, pixelHeight: height } = asset;
   if (![width, height, frame.cx, frame.cy].every((v) => Number.isFinite(v) && v > 0))
-    throw new OperationError("invalid-size", "画像と枠の寸法は正数にしてください");
+    throw new OperationError("invalid-size", "Image and frame dimensions must be positive.");
   const crop = { left: 0, right: 0, top: 0, bottom: 0 };
   const ratio = width / height;
   if (mode === "contain") {
@@ -48,7 +48,7 @@ export function imageSource(deck: Deck, image: Pick<ImageElement, "assetId" | "v
 
 export function fitImage(deck: Deck, id: string, mode: "contain" | "cover"): Operation[] {
   const image = locateElement(deck, id)?.element;
-  if (image?.type !== "image") throw new OperationError("invalid-target", "画像がありません");
+  if (image?.type !== "image") throw new OperationError("invalid-target", "Image not found.");
   const asset = imageSource(deck, image)!;
   return [{ type: "setElementProps", elementId: id, props: imagePlacement(image.frame, asset, mode) }];
 }

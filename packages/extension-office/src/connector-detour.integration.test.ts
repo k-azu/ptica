@@ -67,7 +67,7 @@ it("v5文書は形を保持して移行し、v5へ新しい経路を紛れ込ま
   const editor = new Editor(migrated),
     c = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(editor.transact({ operations: moveShapeAdjustment(c, 0, { x: 500000, y: 500000 }) }).ok).toBe(true);
-  expect(() => migrateDeck({ ...editor.deck, schemaVersion: 5 })).toThrow(/旧版/);
+  expect(() => migrateDeck({ ...editor.deck, schemaVersion: 5 })).toThrow(/Legacy/);
 });
 it("迂回の追加と各辺の編集を混ぜたランダム操作列を完全にUndo/Redoする", async () => {
   const { insertConnectorDetour, shapeAdjustmentHandles } = await import("./model.ts");

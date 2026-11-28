@@ -84,7 +84,7 @@ export function customAssetOperations(before: Deck, prepared: Deck): Operation[]
       if (element.type === "group") visit(element.children);
       if (element.type !== "custom" || !element.fallback) continue;
       const previous = locateElement(before, element.id)?.element;
-      if (previous?.type !== "custom") throw new Error("静止画の準備中に要素の構造が変わりました");
+      if (previous?.type !== "custom") throw new Error("The element structure changed while preparing the fallback image.");
       const fallback = element.fallback;
       const assetId = element.references.assets[fallback.assetKey]!;
       if (!sameJson(previous.fallback, fallback) || previous.references.assets[fallback.assetKey] !== assetId)

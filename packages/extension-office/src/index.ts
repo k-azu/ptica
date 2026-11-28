@@ -21,18 +21,18 @@ function officeModel(form: "stored" | "drawing") {
       commands: [
         {
           name: "office.setGeometry",
-          description: "図形の輪郭または画像の切り抜き形状を設定する",
+          description: "Set a shape outline or an image crop shape.",
           schema: geometryInput,
           execute(deck, input) {
             const { elementId, shape } = input as Static<typeof geometryInput>;
             const el = locateElement(deck, elementId)?.element;
-            if (el?.type !== "shape" && el?.type !== "image") throw new Error("図形または画像を指定してください");
+            if (el?.type !== "shape" && el?.type !== "image") throw new Error("Specify a shape or image.");
             return [{ type: "setElementProps", elementId, props: geometryProperties(el, shape, form) }];
           },
         },
         {
           name: "office.setFill",
-          description: "図形・表のセル・スライド背景にOffice書式の塗りを設定する",
+          description: "Set an Office fill on a shape, table cell, or slide background.",
           schema: fillInput,
           execute(deck, input) {
             const { target, fill: paint } = input as Static<typeof fillInput>,

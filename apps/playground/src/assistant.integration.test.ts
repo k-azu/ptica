@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+// LLM の応答を偽物にして、tool use のループと、提案のプレビュー・承認の流れを確かめる。
+// API ごとの変換（src/server/）は server/*.test.ts で確かめる。
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  locateElement,
+  type ShapeElement,
+} from "@ptica/extension-office/model";
+import { beforeEach, describe, expect, it } from "vitest";
+import { runAssistant, type SendTurn } from "./assistant.ts";
+import { AssistantPanel } from "./assistant-panel.ts";
+import { createPlayground, type Playground } from "./playground.ts";
+import type { Turn, TurnRequest } from "./server/types.ts";
+
+type Reply = Omit<Turn, "history">;
+
+/** 決められた応答を順に返し、受け取ったリクエストを記録する。履歴には受け取った入力と応答の印を積む。 */
+function scripted(...replies: ((request: TurnRequest) => Reply)[]): SendTurn & { requests: TurnRequest[] } {
+  const requests: TurnRequest[] = [];
+  const send: SendTurn = async (request) => {
+    requests.push(structuredClone(request));
+    const reply = replies.shift()!(request);
+    return { ...reply, history: [...request.history, request.input, "assistant"] };
+  };
+  return Object.assign(send, { requests });
+}
+
+const call = (id: string, name: string, input: unknown): Reply => ({ texts: [], toolCalls: [{ id, name, input }], stop: "tool_use" });
+
+let pg: Playground;
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s1", [createTextBox("title", createFrame(0, 0, 1000, 500), createTextBody([createParagraph([createTextRun("古い")])]))]),
+  );
+  pg = createPlayground(root, { deck, width: 960 });
+});
+
+const titleText = () =>
+  ((locateElement(pg.canvas.editor.deck, "title")!.element as ShapeElement).text!.paragraphs[0]!.inlines[0] as { text: string }).text;
+
+const toolResults = (request: TurnRequest) => {
+  if (request.input.kind !== "toolResults") throw new Error("tool の結果ではありません");
+  return request.input.results;
+};
+
+describe("runAssistant", () => {
+  it("runs read and propose tools against the editor, and leaves the document unchanged until accepted", async () => {
+    const send = scripted(
+      () => ({ ...call("t1", "read_deck", {}), texts: ["読みます"] }),
+      (request) => {
+        const version = JSON.parse(toolResults(request)[0]!.content).version;
+        const edits = [{ type: "setPlainText", elementId: "title", text: "新しい" }];
+        return call("t2", "propose_edits", { baseVersion: version, label: "変更", edits });
+      },
+      () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
+    );
+    const events: string[] = [];
+    const history = await runAssistant("タイトルを変えて", [], pg.proposals.tools, send, (e) =>
+      events.push(e.kind === "text" ? e.text : e.kind),
+    );
+
+    expect(events).toEqual(["読みます", "tool", "tool", "提案しました"]);
+    expect(send.requests[0]!.input).toEqual({ kind: "user", text: "タイトルを変えて" });
+    expect(send.requests[1]!.tools.map((t) => t.name)).toEqual([
+      "read_deck",
+      "propose_edits",
+      "get_edit_schema",
+      "get_extensions",
+      "propose_extension",
+    ]);
+    expect(toolResults(send.requests[1]!)[0]).toMatchObject({ id: "t1", isError: false });
+    // 会話の履歴は、開発サーバーが返したものをそのまま次に渡す。
+    expect(send.requests[2]!.history).toEqual(send.requests[1]!.history.concat([send.requests[1]!.input, "assistant"]));
+    expect(history).toHaveLength(6);
+    expect(titleText()).toBe("古い");
+    expect(pg.canvas.previewId).toBe("p1");
+
+    pg.proposals.accept("p1");
+    expect(titleText()).toBe("新しい");
+    expect(pg.canvas.previewId).toBeNull();
+  });
+
+  it("returns tool errors to the model and stops on refusals", async () => {
+    const send = scripted(
+      () => call("t1", "propose_edits", { baseVersion: 0, label: "x", edits: [] }),
+      () => ({ texts: [], toolCalls: [], stop: "refusal" }),
+    );
+    const events: string[] = [];
+    await runAssistant("x", [], pg.proposals.tools, send, (e) => events.push(e.kind));
+    expect(toolResults(send.requests[1]!)[0]!.isError).toBe(true);
+    expect(events).toEqual(["tool", "error"]);
+  });
+});
+
+describe("proposal preview", () => {
+  function propose() {
+    pg.proposals.tools.execute("read_deck", {});
+    const r = pg.proposals.tools.execute("propose_edits", {
+      baseVersion: 0,
+      label: "変更",
+      edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }],
+    });
+    expect(r.isError, r.content).toBe(false);
+  }
+
+  it("shows the proposed document with changed elements outlined, and blocks editing while previewing", () => {
+    new AssistantPanel(pg, scripted());
+    propose();
+    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("新しい");
+    expect(document.querySelectorAll(".pg-changed")).toHaveLength(1);
+    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-active")).toBe(true);
+    // Esc でプレビューを閉じると、元の文書に戻る。
+    document.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pg.canvas.previewId).toBeNull();
+    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("古い");
+  });
+
+  it("rejects a proposal without changing the document", () => {
+    new AssistantPanel(pg, scripted());
+    propose();
+    const reject = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "破棄")!;
+    reject.click();
+    expect(pg.proposals.tools.pending()).toEqual([]);
+    expect(titleText()).toBe("古い");
+    expect(document.querySelector(".pg-proposals")?.textContent).toContain("ありません");
+  });
+});

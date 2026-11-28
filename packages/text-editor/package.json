@@ -1,7 +1,7 @@
 {
   "name": "@ptica/text-editor",
   "version": "0.0.0",
-  "description": "contenteditable text input (including IME composition) for cupptx shapes",
+  "description": "Contenteditable text input with IME support for Ptica shapes",
   "license": "MIT",
   "private": true,
   "type": "module",

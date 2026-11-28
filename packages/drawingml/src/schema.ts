@@ -1,8 +1,9 @@
 import Type, { type Static } from "typebox";
 import { strictObject as object } from "./strict.ts";
 
-/** 割合。1/1000 %（100000 = 100%）。 */
-export const percent = (minimum: number, maximum: number) => Type.Integer({ minimum, maximum, description: "1/1000 %（100000 = 100%）" });
+/** 割合。Thousandths of a percent (100000 = 100%)。 */
+export const percent = (minimum: number, maximum: number) =>
+  Type.Integer({ minimum, maximum, description: "Thousandths of a percent (100000 = 100%)" });
 
 export const ThemeColorName = Type.Union([
   Type.Literal("dk1"),
@@ -19,7 +20,7 @@ export const ThemeColorName = Type.Union([
   Type.Literal("folHlink"),
 ]);
 
-const Rgb = Type.String({ pattern: "^[0-9A-F]{6}$", description: "大文字16進6桁（例: FF8800）" });
+const Rgb = Type.String({ pattern: "^[0-9A-F]{6}$", description: "Six uppercase hexadecimal digits, e.g. FF8800" });
 /** 不透明度。省略時は 100%。 */
 const alpha = Type.Optional(percent(0, 100000));
 

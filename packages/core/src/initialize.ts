@@ -23,7 +23,7 @@ export function checkSlideSchema(slide: unknown, model: ModelValidation = coreVa
   while (pending.length) {
     const element = pending.pop();
     if (typeof element !== "object" || element === null || !("type" in element)) return false;
-    if (visited.has(element)) throw new Error("ドキュメントが不正です: 同じ要素の循環・重複参照があります");
+    if (visited.has(element)) throw new Error("Invalid document: cyclic or duplicate element references.");
     visited.add(element);
     if (checkedElements.has(element)) continue;
     if (element.type === "shape") {
@@ -45,7 +45,7 @@ export function checkSlideSchema(slide: unknown, model: ModelValidation = coreVa
 
 export function requireValid(diagnostics: Diagnostic[]): void {
   const errors = diagnostics.filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`ドキュメントが不正です: ${errors.map((e) => e.code).join(", ")}`);
+  if (errors.length) throw new Error(`Invalid document: ${errors.map((e) => e.code).join(", ")}`);
 }
 
 /** 待機中は入力を変更しない。完成前のコピーは外へ公開しない。 */

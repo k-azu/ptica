@@ -27,9 +27,11 @@ it("系列別X値をTSV・ラベル・種類変更で保持し、使えない長
   const bar = changeChartKind(chart, "bar");
   expect(bar.series.every((s) => s.xValues === undefined)).toBe(true);
   expect(bar).not.toHaveProperty("xValues");
-  expect(chartDataErrors({ ...bar, series: chart.series })).toContain("系列別X値は散布図・バブルだけで、項目と同じ数を指定してください");
+  expect(chartDataErrors({ ...bar, series: chart.series })).toContain(
+    "Per-series X values require a scatter or bubble chart and must match the category count.",
+  );
   expect(chartDataErrors({ ...chart, series: [{ ...chart.series[0]!, xValues: [1] }] })).toContain(
-    "系列別X値は散布図・バブルだけで、項目と同じ数を指定してください",
+    "Per-series X values require a scatter or bubble chart and must match the category count.",
   );
   expect(() => chartFromTsv("項目(XY)\t甲 X\n1\t1", "scatter")).toThrow();
   expect(() => chartFromTsv("項目(XY)\t甲 X\t甲 Y\n1\t\t2", "scatter")).toThrow();

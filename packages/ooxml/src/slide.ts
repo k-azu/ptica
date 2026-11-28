@@ -206,7 +206,7 @@ function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]
   const id = ctx.drawingId(el.id);
   const frame = groupFrame(el);
   const children = el.children.map((c, i) => elementXml(c, ctx, [...path, "children", i])).join("");
-  // 子の座標系を親と同じにして、座標変換を不要にする（idea.md §7.1）。
+  // Use the parent coordinate system to avoid transforming child positions.
   const ch = `<a:chOff${attrs({ x: frame.x, y: frame.y })}/><a:chExt${attrs({ cx: frame.cx, cy: frame.cy })}/>`;
   return (
     "<p:grpSp>" +

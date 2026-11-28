@@ -209,7 +209,7 @@ export function patchCellBorders(
 /** 要素の位置・寸法・回転を変える。指定しなかった項目は保つ。表は行列、グループは子も一緒に変わる。 */
 export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): Operation[] {
   const el = locateElement(deck, id)?.element;
-  if (!el) throw new OperationError("not-found", `要素が見つかりません: ${id}`);
+  if (!el) throw new OperationError("not-found", `Element not found: ${id}`);
   const frame = { ...el.frame, ...patch };
   if (patch.rot !== undefined) frame.rot = ((patch.rot % 21600000) + 21600000) % 21600000;
   if (el.type === "table") return resizeTable(deck, el.id, frame);
@@ -339,7 +339,7 @@ export function uniformCellBorders(color: Color, width: number): TableCell["bord
 /** セルの列幅・行高を変える。表全体の枠も合わせる。指定しなかった方は保つ。 */
 export function setTableCellSize(table: TableElement, cellId: string, size: { width?: number; height?: number }): Operation[] {
   const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) throw new OperationError("not-found", "セルがありません");
+  if (!cell) throw new OperationError("not-found", "Cell not found.");
   const columns = table.columns.map((c, i) => (i === cell.column && size.width !== undefined ? { ...c, width: size.width } : c));
   const rows = table.rows.map((r, i) => (i === cell.row && size.height !== undefined ? { ...r, height: size.height } : r));
   const frame = {

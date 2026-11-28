@@ -59,21 +59,21 @@ export function addImage(
   mode: "contain" | "cover" = "contain",
 ): Operation[] {
   const asset = deck.assets.find((asset) => asset.id === assetId);
-  if (!asset) throw new OperationError("not-found", `画像アセットがありません: ${assetId}`);
+  if (!asset) throw new OperationError("not-found", `Image asset not found: ${assetId}`);
   const placement = imagePlacement(frame, asset, mode);
   return insert(deck, slideId, createImage(id, assetId, placement.frame, { crop: placement.crop }));
 }
 
 function insert(deck: Deck, slideId: string, element: SlideElement): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "挿入先のスライドがありません");
+  if (!slide) throw new OperationError("not-found", "Target slide not found.");
   return [{ type: "insertElement", slideId, parentId: null, index: slide.elements.length, element }];
 }
 
 export function duplicateSlide(deck: Deck, slideId: string): Operation[] {
   const index = deck.slides.findIndex((s) => s.id === slideId),
     source = deck.slides[index];
-  if (!source) throw new OperationError("not-found", "複製するスライドがありません");
+  if (!source) throw new OperationError("not-found", "Slide to duplicate not found.");
   const copy = copier(deck);
   const slide = { ...copyJson(source), id: copy.id(source.id), elements: source.elements.map((e) => copy.element(e)) };
   copy.reconnect(slide.elements);
@@ -95,7 +95,7 @@ export function addSlide(deck: Deck, id: string, index = deck.slides.length, mas
 export function duplicateElements(deck: Deck, ids: string[], dx = 180000, dy = 180000): Operation[] {
   const copy = copier(deck);
   const chosen = new Set(ids);
-  for (const id of chosen) if (!locateElement(deck, id)) throw new OperationError("not-found", `要素がありません: ${id}`);
+  for (const id of chosen) if (!locateElement(deck, id)) throw new OperationError("not-found", `Element not found: ${id}`);
   const operations: Operation[] = [];
   for (const slide of deck.slides) {
     const visit = (elements: SlideElement[], parentId: string | null): void => {
@@ -140,7 +140,7 @@ export function reorderElements(deck: Deck, ids: string[], order: "front" | "bac
 /** 図形のローカル座標で辺・角を動かす。対向する辺・角を固定する。 */
 export function resizeShape(shape: Pick<ShapeElement, "id" | "frame">, direction: string, dx: number, dy: number): Operation[] {
   if (!/^(nw|n|ne|e|se|s|sw|w)$/.test(direction) || !Number.isFinite(dx) || !Number.isFinite(dy))
-    throw new OperationError("invalid-resize", "辺・角と有限の移動量を指定してください");
+    throw new OperationError("invalid-resize", "Specify an edge or corner and a finite displacement.");
   const f = shape.frame;
   const cx = Math.max(1, Math.round(f.cx + (direction.includes("w") ? -dx : direction.includes("e") ? dx : 0)));
   const cy = Math.max(1, Math.round(f.cy + (direction.includes("n") ? -dy : direction.includes("s") ? dy : 0)));
@@ -166,8 +166,8 @@ export function resizeShape(shape: Pick<ShapeElement, "id" | "frame">, direction
 
 export function rotateElement(deck: Deck, id: string, angle: number): Operation[] {
   const el = locateElement(deck, id)?.element;
-  if (!el || !supportsTransform(el)) throw new OperationError("invalid-target", "表とグラフ以外の要素を選んでください");
-  if (!Number.isFinite(angle)) throw new OperationError("invalid-angle", "回転角度が不正です");
+  if (!el || !supportsTransform(el)) throw new OperationError("invalid-target", "Select an element other than a table or chart.");
+  if (!Number.isFinite(angle)) throw new OperationError("invalid-angle", "Invalid rotation angle.");
   return [
     {
       type: "setElementProps",

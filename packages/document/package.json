@@ -1,7 +1,7 @@
 {
   "name": "@ptica/document",
   "version": "0.0.0",
-  "description": "画像を含むcupptx文書の保存と読み込み",
+  "description": "Read and write slide documents with embedded images",
   "license": "MIT",
   "private": true,
   "type": "module",

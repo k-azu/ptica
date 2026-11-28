@@ -78,7 +78,7 @@ it("通常追加は常に文書の既定を使い、明示指定・白紙も原�
 it("既定の削除を拒否し、別の既定に変更してから削除・Undo/Redoできる", () => {
   const e = new Editor(createDeck());
   const [first, second] = e.deck.masterLayouts!;
-  expect(() => deleteMasterLayout(e.deck, first!.id)).toThrow(/既定/);
+  expect(() => deleteMasterLayout(e.deck, first!.id)).toThrow(/default/);
   const before = e.deck;
   e.transact({ operations: setDefaultMasterLayout(e.deck, second!.id) });
   expect(e.transact({ operations: deleteMasterLayout(e.deck, first!.id) }).ok).toBe(true);

@@ -41,9 +41,9 @@ it("問題の通知は、文字のはみ出しとスライド外を直す操作�
     issues.map((i) => [i.issue.code, i.elementId, i.fix?.label]),
     JSON.stringify(issues.map((i) => i.issue)),
   ).toEqual([
-    ["outside-slide", "outside", "内側へ移動"],
-    ["text-overflow", "over", "枠を広げる"],
-    ["text-overflow", "table", "行高を合わせる"],
+    ["outside-slide", "outside", "Move inside slide"],
+    ["text-overflow", "over", "Expand frame"],
+    ["text-overflow", "table", "Fit row height"],
   ]);
   let fixed = deck;
   for (const op of issues[1]!.fix!.operations(deck)) fixed = applyOperation(fixed, op).deck;
@@ -52,7 +52,7 @@ it("問題の通知は、文字のはみ出しとスライド外を直す操作�
   expect(fixed.slides[0]!.elements[1]!.frame.x).toBe(0);
   // 選択した要素だけを検査できる。1つだけのときは名前を付けない。
   const only = describeSlideIssues(deck, "s", { measure, elementIds: ["over"] });
-  expect(only.map((i) => i.message)).toEqual(["文字が枠からはみ出しています"]);
+  expect(only.map((i) => i.message)).toEqual(["text overflows the frame"]);
 });
 
 it("分割して検査しても、順序・キー・文言は一括の検査と同じになる", () => {

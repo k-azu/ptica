@@ -407,7 +407,7 @@ it("外部更新後の保存を拒否し、使用中レイアウトの削除を�
     dialog = open(root);
   choose(dialog, "レイアウト: タイトル");
   originalAction(dialog, "選択した原本を削除");
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("使用中");
+  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("using this layout");
   color(dialog, "#123456");
   ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "外部更新" } }] });
   const before = ui.canvas.editor.deck;

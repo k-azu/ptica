@@ -1,7 +1,7 @@
 {
   "name": "@ptica/canvas",
   "version": "0.0.0",
-  "description": "スライドの表示と編集操作の領域。周辺UIは利用側が組み立てる",
+  "description": "Embeddable slide canvas with selection and editing interactions",
   "license": "MIT",
   "private": true,
   "type": "module",

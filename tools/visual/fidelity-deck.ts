@@ -1,4 +1,4 @@
-// テキストの再現性を測るためのデッキ（idea.md PoC 0.5）。
+// Synthetic presentation for comparing text rendering.
 // 1つのテキストボックスで1つの条件だけを変える。フォントは Web と PowerPoint の両方にあるものを使う。
 
 import {

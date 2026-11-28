@@ -164,10 +164,10 @@ function axisErrors(chart: ChartData, name: string, axis: ChartData["valueAxis"]
   if (!axis) return [];
   const errors: string[] = [];
   if (!scale && (axis.min !== undefined || axis.max !== undefined || axis.majorUnit !== undefined || axis.numberFormat !== undefined))
-    errors.push(`${name}に範囲・間隔・表示形式は指定できません`);
+    errors.push(`${name} does not support a range, interval, or number format.`);
   if (axis.min !== undefined && axis.max !== undefined && axis.min >= axis.max)
-    errors.push(`${name}の最小値は最大値より小さくしてください`);
-  if (chart.kind === "radar" && axis.title !== undefined) errors.push("レーダーチャートに軸ラベルは指定できません");
+    errors.push(`The minimum of ${name} must be less than the maximum.`);
+  if (chart.kind === "radar" && axis.title !== undefined) errors.push("Radar charts do not support axis labels.");
   return errors;
 }
 
@@ -175,22 +175,22 @@ function axisErrors(chart: ChartData, name: string, axis: ChartData["valueAxis"]
 export function chartDataErrors(chart: ChartData): string[] {
   const errors: string[] = [];
   const kind = chart.kind;
-  if (chart.series.some((s) => s.values.length !== chart.categories.length)) errors.push("項目数と各系列の値の数を揃えてください");
+  if (chart.series.some((s) => s.values.length !== chart.categories.length)) errors.push("Each series must have one value per category.");
   if (
     (kind === "pie" || kind === "doughnut") &&
     (chart.series.length !== 1 || chart.series[0]!.values.some((v) => v < 0) || !chart.series[0]!.values.some((v) => v > 0))
   )
-    errors.push("円・ドーナツグラフは非負で合計が正の1系列を指定してください");
+    errors.push("Pie and doughnut charts require one nonnegative series with a positive total.");
   if (!AXIS_CHART_KINDS.has(kind) && chart.series.some((s) => s.kind !== undefined || s.secondaryAxis !== undefined))
-    errors.push("系列ごとの種類と第2軸は、棒・折れ線・面のグラフだけで指定できます");
-  if (!AXIS_CHART_KINDS.has(kind) && chart.grouping !== undefined) errors.push("重ね方は、棒・折れ線・面のグラフだけで指定できます");
+    errors.push("Per-series chart types and secondary axes require a bar, line, or area chart.");
+  if (!AXIS_CHART_KINDS.has(kind) && chart.grouping !== undefined) errors.push("Stacking requires a bar, line, or area chart.");
   if (chart.direction !== undefined && (kind !== "bar" || chart.series.some((s) => (s.kind ?? "bar") !== "bar")))
-    errors.push("棒の向きは、すべての系列が棒のグラフだけで指定できます");
+    errors.push("Bar direction requires all series to be bars.");
   const xy = kind === "scatter" || kind === "bubble";
   if (chart.xValues !== undefined && (!xy || chart.xValues.length !== chart.categories.length))
-    errors.push("X値は散布図・バブルだけで、項目と同じ数を指定してください");
+    errors.push("X values require a scatter or bubble chart and must match the category count.");
   if (chart.series.some((s) => s.xValues !== undefined && (!xy || s.xValues.length !== chart.categories.length)))
-    errors.push("系列別X値は散布図・バブルだけで、項目と同じ数を指定してください");
+    errors.push("Per-series X values require a scatter or bubble chart and must match the category count.");
   if (
     chart.series.some((s) =>
       kind === "bubble"
@@ -198,21 +198,22 @@ export function chartDataErrors(chart: ChartData): string[] {
         : s.bubbleSizes !== undefined || s.bubble3D !== undefined || s.bubbleInvertIfNegative !== undefined,
     )
   )
-    errors.push("バブルの大きさはバブルだけで、項目と同じ数を指定してください");
+    errors.push("Bubble sizes require a bubble chart and must match the category count.");
   if (
     kind !== "bubble" &&
     (chart.bubbleScale !== undefined || chart.bubbleSizeRepresents !== undefined || chart.showNegativeBubbles !== undefined)
   )
-    errors.push("バブルの倍率・対応量・負の表示はバブルだけで使えます");
-  if (chart.scatterLines !== undefined && kind !== "scatter") errors.push("点を線でつなぐ指定は散布図だけで使えます");
-  if (chart.holeSize !== undefined && kind !== "doughnut") errors.push("穴の大きさはドーナツグラフだけで指定できます");
-  if (chart.radarStyle !== undefined && kind !== "radar") errors.push("レーダーの形はレーダーチャートだけで指定できます");
+    errors.push("Bubble scaling, size representation, and negative display require a bubble chart.");
+  if (chart.scatterLines !== undefined && kind !== "scatter") errors.push("Connecting data points requires a scatter chart.");
+  if (chart.holeSize !== undefined && kind !== "doughnut") errors.push("Hole size requires a doughnut chart.");
+  if (chart.radarStyle !== undefined && kind !== "radar") errors.push("Radar style requires a radar chart.");
   const circular = kind === "pie" || kind === "doughnut";
 
-  if (circular && (chart.categoryAxis || chart.valueAxis)) errors.push("円・ドーナツグラフに軸は指定できません");
-  if (kind === "radar" && chart.categoryAxis) errors.push("レーダーチャートの分類の軸は指定できません");
-  if (chart.secondaryValueAxis && !chart.series.some((s) => s.secondaryAxis)) errors.push("第2軸の指定は第2軸の系列があるときだけ使えます");
-  if (chart.secondaryValueAxis?.gridlines !== undefined) errors.push("第2軸に目盛り線は指定できません");
+  if (circular && (chart.categoryAxis || chart.valueAxis)) errors.push("Pie and doughnut charts do not support axes.");
+  if (kind === "radar" && chart.categoryAxis) errors.push("Radar charts do not support a category axis setting.");
+  if (chart.secondaryValueAxis && !chart.series.some((s) => s.secondaryAxis))
+    errors.push("Secondary axis settings require a series on the secondary axis.");
+  if (chart.secondaryValueAxis?.gridlines !== undefined) errors.push("Secondary axes do not support gridlines.");
   errors.push(
     ...axisErrors(chart, "分類の軸", chart.categoryAxis, xy),
     ...axisErrors(chart, "値の軸", chart.valueAxis, true),
@@ -222,11 +223,11 @@ export function chartDataErrors(chart: ChartData): string[] {
     const labels = chartSeriesLabels(chart, series);
     if (!labels) continue;
     if (!labels.value && !labels.category && !labels.percent && !labels.seriesName && !labels.legendKey && !labels.bubbleSize)
-      errors.push("データラベルに表示する内容を1つ以上指定してください");
-    if (labels.percent && !circular) errors.push("割合のデータラベルは円・ドーナツグラフだけで指定できます");
-    if (labels.bubbleSize && kind !== "bubble") errors.push("大きさのデータラベルはバブルだけで指定できます");
+      errors.push("Select at least one value to display in data labels.");
+    if (labels.percent && !circular) errors.push("Percentage labels require a pie or doughnut chart.");
+    if (labels.bubbleSize && kind !== "bubble") errors.push("Size labels require a bubble chart.");
     if (labels.position && !chartLabelPositions(chart, chartSeriesKind(chart, series)).includes(labels.position))
-      errors.push("このグラフの種類で使えないデータラベルの位置です");
+      errors.push("This data label position is unsupported for the chart type.");
   }
   return errors;
 }
@@ -243,15 +244,15 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
     .split("\n")
     .map((row) => row.split("\t"));
   if (rows.length < 2 || rows[0]!.length < 2 || rows.some((row) => row.length !== rows[0]!.length))
-    throw new SyntaxError("先頭行に系列名、その下に項目名と同じ列数の数値をタブ区切りで入力してください");
+    throw new SyntaxError("Use tab-separated rows. Put series names in the header, then a category and one number per series in each row.");
   const names = rows.shift()!;
   // 系列ごとにXが異なる散布図は、先頭の印で通常の表と区別してX・Yの組を読む。
   if ((kind === "scatter" && names[0] === "項目(XY)") || (kind === "bubble" && names[0] === "項目(XYZ)")) {
     const columns = kind === "bubble" ? 3 : 2;
-    if ((names.length - 1) % columns !== 0) throw new SyntaxError("系列ごとにX・Y（バブルは大きさも）の列を指定してください");
+    if ((names.length - 1) % columns !== 0) throw new SyntaxError("Provide X and Y columns for each series and a size column for bubbles.");
     const numberAt = (row: string[], index: number) => {
       const raw = row[index]!;
-      if (!raw.trim() || !Number.isFinite(Number(raw))) throw new SyntaxError("空欄や数値以外の値は使えません");
+      if (!raw.trim() || !Number.isFinite(Number(raw))) throw new SyntaxError("Supply a number in each cell.");
       return Number(raw);
     };
     const commonX = rows.map((row) => numberAt(row, 1));
@@ -279,7 +280,7 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
     values: rows.map((row) => {
       const raw = row[index + 1]!;
       const n = Number(raw);
-      if (!raw.trim() || !Number.isFinite(n)) throw new SyntaxError("空欄や数値以外の値は使えません");
+      if (!raw.trim() || !Number.isFinite(n)) throw new SyntaxError("Supply a number in each cell.");
       return n;
     }),
     color: chartAutoColor(index),

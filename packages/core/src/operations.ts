@@ -40,8 +40,11 @@ import {
   Theme,
 } from "./schema.ts";
 
-const Index = Type.Integer({ minimum: 0, description: "挿入先の位置。配列の長さを超える場合は末尾" });
-const TextPosition = Type.Integer({ minimum: 0, description: "テキスト全体を通した位置（UTF-16。段落の区切りと改行は1）" });
+const Index = Type.Integer({ minimum: 0, description: "Insertion index. Values beyond the array length append to the end." });
+const TextPosition = Type.Integer({
+  minimum: 0,
+  description: "UTF-16 offset in the complete text. Paragraph separators and line breaks each count as one.",
+});
 /** 要素を入れる先。parentId が null ならスライドの直下、そうでなければグループの中。 */
 const ParentId = Type.Union([Id, Type.Null()]);
 
@@ -146,7 +149,9 @@ export const SetElementProps = object({
   type: Type.Literal("setElementProps"),
   elementId: Id,
   props: SettableElementProps,
-  preserveLayout: Type.Optional(Type.Boolean({ description: "配置計算によるframe/crop更新で制約を保持する。通常の手動移動では省略" })),
+  preserveLayout: Type.Optional(
+    Type.Boolean({ description: "Retain layout constraints when updating frame or crop during layout. Omit for manual movement." }),
+  ),
 });
 /** テキストの [from, to) を段落の配列で置き換える。挿入・削除・段落の分割と結合はすべてこれで表す。 */
 export const ReplaceText = object({
@@ -172,7 +177,7 @@ export const SetParagraphProps = object({
   elementId: Id,
   cellId: Type.Optional(Id),
   textSlot: Type.Optional(Id),
-  index: Type.Integer({ minimum: 0, description: "段落の番号" }),
+  index: Type.Integer({ minimum: 0, description: "Paragraph index" }),
   props: ParagraphProps,
 });
 export const SetTextBodyProps = object({

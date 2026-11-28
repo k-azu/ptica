@@ -40,15 +40,15 @@ export function moveCustomGeometryVertex(shape: ShapeElement, index: number, poi
   const geometry = shape.customGeometry,
     vertex = customGeometryVertices(shape)[index];
   if (!geometry || !Number.isInteger(index) || !vertex || !Number.isFinite(point.x) || !Number.isFinite(point.y))
-    throw new OperationError("invalid-geometry-vertex", "自由曲線の制御点と有限の座標を指定してください");
+    throw new OperationError("invalid-geometry-vertex", "Supply a freeform control point and finite coordinates.");
   if (point.x === vertex.x && point.y === vertex.y) return [];
   const path = geometry.paths[vertex.path]!;
   if ((path.w && !shape.frame.cx) || (path.h && !shape.frame.cy))
-    throw new OperationError("invalid-geometry-vertex", "寸法0の自由曲線の制御点は移動できません");
+    throw new OperationError("invalid-geometry-vertex", "Cannot move control points of a zero-sized freeform.");
   const x = Math.round(point.x),
     y = Math.round(point.y);
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y))
-    throw new OperationError("invalid-geometry-vertex", "制御点の座標が大きすぎます");
+    throw new OperationError("invalid-geometry-vertex", "Control point coordinates are too large.");
   const guides = geometry.guides.map((g) => [...g] as typeof g);
   const references = (value: unknown, token: string): number => {
     if (typeof value === "string") return value.split(/\s+/u).filter((part) => part === token).length;
