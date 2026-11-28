@@ -384,8 +384,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     }
     throw new Error(`文書名が見つかりません: ${title}`);
   };
-  for (const suffix of [".cupptx.json", ".ptica"]) {
-    const oldName = suffix === ".ptica" ? "改名前ZIP" : "改名前JSON";
+  for (const suffix of [".cupptx.json", ".cupptx"]) {
+    const oldName = suffix === ".cupptx" ? "改名前ZIP" : "改名前JSON";
     const newName = `${oldName}-改名後`;
     const source = vscode.Uri.joinPath(root, "slides", `${oldName}${suffix}`);
     const target = vscode.Uri.joinPath(root, "slides", `${newName}${suffix}`);
@@ -395,8 +395,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       createSlide("rename-second", [createShape("rename-shape", "rect", createFrame(100000, 100000, 1000000, 800000))]),
     );
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
-    await vscode.workspace.fs.writeFile(source, suffix === ".ptica" ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck, {})));
-    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".ptica" ? "cupptx.archive" : "cupptx.editor");
+    await vscode.workspace.fs.writeFile(source, suffix === ".cupptx" ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck, {})));
+    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".cupptx" ? "cupptx.archive" : "cupptx.editor");
     let frame = await find(oldName);
     await frame.locator(".pg-slide-marker").first().focus();
     await frame.page().keyboard.press("Enter");
@@ -483,7 +483,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
     await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
     const bytes = await vscode.workspace.fs.readFile(target);
-    const saved = suffix === ".ptica" ? loadDocument(bytes).deck : decodeProject(Buffer.from(bytes).toString());
+    const saved = suffix === ".cupptx" ? loadDocument(bytes).deck : decodeProject(Buffer.from(bytes).toString());
     assert.equal(saved.slides[1]!.notes, "名前変更前の未保存の編集");
     const collision = vscode.Uri.joinPath(root, "slides", `既存${suffix}`);
     await vscode.workspace.fs.writeFile(collision, bytes);
@@ -496,7 +496,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     await failedInput.press("Escape");
     assert.equal(await frame.getByRole("button", { name: "文書名を変更" }).textContent(), newName);
     assert.deepEqual(await vscode.workspace.fs.readFile(collision), bytes);
-    if (suffix === ".ptica") {
+    if (suffix === ".cupptx") {
       if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
         await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
