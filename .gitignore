@@ -10,6 +10,7 @@ obj/
 
 # 各自の環境の設定（API キーを取り出すコマンドなど）
 .env.local
+/mise.local.toml
 
 # VSCodeの拡張統合テスト用ランタイム
 .vscode-test/

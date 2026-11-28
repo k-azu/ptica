@@ -2,6 +2,24 @@
 
 Run commands from the repository root with the tool versions in `mise.toml`. Use `pnpm verify --list` to choose a verification suite. The [verification guide](../docs/verification.md) explains what each comparison establishes.
 
+## If NuGet restore times out
+
+`pnpm doctor --integration` restores the Open XML validator's locked NuGet packages on its first build. If it stalls during restore, test connectivity to the feed from the same shell.
+
+```sh
+curl -4 --head --fail --connect-timeout 5 https://api.nuget.org/v3/index.json
+curl -6 --head --fail --connect-timeout 5 https://api.nuget.org/v3/index.json
+```
+
+If IPv4 succeeds and IPv6 times out, configure .NET to use IPv4 in this worktree and rerun the check.
+
+```sh
+mise set --file mise.local.toml DOTNET_SYSTEM_NET_DISABLEIPV6=1
+mise exec -- pnpm doctor --integration
+```
+
+Git ignores `mise.local.toml`. Remove the setting from that file when IPv6 connectivity returns. [Microsoft .NET networking settings](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/networking#ipv6)
+
 ## Commands
 
 | Task | Command | Script |
