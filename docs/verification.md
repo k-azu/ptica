@@ -36,4 +36,4 @@ The import matrix crosses shared and distinct images with the presence of a tabl
 
 Keep document invariants and operation behavior in the package that owns them. Choose a shared test in `tests/` for an installed package, a cross-package workflow, a host or an external reference. Use the browser registry to attach a focused interaction to the existing Playwright suite. Add a suite or step in `tools/testing-policy.ts` when a new claim requires a different reference or execution environment. Keep private inputs, local reports and screenshots in the ignored output tree.
 
-For script entry points and their callers, see the [tools guide](../tools/README.md).
+For worktree setup and NuGet restore troubleshooting, see the [tools guide](../tools/README.md).
