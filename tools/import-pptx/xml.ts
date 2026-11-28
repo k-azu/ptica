@@ -30,16 +30,9 @@ const options = {
   jPath: false,
 };
 const ordered = new XMLParser({ ...options, preserveOrder: true });
-const compact = new XMLParser({ ...options, preserveOrder: false });
 
 function checkDeclaration(xml: string): void {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("DTD・実体宣言は評価対象外です");
-}
-
-/** 比較専用。異なる種類の兄弟要素の順序が失われるため、インポートには採用しない。 */
-export function parseCompact(xml: string): unknown {
-  checkDeclaration(xml);
-  return compact.parse(xml, true);
 }
 
 type RawNode = Record<string, RawNode[] | Record<string, string> | string>;

@@ -4,7 +4,7 @@ import { manifest, verifyBytes, verifyInventory } from "./fixtures.ts";
 import { generate } from "./generate.ts";
 import { assertBudget, distribution } from "./metrics.ts";
 import { extract, LIMITS, probe } from "./probe.ts";
-import { NS, parseCompact, parseSaxes, parseXml, textOf, walk } from "./xml.ts";
+import { NS, parseSaxes, parseXml, textOf, walk } from "./xml.ts";
 
 describe.each([
   ["saxes", parseSaxes],
@@ -41,11 +41,6 @@ describe.each([
       expect(() => parse(xml)).toThrow();
     }
   });
-});
-
-it("通常のオブジェクト化では交互に並ぶ図形の順序が失われる", () => {
-  const result = parseCompact("<root><shape id='1'/><picture/><shape id='3'/></root>") as { root: Record<string, unknown> };
-  expect(Object.keys(result.root)).toEqual(["shape", "picture"]);
 });
 
 it("XMLだけを展開してメディアの展開を省き、内容の集計は全展開と一致する", () => {

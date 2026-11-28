@@ -82,7 +82,7 @@ try {
       const candidate = probe(bytes, mode);
       if (mode === "package")
         verifyInventory({ ...fixture, expected: { ...fixture.expected, ...fixture.packageExpected } }, candidate.inventory!);
-      else if (mode !== "xml-compact") verifyInventory({ ...fixture, expected: expected.inventory! }, candidate.inventory!);
+      else verifyInventory({ ...fixture, expected: expected.inventory! }, candidate.inventory!);
       const trials: Sample[] = [];
       for (let i = 0; i < samples; i++) {
         if (browser) {
@@ -134,7 +134,7 @@ try {
       const cold = stats("cold"),
         warm = stats("warm");
       const peakRssMiB = browser ? null : Math.max(...trials.map((trial) => trial.peakRssMiB!));
-      let status = mode === "xml-compact" ? "順序を失うため不採用" : "比較候補";
+      let status = "測定のみ";
       if ((mode === "xml-saxes" || mode === "package") && values.assert) {
         try {
           assertBudget(samples, cold.totalMs!.p95, warm.totalMs!.p95, fixture.budget.readMs, peakRssMiB, fixture.budget.peakRssMiB);

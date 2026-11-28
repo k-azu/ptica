@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { type Inventory, inspect, newInventory } from "./inventory.ts";
 import { packageProbe } from "./package-probe.ts";
-import { parseCompact, parseSaxes, parseXml } from "./xml.ts";
+import { parseSaxes, parseXml } from "./xml.ts";
 
 export const LIMITS = {
   compressedBytes: 100 * 1024 * 1024,
@@ -9,7 +9,7 @@ export const LIMITS = {
   xmlPartBytes: 16 * 1024 * 1024,
   files: 10000,
 };
-export const MODES = ["all-saxes", "xml-saxes", "xml-ordered", "xml-compact", "package"] as const;
+export const MODES = ["all-saxes", "xml-saxes", "xml-ordered", "package"] as const;
 export type Mode = (typeof MODES)[number];
 export const isXml = (name: string) => name.endsWith(".xml") || name.endsWith(".rels");
 
@@ -37,7 +37,7 @@ export function extract(bytes: Uint8Array, xmlOnly: boolean, limits = LIMITS) {
 export type { Inventory } from "./inventory.ts";
 export interface ProbeResult {
   mode: Mode;
-  inventory: Inventory | null;
+  inventory: Inventory;
   archive: { files: number; expandedBytes: number; selectedBytes: number; selectedFiles: number };
   timing: Record<string, number>;
   packageStats?: { xmlParses: number; relationshipParses: number; metadataParts: number; diagnostics: number };
@@ -56,11 +56,6 @@ export function probe(bytes: Uint8Array, mode: Mode = "xml-saxes"): ProbeResult 
     const xml = strFromU8(archive.parts[name]!);
     inventory.xmlBytes += archive.parts[name]!.length;
     const before = performance.now();
-    if (mode === "xml-compact") {
-      parseCompact(xml);
-      parseMs += performance.now() - before;
-      continue;
-    }
     const root = mode.endsWith("saxes") ? parseSaxes(xml) : parseXml(xml);
     parseMs += performance.now() - before;
     const inspectStart = performance.now();
@@ -69,7 +64,7 @@ export function probe(bytes: Uint8Array, mode: Mode = "xml-saxes"): ProbeResult 
   }
   return {
     mode,
-    inventory: mode === "xml-compact" ? null : inventory,
+    inventory,
     archive: {
       files: archive.files,
       expandedBytes: archive.expandedBytes,
