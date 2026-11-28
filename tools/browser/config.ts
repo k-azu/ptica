@@ -6,12 +6,8 @@ import type { ServerName } from "./registry.ts";
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
 export function webServer(name: ServerName): Exclude<NonNullable<PlaywrightTestConfig["webServer"]>, unknown[]> {
-  const command =
-    name === "preview"
-      ? "node tools/import-pptx/preview-server.ts"
-      : `node apps/playground/server.ts${name === "table" ? " packages/ooxml/examples/table-deck.ts" : name === "large" ? " apps/playground/decks/large.ts" : ""}`;
   return {
-    command,
+    command: `node apps/playground/server.ts${name === "table" ? " packages/ooxml/examples/table-deck.ts" : ""}`,
     cwd: root,
     env: { PORT: "0" },
     wait: { stdout: new RegExp(`http://localhost:(?<ptica_${name}_port>\\d+)/`) },

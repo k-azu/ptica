@@ -42,6 +42,10 @@ test("import-pptx-browser-check", async ({ context }) => {
   });
 
   const page = await context.newPage();
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") writes.push(request.url());
+  });
   await page.route("http://cupptx.local/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fixture.pptx") return route.fulfill({ body: Buffer.from(bytes), contentType: "application/octet-stream" });
@@ -87,6 +91,11 @@ test("import-pptx-browser-check", async ({ context }) => {
   assert.equal(result.slides, 2);
   assert.equal(result.assets, 1);
   assert.deepEqual(result.diagnostics, []);
+  await page.evaluate(() => (window as unknown as { importTest: ImportPage }).importTest.selectSlide(1));
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("main img")].some((image) => (image as HTMLImageElement).naturalWidth > 0),
+  );
+  await page.evaluate(() => (window as unknown as { importTest: ImportPage }).importTest.selectSlide(0));
   const session = await page.context().newCDPSession(page);
   // 性能測定ではGCを強制せず、この検査だけで不要な入力文書の保持を調べる。
   await session.send("HeapProfiler.collectGarbage");
@@ -253,6 +262,7 @@ test("import-pptx-browser-check", async ({ context }) => {
   const styleSaved = await page.evaluate(() => (window as unknown as { importTest: ImportPage }).importTest.save());
   assert.deepEqual(loadDocument(new Uint8Array(styleSaved)).deck, afterStyleEdit);
   await page.screenshot({ path: resolve(out, "table-style-edited.png") });
+  assert.deepEqual(writes, []);
   await writeFile(
     resolve(out, "report.json"),
     JSON.stringify(

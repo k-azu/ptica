@@ -1,5 +1,4 @@
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { arch } from "node:os";
 import { basename, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -27,7 +26,6 @@ import { assertRequiredFonts, fileFontMetrics, fontEnvironment, hash } from "./e
 import { exportPowerPoint, type PowerPointReference, readPowerPointReference } from "./powerpoint.ts";
 import { comparisonExitCode, type ReferencePolicy, referencePolicy } from "./reference-policy.ts";
 import { compareRegions, slideRegions } from "./regions.ts";
-import { checkSnapshot, type SnapshotInput, saveSnapshot } from "./snapshot.ts";
 export async function runVisual(args: string[], page?: Page): Promise<number> {
   let exitCode = 0;
   // Web での描画と PowerPoint の描画を比べる。画素は PowerPoint の直接PNG、文字位置は PDF のベクター座標で測る。
@@ -39,8 +37,6 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   //   node tools/visual/run.ts powerpoint <deck.ts> <outDir>               # PowerPoint（COM）で参照を出力して比べる
   //   node tools/visual/run.ts compare   <deck.ts> <reference> <outDir>    # export-powerpoint.ps1 の出力先か PDF と比べる
   //   node tools/visual/run.ts self-test <deck.ts> <outDir>                # 自分の描画を PDF にして比べる（仕組みの確認）
-  //   node tools/visual/run.ts snapshot  <deck.ts> <newBaselineDir>       # 同一環境の画像回帰用の基準を明示的に保存
-  //   node tools/visual/run.ts regression <deck.ts> <baselineDir> <outDir> # 保存した基準とRGBAを完全一致で比較
   //
   // <deck.ts> は `deck`（Deck）と `images`（アセットIDからバイト列）を export するモジュール。
 
@@ -364,13 +360,11 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
   if (values.reference && command !== "compare") throw new Error("--reference は compare でのみ指定できます");
   const policy: ReferencePolicy =
     command === "self-test" ? { kind: "pipeline", label: "画面/PDF経路の検証", required: true } : referencePolicy(values.reference);
-  if (values.limits && (command === "snapshot" || command === "regression"))
-    throw new Error("同一環境の画像回帰では許容値を変更できません");
   const defaults = command === "self-test" ? SELF_TEST_LIMITS : DEFAULT_LIMITS;
   const limits = values.limits ? parseLimits(JSON.parse(readFileSync(values.limits, "utf8")), defaults) : defaults;
-  if (!command || !deckPath || !["pptx", "render", "powerpoint", "compare", "self-test", "snapshot", "regression"].includes(command)) {
+  if (!command || !deckPath || !["pptx", "render", "powerpoint", "compare", "self-test"].includes(command)) {
     console.error(
-      "使い方: run.ts <pptx|render|powerpoint|compare|self-test|snapshot|regression> <deck.ts> ... [--limits 許容値.json] [--reference desktop|web]",
+      "使い方: run.ts <pptx|render|powerpoint|compare|self-test> <deck.ts> ... [--limits 許容値.json] [--reference desktop|web]",
     );
     return 2;
   }
@@ -386,47 +380,6 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
     mkdirSync(resolve(out, ".."), { recursive: true });
     writeFileSync(out, data);
     console.log(`wrote ${out}`);
-  } else if (command === "snapshot" || command === "regression") {
-    const directory = rest[0];
-    if (!directory) throw new Error("基準画像のディレクトリを指定してください");
-    if (!page) throw new Error("描画用ページがありません");
-    await preparePage(page, WIDTH);
-    {
-      await renderLayout(page, mod);
-      const fonts = fontEnvironment(mod.deck, resolve(here, "fonts.conf"));
-      if (fonts.some((f) => "error" in f)) throw new Error("画像回帰にはフォント環境の確認が必要です");
-      const input: SnapshotInput = {
-        deckSha256: hash(JSON.stringify(mod.deck)),
-        assetsSha256: hash(
-          JSON.stringify(
-            Object.entries(mod.images)
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([id, data]) => [id, hash(data)]),
-          ),
-        ),
-        slideIds: mod.deck.slides.map((s) => s.id),
-        environment: {
-          platform: process.platform,
-          arch: arch(),
-          chromium: page.context().browser()?.version(),
-          width: WIDTH,
-          deviceScaleFactor: 1,
-          fonts,
-          fontconfigSha256: hash(readFileSync(resolve(here, "fonts.conf"))),
-        },
-      };
-      const pngs: Uint8Array[] = [];
-      for (const slide of await page.locator(".cx-slide").all()) pngs.push(await slide.screenshot());
-      if (command === "snapshot") {
-        saveSnapshot(resolve(directory), input, pngs);
-        console.log(`画像回帰の基準を保存しました（PowerPoint互換性の保証ではありません）: ${resolve(directory)}`);
-      } else {
-        const output = resolve(rest[1] ?? "out/visual-regression");
-        const report = checkSnapshot(resolve(directory), input, pngs, output);
-        if (!report.passed) exitCode = 1;
-        console.log(`画像回帰: ${report.passed ? "合格" : "不合格"} / ${resolve(output, "report.json")}`);
-      }
-    }
   } else {
     const outDir = resolve(command === "compare" ? (rest[1] ?? "out/visual") : (rest[0] ?? "out/visual"));
     mkdirSync(outDir, { recursive: true });

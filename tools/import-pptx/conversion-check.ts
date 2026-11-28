@@ -1,40 +1,30 @@
 import { strict as assert } from "node:assert";
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
-import { load, manifest, ROOT } from "./fixtures.ts";
-import { LOCAL, loadLocal, localFixtures, prepareLocal } from "./local.ts";
-import { probe } from "./probe.ts";
+import { load, manifest, prepare, verifyInventory } from "./fixtures.ts";
+import { packageInventory, sourceInventory } from "./probe.ts";
 
-const { values } = parseArgs({ options: { "local-source": { type: "string" } } });
-const inputs: { id: string; bytes: Uint8Array; hiddenLayoutPageNumbers?: Record<number, string> | undefined }[] = await Promise.all(
-  (await manifest("all")).map(async (f) => ({ id: f.id, bytes: await load(f), hiddenLayoutPageNumbers: f.hiddenLayoutPageNumbers })),
-);
-if (values["local-source"]) {
-  await prepareLocal(values["local-source"]);
-  for (const fixture of await localFixtures()) inputs.push({ id: fixture.id, bytes: await loadLocal(fixture.file, fixture.sha256) });
-}
-const reports = [];
+const { values } = parseArgs({ options: { fetch: { type: "boolean" } } });
+const fixtures = await manifest();
+await prepare(fixtures, values.fetch ?? false);
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? flatten(e.children) : [e]));
 const texts = (els: SlideElement[]) =>
   flatten(els)
     .flatMap((e) => (e.type === "table" ? e.cells.map((c) => c.text) : e.type === "shape" && e.text ? [e.text] : []))
     .flatMap((text) => text.paragraphs.flatMap((p) => p.inlines.filter((i) => i.type === "text").map((i) => i.text)));
-const out = resolve(ROOT, "out/import-pptx/converted");
-await mkdir(out, { recursive: true });
-for (const input of inputs) {
-  const original = probe(input.bytes).inventory!,
-    start = performance.now(),
-    result = importPptx(input.bytes),
-    ms = performance.now() - start;
+for (const input of fixtures) {
+  const bytes = await load(input);
+  const original = sourceInventory(bytes);
+  verifyInventory(input, original);
+  verifyInventory({ ...input, expected: { ...input.expected, ...input.packageExpected } }, packageInventory(bytes));
+  const result = importPptx(bytes);
   const affected = result.diagnostics.some((d) => d.action === "missing");
   assert.equal(result.deck.slides.length, original.slides);
   if (!affected)
-    for (const [i, part] of openPptxPackage(input.bytes).slides.entries()) {
+    for (const [i, part] of openPptxPackage(bytes).slides.entries()) {
       let explicit = flatten(result.deck.slides[i]!.elements);
       const expectedNumber = input.hiddenLayoutPageNumbers?.[i + 1];
       if (expectedNumber !== undefined) {
@@ -76,23 +66,10 @@ for (const input of inputs) {
     assert.deepEqual(editor.deck, beforeEdit);
     assert.equal(editor.redo()?.ok, true);
   }
-  const exported = exportPptx(result.deck, { resolveAsset: (a) => result.images[a.id]! });
-  await writeFile(resolve(out, `${input.id}.ptica`), saved);
-  await writeFile(resolve(out, `${input.id}.pptx`), exported.data);
-  await writeFile(resolve(out, `${input.id}.json`), JSON.stringify(result.deck));
-  reports.push({
-    id: input.id,
-    ms,
-    slides: result.deck.slides.length,
-    assets: result.deck.assets.length,
-    diagnostics: result.diagnostics,
-    contentStatus: affected ? "代替表示あり・完全変換の合格対象外" : "本文一致・編集・保存確認済み",
-  });
-  console.log(
-    `${input.id}: ${result.deck.slides.length}枚、${result.deck.assets.length}画像、${ms.toFixed(1)}ms、診断${result.diagnostics.length}件`,
-  );
+  const exported = exportPptx(editor.deck, { resolveAsset: (asset) => result.images[asset.id]! });
+  const reopened = importPptx(exported.data);
+  assert.equal(reopened.deck.slides.length, original.slides, input.id);
+  if (first) assert.ok(texts(reopened.deck.slides[0]!.elements).join("").includes("編集確認"), input.id);
+  console.log(input.id);
 }
-await writeFile(
-  resolve(out, "report.json"),
-  `${JSON.stringify({ stage: "P2", scope: "単回の動作確認。速度の合否は別の30回測定で判定", localFiles: values["local-source"] ? LOCAL : undefined, reports }, null, 2)}\n`,
-);
+console.log(`Verified ${fixtures.length} pinned PPTX inputs.`);

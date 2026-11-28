@@ -21,7 +21,7 @@ const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => r
 const flatten = (els: SlideElement[]): SlideElement[] => els.flatMap((el) => (el.type === "group" ? flatten(el.children) : [el]));
 
 const api = {
-  async run(bytes: Uint8Array, options: { trace?: boolean } = {}) {
+  async run(bytes: Uint8Array) {
     cancelPending?.();
     const request = ++generation;
     let canceled = false;
@@ -38,25 +38,6 @@ const api = {
     const nextUrls: Record<string, string> = {};
     const staging = document.createElement("div");
     staging.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none";
-    const started = performance.now();
-    if (options.trace) performance.mark(`import:${request}:converting`);
-    const tasks: number[] = [];
-    const taskEntries: { start: number; duration: number }[] = [];
-    const markers = [{ time: started, phase: "converting" }];
-    const mark = (nextPhase: string) => {
-      phase = nextPhase;
-      markers.push({ time: performance.now(), phase: nextPhase });
-      if (options.trace) performance.mark(`import:${request}:${nextPhase}`);
-    };
-    const collect = (e: PerformanceEntry) => {
-      if (e.startTime + e.duration < started) return;
-      tasks.push(e.duration);
-      taskEntries.push({ start: e.startTime, duration: e.duration });
-    };
-    const observer = new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) collect(e);
-    });
-    observer.observe({ type: "longtask" });
     const worker = new Worker("/import-worker.js", { type: "module" });
     phase = "converting";
     cancelPending = () => {
@@ -65,7 +46,7 @@ const api = {
       rejectWorker?.(new Error("インポートをキャンセルしました"));
     };
     try {
-      const { result, convertMs } = await new Promise<{ result: ImportResult; convertMs: number }>((resolve, reject) => {
+      const result = await new Promise<ImportResult>((resolve, reject) => {
         rejectWorker = reject;
         let pending: ImportResult | undefined;
         worker.onerror = (event) => reject(new Error(event.message));
@@ -76,7 +57,7 @@ const api = {
           else if (data.type === "start") pending = data.result;
           else if (!pending) reject(new Error("Workerの変換結果の順序が不正です"));
           else if (data.type === "slides") pending.deck.slides.push(...data.slides);
-          else resolve({ result: pending, convertMs: data.convertMs });
+          else resolve(pending);
         };
         worker.postMessage(bytes, [bytes.buffer]);
       });
@@ -87,22 +68,11 @@ const api = {
       worker.onmessageerror = null;
       // 描画のコールバックにresultを残すと、Editorへコピー済みの入力文書も保持される。
       const { images, diagnostics } = result;
-      const received = performance.now();
       check();
-      mark("initializing");
-      let resumed = performance.now(),
-        maxEditorChunkMs = 0;
-      const next = await Editor.create(result.deck, {
-          yieldControl: async () => {
-            maxEditorChunkMs = Math.max(maxEditorChunkMs, performance.now() - resumed);
-            await yieldControl();
-            resumed = performance.now();
-          },
-        }),
-        initialized = performance.now();
-      maxEditorChunkMs = Math.max(maxEditorChunkMs, initialized - resumed);
+      phase = "initializing";
+      const next = await Editor.create(result.deck, { yieldControl });
       await yieldControl();
-      mark("rendering");
+      phase = "rendering";
       const view = createSlideView({
         width: 1280,
         resolveAssetUrl: (asset) =>
@@ -130,7 +100,7 @@ const api = {
       host.replaceChildren(view.element);
       committed = true;
       cancelPending = undefined;
-      mark("ready");
+      phase = "ready";
       let slideIndex = 0;
       const render = () => {
         if (editing?.busy) return;
@@ -163,34 +133,10 @@ const api = {
       };
       await frame();
       await frame();
-      const ready = performance.now();
-      await turn();
-      for (const e of observer.takeRecords()) if (e.startTime <= ready) collect(e);
       const elements = next.deck.slides.flatMap((s) => flatten(s.elements));
       return {
-        convertMs,
-        transferAndStartupMs: received - started - convertMs,
-        editorMs: initialized - received,
-        maxEditorChunkMs,
-        renderMs: ready - initialized,
-        readyMs: ready - started,
-        maxLongTaskMs: Math.max(0, ...tasks),
-        longTasks: taskEntries.map((task) => ({
-          duration: task.duration,
-          phases: markers
-            .filter((m, i) => m.time <= task.start + task.duration && (markers[i + 1]?.time ?? Infinity) >= task.start)
-            .map((m) => m.phase),
-        })),
         slides: next.deck.slides.length,
         assets: next.deck.assets.length,
-        characters: elements
-          .flatMap((e) => (e.type === "table" ? e.cells.map((cell) => cell.text) : e.type === "shape" && e.text ? [e.text] : []))
-          .reduce(
-            (sum, text) =>
-              sum +
-              text.paragraphs.reduce((n, p) => n + p.inlines.reduce((m, i) => m + (i.type === "text" ? [...i.text].length : 0), 0), 0),
-            0,
-          ),
         diagnostics,
         firstTextId: elements.find((e) => e.type === "shape" && e.text)?.id ?? null,
       };
@@ -202,7 +148,6 @@ const api = {
         cancelPending = undefined;
         if (!committed) phase = "idle";
       }
-      observer.disconnect();
     }
   },
   cancel() {

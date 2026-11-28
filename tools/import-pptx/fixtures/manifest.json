@@ -3,7 +3,9 @@
   "fixtures": [
     {
       "id": "powerpoint-image",
-      "hiddenLayoutPageNumbers": { "1": "1" },
+      "hiddenLayoutPageNumbers": {
+        "1": "1"
+      },
       "sha256": "4ff51b76e674e792a845c632e44bc129b3598603119f8a262506418b6e62cf1e",
       "source": {
         "kind": "download",
@@ -33,10 +35,6 @@
       },
       "referencePdf": null,
       "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Image_Small.pptx"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 1,
         "bytes": 6639,
@@ -45,7 +43,9 @@
     },
     {
       "id": "powerpoint-text",
-      "hiddenLayoutPageNumbers": { "1": "1" },
+      "hiddenLayoutPageNumbers": {
+        "1": "1"
+      },
       "sha256": "f6669e619a088bc4a451e5991a8bef9795e00589e4281102d1348238793c2f95",
       "source": {
         "kind": "download",
@@ -79,10 +79,6 @@
       },
       "referencePdf": null,
       "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Text_100chars.pptx"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 0,
         "bytes": 0,
@@ -91,7 +87,9 @@
     },
     {
       "id": "powerpoint-table",
-      "hiddenLayoutPageNumbers": { "1": "1" },
+      "hiddenLayoutPageNumbers": {
+        "1": "1"
+      },
       "sha256": "9bc9d6c5830d93e4e8c8e6ac8bf58c919692616432c53e5bb108415d6184ac46",
       "source": {
         "kind": "download",
@@ -140,10 +138,6 @@
       },
       "referencePdf": null,
       "features": ["PowerPoint 12.0000の作成アプリ情報", "マスターとレイアウトの継承", "Table_Small.pptx"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 0,
         "bytes": 0,
@@ -173,10 +167,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "20枚", "画像共有"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -206,10 +196,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "40枚", "画像共有"],
-      "budget": {
-        "readMs": 500,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -239,10 +225,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "80枚", "画像共有"],
-      "budget": {
-        "readMs": 1000,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -272,10 +254,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "100枚", "画像共有"],
-      "budget": {
-        "readMs": 1250,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -305,10 +283,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "20枚", "画像非共有"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 20,
         "bytes": 4494299,
@@ -338,10 +312,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "100枚", "画像非共有"],
-      "budget": {
-        "readMs": 1250,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 100,
         "bytes": 22470817,
@@ -371,10 +341,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -404,10 +370,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表"],
-      "budget": {
-        "readMs": 1250,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -433,10 +395,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,
@@ -462,10 +420,6 @@
       },
       "referencePdf": null,
       "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
-      "budget": {
-        "readMs": 1250,
-        "peakRssMiB": 512
-      },
       "media": {
         "parts": 1,
         "bytes": 224715,

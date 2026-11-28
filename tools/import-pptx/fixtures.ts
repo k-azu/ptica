@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { type GeneratedCase, generate } from "./generate.ts";
 import { groupTextCase } from "./group-text-case.ts";
 import { inheritanceCase } from "./inheritance-case.ts";
+import type { Inventory } from "./inventory.ts";
 import { layoutCase } from "./layout-case.ts";
-import type { Inventory } from "./probe.ts";
 import { tableStyleCase } from "./table-style-case.ts";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -25,27 +25,23 @@ export interface Fixture {
     | { kind: "table-style"; slides: number };
   expected: Partial<Inventory>;
   packageExpected?: Partial<Inventory>;
-  referencePdf: string | null;
   hiddenLayoutPageNumbers?: Record<number, string>;
-  features: string[];
-  media: { parts: number; bytes: number; logicalPixels: number };
-  budget: { readMs: number; peakRssMiB: number };
 }
 
-export async function manifest(extra?: "inheritance" | "layout" | "all"): Promise<Fixture[]> {
-  const value = JSON.parse(await readFile(new URL("fixtures/manifest.json", import.meta.url), "utf8")) as { fixtures: Fixture[] };
-  if (extra === "inheritance" || extra === "all")
-    value.fixtures.push(...JSON.parse(await readFile(new URL("fixtures/inheritance.json", import.meta.url), "utf8")).fixtures);
-  if (extra === "layout" || extra === "all")
-    value.fixtures.push(...JSON.parse(await readFile(new URL("fixtures/layout.json", import.meta.url), "utf8")).fixtures);
-  if (!Array.isArray(value.fixtures) || value.fixtures.length === 0) throw new Error("評価資料のmanifestが空です");
+export async function manifest(): Promise<Fixture[]> {
+  const fixtures: Fixture[] = [];
+  for (const file of ["manifest", "inheritance", "layout"]) {
+    const manifest = JSON.parse(await readFile(new URL(`fixtures/${file}.json`, import.meta.url), "utf8"));
+    fixtures.push(...manifest.fixtures);
+  }
+  if (!fixtures.length) throw new Error("評価資料のmanifestが空です");
   const ids = new Set<string>();
-  for (const fixture of value.fixtures) {
+  for (const fixture of fixtures) {
     if (!/^[a-z0-9-]+$/.test(fixture.id) || ids.has(fixture.id) || !/^[0-9a-f]{64}$/.test(fixture.sha256))
       throw new Error("資料ID・ハッシュが不正です");
     ids.add(fixture.id);
   }
-  return value.fixtures;
+  return fixtures;
 }
 
 export function verifyBytes(fixture: Fixture, bytes: Uint8Array): void {
@@ -54,7 +50,7 @@ export function verifyBytes(fixture: Fixture, bytes: Uint8Array): void {
 
 export async function load(fixture: Fixture): Promise<Uint8Array> {
   const bytes = await readFile(resolve(DATA, `${fixture.id}.pptx`)).catch(() => {
-    throw new Error(`資料がありません: ${fixture.id}。pnpm import-pptx-prepare --fetch --inheritance --layout を実行してください`);
+    throw new Error(`資料がありません: ${fixture.id}。pnpm import-pptx-check --fetch を実行してください`);
   });
   verifyBytes(fixture, bytes);
   return bytes;

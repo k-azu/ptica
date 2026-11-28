@@ -21,7 +21,7 @@ test("complexity-check", async ({ context, browser }) => {
   // 強制レイアウトの回数、レイアウトをやり直した数（Chromeのトレースの dirtyObjects）、スタイルを再計算した要素数、
   // キャンバスのDOMの変更数を比べる。変わっていない要素の描き直しや、レイアウト・スタイルの無効化がスライド全体へ
   // 広がる劣化を捕まえる。JSの側でDOMや文書を走査する仕事（querySelectorAll・文書全体の検証など）は、これらの
-  // 数に表れないので捕まえられない。それは基準マシンの perf-check・scale-check の時間で測る。
+  // 数に表れないので捕まえられない。それは基準マシンの scale-check の時間で測る。
 
   interface Work {
     /** 強制レイアウトの回数。 */

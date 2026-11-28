@@ -20,7 +20,7 @@ export const measurementFonts = {
 export function serverURL(name: ServerName): string {
   const port = process.env[`PTICA_${name.toUpperCase()}_PORT`];
   if (!port || !/^\d+$/.test(port)) throw new Error(`検証用サーバーが起動していません: ${name}`);
-  return `http://localhost:${port}/${name === "preview" ? "" : "?zoom=actual"}`;
+  return `http://localhost:${port}/?zoom=actual`;
 }
 
 /** 既存の検証CLIの引数を、Playwright自身の引数と分けて渡す。 */

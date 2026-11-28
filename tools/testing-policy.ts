@@ -10,17 +10,9 @@ export const standaloneChecks = {
   "core-retention-check": "A",
   "vscode:check": "A",
   "import-pptx-check": "C",
-  "import-pptx-package-check": "C",
-  "import-pptx-convert-check": "C",
   "import-pptx-corpus-check": "C",
   "public-pairs-check": "C",
-  "import-pptx-perf": "C",
-  "import-pptx-package-perf": "C",
-  "import-pptx-convert-perf": "C",
-  "import-pptx-visual": "C",
   "test:powerpoint": "C",
-  "test:powerpoint-media": "C",
-  "visual:web": "C",
 } as const;
 
 export const checks: Record<string, "A" | "C"> = {

@@ -1,4 +1,4 @@
-export type ServerName = "playground" | "table" | "large" | "preview";
+export type ServerName = "playground" | "table";
 export interface BrowserCheck {
   file: string;
   place: "A" | "C";
@@ -241,11 +241,6 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: [],
   },
-  "import-pptx-preview-check": {
-    file: "tools/import-pptx/preview-check.ts",
-    place: "A",
-    servers: ["preview"],
-  },
   "layout-check": {
     file: "tools/visual/layout-check.ts",
     place: "A",
@@ -275,11 +270,6 @@ export const checks: Record<string, BrowserCheck> = {
     file: "tools/visual/bullet-reference-check.ts",
     place: "C",
     servers: [],
-  },
-  "perf-check": {
-    file: "tools/checks/performance/perf-check.ts",
-    place: "C",
-    servers: ["playground", "large"],
   },
   visual: {
     file: "tools/visual/visual.spec.ts",

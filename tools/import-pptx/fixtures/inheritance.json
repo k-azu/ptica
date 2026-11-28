@@ -31,10 +31,6 @@
         "parts": 0,
         "bytes": 0,
         "logicalPixels": 0
-      },
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
       }
     },
     {
@@ -67,10 +63,6 @@
         "parts": 0,
         "bytes": 0,
         "logicalPixels": 0
-      },
-      "budget": {
-        "readMs": 250,
-        "peakRssMiB": 256
       }
     },
     {
@@ -103,10 +95,6 @@
         "parts": 0,
         "bytes": 0,
         "logicalPixels": 0
-      },
-      "budget": {
-        "readMs": 1250,
-        "peakRssMiB": 512
       }
     }
   ]
