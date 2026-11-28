@@ -57,6 +57,7 @@ describe("PowerPointの出力の読み込み", () => {
     expect(() => parsePowerPointReference(output({ slides }), directory, () => true)).toThrow("順序");
   });
   it("比較元PPTXを確かめられない出力を拒否する", () => {
+    expect(() => parsePowerPointReference(output({ powerpoint: undefined }), directory, () => true)).toThrow("PowerPoint version");
     expect(() => parsePowerPointReference(output({ pptxSha256: undefined }), directory, () => true)).toThrow("ハッシュ");
     expect(() => parsePowerPointReference(output({ kind: "other" }), directory, () => true)).toThrow("直接PNG");
   });

@@ -90,6 +90,7 @@ export function parsePowerPointReference(
   if (typeof json.pdf !== "string") throw new Error("PowerPointのPDF出力がありません。export-powerpoint.ps1 で出力し直してください");
   const { pptxSha256, width, height, powerpoint } = json;
   if (typeof pptxSha256 !== "string" || !/^[0-9a-f]{64}$/u.test(pptxSha256)) throw new Error("比較元PPTXのハッシュがありません");
+  if (typeof powerpoint !== "string" || !powerpoint.trim()) throw new Error("Missing PowerPoint version in desktop reference");
   if (!Number.isInteger(width) || !Number.isInteger(height)) throw new Error("PowerPointの出力の寸法が不正です");
   const slides = json.slides as { page: number; file: string }[] | undefined;
   if (!Array.isArray(slides) || slides.length === 0) throw new Error("PowerPointの出力にスライドがありません");
@@ -99,7 +100,7 @@ export function parsePowerPointReference(
   });
   const pdf = resolve(directory, json.pdf);
   for (const path of [...pngs, pdf]) if (!exists(path)) throw new Error(`PowerPointの出力がありません: ${path}`);
-  return { pptxSha256, powerpoint: String(powerpoint), width: width as number, height: height as number, pngs, pdf };
+  return { pptxSha256, powerpoint, width: width as number, height: height as number, pngs, pdf };
 }
 
 /** PPTXをPowerPointで開き、直接PNG・PDF・行位置を新しいディレクトリへ出力する。 */

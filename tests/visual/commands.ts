@@ -24,7 +24,7 @@ import {
 } from "./compare.ts";
 import { assertRequiredFonts, fileFontMetrics, fontEnvironment, hash } from "./environment.ts";
 import { exportPowerPoint, type PowerPointReference, readPowerPointReference } from "./powerpoint.ts";
-import { comparisonExitCode, type ReferencePolicy, referencePolicy } from "./reference-policy.ts";
+import { checkReferenceFormat, comparisonExitCode, type ReferencePolicy, referencePolicy } from "./reference-policy.ts";
 import { compareRegions, slideRegions } from "./regions.ts";
 export async function runVisual(args: string[], page?: Page): Promise<number> {
   let exitCode = 0;
@@ -132,7 +132,9 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   }
 
   function loadReference(mod: DeckModule, path: string): Reference {
-    return statSync(path).isDirectory() ? powerPointReference(mod, readPowerPointReference(resolve(path))) : { pdf: readFileSync(path) };
+    const directory = statSync(path).isDirectory();
+    checkReferenceFormat(policy, directory);
+    return directory ? powerPointReference(mod, readPowerPointReference(resolve(path))) : { pdf: readFileSync(path) };
   }
 
   function pixelDiff(a: string, b: string, out: string) {
@@ -210,8 +212,10 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       resolve(outDir, "report.json"),
       JSON.stringify(
         {
-          formatVersion: 4,
-          kind: command === "self-test" ? "pipeline-self-test" : "powerpoint-compatibility",
+          formatVersion: 5,
+          kind: { desktop: "desktop-slide-rendering", pdf: "pdf-print-layout", web: "web-print-layout", pipeline: "pipeline-self-test" }[
+            policy.kind
+          ],
           metadata,
           reference: policy,
           limits,
@@ -250,7 +254,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
         resolve(outDir, "report.json"),
         JSON.stringify(
           {
-            formatVersion: 4,
+            formatVersion: 5,
             passed: false,
             reference: policy,
             limits,
@@ -364,7 +368,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
   const limits = values.limits ? parseLimits(JSON.parse(readFileSync(values.limits, "utf8")), defaults) : defaults;
   if (!command || !deckPath || !["pptx", "render", "powerpoint", "compare", "self-test"].includes(command)) {
     console.error(
-      "使い方: run.ts <pptx|render|powerpoint|compare|self-test> <deck.ts> ... [--limits 許容値.json] [--reference desktop|web]",
+      "使い方: run.ts <pptx|render|powerpoint|compare|self-test> <deck.ts> ... [--limits 許容値.json] [--reference desktop|pdf|web]",
     );
     return 2;
   }

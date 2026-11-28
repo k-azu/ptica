@@ -108,13 +108,15 @@ for (const pair of pairs) {
     stage = "compare";
     const processResult = spawnSync(
       process.execPath,
-      [resolve(root, "tests/visual/run.ts"), "compare", modulePath, resolve(source, pair.pdf.file), directory, "--reference", "desktop"],
+      [resolve(root, "tests/visual/run.ts"), "compare", modulePath, resolve(source, pair.pdf.file), directory, "--reference", "pdf"],
       { cwd: root, encoding: "utf8", timeout: 600000, maxBuffer: 32 * 1024 * 1024 },
     );
     await writeFile(resolve(directory, "compare.log"), `${processResult.stdout ?? ""}\n${processResult.stderr ?? ""}`);
     result.exitCode = processResult.status;
     if (processResult.error) throw processResult.error;
     const report = JSON.parse(await readFile(resolve(directory, "report.json"), "utf8"));
+    if (report.kind !== "pdf-print-layout" || report.metadata?.referenceSha256 !== pair.pdf.sha256)
+      throw new Error("The comparison report does not identify the pinned publisher PDF.");
     result.completed = Array.isArray(report.slides) && report.slides.length === pair.pages;
     result.passed = result.completed && report.passed && processResult.status === 0 && activeSubstitutions.length === 0;
     result.visualPassed = report.passed;

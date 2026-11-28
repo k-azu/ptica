@@ -1,14 +1,22 @@
 export interface ReferencePolicy {
-  kind: "desktop" | "web" | "pipeline";
+  kind: "desktop" | "pdf" | "web" | "pipeline";
   label: string;
   required: boolean;
 }
 
-/** PowerPoint互換性の合否はデスクトップ版を正とする。Web版は計測結果だけを残す。 */
 export function referencePolicy(value = "desktop"): ReferencePolicy {
-  if (value === "desktop") return { kind: "desktop", label: "PowerPointデスクトップ版（主基準）", required: true };
-  if (value === "web") return { kind: "web", label: "PowerPoint Web版（参考・合否対象外）", required: false };
-  throw new Error(`参照の種類は desktop または web を指定してください: ${value}`);
+  if (value === "desktop") return { kind: "desktop", label: "Desktop PowerPoint slide PNG and PDF", required: true };
+  if (value === "pdf") return { kind: "pdf", label: "Reference PDF (print layout)", required: true };
+  if (value === "web") return { kind: "web", label: "PowerPoint for the web PDF (advisory)", required: false };
+  throw new Error(`Unknown reference "${value}". Select desktop, pdf or web.`);
+}
+
+export function checkReferenceFormat(policy: ReferencePolicy, directory: boolean): void {
+  if (directory !== (policy.kind === "desktop")) {
+    throw new Error(
+      "Desktop comparisons require the PowerPoint export directory for the exact PPTX. For a PDF file, select --reference pdf or web.",
+    );
+  }
 }
 
 export function comparisonExitCode(passed: boolean, policy: ReferencePolicy): number {

@@ -8,6 +8,7 @@ import { referencePolicy } from "./reference-policy.ts";
 
 const { values } = parseArgs({ options: { reference: { type: "string", default: "desktop" } } });
 const policy = referencePolicy(values.reference);
+if (policy.kind !== "desktop" && policy.kind !== "web") throw new Error("Choose desktop or web for the PowerPoint suite.");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 let failed = false;
 // 新しいフォントの参照はデスクトップ版を必須にする。Web版は既存の2コーパスを参考として維持する。
