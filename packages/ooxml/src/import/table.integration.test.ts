@@ -111,6 +111,31 @@ describe("ネイティブ表の取り込み", () => {
     expect(result.table.cells).toHaveLength(3);
     expect(result.diagnostics).toMatchObject([{ code: "unsupported-merged-cell-style", action: "approximated" }]);
   });
+  it("reports a differing continuation border in a horizontal merge and retains the anchor border", () => {
+    // digital-workshop, slide 24: the two physical cells specify different left borders.
+    const row = (continuationColor: string) => {
+      const bordered = (text: string, attrs: string, color: string) =>
+        cell(text, attrs).replace(
+          "<a:tcPr />",
+          `<a:tcPr><a:lnL w="12700"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:lnL></a:tcPr>`,
+        );
+      return frame(
+        `<a:tr h="2000000">${bordered("anchor", 'gridSpan="2"', "123456")}${bordered("", 'hMerge="1"', continuationColor)}${cell("next")}</a:tr>`,
+      );
+    };
+    const control = first(fixture(row("123456")));
+    expect(control.diagnostics).toEqual([]);
+    const changed = first(fixture(row("654321")));
+    expect(changed.diagnostics).toMatchObject([
+      { code: "unsupported-merged-cell-style", action: "approximated", source: { slideNumber: 1 } },
+    ]);
+    expect(changed.table.cells).toEqual(control.table.cells);
+    expect(changed.table.cells.map((c) => [c.column, c.columnSpan])).toEqual([
+      [0, 2],
+      [2, 1],
+    ]);
+    expect(changed.table.cells[0]!.borders.left).toMatchObject({ color: { value: "123456" } });
+  });
   it.each([
     (x: string) => x.replace('gridSpan="2"', 'gridSpan="4"'),
     (x: string) => x.replace('rowSpan="2"', 'rowSpan="0"'),
