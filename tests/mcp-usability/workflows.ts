@@ -20,6 +20,8 @@ import {
 import { addBriefingTemplate, briefingRequest, gradeBriefing } from "./briefing.ts";
 export const workflowRequests = {
   "template-briefing": briefingRequest,
+  "inventory-table":
+    "Below the Support volume heading, add one editable table with columns “Code” and “Units”. The records are 0017 with 1240 units, 0042 with 0, and 2026 with 17850. Preserve the codes exactly, display counts with comma thousands separators, right-align the counts, and keep the headers and codes left-aligned. Leave the rest of the deck unchanged.",
   "precise-cell":
     "On Support volume, change the Forecast for April from 42 to 47 in the table. Keep the small “tickets” label, its formatting, and all other numbers as they are.",
   "linked-data":
@@ -106,6 +108,32 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string
   const expected = structuredClone(before);
   if (task === "template-briefing") return gradeBriefing(before, after);
   if (task === "extend-flow") return gradeFlow(before, after);
+  if (task === "inventory-table") {
+    const slide = after.slides.find((s) => s.id === "support");
+    const table = slide?.elements.find((e) => e.type === "table");
+    const heading = before.slides[0]!.elements[0]!.frame;
+    if (!slide || !table || table.rows.length !== 4 || table.columns.length !== 2)
+      return ["Expected one editable four-row, two-column table."];
+    const { x, y, cx, cy } = table.frame;
+    if (x < 0 || y < heading.y + heading.cy || cx <= 0 || cy <= 0 || x + cx > before.slideSize.cx || y + cy > before.slideSize.cy)
+      return ["Place the table below the heading and inside the slide."];
+    const rows = [
+      ["Code", "Units"],
+      ["0017", "1,240"],
+      ["0042", "0"],
+      ["2026", "17,850"],
+    ];
+    for (const [r, row] of rows.entries())
+      for (const [c, value] of row.entries()) {
+        const p = tableCellAt(table, r, c)?.text.paragraphs;
+        if (!p || p.map((line) => line.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n") !== value)
+          return ["The table values or displayed number format differ from the request."];
+        if (p.some((line) => line.align !== (r > 0 && c === 1 ? "right" : "left")))
+          return ["Check the horizontal alignment of headers, codes and counts."];
+      }
+    expected.slides[0]!.elements.splice(slide.elements.indexOf(table), 0, table);
+    return compare(expected, after, "Keep all existing content unchanged.");
+  }
   if (task === "select-document") {
     firstRun(shapeText(expected, "status")).text = "Final";
     return compare(expected, after, "Only the second-quarter cover status may change, with its style preserved.");

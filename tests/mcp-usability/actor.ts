@@ -130,6 +130,30 @@ async function reference(task: Task, server: { command: string; args: string[] }
     let view = await read();
     const propose = (edits: unknown[], expectedError = false) =>
       call("propose_edits", { document, baseVersion: view.version, label: "Support review", edits }, expectedError);
+    if (task === "inventory-table")
+      return (
+        await propose([
+          {
+            type: "addTable",
+            id: "stock",
+            slideId: "support",
+            rect: { x: 48, y: 110, width: 600, height: 180 },
+            values: [
+              ["Code", "Units"],
+              ["0017", "1,240"],
+              ["0042", "0"],
+              ["2026", "17,850"],
+            ],
+            align: "left",
+            preset: "header",
+          },
+          {
+            type: "setParagraphStyle",
+            target: { elementId: "stock", cellRange: { row: 1, column: 1, rowSpan: 3, columnSpan: 1 } },
+            props: { align: "right" },
+          },
+        ])
+      ).proposalId;
     if (task === "template-briefing")
       return (
         await propose([
