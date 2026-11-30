@@ -5,6 +5,7 @@ import {
   createFrame,
   createParagraph,
   createShape,
+  createTable,
   createTextBody,
   createTextRun,
   type Deck,
@@ -158,4 +159,30 @@ it("rejects a look-alike title, overlapping sections and damage to an earlier sl
   right.frame.x = points(365);
   after.slides[0]!.notes = "Lost";
   expect(grade("template-briefing", before, after)).not.toEqual([]);
+});
+
+it("rejects an ungrouped count, a lost leading zero and a right-aligned header independently", () => {
+  const before = fixture("inventory-table"),
+    after = structuredClone(before);
+  const table = createTable("arbitrary", createFrame(points(50), points(110), points(500), points(160)), 4, 2);
+  after.slides[0]!.elements.push(table);
+  const values = ["Code", "Units", "0017", "1,240", "0042", "0", "2026", "17,850"];
+  for (const [i, cell] of table.cells.entries()) {
+    const p = createParagraph([createTextRun(values[i]!)]);
+    p.align = cell.row > 0 && cell.column === 1 ? "right" : "left";
+    cell.text = createTextBody([p]);
+  }
+  expect(grade("inventory-table", before, after)).toEqual([]);
+  for (const [index, value] of [
+    [2, "17"],
+    [3, "1240"],
+  ] as const) {
+    const run = table.cells[index]!.text.paragraphs[0]!.inlines[0]!;
+    if (run.type !== "text") throw new Error("Expected editable text.");
+    run.text = value;
+    expect(grade("inventory-table", before, after)).not.toEqual([]);
+    run.text = values[index]!;
+  }
+  table.cells[1]!.text.paragraphs[0]!.align = "right";
+  expect(grade("inventory-table", before, after)).not.toEqual([]);
 });

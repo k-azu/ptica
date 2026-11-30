@@ -151,3 +151,39 @@ it("formats all paragraphs in a rectangular range without changing the header, a
     expect(cell).toEqual(original);
   }
 });
+
+it.each(["plain", "header", "banded"] as const)("applies requested column styles only to data rows of a %s table", (preset) => {
+  const { tools, result } = setup({
+    ...table,
+    preset,
+    columnWidths: undefined,
+    align: "center",
+    values: [
+      ["Code", 2026, "Other"],
+      ["0017", -1240.056789, "007"],
+      ["0042", 0, null],
+      ["1234", "001234", 1240],
+      ["last", null, ""],
+    ],
+    columnStyles: [null, { align: "right", groupThousands: true }, null],
+  });
+  expect(result.isError, result.content).toBe(false);
+  const el = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
+  if (el.type !== "table") throw new Error("Expected a native table.");
+  const cells = el.cells.map((c) => ({
+    value: c.text.paragraphs[0]!.inlines.map((i) => (i.type === "text" ? i.text : "")).join(""),
+    align: c.text.paragraphs[0]!.align,
+  }));
+  const body = cells.filter((_, i) => i % 3 === 1);
+  expect(body.map((c) => c.value)).toEqual([preset === "plain" ? "2,026" : "2026", "-1,240.056789", "0", "001234", ""]);
+  expect(body.map((c) => c.align)).toEqual([preset === "plain" ? "right" : "center", "right", "right", "right", "right"]);
+  expect(cells[3]).toEqual({ value: "0017", align: "center" });
+  expect(cells[11]).toEqual({ value: "1240", align: "center" });
+});
+
+it("rejects column styles with the wrong column count without staging a partial table", () => {
+  const { result, tools } = setup({ ...table, columnStyles: [{ align: "right" }] });
+  expect(result.isError).toBe(true);
+  expect(result.content).toContain("columnStyles");
+  expect(tools.pending()).toHaveLength(0);
+});

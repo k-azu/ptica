@@ -18,6 +18,10 @@ import { Type } from "typebox";
 import { ContentFont, contentFonts, textPlacement, textPlacementProps } from "./content-format.ts";
 import type { Command } from "./definitions.ts";
 
+const horizontalAlign = Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")]);
+// Group the displayed digits without rounding fractional quantities or interpreting text identifiers.
+const groupedNumber = new Intl.NumberFormat("en-US", { useGrouping: true, maximumSignificantDigits: 21 });
+
 export const tableContentProperties = {
   rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   columns: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -37,7 +41,31 @@ export const tableContentProperties = {
   preset: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("header"), Type.Literal("banded")])),
   fontSize: Type.Optional(Type.Number({ minimum: 1, maximum: 4000, description: "Font size in points for all cells" })),
   fontFamily: Type.Optional(ContentFont),
-  align: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")])),
+  align: Type.Optional(horizontalAlign),
+  columnStyles: Type.Optional(
+    Type.Array(
+      Type.Union([
+        Type.Null(),
+        Type.Object(
+          {
+            align: Type.Optional(horizontalAlign),
+            groupThousands: Type.Optional(
+              Type.Boolean({
+                description: "Use comma grouping for numeric inputs. Strings are preserved verbatim. The result is editable cell text.",
+              }),
+            ),
+          },
+          { additionalProperties: false, minProperties: 1 },
+        ),
+      ]),
+      {
+        minItems: 1,
+        maxItems: 100,
+        description:
+          "One entry per column, or null to inherit table formatting. Applies to data rows, excluding the first row of header and banded presets.",
+      },
+    ),
+  ),
   ...textPlacement,
 };
 
@@ -52,6 +80,8 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
       "invalid-table",
       "Each row in values must have the same length. If supplied, rows and columns must match the array dimensions.",
     );
+  if (edit.columnStyles && edit.columnStyles.length !== columns)
+    throw new OperationError("invalid-table", `Supply one columnStyles entry per column (${columns}). Use null to inherit.`);
   const widths = edit.columnWidths?.map(points);
   if (widths && (widths.length !== columns || Math.abs(widths.reduce((a, b) => a + b, 0) - frame.cx) > columns))
     throw new OperationError("invalid-table", `Supply columnWidths for ${columns} columns totaling ${frame.cx / 12700} points.`);
@@ -77,9 +107,11 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
         ...(edit.fontFamily !== undefined ? { fonts: contentFonts(edit.fontFamily) } : {}),
       };
       const value = values?.[cell.row]?.[cell.column];
-      const lines = String(value ?? "")
-        .replace(/\r\n?/gu, "\n")
-        .split("\n");
+      const header = cell.row === 0 && (edit.preset === "header" || edit.preset === "banded");
+      const column = header ? undefined : edit.columnStyles?.[cell.column];
+      const align = column?.align ?? edit.align;
+      const display = typeof value === "number" && column?.groupThousands ? groupedNumber.format(value) : String(value ?? "");
+      const lines = display.replace(/\r\n?/gu, "\n").split("\n");
       return {
         ...cell,
         text: {
@@ -89,7 +121,7 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
             ...original,
             inlines: line ? [createTextRun(line, style)] : [],
             endStyle: style,
-            ...(edit.align !== undefined ? { align: edit.align } : {}),
+            ...(align !== undefined ? { align } : {}),
           })),
         },
       };

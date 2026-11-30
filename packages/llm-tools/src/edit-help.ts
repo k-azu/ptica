@@ -143,9 +143,10 @@ const examples: { [K in (Command | Op)["type"]]: Extract<Command | Op, { type: K
     rect: { x: 48, y: 120, width: 624, height: 160 },
     values: [
       ["Process", "Responses", "Average", "Reduction"],
-      ["Identify the problem", 69, "52.5 to 37.5 minutes", "28.6%"],
+      ["Identify the problem", 1240, "52.5 to 37.5 minutes", "28.6%"],
     ],
     columnWidths: [160, 64, 280, 120],
+    columnStyles: [null, { align: "right", groupThousands: true }, null, null],
     preset: "header",
     fontSize: 17,
     verticalAlign: "middle",

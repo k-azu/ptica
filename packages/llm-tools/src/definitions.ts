@@ -428,7 +428,7 @@ export const COMMANDS = {
       rect: Type.Omit(Rect, ["rotation"], { additionalProperties: false, description: "Position and size in points" }),
       ...tableContentProperties,
     },
-    "Create a native table for data organized in rows and columns. Supply a rectangular values array of strings, numbers, or nulls, or specify rows and columns. columnWidths, fontSize, and insets use points. Presets are plain, header, and banded. The last two have one header row. Cell IDs use <tableId>.r<row>c<column>, indexed from zero.",
+    "Create a native table for data organized in rows and columns. Supply a rectangular values array of strings, numbers, or nulls, or specify rows and columns. columnWidths, fontSize, and insets use points. Presets are plain, header, and banded. The last two have one header row. Use columnStyles for data-column alignment and comma grouping at creation. Cell IDs use <tableId>.r<row>c<column>, indexed from zero.",
   ),
   addImage: command(
     { type: Type.Literal("addImage"), ...destination, assetId: Id, mode: Type.Optional(mode) },
