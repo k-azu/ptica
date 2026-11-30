@@ -14,7 +14,7 @@ import type { ModelValidation } from "@ptica/core/validation";
 import type { TSchema } from "typebox";
 import { COMMANDS, type Command } from "./definitions.ts";
 import { annotationExample, nativeChartCreation, nativeChartExample } from "./edit-examples.ts";
-import { editPurpose, hasEditAction } from "./edit-intent.ts";
+import { editPurpose, hasEditAction, sideBySideLayout } from "./edit-intent.ts";
 import { rankEdits } from "./edit-search.ts";
 import { addCustomContentSchema } from "./layout.ts";
 import { compactSchema } from "./schema-compact.ts";
@@ -407,6 +407,11 @@ export function searchEditHelp(query: string, extensions: ExtensionRegistry, sen
   const exact = entries.find((entry) => normalize(entry.type) === text);
   if (exact) return { matches: [editMatch(examples[exact.type as keyof typeof examples])] };
   if (sentence) {
+    if (sideBySideLayout(query)) {
+      const compose = editMatch(examples.composeSlide);
+      const chart = /(?:グラフ|チャート|\bcharts?\b)/iu.test(query) ? chartMatch(extensions) : undefined;
+      return { matches: chart ? [compose, chart] : [compose] };
+    }
     const topics = queryTopics(query);
     if (topics.length > 1) {
       const byTopic = topics.map((topic) => ({ topic, help: purposeHelp(topic, extensions) }));

@@ -168,3 +168,77 @@ it("LLMも文書の既定で追加し、明示指定と白紙を選べる", () =
   expect(e.undo().ok).toBe(true);
   expect(e.deck).toEqual(createEmptyDeck());
 });
+
+it("keeps the template title and reflows two sections inside the chosen body frame", () => {
+  const deck = createDeck(),
+    source = deck.masterLayouts![0]!;
+  const slot = source.elements.find((e) => e.placeholder?.kind === "body")!;
+  Object.assign(slot.frame, { x: 1000000, y: 2000000, cx: 5000000, cy: 1500000 });
+  const tools = createDeckTools(new Editor(deck));
+  const add = { type: "addSlide", id: "brief", masterLayoutId: source.id, placeholders: { title: "Briefing" } };
+  const layout = { type: "columns", gap: 10, children: ["left", "right"].map((id) => ({ type: "text", id, text: id, height: 45 })) };
+  const compose = { type: "composeSlide", slideId: "brief", withinPlaceholder: "body", layout };
+  const result = tools.execute("propose_edits", { baseVersion: 0, label: "Briefing", edits: [add, compose] });
+  expect(result.isError, result.content).toBe(false);
+  expect(JSON.parse(result.content).addedSlides).toEqual([{ slideId: "brief", masterLayoutId: source.id }]);
+  const first = tools.pending()[0]!;
+  const slide = first.proposal.preview.slides[0]!;
+  const title = slide.elements.find((e) => e.placeholder?.kind === "title")!;
+  expect(slide.masterLayoutId).toBe(source.id);
+  expect(title.placeholder?.sourceId).toBe(source.elements.find((e) => e.placeholder?.kind === "title")!.id);
+  const [left, right] = slide.elements.slice(-2);
+  expect(left!.frame).toMatchObject({ x: slot.frame.x, y: slot.frame.y, cx: (slot.frame.cx - 127000) / 2 });
+  expect(right!.frame.x + right!.frame.cx).toBe(slot.frame.x + slot.frame.cx);
+  const revision = tools.execute("propose_edits", {
+    baseVersion: 0,
+    proposalId: first.id,
+    label: "Gutter",
+    edits: [{ type: "updateLayout", slideId: "brief", path: [0], gap: 20 }],
+  });
+  expect(revision.isError, revision.content).toBe(false);
+  expect(JSON.parse(revision.content).addedSlides).toBeUndefined();
+  const next = tools.pending()[0]!.proposal.preview.slides[0]!;
+  expect(next.elements.find((e) => e.id === title.id)).toEqual(title);
+  expect(next.elements.at(-1)!.frame.cx).toBe((slot.frame.cx - 254000) / 2);
+  expect(JSON.parse(revision.content).revisionChanges.elements).not.toContain(title.id);
+  expect(JSON.parse(revision.content).changes.elements).toContain(title.id);
+  expect(deck.slides).toHaveLength(0);
+});
+
+it("preserves filled or ambiguous template slots and explains paragraph versus repeated-slot input", () => {
+  const tools = createDeckTools(new Editor(createDeck()));
+  const propose = (id: string, body: string | string[], withinPlaceholder?: string) =>
+    tools.execute("propose_edits", {
+      baseVersion: 0,
+      label: "Template",
+      edits: [
+        { type: "addSlide", masterLayoutId: id, id: "s", placeholders: { body } },
+        ...(withinPlaceholder
+          ? [
+              {
+                type: "composeSlide",
+                slideId: "s",
+                withinPlaceholder,
+                layout: { type: "rows", children: [{ type: "text", id: "item", text: "hello", height: 30 }] },
+              },
+            ]
+          : []),
+      ],
+    });
+  const single = "standard.layout1",
+    double = "standard.layout2";
+  expect(propose(single, ["a", "b"]).content).toContain("newline separators");
+  expect(propose(single, "already filled", "body").isError).toBe(true);
+  expect(propose(double, [], "body").isError).toBe(true);
+  expect(tools.pending()).toHaveLength(0);
+  expect(propose(single, "a\nb").isError).toBe(false);
+  expect(propose(double, ["a", "b"]).isError).toBe(false);
+  const bodies = tools
+    .pending()
+    .map((p) =>
+      p.proposal.preview.slides[0]!.elements.filter((e) => e.placeholder?.kind === "body").map(
+        (e) => e.type === "shape" && e.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")),
+      ),
+    );
+  expect(bodies).toEqual([[["a", "b"]], [["a"], ["b"]]]);
+});

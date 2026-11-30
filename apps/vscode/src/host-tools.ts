@@ -379,7 +379,7 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
         return layout.operations.map((op) =>
           op.type === "insertSlide" && command.type === "composeSlide"
             ? { ...op, index: command.index ?? deck.slides.length }
-            : op.type === "insertElement"
+            : op.type === "insertElement" && command.type === "addContent"
               ? { ...op, index: deck.slides.find((s) => s.id === op.slideId)?.elements.length ?? 0 }
               : op,
         );

@@ -27,6 +27,12 @@ it("列挙をenumにまとめ、重複した部品を$defsへ移しても、同�
     { type: "addContent", slideId: "s", content: { type: "text", id: "a", text: "x", fill: null, line: { color: "dk1", width: 2 } } },
     { type: "addConnector", id: "c", startId: "a", endId: "b", startSide: "bottom", endSide: "top", arrow: { end: "triangle" } },
     { type: "addConnector", id: "c", startId: "a", endId: "b", routing: "auto" },
+    ...["diamond", "not-a-geometry"].map((geometry) => ({
+      type: "composeSlide",
+      slideId: "s",
+      withinPlaceholder: "body",
+      layout: { type: "columns", children: [{ type: "rows", children: [{ type: "shape", id: "box", geometry, height: 40 }] }] },
+    })),
     { type: "addConnector", id: "c", startId: "a", endId: "b", startSide: "middle" },
     { type: "addStandardMaster", id: "m", colors: { accent1: "1F3864" }, title: { fontSize: 30, color: "lt1", align: "center" } },
     { type: "addStandardMaster", id: "m", title: { align: "justify" } },
@@ -48,4 +54,15 @@ it("列挙をenumにまとめ、重複した部品を$defsへ移しても、同�
   // 実際に短くなっている。
   const before = JSON.stringify(jsonSchemaOf(COMMANDS.addContent)).length;
   expect(JSON.stringify(compactSchema(jsonSchemaOf(COMMANDS.addContent), { hoist: true })).length).toBeLessThan(before * 0.8);
+});
+
+it("keeps schema-shaped example data literal and preserves deep reference targets", () => {
+  const example = { anyOf: [{ const: "a" }, { const: "b" }] };
+  const member = { type: "object", properties: { key: { type: "string", description: "detail".repeat(75) } } };
+  const schema = {
+    type: "object",
+    examples: [example],
+    properties: { a: member, b: member, c: { $ref: "#/properties/a/properties/key" } },
+  };
+  expect(compactSchema(schema, { hoist: true })).toEqual(schema);
 });

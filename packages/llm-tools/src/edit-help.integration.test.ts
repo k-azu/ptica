@@ -196,3 +196,25 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
   expect(bare.call("get_edit_schema", { type: "addChart" }).value).not.toHaveProperty("alternatives");
   expect(bare.propose({ type: "addChart" }).value).not.toHaveProperty("alternatives");
 });
+
+it("finds split slide layouts across clauses without changing table-column lookup", () => {
+  const { call } = setup();
+  const help = (query: string) => call("get_edit_schema", { query }).value.matches;
+  for (const query of [
+    "2カラムで左に箇条書き、右にグラフ",
+    "画像と本文を横並び",
+    "two columns with text beside a chart",
+    "a side-by-side slide layout",
+  ]) {
+    expect(help(query)[0].type, query).toBe("composeSlide");
+  }
+  expect(help("表に列を追加")[0].type).toBe("insertTableColumn");
+  for (const type of ["composeSlide", "addContent"]) {
+    const brief = help(type);
+    expect(brief[0]).toMatchObject({ type, example: { type } });
+    expect(brief[0].required).toContain("type");
+    const full = call("get_edit_schema", { type }).value;
+    expect(full.schema).toBeDefined();
+    expect(JSON.stringify(brief).length).toBeLessThan(JSON.stringify(full.schema).length);
+  }
+});

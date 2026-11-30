@@ -113,3 +113,41 @@ it.each([
   expect(tools.pending()).toHaveLength(0);
   expect(editor.deck.slides).toHaveLength(0);
 });
+
+it("formats all paragraphs in a rectangular range without changing the header, adjacent cells or values", () => {
+  const { tools, result } = setup({
+    ...table,
+    values: [
+      ["Item", "Count"],
+      ["Seats", "1,240"],
+      ["Tickets", "17\n18"],
+    ],
+    columnWidths: undefined,
+  });
+  expect(result.isError, result.content).toBe(false);
+  const before = tools.pending()[0]!,
+    style = (rowSpan: number) =>
+      tools.execute("propose_edits", {
+        proposalId: before.id,
+        baseVersion: 0,
+        label: "Align values",
+        edits: [
+          {
+            type: "setParagraphStyle",
+            target: { elementId: "table", cellRange: { row: 1, column: 1, rowSpan, columnSpan: 1 } },
+            props: { align: "right" },
+          },
+        ],
+      });
+  expect(style(3).isError).toBe(true);
+  const response = style(2);
+  expect(response.isError, response.content).toBe(false);
+  const tableAfter = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
+  const tableBefore = before.proposal.preview.slides[0]!.elements[0]!;
+  if (tableAfter.type !== "table" || tableBefore.type !== "table") throw new Error("Expected an editable table.");
+  for (const [i, cell] of tableAfter.cells.entries()) {
+    const original = structuredClone(tableBefore.cells[i]!);
+    if (cell.column === 1 && cell.row > 0) for (const p of original.text.paragraphs) p.align = "right";
+    expect(cell).toEqual(original);
+  }
+});

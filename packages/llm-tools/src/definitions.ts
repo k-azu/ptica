@@ -370,7 +370,7 @@ export const COMMANDS = {
       placeholders: Type.Optional(
         Type.Record(Type.String({ pattern: "^[a-zA-Z]+$" }), Type.Union([Type.String(), Type.Array(Type.String(), { maxItems: 1000 })]), {
           description:
-            "Placeholder text by kind, such as title, body, or subTitle. Supply an ordered array for repeated kinds. Text inherits layout formatting.",
+            "Placeholder text by kind, such as title, body, or subTitle. For multiple paragraphs in ONE slot, use one string with newline separators. An array fills multiple slots of the same kind in order, one string per slot. Text inherits layout formatting.",
         }),
       ),
     },
@@ -526,10 +526,10 @@ export const COMMANDS = {
   setParagraphStyle: command(
     {
       type: Type.Literal("setParagraphStyle"),
-      target,
+      target: Type.Union([target, Type.Object({ elementId: Id, cellRange: range }, { additionalProperties: false })]),
       props: ParagraphStyleInput,
     },
-    "Set paragraph formatting in a shape or table cell. Applies to paragraphs in the selection.",
+    "Set paragraph formatting in a shape or table cell. For a rectangular table selection use target.elementId and target.cellRange {row,column,rowSpan,columnSpan}, indexed from zero. All paragraphs in those cells are formatted.",
   ),
 };
 export type Command = Static<(typeof COMMANDS)[keyof typeof COMMANDS]>;
@@ -620,7 +620,7 @@ export const GetEditSchemaInput = Type.Object(
       Type.String({
         minLength: 1,
         maxLength: 200,
-        description: "Describe the change, e.g. create a native chart, add a table column, or annotate an image.",
+        description: "Describe the change, or supply an exact edit name for an example without the full schema.",
       }),
     ),
   },
@@ -716,19 +716,19 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         `Annotate an image with annotateImage: ${JSON.stringify(annotationExample)}. Use the slide image element ID from read_deck and a region in original pixels. The outline and connector track the image. Optional label.x, y, width, and fontSize use points. ` +
         "Use setTextStyle and setParagraphStyle for formatting. " +
         "Choose a unique ID for each new element. " +
-        "List operations with get_edit_schema({}), then request a type for its schema and example. For composeSlide, use slideId to fill an existing blank slide or id to append a slide. Combine rows, columns, grid, or absolute containers. Use addContent to place elements on an existing slide in points. " +
+        "For an example and required fields, pass the edit name as get_edit_schema.query. Pass type for full input constraints. For composeSlide, use slideId to fill a blank slide or add withinPlaceholder (e.g. body) to compose inside an existing template slot. To keep a template title, addSlide with placeholders.title first. Use id for a new free-layout slide. Combine rows, columns, grid, or absolute containers. Use addContent to place elements on an existing slide in points. " +
         "Use paragraphs instead of text for per-paragraph font sizes, e.g. [{text,fontSize}]. For absolute coordinates relative to the slide origin, set root padding:0. " +
         'composeSlide and addContent support custom elements such as charts through type:"custom", extension, and input. See creatable in get_edit_schema, then pass the listed arguments for details. ' +
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Supply proposalId to replace a pending proposal with a revision. Edits append to the original proposal, so send only the additional changes and use the latest baseVersion.",
+        "Supply proposalId to replace a pending proposal with a revision. Edits append to the original proposal, so send only the additional changes and use the latest baseVersion. revisionChanges identifies objects touched by these edits; changes covers the entire proposal.",
       input_schema: proposeEditsAdvertised(),
     },
     {
       name: "get_edit_schema",
       description:
-        "List available edits, custom element types, and extension commands. Pass type, extension, or command for the selected schema and example, or query alone for task-specific matches. Read-only. ",
+        "List available edits, custom element types, and extension commands. For a compact example with required fields, pass the exact edit name as query. A natural-language query finds relevant examples. Pass type, extension, or command for the full schema. Read-only. ",
       input_schema: jsonSchemaOf(GetEditSchemaInput),
     },
   ];

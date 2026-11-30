@@ -234,14 +234,20 @@ export type LayoutNode = Static<typeof LayoutNode>;
 export const ComposeSlide = Type.Object(
   {
     type: Type.Literal("composeSlide"),
-    id: Type.Optional({ ...Id, description: "ID of a new slide. Use slideId for an existing blank slide." }),
-    slideId: Type.Optional({ ...Id, description: "ID of the existing blank slide to populate" }),
+    id: Type.Optional({ ...Id, description: "ID of a new slide. Use slideId for an existing slide." }),
+    slideId: Type.Optional({ ...Id, description: "ID of the existing slide to populate" }),
+    withinPlaceholder: Type.Optional({
+      ...Id,
+      description:
+        "On an existing slide, place this layout inside the current frame of an empty placeholder. Use its element ID or a unique kind such as body. The frame is captured at composition. Use updateLayout path [0] to revise the body container.",
+    }),
     layout: LayoutNode,
     index: Type.Optional(Type.Integer({ minimum: 0, description: "Insertion position for a new slide. Requires id." })),
   },
   {
     additionalProperties: false,
-    description: "Arrange structured content on a new or existing blank slide. Supply exactly one of id and slideId.",
+    description:
+      "Arrange structured content on a new slide, a blank slide, or inside an existing template placeholder. Supply exactly one of id and slideId.",
   },
 );
 export type ComposeSlide = Static<typeof ComposeSlide>;
@@ -516,24 +522,70 @@ export function expandLayout(
     assets.map((asset, i) => ({ type: "insertAsset", index: deck.assets.length + i, asset }) as Operation);
   if (command.type === "composeSlide") {
     const { id, slideId, index } = command;
-    if ((id === undefined) === (slideId === undefined))
-      fail("Supply exactly one of id for a new page or slideId for an existing blank slide.");
+    if ((id === undefined) === (slideId === undefined)) fail("Supply exactly one of id for a new page or slideId for an existing slide.");
+    const slide = deck.slides.find((entry) => entry.id === slideId);
+    const target = command.withinPlaceholder;
+    if (target !== undefined && !slideId) fail("withinPlaceholder requires slideId. Use addSlide with masterLayoutId first.");
     if (slideId !== undefined) {
-      const slide = deck.slides.find((entry) => entry.id === slideId);
       if (!slide) fail("Slide not found.");
-      if (slide!.elements.length || slide!.layout)
-        fail("composeSlide requires a blank slideId. Use addContent for an existing slide with elements.");
+      if (slide!.layout) fail("This slide already has a flow layout. Use updateLayout to revise it.");
+      if (slide!.elements.length && target === undefined)
+        fail(
+          "For an existing slide with elements, select an empty slot using withinPlaceholder or place individual elements with addContent.",
+        );
       if (index !== undefined) fail("Specify index only when creating a new slide.");
     }
     const { x, y, ...root } = command.layout;
     if ((x ?? 0) !== 0 || (y ?? 0) !== 0)
       fail("The layout origin is the top-left corner. Set x and y on children inside an absolute container.");
-    const layout = convert(root);
+    let layout = convert(root, target === undefined ? 0 : 1);
+    let region: SlideElement["frame"] | undefined;
+    if (slide && target !== undefined) {
+      const exact = slide.elements.find((e) => e.id === target);
+      const candidates = exact ? [exact] : slide.elements.filter((e) => e.placeholder?.kind === target);
+      if (candidates.length !== 1) fail("Select one placeholder by element ID from read_deck, or supply a unique placeholder kind.");
+      const slot = candidates[0]!;
+      if (
+        slot.type !== "shape" ||
+        !slot.placeholder ||
+        slot.text?.paragraphs.some((p) => p.inlines.some((i) => i.type !== "text" || i.text.length > 0))
+      )
+        fail("Select an empty text placeholder. Existing content is preserved.");
+      region = slot.frame;
+      if (region.rot || region.flipH || region.flipV || !region.cx || !region.cy)
+        fail("Select a nonempty, unrotated, unflipped placeholder frame.");
+      if (root.width !== undefined || root.height !== undefined)
+        fail("Omit root width and height when the placeholder supplies its frame.");
+      layout = {
+        type: "absolute",
+        padding: 0,
+        gap: 0,
+        children: [{ ...layout, x: region.x, y: region.y, width: region.cx, height: region.cy }],
+      };
+    }
     resolveFlowLayout(layout, deck.slideSize.cx, place, true);
+    if (region)
+      for (const { frame } of elements) {
+        if (
+          frame.x < region.x ||
+          frame.y < region.y ||
+          frame.x + frame.cx > region.x + region.cx ||
+          frame.y + frame.cy > region.y + region.cy
+        )
+          fail("Content extends beyond the selected placeholder.");
+      }
     if (slideId !== undefined)
       return [
         ...registered(),
-        ...elements.map((element, i): Operation => ({ type: "insertElement", slideId, parentId: null, index: i, element })),
+        ...elements.map(
+          (element, i): Operation => ({
+            type: "insertElement",
+            slideId,
+            parentId: null,
+            index: (slide?.elements.length ?? 0) + i,
+            element,
+          }),
+        ),
         { type: "setSlideProps", slideId, props: { layout } },
       ];
     return [...registered(), { type: "insertSlide", index: index ?? deck.slides.length, slide: { ...createSlide(id!, elements), layout } }];

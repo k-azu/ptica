@@ -11,7 +11,7 @@ function target(deck: Deck, id: string): TableElement {
 }
 
 /** 選択は結合セル全体を含む長方形に限る。 */
-function cellsIn(table: TableElement, range: TableRange) {
+export function tableCellsInRange(table: TableElement, range: TableRange) {
   const { row, column, rowSpan, columnSpan } = range;
   if (
     ![row, column, rowSpan, columnSpan].every(Number.isInteger) ||
@@ -19,8 +19,8 @@ function cellsIn(table: TableElement, range: TableRange) {
     column < 0 ||
     rowSpan < 1 ||
     columnSpan < 1 ||
-    row + rowSpan > table.rows.map((r) => r.height).length ||
-    column + columnSpan > table.columns.map((c) => c.width).length
+    row + rowSpan > table.rows.length ||
+    column + columnSpan > table.columns.length
   )
     throw new OperationError("invalid-range", "Cell range outside the table.");
   const cells = table.cells.filter(
@@ -36,12 +36,12 @@ function cellsIn(table: TableElement, range: TableRange) {
 }
 
 export function clearTableCells(deck: Deck, id: string, range: TableRange): Operation[] {
-  return cellsIn(target(deck, id), range).flatMap((cell) => setPlainText(deck, id, "", cell.id));
+  return tableCellsInRange(target(deck, id), range).flatMap((cell) => setPlainText(deck, id, "", cell.id));
 }
 
 /** TSVの引用符で、セル内の改行・タブ・引用符を保持する。結合セルの本文は左上だけに出力する。 */
 export function tableToTsv(table: TableElement, range: TableRange): string {
-  cellsIn(table, range);
+  tableCellsInRange(table, range);
   const quote = (s: string) => (/[\t\r\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
   return Array.from({ length: range.rowSpan }, (_, r) =>
     Array.from({ length: range.columnSpan }, (_, c) => {
@@ -108,14 +108,8 @@ export function pasteTableTsv(deck: Deck, id: string, row: number, column: numbe
     ["column", column + values[0]!.length],
   ] as const) {
     let table = target(next, id);
-    while ((axis === "row" ? table.rows.map((r) => r.height).length : table.columns.map((c) => c.width).length) < length) {
-      const ops = changeTableAxis(
-        next,
-        id,
-        axis,
-        axis === "row" ? table.rows.map((r) => r.height).length : table.columns.map((c) => c.width).length,
-        "insert",
-      );
+    while ((axis === "row" ? table.rows.length : table.columns.length) < length) {
+      const ops = changeTableAxis(next, id, axis, axis === "row" ? table.rows.length : table.columns.length, "insert");
       for (const op of ops) next = applyOperation(next, op).deck;
       operations.push(...ops);
       table = target(next, id);
@@ -124,7 +118,7 @@ export function pasteTableTsv(deck: Deck, id: string, row: number, column: numbe
   const table = target(next, id);
   if (values.length === 1 && values[0]!.length === 1)
     return [...operations, ...setPlainText(next, id, values[0]![0]!, tableCellAt(table, row, column)!.id)];
-  for (const cell of cellsIn(table, { row, column, rowSpan: values.length, columnSpan: values[0]!.length })) {
+  for (const cell of tableCellsInRange(table, { row, column, rowSpan: values.length, columnSpan: values[0]!.length })) {
     for (let r = cell.row; r < cell.row + cell.rowSpan; r++)
       for (let c = cell.column; c < cell.column + cell.columnSpan; c++)
         if ((r !== cell.row || c !== cell.column) && values[r - row]![c - column] !== "")

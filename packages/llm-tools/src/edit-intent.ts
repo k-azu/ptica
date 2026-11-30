@@ -98,3 +98,20 @@ export function editPurpose(query: string): Purpose | undefined {
       (rule.label?.test(label) || rule.anyOf.some((group) => group.every((term) => terms.has(term)))),
   )?.purpose;
 }
+
+// Interpret placement across clauses before individual edit intents are ranked.
+export function sideBySideLayout(query: string): boolean {
+  const text = query.normalize("NFKC").toLowerCase();
+  const split =
+    /(?:[二三\d]+(?:カラム|段組)|横並び|左右に分け|\b(?:two|three|\d+)[ -]columns?\b|\bside[ -]by[ -]side\b|\bbeside\b)/u.test(text) ||
+    (/(?:左に|左側に|\bon the left\b)/u.test(text) && /(?:右に|右側に|\bon the right\b)/u.test(text));
+  if (!split) return false;
+  const contents = [
+    vocabulary.chart,
+    vocabulary.image,
+    vocabulary.cards,
+    /(?:箇条書き|本文|テキスト|\b(?:text|bullets?|headings?)\b)/u,
+    /(?:表|テーブル|\btables?\b)/u,
+  ];
+  return vocabulary.slide.test(text) || /(?:レイアウト|\blayout\b)/u.test(text) || contents.filter((term) => term.test(text)).length >= 2;
+}

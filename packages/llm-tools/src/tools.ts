@@ -73,6 +73,7 @@ import {
   type TextBody,
   type TextExtent,
   TextRangeError,
+  tableCellsInRange,
   ungroupElements,
   upsertMasterLayout,
   upsertSlideMaster,
@@ -454,6 +455,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     // コマンドは、それまでの編集を反映した文書の上で Operation に展開する。
     const operations: Operation[] = [];
     let changes = emptyChanges();
+    let priorChanges = emptyChanges();
     let source: Proposal | undefined;
     if (proposalId !== undefined) {
       const stored = proposals.get(proposalId)!;
@@ -464,7 +466,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       source = stored.proposal;
       deck = previous.preview;
       operations.push(...previous.operations);
-      changes = previous.changes;
+      priorChanges = previous.changes;
     }
     for (const [index, input] of edits.entries()) {
       const asset =
@@ -477,6 +479,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           { index, code: "asset-not-imported" },
         );
     }
+    const firstNewOperation = operations.length;
     for (const [index, input] of edits.entries()) {
       const edit = shorthand(input);
       const misplaced = misplacedSlide(deck, input, index);
@@ -527,7 +530,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     if (options.measureText) {
       try {
         operations.push(
-          ...deriveTextBoxLayout(deck, changes, (body, width, slideId) => {
+          ...deriveTextBoxLayout(deck, mergeChanges(priorChanges, changes), (body, width, slideId) => {
             const slide = deck.slides.find((s) => s.id === slideId);
             return options.measureText!(slide ? { ...deck, theme: slideTheme(deck, slide) } : deck, body, width);
           }),
@@ -552,11 +555,20 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     // 提案で新たに置き換わりうるフォントを使ったときだけ知らせる。元からある問題は read_deck の fontIssues で返す。
     const known = new Set(fontIssues(editor.deck).map((issue) => `${issue.code}\n${issue.font}`));
     const added = proposal.preview ? fontIssues(proposal.preview).filter((issue) => !known.has(`${issue.code}\n${issue.font}`)) : [];
+    const inserted = new Set(operations.slice(firstNewOperation).flatMap((op) => (op.type === "insertSlide" ? [op.slide.id] : [])));
+    const addedSlides =
+      inserted.size && proposal.preview
+        ? proposal.preview.slides
+            .filter((s) => inserted.has(s.id))
+            .map((s) => ({ slideId: s.id, masterLayoutId: s.masterLayoutId ?? null }))
+        : [];
     return ok({
       proposalId: pending.id,
+      ...(addedSlides.length ? { addedSlides } : {}),
       version: proposal.version,
       status: "Awaiting user approval. The document changes when the user accepts.",
       changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
+      ...(proposalId !== undefined ? { revisionChanges: { slides: changes.slides, elements: changes.elements } } : {}),
       ...(added.length ? { fontIssues: added } : {}),
     });
   }
@@ -1051,7 +1063,7 @@ function expand(
         if (targets.length < texts.length)
           throw new OperationError(
             "placeholder-missing",
-            `The layout needs ${texts.length} placeholders of kind ${kind}. Available kinds: ${slide.elements.flatMap((e) => (e.placeholder ? [e.placeholder.kind] : [])).join(", ") || "none"}`,
+            `Requested ${texts.length} ${kind} slots; this layout has ${targets.length}. For multiple paragraphs in one slot, pass one string with newline separators. Available kinds: ${slide.elements.flatMap((e) => (e.placeholder ? [e.placeholder.kind] : [])).join(", ") || "none"}`,
           );
         for (const [i, text] of texts.entries()) fill.push(...setPlainText(next, targets[i]!.id, text));
       }
@@ -1155,8 +1167,16 @@ function expand(
     }
     case "setTextStyle":
       return setTextStyle(deck, edit.target, textStyleInput(edit.style));
-    case "setParagraphStyle":
-      return setParagraphStyle(deck, edit.target, paragraphStyleInput(edit.props));
+    case "setParagraphStyle": {
+      const props = paragraphStyleInput(edit.props);
+      const { target } = edit;
+      if (!("cellRange" in target)) return setParagraphStyle(deck, target, props);
+      const table = locateElement(deck, target.elementId)?.element;
+      if (table?.type !== "table") throw new OperationError("invalid-target", "Select a table for cellRange.");
+      return tableCellsInRange(table, target.cellRange).flatMap((cell) =>
+        setParagraphStyle(deck, { elementId: table.id, cellId: cell.id }, props),
+      );
+    }
   }
 }
 
