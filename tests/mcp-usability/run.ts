@@ -249,7 +249,7 @@ try {
       results.push({ ...result, attempt });
       await writeFile(
         join(directory, "report.json"),
-        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
+        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, nodeVersion: process.version, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
       );
       console.log(attempt, task, result.status, result.reason ?? result.issues?.join(" ") ?? "");
       if (result.status !== "passed") process.exitCode = 1;
