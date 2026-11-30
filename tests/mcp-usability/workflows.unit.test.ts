@@ -104,7 +104,7 @@ it("requires the approved rename, its render and a later pending proposal in tha
 });
 it("keeps infrastructure failures out of success and effort denominators", () => {
   const results = summarize([
-    { task: "precise-cell", status: "passed", firstPassingCall: 3, calls: [1, 2, 3, 4] },
+    { task: "precise-cell", status: "passed", firstPassingCall: 3, editItems: 5, helpBytes: 0, calls: [1, 2, 3, 4] },
     { task: "precise-cell", status: "failed", firstPassingCall: 2, reportedProposal: null, unexpectedToolErrors: 2, calls: [1, 2] },
     { task: "precise-cell", status: "infrastructure-error", calls: [] },
     { task: "select-document", status: "infrastructure-error", calls: [] },
@@ -118,6 +118,8 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
     failed: 1,
     passRate: 0.5,
     medianCalls: 3,
+    medianEditItems: 5,
+    medianHelpBytes: 0,
     unexpectedToolErrors: 2,
     medianFirstPassingCallOnSuccess: 3,
   });

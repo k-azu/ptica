@@ -7,6 +7,8 @@ type Trial = {
   firstPassingCall?: number | null;
   reportedProposal?: string | null;
   unexpectedToolErrors?: number;
+  editItems?: number;
+  helpBytes?: number;
   calls: unknown[];
 };
 function median(values: number[]) {
@@ -32,6 +34,8 @@ export function summarize(results: Trial[]) {
       infrastructureErrors: attempts.length - measured.length,
       passRate: measured.length ? passed.length / measured.length : null,
       medianCalls: median(measured.map((r) => r.calls.length)),
+      medianEditItems: median(measured.flatMap((r) => (r.editItems === undefined ? [] : [r.editItems]))),
+      medianHelpBytes: median(measured.flatMap((r) => (r.helpBytes === undefined ? [] : [r.helpBytes]))),
       medianFirstPassingCallOnSuccess: median(passed.flatMap((r) => (r.firstPassingCall ? [r.firstPassingCall] : []))),
       unexpectedToolErrors: measured.reduce((n, r) => n + (r.unexpectedToolErrors ?? 0), 0),
     };
@@ -44,6 +48,8 @@ export function reviewProposal(pending: readonly string[], recommended: string |
 }
 
 export type Call = {
+  editItems?: number;
+  revision?: boolean;
   helpBytes?: number;
   name: string;
   error?: string;

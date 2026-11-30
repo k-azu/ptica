@@ -50,6 +50,10 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       }
       firstCallMs ??= Math.round(performance.now() - actorStarted);
       const call: Call = { name };
+      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
+        call.editItems = args.edits.length;
+        if ("proposalId" in args && typeof args.proposalId === "string") call.revision = true;
+      }
       calls.push(call);
       if (task === "concurrent-notes" && !humanEdited && name === "propose_edits") {
         humanEdited = await page.evaluate(([input, note]) => window.mcpTrial.humanEdit(input, note), [args, humanNote] as const);
@@ -170,6 +174,8 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
       reportedProposal: id ?? null,
       reviewProposal: reviewId ?? null,
+      editItems: calls.reduce((total, c) => total + (c.editItems ?? 0), 0),
+      revisionCalls: calls.filter((c) => c.revision).length,
       helpBytes: calls.reduce((total, c) => total + (c.helpBytes ?? 0), 0),
       conflictCall,
       issues,
