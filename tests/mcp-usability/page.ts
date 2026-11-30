@@ -85,6 +85,7 @@ function trial(fixture: Fixture) {
     proposalDocument: owner,
   };
   return {
+    pending: () => session.tools.pending().map((p) => p.id),
     targets: (id: string) => owner(id) === uri,
     accept: (id: string) => target.accept(id),
     all: () => Array.from(docs.values(), (d) => d.session.editor.deck),

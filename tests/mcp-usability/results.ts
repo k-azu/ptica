@@ -38,7 +38,13 @@ export function summarize(results: Trial[]) {
   });
 }
 
+export function reviewProposal(pending: readonly string[], recommended: string | undefined) {
+  if (recommended !== undefined) return pending.includes(recommended) ? recommended : undefined;
+  return pending.length === 1 ? pending[0] : undefined;
+}
+
 export type Call = {
+  helpBytes?: number;
   name: string;
   error?: string;
   proposal?: string;

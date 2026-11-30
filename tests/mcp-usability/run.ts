@@ -9,7 +9,7 @@ import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
 import { ToolError, toolError } from "../../apps/vscode/src/tool-error.ts";
 import { type Actor, runActor } from "./actor.ts";
-import { type Call, protocolIssues, summarize } from "./results.ts";
+import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
@@ -73,6 +73,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
         throw new ToolError(response.error);
       }
       const result = response.value;
+      if (name === "get_edit_schema") call.helpBytes = Buffer.byteLength(JSON.stringify(result));
       if (
         approved &&
         name === "render_slide" &&
@@ -145,17 +146,19 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       answer,
       calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
     );
-    const deck = id ? await page.evaluate((i) => window.mcpTrial.preview(i), id) : null;
+    const pending = await page.evaluate(() => window.mcpTrial.pending());
+    const reviewId = reviewProposal(pending, id);
+    const deck = reviewId ? await page.evaluate((i) => window.mcpTrial.preview(i), reviewId) : null;
     const issues = deck
       ? grade(task, baseline, deck)
       : [
-          id
-            ? "The recommended proposal is not pending in the requested document."
-            : "The final answer did not identify a single issued proposal.",
+          pending.length
+            ? "The final answer does not identify a reviewable proposal unambiguously."
+            : "No pending proposal in the requested document.",
         ];
     if (controller.signal.aborted)
       issues.push(controller.signal.reason === "timeout" ? "Actor time limit exceeded." : "MCP call limit exceeded.");
-    issues.push(...protocolIssues(task, calls, id));
+    issues.push(...protocolIssues(task, calls, reviewId));
     if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed))
       issues.push("The committed document changed before approval.");
     return {
@@ -166,6 +169,8 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       firstCallMs,
       unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
       reportedProposal: id ?? null,
+      reviewProposal: reviewId ?? null,
+      helpBytes: calls.reduce((total, c) => total + (c.helpBytes ?? 0), 0),
       conflictCall,
       issues,
       firstPassingCall,

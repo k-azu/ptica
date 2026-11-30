@@ -17,7 +17,9 @@ import {
   tableCellAt,
 } from "@ptica/extension-office/model";
 
+import { addBriefingTemplate, briefingRequest, gradeBriefing } from "./briefing.ts";
 export const workflowRequests = {
+  "template-briefing": briefingRequest,
   "precise-cell":
     "On Support volume, change the Forecast for April from 42 to 47 in the table. Keep the small “tickets” label, its formatting, and all other numbers as they are.",
   "linked-data":
@@ -34,6 +36,7 @@ const frame = (x: number, y: number, w: number, h: number) => createFrame(points
 const body = (text: string) => createTextBody([createParagraph([createTextRun(text)])]);
 
 export function prepareFixture(task: string, deck: Deck) {
+  if (task === "template-briefing") addBriefingTemplate(deck);
   const slide = deck.slides[0]!;
   if (task === "precise-cell" || task === "linked-data") {
     const table = createTable("volumes", frame(36, 105, 250, 160), 3, 3);
@@ -101,6 +104,7 @@ export function gradeApproval(before: Deck, accepted: Deck) {
 }
 export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string[] {
   const expected = structuredClone(before);
+  if (task === "template-briefing") return gradeBriefing(before, after);
   if (task === "extend-flow") return gradeFlow(before, after);
   if (task === "select-document") {
     firstRun(shapeText(expected, "status")).text = "Final";

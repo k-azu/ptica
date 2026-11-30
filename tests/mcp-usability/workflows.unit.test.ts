@@ -12,7 +12,7 @@ import {
   tableCellAt,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { type Call, protocolIssues, summarize } from "./results.ts";
+import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { fixture, grade } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
@@ -122,4 +122,38 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
     medianFirstPassingCallOnSuccess: 3,
   });
   expect(results[1]).toMatchObject({ evaluated: 0, infrastructureErrors: 1, passRate: null, medianCalls: null });
+});
+
+it("grades the reviewable proposal independently of final-line formatting", () => {
+  expect(reviewProposal(["a"], undefined)).toBe("a");
+  expect(reviewProposal([], "a")).toBeUndefined();
+  expect(reviewProposal(["b"], "a")).toBeUndefined();
+  expect(reviewProposal(["a", "b"], undefined)).toBeUndefined();
+  expect(reviewProposal(["a", "b"], "b")).toBe("b");
+});
+
+it("rejects a look-alike title, overlapping sections and damage to an earlier slide", () => {
+  const before = fixture("template-briefing"),
+    after = structuredClone(before);
+  const layout = before.masterLayouts![0]!;
+  const template = layout.elements.find((e) => e.placeholder?.kind === "title")!;
+  const text = (id: string, x: number, lines: string[]) =>
+    createShape(id, "rect", createFrame(points(x), points(160), points(230), points(80)), {
+      text: createTextBody(lines.map((s) => createParagraph([createTextRun(s)]))),
+    });
+  const title = text("title", 0, ["Service handover"]);
+  title.frame = structuredClone(template.frame);
+  title.placeholder = { kind: "title", sourceId: template.id };
+  const left = text("a", 90, ["Owner", "Service desk"]),
+    right = text("b", 365, ["Deadline", "Friday"]);
+  after.slides.push({ ...structuredClone(after.slides[0]!), id: "added", masterLayoutId: layout.id, elements: [title, left, right] });
+  expect(grade("template-briefing", before, after)).toEqual([]);
+  delete title.placeholder;
+  expect(grade("template-briefing", before, after)).not.toEqual([]);
+  title.placeholder = { kind: "title", sourceId: template.id };
+  right.frame.x = left.frame.x;
+  expect(grade("template-briefing", before, after)).not.toEqual([]);
+  right.frame.x = points(365);
+  after.slides[0]!.notes = "Lost";
+  expect(grade("template-briefing", before, after)).not.toEqual([]);
 });

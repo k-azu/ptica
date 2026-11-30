@@ -130,6 +130,17 @@ async function reference(task: Task, server: { command: string; args: string[] }
     let view = await read();
     const propose = (edits: unknown[], expectedError = false) =>
       call("propose_edits", { document, baseVersion: view.version, label: "Support review", edits }, expectedError);
+    if (task === "template-briefing")
+      return (
+        await propose([
+          { type: "addSlide", id: "brief", masterLayoutId: "standard.layout1", placeholders: { title: "Service handover" } },
+          ...["Owner\nService desk", "Deadline\nFriday"].map((text, i) => ({
+            type: "addContent",
+            slideId: "brief",
+            content: { type: "text", id: `section-${i}`, x: 90 + 270 * i, y: 162, width: 240, height: 90, text },
+          })),
+        ])
+      ).proposalId;
     if (task === "native-chart") {
       await call("get_edit_schema", { type: "addContent" });
       return (
