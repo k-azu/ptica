@@ -49,6 +49,7 @@ export function reviewProposal(pending: readonly string[], recommended: string |
 
 export type Call = {
   editItems?: number;
+  editTypes?: string[];
   revision?: boolean;
   helpBytes?: number;
   name: string;

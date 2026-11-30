@@ -77,6 +77,10 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
         throw new ToolError(response.error);
       }
       const result = response.value;
+      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
+        // Only record operation names after the production host has validated the request.
+        call.editTypes = args.edits.map((e) => (typeof e?.type === "string" ? e.type : "shorthand"));
+      }
       if (name === "get_edit_schema") call.helpBytes = Buffer.byteLength(JSON.stringify(result));
       if (
         approved &&

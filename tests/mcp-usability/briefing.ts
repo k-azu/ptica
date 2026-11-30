@@ -46,20 +46,19 @@ export function gradeBriefing(before: Deck, after: Deck): string[] {
   const a = left.frame,
     b = right.frame,
     tolerance = points(1);
-  if (
-    [a, b].some(
-      (f) =>
-        f.cx <= 0 ||
-        f.cy <= 0 ||
-        f.x < region.x - tolerance ||
-        f.y < region.y - tolerance ||
-        f.x + f.cx > region.x + region.cx + tolerance ||
-        f.y + f.cy > region.y + region.cy + tolerance,
-    ) ||
-    a.x + a.cx > b.x ||
-    Math.abs(a.cx - b.cx) > tolerance ||
-    Math.abs(a.y - b.y) > tolerance
-  )
-    return ["Place the two sections side by side with equal widths inside the template body."];
-  return [];
+  const issues: string[] = [];
+  for (const [side, f] of [
+    ["Left", a],
+    ["Right", b],
+  ] as const) {
+    if (f.cx <= 0 || f.cy <= 0) issues.push(`${side} section has no usable area.`);
+    if (f.x < region.x - tolerance || f.x + f.cx > region.x + region.cx + tolerance)
+      issues.push(`${side} section exceeds the template body horizontally.`);
+    if (f.y < region.y - tolerance || f.y + f.cy > region.y + region.cy + tolerance)
+      issues.push(`${side} section exceeds the template body vertically.`);
+  }
+  if (a.x + a.cx > b.x) issues.push("Sections overlap or are in the wrong order.");
+  if (Math.abs(a.cx - b.cx) > tolerance) issues.push("Section widths differ.");
+  if (Math.abs(a.y - b.y) > tolerance) issues.push("Section tops are misaligned.");
+  return issues;
 }
