@@ -1,6 +1,6 @@
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, Frame, ShapeElement, SlideElement } from "./drawing-view.ts";
+import type { Deck, Frame, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
 import { supportsTransform } from "./element-traits.ts";
 import { createImage, createParagraph, createShape, createSlide, createTextBody, createTextBox, createTextRun } from "./factory.ts";
@@ -11,7 +11,14 @@ import { isLineGeometry } from "./preset-geometry.ts";
 import { copyJson } from "./snapshot.ts";
 import { createTable } from "./table.ts";
 
-export function addTextBox(deck: Deck, slideId: string, id: string, frame: Frame, text = ""): Operation[] {
+export function addTextBox(
+  deck: Deck,
+  slideId: string,
+  id: string,
+  frame: Frame,
+  text = "",
+  autofit: TextBody["autofit"]["kind"] = "resizeShape",
+): Operation[] {
   return insert(
     deck,
     slideId,
@@ -20,7 +27,7 @@ export function addTextBox(deck: Deck, slideId: string, id: string, frame: Frame
       frame,
       createTextBody(
         text.split(/\r\n|\r|\n/).map((line) => createParagraph(line ? [createTextRun(line)] : [])),
-        { autofit: { kind: "resizeShape" }, wrap: false },
+        { autofit: { kind: autofit }, wrap: autofit !== "resizeShape" },
       ),
     ),
   );

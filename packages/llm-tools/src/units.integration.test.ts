@@ -221,3 +221,32 @@ it("文字行の重なりに返す行送りの修正を、そのまま適用す�
     { kind: "percent", value: 100000 },
   ]);
 });
+
+it("keeps an explicitly sized MCP text box fixed after measurement and supports content-sized labels", () => {
+  const editor = new Editor(createEmptyDeck()),
+    tools = createDeckTools(editor, { measureText: () => ({ width: points(42), height: points(18) }) });
+  const rect = { x: 8, y: 15, width: 205, height: 70 };
+  const add = { type: "addTextBox", slideId: "s", rect, text: "Short label" };
+  const result = tools.execute("propose_edits", {
+    baseVersion: 0,
+    label: "Prepare text boxes",
+    edits: [
+      { type: "addSlide", id: "s" },
+      { ...add, id: "fixed" },
+    ],
+  });
+  expect(result.isError, result.content).toBe(false);
+  const first = tools.pending()[0]!;
+  const fixed = first.proposal.preview.slides[0]!.elements[0]!;
+  expect(fixed).toMatchObject({ frame: { cx: points(205), cy: points(70) }, text: { wrap: true, autofit: { kind: "none" } } });
+  const more = tools.execute("propose_edits", {
+    baseVersion: 0,
+    proposalId: first.id,
+    label: "Automatic label",
+    edits: [{ ...add, id: "label", autofit: "resizeShape" }],
+  });
+  expect(more.isError, more.content).toBe(false);
+  const label = tools.pending()[0]!.proposal.preview.slides[0]!.elements[1]!;
+  expect(label).toMatchObject({ text: { wrap: false, autofit: { kind: "resizeShape" } } });
+  expect(label!.frame.cx).toBeLessThan(fixed!.frame.cx);
+});

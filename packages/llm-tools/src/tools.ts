@@ -1118,7 +1118,7 @@ function expand(
     case "setTheme":
       return themeOperations(deck, edit);
     case "addTextBox":
-      return addTextBox(deck, edit.slideId, edit.id, frameOf(edit), edit.text);
+      return addTextBox(deck, edit.slideId, edit.id, frameOf(edit), edit.text, edit.autofit ?? "none");
     case "addShape":
       return addShape(deck, edit.slideId, edit.id, frameOf(edit), edit.geometry);
     case "addTable":

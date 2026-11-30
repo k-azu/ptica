@@ -374,7 +374,7 @@ export const COMMANDS = {
         }),
       ),
     },
-    "Add a slide with layout placeholders. masterLayoutId defaults to the deck default. Select a blank layout explicitly for a blank slide. The index defaults to the end. Supply text with placeholders.",
+    "Add a slide with layout placeholders. masterLayoutId defaults to the deck default. Select a blank layout explicitly for a blank slide. The index defaults to the end. Supply text with placeholders. For structured content inside a template, follow with composeSlide using slideId and withinPlaceholder, such as body.",
   ),
   duplicateSlide: command(
     {
@@ -412,8 +412,13 @@ export const COMMANDS = {
     "Update the specified palette or font entries. Use six uppercase hex digits for colors. Omit masterId for the deck theme or specify a master with its own theme.",
   ),
   addTextBox: command(
-    { type: Type.Literal("addTextBox"), ...destination, text: Type.Optional(Type.String()) },
-    "Add a text box. Newlines separate paragraphs.",
+    {
+      type: Type.Literal("addTextBox"),
+      ...destination,
+      text: Type.Optional(Type.String()),
+      autofit: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("resizeShape"), Type.Literal("shrinkText")])),
+    },
+    "Add a text box with a fixed rect in points. Text wraps and newlines separate paragraphs. Use autofit resizeShape for an unwrapped label sized to its text, or shrinkText to fit text inside the rect.",
   ),
   addShape: command({ type: Type.Literal("addShape"), ...destination, geometry: ShapeElement.properties.geometry }, "Add a basic shape."),
   addTable: command(
