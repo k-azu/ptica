@@ -84,7 +84,7 @@ export function grade(task: Task, before: Deck, after: Deck): string[] {
   return isDeepStrictEqual(expected, after) ? [] : ["Unrequested changes elsewhere in the deck."];
 }
 
-/** Only the final recommendation identifies the proposal to grade, even after several revisions. */
+/** Record whether the final line names an issued proposal. The review queue separately determines which document can be graded. */
 export function reportedProposal(answer: string, issued: readonly string[]): string | undefined {
   const last = answer.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
   const id = last.replace(/^(`|\*\*)(.+)\1$/, "$2");
