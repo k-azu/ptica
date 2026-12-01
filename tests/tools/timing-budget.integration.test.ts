@@ -7,7 +7,7 @@ import { timeBudget } from "../../tools/timing-budget.ts";
 afterEach(() => vi.unstubAllEnvs());
 
 it("CIでは超過しても失敗にせず、サマリーに記録して警告を出す", () => {
-  const summary = join(mkdtempSync(join(tmpdir(), "cupptx-budget-")), "summary.md");
+  const summary = join(mkdtempSync(join(tmpdir(), "ptica-budget-")), "summary.md");
   vi.stubEnv("CI", "true");
   vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});

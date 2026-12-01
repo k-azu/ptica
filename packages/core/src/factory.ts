@@ -34,7 +34,7 @@ export const DEFAULT_LINE_WIDTH = 9525;
 
 // 色は現行のOfficeテーマに近い値。フォントは対応フォントの一覧（font-catalog.ts）のうち、WindowsとmacOSの両方のPowerPointで標準で使えるもの。
 export const DEFAULT_THEME: Theme = {
-  name: "cupptx",
+  name: "Ptica",
   colors: {
     dk1: "000000",
     lt1: "FFFFFF",

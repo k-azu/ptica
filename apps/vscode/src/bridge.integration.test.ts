@@ -6,7 +6,7 @@ import { bridgeRequest, startBridge } from "./bridge.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 
 it("接続用トークンで保護し、同じ文書管理処理を呼び出す", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cupptx-bridge-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-bridge-"));
   const bridge = await startBridge([root], { definitions: () => ({ tools: [] }), call: async (name, args) => ({ name, args }) });
   try {
     expect(await bridgeRequest(root, "/tools")).toEqual({ tools: [] });
@@ -27,7 +27,7 @@ it("接続用トークンで保護し、同じ文書管理処理を呼び出す"
 });
 
 it("VSCodeを閉じた後に残った接続先には、接続できないことを誤りの種類で返す", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cupptx-bridge-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-bridge-"));
   const bridge = await startBridge([root], { definitions: () => ({ tools: [] }), call: async () => ({}) });
   try {
     const config = await readFile(join(root, ".ptica/connection.json"), "utf8");
@@ -49,7 +49,7 @@ it("公式MCPクライアントからstdioでツールを列挙・呼び出せ�
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const { fileURLToPath } = await import("node:url");
-  const root = await mkdtemp(join(tmpdir(), "cupptx-mcp-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
   const bridge = await startBridge([root], {
     definitions: () => ({
       tools: [
@@ -63,7 +63,7 @@ it("公式MCPクライアントからstdioでツールを列挙・呼び出せ�
       return { version: 7, slides: [] };
     },
   });
-  const client = new Client({ name: "cupptx-test", version: "1" });
+  const client = new Client({ name: "ptica-test", version: "1" });
   try {
     await client.connect(
       new StdioClientTransport({

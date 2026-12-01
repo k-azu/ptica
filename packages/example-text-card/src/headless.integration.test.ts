@@ -23,7 +23,7 @@ it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open X
   });
   expect(response.isError, response.content).toBe(false);
   expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
-  const directory = mkdtempSync(join(tmpdir(), "cupptx-text-card-"));
+  const directory = mkdtempSync(join(tmpdir(), "ptica-text-card-"));
   try {
     const path = join(directory, "text-card.pptx");
     writeFileSync(path, exportPptx(editor.deck, { extensions }).data);

@@ -188,7 +188,7 @@ interface FileResult {
 }
 
 describe("Open XML SDK validation", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cupptx-"));
+  const dir = mkdtempSync(join(tmpdir(), "ptica-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   const examples = [

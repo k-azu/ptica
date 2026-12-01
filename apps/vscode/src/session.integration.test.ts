@@ -100,8 +100,8 @@ it("書き込み失敗・計測中の変更では提案を確定しない", asyn
 });
 it("JSON文書の往復と未知の形式・不正な文書を検証する", () => {
   expect(decodeProject(encodeProject(sample()))).toEqual(sample());
-  expect(() => decodeProject('{"format":"cupptx-project","version":99,"deck":{}}')).toThrow();
-  expect(() => decodeProject('{"format":"cupptx-project","version":1,"deck":{"schemaVersion":2}}')).toThrow();
+  expect(() => decodeProject('{"format":"ptica-project","version":99,"deck":{}}')).toThrow();
+  expect(() => decodeProject('{"format":"ptica-project","version":1,"deck":{"schemaVersion":2}}')).toThrow();
   expect(assetFile("../x")).toBe("assets/..%2Fx.bin");
   expect(assetFile("..")).toBe("assets/...bin");
 });

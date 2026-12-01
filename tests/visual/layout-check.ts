@@ -192,7 +192,7 @@ test("layout-check", async ({ page }) => {
   await preparePage(page);
   // 拡縮しても同じ文書単位の行高になることを確かめる。
   for (const width of [1280, 640]) {
-    await page.evaluate(([deck, width]) => window.cupptx.renderDeck(deck, {}, width), [deck, width] as const);
+    await page.evaluate(([deck, width]) => window.ptica.renderDeck(deck, {}, width), [deck, width] as const);
     const heights = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".cx-element")].map((el) => ({
         id: el.dataset.elementId!,
@@ -258,7 +258,7 @@ test("layout-check", async ({ page }) => {
   table.cells[1]!.text.paragraphs[0]!.spaceBefore = { kind: "points", value: 0 };
   paragraphDeck.slides.push(createSlide("table", [table]));
   for (const width of [1280, 640]) {
-    await page.evaluate(([deck, width]) => window.cupptx.renderDeck(deck, {}, width), [paragraphDeck, width] as const);
+    await page.evaluate(([deck, width]) => window.ptica.renderDeck(deck, {}, width), [paragraphDeck, width] as const);
     const scale = width / 1280;
     const boxes = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".cx-text")].map((el) => ({
@@ -292,7 +292,7 @@ test("layout-check", async ({ page }) => {
   }
   console.log("段落配置: 先頭・後続の余白、上下中央揃え、空段落、明示的な段落末書式、末尾改行、折り返し、表セル × 2倍率で合格");
   // 同じフォントデータに異なる名前を付けても配置は変わらない。名前別の校正が復活するのを防ぐ。
-  const aliases = ["Yu Gothic", "Meiryo UI", "cupptx-alias"];
+  const aliases = ["Yu Gothic", "Meiryo UI", "ptica-alias"];
   // FontFaceは.ttc（コレクション）を読めないので、既定のsans-serifに依存せず単独のフォントファイルを選ぶ。
   const fontFile = execFileSync("fc-match", ["-f", "%{file}", "Liberation Sans"], { encoding: "utf8" }).trim();
   // 数十MBのフォントもあるため、1バイトずつの配列にせず文字列で渡す。
@@ -328,7 +328,7 @@ test("layout-check", async ({ page }) => {
       const measured = [];
       for (const slide of equivalent.slides) {
         const single = { ...equivalent, slides: [slide] };
-        const [boxes] = await page.evaluate(([deck, width]) => window.cupptx.renderDeck(deck, {}, width), [single, width] as const);
+        const [boxes] = await page.evaluate(([deck, width]) => window.ptica.renderDeck(deck, {}, width), [single, width] as const);
         measured.push(boxes!);
       }
       for (const boxes of measured.slice(1))
@@ -347,10 +347,10 @@ test("layout-check", async ({ page }) => {
     [2400, 100000, 1.06005859375, 0.43994140625, 27.1375],
     [2400, 100000, 1.06005859375, 0.2099609375, 32.05105728565937],
   ] as const) {
-    const metrics = { "cupptx-alias": { ascent, descent } };
+    const metrics = { "ptica-alias": { ascent, descent } };
     const style = {
       size,
-      fonts: { latin: { kind: "name", value: "cupptx-alias" }, eastAsian: { kind: "name", value: "cupptx-alias" } },
+      fonts: { latin: { kind: "name", value: "ptica-alias" }, eastAsian: { kind: "name", value: "ptica-alias" } },
     } as const;
     const text = createTextRun("Baseline", style);
     const single = createEmptyDeck();
@@ -365,7 +365,7 @@ test("layout-check", async ({ page }) => {
         ),
       ]),
     );
-    await page.evaluate(([deck, metrics]) => window.cupptx.renderDeck(deck, {}, 1280, metrics), [single, metrics] as const);
+    await page.evaluate(([deck, metrics]) => window.ptica.renderDeck(deck, {}, 1280, metrics), [single, metrics] as const);
     const baseline = await page.evaluate(() => {
       const p = document.querySelector<HTMLElement>(".cx-p")!;
       // 字形と同じ要素（.cx-lines の中）に置いた大きさ 0 の印は、行の基準線の位置に来る。

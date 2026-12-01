@@ -18,7 +18,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs";
 
 declare global {
   interface Window {
-    cupptx: typeof api;
+    ptica: typeof api;
   }
 }
 
@@ -74,13 +74,13 @@ const api = {
       frame: HTMLIFrameElement | undefined;
     // 枠が読み込まれた時点で、印刷画面を開く代わりに中身を記録する。
     const observer = new MutationObserver(() => {
-      const found = document.querySelector<HTMLIFrameElement>("iframe[data-cupptx-print]");
+      const found = document.querySelector<HTMLIFrameElement>("iframe[data-ptica-print]");
       if (!found || found === frame) return;
       frame = found;
       found.addEventListener("load", () => {
         found.contentWindow!.print = () => {
           prints++;
-          pages = found.contentDocument!.querySelectorAll(".cupptx-print-page").length;
+          pages = found.contentDocument!.querySelectorAll(".ptica-print-page").length;
           title = found.contentDocument!.title;
         };
       });
@@ -132,4 +132,4 @@ const api = {
   },
 };
 
-window.cupptx = api;
+window.ptica = api;

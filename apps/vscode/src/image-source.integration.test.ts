@@ -7,8 +7,8 @@ import { imageProposalFrame, imageProposalInput } from "./image-proposal.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 
 it("画像はワークスペース内の通常ファイルから読み、外部リンク・空・過大ファイルを拒否する", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cupptx-images-"));
-  const outside = await mkdtemp(join(tmpdir(), "cupptx-images-outside-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-images-"));
+  const outside = await mkdtemp(join(tmpdir(), "ptica-images-outside-"));
   try {
     const bytes = new Uint8Array([1, 2, 3]);
     await writeFile(join(root, "画像.png"), bytes);

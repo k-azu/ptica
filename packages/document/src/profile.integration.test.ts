@@ -15,6 +15,6 @@ it("基本SDKで編集した文書を同じバイト列へ保存でき、Office�
   const star = { ...deck, slides: [office.createSlide("s", [office.createShape("star", "star5", frame)])] };
   expect(loadDocument(saveOffice(star, {})).deck.slides[0]?.elements[0]).toMatchObject({
     geometry: "rect",
-    geometryExtension: { extension: "cupptx.office.geometry", data: { geometry: "star5" } },
+    geometryExtension: { extension: "ptica.office.geometry", data: { geometry: "star5" } },
   });
 });

@@ -130,7 +130,7 @@ test("inspector-check", async ({ context }) => {
   await page.screenshot({ path: "out/inspector-light.png" });
   await page.keyboard.press("Escape");
   await page
-    .locator(".cupptx-editor")
+    .locator(".ptica-editor")
     .first()
     .evaluate((node) => {
       const root = node as HTMLElement;

@@ -5,7 +5,7 @@ import { exportPptx } from "@ptica/ooxml";
 import { deck, images } from "./sample-deck.ts";
 
 const { data, diagnostics } = exportPptx(deck, {
-  properties: { title: "cupptx basic example" },
+  properties: { title: "Ptica basic example" },
   resolveAsset: (asset) => images[asset.id]!,
 });
 for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message} (${d.path.join(".")})`);

@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { sourceInventory } from "./source-inventory.ts";
 
 it("削除した追跡ファイルを読まず、未追跡ソースを含めてGit管理外の成果物を除外する", () => {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-source-inventory-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-source-inventory-"));
   try {
     execFileSync("git", ["init", "-q", root]);
     writeFileSync(join(root, ".gitignore"), "out/\n");

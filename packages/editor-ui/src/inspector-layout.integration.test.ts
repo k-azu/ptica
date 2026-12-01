@@ -165,7 +165,7 @@ it("複数エディタのテーマ・本文・箇条書きで候補の制限を�
   };
   const first = create("Arial");
   const second = create("Courier New");
-  const fields = (root: HTMLElement) => [...root.querySelectorAll<HTMLSelectElement>("select[data-cupptx-font]")];
+  const fields = (root: HTMLElement) => [...root.querySelectorAll<HTMLSelectElement>("select[data-ptica-font]")];
   const expectChoices = async (root: HTMLElement, names: string[]) => {
     await vi.waitFor(() => {
       expect(fields(root).length).toBeGreaterThan(0);

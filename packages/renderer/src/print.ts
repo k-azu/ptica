@@ -14,7 +14,7 @@ export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
   title?: string;
 }
 
-const PAGE_CLASS = "cupptx-print-page";
+const PAGE_CLASS = "ptica-print-page";
 // OOXMLの1pxは9525EMU（96dpi）。用紙とスライドを同じCSSの寸法にする。
 const EMU_PER_PX = 9525;
 
@@ -131,9 +131,9 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
 export async function printDeck(deck: Deck, options: PrintDocumentOptions = {}): Promise<void> {
   const html = await createPrintDocument(deck, options);
   const doc = options.document ?? document;
-  doc.querySelector(`iframe[data-cupptx-print]`)?.remove();
+  doc.querySelector(`iframe[data-ptica-print]`)?.remove();
   const frame = doc.createElement("iframe");
-  frame.dataset.cupptxPrint = "";
+  frame.dataset.pticaPrint = "";
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   // display:noneの枠は印刷できないブラウザがあるので、大きさを0にして隠す。

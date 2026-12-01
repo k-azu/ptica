@@ -52,7 +52,7 @@ describe("文書ファイル", () => {
   });
   it("v1文書をv2へ変換して画像も復元する", () => {
     const parts = unzipSync(saveDocument(deck, images));
-    parts["document.json"] = strToU8(JSON.stringify({ format: "cupptx", version: 1, deck: { ...deck, schemaVersion: 1 } }));
+    parts["document.json"] = strToU8(JSON.stringify({ format: "ptica", version: 1, deck: { ...deck, schemaVersion: 1 } }));
     expect(loadDocument(zipSync(parts))).toEqual({ deck, images });
   });
   it("JSON・画像を損失なく復元し、同じ入力は同じバイト列になる", () => {
@@ -81,7 +81,7 @@ describe("文書ファイル", () => {
   });
   it("不正・未知のスキーマと展開サイズ超過を拒否する", () => {
     const parts = unzipSync(saveDocument(deck, images));
-    parts["document.json"] = strToU8(JSON.stringify({ format: "cupptx", version: 1, deck: { ...deck, schemaVersion: 999 } }));
+    parts["document.json"] = strToU8(JSON.stringify({ format: "ptica", version: 1, deck: { ...deck, schemaVersion: 999 } }));
     expect(() => loadDocument(zipSync(parts))).toThrow("Unsupported document schema version");
     expect(() => loadDocument(new Uint8Array([1, 2, 3]))).toThrow();
     const saved = saveDocument(deck, images);

@@ -503,7 +503,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
               const result = convert(s, cached.part, childTransform, false, undefined, true);
               if (result?.type === "shape" && s.attributes.modelId) {
                 const ids = bindings.get(s.attributes.modelId) ?? {};
-                if (s.attributes.cupptxSmartArtText) ids.textId = result.id;
+                if (s.attributes.pticaSmartArtText) ids.textId = result.id;
                 else ids.shapeId = result.id;
                 bindings.set(s.attributes.modelId, ids);
               }

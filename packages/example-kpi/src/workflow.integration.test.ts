@@ -83,7 +83,7 @@ it("Exporterの選択・入力の不変性・重複登録を保証する", async
   expect(JSON.stringify(deck)).toBe(before);
 });
 it("KPIのPPTXがOpen XML SDKの検証を通る", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cupptx-kpi-")),
+  const dir = mkdtempSync(join(tmpdir(), "ptica-kpi-")),
     file = join(dir, "kpi.pptx");
   try {
     writeFileSync(file, exportPptx(sample(), { extensions: createKpiExtensions() }).data);

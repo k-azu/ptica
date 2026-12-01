@@ -42,7 +42,7 @@ export const Deck = object(
     masters: Type.Optional(Type.Array(SlideMaster)),
     masterLayouts: Type.Optional(Type.Array(MasterLayout)),
   },
-  { title: "cupptx Slide Deck" },
+  { title: "Ptica Slide Deck" },
 );
 export const TemplateSet = object({ ...Core.TemplateSet.properties, deck: Deck });
 export const SettableElementProps = object({

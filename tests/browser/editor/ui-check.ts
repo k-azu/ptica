@@ -490,7 +490,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   await page.evaluate(async () => {
     const pg = window.playground;
     const root = document.createElement("div");
-    root.className = "cupptx-editor";
+    root.className = "ptica-editor";
     root.style.cssText = "position:fixed;inset:0;z-index:1000";
     document.body.append(root);
     pg.dispose();
@@ -510,7 +510,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
     ui.setFileState({ dirty: true });
     (window as unknown as { renameUi: typeof ui }).renameUi = ui;
   });
-  const host = page.locator(".cupptx-editor").last();
+  const host = page.locator(".ptica-editor").last();
   await host.getByRole("button", { name: "文書名を変更" }).click();
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill("重複");
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).press("Enter");
@@ -651,7 +651,7 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
   await page.evaluate(() => {
     const pg = window.playground;
     const root = document.createElement("div");
-    root.className = "cupptx-editor";
+    root.className = "ptica-editor";
     root.style.cssText = "position:fixed;inset:0;z-index:1000";
     const next = document.createElement("button");
     next.textContent = "別文書に切り替える";
@@ -682,7 +682,7 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
       ui.setFileState({ title: "資料" });
     };
   });
-  const host = page.locator(".cupptx-editor").last();
+  const host = page.locator(".ptica-editor").last();
   await host.getByRole("button", { name: "文書名を変更" }).click();
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill("旧文書の入力");
   const next = page.getByRole("button", { name: "別文書に切り替える" });

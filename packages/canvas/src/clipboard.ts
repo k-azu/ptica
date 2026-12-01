@@ -46,7 +46,7 @@ export function slidesClipboard(deck: Deck, ids: string[]): ClipboardRepresentat
 
 /** 標準HTMLだけを運ぶWebviewでも構造を復元できるよう、可視本文に内部形式を添える。 */
 export function clipboardWithInternal(content: ClipboardRepresentation, internal: string): ClipboardRepresentation {
-  return { text: content.text, html: `<div data-cupptx-clipboard="${escapeHtml(internal)}">${content.html}</div>` };
+  return { text: content.text, html: `<div data-ptica-clipboard="${escapeHtml(internal)}">${content.html}</div>` };
 }
 export function setClipboardData(data: DataTransfer, mime: string, internal: string, content: ClipboardRepresentation): void {
   data.setData(mime, internal);
@@ -62,7 +62,7 @@ export function readInternalClipboard(data: DataTransfer | null, mime: string, p
   const html = data.getData("text/html");
   // 内部形式はbase64だけ。巨大なHTMLをDOM化せず、既存デコーダの上限と検証を通す。
   if (html.length > 145 * 1024 * 1024) return "";
-  const value = /<div\s+data-cupptx-clipboard=["'](cupptx-(?:elements|slides):[A-Za-z0-9+/=]+)["']/i.exec(html)?.[1] ?? "";
+  const value = /<div\s+data-ptica-clipboard=["'](ptica-(?:elements|slides):[A-Za-z0-9+/=]+)["']/i.exec(html)?.[1] ?? "";
   return value.startsWith(prefix) ? value : "";
 }
 export function textClipboardContent(content: ClipboardRepresentation): ClipboardContent {

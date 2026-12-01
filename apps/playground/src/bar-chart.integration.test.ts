@@ -33,7 +33,7 @@ it("Playgroundの書式パネルで棒グラフを編集し、ダウンロード
   const root = document.createElement("div");
   document.body.append(root);
   const pg = createPlayground(root, { deck, ...options });
-  const download = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cupptx");
+  const download = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ptica");
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   try {
     pg.canvas.select(["chart"]);

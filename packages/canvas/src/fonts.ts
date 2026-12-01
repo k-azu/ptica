@@ -74,7 +74,7 @@ export async function getFontChoices(
           if (!win?.FontFace) return "unknown";
           try {
             // check()は未インストールでもtrueになる。local()の読み込み成否で代替フォントへの置換を区別する。
-            const face = new win.FontFace("cupptx-font-probe", names.map((name) => `local(${quoted(name)})`).join(","));
+            const face = new win.FontFace("ptica-font-probe", names.map((name) => `local(${quoted(name)})`).join(","));
             await face.load();
             return "available";
           } catch {

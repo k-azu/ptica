@@ -6,7 +6,7 @@ import { editedFiles, handleEdit } from "../../../tools/harness/edit-hook.ts";
 
 const roots: string[] = [];
 function repo() {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-edit-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-edit-"));
   roots.push(root);
   return root;
 }

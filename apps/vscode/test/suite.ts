@@ -249,7 +249,7 @@ async function checkSlideClipboard(frame: Frame, doc: vscode.TextDocument, viaHo
   for (let i = 0; i < 50 && (await vscode.env.clipboard.readText()) === "スライドのコピー前"; i++)
     await new Promise((resolve) => setTimeout(resolve, 100));
   assert.notEqual(await vscode.env.clipboard.readText(), "スライドのコピー前");
-  assert.ok(!(await vscode.env.clipboard.readText()).includes("cupptx-slides:"), "外部アプリには読める文字を渡す");
+  assert.ok(!(await vscode.env.clipboard.readText()).includes("ptica-slides:"), "外部アプリには読める文字を渡す");
   await thumb(slides().at(-1)!.id).click();
   await clipboard("v");
   await waitCount(initialCount + 3);
@@ -597,7 +597,7 @@ export async function run(): Promise<void> {
           for (const candidate of page.frames()) {
             if (
               await candidate
-                .locator("#app.cupptx-editor")
+                .locator("#app.ptica-editor")
                 .count()
                 .catch(() => 0)
             ) {
@@ -783,12 +783,12 @@ export async function run(): Promise<void> {
     await tool("read_deck");
     await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
 
-    const fontList = (await tool("list_fonts", { families: ["cupptx-missing-font-12345"] })) as unknown as {
+    const fontList = (await tool("list_fonts", { families: ["ptica-missing-font-12345"] })) as unknown as {
       fonts: { family: string; status: string; supported: boolean }[];
     };
-    assert.equal(fontList.fonts.find((font) => font.family === "cupptx-missing-font-12345")!.supported, false);
+    assert.equal(fontList.fonts.find((font) => font.family === "ptica-missing-font-12345")!.supported, false);
     assert.ok(fontList.fonts.some((font) => font.family === "Noto Sans JP"));
-    assert.equal(fontList.fonts.find((font) => font.family === "cupptx-missing-font-12345")!.status, "unavailable");
+    assert.equal(fontList.fonts.find((font) => font.family === "ptica-missing-font-12345")!.status, "unavailable");
     assert.ok(
       fontList.fonts.some((font) => font.status === "available"),
       "WebviewのCSP内でもローカルフォントを確認できる",

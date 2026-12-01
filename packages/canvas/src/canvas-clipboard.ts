@@ -267,8 +267,8 @@ export class CanvasClipboard {
     }
     if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
     if (!event.clipboardData || !this._clipboardTarget(event, true)) return;
-    const elementText = readInternalClipboard(event.clipboardData, ELEMENT_CLIPBOARD, "cupptx-elements:");
-    if (!this._c.textEditing && elementText.startsWith("cupptx-elements:")) {
+    const elementText = readInternalClipboard(event.clipboardData, ELEMENT_CLIPBOARD, "ptica-elements:");
+    if (!this._c.textEditing && elementText.startsWith("ptica-elements:")) {
       event.preventDefault();
       this.pasteElements(elementText);
       return;

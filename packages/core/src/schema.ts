@@ -11,7 +11,7 @@ export { Angle, Color, ColorTransform, Coordinate, Frame, Length, Theme, ThemeCo
 /**
  * 保存形式の版。保存・入出力・SDK の正本は、この定義の文書（基本値＋拡張データ）。
  * - 拡張の描画用の形（例: extension-office の Office描画ビュー）は保存しない。そのスキーマは独立した版を持たず、
- *   この版に連動して同じ番号を名乗る（urn:cupptx:office:schema:deck:vN）。描画用の形を外部で検証するホスト向けに公開する。
+ *   この版に連動して同じ番号を名乗る（urn:ptica:office:schema:deck:vN）。描画用の形を外部で検証するホスト向けに公開する。
  * - 拡張データの版（CustomElementDefinition.version・PropertyExtension.dataVersion）は拡張ごとに独立し、
  *   この版を上げずに変えられる。古い拡張データは各拡張の prepare で読み替える。
  * - 読めるのは migrateDeck が受け付ける v1〜この版。1.0までは互換性を壊すときに版を上げ、旧版の変換は必須としない。
@@ -381,7 +381,7 @@ export const Connection = object({
 export const Connections = object({ start: Type.Optional(Connection), end: Type.Optional(Connection) });
 /**
  * 図形を画像の一部（元画像に対する範囲、1/100000）に結び付ける。画像の移動・拡大縮小・切り抜きの変更に追従して
- * 同じ箇所を囲む。PPTXでは通常の図形として出力する（追従はcupptxで編集するときだけ働く）。
+ * 同じ箇所を囲む。PPTXでは通常の図形として出力する（追従はPticaで編集するときだけ働く）。
  */
 const fraction = Type.Integer({ minimum: 0, maximum: 100000 });
 export const ImageAttachment = object({
@@ -646,7 +646,7 @@ export const Deck = object(
     assets: Type.Array(ImageAsset),
     slides: Type.Array(Slide),
   },
-  { title: "cupptx Basic Slide Deck" },
+  { title: "Ptica Basic Slide Deck" },
 );
 
 // ---------------------------------------------------------------------------
@@ -655,7 +655,7 @@ export const Deck = object(
 /** 文書とは別に配布する、テーマと名前付きスライド原本のセット。 */
 export const TEMPLATE_SET_VERSION = 2;
 export const TemplateSet = object({
-  format: Type.Literal("cupptx-template-set"),
+  format: Type.Literal("ptica-template-set"),
   version: Type.Literal(TEMPLATE_SET_VERSION),
   name: Type.String({ minLength: 1, maxLength: 120 }),
   deck: Deck,
