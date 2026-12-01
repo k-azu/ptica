@@ -15,6 +15,10 @@ Ptica is a TypeScript SDK in development for building slide editors. It represen
 - **A hosted AI slide generator.** Model selection, prompting, and the workflow for reviewing suggestions belong to the host application.
 - **Lossless round-tripping of every PPTX feature.** Ptica aims for faithful handling of the features it supports and clear diagnostics when it has to approximate or omit content.
 
+## PowerPoint compatibility
+
+Exported text, table cells and supported charts can be edited in desktop PowerPoint. Slide appearance can vary with font availability. The desktop comparison also finds differences in text layout and rendering when the requested fonts are available. See the [verification guide](docs/verification.md) for the supported checks and comparison methods.
+
 ## Try Ptica locally
 
 From a checkout with [mise](https://mise.jdx.dev/) installed, start the reference editor with these commands.
