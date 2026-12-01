@@ -10,6 +10,8 @@ import {
   shapeAdjustmentValues,
 } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { moveShapeAdjustment, shapeAdjustmentHandles } from "../../../packages/extension-office/src/shape-adjustments.ts";
+import { timeBudget } from "../../../tools/timing-budget.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -94,5 +96,16 @@ test("shape-adjustments-check", async ({ context }) => {
   await select("arc");
   await page.screenshot({ path: "out/shape-adjustments.png" });
   assert.deepEqual(errors, []);
+  // Dragging an adjustment handle recomputes the shape on every pointer move. circularArrow has the most guides.
+  const arrow = createShape("circular", "circularArrow", createFrame(points(100), points(80), points(240), points(150)));
+  const handles = shapeAdjustmentHandles(arrow);
+  const times: number[] = [];
+  for (let i = 0; i < 25; i++) {
+    const handle = handles[i % handles.length]!;
+    const start = performance.now();
+    moveShapeAdjustment(arrow, handle.index, { x: handle.x + 12700 * (i + 1), y: handle.y - 6350 * (i + 1) });
+    if (i >= 5) times.push(performance.now() - start);
+  }
+  timeBudget("circularArrow adjustment handle move (median)", Math.round(times.sort((a, b) => a - b)[10]! * 10) / 10, 16);
   console.log("図形調整: ハンドル・数値入力・プレビュー・キャンセル・Undo/Redo・キーボード・リセット・保存・PPTXが合格");
 });

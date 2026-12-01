@@ -34,79 +34,182 @@ export function presetGuideValues(
   return geometryGuideValues(def, width, height, adjustments, name);
 }
 
+type GuideSource = Pick<PresetDefinition, "guides" | "adjustments">;
+/** Every compiled formula has the same shape: three resolved arguments, each a slot (>= 0) or a constant (slot -1). */
+interface CompiledFormula {
+  source: string;
+  op: string;
+  code: number;
+  /** The first argument that names no guide or integer. Reported before argument count errors, as during parsing. */
+  undefinedToken: string | undefined;
+  invalid: boolean;
+  slot0: number;
+  slot1: number;
+  slot2: number;
+  const0: number;
+  const1: number;
+  const2: number;
+}
+interface CompiledGuides {
+  adjustments: readonly (readonly string[])[];
+  guides: readonly (readonly string[])[];
+  slots: Map<string, number>;
+  adjustmentFormulas: { key: string; slot: number; formula: CompiledFormula }[];
+  guideFormulas: { key: string; slot: number; formula: CompiledFormula }[];
+}
+
+const DIVISORS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 32];
+const BUILTINS = ["w", "h", "l", "t", "r", "b", "hc", "vc", "ss", "ls"];
+for (const d of DIVISORS) BUILTINS.push(`wd${d}`, `hd${d}`, `ssd${d}`);
+for (const d of [2, 4, 8]) for (let n = 1; n < d; n++) BUILTINS.push(`${n === 1 ? "" : n}cd${d}`);
+const compiledGuides = new WeakMap<GuideSource, CompiledGuides>();
+const OP_CODES = new Map(
+  ["val", "+-", "*/", "+/", "?:", "abs", "at2", "cat2", "sat2", "cos", "sin", "tan", "min", "max", "mod", "pin", "sqrt"].map((op, i) => [
+    op,
+    i,
+  ]),
+);
+
+/**
+ * Parse each formula once and resolve its arguments to the guide defined at that point. Evaluation then follows the
+ * same order, values and errors as interpreting the formulas, without splitting strings for every evaluation.
+ */
+function compileGuides(def: GuideSource): CompiledGuides {
+  const cached = compiledGuides.get(def);
+  // Definitions are treated as immutable, but recompile if a caller replaced or edited them in place.
+  if (cached && sameEntries(cached.adjustments, def.adjustments) && sameEntries(cached.guides, def.guides)) return cached;
+  const slots = new Map<string, number>(BUILTINS.map((name, i) => [name, i]));
+  const slot = (key: string) => {
+    if (!slots.has(key)) slots.set(key, slots.size);
+    return slots.get(key)!;
+  };
+  const compile = (source: string): CompiledFormula => {
+    const [op = "", ...tokens] = source.trim().split(/\s+/u);
+    let undefinedToken: string | undefined;
+    const resolved = tokens.map((token) => {
+      if (slots.has(token)) return { slot: slots.get(token)!, constant: 0 };
+      const n = Number(token);
+      if (!/^[+-]?\d+$/u.test(token) || !Number.isSafeInteger(n)) undefinedToken ??= token;
+      return { slot: -1, constant: n };
+    });
+    const arg = (i: number) => resolved[i] ?? { slot: -1, constant: 0 };
+    return {
+      source,
+      op,
+      code: OP_CODES.get(op) ?? -1,
+      undefinedToken,
+      invalid: !op || tokens.length < (FORMULA_ARGS[op] ?? Infinity),
+      slot0: arg(0).slot,
+      slot1: arg(1).slot,
+      slot2: arg(2).slot,
+      const0: arg(0).constant,
+      const1: arg(1).constant,
+      const2: arg(2).constant,
+    };
+  };
+  const entry = ([key, fmla]: readonly string[]) => {
+    const formula = compile(fmla!);
+    return { key: key!, formula, slot: slot(key!) };
+  };
+  const adjustmentFormulas = def.adjustments.map(entry);
+  const guideFormulas = def.guides.map(entry);
+  const result = {
+    adjustments: def.adjustments.map((a) => [...a]),
+    guides: def.guides.map((g) => [...g]),
+    slots,
+    adjustmentFormulas,
+    guideFormulas,
+  };
+  compiledGuides.set(def, result);
+  return result;
+}
+
+function sameEntries(a: readonly (readonly string[])[], b: readonly (readonly string[])[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i]![0] !== b[i]![0] || a[i]![1] !== b[i]![1]) return false;
+  return true;
+}
+
 export function geometryGuideValues(
-  def: Pick<PresetDefinition, "guides" | "adjustments">,
+  def: GuideSource,
   width: number,
   height: number,
   adjustments: Readonly<Record<string, number>> = {},
   name = "custom",
 ): (token: string | undefined) => number {
+  const compiled = compileGuides(def);
   const w = Math.max(0, width),
     h = Math.max(0, height),
     ss = Math.min(w, h);
-  const vars: Record<string, number> = { w, h, l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2, ss, ls: Math.max(w, h) };
-  for (const d of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
-    vars[`wd${d}`] = w / d;
-    vars[`hd${d}`] = h / d;
-    vars[`ssd${d}`] = ss / d;
+  const vars = new Float64Array(compiled.slots.size);
+  vars.set([w, h, 0, 0, w, h, w / 2, h / 2, ss, Math.max(w, h)]);
+  let i = 10;
+  for (const d of DIVISORS) {
+    vars[i++] = w / d;
+    vars[i++] = h / d;
+    vars[i++] = ss / d;
   }
-  for (const d of [2, 4, 8]) for (let n = 1; n < d; n++) vars[`${n === 1 ? "" : n}cd${d}`] = (FULL * n) / d;
-  const value = (s: string | undefined): number => {
+  for (const d of [2, 4, 8]) for (let n = 1; n < d; n++) vars[i++] = (FULL * n) / d;
+  const formula = (f: CompiledFormula): number => {
+    if (f.undefinedToken !== undefined) throw new Error(`Undefined shape guide: ${name}.${f.undefinedToken}`);
+    const x = f.slot0 >= 0 ? vars[f.slot0]! : f.const0,
+      y = f.slot1 >= 0 ? vars[f.slot1]! : f.const1,
+      z = f.slot2 >= 0 ? vars[f.slot2]! : f.const2;
+    // 標準プリセットにも末尾に余分な0を含む定義がある。既存と同じく必要な引数だけ使う。
+    if (f.invalid) throw new Error(`Invalid shape guide formula argument: ${name}.${f.source}`);
+    switch (f.code) {
+      case 0: // val
+        return x;
+      case 1: // +-
+        return x + y - z;
+      case 2: // */
+        return y === 0 || z === 0 ? 0 : (x * y) / z;
+      case 3: // +/
+        return z === 0 ? 0 : (x + y) / z;
+      case 4: // ?:
+        return x > 0 ? y : z;
+      case 5: // abs
+        return Math.abs(x);
+      case 6: // at2
+        return Math.atan2(y, x) / RAD;
+      case 7: // cat2
+        return x * Math.cos(Math.atan2(z, y));
+      case 8: // sat2
+        return x * Math.sin(Math.atan2(z, y));
+      case 9: // cos
+        return x * Math.cos(y * RAD);
+      case 10: // sin
+        return x * Math.sin(y * RAD);
+      case 11: // tan
+        return x * Math.tan(y * RAD);
+      case 12: // min
+        return Math.min(x, y);
+      case 13: // max
+        return Math.max(x, y);
+      case 14: // mod
+        return Math.hypot(x, y, z);
+      case 15: // pin
+        return Math.max(x, Math.min(y, z));
+      case 16: // sqrt
+        return Math.sqrt(Math.max(0, x));
+      default:
+        throw new Error(`Unsupported shape guide formula: ${f.op}`);
+    }
+  };
+  const set = (key: string, slot: number, result: number) => {
+    if (!Number.isFinite(result)) throw new Error(`Nonfinite shape guide: ${name}.${key}`);
+    vars[slot] = result;
+  };
+  for (const { key, slot, formula: f } of compiled.adjustmentFormulas)
+    set(key, slot, Object.hasOwn(adjustments, key) ? adjustments[key]! : formula(f));
+  for (const { key, slot, formula: f } of compiled.guideFormulas) set(key, slot, formula(f));
+  const slots = compiled.slots;
+  return (s: string | undefined): number => {
     if (s === undefined) return 0;
-    if (Object.hasOwn(vars, s)) return vars[s]!;
+    const at = slots.get(s);
+    if (at !== undefined) return vars[at]!;
     const n = Number(s);
     if (!/^[+-]?\d+$/u.test(s) || !Number.isSafeInteger(n)) throw new Error(`Undefined shape guide: ${name}.${s}`);
     return n;
   };
-  const formula = (s: string): number => {
-    const [op, ...args] = s.trim().split(/\s+/u),
-      [x = 0, y = 0, z = 0] = args.map(value);
-    // 標準プリセットにも末尾に余分な0を含む定義がある。既存と同じく必要な引数だけ使う。
-    if (!op || args.length < (FORMULA_ARGS[op] ?? Infinity)) throw new Error(`Invalid shape guide formula argument: ${name}.${s}`);
-    switch (op) {
-      case "val":
-        return x;
-      case "+-":
-        return x + y - z;
-      case "*/":
-        return y === 0 || z === 0 ? 0 : (x * y) / z;
-      case "+/":
-        return z === 0 ? 0 : (x + y) / z;
-      case "?:":
-        return x > 0 ? y : z;
-      case "abs":
-        return Math.abs(x);
-      case "at2":
-        return Math.atan2(y, x) / RAD;
-      case "cat2":
-        return x * Math.cos(Math.atan2(z, y));
-      case "sat2":
-        return x * Math.sin(Math.atan2(z, y));
-      case "cos":
-        return x * Math.cos(y * RAD);
-      case "sin":
-        return x * Math.sin(y * RAD);
-      case "tan":
-        return x * Math.tan(y * RAD);
-      case "min":
-        return Math.min(x, y);
-      case "max":
-        return Math.max(x, y);
-      case "mod":
-        return Math.hypot(x, y, z);
-      case "pin":
-        return Math.max(x, Math.min(y, z));
-      case "sqrt":
-        return Math.sqrt(Math.max(0, x));
-      default:
-        throw new Error(`Unsupported shape guide formula: ${op}`);
-    }
-  };
-  const set = (key: string, result: number) => {
-    if (!Number.isFinite(result)) throw new Error(`Nonfinite shape guide: ${name}.${key}`);
-    vars[key] = result;
-  };
-  for (const [key, fmla] of def.adjustments) set(key!, Object.hasOwn(adjustments, key!) ? adjustments[key!]! : formula(fmla!));
-  for (const [key, fmla] of def.guides) set(key!, formula(fmla!));
-  return value;
 }
