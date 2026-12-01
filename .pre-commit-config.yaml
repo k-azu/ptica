@@ -3,14 +3,14 @@ repos:
   - repo: local
     hooks:
       - id: biome
-        name: ステージ済みファイルの整形・lint確認
+        name: Check formatting and lint of staged files
         entry: mise exec -- pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched
         language: system
         stages: [pre-commit]
         types: [file]
         require_serial: true
       - id: full-check
-        name: 全件検証
+        name: Run the full check
         entry: mise exec -- pnpm check
         language: system
         stages: [pre-push]

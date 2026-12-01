@@ -5,7 +5,9 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 ## Source of truth
 
 - Keep document types, serialization, and public APIs in code. Capture expected behavior in executable tests. Add a regression test with each bug fix.
-- Write contributor guidance, code comments, and developer-facing diagnostics in English. Use English for MCP tool descriptions, parameter documentation, help, and errors. Preserve user-supplied text in its original language.
+- Write contributor guidance, public API documentation, errors, diagnostics, tool output and MCP text (tool descriptions, parameter documentation, help and errors) in English. Preserve user-supplied text in its original language.
+- The reference editor UI (`editor-ui`, `canvas` and the reference apps) and default document content, such as layout names and `ja-JP` text, are in Japanese for now. Keep UI wording in those layers instead of building it into errors and diagnostics.
+- Write new comments and test names in English. Many existing ones are still in Japanese. When you change one, translate it instead of mixing languages.
 - Keep the core independent of the DOM and Node.js. Preserve package boundaries and test the public entry points used by consumers.
 - Edit documents through operations on the editor. Cover new operations in undo and redo tests. Keep PPTX output deterministic and report unsupported features through diagnostics.
 - Regenerate the schema and public API snapshots when their contracts change. Review the resulting diffs alongside the implementation.
