@@ -25,7 +25,7 @@ Create a chart whose data, axes, and labels remain editable in PowerPoint.
   "type": "addContent",
   "slideId": "slide-1",
   "content": {
-    "type": "custom", "extension": "cupptx.chart", "id": "shipment-chart",
+    "type": "custom", "extension": "ptica.chart", "id": "shipment-chart",
     "x": 80, "y": 110, "width": 440, "height": 280,
     "input": {
       "kind": "bar", "title": "Shipments by region", "categories": ["East", "West"],

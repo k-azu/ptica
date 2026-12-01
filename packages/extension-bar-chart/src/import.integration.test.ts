@@ -94,7 +94,7 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
   expect(read(out).deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", data: { points: [{ value: 2 }, { value: 8 }] } });
   expect(importPptx(out).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     data: { series: [{ values: [2, 8] }] },
   });
 });
@@ -120,13 +120,13 @@ it("折れ線を標準処理に戻す際、確認したグラフXMLを二重に�
   }
   expect(importPptx(bytes, { limits: { xmlNodes: lo }, graphicFrameReaders: [barChartReader] }).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
   });
 });
 it("他のグラフは標準処理に渡し、拡張の出力からはブックを二重に保存しない", () => {
   expect(read(chartPptx("line")).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     data: { kind: "line" },
   });
   const el = read(chartPptx()).deck.slides[0]!.elements[0]!;
@@ -144,7 +144,7 @@ it("SDKの登録順にかかわらず専用の棒グラフを優先し、折れ�
     expect(bar.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: BAR_CHART_ID });
     const file = await sdk.exportPptx(bar);
     expect(bookIn(file.data)).toBeDefined();
-    if (sdk.extensions.definition("cupptx.chart"))
-      expect(sdk.importPptx(chartPptx("line")).deck.slides[0]!.elements[0]).toMatchObject({ extension: "cupptx.chart" });
+    if (sdk.extensions.definition("ptica.chart"))
+      expect(sdk.importPptx(chartPptx("line")).deck.slides[0]!.elements[0]).toMatchObject({ extension: "ptica.chart" });
   }
 });

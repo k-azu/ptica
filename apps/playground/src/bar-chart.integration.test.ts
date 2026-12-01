@@ -51,7 +51,7 @@ it("Playgroundの書式パネルで棒グラフを編集し、ダウンロード
     const bytes = new Uint8Array(await (download.mock.calls[0]![0] as Blob).arrayBuffer());
     expect(importPptx(bytes).deck.slides[0]!.elements[0]).toMatchObject({
       type: "custom",
-      extension: "cupptx.chart",
+      extension: "ptica.chart",
       data: { series: [{ values: [-4.5, 9] }] },
     });
     expect(pg.canvas.editor.undo()?.ok).toBe(true);

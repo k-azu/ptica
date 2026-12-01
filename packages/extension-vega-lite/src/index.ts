@@ -12,7 +12,7 @@ import Type, { type TSchema } from "typebox";
 import Value from "typebox/value";
 import schema from "vega-lite/vega-lite-schema.json" with { type: "json" };
 
-export const VEGA_LITE_ID = "cupptx:vega-lite";
+export const VEGA_LITE_ID = "ptica:vega-lite";
 // テーマを既定の配色・フォントに使うようにしたため（-theme1）、複合図を枠内へ中央配置するようにしたため（-fit1）、
 // 保存済みの静止画像を作り直す。
 export const VEGA_LITE_RENDER_REVISION = "vega-lite-6.5.0-cupptx-runtime-6.4.0-interpreter-2.3.2-voronoi-1.1.4-png2-v2-theme1-fit1";

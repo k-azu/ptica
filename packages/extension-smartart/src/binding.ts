@@ -4,7 +4,7 @@ import type { DiagramData } from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
 
 export type SmartArt = Omit<DiagramData, "nodes"> & { nodes: (DiagramData["nodes"][number] & { shapeId: string; textId: string })[] };
-export const SMART_ART_ID = "cupptx.smartArt";
+export const SMART_ART_ID = "ptica.smartArt";
 
 export function bindSmartArt(art: SmartArt): GroupBinding {
   const elements: Record<string, string> = {};

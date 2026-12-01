@@ -32,55 +32,55 @@
   "contributes": {
     "commands": [
       {
-        "command": "cupptx.createProject",
+        "command": "ptica.createProject",
         "title": "Create Slide Project",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.newDocument",
+        "command": "ptica.newDocument",
         "title": "New Slide Document",
         "category": "Ptica",
         "icon": "$(new-file)"
       },
       {
-        "command": "cupptx.open",
+        "command": "ptica.open",
         "title": "Open in Slide Editor",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.setupAI",
+        "command": "ptica.setupAI",
         "title": "Set Up AI Integration",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.importPptx",
+        "command": "ptica.importPptx",
         "title": "Import PPTX",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.exportPptx",
+        "command": "ptica.exportPptx",
         "title": "Export PPTX",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.importDocument",
+        "command": "ptica.importDocument",
         "title": "Extract Slide Document as JSON",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.exportDocument",
+        "command": "ptica.exportDocument",
         "title": "Export Slide Document",
         "category": "Ptica"
       },
       {
-        "command": "cupptx.exportWith",
+        "command": "ptica.exportWith",
         "title": "Choose Export Format",
         "category": "Ptica"
       }
     ],
     "customEditors": [
       {
-        "viewType": "cupptx.editor",
+        "viewType": "ptica.editor",
         "displayName": "Ptica Slide Editor",
         "selector": [
           {
@@ -90,7 +90,7 @@
         "priority": "default"
       },
       {
-        "viewType": "cupptx.archive",
+        "viewType": "ptica.archive",
         "displayName": "Ptica Slide Editor (embedded images)",
         "selector": [
           {
@@ -103,11 +103,11 @@
     "menus": {
       "explorer/context": [
         {
-          "command": "cupptx.newDocument",
+          "command": "ptica.newDocument",
           "group": "navigation"
         },
         {
-          "command": "cupptx.importPptx",
+          "command": "ptica.importPptx",
           "when": "resourceExtname == .pptx",
           "group": "navigation"
         }
@@ -116,7 +116,7 @@
     "configuration": {
       "title": "Ptica",
       "properties": {
-        "cupptx.autoSave": {
+        "ptica.autoSave": {
           "type": "string",
           "enum": [
             "off",
@@ -126,7 +126,7 @@
           "scope": "resource",
           "description": "Save open slide documents when editing pauses. Set off to use only the VS Code autosave setting."
         },
-        "cupptx.autoSaveDelay": {
+        "ptica.autoSaveDelay": {
           "type": "integer",
           "default": 1000,
           "minimum": 100,
@@ -134,7 +134,7 @@
           "scope": "resource",
           "description": "Autosave delay in milliseconds. Active IME composition completes before saving."
         },
-        "cupptx.editorLayout": {
+        "ptica.editorLayout": {
           "type": "string",
           "enum": [
             "standard",

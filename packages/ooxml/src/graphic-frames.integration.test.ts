@@ -68,13 +68,13 @@ it("登録した拡張を優先して、各スライド・グループに編集�
   const slides = importPptx(result.data).deck.slides;
   expect(slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     frame: first.frame,
     data: { kind: "bar", series: [{ values: [2, 5] }] },
   });
   expect(slides[1]!.elements[0]).toMatchObject({
     type: "group",
-    children: [{ type: "custom", extension: "cupptx.chart", data: { series: [{ values: [3, 8] }] } }],
+    children: [{ type: "custom", extension: "ptica.chart", data: { series: [{ values: [3, 8] }] } }],
   });
   const pkg = openPptxPackage(result.data);
   for (const [i, slide] of pkg.slides.entries()) {

@@ -96,7 +96,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
     );
     const uri = vscode.Uri.joinPath(root, `slides/コネクタ検証.${archive ? "ptica" : "ptica.json"}`);
     await vscode.workspace.fs.writeFile(uri, archive ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck)));
-    const open = () => vscode.commands.executeCommand("vscode.openWith", uri, archive ? "cupptx.archive" : "cupptx.editor");
+    const open = () => vscode.commands.executeCommand("vscode.openWith", uri, archive ? "ptica.archive" : "ptica.editor");
     await open();
     const frame = await editorFrame(browser),
       page = frame.page();

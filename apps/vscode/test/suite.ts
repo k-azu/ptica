@@ -396,7 +396,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     );
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
     await vscode.workspace.fs.writeFile(source, suffix === ".ptica" ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck, {})));
-    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".ptica" ? "cupptx.archive" : "cupptx.editor");
+    await vscode.commands.executeCommand("vscode.openWith", source, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
     let frame = await find(oldName);
     await frame.locator(".pg-slide-marker").first().focus();
     await frame.page().keyboard.press("Enter");
@@ -535,7 +535,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
 export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0]!.uri;
   await vscode.extensions.getExtension("ptica.ptica-vscode")!.activate();
-  await vscode.commands.executeCommand("cupptx.createProject");
+  await vscode.commands.executeCommand("ptica.createProject");
   const uri = vscode.Uri.joinPath(root, "slides/presentation.ptica.json");
   let doc = await vscode.workspace.openTextDocument(uri);
   const tool = async (name: string, args: Record<string, unknown> = {}) =>
@@ -800,7 +800,7 @@ export async function run(): Promise<void> {
     const hiddenStart = performance.now();
     await tool("render_slide", { slideId: "slide-1", width: 640 });
     console.log(`VSCode実機: 非表示タブのPNG取得 ${Math.round(performance.now() - hiddenStart)} ms`);
-    await vscode.commands.executeCommand("vscode.openWith", uri, "cupptx.editor");
+    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.editor");
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
@@ -1076,7 +1076,7 @@ export async function run(): Promise<void> {
     await sidebar.waitFor({ state: "visible" });
     await keyboard.press("Control+b");
     await sidebar.waitFor({ state: "hidden" });
-    await vscode.commands.executeCommand("vscode.openWith", uri, "cupptx.editor");
+    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.editor");
     console.log("VSCode実機: 書式・複製・Undo/Redoは一度だけ実行、保存とコード画面のCtrl+BはVSCodeで実行");
     await vscode.commands.executeCommand("undo");
     await vscode.commands.executeCommand("undo");
@@ -1530,15 +1530,15 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(decodeProject(doc.getText()), withImage);
     const archive = vscode.Uri.joinPath(root, "export.ptica");
-    await vscode.commands.executeCommand("cupptx.exportDocument", archive);
+    await vscode.commands.executeCommand("ptica.exportDocument", archive);
     const loaded = loadDocument(await readFile(archive.fsPath));
     assert.deepEqual(loaded.deck, withImage);
     assert.deepEqual(Buffer.from(loaded.images[withImage.assets[0]!.id]!), png);
     const pptx = vscode.Uri.file(join(process.env.PTICA_ROOT!, "out/vscode.pptx"));
-    await vscode.commands.executeCommand("cupptx.exportPptx", pptx);
+    await vscode.commands.executeCommand("ptica.exportPptx", pptx);
     assert.ok((await readFile(pptx.fsPath)).length > 1000);
     const imported = vscode.Uri.joinPath(root, "imported.ptica");
-    await vscode.commands.executeCommand("cupptx.importPptx", pptx, imported);
+    await vscode.commands.executeCommand("ptica.importPptx", pptx, imported);
     assert.equal(loadDocument(await readFile(imported.fsPath)).deck.slides.length, withImage.slides.length, "書き出したPPTXを取り込める");
     const lowTableDeck = createEmptyDeck();
     const lowTable = createTable("low-table", createFrame(0, 0, 6000000, 20000), 2, 2);
@@ -1547,7 +1547,7 @@ export async function run(): Promise<void> {
     const tablePptx = vscode.Uri.joinPath(root, "low-table.pptx");
     const tableArchive = vscode.Uri.joinPath(root, "low-table.ptica");
     await vscode.workspace.fs.writeFile(tablePptx, exportPptx(lowTableDeck).data);
-    await vscode.commands.executeCommand("cupptx.importPptx", tablePptx, tableArchive);
+    await vscode.commands.executeCommand("ptica.importPptx", tablePptx, tableArchive);
     const fitted = loadDocument(await readFile(tableArchive.fsPath)).deck;
     assert.ok(fitted.slides[0]!.elements[0]!.frame.cy > lowTable.frame.cy, "取り込み時の最小行高を保存する");
     await vscode.commands.executeCommand("undo");
@@ -1562,7 +1562,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(loadDocument(await readFile(tableArchive.fsPath)).deck, fitted, "行高の確定をRedo・保存できる");
     assert.equal(await doc.save(), true);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await vscode.commands.executeCommand("vscode.openWith", uri, "cupptx.editor");
+    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.editor");
     doc = await vscode.workspace.openTextDocument(uri);
     assert.deepEqual(decodeProject(doc.getText()), withImage);
     const valid = doc.getText();
@@ -1578,7 +1578,7 @@ export async function run(): Promise<void> {
     const installedSkill = await readFile(join(root.fsPath, agentSkill), "utf8");
     const chartExample = [...installedSkill.matchAll(/^```json\r?\n([\s\S]*?)\r?\n```$/gm)]
       .map(([, json]) => JSON.parse(json!))
-      .find((edit) => edit?.type === "addContent" && edit.content?.extension === "cupptx.chart");
+      .find((edit) => edit?.type === "addContent" && edit.content?.extension === "ptica.chart");
     assert.ok(chartExample, "配布されたスキルに標準グラフの編集例がある");
     const composed = await tool("propose_edits", {
       baseVersion: fresh.version,
@@ -1614,7 +1614,7 @@ export async function run(): Promise<void> {
     assert.equal(picture.mimeType, "image/png");
     assert.deepEqual([...Buffer.from(picture.data, "base64").subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
     assert.equal(doc.getText(), prior, "診断と描画は提案を承認しない");
-    await vscode.commands.executeCommand("cupptx.acceptProposal", composed.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", composed.proposalId);
     const composedDeck = decodeProject(doc.getText());
     assert.ok(composedDeck.slides.at(-1)!.elements.some((el) => el.type === "group"));
     const chart = composedDeck.slides.at(-1)!.elements.find(isChartElement);
@@ -1631,14 +1631,14 @@ export async function run(): Promise<void> {
       name: "get_edit_schema",
       arguments: {},
     })) as { creatable: { extension: string; arguments: { extension: string } }[] };
-    const chartHelpArgs = discovery.creatable.find(({ extension }) => extension === "cupptx.chart")?.arguments;
-    assert.deepEqual(chartHelpArgs, { extension: "cupptx.chart" }, "文書URIなしで接続先の作成拡張を一覧できる");
+    const chartHelpArgs = discovery.creatable.find(({ extension }) => extension === "ptica.chart")?.arguments;
+    assert.deepEqual(chartHelpArgs, { extension: "ptica.chart" }, "文書URIなしで接続先の作成拡張を一覧できる");
     const chartHelp = (await bridgeRequest(root.fsPath, "/call", {
       name: "get_edit_schema",
       arguments: chartHelpArgs,
     })) as { schema: unknown; example: { content: { extension: string; input: unknown } } };
     assert.ok(chartHelp.schema);
-    assert.equal(chartHelp.example.content.extension, "cupptx.chart");
+    assert.equal(chartHelp.example.content.extension, "ptica.chart");
     assert.ok(chartHelp.example.content.input);
     const chartSearch = (await bridgeRequest(root.fsPath, "/call", {
       name: "get_edit_schema",
@@ -1646,7 +1646,7 @@ export async function run(): Promise<void> {
     })) as { matches: { type: string; extension: string }[] };
     assert.deepEqual(
       chartSearch.matches.map(({ type, extension }) => [type, extension]),
-      [["addContent", "cupptx.chart"]],
+      [["addContent", "ptica.chart"]],
       "用途検索と拡張IDから取得する詳細が同じ接続先で使える",
     );
     await assert.rejects(
@@ -1763,7 +1763,7 @@ export async function run(): Promise<void> {
     const followed = await tool("read_deck", { proposalId: auto.proposalId });
     assert.equal(followed.proposalId, revised.proposalId);
     assert.equal(followed.followedFrom, auto.proposalId);
-    await vscode.commands.executeCommand("cupptx.acceptProposal", revised.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", revised.proposalId);
     const automatic = decodeProject(doc.getText());
     assert.deepEqual(automatic.slides.at(-1), revisedLayout.slide, "読み取った計測済みの内容で承認する");
     assert.equal(automatic.slides.at(-1)!.id, "auto", "自動配置スライドを末尾に挿入する");
@@ -1778,7 +1778,7 @@ export async function run(): Promise<void> {
     const setupState = JSON.parse(await readFile(setupStatePath, "utf8"));
     setupState.hashes[claudeSkill] = createHash("sha256").update("以前配布された内容").digest("hex");
     await writeFile(setupStatePath, JSON.stringify(setupState));
-    await vscode.commands.executeCommand("cupptx.setupAI");
+    await vscode.commands.executeCommand("ptica.setupAI");
     assert.equal(await readFile(join(root.fsPath, claudeSkill), "utf8"), distributed, "前回配布した内容のSkillを更新する");
     assert.equal(await readFile(join(root.fsPath, agentSkill), "utf8"), "利用者によるカスタマイズ");
     assert.equal(await readFile(join(root.fsPath, ".ptica/updates", agentSkill), "utf8"), distributed);

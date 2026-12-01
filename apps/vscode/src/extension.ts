@@ -75,7 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeConfiguration((event) => {
       for (const model of documents.values())
         if (
-          event.affectsConfiguration("cupptx", model.document.uri) ||
+          event.affectsConfiguration("ptica", model.document.uri) ||
           event.affectsConfiguration("files", model.document instanceof ArchiveDocument ? undefined : model.document)
         )
           model.autoSave?.changed();
@@ -191,7 +191,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!model.autoSave) {
       model.autoSave = new DocumentAutoSave({
         delay: () => {
-          const config = vscode.workspace.getConfiguration("cupptx", model.document.uri);
+          const config = vscode.workspace.getConfiguration("ptica", model.document.uri);
           // バイナリの標準afterDelayは、フォルダや言語に属さない内部URIの設定を使う。
           const native = vscode.workspace.getConfiguration("files", model.document instanceof ArchiveDocument ? undefined : model.document);
           return autoSaveDelay(config.get("autoSave"), config.get("autoSaveDelay"), native.get("autoSave"));
@@ -231,7 +231,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // CSSOMを読める同一文書のスタイルにして、PNG出力時に適用された宣言だけを取得できるようにする。
     const css = await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/editor.css").fsPath, "utf8");
     const nonce = randomBytes(16).toString("hex");
-    const editorLayout = vscode.workspace.getConfiguration("cupptx").get("editorLayout") === "canvas" ? "canvas" : "standard";
+    const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
     panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app" class="cupptx-editor"></div><div id="error" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
     panel.webview.onDidReceiveMessage(
       async (message: Request | Reply) => {
@@ -280,7 +280,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     resolveCustomTextEditor: async (document, panel) => resolveEditor(await getDocument(document), panel),
   };
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider("cupptx.editor", provider, {
+    vscode.window.registerCustomEditorProvider("ptica.editor", provider, {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: false,
     }),
@@ -436,7 +436,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
   context.subscriptions.push(
     archiveEdits,
-    vscode.window.registerCustomEditorProvider("cupptx.archive", archiveProvider, {
+    vscode.window.registerCustomEditorProvider("ptica.archive", archiveProvider, {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: false,
     }),
@@ -507,7 +507,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   const register = (name: string, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(
-      vscode.commands.registerCommand(`cupptx.${name}`, async (...args: unknown[]) => {
+      vscode.commands.registerCommand(`ptica.${name}`, async (...args: unknown[]) => {
         try {
           return await run(...args);
         } catch (error) {
@@ -644,7 +644,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!target) return;
     const images = await writeImages(target, data.images);
     await vscode.workspace.fs.writeFile(target, Buffer.from(encodeProject(data.deck, images)));
-    await vscode.commands.executeCommand("vscode.openWith", target, "cupptx.editor");
+    await vscode.commands.executeCommand("vscode.openWith", target, "ptica.editor");
   });
   context.subscriptions.push({
     dispose: () => {
@@ -707,7 +707,7 @@ function activeModel(): OpenDocument {
   return model;
 }
 async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
-  await vscode.commands.executeCommand("vscode.openWith", uri, uri.path.endsWith(".ptica") ? "cupptx.archive" : "cupptx.editor");
+  await vscode.commands.executeCommand("vscode.openWith", uri, uri.path.endsWith(".ptica") ? "ptica.archive" : "ptica.editor");
   const model = documents.get(uri.toString());
   if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
   return model;
@@ -1145,9 +1145,9 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     const data = await loadDocumentSource(uri.path, await read(uri), (path) => read(vscode.Uri.joinPath(uri, "..", path)));
     return { deck: data.deck, images: Object.fromEntries(Object.entries(data.images).map(([id, bytes]) => [id, Array.from(bytes)])) };
   }
-  if (method === "newDocument") return vscode.commands.executeCommand("cupptx.newDocument");
-  if (method === "importPptx") return vscode.commands.executeCommand("cupptx.importPptx");
-  if (method === "open") return vscode.commands.executeCommand("cupptx.open");
+  if (method === "newDocument") return vscode.commands.executeCommand("ptica.newDocument");
+  if (method === "importPptx") return vscode.commands.executeCommand("ptica.importPptx");
+  if (method === "open") return vscode.commands.executeCommand("ptica.open");
   if (method === "exportPptx") {
     await exportFile(model, "pptx");
     return true;

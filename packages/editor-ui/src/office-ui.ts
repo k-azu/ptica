@@ -168,7 +168,7 @@ export const smartArtUi: EditorUiExtension = {
 
 /** 自由曲線の作図と頂点の編集、Officeのプリセット図形。文書のモデルがOfficeの描画に対応するときだけ出す。 */
 export const officeShapesUi: EditorUiExtension = {
-  id: "cupptx.office.shapes",
+  id: "ptica.office.shapes",
   version: 1,
   label: "Officeの図形",
   shapeMenu: [

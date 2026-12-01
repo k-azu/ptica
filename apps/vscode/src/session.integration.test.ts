@@ -355,7 +355,7 @@ it("表示を開かず拡張の棒グラフの値を確定し、ネイティブP
   const data = (value: number) => chartFromTsv(`項目\t件数\n前期\t${value}`, "bar", "集計");
   const element = session.editor.extensions.createElement(CHART_ID, "b", data(2), createFrame(0, 0, 3000000, 2000000));
   await session.apply([{ type: "insertElement", slideId: "s", parentId: null, index: 0, element }], 0);
-  expect(session.editor.extensions.definition("cupptx:bar-chart")).toBeUndefined();
+  expect(session.editor.extensions.definition("ptica:bar-chart")).toBeUndefined();
   await session.apply(
     [
       {
@@ -372,7 +372,7 @@ it("表示を開かず拡張の棒グラフの値を確定し、ネイティブP
   const result = exportPptx(session.editor.deck, { extensions: session.editor.extensions });
   expect(importPptx(result.data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     data: { series: [{ values: [-4.5] }] },
   });
 });

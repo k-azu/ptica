@@ -32,7 +32,7 @@ it("基本のPPTX入出力では図解を編集可能な図形にし、標準の
   const basic = exportBasic(deck);
   expect(basic.diagnostics.some((d) => d.code === "group-binding-not-exported")).toBe(true);
   expect(importPptx(basic.data).deck.slides[0]?.elements[0]).not.toHaveProperty("binding");
-  expect(importPptx(native.data).deck.slides[0]?.elements[0]).toHaveProperty("binding.extension", "cupptx.smartArt");
+  expect(importPptx(native.data).deck.slides[0]?.elements[0]).toHaveProperty("binding.extension", "ptica.smartArt");
 });
 
 it("利用側が登録したグループの出力器へ枠と子を渡し、未登録の版は子図形に戻す", () => {

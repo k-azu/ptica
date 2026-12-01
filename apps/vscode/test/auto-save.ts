@@ -26,14 +26,14 @@ async function waitFor(check: () => Promise<boolean>, message: string): Promise<
 }
 export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise<void> {
   const settings = vscode.workspace.getConfiguration();
-  const keys = ["files.autoSave", "files.autoSaveDelay", "cupptx.autoSave", "cupptx.autoSaveDelay"];
+  const keys = ["files.autoSave", "files.autoSaveDelay", "ptica.autoSave", "ptica.autoSaveDelay"];
   const before = keys.map((key) => settings.inspect(key)?.workspaceValue);
   const others: vscode.TextDocument[] = [];
   const opened: vscode.Uri[] = [];
   try {
     await settings.update("files.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await settings.update("cupptx.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await settings.update("cupptx.autoSaveDelay", 500, vscode.ConfigurationTarget.Workspace);
+    await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
+    await settings.update("ptica.autoSaveDelay", 500, vscode.ConfigurationTarget.Workspace);
     for (const name of ["対象外.txt", "対象外.json"]) {
       const uri = vscode.Uri.joinPath(root, name);
       await vscode.workspace.fs.writeFile(uri, Buffer.from(name.endsWith("json") ? "{}" : "original"));
@@ -57,7 +57,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       deck.slides = [createSlide("slide-1", [shape])];
       const archive = extension === "ptica";
       await vscode.workspace.fs.writeFile(uri, archive ? saveDocument(deck, {}) : Buffer.from(encodeProject(deck)));
-      await vscode.commands.executeCommand("vscode.openWith", uri, archive ? "cupptx.archive" : "cupptx.editor");
+      await vscode.commands.executeCommand("vscode.openWith", uri, archive ? "ptica.archive" : "ptica.editor");
       opened.push(uri);
       const call = (name: string, args: Record<string, unknown> = {}) =>
         bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
@@ -74,7 +74,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
           label: "自動保存の検証",
           edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes } }],
         })) as { proposalId: string };
-        await vscode.commands.executeCommand("cupptx.acceptProposal", proposal.proposalId);
+        await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
       };
       const clean = () =>
         !vscode.window.tabGroups.all
@@ -90,7 +90,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       await editNotes("無効な間の変更");
       await sleep(800);
       assert.equal(await notes(), "", "専用設定がoffなら保存しない");
-      await settings.update("cupptx.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
+      await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
       await saved("無効な間の変更");
       await editNotes("有効な間の変更");
       await saved("有効な間の変更");
@@ -117,13 +117,13 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
               frame = candidate;
           }
       assert.ok(frame);
-      await settings.update("cupptx.autoSave", "off", vscode.ConfigurationTarget.Workspace);
+      await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
       await editNotes("IME確定待ち");
       await frame.locator('.pg-canvas [data-element-id="text"]').first().dblclick();
       const editable = frame.locator('[contenteditable="true"]');
       await editable.focus();
       await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
-      await settings.update("cupptx.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
+      await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
       await sleep(1200);
       assert.equal(await notes(), "有効な間の変更", "IME変換中は保存を延期する");
       await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" })));
@@ -157,7 +157,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       );
       await requests.dispose();
       await settings.update("files.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-      await settings.update("cupptx.autoSave", "off", vscode.ConfigurationTarget.Workspace);
+      await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
       await editNotes("停止後の変更");
       await sleep(800);
       assert.equal(await notes(), "標準自動保存", "設定変更で自動保存を停止できる");

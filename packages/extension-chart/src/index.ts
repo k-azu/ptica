@@ -4,7 +4,7 @@ import Value from "typebox/value";
 
 export { ChartAxis, ChartData, ChartDataLabels, changeChartKind, chartAutoColor, chartToTsv } from "@ptica/drawingml/chart";
 
-export const CHART_ID = "cupptx.chart";
+export const CHART_ID = "ptica.chart";
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 
 function dataErrors(chart: ChartData): string[] {

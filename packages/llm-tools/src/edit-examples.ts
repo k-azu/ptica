@@ -16,7 +16,7 @@ export const nativeChartExample = {
   slideId: "slide-1",
   content: {
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     id: "shipment-chart",
     x: 80,
     y: 110,

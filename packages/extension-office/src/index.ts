@@ -50,7 +50,7 @@ function officeModel(form: "stored" | "drawing") {
 export const officeDrawingModel = officeModel("drawing");
 const render = officeOptions({});
 export const officeExtension = {
-  id: "cupptx.office",
+  id: "ptica.office",
   model: officeModel("stored"),
   renderers: render.customRenderers!,
   diagramTextIds: render.diagramTextIds!,

@@ -361,7 +361,7 @@ test("llm-check", async ({ context }) => {
             gap: 24,
             children: [
               { type: "text", id: "llm-chart-caption", text: "グラフの説明" },
-              { type: "custom", id: "llm-chart", extension: "cupptx:vega-lite", input: { spec } },
+              { type: "custom", id: "llm-chart", extension: "ptica:vega-lite", input: { spec } },
             ],
           },
         },
@@ -378,7 +378,7 @@ test("llm-check", async ({ context }) => {
       layout: JSON.stringify(slide.layout),
     };
   }, sampleVegaLiteSpec);
-  assert.ok(chartSlide.creatable.includes("cupptx:vega-lite"));
+  assert.ok(chartSlide.creatable.includes("ptica:vega-lite"));
   assert.equal(chartSlide.versions, 1, "1回の承認で確定する");
   assert.deepEqual(chartSlide.types, ["shape", "custom"]);
   assert.ok(chartSlide.layout.includes('"elementId":"llm-chart"'), "グラフも配置構造に含める");

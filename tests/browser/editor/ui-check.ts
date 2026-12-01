@@ -135,7 +135,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
       await page.evaluate(() => {
         const p = window.playground;
         const element = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
-        return element.type === "custom" && element.extension === "cupptx.chart" && (element.data as { kind: string }).kind;
+        return element.type === "custom" && element.extension === "ptica.chart" && (element.data as { kind: string }).kind;
       }),
       "line",
       "選択した種類のグラフを挿入する",

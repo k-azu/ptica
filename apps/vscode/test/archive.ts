@@ -9,7 +9,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
   const call = (name: string, args: Record<string, unknown> = {}) =>
     bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
-  await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
+  await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
   const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
   const waitDirty = async (dirty: boolean) => {
     for (let i = 0; i < 50 && vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty !== dirty; i++)
@@ -28,7 +28,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
     edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "AIからの変更" } }],
   })) as { proposalId: string };
   assert.equal((await read()).slide.notes, "", "未承認の提案で文書を変えない");
-  await vscode.commands.executeCommand("cupptx.acceptProposal", proposal.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
   assert.equal((await read()).slide.notes, "AIからの変更");
   await waitDirty(true);
   assert.deepEqual(await vscode.workspace.fs.readFile(uri), original, "編集ごとにZIPを書き直さない");
@@ -91,7 +91,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
     label: "破棄する変更",
     edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "破棄する" } }],
   })) as { proposalId: string };
-  await vscode.commands.executeCommand("cupptx.acceptProposal", next.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", next.proposalId);
   await waitDirty(true);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VSCodeの破棄コマンドはCustomDocumentの非同期再読込を待たずに戻る。

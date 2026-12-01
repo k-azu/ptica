@@ -61,9 +61,9 @@ it.each([
   expect(match).toMatchObject({ type, required: expect.arrayContaining([required]), example: { type } });
   if (type === "addContent")
     expect(match).toMatchObject({
-      extension: "cupptx.chart",
+      extension: "ptica.chart",
       required: expect.arrayContaining(["content.input.series[].color"]),
-      example: { content: { extension: "cupptx.chart" } },
+      example: { content: { extension: "ptica.chart" } },
     });
   expect(propose(match.example)).toMatchObject({ isError: false, value: { proposalId: expect.any(String) } });
 });
@@ -146,7 +146,7 @@ it("列追加の引数と、画像注釈・登録済みグラフの実行でき�
     expect(propose(example).isError).toBe(false);
   }
   const bare = setup(false);
-  expect(bare.tools.definitions.find(({ name }) => name === "propose_edits")?.description).not.toContain("cupptx.chart");
+  expect(bare.tools.definitions.find(({ name }) => name === "propose_edits")?.description).not.toContain("ptica.chart");
 });
 
 it("未知のaddChartに使える代替例を返し、未登録のホストでは案内しない", () => {
@@ -157,8 +157,8 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
     expect(wrong).toMatchObject({
       isError: true,
       value: {
-        lookup: { tool: "get_edit_schema", arguments: { extension: "cupptx.chart" } },
-        alternatives: [{ type: "addContent", extension: "cupptx.chart" }],
+        lookup: { tool: "get_edit_schema", arguments: { extension: "ptica.chart" } },
+        alternatives: [{ type: "addContent", extension: "ptica.chart" }],
       },
     });
     expect(propose(wrong.value.alternatives[0].example).isError).toBe(false);
@@ -257,7 +257,7 @@ it("グラフの引数の誤りに、直す位置と使える形を返す", () =
     slideId: "slide-1",
     content: {
       type: "custom",
-      extension: "cupptx.chart",
+      extension: "ptica.chart",
       id: "chart",
       x: 0,
       y: 0,

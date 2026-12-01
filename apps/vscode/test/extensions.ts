@@ -8,7 +8,7 @@ import { bridgeRequest } from "../src/bridge.ts";
 import { decodeProject, projectImages } from "../src/project.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
-  const config = vscode.workspace.getConfiguration("cupptx");
+  const config = vscode.workspace.getConfiguration("ptica");
   for (const [layout, format] of [
     ["standard", "ptica"],
     ["canvas", "ptica"],
@@ -16,7 +16,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   ] as const) {
     await config.update("editorLayout", layout, vscode.ConfigurationTarget.Workspace);
     const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.${format}`);
-    await vscode.commands.executeCommand("cupptx.newDocument", { target: uri });
+    await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
     const readSaved = async () => {
       const bytes = await vscode.workspace.fs.readFile(uri);
       if (format === "ptica") return loadDocument(bytes);
@@ -98,7 +98,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       arguments: { elementId: initial.id, data: { title: "予測", value: 360, unit: "万円", color: "DDEEFF" } },
     })) as { proposalId: string };
     assert.deepEqual(await card(), before, "提案だけでは正本を変更しない");
-    await vscode.commands.executeCommand("cupptx.acceptProposal", proposal.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
     assert.equal(((await card())!.data as { value: number }).value, 360);
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await card(), before);
@@ -110,11 +110,11 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       await card(),
     );
     const output = vscode.Uri.joinPath(root, `kpi-${layout}.json`);
-    await vscode.commands.executeCommand("cupptx.exportWith", "example.kpi.json", output);
+    await vscode.commands.executeCommand("ptica.exportWith", "example.kpi.json", output);
     const exported = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(output)).toString());
     assert.equal(exported[0].data.value, 360);
     const pptx = vscode.Uri.joinPath(root, `kpi-${layout}.pptx`);
-    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", pptx);
+    await vscode.commands.executeCommand("ptica.exportWith", "pptx", pptx);
     assert.ok((await vscode.workspace.fs.stat(pptx)).size > 1000);
     await call("propose_extension", {
       baseVersion: (await read()).version,
@@ -131,7 +131,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await frame.locator("#proposal").waitFor({ state: "detached" });
     const graph = async () =>
       (await read()).slide.elements.find(
-        (element): element is CustomElement => element.type === "custom" && element.extension === "cupptx:vega-lite",
+        (element): element is CustomElement => element.type === "custom" && element.extension === "ptica:vega-lite",
       );
     for (let i = 0; i < 80 && !(await graph())?.fallback; i++) await new Promise((resolve) => setTimeout(resolve, 100));
     const firstGraph = (await graph())!;
@@ -143,7 +143,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       label: "フィルタを保存",
       arguments: { elementId: firstGraph.id, name: "minimum", value: 30 },
     })) as { proposalId: string };
-    await vscode.commands.executeCommand("cupptx.acceptProposal", graphProposal.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", graphProposal.proposalId);
     let changedGraph = (await graph())!;
     assert.notEqual(changedGraph.fallback!.source, firstGraph.fallback!.source);
     await vscode.commands.executeCommand("undo");
@@ -171,7 +171,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await vscode.commands.executeCommand("workbench.action.files.save");
     const graphSaved = await readSaved();
     assert.ok(graphSaved.images[changedGraph.references.assets[changedGraph.fallback!.assetKey]!]!.length > 500);
-    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-${layout}.pptx`));
+    await vscode.commands.executeCommand("ptica.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-${layout}.pptx`));
     const warningSpec = {
       data: {
         values: [
@@ -231,14 +231,14 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await vscode.commands.executeCommand("workbench.action.files.save");
     const warningSaved = await readSaved();
     assert.ok(warningSaved.images[warningGraph.references.assets[warningGraph.fallback!.assetKey]!]!.length > 500);
-    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-warning-${layout}.pptx`));
+    await vscode.commands.executeCommand("ptica.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-warning-${layout}.pptx`));
     const textProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
       command: "example.textCard.insert",
       label: "本文カードを追加",
       arguments: { slideId: "slide-1", id: "text-card-test", title: "見出し", body: "本文" },
     })) as { proposalId: string };
-    await vscode.commands.executeCommand("cupptx.acceptProposal", textProposal.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", textProposal.proposalId);
     const textCard = async () =>
       (await read()).slide.elements.find((e): e is CustomElement => e.id === "text-card-test" && e.type === "custom");
     const textValue = async (slot: string) =>
@@ -258,7 +258,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       label: "見出しを変更",
       arguments: { elementId: "text-card-test", text: "LLMの見出し" },
     })) as { proposalId: string };
-    await vscode.commands.executeCommand("cupptx.acceptProposal", titleProposal.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", titleProposal.proposalId);
     assert.equal(await textValue("title"), "LLMの見出し");
     await vscode.commands.executeCommand("undo");
     assert.equal(await textValue("title"), "見出し");
@@ -270,7 +270,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       (await readSaved()).deck.slides[0]!.elements.find((e) => e.id === "text-card-test"),
       savedTextCard,
     );
-    await vscode.commands.executeCommand("cupptx.exportWith", "pptx", vscode.Uri.joinPath(root, `text-card-${layout}.pptx`));
+    await vscode.commands.executeCommand("ptica.exportWith", "pptx", vscode.Uri.joinPath(root, `text-card-${layout}.pptx`));
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await vscode.commands.executeCommand("vscode.open", uri);
     assert.deepEqual(await graph(), warningGraph, "警告のある図も仕様と画像を保存・再読込する");

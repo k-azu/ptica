@@ -615,9 +615,7 @@ export const GetEditSchemaInput = Type.Object(
     type: Type.Optional(
       Type.String({ minLength: 1, description: "Edit type from the catalog. Returns JSON Schema and a minimal example." }),
     ),
-    extension: Type.Optional(
-      Type.String({ minLength: 1, description: "Extension ID for the custom element to create, e.g. cupptx.chart" }),
-    ),
+    extension: Type.Optional(Type.String({ minLength: 1, description: "Extension ID for the custom element to create, e.g. ptica.chart" })),
     command: Type.Optional(
       Type.String({ minLength: 1, description: "Registered extension command name. Supply this alone, without type or extension." }),
     ),

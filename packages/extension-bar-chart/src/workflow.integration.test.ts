@@ -39,7 +39,7 @@ it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存�
   expect(data).toEqual(exportPptx(saved, { extensions, graphicFrameWriters: [barChartWriter] }).data);
   expect(importPptx(data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     name: "件数",
     frame: moved,
     data: { kind: "bar", categories: ["A", "B"], series: [{ name: "合計", values: [2, 8] }] },

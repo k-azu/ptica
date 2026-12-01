@@ -126,7 +126,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
       label: "画像の位置を調整",
       edits: [{ type: "moveBy", elementIds: ["mcp-picture"], dxPt: 1, dyPt: 0 }],
     })) as { proposalId: string };
-    await vscode.commands.executeCommand("cupptx.acceptProposal", revised.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", revised.proposalId);
     const accepted = (await read()).slide;
     assert.equal(accepted.elements.find((el) => el.id === "mcp-picture")!.frame.x, 51 * 12700);
     assert.equal(accepted.notes, "保持する");
@@ -192,7 +192,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     const svgProposal = (await call("propose_edits", { baseVersion: version, label: "SVGの挿入", edits: [inline, file] })) as {
       proposalId: string;
     };
-    await vscode.commands.executeCommand("cupptx.acceptProposal", svgProposal.proposalId);
+    await vscode.commands.executeCommand("ptica.acceptProposal", svgProposal.proposalId);
     const withSvg = (await read()).slide;
     await vscode.commands.executeCommand("workbench.action.files.save");
     const saved = await vscode.workspace.fs.readFile(uri);

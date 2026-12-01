@@ -66,7 +66,7 @@ it("棒グラフを登録拡張として読み、Editorで移動して元の系�
   expect(out.data).toEqual(exportPptx(editor.deck, opts).data);
   expect(importPptx(out.data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
-    extension: "cupptx.chart",
+    extension: "ptica.chart",
     frame,
     data: { categories: ["A", "B"], series: [{ values: [2, 5] }] },
   });
@@ -81,7 +81,7 @@ it("未登録と辞退は標準の読み取りを使い、同じURIの登録を�
   for (const graphicFrameReaders of [[], [{ ...reader, read: () => undefined }]])
     expect(importPptx(bytes, { graphicFrameReaders }).deck.slides[0]!.elements[0]).toMatchObject({
       type: "custom",
-      extension: "cupptx.chart",
+      extension: "ptica.chart",
     });
   expect(() => importPptx(bytes, { graphicFrameReaders: [reader, reader] })).toThrow(/重複/);
 });

@@ -11,7 +11,7 @@ import { ToolError } from "../src/tool-error.ts";
 export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const call = (name: string, args: Record<string, unknown> = {}) => bridgeRequest(root.fsPath, "/call", { name, arguments: args });
   const uriA = vscode.Uri.joinPath(root, "slides/企画書.ptica.json");
-  await vscode.commands.executeCommand("cupptx.newDocument", { target: uriA });
+  await vscode.commands.executeCommand("ptica.newDocument", { target: uriA });
   const b = (await call("create_document", { path: "slides/報告書.ptica.json" })) as { document: string; version: number };
   assert.equal(b.version, 0);
   const a = uriA.toString();
@@ -55,7 +55,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
     edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "報告書だけの変更" } }],
   })) as { proposalId: string };
   await call("open_document", { document: a });
-  await vscode.commands.executeCommand("cupptx.acceptProposal", pa.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", pa.proposalId);
   const docA = await vscode.workspace.openTextDocument(uriA);
   const docB = await vscode.workspace.openTextDocument(vscode.Uri.parse(b.document));
   assert.equal(decodeProject(docA.getText()).slides[0]!.notes, "企画書だけの変更");
@@ -65,7 +65,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   assert.equal(docA.getText(), beforeA);
   assert.equal(docB.getText(), beforeB);
   await call("open_document", { document: b.document });
-  await vscode.commands.executeCommand("cupptx.acceptProposal", pb.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", pb.proposalId);
   assert.equal(decodeProject(docB.getText()).slides[0]!.notes, "報告書だけの変更");
   assert.equal(docA.getText(), beforeA);
   // 検査のtext-overflowに付くfitTextをそのまま提案すると、編集画面の計測で枠が広がる。
@@ -86,7 +86,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
       },
     ],
   })) as { proposalId: string };
-  await vscode.commands.executeCommand("cupptx.acceptProposal", cramped.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", cramped.proposalId);
   const report = (await call("inspect_slide", { document: b.document, slideId: "slide-1" })) as {
     version: number;
     issues: { code: string; elementId: string; suggestions: { edit?: unknown }[] }[];
@@ -98,7 +98,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const fitted = (await call("propose_edits", { document: b.document, baseVersion: report.version, label: "収める", edits: [fix] })) as {
     proposalId: string;
   };
-  await vscode.commands.executeCommand("cupptx.acceptProposal", fitted.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", fitted.proposalId);
   const after = (await call("inspect_slide", { document: b.document, slideId: "slide-1" })) as { issues: { elementId: string }[] };
   assert.ok(!after.issues.some((i) => i.elementId === "cramped"), JSON.stringify(after.issues));
   const accepted = (await call("render_slide", { document: b.document, slideId: "slide-1", proposalId: pb.proposalId })) as {
@@ -170,7 +170,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
       { type: "addTable", slideId: "cover-1", id: "table", rect: { x: 60, y: 260, width: 600, height: 80 }, rows: 2, columns: 2 },
     ],
   })) as { proposalId: string };
-  await vscode.commands.executeCommand("cupptx.acceptProposal", design.proposalId);
+  await vscode.commands.executeCommand("ptica.acceptProposal", design.proposalId);
   const uri = vscode.Uri.parse(empty.document);
   const text = (await vscode.workspace.openTextDocument(uri)).getText();
   const deck = decodeProject(text);

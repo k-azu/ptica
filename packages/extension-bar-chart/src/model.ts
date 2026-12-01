@@ -12,7 +12,7 @@ import {
 import Type, { type Static } from "typebox";
 import Value from "typebox/value";
 
-export const BAR_CHART_ID = "cupptx:bar-chart";
+export const BAR_CHART_ID = "ptica:bar-chart";
 const label = ChartLabel;
 export const value = ChartValue;
 const points = Type.Array(Type.Object({ label, value }, { additionalProperties: false }), { minItems: 1, maxItems: 100 });
