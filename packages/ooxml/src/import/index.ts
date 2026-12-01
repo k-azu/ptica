@@ -93,7 +93,7 @@ export class PptxPackage {
         throw new PptxImportError("invalid-presentation", `スライドの内部参照がありません: ${rid}`, this.presentationPart);
       this.slides.push({ id, part: this.requirePart(rel.target) });
     }
-    // マスターの全レイアウトを読む（使っていないレイアウトもcupptxのレイアウトとして取り込むため。2026-11-02から）。
+    // マスターの全レイアウトを読む（使っていないレイアウトもPticaのレイアウトとして取り込むため。2026-11-02から）。
     // スライドは lazySlides なら変換するときに1枚ずつ読む。
     const queue: { part: string; kind: Kind }[] = [
       { part: this.presentationPart, kind: "presentation" },

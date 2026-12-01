@@ -7,16 +7,16 @@ export function decodeProject(text: string): Deck {
     !input ||
     typeof input !== "object" ||
     !("format" in input) ||
-    input.format !== "cupptx-project" ||
+    input.format !== "ptica-project" ||
     !("version" in input) ||
     input.version !== 1 ||
     !("deck" in input)
   )
-    throw new Error("Expected a cupptx-project version 1 document.");
+    throw new Error("Expected a ptica-project version 1 document.");
   return resolveOfficeDocument(migrateDeck(input.deck));
 }
 export function encodeProject(deck: Deck, images: Record<string, string> = {}): string {
-  return `${JSON.stringify({ format: "cupptx-project", version: 1, deck: storeOfficeDocument(deck), ...(Object.keys(images).length ? { images } : {}) }, null, 2)}\n`;
+  return `${JSON.stringify({ format: "ptica-project", version: 1, deck: storeOfficeDocument(deck), ...(Object.keys(images).length ? { images } : {}) }, null, 2)}\n`;
 }
 
 /** 新規画像は内容のハッシュで共有する。旧文書のassetIdによる参照も読み続ける。 */

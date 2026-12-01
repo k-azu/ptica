@@ -1,5 +1,5 @@
-// ブラウザの入口。`cupptx:deck` は server.ts が、起動時に指定されたデッキのモジュールに解決する。
-import * as source from "cupptx:deck";
+// ブラウザの入口。`ptica:deck` は server.ts が、起動時に指定されたデッキのモジュールに解決する。
+import * as source from "ptica:deck";
 import { sendViaDevServer } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
 import { playgroundExtensions } from "./extensions.ts";

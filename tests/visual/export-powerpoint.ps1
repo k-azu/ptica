@@ -14,7 +14,7 @@ catch { [Console]::Error.WriteLine('PowerPointをCOMで起動できません: ' 
 $security = $app.AutomationSecurity
 $presentation = $null
 # PowerPointにはローカルのパスだけを渡す。WSLの共有パスへの保存は応答しなくなることがある。
-$temporary = Join-Path $env:TEMP ('cupptx-powerpoint-' + [guid]::NewGuid().ToString('N'))
+$temporary = Join-Path $env:TEMP ('ptica-powerpoint-' + [guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $temporary)
 try {
  $app.AutomationSecurity = 3

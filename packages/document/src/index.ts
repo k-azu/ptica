@@ -56,7 +56,7 @@ function saveArchive(
   const put = (path: string, data: Uint8Array, level: 0 | 6) => {
     files[path] = [data, { level }];
   };
-  put("document.json", strToU8(JSON.stringify({ format: "cupptx", version: 1, deck })), 6);
+  put("document.json", strToU8(JSON.stringify({ format: "ptica", version: 1, deck })), 6);
   if (template) put("template-set.json", strToU8(JSON.stringify(template)), 6);
   for (const asset of deck.assets) {
     const bytes = images[asset.id];
@@ -90,7 +90,7 @@ function readDocument(parts: Record<string, Uint8Array>): DocumentData {
   const manifest = parts["document.json"];
   if (!manifest) throw new Error("Missing document JSON.");
   const input = JSON.parse(strFromU8(manifest));
-  if (input?.format !== "cupptx" || input.version !== 1) throw new Error("Unsupported document file format.");
+  if (input?.format !== "ptica" || input.version !== 1) throw new Error("Unsupported document file format.");
   const deck = migrateDeck(input.deck) as Deck;
   const images: Record<string, Uint8Array> = Object.create(null);
   for (const asset of deck.assets) {

@@ -1,5 +1,5 @@
 /** 連続する欄の操作を終えた通知。文書の変更後に書式パネルの描き直しを再開する。 */
-export const PROPERTY_EDIT_END = "cupptx-property-edit-end";
+export const PROPERTY_EDIT_END = "ptica-property-edit-end";
 let nextEdit = 0;
 const active = new WeakMap<HTMLElement, Map<string, HTMLElement>>();
 

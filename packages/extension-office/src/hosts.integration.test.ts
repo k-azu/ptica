@@ -43,7 +43,7 @@ it("Officeのセル書式を二つのホストで保持し、文字だけの変�
   const loaded = office.importPptx(initial).deck;
   const current = loaded.slides[0]!.elements[0]!;
   if (current.type !== "table") throw new Error("Table not found.");
-  expect(current.cells[0]!.fill.extension?.extension).toBe("cupptx.office.gradient");
+  expect(current.cells[0]!.fill.extension?.extension).toBe("ptica.office.gradient");
   expect(loadDocument(saveOffice(rich, {})).deck.slides[0]!.elements[0]).toMatchObject({
     cells: [{ fill: { extension: { dataVersion: 1 } } }],
   });
@@ -107,7 +107,7 @@ it("基本ホストで移動したOffice図形をネイティブ出力し、輪�
   ).toBe(true);
   const basic = minimal.createEditor(loadDocument(saveDocument(author.deck, {})).deck);
   const shape = () => basic.deck.slides[0]!.elements[0];
-  expect(shape()).toMatchObject({ geometry: "rect", geometryExtension: { extension: "cupptx.office.geometry" } });
+  expect(shape()).toMatchObject({ geometry: "rect", geometryExtension: { extension: "ptica.office.geometry" } });
   expect(
     basic.transact({ operations: [{ type: "setElementProps", elementId: "shape", props: { frame: { ...frame, x: 300000 } } }] }).ok,
   ).toBe(true);

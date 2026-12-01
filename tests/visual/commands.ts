@@ -73,7 +73,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     );
     // PowerPoint と比べるので、Windows のブラウザと同じフォントの寸法（usWin）で描く。
     const metrics = fileFontMetrics(mod.deck, resolve(here, "fonts.conf"));
-    return page.evaluate(([deck, urls, width, metrics]) => window.cupptx.renderDeck(deck, urls, width, metrics), [
+    return page.evaluate(([deck, urls, width, metrics]) => window.ptica.renderDeck(deck, urls, width, metrics), [
       mod.deck,
       urls,
       WIDTH,
@@ -100,7 +100,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     outDir: string,
     prefix = "reference",
   ): Promise<{ pngs: string[]; items: PdfTextItem[][] }> {
-    const pages = await page.evaluate(({ data, width }) => window.cupptx.renderPdf(data, width), {
+    const pages = await page.evaluate(({ data, width }) => window.ptica.renderPdf(data, width), {
       data: Buffer.from(pdf).toString("base64"),
       width: WIDTH,
     });
@@ -213,7 +213,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
 
     writeFileSync(
       resolve(outDir, "report.html"),
-      `<!doctype html><meta charset="utf-8"><title>cupptx visual report</title><style>
+      `<!doctype html><meta charset="utf-8"><title>Ptica visual report</title><style>
 body{font-family:sans-serif;margin:16px}.imgs{display:flex;gap:8px}figure{margin:0}img{width:420px;border:1px solid #ccc}
 table{border-collapse:collapse;margin:8px 0 32px}td,th{border:1px solid #ccc;padding:4px;vertical-align:top;font-size:12px}
 pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:bold}</style>

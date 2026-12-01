@@ -46,7 +46,7 @@ test("import-pptx-browser-check", async ({ context }) => {
   page.on("request", (request) => {
     if (request.method() !== "GET") writes.push(request.url());
   });
-  await page.route("http://cupptx.local/**", (route) => {
+  await page.route("http://ptica.local/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fixture.pptx") return route.fulfill({ body: Buffer.from(bytes), contentType: "application/octet-stream" });
     if (path === "/styled.pptx") return route.fulfill({ body: Buffer.from(styled), contentType: "application/octet-stream" });
@@ -61,7 +61,7 @@ test("import-pptx-browser-check", async ({ context }) => {
           contentType: "text/html",
         });
   });
-  await page.goto("http://cupptx.local/");
+  await page.goto("http://ptica.local/");
   await page.waitForFunction(() => "importTest" in window);
   await page.evaluate(() => {
     const OriginalWorker = window.Worker;

@@ -7,8 +7,8 @@ import { decodeProject } from "./project.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 it("同じディレクトリに複数文書を作り、既存文書と外部パスを保護する", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cupptx-documents-"));
-  const outside = await mkdtemp(join(tmpdir(), "cupptx-outside-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-documents-"));
+  const outside = await mkdtemp(join(tmpdir(), "ptica-outside-"));
   try {
     const a = await createProjectDocument(root, "slides/企画書.ptica.json");
     const b = await createProjectDocument(root, "slides/報告書.ptica.json");
@@ -36,7 +36,7 @@ it("同じディレクトリに複数文書を作り、既存文書と外部パ�
 });
 
 it("emptyの雛形はマスター・レイアウト・スライドを持たない文書を作る", async () => {
-  const root = await mkdtemp(join(tmpdir(), "cupptx-documents-"));
+  const root = await mkdtemp(join(tmpdir(), "ptica-documents-"));
   try {
     const json = decodeProject(await readFile(await createProjectDocument(root, "slides/空.ptica.json", "empty"), "utf8"));
     const archive = loadDocument(await readFile(await createProjectDocument(root, "slides/空.ptica", "empty"))).deck;

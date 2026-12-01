@@ -43,7 +43,7 @@ export function themeXml(theme: Theme): string {
     "<a:themeElements>" +
     `<a:clrScheme${attrs({ name: theme.name })}>${colors}</a:clrScheme>` +
     `<a:fontScheme${attrs({ name: theme.name })}>${font("majorFont", theme.fonts.major)}${font("minorFont", theme.fonts.minor)}</a:fontScheme>` +
-    '<a:fmtScheme name="cupptx">' +
+    '<a:fmtScheme name="Ptica">' +
     `<a:fillStyleLst>${x3(solid)}</a:fillStyleLst>` +
     `<a:lnStyleLst>${x3(`<a:ln w="12700">${solid}</a:ln>`)}</a:lnStyleLst>` +
     `<a:effectStyleLst>${x3("<a:effectStyle><a:effectLst/></a:effectStyle>")}</a:effectStyleLst>` +
@@ -136,7 +136,7 @@ export function appPropsXml(slideCount: number): string {
   return (
     `${XML_DECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ` +
     'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
-    `<Application>cupptx</Application><Slides>${slideCount}</Slides>` +
+    `<Application>Ptica</Application><Slides>${slideCount}</Slides>` +
     "</Properties>"
   );
 }

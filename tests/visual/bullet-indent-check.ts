@@ -92,7 +92,7 @@ test("bullet-indent-check", async ({ page }) => {
   assertRequiredFonts(fonts, requiredFonts);
   const metrics = fileFontMetrics(deck, resolve("tests/visual/fonts.conf"));
   await preparePage(page, reference.width);
-  const layout = await page.evaluate(async ({ deck, metrics, width }) => window.cupptx.renderDeck(deck, {}, width, metrics), {
+  const layout = await page.evaluate(async ({ deck, metrics, width }) => window.ptica.renderDeck(deck, {}, width, metrics), {
     deck,
     metrics,
     width: reference.width,
@@ -184,12 +184,12 @@ test("bullet-indent-check", async ({ page }) => {
   const pairs = reference.slides
     .map(
       (_, index) =>
-        `<h2>スライド ${index + 1}</h2><div><img src="reference-${index + 1}.png" alt="PowerPoint"><img src="ours-${index + 1}.png" alt="cupptx"></div>`,
+        `<h2>スライド ${index + 1}</h2><div><img src="reference-${index + 1}.png" alt="PowerPoint"><img src="ours-${index + 1}.png" alt="Ptica"></div>`,
     )
     .join("");
   writeFileSync(
     resolve(output, "report.html"),
-    `<!doctype html><meta charset="utf-8"><title>箇条書きのPNG比較</title><style>body{font:16px sans-serif}div{display:flex}img{width:50%;object-fit:contain}</style><p>開始位置・折り返し: ${results.filter((r) => r.positionsMatch).length}/${results.length}条件 / 輪郭比較: ${results.filter((r) => r.appearanceMatches).length}/${results.length}条件</p><p>左: PowerPointのPNG / 右: cupptx</p>${pairs}`,
+    `<!doctype html><meta charset="utf-8"><title>箇条書きのPNG比較</title><style>body{font:16px sans-serif}div{display:flex}img{width:50%;object-fit:contain}</style><p>開始位置・折り返し: ${results.filter((r) => r.positionsMatch).length}/${results.length}条件 / 輪郭比較: ${results.filter((r) => r.appearanceMatches).length}/${results.length}条件</p><p>左: PowerPointのPNG / 右: ptica</p>${pairs}`,
   );
   console.log(
     JSON.stringify({

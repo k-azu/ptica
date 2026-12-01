@@ -56,7 +56,7 @@ export function createTemplateSet(
   });
   const set: TemplateSet = JSON.parse(
     JSON.stringify({
-      format: "cupptx-template-set",
+      format: "ptica-template-set",
       version: TEMPLATE_SET_VERSION,
       name: name.trim(),
       deck: {

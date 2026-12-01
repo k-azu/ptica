@@ -68,9 +68,9 @@ export function smartArtDeck({ collapseSingleNode = false } = {}) {
     source: {
       data: model,
       layout: definition,
-      colors: xml(`<dgm:colorsDef xmlns:dgm="${DGM}" uniqueId="urn:cupptx:test:colors"/>`),
+      colors: xml(`<dgm:colorsDef xmlns:dgm="${DGM}" uniqueId="urn:ptica:test:colors"/>`),
       style: xml(
-        `<dgm:styleDef xmlns:dgm="${DGM}" xmlns:a="${A}" uniqueId="urn:cupptx:test:style">${["root", "vennNode1", "revTx"].map((name) => `<dgm:styleLbl name="${name}"><dgm:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></dgm:style></dgm:styleLbl>`).join("")}</dgm:styleDef>`,
+        `<dgm:styleDef xmlns:dgm="${DGM}" xmlns:a="${A}" uniqueId="urn:ptica:test:style">${["root", "vennNode1", "revTx"].map((name) => `<dgm:styleLbl name="${name}"><dgm:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></dgm:style></dgm:styleLbl>`).join("")}</dgm:styleDef>`,
       ),
     },
   };

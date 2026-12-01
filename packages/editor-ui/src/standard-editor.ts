@@ -92,7 +92,7 @@ export interface StandardEditorOptions extends Omit<SlideCanvasOptions, "editor"
 }
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-const VIEW_GUIDES_KEY = "cupptx.view-guides";
+const VIEW_GUIDES_KEY = "ptica.view-guides";
 
 export class StandardEditor {
   private _disposed = false;

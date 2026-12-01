@@ -82,7 +82,7 @@ export async function panelField(page: Page, label: string): Promise<Locator> {
 
 /** サムネイルの操作を確かめるときは、マーカーから一覧を開いて固定する。 */
 export async function pinSlideSidebar(page: Page): Promise<void> {
-  const editor = page.locator(".cupptx-editor").first();
+  const editor = page.locator(".ptica-editor").first();
   const pin = editor.locator(":scope > .pg-slide-panel .pg-slide-pin");
   if ((await pin.getAttribute("aria-pressed")) === "true") return;
   if (!(await pin.isVisible())) await hoverSlideSidebar(page, editor.locator(":scope > .pg-workspace > .pg-slide-markers"));
@@ -94,5 +94,5 @@ export async function hoverSlideSidebar(page: Page, marker: Locator): Promise<vo
   await marker.waitFor({ state: "visible" });
   const bounds = (await marker.boundingBox())!;
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-  await page.locator(".cupptx-editor > .pg-slide-panel").first().waitFor({ state: "visible" });
+  await page.locator(".ptica-editor > .pg-slide-panel").first().waitFor({ state: "visible" });
 }

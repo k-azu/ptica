@@ -7,7 +7,7 @@ import { handleStop } from "../../../tools/harness/stop-hook.ts";
 
 const roots: string[] = [];
 const repo = () => {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-stop-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-stop-"));
   roots.push(root);
   return root;
 };

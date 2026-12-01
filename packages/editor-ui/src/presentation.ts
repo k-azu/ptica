@@ -178,7 +178,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
   };
   const openAudience = (notice: HTMLElement) => {
     if (audience && !audience.closed) return audience.focus();
-    audience = win.open("", "cupptx-audience", "popup,width=1280,height=720");
+    audience = win.open("", "ptica-audience", "popup,width=1280,height=720");
     if (!audience) {
       notice.textContent = "このホストでは別のウィンドウを開けません";
       return;

@@ -188,7 +188,7 @@ export function writePdf(size: { width: number; height: number }, pages: PdfPage
   let next = 9;
   const kids: number[] = [];
   const cids = new CidTable();
-  put("%PDF-1.4\n%cupptx\n");
+  put("%PDF-1.4\n%ptica\n");
   object(CATALOG, `<< /Type /Catalog /Pages ${PAGES} 0 R >>`);
   for (const page of pages) {
     const pageId = next++,
@@ -227,15 +227,15 @@ export function writePdf(size: { width: number; height: number }, pages: PdfPage
     const unicode = encoder.encode(cids.toUnicode());
     object(
       FONT,
-      `<< /Type /Font /Subtype /Type0 /BaseFont /CupptxGlyphless /Encoding /Identity-H /DescendantFonts [${CID_FONT} 0 R] /ToUnicode ${TO_UNICODE} 0 R >>`,
+      `<< /Type /Font /Subtype /Type0 /BaseFont /PticaGlyphless /Encoding /Identity-H /DescendantFonts [${CID_FONT} 0 R] /ToUnicode ${TO_UNICODE} 0 R >>`,
     );
     object(
       CID_FONT,
-      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /CupptxGlyphless /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${DESCRIPTOR} 0 R /DW 1000 /CIDToGIDMap ${GLYPH_MAP} 0 R >>`,
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /PticaGlyphless /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${DESCRIPTOR} 0 R /DW 1000 /CIDToGIDMap ${GLYPH_MAP} 0 R >>`,
     );
     object(
       DESCRIPTOR,
-      `<< /Type /FontDescriptor /FontName /CupptxGlyphless /Flags 5 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 1000 /StemV 80 /FontFile2 ${FONT_FILE} 0 R >>`,
+      `<< /Type /FontDescriptor /FontName /PticaGlyphless /Flags 5 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 1000 /StemV 80 /FontFile2 ${FONT_FILE} 0 R >>`,
     );
     object(FONT_FILE, `<< /Length ${font.length} /Length1 ${font.length} >>`, font);
     object(TO_UNICODE, `<< /Length ${unicode.length} >>`, unicode);

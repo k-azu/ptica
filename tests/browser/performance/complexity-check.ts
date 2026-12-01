@@ -84,11 +84,11 @@ test("complexity-check", async ({ context, browser }) => {
           total += count(records);
         });
         observer.observe(document.querySelector(target)!, { subtree: true, childList: true, attributes: true, characterData: true });
-        performance.mark("cupptx-work-start");
+        performance.mark("ptica-work-start");
         (window as unknown as Record<string, () => void>)[action]!();
         // 利用者が見るまでに必ず起きるレイアウトも数に含める。
         canvas.getBoundingClientRect();
-        performance.mark("cupptx-work-end");
+        performance.mark("ptica-work-end");
         total += count(observer.takeRecords());
         observer.disconnect();
         return total;
@@ -98,8 +98,8 @@ test("complexity-check", async ({ context, browser }) => {
     const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] };
     // トレースの前後に動いたタイマーなどの仕事を除くため、印の間のイベントだけを数える。
     const mark = (name: string) => traceEvents.find((e) => e.name === name)!.ts;
-    const start = mark("cupptx-work-start");
-    const end = mark("cupptx-work-end");
+    const start = mark("ptica-work-start");
+    const end = mark("ptica-work-end");
     const inside = traceEvents.filter((e) => e.ts >= start && e.ts <= end && (e.ph === "X" || e.ph === "B"));
     const layouts = inside.filter((e) => e.name === "Layout");
     return {

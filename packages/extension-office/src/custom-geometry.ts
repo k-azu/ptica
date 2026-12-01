@@ -59,7 +59,7 @@ export function moveCustomGeometryVertex(shape: ShapeElement, index: number, poi
   const coordinate = (target: number, original: number, axis: "X" | "Y", previous: string, size: string | undefined, extent: number) => {
     if (target === original) return previous;
     const local = size ? (target * Number(size)) / extent : target;
-    const prefix = `cupptxVertex${index}${axis}`;
+    const prefix = `pticaVertex${index}${axis}`;
     const owned = previous.startsWith(prefix) && references(geometry, previous) === 2 ? guides.find((g) => g[0] === previous) : undefined;
     if (Number.isSafeInteger(local) && !owned) return String(local);
     // パスの座標系が小さくてもEMU単位で動かせるよう、整数の式で縮尺を保存する。

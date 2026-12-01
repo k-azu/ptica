@@ -80,7 +80,7 @@ export class GraphicFrameWriters {
   allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
       throw new Error("拡張パーツのディレクトリまたは拡張子が不正です");
-    const stem = part.nameHint ?? "cupptxExt";
+    const stem = part.nameHint ?? "pticaExt";
     if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new Error("拡張パーツ名の語幹が不正です");
     const key = `${part.directory}/${stem}`;
     const number = (this.#partNumbers.get(key) ?? 0) + 1;

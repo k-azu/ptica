@@ -125,9 +125,7 @@ test("feature-panel-check", async ({ page }) => {
         style.setProperty(`--vscode-${name}`, value);
     }, theme);
     for (const width of [240, 320]) {
-      await page
-        .locator(".cupptx-editor")
-        .evaluate((el, width) => (el as HTMLElement).style.setProperty("--pg-right", `${width}px`), width);
+      await page.locator(".ptica-editor").evaluate((el, width) => (el as HTMLElement).style.setProperty("--pg-right", `${width}px`), width);
       for (const [name, model, id, tab] of cases) {
         await page.evaluate(
           ({ model, id }) => {
@@ -191,7 +189,7 @@ test("feature-panel-check", async ({ page }) => {
             clipped: controls
               .filter(
                 (el): el is HTMLSelectElement =>
-                  el.tagName === "SELECT" && el.getAttribute("aria-label") !== "フォント" && !el.hasAttribute("data-cupptx-font"),
+                  el.tagName === "SELECT" && el.getAttribute("aria-label") !== "フォント" && !el.hasAttribute("data-ptica-font"),
               )
               .filter((el) => {
                 const ctx = document.createElement("canvas").getContext("2d")!;

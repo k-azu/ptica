@@ -13,7 +13,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-prek-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-prek-"));
   roots.push(root);
   copyFileSync(resolve(source, "mise.toml"), join(root, "mise.toml"));
   const env = verificationEnvironment();
@@ -75,7 +75,7 @@ it("実際のpushでprekの全件検証を呼び、失敗したpushはリモー�
   expect(format.status, format.stderr).toBe(0);
   git("add", ".");
   git("commit", "-qm", "検証fixture");
-  const remote = mkdtempSync(join(tmpdir(), "cupptx-remote-"));
+  const remote = mkdtempSync(join(tmpdir(), "ptica-remote-"));
   roots.push(remote);
   git("init", "--bare", "-q", remote);
   git("remote", "add", "origin", remote);

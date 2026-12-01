@@ -50,7 +50,7 @@ export type TableElement = Extract<Element, { type: "table" }>;
 export type Slide = Document["slides"][number];
 type Document = Static<typeof BasicDeck>;
 export function deckJsonSchema() {
-  return jsonSchemaOf(BasicDeck, { id: `urn:cupptx:schema:deck:v${SCHEMA_VERSION}` });
+  return jsonSchemaOf(BasicDeck, { id: `urn:ptica:schema:deck:v${SCHEMA_VERSION}` });
 }
 export function validateOperations(input: unknown) {
   return validateDocumentOperations(input);

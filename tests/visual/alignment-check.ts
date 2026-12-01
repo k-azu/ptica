@@ -89,7 +89,7 @@ test("alignment-check", async ({ page }) => {
   });
   await page.addScriptTag({ content: bridge.outputFiles[0]!.text });
   for (const width of [1280, 640]) {
-    await page.evaluate(([deck, width]) => window.cupptx.renderDeck(deck, {}, width), [deck, width] as const);
+    await page.evaluate(([deck, width]) => window.ptica.renderDeck(deck, {}, width), [deck, width] as const);
     await page.evaluate(() => {
       const { refreshTextLayout, domFromTextPosition, textPositionFromDom } = window.alignmentTest;
       const check = (ok: boolean, message: string) => {
@@ -173,7 +173,7 @@ test("alignment-check", async ({ page }) => {
       }
     }
     assertRequiredFonts(fontEnvironment(proportional, fileURLToPath(new URL("./fonts.conf", import.meta.url))), ["Meiryo", "Meiryo UI"]);
-    await page.evaluate((deck) => window.cupptx.renderDeck(deck, {}, 1280), proportional);
+    await page.evaluate((deck) => window.ptica.renderDeck(deck, {}, 1280), proportional);
     await page.evaluate(() => {
       for (const p of document.querySelectorAll<HTMLElement>(".cx-p")) {
         const bounds = () => {
@@ -206,7 +206,7 @@ test("alignment-check", async ({ page }) => {
       }
     });
     console.log("メイリオ・Meiryo UI: 4揃え × 字間2条件で、句読点前後の文字位置と再計測が合格");
-    await page.evaluate((deck) => window.cupptx.renderDeck(deck, {}, 1280), fontDeck);
+    await page.evaluate((deck) => window.ptica.renderDeck(deck, {}, 1280), fontDeck);
     await page.evaluate(() => {
       for (const p of document.querySelectorAll<HTMLElement>(".cx-p")) {
         const before = p.outerHTML;
@@ -237,17 +237,14 @@ test("alignment-check", async ({ page }) => {
       "PowerPoint参照と同じフォントが必要です",
     );
     const metrics = fileFontMetrics(fidelity, fileURLToPath(new URL("./fonts.conf", import.meta.url)));
-    const layout = await page.evaluate(([deck, metrics]) => window.cupptx.renderDeck(deck, {}, 1280, metrics), [
-      fidelity,
-      metrics,
-    ] as const);
+    const layout = await page.evaluate(([deck, metrics]) => window.ptica.renderDeck(deck, {}, 1280, metrics), [fidelity, metrics] as const);
     assert.deepEqual(
       layout[4]!.find((b) => b.elementId === "bullets-b1")!.paragraphs[1]!.map((l) => l.text),
       ["二つ目の項目。少し", "長めにして折り返す。"],
       "番号付き箇条書きの幅境界の折り返し",
     );
     const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-    const pages = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), [...pdf]);
+    const pages = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), [...pdf]);
     for (const fixture of fixtures) {
       let passed = 0;
       for (const item of fixture.reference) {

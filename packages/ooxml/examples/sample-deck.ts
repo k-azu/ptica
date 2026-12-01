@@ -30,7 +30,7 @@ deck.slides.push(
     createTextBox(
       "title",
       frame(0.5, 0.4, 12.333, 1),
-      createTextBody([createParagraph([createTextRun("cupptx 出力テスト：テキスト", { size: 3600, bold: true })])]),
+      createTextBody([createParagraph([createTextRun("Ptica 出力テスト：テキスト", { size: 3600, bold: true })])]),
     ),
     createTextBox(
       "body",
@@ -116,7 +116,7 @@ deck.slides.push(
     createTextBox(
       "title2",
       frame(0.5, 0.4, 12.333, 1),
-      createTextBody([createParagraph([createTextRun("cupptx 出力テスト：図形", { size: 3600, bold: true })])]),
+      createTextBody([createParagraph([createTextRun("Ptica 出力テスト：図形", { size: 3600, bold: true })])]),
     ),
     createShape("rect", "rect", frame(0.5, 1.6, 2.5, 1.5)),
     createShape("round", "roundRect", frame(3.5, 1.6, 2.5, 1.5), {

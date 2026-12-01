@@ -6,7 +6,7 @@ let shell: EditorShell, root: HTMLElement, toggle: HTMLButtonElement, marker: HT
 beforeEach(() => {
   vi.useFakeTimers();
   root = document.createElement("div");
-  root.className = "cupptx-editor";
+  root.className = "ptica-editor";
   document.body.append(root);
   shell = new EditorShell(root, "資料");
   root.append(shell.header, shell.slidePanel, shell.workspace, shell.inspector);

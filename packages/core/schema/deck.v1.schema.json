@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cupptx:schema:deck:v1",
+  "$id": "urn:ptica:schema:deck:v1",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -51,7 +51,7 @@
     }
   },
   "additionalProperties": false,
-  "title": "cupptx Slide Deck",
+  "title": "Ptica Slide Deck",
   "$defs": {
     "Autofit": {
       "anyOf": [

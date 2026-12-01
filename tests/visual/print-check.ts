@@ -32,13 +32,13 @@ test("pdf-print-check", async ({ page }) => {
     createSlide("second", [box("heading", 500000, 1000000, "Second page")]),
   ];
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-  const encoded = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+  const encoded = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
   assert.equal(encoded.length, 2, "余計な空白ページを作らない");
   assert.equal(encoded[0]!.items.map((i) => i.text).join(""), "Footer on first page", "1枚目の文字を欠落させない");
   assert.equal(encoded[1]!.items.map((i) => i.text).join(""), "Second page", "次ページの文字を混ぜない");
-  const bytes = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), [...pdf]);
+  const bytes = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), [...pdf]);
   assert.deepEqual(encoded, bytes, "転送方法で画素や文字の座標を変えない");
 });
 
@@ -62,7 +62,7 @@ test("pdf-print-check: 段落端余白と上下揃えで本文・折り返しを
       );
     }
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const rects = await page.evaluate(() =>
     [...document.querySelectorAll(".cx-slide")].map((slide) => {
       const origin = slide.getBoundingClientRect();
@@ -87,7 +87,7 @@ test("pdf-print-check: 段落端余白と上下揃えで本文・折り返しを
     }
   }
   const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-  const pages = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+  const pages = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
   assert.equal(pages.length, 6);
   for (const p of pages)
     assert.equal(
@@ -118,9 +118,9 @@ test("pdf-print-check: 上付き文字が本文の行高を押し広げない", 
     );
   }
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-  const pages = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+  const pages = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
   const normal = pages[0]!.items.find((i) => i.text.includes("Next paragraph"))!;
   const raised = pages[1]!.items.find((i) => i.text.includes("Next paragraph"))!;
   assert.ok(Math.abs(normal.y - raised.y) < 0.1, "上付き文字だけで後続段落を下げない");
@@ -148,7 +148,7 @@ test("pdf-print-check: 行末空白で見えない行を増やさず、空段落
     deck.slides.push(createSlide(`slide-${index}`, [createTextBox(`box-${index}`, createFrame(500000, 500000, 8000000, 5000000), body)]));
   }
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const rects = await page.evaluate(() => {
     const first = document.querySelector(".cx-run:not([data-end])")!;
     const range = document.createRange();
@@ -181,7 +181,7 @@ test("pdf-print-check: 長音記号の前で本文を余分に追い出さない
     ]),
   ];
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const lines = await page.evaluate(() => {
     const p = document.querySelector<HTMLElement>(".cx-p")!;
     const node = p.querySelector(".cx-run > span")!.firstChild!;
@@ -213,7 +213,7 @@ test("pdf-print-check: ぶら下げインデントのタブで本文の開始位
     ]),
   ];
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const measured = await page.evaluate(() => {
     const ps = [...document.querySelectorAll<HTMLElement>(".cx-p")];
     const tab = ps[0]!.querySelector("[data-tab]")!;
@@ -245,7 +245,7 @@ test("pdf-print-check: 本文のある行を改行文字の大きな書式で広
   const rows = [];
   // 同じ原点で描き、ページ位置を加減する浮動小数点の丸めを比較に混ぜない。
   for (const slide of deck.slides) {
-    await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), { ...deck, slides: [slide] });
+    await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), { ...deck, slides: [slide] });
     rows.push(
       await page.evaluate(() =>
         [...document.querySelectorAll(".cx-run:not([data-end])")].map((r) => ({
@@ -265,7 +265,7 @@ test("pdf-print-check: 欧文の単語内改行を段落ごとに切り替える
     createSlide("s", [createTextBox("t", createFrame(0, 0, 6000000, 3000000), createTextBody([paragraph(true), paragraph(false)]))]),
   ];
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const positions = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>(".cx-p")].map((p) => {
       const text = p.querySelector(".cx-run > span")!.firstChild!;
@@ -302,7 +302,7 @@ test("pdf-print-check: 画像外の余白を保ち、外側の影を画面とPDF
   await preparePage(page);
   const raster = new PNG({ width: 10, height: 10 });
   for (let i = 0; i < raster.data.length; i += 4) raster.data.set([0, 255, 0, 255], i);
-  await page.evaluate(([deck, url]) => window.cupptx.renderDeck(deck, { image: url }, 1280), [
+  await page.evaluate(([deck, url]) => window.ptica.renderDeck(deck, { image: url }, 1280), [
     deck,
     `data:image/png;base64,${PNG.sync.write(raster).toString("base64")}`,
   ] as const);
@@ -315,7 +315,7 @@ test("pdf-print-check: 画像外の余白を保ち、外側の影を画面とPDF
   };
   check(PNG.sync.read(await page.locator(".cx-slide").screenshot()));
   const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-  const rendered = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+  const rendered = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
   const first = rendered[0]!;
   check(PNG.sync.read(Buffer.from(first.png.split(",")[1]!, "base64")));
 });
@@ -332,7 +332,7 @@ test("pdf-print-check: 右揃えの末尾空白で本文を左へずらさない
     ]),
   ];
   await preparePage(page);
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const starts = await page.evaluate(() =>
     [...document.querySelectorAll(".cx-p")].map((p) => {
       const text = p.querySelector(".cx-run > span")!.firstChild!;
@@ -372,9 +372,9 @@ test("pdf-print-check: 欧文の途中改行を許可したURLはスラッシュ
       }),
     ]),
   ];
-  await page.evaluate((d) => window.cupptx.renderDeck(d, {}, 1280), deck);
+  await page.evaluate((d) => window.ptica.renderDeck(d, {}, 1280), deck);
   const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true });
-  const rendered = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+  const rendered = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
   const lines = new Map<number, string>();
   for (const item of rendered[0]!.items) lines.set(item.y, (lines.get(item.y) ?? "") + item.text);
   assert.deepEqual([...lines.values()], ["https://www.esri.com/ja-jp/arcgis", "/products/arcgis-hub/overview"]);
@@ -402,22 +402,22 @@ for (const font of ["sans-serif", "serif", "monospace"]) {
       ]),
     ];
     await preparePage(page);
-    const html = await page.evaluate(([d, urls]) => window.cupptx.printDocument(d, urls), [deck, images] as const);
+    const html = await page.evaluate(([d, urls]) => window.ptica.printDocument(d, urls), [deck, images] as const);
     assert.ok(html.includes("data:image/png;base64,"), "画像を埋め込む");
     assert.ok(!/<link|<script|src="(?!data:)/u.test(html), "外部のCSS・スクリプト・画像に依存しない");
     // 同じ並べ方を画面の描画から作ったPDFと比べる（検証済みの並べ方）。
-    await page.evaluate(([d, urls]) => window.cupptx.renderDeck({ ...d, slides: d.slides.filter((s) => !s.hidden) }, urls, 1280), [
+    await page.evaluate(([d, urls]) => window.ptica.renderDeck({ ...d, slides: d.slides.filter((s) => !s.hidden) }, urls, 1280), [
       deck,
       images,
     ] as const);
     const screen = await page.evaluate(
-      async (data) => window.cupptx.renderPdf(data, 1280),
+      async (data) => window.ptica.renderPdf(data, 1280),
       (await page.pdf({ width: "1280px", height: "720px", printBackground: true })).toString("base64"),
     );
     await page.setContent(html);
     await page.evaluate(() => document.fonts.ready);
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
-    const pages = await page.evaluate((data) => window.cupptx.renderPdf(data, 1280), pdf.toString("base64"));
+    const pages = await page.evaluate((data) => window.ptica.renderPdf(data, 1280), pdf.toString("base64"));
     assertPrintedPages(pages, screen, ["First pageBottom of first page", "Second page"], { width: 1280, height: 720 });
     const second = PNG.sync.read(Buffer.from(pages[1]!.png.split(",")[1]!, "base64"));
     // 画像の中央（スライド上の6000000+1000000 EMU付近）が画像の色になる。
@@ -431,7 +431,7 @@ test("pdf-print-check: printDeckは画面に出さない枠で印刷画面を開
   deck.theme.fonts = { major: { latin: "sans-serif", eastAsian: "sans-serif" }, minor: { latin: "sans-serif", eastAsian: "sans-serif" } };
   deck.slides = [createSlide("one"), { ...createSlide("hidden"), hidden: true }, createSlide("two")];
   await preparePage(page);
-  const result = await page.evaluate((d) => window.cupptx.printDeck(d), deck);
+  const result = await page.evaluate((d) => window.ptica.printDeck(d), deck);
   assert.deepEqual(result, { prints: 1, pages: 2, title: "印刷の確認", removed: true });
 });
 
@@ -458,25 +458,25 @@ test("pdf-print-check: 背景・図形・表の画像も自己完結を確認し
       deck.slides = [slide];
       for (const url of [blobUrl, "https://example.invalid/image.png"])
         await assert.rejects(
-          page.evaluate(([d, url]) => window.cupptx.printDocument(d, { image: url }), [deck, url] as const),
+          page.evaluate(([d, url]) => window.ptica.printDocument(d, { image: url }), [deck, url] as const),
           /data URLの画像が必要です/u,
           `${slide.id}の外部参照を残さない`,
         );
       await assert.rejects(
-        page.evaluate((d) => window.cupptx.printDocument(d, { image: "data:image/png;base64,AA==" }), deck),
+        page.evaluate((d) => window.ptica.printDocument(d, { image: "data:image/png;base64,AA==" }), deck),
         `${slide.id}の画像が壊れていれば出力を中止する`,
       );
       assert.equal(await page.locator(".cx-slide").count(), 0, "失敗後に描画を残さない");
     }
     deck.slides = slides;
-    const html = await page.evaluate(([d, url]) => window.cupptx.printDocument(d, { image: url }), [deck, dataUrl] as const);
+    const html = await page.evaluate(([d, url]) => window.ptica.printDocument(d, { image: url }), [deck, dataUrl] as const);
     // 生成元の画像キャッシュやblob URLに頼れない別の環境で印刷する。
     const context = await browser.newContext();
     try {
       const printPage = await context.newPage();
       await printPage.setContent(html);
       const pdf = await printPage.pdf({ preferCSSPageSize: true, printBackground: true });
-      const pages = await page.evaluate((data) => window.cupptx.renderPdf(data, 960), pdf.toString("base64"));
+      const pages = await page.evaluate((data) => window.ptica.renderPdf(data, 960), pdf.toString("base64"));
       assert.equal(pages.length, 3);
       for (const p of pages) {
         const png = PNG.sync.read(Buffer.from(p.png.split(",")[1]!, "base64"));

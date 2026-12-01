@@ -45,7 +45,7 @@ test("context-check", async ({ context }) => {
   await thumb("s0").click();
   await thumb("s2").click({ modifiers: ["ControlOrMeta"] });
   await page.keyboard.press("ControlOrMeta+c");
-  assert.ok(!(await page.evaluate(() => navigator.clipboard.readText())).includes("cupptx-slides:"));
+  assert.ok(!(await page.evaluate(() => navigator.clipboard.readText())).includes("ptica-slides:"));
   await thumb("s4").click();
   await page.keyboard.press("ControlOrMeta+v");
   await page.waitForFunction(() => window.playground.canvas.editor.deck.slides.length === 16);

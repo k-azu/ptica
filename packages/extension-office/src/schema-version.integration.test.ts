@@ -17,9 +17,9 @@ const core = new URL("../../core/schema/", import.meta.url),
 
 it("Office描画ビューのスキーマは独立した版を持たず、core の保存形式の版を名乗る", () => {
   const schema = deckJsonSchema() as { $id: string; properties: { schemaVersion: { const: number } } };
-  expect(schema.$id).toBe(`urn:cupptx:office:schema:deck:v${SCHEMA_VERSION}`);
+  expect(schema.$id).toBe(`urn:ptica:office:schema:deck:v${SCHEMA_VERSION}`);
   expect(schema.properties.schemaVersion.const).toBe(SCHEMA_VERSION);
-  expect((templateSetJsonSchema() as { $id: string }).$id).toBe(`urn:cupptx:office:schema:template-set:v${TEMPLATE_SET_VERSION}`);
+  expect((templateSetJsonSchema() as { $id: string }).$id).toBe(`urn:ptica:office:schema:template-set:v${TEMPLATE_SET_VERSION}`);
 });
 
 it("公開するスキーマの生成物は、現在の版まで揃い、Office の版は core の版の範囲に収まる", () => {
