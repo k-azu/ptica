@@ -1,7 +1,7 @@
 import type { SmartArtCompositeLayout, SmartArtXml } from "./diagram-schema.ts";
 
-/** cupptxの作成用レイアウト。Office組み込みレイアウトの計測値とは別の定義。 */
-export const VENN_LAYOUT_ID = "urn:cupptx:layout:venn1";
+/** Pticaの作成用レイアウト。Office組み込みレイアウトの計測値とは別の定義。 */
+export const VENN_LAYOUT_ID = "urn:ptica:layout:venn1";
 const DGM = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const DSP = "http://schemas.microsoft.com/office/drawing/2008/diagram";
@@ -78,7 +78,7 @@ export function createVennDefinition() {
   const accents = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"] as const;
   const colorsSource = xml(
     "colorsDef",
-    { uniqueId: "urn:cupptx:colors:venn1" },
+    { uniqueId: "urn:ptica:colors:venn1" },
     ["root", "vennNode1", "revTx"].map((name) =>
       xml("styleLbl", { name }, [
         xml("fillClrLst", {}, name === "vennNode1" ? accents.map((c) => color(c, "50000")) : []),
@@ -92,7 +92,7 @@ export function createVennDefinition() {
   );
   const styleSource = xml(
     "styleDef",
-    { uniqueId: "urn:cupptx:style:venn1" },
+    { uniqueId: "urn:ptica:style:venn1" },
     ["root", "vennNode1", "revTx"].map((name) =>
       xml("styleLbl", { name }, [
         xml("style", {}, [

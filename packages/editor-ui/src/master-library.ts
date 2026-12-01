@@ -145,7 +145,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   const actions = doc.createElement("div");
   actions.className = "pg-master-actions";
   const host = doc.createElement("div");
-  host.className = "cupptx-editor";
+  host.className = "ptica-editor";
   const rename = doc.createElement("form");
   rename.hidden = true;
   const nameLabel = doc.createElement("label");

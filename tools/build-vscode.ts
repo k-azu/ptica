@@ -58,8 +58,8 @@ for (const input of inputs) {
   }
 }
 const notices = [
-  "cupptxに同梱した第三者ライブラリ・データのライセンス\n",
-  "--- Apache POI 5.4.1 図形定義 ---",
+  "Licenses of third-party libraries and data bundled with Ptica\n",
+  "--- Apache POI 5.4.1 preset shape definitions ---",
   ...["README.md", "poi-LICENSE.txt", "poi-NOTICE.txt"].map((name) => readFileSync(`packages/drawingml/third-party/${name}`, "utf8")),
 ];
 for (const [name, directory] of [...packages].sort(([a], [b]) => a.localeCompare(b))) {

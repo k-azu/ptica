@@ -26,7 +26,7 @@ function running(pid: number): boolean {
 it.each(["success", "failure", "timeout", "startup"])(
   "%sでもサーバーと孫プロセスを残さない",
   async (mode) => {
-    const dir = await mkdtemp(join(tmpdir(), "cupptx-lifecycle-"));
+    const dir = await mkdtemp(join(tmpdir(), "ptica-lifecycle-"));
     const pidsFile = join(dir, "pids.json");
     const entered = join(dir, "entered");
     try {

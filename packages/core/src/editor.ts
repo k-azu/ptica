@@ -621,7 +621,7 @@ function reportListenerError(error: unknown, event: ChangeEvent): void {
   try {
     // Core の型を DOM / Node.js に依存させず、ホストにコンソールがあれば使う。
     const host = globalThis as { console?: { error(...args: unknown[]): void } };
-    host.console?.error("cupptx: 変更通知中にエラーが発生しました", error, event);
+    host.console?.error("Ptica: a change listener threw an error.", error, event);
   } catch {
     // ホスト側がログ出力を差し替えていても、確定済みの編集や残りの通知を妨げない。
   }

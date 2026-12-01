@@ -45,7 +45,7 @@ body {
   gap: 12px;
   margin: 16px 0;
 }
-.cupptx-editor .pg-template-gallery > button {
+.ptica-editor .pg-template-gallery > button {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--pg-border);
@@ -54,7 +54,7 @@ body {
 .pg-template-library [role="alert"] {
   color: var(--vscode-errorForeground, #b42318);
 }
-.cupptx-editor,
+.ptica-editor,
 .pg-review {
   --pg-bg: var(--vscode-editor-background, #fff);
   --pg-surface: var(--vscode-sideBar-background, #fafafb);
@@ -68,7 +68,7 @@ body {
   background: var(--pg-bg);
   font: 12px / 1.5 var(--vscode-font-family, system-ui, sans-serif);
 }
-.cupptx-editor {
+.ptica-editor {
   --pg-left: 196px;
   --pg-slide-nav-inset: 0px;
   --pg-right: 280px;
@@ -82,26 +82,26 @@ body {
   overflow: hidden;
   position: relative;
 }
-.cupptx-editor[data-slides-collapsed="true"] {
+.ptica-editor[data-slides-collapsed="true"] {
   --pg-left: 0;
 }
-.cupptx-editor[data-inspector-collapsed="true"] {
+.ptica-editor[data-inspector-collapsed="true"] {
   --pg-right: 0;
 }
-.cupptx-editor [hidden],
-.cupptx-editor[hidden] {
+.ptica-editor [hidden],
+.ptica-editor[hidden] {
   display: none;
 }
-.cupptx-editor :is(button, input, select, textarea, summary),
+.ptica-editor :is(button, input, select, textarea, summary),
 .pg-review button {
   font: inherit;
   color: inherit;
 }
-.cupptx-editor :is(button, summary),
+.ptica-editor :is(button, summary),
 .pg-review button {
   cursor: pointer;
 }
-.cupptx-editor button:not(:where(.pg-overlay *)),
+.ptica-editor button:not(:where(.pg-overlay *)),
 .pg-review button {
   display: inline-flex;
   gap: 7px;
@@ -116,24 +116,24 @@ body {
     background 0.12s ease,
     border-color 0.12s ease;
 }
-.cupptx-editor button:not(:where(.pg-overlay *)):hover:not(:disabled),
-.cupptx-editor summary:hover,
+.ptica-editor button:not(:where(.pg-overlay *)):hover:not(:disabled),
+.ptica-editor summary:hover,
 .pg-review button:hover {
   background: var(--pg-field);
 }
-.cupptx-editor button:not(:where(.pg-overlay *)):disabled {
+.ptica-editor button:not(:where(.pg-overlay *)):disabled {
   opacity: 0.35;
   cursor: default;
 }
-.cupptx-editor :is(button, summary, input, select, textarea):focus-visible,
+.ptica-editor :is(button, summary, input, select, textarea):focus-visible,
 .pg-review button:focus-visible {
   outline: 2px solid var(--pg-accent);
   outline-offset: 2px;
 }
-.cupptx-editor svg {
+.ptica-editor svg {
   flex-shrink: 0;
 }
-.cupptx-editor .pg-icon-button {
+.ptica-editor .pg-icon-button {
   width: 32px;
   padding: 6px;
   flex-shrink: 0;
@@ -171,7 +171,7 @@ body {
   padding: 6px 30px 6px 10px;
   border: 1px solid transparent;
 }
-.cupptx-editor .pg-document-title > :is(button, .pg-title-input) {
+.ptica-editor .pg-document-title > :is(button, .pg-title-input) {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
@@ -186,18 +186,18 @@ body {
   text-align: left;
   white-space: nowrap;
 }
-.cupptx-editor .pg-document-title > button {
+.ptica-editor .pg-document-title > button {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cupptx-editor .pg-document-title > :is(button, input)[hidden] {
+.ptica-editor .pg-document-title > :is(button, input)[hidden] {
   display: none;
 }
-.cupptx-editor .pg-document-title > button:disabled {
+.ptica-editor .pg-document-title > button:disabled {
   opacity: 1;
 }
-.cupptx-editor .pg-document-title > input {
+.ptica-editor .pg-document-title > input {
   background: var(--pg-field);
   border-color: var(--pg-border);
 }
@@ -291,14 +291,14 @@ body {
 .pg-header .pg-button-label {
   white-space: nowrap;
 }
-.cupptx-editor .pg-primary,
+.ptica-editor .pg-primary,
 .pg-review .pg-primary {
   background: var(--pg-accent);
   color: #fff;
   padding-inline: 16px;
   font-weight: 600;
 }
-.cupptx-editor .pg-primary:hover:not(:disabled),
+.ptica-editor .pg-primary:hover:not(:disabled),
 .pg-review .pg-primary:hover {
   background: color-mix(in srgb, var(--pg-accent) 85%, #000);
 }
@@ -395,7 +395,7 @@ body {
   gap: 18px;
   min-height: 0;
 }
-.cupptx-editor .pg-thumb {
+.ptica-editor .pg-thumb {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -437,7 +437,7 @@ body {
   position: relative;
 }
 /* 自身のキャンバスに表示中のルーラーだけを避ける。マスター編集のルーラーは親の配置に影響させない。 */
-.cupptx-editor:has(> .pg-workspace > .pg-marquee-layer > .pg-ruler-left:not([hidden])) {
+.ptica-editor:has(> .pg-workspace > .pg-marquee-layer > .pg-ruler-left:not([hidden])) {
   --pg-slide-nav-inset: 20px;
 }
 .pg-slide-markers {
@@ -455,10 +455,10 @@ body {
   align-items: center;
   z-index: 26;
 }
-.cupptx-editor[data-slides-collapsed="true"] .pg-slide-markers {
+.ptica-editor[data-slides-collapsed="true"] .pg-slide-markers {
   display: flex;
 }
-.cupptx-editor .pg-slide-marker {
+.ptica-editor .pg-slide-marker {
   flex: 0 0 12px;
   width: 32px;
   height: 12px;
@@ -467,7 +467,7 @@ body {
   border: 0;
   border-radius: 4px;
 }
-.cupptx-editor .pg-slide-marker:hover:not(:disabled) {
+.ptica-editor .pg-slide-marker:hover:not(:disabled) {
   background: transparent;
 }
 .pg-slide-marker::before,
@@ -487,10 +487,10 @@ body {
 .pg-slide-marker[data-hidden]::before {
   opacity: 0.45;
 }
-.cupptx-editor .pg-slide-marker:focus-visible {
+.ptica-editor .pg-slide-marker:focus-visible {
   outline-offset: -2px;
 }
-.cupptx-editor .pg-slide-pin[aria-pressed="true"] {
+.ptica-editor .pg-slide-pin[aria-pressed="true"] {
   background: var(--pg-selected);
   color: var(--pg-accent);
 }
@@ -618,7 +618,7 @@ body {
   flex: 1;
   font-weight: 500;
 }
-.cupptx-editor .pg-tab {
+.ptica-editor .pg-tab {
   white-space: nowrap;
   padding-inline: 8px;
 }
@@ -702,7 +702,7 @@ body {
   align-items: center;
   color: var(--pg-text);
 }
-.cupptx-editor :is(input:not([type="checkbox"]), select, textarea) {
+.ptica-editor :is(input:not([type="checkbox"]), select, textarea) {
   min-width: 0;
   max-width: 100%;
   border: 1px solid transparent;
@@ -717,7 +717,7 @@ body {
   height: 31px;
   font-size: 11px;
 }
-.cupptx-editor input[type="color"] {
+.ptica-editor input[type="color"] {
   padding: 4px;
   cursor: pointer;
 }
@@ -738,7 +738,7 @@ body {
 .pg-number-control:focus-within {
   outline: 1px solid var(--pg-accent);
 }
-.cupptx-editor .pg-number-control input {
+.ptica-editor .pg-number-control input {
   flex: 1;
   width: 0;
   height: 100%;
@@ -758,7 +758,7 @@ body {
   width: 20px;
   flex-shrink: 0;
 }
-.cupptx-editor .pg-number-steps button {
+.ptica-editor .pg-number-steps button {
   display: grid;
   place-items: center;
   flex: 1;
@@ -782,7 +782,7 @@ body {
   padding: 3px 5px;
   cursor: pointer;
 }
-.cupptx-editor .pg-color-control input[type="color"] {
+.ptica-editor .pg-color-control input[type="color"] {
   width: 23px;
   height: 23px;
   flex-shrink: 0;
@@ -798,7 +798,7 @@ body {
   border: 0;
 }
 /* 透ける色は市松模様の上に重ねて示す。 */
-.cupptx-editor .pg-color-control input[data-color-alpha] {
+.ptica-editor .pg-color-control input[data-color-alpha] {
   background: repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 10px 10px;
 }
 input[data-color-alpha]::-webkit-color-swatch {
@@ -818,16 +818,16 @@ input[data-color-alpha]::-moz-color-swatch {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pg-fields label:has(select[data-cupptx-font]),
-.pg-properties > label:has(select[data-cupptx-font]) {
+.pg-fields label:has(select[data-ptica-font]),
+.pg-properties > label:has(select[data-ptica-font]) {
   grid-column: 1 / -1;
 }
-.cupptx-editor select[data-cupptx-font] {
+.ptica-editor select[data-ptica-font] {
   width: 100%;
   min-width: 0;
   text-overflow: ellipsis;
 }
-.cupptx-editor .pg-line-trigger {
+.ptica-editor .pg-line-trigger {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -871,7 +871,7 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-text);
   box-shadow: 0 6px 24px #0003;
 }
-.cupptx-editor .pg-line-options button {
+.ptica-editor .pg-line-options button {
   display: flex;
   justify-content: flex-start;
   align-items: center;
@@ -881,15 +881,15 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 12px;
   text-align: left;
 }
-.cupptx-editor .pg-line-options [aria-selected="true"] {
+.ptica-editor .pg-line-options [aria-selected="true"] {
   background: var(--pg-selected);
 }
-.cupptx-editor .pg-number-steps button:hover,
-.cupptx-editor .pg-line-options button:hover {
+.ptica-editor .pg-number-steps button:hover,
+.ptica-editor .pg-line-options button:hover {
   background: var(--pg-selected);
   color: var(--pg-text);
 }
-.cupptx-editor input[type="checkbox"] {
+.ptica-editor input[type="checkbox"] {
   accent-color: var(--pg-accent);
 }
 .pg-color-picker {
@@ -927,7 +927,7 @@ input[data-color-alpha]::-moz-color-swatch {
   align-items: center;
   justify-content: space-between;
 }
-.cupptx-editor .pg-color-picker input[type="color"] {
+.ptica-editor .pg-color-picker input[type="color"] {
   width: 48px;
   height: 30px;
 }
@@ -938,14 +938,14 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 8px;
   font-size: 11px;
 }
-.cupptx-editor .pg-color-alpha input[type="range"] {
+.ptica-editor .pg-color-alpha input[type="range"] {
   width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
 }
-.cupptx-editor .pg-apply,
+.ptica-editor .pg-apply,
 .pg-properties > button {
   background: var(--pg-field);
   font-size: 11px;
@@ -957,7 +957,7 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 0;
   overflow: hidden;
 }
-.cupptx-editor .pg-notes > textarea {
+.ptica-editor .pg-notes > textarea {
   flex: 1;
   width: 100%;
   min-height: 0;
@@ -969,7 +969,7 @@ input[data-color-alpha]::-moz-color-swatch {
   line-height: 1.8;
   resize: none;
 }
-.cupptx-editor .pg-notes > textarea:focus-visible {
+.ptica-editor .pg-notes > textarea:focus-visible {
   outline-offset: -2px;
 }
 .pg-properties details {
@@ -1218,11 +1218,11 @@ input[data-color-alpha]::-moz-color-swatch {
   flex: 1;
   overflow-wrap: anywhere;
 }
-.cupptx-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
-.cupptx-editor[data-inspector-collapsed="true"] .pg-inspector {
+.ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
+.ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
   display: none;
 }
-.cupptx-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
+.ptica-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
   grid-area: auto;
   position: absolute;
   top: calc(62px + var(--pg-slide-nav-inset));
@@ -1257,7 +1257,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
 }
 @media (max-width: 900px) {
-  .cupptx-editor {
+  .ptica-editor {
     --pg-left: 0;
   }
   .pg-slide-panel {
@@ -1280,7 +1280,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
 }
 @media (max-width: 640px) {
-  .cupptx-editor {
+  .ptica-editor {
     --pg-right: 0;
   }
   .pg-inspector {
@@ -1316,7 +1316,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cupptx-editor * {
+  .ptica-editor * {
     transition: none;
   }
 }
@@ -1334,7 +1334,7 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-bg);
   box-shadow: 0 8px 32px #0003;
 }
-.cupptx-editor .pg-context-menu > button {
+.ptica-editor .pg-context-menu > button {
   display: flex;
   justify-content: space-between;
   gap: 24px;
@@ -1345,7 +1345,7 @@ input[data-color-alpha]::-moz-color-swatch {
   background: transparent;
   white-space: nowrap;
 }
-.cupptx-editor .pg-context-menu > button:is(:hover, :focus-visible):not(:disabled) {
+.ptica-editor .pg-context-menu > button:is(:hover, :focus-visible):not(:disabled) {
   background: var(--pg-selected);
   outline: none;
 }
@@ -1384,7 +1384,7 @@ input[data-color-alpha]::-moz-color-swatch {
   outline: 2px solid var(--pg-accent);
   outline-offset: 2px;
 }
-.cupptx-editor .pg-thumb[aria-pressed="true"] {
+.ptica-editor .pg-thumb[aria-pressed="true"] {
   background: var(--pg-selected);
 }
 .pg-thumb[aria-current="true"] .pg-thumb-number::after {
@@ -1412,7 +1412,7 @@ input[data-color-alpha]::-moz-color-swatch {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
-.cupptx-editor .pg-shape-grid button {
+.ptica-editor .pg-shape-grid button {
   padding: 3px;
   aspect-ratio: 1;
   min-width: 0;
@@ -1424,7 +1424,7 @@ input[data-color-alpha]::-moz-color-swatch {
   pointer-events: none;
 }
 
-.cupptx-editor .pg-color-swatches button {
+.ptica-editor .pg-color-swatches button {
   min-width: 0;
   min-height: 0;
   width: 100%;
@@ -1438,10 +1438,10 @@ input[data-color-alpha]::-moz-color-swatch {
   display: none !important;
 }
 
-.cupptx-editor .pg-thumb[hidden] {
+.ptica-editor .pg-thumb[hidden] {
   display: none;
 }
-.cupptx-editor .pg-section-header {
+.ptica-editor .pg-section-header {
   position: relative;
   display: flex;
   align-items: center;
@@ -1452,7 +1452,7 @@ input[data-color-alpha]::-moz-color-swatch {
   overflow-wrap: anywhere;
   background: var(--pg-surface);
 }
-.cupptx-editor .pg-section-title {
+.ptica-editor .pg-section-title {
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -1471,20 +1471,20 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-bg);
   color: var(--pg-text);
 }
-.cupptx-editor .pg-section-name label {
+.ptica-editor .pg-section-name label {
   display: grid;
   gap: 8px;
   margin-bottom: 16px;
 }
 
-.cupptx-editor[data-design-mode] {
+.ptica-editor[data-design-mode] {
   --pg-left: 0px;
 }
-.cupptx-editor[data-design-mode] > .pg-slide-panel,
-.cupptx-editor[data-design-mode] > .pg-header details[hidden],
-.cupptx-editor[data-design-mode] > .pg-header .pg-header-actions details[hidden],
-.cupptx-editor[data-design-mode] > .pg-header button[aria-label="文書を保存"],
-.cupptx-editor[data-design-mode] .pg-slide-markers {
+.ptica-editor[data-design-mode] > .pg-slide-panel,
+.ptica-editor[data-design-mode] > .pg-header details[hidden],
+.ptica-editor[data-design-mode] > .pg-header .pg-header-actions details[hidden],
+.ptica-editor[data-design-mode] > .pg-header button[aria-label="文書を保存"],
+.ptica-editor[data-design-mode] .pg-slide-markers {
   display: none;
 }
 
@@ -1523,7 +1523,7 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-master-toolbar [role="status"]:not(:empty) {
   flex-basis: 100%;
 }
-.pg-master-editor > .cupptx-editor {
+.pg-master-editor > .ptica-editor {
   height: 100%;
   min-height: 0;
 }
@@ -1558,7 +1558,7 @@ input[data-color-alpha]::-moz-color-swatch {
 :is(.pg-master-import, .pg-slide-import) .pg-template-gallery label:has(input:checked) {
   border-color: var(--pg-accent);
 }
-.pg-master-body > .cupptx-editor {
+.pg-master-body > .ptica-editor {
   height: 100%;
   min-height: 0;
 }
@@ -1629,10 +1629,10 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* マスターは親のヘッダー・左の原本一覧を使い、埋め込み側はキャンバスと書式に専念する。 */
-.pg-master-body > .cupptx-editor[data-design-mode] {
+.pg-master-body > .ptica-editor[data-design-mode] {
   grid-template: "workspace inspector" minmax(0, 1fr) "footer footer" 28px / minmax(0, 1fr) 280px;
 }
-.pg-master-body > .cupptx-editor > .pg-header {
+.pg-master-body > .ptica-editor > .pg-header {
   display: none;
 }
 .pg-master-tools,
@@ -1727,11 +1727,11 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-.cupptx-editor .pg-extension-primary {
+.ptica-editor .pg-extension-primary {
   color: var(--vscode-button-foreground, #fff);
   background: var(--vscode-button-background, #6550ce);
 }
-.cupptx-editor .pg-extension-primary:hover:not(:disabled) {
+.ptica-editor .pg-extension-primary:hover:not(:disabled) {
   background: var(--vscode-button-hoverBackground, #5540be);
 }
 .pg-chart-data {
@@ -1761,28 +1761,28 @@ input[data-color-alpha]::-moz-color-swatch {
   border-radius: 7px;
   background: var(--pg-field);
 }
-.cupptx-editor .pg-segments button,
-.cupptx-editor .pg-icon-action {
+.ptica-editor .pg-segments button,
+.ptica-editor .pg-icon-action {
   width: 29px;
   min-height: 27px;
   padding: 0;
   border-radius: 5px;
   color: var(--pg-muted);
 }
-.cupptx-editor .pg-segments button[aria-checked="true"] {
+.ptica-editor .pg-segments button[aria-checked="true"] {
   background: var(--pg-bg);
   color: var(--pg-text);
   box-shadow:
     0 0 0 1px var(--pg-border),
     0 1px 2px #0000000f;
 }
-.cupptx-editor .pg-icon-action:hover {
+.ptica-editor .pg-icon-action:hover {
   color: var(--pg-text);
 }
 .pg-arrange {
   gap: 2px;
 }
-.cupptx-editor label.pg-toggle {
+.ptica-editor label.pg-toggle {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -1794,7 +1794,7 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-text);
   cursor: pointer;
 }
-.cupptx-editor .pg-toggle input {
+.ptica-editor .pg-toggle input {
   appearance: none;
   position: absolute;
   inset: 0;
@@ -1802,12 +1802,12 @@ input[data-color-alpha]::-moz-color-swatch {
   border-radius: inherit;
   cursor: pointer;
 }
-.cupptx-editor .pg-toggle:has(input:checked) {
+.ptica-editor .pg-toggle:has(input:checked) {
   background: var(--pg-selected);
   color: var(--pg-accent);
   box-shadow: inset 0 0 0 1px var(--pg-accent);
 }
-.cupptx-editor .pg-toggle:has(input:focus-visible) {
+.ptica-editor .pg-toggle:has(input:focus-visible) {
   outline: 2px solid var(--pg-accent);
   outline-offset: 1px;
 }
@@ -1821,7 +1821,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* 位置とサイズは、Figmaと同じく欄の中に短い記号を置く */
-.cupptx-editor label.pg-field-inline {
+.ptica-editor label.pg-field-inline {
   position: relative;
   justify-content: flex-end;
 }
@@ -1843,7 +1843,7 @@ input[data-color-alpha]::-moz-color-swatch {
   width: 13px;
   height: 13px;
 }
-.cupptx-editor .pg-field-inline input {
+.ptica-editor .pg-field-inline input {
   padding-left: 24px;
 }
 
@@ -1914,7 +1914,7 @@ input[data-color-alpha]::-moz-color-swatch {
   padding-left: 6px;
   border-left: 1px solid var(--pg-border);
 }
-.cupptx-editor input.pg-bubble-swatch {
+.ptica-editor input.pg-bubble-swatch {
   width: 28px;
   height: 28px;
   padding: 4px;
@@ -1922,15 +1922,15 @@ input[data-color-alpha]::-moz-color-swatch {
   border-radius: 6px;
   background: transparent;
 }
-.cupptx-editor input.pg-bubble-swatch:hover,
-.cupptx-editor .pg-bubble .pg-toggle:hover,
+.ptica-editor input.pg-bubble-swatch:hover,
+.ptica-editor .pg-bubble .pg-toggle:hover,
 .pg-bubble-text-color:hover {
   background: var(--pg-field);
 }
-.cupptx-editor input.pg-bubble-swatch::-webkit-color-swatch {
+.ptica-editor input.pg-bubble-swatch::-webkit-color-swatch {
   opacity: 0;
 }
-.cupptx-editor input.pg-bubble-swatch::-moz-color-swatch {
+.ptica-editor input.pg-bubble-swatch::-moz-color-swatch {
   opacity: 0;
 }
 .pg-bubble-swatch-wrap {
@@ -1971,12 +1971,12 @@ input[data-color-alpha]::-moz-color-swatch {
   stroke-width: 1.6;
   stroke-linecap: round;
 }
-.cupptx-editor .pg-bubble-button {
+.ptica-editor .pg-bubble-button {
   min-height: 28px;
   padding: 0 4px;
   gap: 0;
 }
-.cupptx-editor .pg-bubble label.pg-toggle {
+.ptica-editor .pg-bubble label.pg-toggle {
   width: 28px;
   height: 28px;
   background: transparent;
@@ -1998,7 +1998,7 @@ input[data-color-alpha]::-moz-color-swatch {
   margin-bottom: 4px;
   font-weight: 600;
 }
-.cupptx-editor .pg-bubble-text-color input {
+.ptica-editor .pg-bubble-text-color input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2039,12 +2039,12 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 8px;
   width: auto;
 }
-.cupptx-editor .pg-color-none {
+.ptica-editor .pg-color-none {
   width: 100%;
   margin-bottom: 12px;
   border: 1px solid var(--pg-border);
 }
-.cupptx-editor .pg-color-none[aria-pressed="true"] {
+.ptica-editor .pg-color-none[aria-pressed="true"] {
   border-color: var(--pg-accent);
   color: var(--pg-accent);
 }
@@ -2100,7 +2100,7 @@ input[data-color-alpha]::-moz-color-swatch {
   justify-content: flex-end;
   gap: 4px;
 }
-.cupptx-editor .pg-gradient-action {
+.ptica-editor .pg-gradient-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2149,7 +2149,7 @@ input[data-color-alpha]::-moz-color-swatch {
   grid-template-columns: repeat(3, 16px);
   gap: 3px;
 }
-.cupptx-editor .pg-gradient-focus button {
+.ptica-editor .pg-gradient-focus button {
   width: 16px;
   height: 16px;
   min-height: 0;
@@ -2158,8 +2158,8 @@ input[data-color-alpha]::-moz-color-swatch {
   border-radius: 3px;
   background: var(--pg-field);
 }
-.cupptx-editor .pg-gradient-focus button[aria-pressed="true"],
-.cupptx-editor .pg-gradient-focus button[aria-pressed="true"]:hover {
+.ptica-editor .pg-gradient-focus button[aria-pressed="true"],
+.ptica-editor .pg-gradient-focus button[aria-pressed="true"]:hover {
   border-color: var(--pg-accent);
   background: var(--pg-accent);
 }
@@ -2258,13 +2258,13 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 2px;
   min-width: 0;
 }
-.cupptx-editor .pg-scope-bar .pg-scope {
+.ptica-editor .pg-scope-bar .pg-scope {
   min-height: 24px;
   padding: 2px 6px;
   color: var(--pg-muted);
   font-size: 12px;
 }
-.cupptx-editor .pg-scope-bar .pg-scope[aria-current="page"] {
+.ptica-editor .pg-scope-bar .pg-scope[aria-current="page"] {
   color: var(--pg-text);
   font-weight: 650;
 }
@@ -2299,7 +2299,7 @@ input[data-color-alpha]::-moz-color-swatch {
   flex: 1 1 120px;
   min-width: 0;
 }
-.cupptx-editor .pg-issue .pg-issue-action {
+.ptica-editor .pg-issue .pg-issue-action {
   min-height: 24px;
   padding: 2px 8px;
   border-color: var(--pg-border);
@@ -2317,14 +2317,14 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-inspector-tablist[hidden] {
   display: none;
 }
-.cupptx-editor .pg-inspector-tab {
+.ptica-editor .pg-inspector-tab {
   flex: 1;
   min-height: 26px;
   padding: 3px 6px;
   border-radius: 6px;
   font-size: 12px;
 }
-.cupptx-editor .pg-inspector-tab[aria-selected="true"] {
+.ptica-editor .pg-inspector-tab[aria-selected="true"] {
   background: var(--pg-bg);
   color: var(--pg-text);
   font-weight: 600;
@@ -2339,7 +2339,7 @@ input[data-color-alpha]::-moz-color-swatch {
   min-height: 24px;
   margin-bottom: 0;
 }
-.cupptx-editor .pg-section-toggle {
+.ptica-editor .pg-section-toggle {
   min-height: 24px;
   width: 24px;
   padding: 0;
@@ -2380,7 +2380,7 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 6px;
   min-width: 0;
 }
-.cupptx-editor .pg-link-button {
+.ptica-editor .pg-link-button {
   justify-self: start;
   min-height: 20px;
   padding: 0 2px;
@@ -2393,7 +2393,7 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-muted);
   font-size: 11px;
 }
-.cupptx-editor .pg-select-button {
+.ptica-editor .pg-select-button {
   grid-column: 1 / -1;
   justify-content: space-between;
   border-color: var(--pg-border);
@@ -2467,7 +2467,7 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 2px;
   padding: 6px;
 }
-.cupptx-editor .pg-bubble-menu-item {
+.ptica-editor .pg-bubble-menu-item {
   justify-content: flex-start;
   min-height: 28px;
   padding: 4px 8px;
@@ -2735,7 +2735,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* VSCodeの暗い配色では、チェックボックス・選択欄の一覧・スクロールバーなどOS標準の部品も暗くする。 */
-body.vscode-dark :is(.cupptx-editor, .pg-review),
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.cupptx-editor, .pg-review) {
+body.vscode-dark :is(.ptica-editor, .pg-review),
+body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
   color-scheme: dark;
 }

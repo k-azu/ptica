@@ -61,6 +61,25 @@ it("リポジトリへ個人パス・端末構成・ローカル成果物を追�
   expect(failures).toEqual([]);
 });
 
+it("uses Ptica names instead of the former project name in paths and file contents", () => {
+  // Split so that this check does not match itself.
+  const former = new RegExp(["cup", "ptx"].join(""), "i");
+  const failures: string[] = [];
+  for (const path of files) {
+    if (former.test(path)) failures.push(path);
+    if (!existsSync(resolve(root, path))) continue;
+    const bytes = readFileSync(resolve(root, path));
+    if (bytes.includes(0)) continue;
+    bytes
+      .toString("utf8")
+      .split(/\r?\n/)
+      .forEach((line, index) => {
+        if (former.test(line)) failures.push(`${path}:${index + 1}`);
+      });
+  }
+  expect(failures).toEqual([]);
+});
+
 it("Markdownのローカルリンク先が存在する", () => {
   for (const path of files.filter((path) => path.endsWith(".md") && existsSync(resolve(root, path)))) {
     const text = readFileSync(resolve(root, path), "utf8").replace(/```[\s\S]*?```/g, "");

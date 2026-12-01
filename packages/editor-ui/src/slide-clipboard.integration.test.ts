@@ -58,9 +58,9 @@ it("複数ページを資料順にコピーし、貼り付け先の選択末尾�
   const version = ui.canvas.editor.version;
   const { event, data } = clipboard(thumb("s1"), "copy");
   expect(event.defaultPrevented).toBe(true);
-  expect(data.getData(SLIDE_CLIPBOARD)).toMatch(/^cupptx-slides:/);
-  expect(data.getData("text/plain")).not.toContain("cupptx-slides:");
-  expect(data.getData("text/html")).toContain("data-cupptx-clipboard");
+  expect(data.getData(SLIDE_CLIPBOARD)).toMatch(/^ptica-slides:/);
+  expect(data.getData("text/plain")).not.toContain("ptica-slides:");
+  expect(data.getData("text/html")).toContain("data-ptica-clipboard");
   expect(ui.canvas.editor.version).toBe(version);
   ui.canvas.execute([{ type: "setSlideProps", slideId: "s1", props: { notes: "コピー後の変更" } }]);
   click("s4");

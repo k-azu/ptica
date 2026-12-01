@@ -36,7 +36,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-describe("cupptx専用の自動保存", () => {
+describe("Ptica専用の自動保存", () => {
   it("変更通知の後から未保存状態になった文書も保存する", async () => {
     const { autoSave, host, dirty } = setup();
     dirty(false);

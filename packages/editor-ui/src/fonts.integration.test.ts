@@ -66,7 +66,7 @@ describe("書式の選択式フォント欄", () => {
       theme = createEmptyDeck().theme,
       apply = vi.fn();
     themeProperties(doc.body, theme, apply);
-    const fields = doc.querySelectorAll<HTMLSelectElement>("select[data-cupptx-font]");
+    const fields = doc.querySelectorAll<HTMLSelectElement>("select[data-ptica-font]");
     expect(fields).toHaveLength(4);
     const field = doc.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;
     await vi.waitFor(() => expect(field.getAttribute("aria-busy")).toBe("false"));

@@ -34,7 +34,7 @@ function populate(select: HTMLSelectElement, choices: readonly FontChoice[]): vo
 }
 export function fontPicker(doc: Document, value: string, options: FontChoiceOptions = {}): HTMLSelectElement {
   const select = doc.createElement("select");
-  select.dataset.cupptxFont = "true";
+  select.dataset.pticaFont = "true";
   const current = doc.createElement("option");
   current.value = value;
   current.textContent = value;

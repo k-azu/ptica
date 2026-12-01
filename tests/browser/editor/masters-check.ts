@@ -32,7 +32,7 @@ test("masters-check", async ({ context }) => {
   ]) {
     await page.setViewportSize(viewport);
     const bounds = await edit.evaluate((dialog) => {
-      const host = dialog.querySelector(".cupptx-editor")!.getBoundingClientRect();
+      const host = dialog.querySelector(".ptica-editor")!.getBoundingClientRect();
       const bar = dialog.querySelector(".pg-master-toolbar")!.getBoundingClientRect();
       return { hostBottom: host.bottom, hostTop: host.top, barBottom: bar.bottom, overflow: dialog.scrollHeight > dialog.clientHeight };
     });

@@ -114,7 +114,7 @@ test("autofit-check", async ({ context }) => {
     const ui = window.playground;
     ui.canvas.selectSlide(ui.canvas.editor.deck.slides.findIndex((slide) => slide.elements.some((element) => element.id === id)));
     ui.canvas.select([id]);
-    (document.querySelector(".cupptx-editor") as HTMLElement).style.setProperty("--pg-right", "240px");
+    (document.querySelector(".ptica-editor") as HTMLElement).style.setProperty("--pg-right", "240px");
     for (const [key, value] of Object.entries({
       "editor-background": "#22272e",
       "sideBar-background": "#252526",

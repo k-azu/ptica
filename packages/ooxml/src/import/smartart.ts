@@ -55,7 +55,7 @@ export function smartArtShapes(tree: XmlNode): XmlNode[] {
     });
     const text = {
       ...shape,
-      attributes: { ...shape.attributes, cupptxSmartArtText: "1" },
+      attributes: { ...shape.attributes, pticaSmartArtText: "1" },
       children: [
         node("nvSpPr", NS.presentation, [
           node("cNvPr", NS.presentation, [], { name: "SmartArtの本文" }),

@@ -4,7 +4,7 @@
     {
       "id": "inheritance-4",
       "functional": true,
-      "sha256": "5b3aa8b549bb72b2e381473497ab1b636b3293727f1fc4b5d39a32b27be19554",
+      "sha256": "91f7a74b6f2d2fdaafef850a2a88a06c6b39b56b0d1ce4ca946936ca778f7166",
       "source": {
         "kind": "inheritance",
         "slides": 4
@@ -36,7 +36,7 @@
     },
     {
       "id": "inheritance-20",
-      "sha256": "0db76b1f0a9f28e49880f9f895ffb69232ff412c57519615122d58aa8309aa41",
+      "sha256": "59da0334d38820e0274f3390855ae831dbe73dc5153efef8eb6d74715b40be2d",
       "source": {
         "kind": "inheritance",
         "slides": 20
@@ -68,7 +68,7 @@
     },
     {
       "id": "inheritance-100",
-      "sha256": "d38bdea29ea44bfb84a52fe2c7d7e379b24f4571b5448e77bfa9c5c9076ebce3",
+      "sha256": "93a99843e5b87c54b02ba75a5f89564f791234c95038c787f9804191cfc4d494",
       "source": {
         "kind": "inheritance",
         "slides": 100

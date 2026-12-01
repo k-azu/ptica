@@ -15,7 +15,7 @@ import schema from "vega-lite/vega-lite-schema.json" with { type: "json" };
 export const VEGA_LITE_ID = "ptica:vega-lite";
 // テーマを既定の配色・フォントに使うようにしたため（-theme1）、複合図を枠内へ中央配置するようにしたため（-fit1）、
 // 保存済みの静止画像を作り直す。
-export const VEGA_LITE_RENDER_REVISION = "vega-lite-6.5.0-cupptx-runtime-6.4.0-interpreter-2.3.2-voronoi-1.1.4-png2-v2-theme1-fit1";
+export const VEGA_LITE_RENDER_REVISION = "vega-lite-6.5.0-ptica-runtime-6.4.0-interpreter-2.3.2-voronoi-1.1.4-png2-v2-theme1-fit1";
 /**
  * 描画時の寸法の決まり方（renderer.ts）。LLMが子グラフのwidth・heightを枠に合わせて調整しないよう、作成・更新の説明に含める。
  */

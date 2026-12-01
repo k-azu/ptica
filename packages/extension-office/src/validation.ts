@@ -73,6 +73,6 @@ function commandSchema(schema: import("typebox").TSchema): import("typebox").TSc
  * Office描画ビュー（解決済みの描画用の文書）のスキーマ。保存形式ではなく、保存は core のスキーマで行う。
  * 独立した版を持たず、core の SCHEMA_VERSION に連動する。
  */
-export const deckJsonSchema = () => jsonSchemaOf(S.Deck, { id: `urn:cupptx:office:schema:deck:v${Core.SCHEMA_VERSION}` });
+export const deckJsonSchema = () => jsonSchemaOf(S.Deck, { id: `urn:ptica:office:schema:deck:v${Core.SCHEMA_VERSION}` });
 export const templateSetJsonSchema = () =>
-  jsonSchemaOf(S.TemplateSet, { id: `urn:cupptx:office:schema:template-set:v${Core.TEMPLATE_SET_VERSION}` });
+  jsonSchemaOf(S.TemplateSet, { id: `urn:ptica:office:schema:template-set:v${Core.TEMPLATE_SET_VERSION}` });

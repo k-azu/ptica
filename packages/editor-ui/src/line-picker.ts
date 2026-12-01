@@ -91,7 +91,7 @@ export function linePicker(select: HTMLSelectElement, kind: "dash" | "headEnd" |
   panel.setAttribute("popover", "auto");
   panel.setAttribute("role", "listbox");
   panel.setAttribute("aria-label", `${label}の候補`);
-  panel.id = `cupptx-line-options-${++nextId}`;
+  panel.id = `ptica-line-options-${++nextId}`;
   trigger.setAttribute("aria-controls", panel.id);
   const close = () => {
     if (panel.matches(":popover-open")) panel.hidePopover();

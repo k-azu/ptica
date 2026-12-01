@@ -87,14 +87,14 @@ it("小さなパス座標系でも1EMUずつ動かせ、再編集でガイドが
 it("共有されたガイドは編集せず、衝突しない制御点のガイドを追加する", () => {
   const { deck, shape } = setup();
   shape.customGeometry = structuredClone(shape.customGeometry!);
-  shape.customGeometry.guides.push(["cupptxVertex1X", "val 50"]);
-  shape.customGeometry.paths[0]!.commands[1] = ["cubicBezTo", "cupptxVertex1X", "0", "cupptxVertex1X", "0", "100", "100"];
+  shape.customGeometry.guides.push(["pticaVertex1X", "val 50"]);
+  shape.customGeometry.paths[0]!.commands[1] = ["cubicBezTo", "pticaVertex1X", "0", "pticaVertex1X", "0", "100", "100"];
   const editor = new Editor(deck);
   expect(editor.transact({ operations: moveCustomGeometryVertex(shape, 1, { x: 1000001, y: 0 }) }).ok).toBe(true);
   const current = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(customGeometryVertices(current)[1]!.x).toBeCloseTo(1000001, 6);
   expect(customGeometryVertices(current)[2]!.x).toBe(1000000);
-  expect(current.customGeometry!.guides).toContainEqual(["cupptxVertex1X", "val 50"]);
+  expect(current.customGeometry!.guides).toContainEqual(["pticaVertex1X", "val 50"]);
 });
 
 it("自由形状の文字領域を使って本文に合わせた寸法へ調整する", () => {

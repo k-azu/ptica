@@ -9,7 +9,7 @@ import { prePush, pushTarget } from "../../../tools/harness/pre-push.ts";
 
 const roots: string[] = [];
 function repo() {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-push-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-push-"));
   roots.push(root);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", env: verificationEnvironment() }).trim();
   git("init", "-q");
@@ -60,7 +60,7 @@ it("全件検証の失敗・検証中の編集を拒否する", () => {
 });
 it("hookの導入はワークツリー別に設定し、既存の独自設定を置換しない", () => {
   const { root, git } = repo();
-  const linked = mkdtempSync(join(tmpdir(), "cupptx-linked-"));
+  const linked = mkdtempSync(join(tmpdir(), "ptica-linked-"));
   roots.push(linked);
   git("worktree", "add", "--detach", "-q", linked, "HEAD");
   installHooks(root);

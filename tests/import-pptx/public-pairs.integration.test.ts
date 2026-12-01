@@ -45,7 +45,7 @@ it("存在しないスライドを空の比較として成功させない", () =
 });
 
 it("原本のハッシュ不一致を失敗として保存し、以前の比較レポートを残さない", () => {
-  const directory = mkdtempSync(join(tmpdir(), "cupptx-public-pair-"));
+  const directory = mkdtempSync(join(tmpdir(), "ptica-public-pair-"));
   const output = join(directory, "output");
   const caseOutput = join(output, "hci-motivation");
   try {

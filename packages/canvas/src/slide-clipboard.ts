@@ -2,8 +2,8 @@ import { applyOperation, createEmptyDeck, type Deck, duplicateSlide, type Operat
 import { basicDocumentCodec } from "./document-codec.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
-export const SLIDE_CLIPBOARD = "application/x-cupptx-slides";
-export const SLIDE_CLIPBOARD_PREFIX = "cupptx-slides:";
+export const SLIDE_CLIPBOARD = "application/x-ptica-slides";
+export const SLIDE_CLIPBOARD_PREFIX = "ptica-slides:";
 const MAX_BYTES = 100 * 1024 * 1024;
 
 export function encodeSlides(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
@@ -31,7 +31,7 @@ export function encodeSlides(deck: Deck, ids: string[], images: Record<string, U
 
 export function decodeSlides(deck: Deck, images: Record<string, Uint8Array>, text: string, index: number, codec = basicDocumentCodec) {
   if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX) || text.length > Math.ceil(MAX_BYTES / 3) * 4 + SLIDE_CLIPBOARD_PREFIX.length)
-    throw new Error("cupptxのスライドクリップボードではありません");
+    throw new Error("The clipboard does not contain Ptica slides.");
   const source = codec.loadDocument(
     Uint8Array.from(atob(text.slice(SLIDE_CLIPBOARD_PREFIX.length)), (c) => c.charCodeAt(0)),
     MAX_BYTES,

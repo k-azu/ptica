@@ -159,7 +159,7 @@ test("editing-check", async ({ context }) => {
   const reader = await context.newPage();
   await preparePage(reader, 640);
   try {
-    const pages = await reader.evaluate((data) => window.cupptx.renderPdf(data, 640), exported.pdf);
+    const pages = await reader.evaluate((data) => window.ptica.renderPdf(data, 640), exported.pdf);
     assert.equal(pages.length, exported.count);
     const png = PNG.sync.read(Buffer.from(exported.png)),
       pdfImage = PNG.sync.read(Buffer.from(pages.at(-1)!.png.split(",")[1]!, "base64"));

@@ -5,8 +5,8 @@ import { PropertyEditSession } from "./property-edit.ts";
 const selected = new WeakMap<HTMLInputElement, Color>();
 const OPAQUE = 100000;
 /** 色見本の表示を更新させるイベント。文書の変更には使わない。 */
-export const COLOR_DISPLAY_EVENT = "cupptx-color-display";
-const storageKey = "cupptx.recent-colors";
+export const COLOR_DISPLAY_EVENT = "ptica-color-display";
+const storageKey = "ptica.recent-colors";
 export const THEME_COLOR_LABELS: Record<keyof Theme["colors"], string> = {
   dk1: "濃色 1",
   lt1: "淡色 1",

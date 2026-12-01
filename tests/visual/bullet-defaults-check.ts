@@ -59,10 +59,10 @@ test("bullet-defaults-check", async ({ page }) => {
   assertRequiredFonts(fonts, requiredFonts);
   const metrics = fileFontMetrics(deck, resolve("tests/visual/fonts.conf"));
   await preparePage(page, 960);
-  const layout = await page.evaluate(async ({ deck, metrics }) => window.cupptx.renderDeck(deck, {}, 960, metrics), { deck, metrics });
+  const layout = await page.evaluate(async ({ deck, metrics }) => window.ptica.renderDeck(deck, {}, 960, metrics), { deck, metrics });
   // 段落の幅は、アプリ全体にborder-boxを指定した埋め込み先でも同じに保つ。
   await page.addStyleTag({ content: "*{box-sizing:border-box}" });
-  const embedded = await page.evaluate(async ({ deck, metrics }) => window.cupptx.renderDeck(deck, {}, 960, metrics), { deck, metrics });
+  const embedded = await page.evaluate(async ({ deck, metrics }) => window.ptica.renderDeck(deck, {}, 960, metrics), { deck, metrics });
   assert.deepEqual(embedded, layout, "埋め込み先のCSSで本文位置や折り返しを変えない");
   const firstWidths = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-element-id]")].map((el) => {
@@ -133,13 +133,13 @@ test("bullet-defaults-check", async ({ page }) => {
   const pairs = deck.slides
     .map(
       (_, i) =>
-        `<h2>スライド ${i + 1}</h2><div><img src="reference-${i + 1}.png" alt="PowerPoint"><img src="ours-${i + 1}.png" alt="cupptx"></div>`,
+        `<h2>スライド ${i + 1}</h2><div><img src="reference-${i + 1}.png" alt="PowerPoint"><img src="ours-${i + 1}.png" alt="Ptica"></div>`,
     )
     .join("");
   const matched = results.filter((r) => r.positionsMatch).length;
   writeFileSync(
     resolve(output, "report.html"),
-    `<!doctype html><meta charset="utf-8"><title>箇条書きの初期位置</title><style>body{font:16px sans-serif}div{display:flex}img{width:50%;object-fit:contain}</style><p>同じ操作による設定値と開始位置: ${matched}/${cases.length}条件</p><p>左: PowerPointの標準UIで設定したPNG / 右: cupptx</p>${pairs}`,
+    `<!doctype html><meta charset="utf-8"><title>箇条書きの初期位置</title><style>body{font:16px sans-serif}div{display:flex}img{width:50%;object-fit:contain}</style><p>同じ操作による設定値と開始位置: ${matched}/${cases.length}条件</p><p>左: PowerPointの標準UIで設定したPNG / 右: ptica</p>${pairs}`,
   );
   console.log(JSON.stringify({ matched, total: cases.length }));
   assert.equal(matched, cases.length, "PowerPointの標準操作と記号・本文の開始位置が異なります。report.jsonを確認してください");

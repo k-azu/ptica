@@ -108,6 +108,6 @@ if (import.meta.main) {
   if (!output) throw new Error("合成資料の保存先を指定してください");
   mkdirSync(output, { recursive: true });
   writeFileSync(resolve(output, "cases.json"), caseSource);
-  writeFileSync(resolve(output, "cupptx.pptx"), exportPptx(deck).data);
-  console.log(`${cases.length}条件の操作入力とcupptxのPPTXを保存しました`);
+  writeFileSync(resolve(output, "ptica.pptx"), exportPptx(deck).data);
+  console.log(`${cases.length}条件の操作入力とPticaのPPTXを保存しました`);
 }

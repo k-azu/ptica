@@ -113,7 +113,7 @@ export async function prepareCustomAssetSelection(
       pixelWidth: result.pixelWidth,
       pixelHeight: result.pixelHeight,
     };
-    let assetKey = element.fallback?.assetKey ?? "cupptx.snapshot";
+    let assetKey = element.fallback?.assetKey ?? "ptica.snapshot";
     if (!element.fallback) while (Object.hasOwn(element.references.assets, assetKey)) assetKey += ".snapshot";
     element.references.assets[assetKey] = id;
     element.fallback = { assetKey, source, renderer: staticRenderer.revision };

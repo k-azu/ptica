@@ -57,8 +57,8 @@ test("bullet-reference-check", async ({ page }) => {
     };
   }
   await preparePage(page, width);
-  const pdf = await page.evaluate(async ({ data, width }) => window.cupptx.renderPdf(data, width), { data: [...pdfBytes], width });
-  await page.evaluate(async ({ deck, width, metrics }) => window.cupptx.renderDeck(deck, {}, width, metrics), { deck, width, metrics });
+  const pdf = await page.evaluate(async ({ data, width }) => window.ptica.renderPdf(data, width), { data: [...pdfBytes], width });
+  await page.evaluate(async ({ deck, width, metrics }) => window.ptica.renderDeck(deck, {}, width, metrics), { deck, width, metrics });
   assert.equal(await page.locator(".cx-slide").count(), pdf.length, "ページ数の一致");
   const results = [];
   for (const [index, ref] of pdf.entries()) {

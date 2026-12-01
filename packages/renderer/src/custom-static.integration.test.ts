@@ -110,7 +110,7 @@ it("代替画像を持つ独自要素を別文書へコピーしても未登録�
   expect(customFallbackImage(copied, editor.deck)).toBeDefined();
   expect(Object.values(copy.assetIds)).toContain(
     prepared.deck.slides[0]!.elements[0]!.type === "custom"
-      ? (prepared.deck.slides[0]!.elements[0] as CustomElement).references.assets["cupptx.snapshot"]
+      ? (prepared.deck.slides[0]!.elements[0] as CustomElement).references.assets["ptica.snapshot"]
       : "",
   );
 });

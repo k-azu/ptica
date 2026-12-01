@@ -14,8 +14,8 @@ import {
 } from "./model.ts";
 
 const supported = new Set<string>(BASIC_GEOMETRIES);
-const gradientId = "cupptx.office.gradient";
-const geometryId = "cupptx.office.geometry";
+const gradientId = "ptica.office.gradient";
+const geometryId = "ptica.office.geometry";
 const gradientOptions = Type.Pick(GradientFill, ["path", "tileRect", "flip", "rotWithShape"], { additionalProperties: false });
 export const geometryOptions = Type.Object(
   {

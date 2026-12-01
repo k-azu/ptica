@@ -16,7 +16,7 @@ function running(pid: number): boolean {
 }
 
 it.each(["timeout", "success", "failure"])("%sでも子・孫プロセスを止めてロックを解放する", async (mode) => {
-  const root = mkdtempSync(join(tmpdir(), "cupptx-process-"));
+  const root = mkdtempSync(join(tmpdir(), "ptica-process-"));
   const pidsFile = join(root, "pids");
   const pids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, "utf8").trim().split("\n").map(Number) : []);
   try {

@@ -31,7 +31,7 @@ export async function preparePage(page: Page, width = 1280): Promise<void> {
     logLevel: "error",
   });
   const worker = readFileSync(fileURLToPath(import.meta.resolve("pdfjs-dist/build/pdf.worker.mjs")));
-  await page.route("http://cupptx.local/**", (route) => {
+  await page.route("http://ptica.local/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/page.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0]!.text });
     if (path === "/pdf.worker.mjs") return route.fulfill({ contentType: "text/javascript", body: worker });
@@ -43,6 +43,6 @@ export async function preparePage(page: Page, width = 1280): Promise<void> {
         '</style><script type="module" src="/page.js"></script>',
     });
   });
-  await page.goto("http://cupptx.local/");
-  await page.waitForFunction(() => "cupptx" in window);
+  await page.goto("http://ptica.local/");
+  await page.waitForFunction(() => "ptica" in window);
 }

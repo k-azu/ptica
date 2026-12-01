@@ -37,11 +37,11 @@ const SHARED: (keyof typeof S)[] = [
  * 共通の型は $defs にまとめ、`#/$defs/<名前>` で参照する。
  */
 export function deckJsonSchema(): Record<string, unknown> {
-  return jsonSchemaOf(S.Deck, { id: `urn:cupptx:schema:deck:v${S.SCHEMA_VERSION}` });
+  return jsonSchemaOf(S.Deck, { id: `urn:ptica:schema:deck:v${S.SCHEMA_VERSION}` });
 }
 
 export function templateSetJsonSchema(): Record<string, unknown> {
-  return jsonSchemaOf(S.TemplateSet, { id: `urn:cupptx:schema:template-set:v${S.TEMPLATE_SET_VERSION}` });
+  return jsonSchemaOf(S.TemplateSet, { id: `urn:ptica:schema:template-set:v${S.TEMPLATE_SET_VERSION}` });
 }
 
 export const commonSchemaNames: Readonly<Record<string, TSchema>> = Object.fromEntries(SHARED.map((name) => [name, S[name]]));

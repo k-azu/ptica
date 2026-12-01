@@ -1,7 +1,7 @@
 import { connectorLocalPoints, createFrame, lineEndpoints, points, type ShapeElement } from "@ptica/core/engine";
 import { attrs } from "./xml.ts";
 
-export const CONNECTOR_NS = "https://cupptx.dev/ooxml/connector/1";
+export const CONNECTOR_NS = "urn:ptica:ooxml:connector:1";
 const CONNECTOR_EXT = "{E36E2B14-F92E-4F15-A38F-7D21BF4ECAB9}";
 const presets = ["bentConnector3", "bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5"] as const;
 

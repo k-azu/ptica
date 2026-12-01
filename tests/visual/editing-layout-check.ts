@@ -31,7 +31,7 @@ interface OfficeLayout extends Layout {
 async function render(page: Page, state: typeof deck, metrics: ReturnType<typeof fileFontMetrics>): Promise<Layout> {
   return page.evaluate(
     async ([state, metrics, width]) => {
-      const [measured] = await window.cupptx.renderDeck(state, {}, width, metrics);
+      const [measured] = await window.ptica.renderDeck(state, {}, width, metrics);
       const scale = width / (state.slideSize.cx / 12700);
       const origin = document.querySelector(".cx-slide")!.getBoundingClientRect();
       const boxes = Object.fromEntries(
@@ -108,7 +108,7 @@ test("editing-layout-check", async ({ page }) => {
   const before = await render(page, deck, metrics);
   const expectedFonts = requiredFonts.toSorted();
   assert.deepEqual(await browserFonts(page), expectedFonts, "編集前にChromiumが描画したフォント");
-  const edited = await page.evaluate(([deck, edits, metrics]) => window.cupptx.editDeck(deck, edits, metrics), [
+  const edited = await page.evaluate(([deck, edits, metrics]) => window.ptica.editDeck(deck, edits, metrics), [
     deck,
     edits,
     metrics,
@@ -137,7 +137,7 @@ test("editing-layout-check", async ({ page }) => {
   ] as const) {
     checkLayout(name, office[name]);
     const data = readFileSync(resolve(directory, `${name}.pdf`)).toString("base64");
-    const pdf = await page.evaluate(([data, width]) => window.cupptx.renderPdf(data, width, true), [data, width] as const);
+    const pdf = await page.evaluate(([data, width]) => window.ptica.renderPdf(data, width, true), [data, width] as const);
     assert.equal(pdf.length, 1);
     assert.deepEqual(pdf[0]!.fonts, expectedFonts, "PowerPointが描画したフォント");
     const rendered = referenceLines(state, 0, pdf[0]!.items, width);

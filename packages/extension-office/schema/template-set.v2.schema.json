@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cupptx:office:schema:template-set:v2",
+  "$id": "urn:ptica:office:schema:template-set:v2",
   "type": "object",
   "required": [
     "format",
@@ -12,7 +12,7 @@
   "properties": {
     "format": {
       "type": "string",
-      "const": "cupptx-template-set"
+      "const": "ptica-template-set"
     },
     "version": {
       "type": "number",
@@ -281,7 +281,7 @@
         }
       },
       "additionalProperties": false,
-      "title": "cupptx Slide Deck"
+      "title": "Ptica Slide Deck"
     },
     "layouts": {
       "type": "array",

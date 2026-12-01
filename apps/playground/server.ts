@@ -24,14 +24,14 @@ if (!existsSync(deckPath)) {
   process.exit(2);
 }
 
-/** `cupptx:deck` を、指定されたデッキのモジュールに解決する。 */
+/** `ptica:deck` を、指定されたデッキのモジュールに解決する。 */
 // API キーを取り出すコマンド（pass など）は、パスフレーズを聞くことがあるので、配信を始める前に実行する。
 const llm = selectProvider();
 
 const deckModule: Plugin = {
-  name: "cupptx-deck",
+  name: "ptica-deck",
   setup(build) {
-    build.onResolve({ filter: /^cupptx:deck$/ }, () => ({ path: deckPath }));
+    build.onResolve({ filter: /^ptica:deck$/ }, () => ({ path: deckPath }));
   },
 };
 

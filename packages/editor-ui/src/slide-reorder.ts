@@ -53,7 +53,7 @@ export class SlideReorder {
     }
     this.#id = this.#section ? button.dataset.sectionId : button.dataset.slideId;
     event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData(this.#section ? "application/x-cupptx-section" : "application/x-cupptx-slide", this.#id!);
+    event.dataTransfer.setData(this.#section ? "application/x-ptica-section" : "application/x-ptica-slide", this.#id!);
     if (this.#section) {
       this.#sections!.select(this.#id!);
       this.#ids = [this.#id!];

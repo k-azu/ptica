@@ -1,4 +1,4 @@
-declare module "cupptx:deck" {
+declare module "ptica:deck" {
   import type { Deck } from "@ptica/extension-office/model";
 
   export const deck: Deck;
