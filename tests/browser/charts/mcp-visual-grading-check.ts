@@ -4,18 +4,18 @@ import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createFrame, points } from "@ptica/extension-office/model";
 import { build } from "esbuild";
 import { expect } from "playwright/test";
-import { test } from "../playwright/fixtures.ts";
-import { fixture } from "./tasks.ts";
+import { fixture } from "../../mcp-usability/tasks.ts";
+import { test } from "../../playwright/fixtures.ts";
 
 declare global {
   interface Window {
-    grader: typeof import("./visual.ts");
+    grader: typeof import("../../mcp-usability/visual.ts");
   }
 }
 
-test("the chart grader detects illegible labels in the actual rendering", async ({ page }) => {
+test("mcp-visual-grading-check", async ({ page }) => {
   const bundle = await build({
-    entryPoints: [join(import.meta.dirname, "visual.ts")],
+    entryPoints: [join(import.meta.dirname, "../../mcp-usability/visual.ts")],
     platform: "browser",
     format: "iife",
     globalName: "grader",

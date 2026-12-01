@@ -7,7 +7,7 @@ export interface BrowserCheck {
   isolated?: boolean;
 }
 export const checks: Record<string, BrowserCheck> = {
-  "mcp-visual-grading-check": { file: "tests/mcp-usability/visual-check.ts", place: "A", servers: [] },
+  "mcp-visual-grading-check": { file: "tests/browser/charts/mcp-visual-grading-check.ts", place: "A", servers: [] },
   "editing-layout-check": { file: "tests/visual/editing-layout-check.ts", place: "C", servers: [] },
   "chart-style-check": { file: "tests/browser/charts/chart-style-check.ts", place: "A", servers: ["playground"] },
   "venn-insert-check": { file: "tests/browser/charts/venn-insert-check.ts", place: "A", servers: ["playground"] },
