@@ -44,7 +44,8 @@ export function measureTableCellHeights(
 ): Record<string, number> {
   const doc = options.document ?? document;
   const batchSize = options.batchSize ?? 128;
-  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000) throw new Error("計測バッチ数は1〜10000の整数にしてください");
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000)
+    throw new Error("The measurement batch size must be an integer from 1 to 10000.");
   const scale = 1 / 9525;
   const cache = cacheFor(doc);
   const cacheable = options.cache !== false && isDeeplyFrozen(deck.theme) && isDeeplyFrozen(deck.assets) && doc.fonts?.status !== "loading";

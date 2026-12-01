@@ -23,7 +23,7 @@ export interface SlideExtension {
 export type SlideSdk = ReturnType<typeof createSlideSdk>;
 
 export function createSlideSdk(...plugins: SlideExtension[]) {
-  if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("SDK拡張の登録が重複しています");
+  if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("Duplicate SDK extension IDs.");
   const models = ExtensionRegistry.combine(...plugins.flatMap((p) => (p.model ? [p.model] : [])));
   const renderers = CustomRendererRegistry.combine(...plugins.flatMap((p) => (p.renderers ? [p.renderers] : [])));
   const drawings = plugins.flatMap((p) => (p.drawing ? [p.drawing] : []));
@@ -48,16 +48,16 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
       }
     : undefined;
   const single = <T>(values: T[], name: string): T | undefined => {
-    if (values.length > 1) throw new Error(`${name}の登録が重複しています`);
+    if (values.length > 1) throw new Error(`Only one ${name} can be registered.`);
     return values[0];
   };
   const diagram = single(
     plugins.flatMap((p) => (p.import?.diagramBindingReader ? [p.import.diagramBindingReader] : [])),
-    "図解の取り込み",
+    "diagram binding reader",
   );
   const groupWriter = single(
     plugins.flatMap((p) => (p.export?.groupWriter ? [p.export.groupWriter] : [])),
-    "図解の出力",
+    "group writer",
   );
   const importProfile: PptxImportProfile = {
     fallbackReaders: plugins.flatMap((p) => p.import?.fallbackReaders ?? []),
@@ -113,7 +113,7 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
     renderSlide(deck: Deck, slideId: string, options: RenderOptions = {}) {
       const view = resolve(deck),
         slide = view.slides.find((s) => s.id === slideId);
-      if (!slide) throw new Error(`スライドが見つかりません: ${slideId}`);
+      if (!slide) throw new Error(`Slide not found: ${slideId}`);
       return renderSlide(view, slide, renderOptions(options));
     },
     importPptx(bytes: Uint8Array, options: ImportOptions = {}) {
@@ -152,7 +152,7 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
           groupFrameWriters: [...groupFrameWriters, ...(options.groupFrameWriters ?? [])],
           resolveAsset: (asset) => {
             const bytes = prepared.images[asset.id] ?? options.resolveAsset?.(asset);
-            if (!bytes) throw new Error(`画像のデータがありません: ${asset.id}`);
+            if (!bytes) throw new Error(`Image data is missing: ${asset.id}`);
             return bytes;
           },
         },

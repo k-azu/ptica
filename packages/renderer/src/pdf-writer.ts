@@ -100,7 +100,7 @@ class CidTable {
       let id = this.#ids.get(char);
       if (id === undefined) {
         id = this.#ids.size + 1;
-        if (id > 0xffff) throw new Error("PDFの文字の種類が上限を超えています");
+        if (id > 0xffff) throw new Error("The PDF uses more distinct characters than supported.");
         this.#ids.set(char, id);
       }
       out += hex(id, 4);

@@ -67,7 +67,7 @@ it("固定した文書版から生成し、原本とUndo履歴を変えず、鮮
   view.dispose();
   movedElement.frame.cx += 100;
   expect(customFallbackImage(movedElement, moved)).toBeUndefined();
-  await expect(prepareCustomAssets(moved, prepared.images, { document }, "export")).rejects.toThrow("代替画像");
+  await expect(prepareCustomAssets(moved, prepared.images, { document }, "export")).rejects.toThrow(/fallback image/i);
   expect(element.fallback).toBeUndefined();
 });
 it("画像登録と代替画像設定を同じトランザクションで適用しUndo/Redoする", async () => {
@@ -129,7 +129,7 @@ it("未登録要素の画像がなくても文書保存用の元データは保�
   const prepared = await prepareCustomAssets(deck, {}, { document });
   expect(prepared.deck).toEqual(deck);
   expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toContain("custom-image-unavailable");
-  await expect(prepareCustomAssets(deck, {}, { document }, "export")).rejects.toThrow("代替画像");
+  await expect(prepareCustomAssets(deck, {}, { document }, "export")).rejects.toThrow(/fallback image/i);
 });
 
 it("警告通知先の例外で画像生成を止めず、reportErrorは失敗にする", async () => {
@@ -178,7 +178,7 @@ it("単一スライドの画像準備で別スライドの未登録拡張を描�
   deck.slides.push(createSlide("plain"));
   const { prepareStaticRender } = await import("./export.ts");
   await expect(prepareStaticRender(deck, { document }, "plain")).resolves.toMatchObject({ deck });
-  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow("代替画像");
+  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow(/fallback image/i);
 });
 
 it("画像出力で非表示のマスターは省き、表示するマスターの拡張は準備する", async () => {
@@ -190,5 +190,5 @@ it("画像出力で非表示のマスターは省き、表示するマスター�
   const { prepareStaticRender } = await import("./export.ts");
   await expect(prepareStaticRender(deck, { document }, "s")).resolves.toMatchObject({ deck });
   deck.slides[0]!.hideMasterGraphics = false;
-  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow("代替画像");
+  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow(/fallback image/i);
 });

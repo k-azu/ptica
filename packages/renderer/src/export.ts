@@ -26,9 +26,9 @@ export async function renderSlidePng(deck: Deck, slideId: string, options: Rende
 /** 選択要素を透明背景のPNGにする。widthは長辺の最大px数。元の文書の寸法は変えない。 */
 export async function renderElementsPng(deck: Deck, ids: string[], options: RenderOptions = {}): Promise<Uint8Array> {
   const maximum = options.width ?? 1280;
-  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 4096) throw new Error("画像の長辺は1〜4096pxにしてください");
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 4096) throw new Error("The longer image side must be 1 to 4096 px.");
   const slide = deck.slides.find((s) => s.elements.some((el) => ids.includes(el.id)));
-  if (!slide || !ids.length) throw new Error("コピーする要素を選んでください");
+  if (!slide || !ids.length) throw new Error("Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),
     theme: slideTheme(deck, slide),
@@ -71,7 +71,7 @@ export async function renderSlideCanvas(deck: Deck, slideId: string, options: Re
 export async function prepareStaticRender(deck: Deck, options: RenderOptions, selection?: string | readonly string[]) {
   const selected = selection === undefined ? undefined : new Set(typeof selection === "string" ? [selection] : selection);
   const slides = selected === undefined ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id));
-  if (selected !== undefined && !slides.length) throw new Error("出力するスライドがありません");
+  if (selected !== undefined && !slides.length) throw new Error("No slides to export.");
   const ids = new Set<string>();
   const visit = (elements: SlideElement[]) => {
     for (const element of elements) {
@@ -108,11 +108,11 @@ export async function renderPreparedSlideCanvas(
 ): Promise<HTMLCanvasElement> {
   const doc = options.document ?? document,
     slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new Error("出力するスライドがありません");
+  if (!slide) throw new Error("No slide to export.");
   const width = options.width ?? 1280,
     height = Math.round((width * deck.slideSize.cy) / deck.slideSize.cx);
   if (!Number.isInteger(width) || width < 1 || width > 4096 || height < 1 || height > 4096)
-    throw new Error("画像の各辺は1〜4096pxにしてください");
+    throw new Error("Each image side must be 1 to 4096 px.");
   await doc.fonts.ready;
   const errors: unknown[] = [];
   const node = renderSlide(deck, slide, {
@@ -130,10 +130,10 @@ export async function renderPreparedSlideCanvas(
   host.append(node);
   doc.body.append(host);
   try {
-    if (errors.length) throw new Error(`独自要素を出力できません: ${errors.map(String).join(" / ")}`);
+    if (errors.length) throw new Error(`Cannot export custom elements: ${errors.map(String).join(" / ")}`);
     for (const img of node.querySelectorAll("img")) {
       if (!/^data:image\/(png|jpeg|gif|svg\+xml);base64,/.test(img.src))
-        throw new Error("画像出力にはPNG・JPEG・GIF・SVGのdata URLが必要です");
+        throw new Error("Image export requires PNG, JPEG, GIF, or SVG data URLs.");
       await img.decode();
     }
     refreshTextLayout(node);
@@ -149,7 +149,7 @@ export async function renderPreparedSlideCanvas(
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("画像出力用Canvasを作成できません");
+    if (!ctx) throw new Error("Cannot create a canvas for image export.");
     ctx.drawImage(image, 0, 0);
     return canvas;
   } finally {

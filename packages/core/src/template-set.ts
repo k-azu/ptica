@@ -17,15 +17,15 @@ export function validateTemplateSet(input: unknown, model: ModelValidation = cor
   const ids = new Set<string>(),
     names = new Set<string>();
   const fail = (message: string, path: (string | number)[]) => result.push({ severity: "error", code: "template-set", message, path });
-  if (!set.name.trim()) fail("セット名を入力してください", ["name"]);
+  if (!set.name.trim()) fail("Enter a template set name.", ["name"]);
   for (const [i, layout] of set.layouts.entries()) {
-    if (!layout.name.trim() || names.has(layout.name.trim())) fail("レイアウト名は空欄・重複にできません", ["layouts", i, "name"]);
+    if (!layout.name.trim() || names.has(layout.name.trim())) fail("Layout names must not be empty or duplicated.", ["layouts", i, "name"]);
     if (ids.has(layout.slideId) || !set.deck.slides.some((s) => s.id === layout.slideId))
-      fail("レイアウトのスライドが存在しないか重複しています", ["layouts", i, "slideId"]);
+      fail("A layout slide is missing or duplicated.", ["layouts", i, "slideId"]);
     names.add(layout.name.trim());
     ids.add(layout.slideId);
   }
-  if (set.deck.slides.some((s) => !ids.has(s.id))) fail("名前のないレイアウトがあります", ["layouts"]);
+  if (set.deck.slides.some((s) => !ids.has(s.id))) fail("Every slide in the set needs a layout name.", ["layouts"]);
   return result;
 }
 

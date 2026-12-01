@@ -38,7 +38,7 @@ export class CustomRendererRegistry {
   readonly #definitions = new Map<string, CustomRenderer>();
   constructor(definitions: readonly CustomRenderer[]) {
     for (const definition of definitions) {
-      if (this.#definitions.has(definition.id)) throw new Error(`描画拡張が重複しています: ${definition.id}`);
+      if (this.#definitions.has(definition.id)) throw new Error(`Duplicate renderer: ${definition.id}`);
       this.#definitions.set(
         definition.id,
         Object.freeze({ ...definition, ...(definition.static ? { static: Object.freeze({ ...definition.static }) } : {}) }),

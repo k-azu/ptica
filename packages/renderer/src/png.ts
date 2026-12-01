@@ -3,7 +3,7 @@ const workerSource = `onmessage = async ({ data: bitmap }) => {
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("PNG出力用Canvasを作成できません");
+    if (!context) throw new Error("Cannot create a canvas for PNG export.");
     context.drawImage(bitmap, 0, 0);
     const blob = await canvas.convertToBlob({ type: "image/png" });
     const buffer = await blob.arrayBuffer();
@@ -26,16 +26,16 @@ export async function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array> 
       const activeWorker = worker;
       // CSPなどによる起動エラーを、画素の準備中も取りこぼさない。
       const output = new Promise<ArrayBuffer>((resolve, reject) => {
-        timeout = win.setTimeout(() => reject(new Error("PNG出力用Workerから応答がありません")), 5000);
+        timeout = win.setTimeout(() => reject(new Error("The PNG export worker did not respond.")), 5000);
         activeWorker.onmessage = (event: MessageEvent<ArrayBuffer | { error: string }>) => {
           if ("error" in event.data) reject(new Error(event.data.error));
           else resolve(event.data);
         };
         activeWorker.onerror = (event) => {
           event.preventDefault();
-          reject(new Error("PNG出力用Workerを起動できません"));
+          reject(new Error("Cannot start the PNG export worker."));
         };
-        activeWorker.onmessageerror = () => reject(new Error("PNG出力用Workerの応答を読めません"));
+        activeWorker.onmessageerror = () => reject(new Error("Cannot read the PNG export worker response."));
       });
       void output.catch(() => {});
       bitmap = await win.createImageBitmap(canvas);
@@ -51,7 +51,7 @@ export async function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array> 
     }
   }
   const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("PNGを出力できません"))), "image/png"),
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("Cannot export the PNG."))), "image/png"),
   );
   return new Uint8Array(await blob.arrayBuffer());
 }

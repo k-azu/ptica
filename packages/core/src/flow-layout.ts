@@ -19,25 +19,25 @@ export function resolveFlowLayout(
     throw new OperationError("invalid-layout", message);
   };
   const place = (node: FlowLayout, x: number, y: number, available: number, depth: number): number => {
-    if (++count > 1000 || depth > 12) fail("レイアウトは1000ノード・12階層以内にしてください");
+    if (++count > 1000 || depth > 12) fail("Limit the layout to 1000 nodes and 12 levels.");
     const width = node.width ?? available;
-    if (width < 1 || !Number.isSafeInteger(width)) fail("余白・間隔・幅を見直してください。配置幅がありません");
+    if (width < 1 || !Number.isSafeInteger(width)) fail("No width is left for the layout. Reduce padding or gap, or increase the width.");
     const fixedHeight = node.height;
     if (node.type === "element") return leaf(node, x, y, width, fixedHeight);
-    if (node.widths && node.type !== "columns") fail("widthsはcolumnsだけに指定できます");
-    if (node.columns !== undefined && node.type !== "grid") fail("columnsはgridだけに指定できます");
+    if (node.widths && node.type !== "columns") fail("widths is allowed only on columns.");
+    if (node.columns !== undefined && node.type !== "grid") fail("columns is allowed only on grid.");
     const padding = node.padding,
       gap = node.gap;
     const inner = width - padding * 2;
-    if (inner <= 0) fail("paddingを引いた配置幅がありません");
+    if (inner <= 0) fail("No width is left after padding.");
     const child = (n: FlowLayout, cx: number, cy: number, w: number) => {
-      if (node.type !== "absolute" && (n.x !== undefined || n.y !== undefined)) fail("x・yはabsoluteの子だけに指定できます");
+      if (node.type !== "absolute" && (n.x !== undefined || n.y !== undefined)) fail("x and y are allowed only on children of absolute.");
       return place(n, cx, cy, w, depth + 1);
     };
     let height = 0;
     if (node.type === "absolute") {
       for (const n of node.children) {
-        if (n.width === undefined) fail("absoluteの子にはwidth（pt）を指定してください");
+        if (n.width === undefined) fail("Specify width (pt) for each child of absolute.");
         const dy = n.y ?? 0;
         height = Math.max(height, dy + child(n, x + padding + (n.x ?? 0), y + padding + dy, inner));
       }
@@ -50,10 +50,10 @@ export function resolveFlowLayout(
       const columns = node.type === "columns" ? node.children.length : (node.columns ?? 2);
       const weights =
         node.type === "columns" ? (node.widths ?? Array.from({ length: columns }, () => 1)) : Array.from({ length: columns }, () => 1);
-      if (weights.length !== columns) fail("widthsの数をchildrenの数に合わせてください");
+      if (weights.length !== columns) fail("The number of widths must match the number of children.");
       const space = inner - gap * (columns - 1),
         sum = weights.reduce((a, b) => a + b, 0);
-      if (space < columns) fail("gapを引いた列幅がありません");
+      if (space < columns) fail("No column width is left after gap.");
       let used = 0,
         cumulative = 0;
       const widths = weights.map((weight, i) => {
@@ -75,10 +75,10 @@ export function resolveFlowLayout(
       }
     }
     if (strict && fixedHeight !== undefined && fixedHeight < height + padding * 2)
-      fail(`コンテナのheightが不足しています。少なくとも${Math.ceil(((height + padding * 2) / 12700) * 100) / 100}pt必要です`);
+      fail(`The container height is too small. It needs at least ${Math.ceil(((height + padding * 2) / 12700) * 100) / 100} pt.`);
     return Math.max(fixedHeight ?? 0, height + padding * 2);
   };
-  if (layout.x !== undefined || layout.y !== undefined) fail("ルートの位置指定にはabsoluteを使ってください");
+  if (layout.x !== undefined || layout.y !== undefined) fail("Use absolute to position the root.");
   place(layout, 0, 0, available, 0);
 }
 

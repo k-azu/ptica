@@ -30,9 +30,9 @@ export interface VegaLiteData {
 
 /** スキーマ評価は動的なコード生成を使わず、VSCodeのCSP内でも検証できる。 */
 export function validateVegaLite(data: Json): string[] {
-  if (!Value.Check(VegaLiteData, data)) return ["Vega-Liteの仕様オブジェクトを指定してください"];
+  if (!Value.Check(VegaLiteData, data)) return ["Specify a Vega-Lite specification object."];
   const spec = (data as unknown as VegaLiteData).spec;
-  if (!Value.Check(schema as unknown as TSchema, spec)) return ["Vega-Lite 6のJSON Schemaに適合しない仕様です"];
+  if (!Value.Check(schema as unknown as TSchema, spec)) return ["The specification does not conform to the Vega-Lite 6 JSON Schema."];
   const errors: string[] = [];
   const visit = (value: Json, key = ""): void => {
     if (key === "values" || key === "datasets") return;

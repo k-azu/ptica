@@ -114,7 +114,7 @@ function reportCustomError(options: RenderOptions, id: string, error: unknown): 
   try {
     options.onCustomRenderError?.(id, error);
   } catch (reportError) {
-    console.error("独自描画のエラー通知に失敗しました", reportError);
+    console.error("Failed to report a custom renderer error.", reportError);
   }
 }
 
@@ -122,7 +122,7 @@ export function reportCustomWarning(options: RenderOptions, id: string, message:
   try {
     options.onCustomRenderWarning?.(id, message);
   } catch (error) {
-    console.error("独自描画の警告通知に失敗しました", error);
+    console.error("Failed to report a custom renderer warning.", error);
   }
 }
 
@@ -171,13 +171,13 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
     clear,
     async captureCustomData(elementId) {
       const entry = customInstances.get(elementId);
-      if (disposed || !entry?.instance.captureData) throw new Error("この要素の表示状態は保存できません");
+      if (disposed || !entry?.instance.captureData) throw new Error("The view state of this element cannot be saved.");
       const data = await entry.instance.captureData();
-      if (disposed || customInstances.get(elementId) !== entry) throw new Error("状態の取得中に表示が変わりました");
+      if (disposed || customInstances.get(elementId) !== entry) throw new Error("The view changed while its state was being captured.");
       return structuredClone(data);
     },
     update(deck, slide) {
-      if (disposed) throw new Error("破棄したスライドビューは更新できません");
+      if (disposed) throw new Error("A disposed slide view cannot be updated.");
       const refreshCustom = previousDeck !== deck;
       const theme = slideTheme(deck, slide);
       const width = options.width ?? deck.slideSize.cx / EMU_PER_PX;
@@ -404,7 +404,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
       let old = ctx.customInstances.get(el.id);
       try {
         if (!definition || definition.version !== el.dataVersion)
-          throw new Error(`描画拡張が未登録または未対応版です: ${el.extension}@${el.dataVersion}`);
+          throw new Error(`No renderer is registered for this version: ${el.extension}@${el.dataVersion}`);
         const interactive =
           typeof ctx.options.customInteractive === "function"
             ? ctx.options.customInteractive(el.id)
@@ -438,7 +438,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
         for (const [name, body] of Object.entries(el.textSlots ?? {})) {
           const rect = slots[name];
           if (!rect || ![rect.x, rect.y, rect.cx, rect.cy].every(Number.isSafeInteger) || rect.cx < 0 || rect.cy < 0)
-            throw new Error(`名前付き本文の枠がありません、または不正です: ${name}`);
+            throw new Error(`The named text slot frame is missing or invalid: ${name}`);
           const text = renderTextBody(body, ctx, units.px(rect.cx), units.px(rect.cy));
           text.dataset.textSlot = name;
           Object.assign(text.style, {

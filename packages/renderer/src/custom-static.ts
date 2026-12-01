@@ -45,9 +45,9 @@ export async function prepareCustomAssetSelection(
     const staticRenderer = supported ? renderer.static : undefined;
     const current = customFallbackImage(element, next);
     if (!staticRenderer) {
-      if (current && !bytes[current.assetId] && !options.resolveAssetUrl) throw new Error(`代替画像のデータがありません: ${element.id}`);
+      if (current && !bytes[current.assetId] && !options.resolveAssetUrl) throw new Error(`Fallback image data is missing: ${element.id}`);
       if (!supported && !current) {
-        const message = `独自要素の描画拡張または有効な代替画像がありません: ${element.id}`;
+        const message = `No renderer or valid fallback image for the custom element: ${element.id}`;
         if (purpose === "export") throw new Error(message);
         diagnostics.push({ severity: "warning", code: "custom-image-unavailable", message, path: ["elements", element.id] });
         continue;
@@ -56,14 +56,14 @@ export async function prepareCustomAssetSelection(
         diagnostics.push({
           severity: "warning",
           code: "custom-fallback",
-          message: "保存済みの代替画像を使用しました",
+          message: "Used the saved fallback image.",
           path: ["elements", element.id],
         });
       continue;
     }
     if (current && element.fallback?.renderer === staticRenderer.revision && (bytes[current.assetId] || options.resolveAssetUrl)) continue;
     const doc = options.document ?? globalThis.document;
-    if (!doc) throw new Error("代替画像を新しく描画するにはブラウザのDocumentが必要です");
+    if (!doc) throw new Error("Rendering a new fallback image requires a browser Document.");
     await doc.fonts.ready;
     const source = customRenderSource(element, next, staticRenderer.revision);
     const renderErrors: unknown[] = [];
@@ -86,7 +86,7 @@ export async function prepareCustomAssetSelection(
       },
       pixelRatio: 2,
     });
-    if (renderErrors.length) throw new Error(`静止画像を生成できません: ${renderErrors.map(String).join(" / ")}`);
+    if (renderErrors.length) throw new Error(`Cannot render the static image: ${renderErrors.map(String).join(" / ")}`);
     if (
       !Number.isInteger(result.pixelWidth) ||
       !Number.isInteger(result.pixelHeight) ||
@@ -95,13 +95,13 @@ export async function prepareCustomAssetSelection(
       result.pixelWidth > 8192 ||
       result.pixelHeight > 8192
     )
-      throw new Error(`静止画像の寸法が不正です: ${element.id}`);
+      throw new Error(`Invalid static image dimensions: ${element.id}`);
     const signature = [137, 80, 78, 71, 13, 10, 26, 10];
     if (result.data.length < 24 || signature.some((v, i) => result.data[i] !== v))
-      throw new Error(`静止画像はPNGにしてください: ${element.id}`);
+      throw new Error(`The static image must be a PNG: ${element.id}`);
     const header = new DataView(result.data.buffer, result.data.byteOffset, result.data.byteLength);
     if (header.getUint32(16) !== result.pixelWidth || header.getUint32(20) !== result.pixelHeight)
-      throw new Error(`PNGの寸法が一致しません: ${element.id}`);
+      throw new Error(`The PNG dimensions do not match: ${element.id}`);
     let id = `snapshot-${source}`,
       suffix = 0;
     while (next.assets.some((asset) => asset.id === id)) id = `snapshot-${source}-${++suffix}`;

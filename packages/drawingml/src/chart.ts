@@ -166,7 +166,7 @@ function axisErrors(chart: ChartData, name: string, axis: ChartData["valueAxis"]
   if (!scale && (axis.min !== undefined || axis.max !== undefined || axis.majorUnit !== undefined || axis.numberFormat !== undefined))
     errors.push(`${name} does not support a range, interval, or number format.`);
   if (axis.min !== undefined && axis.max !== undefined && axis.min >= axis.max)
-    errors.push(`The minimum of ${name} must be less than the maximum.`);
+    errors.push(`The minimum of ${name.charAt(0).toLowerCase()}${name.slice(1)} must be less than the maximum.`);
   if (chart.kind === "radar" && axis.title !== undefined) errors.push("Radar charts do not support axis labels.");
   return errors;
 }
@@ -215,9 +215,9 @@ export function chartDataErrors(chart: ChartData): string[] {
     errors.push("Secondary axis settings require a series on the secondary axis.");
   if (chart.secondaryValueAxis?.gridlines !== undefined) errors.push("Secondary axes do not support gridlines.");
   errors.push(
-    ...axisErrors(chart, "分類の軸", chart.categoryAxis, xy),
-    ...axisErrors(chart, "値の軸", chart.valueAxis, true),
-    ...axisErrors(chart, "第2軸", chart.secondaryValueAxis, true),
+    ...axisErrors(chart, "The category axis", chart.categoryAxis, xy),
+    ...axisErrors(chart, "The value axis", chart.valueAxis, true),
+    ...axisErrors(chart, "The secondary value axis", chart.secondaryValueAxis, true),
   );
   for (const series of chart.series) {
     const labels = chartSeriesLabels(chart, series);
