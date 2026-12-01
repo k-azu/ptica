@@ -105,9 +105,12 @@ export function createSchemaWriter(
     };
 
     const root = replace(hoistCyclicDefs(toJson(schema), defs), true) as Record<string, Json>;
-    // Cyclic から移した定義の中身も共通の型で置き換える。
-    for (const [name, def] of Object.entries(defs)) {
-      if (!Object.hasOwn(shapes, name)) defs[name] = replace(def, true);
+    // Cyclic から移した定義の中身も共通の型で置き換える。A root without any reference keeps no definitions, so the
+    // converted definitions would all be discarded; skip converting them.
+    if (containsRef(root)) {
+      for (const [name, def] of Object.entries(defs)) {
+        if (!Object.hasOwn(shapes, name)) defs[name] = replace(def, true);
+      }
     }
     const used = reachable(root, defs);
     return {
@@ -145,6 +148,12 @@ function reachable(root: Json, defs: Record<string, Json>): Set<string> {
   };
   visit(root);
   return seen;
+}
+
+function containsRef(node: Json): boolean {
+  if (node === null || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(containsRef);
+  return Object.entries(node).some(([k, v]) => (k === "$ref" && typeof v === "string") || containsRef(v));
 }
 
 function toJson(schema: unknown): Json {

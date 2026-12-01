@@ -646,8 +646,14 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     }
     return step.value;
   }
+  // Building the JSON Schemas of the tools takes hundreds of milliseconds the first time. Hosts that only execute
+  // tools never need them, so build them on first access and keep returning the same array.
+  let definitions: ReturnType<typeof toolDefinitions> | undefined;
   return {
-    definitions: toolDefinitions(editor.extensions),
+    get definitions() {
+      definitions ??= toolDefinitions(editor.extensions);
+      return definitions;
+    },
     execute,
     async executeAsync(name, input, resolveLayout, resolveProposal) {
       if (name === "read_deck" && resolveProposal) {
