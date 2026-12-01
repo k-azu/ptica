@@ -104,7 +104,7 @@ it("マスターとレイアウトで各原本が所有するグラフへの関�
 
 it("出力登録の重複を拒否し、版の異なる要素は登録済みの通常の変換へ戻す", () => {
   const deck = chartDocument();
-  expect(() => exportPptx(deck, { graphicFrameWriters: [writer, writer] })).toThrow(/重複/);
+  expect(() => exportPptx(deck, { graphicFrameWriters: [writer, writer] })).toThrow(/Duplicate/);
   const graphicFrameWriters = [{ ...writer, dataVersion: 2 }];
   expect(() => exportPptx(deck, { graphicFrameWriters })).toThrow(/unsupported-custom-export/);
   const extensions = new ExtensionRegistry({

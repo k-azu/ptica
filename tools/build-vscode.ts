@@ -69,11 +69,11 @@ for (const [name, directory] of [...packages].sort(([a], [b]) => a.localeCompare
     notices.push(`\n--- ${name} ---\n`, readFileSync("tools/licenses/saxes-6.0.0.txt", "utf8"));
     continue;
   }
-  if (!files.length) throw new Error(`ライセンスファイルがありません: ${name}`);
+  if (!files.length) throw new Error(`License file missing: ${name}`);
   notices.push(`\n--- ${name} ---\n`, ...files.map((file) => readFileSync(join(directory, file), "utf8")));
 }
 writeFileSync("apps/vscode/dist/THIRD_PARTY_NOTICES.txt", notices.join("\n"));
-console.log("VSCode拡張をapps/vscode/distに生成しました");
+console.log("Built the VS Code extension in apps/vscode/dist.");
 
 await bundle({
   entryPoints: ["apps/vscode/test/suite.ts"],

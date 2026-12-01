@@ -155,12 +155,12 @@ export function dependencyViolations(
     // 1. 宣言の向き
     if (pkg.name in BASE) {
       const extra = runtime.filter((name) => !BASE[pkg.name]!.includes(name));
-      if (extra.length > 0) failures.push(`${pkg.name}: 依存できるのは [${BASE[pkg.name]!.join(", ")}] だけです（${extra.join(", ")}）`);
+      if (extra.length > 0) failures.push(`${pkg.name}: may depend only on [${BASE[pkg.name]!.join(", ")}] (${extra.join(", ")})`);
     }
     if (!isApp(pkg) && pkg.name !== UI_ONLY && pkg.runtime.has(UI_ONLY) && !pkg.optional.has(UI_ONLY))
-      failures.push(`${pkg.name}: ${UI_ONLY} は参考実装です。apps 以外は省略可能な peerDependency にしてください`);
+      failures.push(`${pkg.name}: ${UI_ONLY} is a reference implementation. Outside apps, make it an optional peerDependency.`);
     if (EXTENSION_FREE.includes(pkg.name))
-      for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: 拡張 ${name} に依存しないでください`);
+      for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: do not depend on the extension ${name}`);
     // 2. tsc -b の references は、本体コードが import するパッケージと一致させる（試験は対象外）。
     // apps は tsc -p で型検査し、references は先に作るパッケージの指定にだけ使う。
     if (!isApp(pkg)) {
@@ -170,9 +170,9 @@ export function dependencyViolations(
         ),
       );
       for (const name of imported)
-        if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json の references に ${name} がありません`);
+        if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
       for (const name of pkg.references)
-        if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: tsconfig.json の references の ${name} が dependencies にありません`);
+        if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: ${name} in tsconfig.json references is not in dependencies`);
     }
   }
   // 3. import と宣言の一致
@@ -182,13 +182,13 @@ export function dependencyViolations(
     if (edge.target === pkg.name) continue;
     // 試験・作例は別パッケージの作例などを相対パスで読んでよいが、そのパッケージへの依存は宣言する。
     if (edge.specifier.startsWith(".") && edge.role === "source") {
-      failures.push(`${edge.file}: 別パッケージのファイルを相対パスで import しています（${edge.specifier}）`);
+      failures.push(`${edge.file}: imports a file of another package by relative path (${edge.specifier})`);
       continue;
     }
     const declared = edge.role === "source" ? pkg.runtime : new Set([...pkg.runtime, ...pkg.dev]);
-    if (!declared.has(edge.target)) failures.push(`${edge.file}: ${edge.target} を import していますが package.json に宣言がありません`);
+    if (!declared.has(edge.target)) failures.push(`${edge.file}: imports ${edge.target}, which package.json does not declare`);
     if (edge.role === "source" && EXTENSION_FREE.includes(pkg.name) && isExtension(edge.target))
-      failures.push(`${edge.file}: 拡張 ${edge.target} を import しないでください`);
+      failures.push(`${edge.file}: do not import the extension ${edge.target}`);
   }
   // 4. 省略可能にした参考実装へ、ui 以外の入口から届かない。
   for (const pkg of packages) {
@@ -198,7 +198,7 @@ export function dependencyViolations(
       const files = reachableFiles(entry, edges);
       for (const edge of edges)
         if (files.has(edge.file) && edge.role === "source" && edge.target === UI_ONLY)
-          failures.push(`${pkg.name}: 入口 ${path} から ${edge.file} を通じて ${UI_ONLY} を import しています`);
+          failures.push(`${pkg.name}: the entry point ${path} imports ${UI_ONLY} through ${edge.file}`);
     }
   }
   // 5. 本体コードの依存に循環がない。
@@ -207,7 +207,7 @@ export function dependencyViolations(
   const visit = (name: string, path: string[]) => {
     if (done.has(name)) return;
     if (visiting.has(name)) {
-      failures.push(`依存が循環しています: ${[...path.slice(path.indexOf(name)), name].join(" → ")}`);
+      failures.push(`Dependency cycle: ${[...path.slice(path.indexOf(name)), name].join(" → ")}`);
       return;
     }
     visiting.add(name);

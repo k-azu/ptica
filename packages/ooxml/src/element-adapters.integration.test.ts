@@ -49,7 +49,7 @@ it("標準の書き出しを原本・入れ子・表で再利用し、標準を�
   ];
   expect(exportPptx(deck, { elementWriters: observe }).data).toEqual(exportPptx(deck).data);
   expect(seen).toEqual(["master-shape", "layout-shape", "inside", "table"]);
-  expect(() => exportPptx(deck, { elementWriters: [observe[0]!, observe[0]!] })).toThrow(/重複/);
+  expect(() => exportPptx(deck, { elementWriters: [observe[0]!, observe[0]!] })).toThrow(/Duplicate/);
 });
 it("ホストが独自の名前空間を読み、SDKの枠・本文・塗りを受け取り、辞退すると標準処理に戻る", () => {
   const deck = fixture(),
@@ -92,13 +92,13 @@ it("ホストが独自の名前空間を読み、SDKの枠・本文・塗りを�
   expect(importPptx(source, { elementReaders: [{ namespace: xml, name: "sp", read: () => undefined }] }).deck).toEqual(
     importPptx(source).deck,
   );
-  expect(() => importPptx(out, { elementReaders: [reader, reader] })).toThrow(/重複/);
+  expect(() => importPptx(out, { elementReaders: [reader, reader] })).toThrow(/Duplicate/);
   expect(() =>
     importPptx(out, {
       limits: { textCharacters: 16 },
       elementReaders: [{ ...reader, read: () => ({ extension: "example.shape", dataVersion: 1, data: "x".repeat(1000) }) }],
     }),
-  ).toThrow(/上限/);
+  ).toThrow(/exceeds the limit/);
 });
 it("基本の入出力は枠と本文を保って変換を通知し、Officeの入出力は複雑な図形を保持する", () => {
   const deck = fixture();

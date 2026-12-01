@@ -59,15 +59,15 @@ describe("依存の方針の検出", () => {
       pkg("@ptica/renderer"),
     ];
     const found = dependencyViolations(packages, []);
-    expect(found.some((f) => f.startsWith("@ptica/drawingml: 依存できるのは"))).toBe(true);
-    expect(found.some((f) => f.startsWith("@ptica/core: 依存できるのは"))).toBe(true);
-    expect(found.some((f) => f.startsWith("依存が循環しています"))).toBe(true);
+    expect(found.some((f) => f.startsWith("@ptica/drawingml: may depend only on"))).toBe(true);
+    expect(found.some((f) => f.startsWith("@ptica/core: may depend only on"))).toBe(true);
+    expect(found.some((f) => f.startsWith("Dependency cycle"))).toBe(true);
   });
 
   it("apps と editor-ui 以外が editor-ui に必須の依存を持つと失敗する", () => {
     const packages = [...base, pkg("@ptica/editor-ui"), pkg("@ptica/extension-a", { runtime: ["@ptica/editor-ui"] })];
     expect(dependencyViolations(packages, [])).toContain(
-      "@ptica/extension-a: @ptica/editor-ui は参考実装です。apps 以外は省略可能な peerDependency にしてください",
+      "@ptica/extension-a: @ptica/editor-ui is a reference implementation. Outside apps, make it an optional peerDependency.",
     );
   });
 
@@ -91,15 +91,15 @@ describe("依存の方針の検出", () => {
       edge("packages/extension-a/src/fields.ts", "@ptica/editor-ui"),
     ];
     expect(dependencyViolations(packages, edges)).toContain(
-      "@ptica/extension-a: 入口 . から packages/extension-a/src/fields.ts を通じて @ptica/editor-ui を import しています",
+      "@ptica/extension-a: the entry point . imports @ptica/editor-ui through packages/extension-a/src/fields.ts",
     );
   });
 
   it("DOM上の編集部品が拡張に依存すると失敗する", () => {
     const packages = [...base, pkg("@ptica/extension-a"), pkg("@ptica/canvas", { runtime: ["@ptica/extension-a"] })];
     const found = dependencyViolations(packages, [edge("packages/canvas/src/index.ts", "@ptica/extension-a")]);
-    expect(found).toContain("@ptica/canvas: 拡張 @ptica/extension-a に依存しないでください");
-    expect(found).toContain("packages/canvas/src/index.ts: 拡張 @ptica/extension-a を import しないでください");
+    expect(found).toContain("@ptica/canvas: do not depend on the extension @ptica/extension-a");
+    expect(found).toContain("packages/canvas/src/index.ts: do not import the extension @ptica/extension-a");
   });
 
   it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
@@ -124,15 +124,13 @@ describe("依存の方針の検出", () => {
       },
     ];
     const found = dependencyViolations(packages, edges);
-    expect(found).toContain("packages/renderer/src/index.ts: @ptica/drawingml を import していますが package.json に宣言がありません");
-    expect(found).toContain("packages/renderer/src/a.ts: 別パッケージのファイルを相対パスで import しています（../../core/src/x.ts）");
-    expect(found).toContain("@ptica/renderer: tsconfig.json の references の @ptica/drawingml が dependencies にありません");
-    expect(found).toContain(
-      "packages/renderer/src/a.unit.test.ts: @ptica/drawingml を import していますが package.json に宣言がありません",
-    );
-    expect(found).toContain("packages/renderer/examples/deck.ts: @ptica/drawingml を import していますが package.json に宣言がありません");
+    expect(found).toContain("packages/renderer/src/index.ts: imports @ptica/drawingml, which package.json does not declare");
+    expect(found).toContain("packages/renderer/src/a.ts: imports a file of another package by relative path (../../core/src/x.ts)");
+    expect(found).toContain("@ptica/renderer: @ptica/drawingml in tsconfig.json references is not in dependencies");
+    expect(found).toContain("packages/renderer/src/a.unit.test.ts: imports @ptica/drawingml, which package.json does not declare");
+    expect(found).toContain("packages/renderer/examples/deck.ts: imports @ptica/drawingml, which package.json does not declare");
     expect(dependencyViolations(packages, edges, ["source"])).not.toContain(
-      "packages/renderer/src/a.unit.test.ts: @ptica/drawingml を import していますが package.json に宣言がありません",
+      "packages/renderer/src/a.unit.test.ts: imports @ptica/drawingml, which package.json does not declare",
     );
   });
 

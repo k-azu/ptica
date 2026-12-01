@@ -25,6 +25,6 @@ for (const [license, pkgs] of Object.entries(byLicense)) {
   }
 }
 if (failed) {
-  console.error("\n許可されていないライセンスの依存関係があります。");
+  console.error("\nSome dependencies use licenses that are not allowed.");
   process.exit(1);
 }

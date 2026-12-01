@@ -8,16 +8,16 @@ export interface RepositoryViolation {
 
 export function repositoryViolations(path: string, text: string): RepositoryViolation[] {
   const rules: [string, RegExp][] = [
-    ["個人のホームディレクトリ", /(?:\/(?:home|Users)\/|\b[a-z]:[\\/]+Users[\\/]+)[^\s<>$"'`/\\]+/i],
+    ["Personal home directory", /(?:\/(?:home|Users)\/|\b[a-z]:[\\/]+Users[\\/]+)[^\s<>$"'`/\\]+/i],
     [
-      "端末固有のドライブ・共有パス",
+      "Machine-specific drive or share path",
       /(?:\/(?:mnt\/[a-z]|Volumes)\/|(?:^|[\s"'`(=:]|file:\/{2,3})[a-z]:[\\/]+)(?!Windows(?:[\\/]|\b)|[<>$])[^\s<>"'`]+/i,
     ],
-    ["個人用クラウドの保存場所", /(?:OneDrive|マイドライブ)[\\/]/i],
-    ["個人の接続先", /\b[\w.-]+@(?:[\w-]+\.)*(?:local|internal|lan)\b/i],
+    ["Personal cloud storage location", /(?:OneDrive|マイドライブ)[\\/]/i],
+    ["Personal connection endpoint", /\b[\w.-]+@(?:[\w-]+\.)*(?:local|internal|lan)\b/i],
   ];
   if (path.endsWith(".json")) {
-    rules.push(["端末構成の実測値", /"(?:cpu|ramMiB|hostname|homeDir|reportedEnvironment)"\s*:/]);
+    rules.push(["Measured machine configuration", /"(?:cpu|ramMiB|hostname|homeDir|reportedEnvironment)"\s*:/]);
   }
   return text
     .split(/\r?\n/)

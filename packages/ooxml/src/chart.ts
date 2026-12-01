@@ -48,8 +48,8 @@ export function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameCon
   context.warn(
     "chart-layout-approximation",
     chart.kind === "bubble"
-      ? "バブルのデータと設定はPPTXへ出力しますが、ブラウザの絶対サイズ・倍率・立体表示は未対応です"
-      : "グラフのラベル・軸の配置はPowerPointで再計算されるため、ブラウザと異なる場合があります",
+      ? "Bubble data and settings are exported to PPTX, but the browser does not support absolute size, scale or 3-D display."
+      : "PowerPoint recalculates chart label and axis placement, so it may differ from the browser.",
   );
   const id = context.relate(`${NS.r}/chart`, chartPart(chart, workbook));
   return { uri: C, xml: `<c:chart xmlns:c="${C}" r:id="${id}"/>` };

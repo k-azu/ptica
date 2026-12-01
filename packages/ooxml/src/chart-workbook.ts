@@ -9,7 +9,7 @@ const sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 function address(ref: string) {
   const match = /^\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6})$/.exec(ref);
-  if (!match) throw new Error("シートのセル範囲を特定できません");
+  if (!match) throw new Error("Cannot determine the sheet cell range.");
   let col = 0;
   for (const letter of match[1]!) col = col * 26 + letter.charCodeAt(0) - 64;
   return { col, row: Number(match[2]) };
@@ -20,7 +20,7 @@ export function updateChartWorkbook(bytes: Uint8Array, sheetName: string, change
   if (!changes.size) return bytes;
   const archive = new PptxArchive(bytes);
   if (archive.names().some((name) => name.toLowerCase().startsWith("_xmlsignatures/")))
-    throw new Error("署名付きの編集用ブックは変更できません");
+    throw new Error("A signed embedded workbook cannot be changed.");
   const context = { limits: archive.limits, diagnostics: new ImportDiagnostics(archive.limits.diagnostics), nodes: 0 };
   const xml = (part: string) => readXml(archive.read(part, archive.limits.xmlPartBytes), part, context);
   const relation = (owner: string, type: string, id?: string) => {
@@ -30,14 +30,15 @@ export function updateChartWorkbook(bytes: Uint8Array, sheetName: string, change
         r.attributes.TargetMode !== "External" &&
         (id === undefined || r.attributes.Id === id),
     );
-    if (refs.length !== 1 || !refs[0]!.attributes.Target) throw new Error("編集用ブックの内部参照を特定できません");
+    if (refs.length !== 1 || !refs[0]!.attributes.Target)
+      throw new Error("Cannot resolve the internal reference of the embedded workbook.");
     return targetPart(owner, refs[0]!.attributes.Target);
   };
   const workbook = relation("", "officeDocument");
   const sheets = children(xml(workbook), sheetNs, "sheets").flatMap((list) => children(list, sheetNs, "sheet"));
   const matches = sheets.filter((sheet) => sheet.attributes.name === sheetName);
   const id = matches.length === 1 && matches[0]!.attributes[expandedName(NS.relationships, "id")];
-  if (!id) throw new Error("グラフが参照するシートが見つかりません");
+  if (!id) throw new Error("The sheet referenced by the chart was not found.");
   const sheet = relation(workbook, "worksheet", id);
   const source = archive.read(sheet, archive.limits.xmlPartBytes);
   const text = xmlText(source, sheet);
@@ -57,14 +58,14 @@ export function updateChartWorkbook(bytes: Uint8Array, sheetName: string, change
           const range = formula.attributes.ref;
           if (!range) continue;
           const bounds = range.split(":");
-          if (bounds.length > 2) throw new Error("数式のセル範囲を特定できません");
+          if (bounds.length > 2) throw new Error("Cannot determine the cell range of the formula.");
           const a = address(bounds[0]!),
             b = address(bounds[1] ?? bounds[0]!);
           if (targets.some((t) => t.col >= a.col && t.col <= b.col && t.row >= a.row && t.row <= b.row))
-            throw new Error(`数式の範囲は変更できません: ${range}`);
+            throw new Error(`Cannot change the formula range: ${range}`);
         }
         if (!changes.has(ref)) continue;
-        if (formulas.length) throw new Error(`数式のセルは変更できません: ${ref}`);
+        if (formulas.length) throw new Error(`Cannot change a formula cell: ${ref}`);
         const values = children(cell, sheetNs, "v");
         const start = values.length === 1 ? starts.get(values[0]!) : undefined;
         const end = start === undefined ? -1 : text.indexOf("<", start);
@@ -79,11 +80,11 @@ export function updateChartWorkbook(bytes: Uint8Array, sheetName: string, change
           value === undefined ||
           !Number.isFinite(value)
         )
-          throw new Error(`編集できる数値セルを特定できません: ${ref}`);
+          throw new Error(`Cannot find an editable numeric cell: ${ref}`);
         edits.push({ start, end, value });
         pending.delete(ref);
       }
-  if (pending.size) throw new Error("グラフの値に対応するセルが見つかりません");
+  if (pending.size) throw new Error("No cell corresponds to the chart value.");
   let offset = 0;
   const chunks: string[] = [];
   for (const edit of edits) {

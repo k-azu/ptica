@@ -118,7 +118,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     .find((n) => n.namespace === PAGE_NUMBER_NS && n.name === "pageNumbering");
   const startNumber = number(presentation.attributes.firstSlideNum, 1, pkg.presentationPart);
   if (startNumber < 0 || startNumber > 9999)
-    throw new PptxImportError("invalid-value", "開始番号は0から9999の範囲にしてください", pkg.presentationPart);
+    throw new PptxImportError("invalid-value", "The starting number must be from 0 to 9999.", pkg.presentationPart);
   if (numberingExtension) deck.pageNumbering = { enabled: bool(numberingExtension.attributes.enabled, true), start: startNumber };
   deck.slideSize = pkg.slideSize;
   if (presentation.attributes.strictFirstAndLastChars !== undefined)
@@ -129,7 +129,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     characters = 0;
   const consumeCharacters = (count: number, part: string) => {
     characters += count;
-    if (characters > pkg.archive.limits.textCharacters) throw new PptxImportError("limit-exceeded", "出力文字数が上限を超えています", part);
+    if (characters > pkg.archive.limits.textCharacters)
+      throw new PptxImportError("limit-exceeded", "The number of output characters exceeds the limit.", part);
   };
   const masters = new Map<string, SlideMaster>(),
     layouts = new Map<string, MasterLayout>();
@@ -163,7 +164,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     styles.image = (part, rid) => {
       const rel = rid ? pkg.relationships(part).get(rid) : undefined;
       if (!rel || rel.external || rel.type !== `${NS.relationships}/image` || !pkg.archive.has(rel.target)) {
-        warn("missing-media", "利用可能な埋め込み画像がありません", "missing");
+        warn("missing-media", "No embedded image is available.", "missing");
         return undefined;
       }
       const key = partKey(rel.target);
@@ -198,7 +199,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (!svg) return undefined;
       const rel = rid ? pkg.relationships(part).get(rid) : undefined;
       if (!rel || rel.external || !pkg.archive.has(rel.target)) {
-        warn("missing-media", "SVGの画像がないため代替画像を使います", "approximated");
+        warn("missing-media", "Used the fallback image because the SVG image is missing.", "approximated");
         return undefined;
       }
       const key = partKey(rel.target);
@@ -265,7 +266,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       nested = false,
     ): SlideElement | undefined => {
       if (node.namespace === NS.presentation && ["nvGrpSpPr", "grpSpPr", "extLst"].includes(node.name)) return undefined;
-      if (++elementCount > pkg.archive.limits.elements) throw new PptxImportError("limit-exceeded", "出力要素数が上限を超えています", part);
+      if (++elementCount > pkg.archive.limits.elements)
+        throw new PptxImportError("limit-exceeded", "The number of output elements exceeds the limit.", part);
       const id = `element-${elementCount}`;
       const chain = inherit ? styles.chain(node).filter((n) => part !== styles.layoutPart || n !== styles.layout || n === node) : [node];
       const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
@@ -274,7 +276,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       const name = meta?.attributes.name ?? node.name;
       pkg.diagnostics.location = { part, slideNumber: slideIndex + 1, ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}) };
       const resolved = frameOf(chain);
-      if (!resolved) warn("missing-frame", "要素の位置を解決できないため仮の枠を使いました", "missing");
+      if (!resolved) warn("missing-frame", "Used a temporary frame because the element position could not be resolved.", "missing");
       const original = resolved ?? createFrame(0, 0, 914400, 914400);
       const frame = {
         ...original,
@@ -283,7 +285,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         cx: Math.round(original.cx * transform.sx),
         cy: Math.round(original.cy * transform.sy),
       };
-      if (transform.sx !== transform.sy && frame.rot) warn("approximated-group-transform", "非一様拡縮と回転の合成を近似しました");
+      if (transform.sx !== transform.sy && frame.rot)
+        warn("approximated-group-transform", "Approximated a combination of non-uniform scaling and rotation.");
       const ph = placeholder(node);
       const phType = ph?.attributes.type ?? (ph ? chain.map((item) => placeholder(item)?.attributes.type).findLast(Boolean) : undefined);
       const footerKind = phType === "ftr" ? "footer" : phType === "dt" ? "date" : undefined;
@@ -315,7 +318,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         !nested &&
         !hasNumber &&
         (isSlideNumberBody(ownBody) || (emptyBody && phType === "sldNum" && chain.some((n) => isSlideNumberBody(p(n, "txBody")))));
-      if (bool(meta?.attributes.hidden) && !isNumber) warn("hidden-element", "非表示の要素を通常要素として取り込みました");
+      if (bool(meta?.attributes.hidden) && !isNumber) warn("hidden-element", "Imported a hidden element as a visible element.");
       let shadow: OuterShadow | undefined;
       let fill: Fill = { kind: "none" },
         line: Line = { kind: "none" };
@@ -353,10 +356,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
                 angle: ((n(effect.attributes.dir) % 21600000) + 21600000) % 21600000,
                 rotateWithShape: bool(effect.attributes.rotWithShape, true),
               };
-            } else warn("unsupported-effects", "内側の影・変形した影などの効果を省略しました", "omitted");
+            } else warn("unsupported-effects", "Omitted effects such as inner shadows and transformed shadows.", "omitted");
           }
         }
-        if (a(properties, "scene3d") || a(properties, "sp3d")) warn("unsupported-effects", "立体効果を省略しました", "omitted");
+        if (a(properties, "scene3d") || a(properties, "sp3d")) warn("unsupported-effects", "Omitted 3-D effects.", "omitted");
       }
       let shapeGeometry: ReturnType<typeof parseGeometry> | undefined, connectorGeometry: ReturnType<typeof parseGeometry> | undefined;
       let textResult: ReturnType<typeof parseText> | undefined;
@@ -406,7 +409,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         const cx = n(ext?.attributes.cx, original.cx),
           cy = n(ext?.attributes.cy, original.cy);
         if (cx <= 0 || cy <= 0) {
-          warn("unsupported-group", "子座標の寸法がゼロのグループは変換できません", "missing");
+          warn("unsupported-group", "A group whose child extents are zero cannot be converted.", "missing");
           return fallback(id, name, frame, "未対応のグループ");
         }
         const sx = frame.cx / cx,
@@ -432,10 +435,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         if (vectorAssetId) image.vectorAssetId = vectorAssetId;
         const pictureGeometry = chain.map((s) => a(p(s, "spPr"), "prstGeom")).findLast(Boolean);
         const pictureShape = pictureGeometry?.attributes.prst;
-        if (chain.some((s) => a(p(s, "spPr"), "custGeom"))) warn("unsupported-geometry", "画像の自由な形の切り抜きを省略しました");
+        if (chain.some((s) => a(p(s, "spPr"), "custGeom"))) warn("unsupported-geometry", "Omitted the freeform clip of the image.");
         else if (pictureShape && pictureShape !== "rect") {
           if (!isPresetGeometry(pictureShape) || isLineGeometry(pictureShape))
-            warn("unsupported-geometry", "画像の切り抜きの形を省略しました");
+            warn("unsupported-geometry", "Omitted the clip shape of the image.");
           else {
             image.geometry = pictureShape;
             const guides = nodes(a(pictureGeometry, "avLst")).flatMap((guide) => {
@@ -460,10 +463,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           image.crop.top + image.crop.bottom >= 100000
         ) {
           image.crop = { left: 0, top: 0, right: 0, bottom: 0 };
-          warn("unsupported-crop", "描画幅・高さが正でないか、割合の範囲を超えるトリミングを解除しました");
+          warn("unsupported-crop", "Removed a crop whose drawn width or height is not positive or that exceeds the percentage range.");
         }
         if (nodes(blip).some((c) => c.name !== "extLst") || a(p(node, "blipFill"), "tile"))
-          warn("unsupported-image-effect", "画像効果・タイル表示は未対応です");
+          warn("unsupported-image-effect", "Image effects and tiling are not supported.");
         return image;
       }
       function graphicFrame(): SlideElement | undefined {
@@ -482,7 +485,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             consumeCells(count) {
               elementCount += count;
               if (elementCount > pkg.archive.limits.elements)
-                throw new PptxImportError("limit-exceeded", "出力要素数が上限を超えています", part);
+                throw new PptxImportError("limit-exceeded", "The number of output elements exceeds the limit.", part);
             },
           });
           if (result) return result;
@@ -490,7 +493,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         if (data?.attributes.uri === DIAGRAM_NS) {
           const cached = smartArtDrawing(pkg, part, data);
           if (!cached) {
-            warn("unsupported-smartart", "SmartArtの保存済み描画を解決できないため枠で表示します", "missing");
+            warn("unsupported-smartart", "Showing the SmartArt as a frame because its saved drawing cannot be resolved.", "missing");
             return fallback(id, name, frame, "未対応のSmartArt");
           }
           const childTransform = { x: frame.x, y: frame.y, sx: transform.sx, sy: transform.sy };
@@ -513,14 +516,18 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           if (children.length) {
             // Coreでは入力枠をグループにできない。解決済みの位置・本文を保持し、レイアウトへの追従だけ外す。
             const { placeholder: _, ...groupBase } = base;
-            if (ph) warn("smartart-placeholder-detached", "SmartArtの入力枠を通常グループへ変換し、レイアウトの入力枠への追従を外しました");
+            if (ph)
+              warn(
+                "smartart-placeholder-detached",
+                "Converted the SmartArt placeholder to an ordinary group that no longer follows the layout placeholder.",
+              );
             const binder = options.diagramBindingReader ?? profile.diagramBindingReader;
             const binding = binder && readDiagramBinding(binder, data, pkg, part, bindings, children, consumeCharacters);
             if (!binding)
-              warn("smartart-as-shapes", "SmartArtの保存済み描画を編集可能な通常図形へ変換しました。自動レイアウトは保持しません");
+              warn("smartart-as-shapes", "Converted the saved SmartArt drawing to editable shapes. Automatic layout is not kept.");
             return { type: "group", ...groupBase, children, ...(binding ? { binding } : {}) };
           }
-          warn("unsupported-smartart", "SmartArtの保存済み描画に表示できる図形がありません", "missing");
+          warn("unsupported-smartart", "The saved SmartArt drawing has no shapes that can be shown.", "missing");
           return fallback(id, name, frame, "未対応のSmartArt");
         }
         return unsupported();
@@ -542,14 +549,14 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         const unsupported = !isPresetGeometry(geometry);
         if (unsupported) {
           geometry = "rect";
-          warn("unsupported-geometry", "未対応の図形を元の枠と本文で近似しました");
+          warn("unsupported-geometry", "Approximated an unsupported shape with its original frame and text.");
         }
         const adjustments: Record<string, number> = {};
         for (const guide of nodes(a(geom, "avLst"))) {
           const formula = guide.attributes.fmla?.match(/^val (-?\d+)$/),
             name = guide.attributes.name;
           if (formula && name && /^[a-z][a-zA-Z0-9]*$/.test(name)) adjustments[name] = n(formula[1]);
-          else warn("unsupported-adjustment", "未対応の図形調整式を省略しました");
+          else warn("unsupported-adjustment", "Omitted unsupported shape adjustment formulas.");
         }
         return {
           properties: { geometry: geometry as PresetGeometry, adjustments, ...(custom ? { customGeometry: custom } : {}) },
@@ -653,7 +660,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         return shape;
       }
       function unsupported(): SlideElement {
-        warn("unsupported-element", `未対応の要素を枠で表示します: ${node.name}`, "missing");
+        warn("unsupported-element", `Showing an unsupported element as a frame: ${node.name}`, "missing");
         return fallback(id, name, frame, "未対応の要素");
       }
     };
@@ -720,7 +727,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         // PowerPointでは同じidxの枠を複製できるが、Coreの編集用参照は1対1。本文と解決済み書式は両方残す。
         if (usedSources.has(sourceId)) {
           el.placeholder = { kind: el.placeholder!.kind };
-          warn("duplicate-placeholder-source", "重複する入力枠の原本参照を外し、本文と解決済みの書式を保持しました");
+          warn(
+            "duplicate-placeholder-source",
+            "Removed the source references of duplicate placeholders and kept their text and resolved formatting.",
+          );
         } else usedSources.add(sourceId);
       }
       slide.elements.push(el);
@@ -740,13 +750,13 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     }
     pkg.diagnostics.location = { part: entry.part, slideNumber: slideIndex + 1 };
     if (!bool(root.attributes.show, true)) slide.hidden = true;
-    if (p(root, "timing") || p(root, "transition")) warn("unsupported-animation", "アニメーション・画面切替を省略しました", "omitted");
+    if (p(root, "timing") || p(root, "transition")) warn("unsupported-animation", "Omitted animations and slide transitions.", "omitted");
     const notesPart = related(pkg, entry.part, "notesSlide");
     if (notesPart) {
       const notes = readNotes(pkg.xml(notesPart));
       consumeCharacters(notes.text.length, notesPart);
       slide.notes = notes.text;
-      if (notes.formatted) warn("notes-formatting", "発表者ノートの書式を省略し、文字だけを取り込みました", "omitted");
+      if (notes.formatted) warn("notes-formatting", "Omitted speaker notes formatting and imported only the text.", "omitted");
       pkg.releaseXml(notesPart);
     }
     deck.slides.push(slide);
@@ -754,7 +764,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
   }
   if (pkg.strict) {
     pkg.diagnostics.location = { part: pkg.presentationPart };
-    pkg.diagnostics.add("strict-format", "Strict形式の名前空間と値をTransitionalへ読み替えました", pkg.presentationPart, "approximated");
+    pkg.diagnostics.add("strict-format", "Read Strict namespaces and values as Transitional.", pkg.presentationPart, "approximated");
   }
   if (masters.size) deck.masters = [...masters.values()];
   if (layouts.size) deck.masterLayouts = [...layouts.values()];

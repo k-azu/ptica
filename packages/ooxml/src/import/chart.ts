@@ -16,15 +16,15 @@ const val = (node: XmlNode | undefined) => node?.attributes.val;
 /** Coreの種類と、近似して表す OOXML の種類。株価・等高線などは対応しない。 */
 const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> = {
   barChart: { kind: "bar" },
-  bar3DChart: { kind: "bar", approximated: "3Dの棒グラフを平面で表示します" },
+  bar3DChart: { kind: "bar", approximated: "Showing the 3-D bar chart in 2-D." },
   lineChart: { kind: "line" },
-  line3DChart: { kind: "line", approximated: "3Dの折れ線グラフを平面で表示します" },
+  line3DChart: { kind: "line", approximated: "Showing the 3-D line chart in 2-D." },
   pieChart: { kind: "pie" },
-  pie3DChart: { kind: "pie", approximated: "3Dの円グラフを平面で表示します" },
-  ofPieChart: { kind: "pie", approximated: "補助グラフ付き円グラフを円グラフで近似します" },
+  pie3DChart: { kind: "pie", approximated: "Showing the 3-D pie chart in 2-D." },
+  ofPieChart: { kind: "pie", approximated: "Approximating the pie-of-pie or bar-of-pie chart as a pie chart." },
   doughnutChart: { kind: "doughnut" },
   areaChart: { kind: "area" },
-  area3DChart: { kind: "area", approximated: "3Dの面グラフを平面で表示します" },
+  area3DChart: { kind: "area", approximated: "Showing the 3-D area chart in 2-D." },
   radarChart: { kind: "radar" },
   scatterChart: { kind: "scatter" },
   bubbleChart: { kind: "bubble" },
@@ -87,7 +87,7 @@ function formatOf(node: XmlNode | undefined, warn: (code: string, message: strin
   const code = format?.attributes.formatCode;
   if (!code || flag({ ...format!, attributes: { val: format!.attributes.sourceLinked ?? "0" } }) || code === "General") return undefined;
   if (CHART_FORMAT.test(code)) return code;
-  warn("approximated-chart-format", "対応していない表示形式を標準の形式で表示します");
+  warn("approximated-chart-format", "Showing an unsupported number format in the general format.");
   return undefined;
 }
 
@@ -173,7 +173,8 @@ export function readChart(
   const kind = KINDS[base.name]!.kind;
   // 棒・折れ線・面は同じ分類の軸に重ねられる。それ以外の種類は1つだけ表す。
   const used = AXIS_CHART_KINDS.has(kind) ? groups.filter((g) => AXIS_CHART_KINDS.has(KINDS[g.name]!.kind)) : [base];
-  if (used.length < all.length) warn("approximated-chart-kind", "組み合わせられない種類のグラフを省略し、表せる種類だけを表示します");
+  if (used.length < all.length)
+    warn("approximated-chart-kind", "Omitted chart types that cannot be combined and showing only the supported types.");
   for (const group of used) {
     const approximated = KINDS[group.name]!.approximated;
     if (approximated) warn("approximated-chart-kind", approximated);
@@ -195,18 +196,18 @@ export function readChart(
       modern = styleNumber(modernNode, 101, 148);
     if (legacy !== undefined || modern !== undefined) {
       result.style = { legacy: legacy ?? 2, ...(modern !== undefined ? { modern } : {}) };
-      warn("approximated-chart-style", "PowerPointのスタイル番号を保持しました。番号による外観はプレビューに反映されません");
+      warn("approximated-chart-style", "Kept the PowerPoint style number. The preview does not reflect the appearance it selects.");
     }
     if ((legacyNode && legacy === undefined) || (modernNode && modern === undefined))
-      warn("unsupported-chart-style", "範囲外または未知の指定を含むグラフスタイルを省略しました");
+      warn("unsupported-chart-style", "Omitted a chart style with out-of-range or unknown settings.");
   }
   const horizontal = (g: XmlNode) => g.name.startsWith("bar") && val(c(g, "barDir")) === "bar";
   if (kind === "bar" && horizontal(base)) {
     if (used.every((g) => KINDS[g.name]!.kind === "bar")) result.direction = "horizontal";
-    else warn("approximated-chart-kind", "横棒と他の種類の組み合わせを縦棒で表示します");
+    else warn("approximated-chart-kind", "Showing a combination of horizontal bars and other types with vertical bars.");
   }
   if (used.some((g) => KINDS[g.name]!.kind === "bar" && horizontal(g) !== horizontal(base)))
-    warn("approximated-chart-kind", "縦棒と横棒の組み合わせを、最初の棒の向きで表示します");
+    warn("approximated-chart-kind", "Showing a combination of vertical and horizontal bars in the direction of the first bar series.");
   const groupingOf = (g: XmlNode) => {
     const value = val(c(g, "grouping"));
     return value === "stacked" || value === "percentStacked" ? value : undefined;
@@ -214,12 +215,12 @@ export function readChart(
   const grouping = AXIS_CHART_KINDS.has(kind) ? groupingOf(base) : undefined;
   if (grouping) result.grouping = grouping;
   if (used.slice(1).some((g) => groupingOf(g) && (KINDS[g.name]!.kind !== kind || groupingOf(g) !== grouping)))
-    warn("approximated-chart-stacked", "複合グラフの2つ目以降の種類の積み上げを、並べて表示します");
+    warn("approximated-chart-stacked", "Showing stacked second and later types in a combination chart side by side.");
 
   let elements = used.flatMap((group) => cs(group, "ser").map((ser) => ({ group, ser })));
   if (!elements.length) return undefined;
   if ((kind === "pie" || kind === "doughnut") && elements.length > 1) {
-    warn("approximated-chart-series", "円・ドーナツグラフの2つ目以降の系列を省略しました");
+    warn("approximated-chart-series", "Omitted the second and later series of a pie or doughnut chart.");
     elements = elements.slice(0, 1);
   }
   if (elements.length > LIMITS.series) return undefined;
@@ -286,12 +287,12 @@ export function readChart(
     }
     result.series.push(series);
   }
-  if (missing) warn("approximated-chart-value", "値のない点を0として表示します");
+  if (missing) warn("approximated-chart-value", "Showing points without values as 0.");
   if (kind === "pie" || kind === "doughnut") {
     // 円グラフは負の値を絶対値で描く（Excel・PowerPointと同じ）。Coreは非負で合計が正の値だけを表せる。
     const values = result.series[0]!.values;
     if (values.some((v) => v < 0)) {
-      warn("approximated-chart-value", "円・ドーナツグラフの負の値を絶対値で表示します");
+      warn("approximated-chart-value", "Showing negative values in a pie or doughnut chart as absolute values.");
       result.series[0]!.values = values.map(Math.abs);
     }
     if (!result.series[0]!.values.some((v) => v > 0)) return undefined;
@@ -312,11 +313,11 @@ export function readChart(
     if (scale !== undefined && scale !== 100) result.bubbleScale = Math.max(0, Math.min(300, Math.round(scale)));
     const represents = val(c(base, "sizeRepresents"));
     if (represents === "w") result.bubbleSizeRepresents = "w";
-    else if (represents && represents !== "area") warn("approximated-chart-value", "未知のバブルの対応量を面積として保持します");
+    else if (represents && represents !== "area") warn("approximated-chart-value", "Kept an unknown bubble size representation as area.");
     if (flag(c(base, "showNegBubbles"))) result.showNegativeBubbles = true;
     warn(
       "approximated-bubble-rendering",
-      "バブルのデータ・倍率・面積または直径の比率を保持します。画面上の自動軸・サイズ・立体効果は近似して表示します",
+      "Kept the bubble data, scale and area or width ratio. Automatic axes, sizes and 3-D effects are approximated on screen.",
     );
   }
   if (kind === "scatter") {

@@ -69,10 +69,10 @@ export function planPlaceholders(slide: Slide, path: (string | number)[], diagno
           severity: "warning",
           code: "role-not-exported",
           message: nested
-            ? "グループ内の要素の役割はプレースホルダーとして出力されません"
+            ? "Roles of elements in a group are not exported as placeholders."
             : eligible(el)
-              ? "同じ役割のプレースホルダーは1つだけ出力します（2つ目以降は通常の図形）"
-              : "文字を持つ図形以外の役割はプレースホルダーとして出力されません",
+              ? "Only one placeholder per role is exported. Later ones are exported as ordinary shapes."
+              : "Roles of elements other than shapes with text are not exported as placeholders.",
           path: [...elementPath, "role"],
         });
       }

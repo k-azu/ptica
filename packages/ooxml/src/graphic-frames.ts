@@ -63,7 +63,7 @@ export class GraphicFrameWriters {
   constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[]) {
     this.#pkg = pkg;
     for (const writer of writers) {
-      if (this.#writers.has(writer.extension)) throw new Error(`PPTX要素の出力登録が重複しています: ${writer.extension}`);
+      if (this.#writers.has(writer.extension)) throw new Error(`Duplicate PPTX element writer: ${writer.extension}`);
       this.#writers.set(writer.extension, writer);
     }
   }
@@ -74,14 +74,14 @@ export class GraphicFrameWriters {
 
   write(element: CustomElement, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicData {
     const writer = this.#writers.get(element.extension);
-    if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`独自要素のPPTX変換器がありません: ${element.id}`);
+    if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`No PPTX converter for the custom element: ${element.id}`);
     return writer.write(element, this.context(element, addRel, diagnostics));
   }
   allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
-      throw new Error("拡張パーツのディレクトリまたは拡張子が不正です");
+      throw new Error("The extension part directory or file extension is invalid.");
     const stem = part.nameHint ?? "pticaExt";
-    if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new Error("拡張パーツ名の語幹が不正です");
+    if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new Error("The extension part name stem is invalid.");
     const key = `${part.directory}/${stem}`;
     const number = (this.#partNumbers.get(key) ?? 0) + 1;
     this.#partNumbers.set(key, number);

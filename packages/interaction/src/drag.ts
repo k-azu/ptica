@@ -69,7 +69,7 @@ export class DragSession {
       !Number.isFinite(options.threshold ?? 3) ||
       (options.threshold ?? 3) < 0
     )
-      throw new OperationError("invalid-drag", "対象と正の座標倍率を指定してください");
+      throw new OperationError("invalid-drag", "Specify a target and positive coordinate scales.");
     if (
       options.handle !== undefined &&
       (!/^(rotate|pan|line:(start|end)|(?:shape|table):(nw|n|ne|e|se|s|sw|w)|(?:image|group):(nw|ne|sw|se)|crop:(left|right|top|bottom)|(?:row|column|adjust|segment):\d+)$/.test(
@@ -77,7 +77,7 @@ export class DragSession {
       ) ||
         options.elementIds.length !== 1)
     )
-      throw new OperationError("invalid-drag", "変形ハンドルと単一の対象を指定してください");
+      throw new OperationError("invalid-drag", "Specify a transform handle and a single target.");
     this.#options = { ...options, elementIds: [...options.elementIds], start: { ...options.start } };
     this.#version = options.editor.version;
     this.#deck = options.editor.drawingDeck();
@@ -93,13 +93,13 @@ export class DragSession {
       this.cancel();
       return null;
     }
-    if (!finitePoint(point)) throw new OperationError("invalid-drag", "座標は有限の数にしてください");
+    if (!finitePoint(point)) throw new OperationError("invalid-drag", "Coordinates must be finite numbers.");
     if (Math.hypot(point.x - start.x, point.y - start.y) < (this.#options.threshold ?? 3)) {
       this.#proposal = null;
       return { deck: editor.deck, moved: false };
     }
     const el = locateElement(this.#deck, elementIds[0]!)?.element;
-    if (!el) throw new OperationError("not-found", "ドラッグ対象がありません");
+    if (!el) throw new OperationError("not-found", "The drag target does not exist.");
     const f = el.frame,
       rad = ((-f.rot / 60000) * Math.PI) / 180;
     let x = (point.x - start.x) * scale,
@@ -171,12 +171,12 @@ export class DragSession {
     } else if (el.type === "shape" && kind === "segment") {
       const segment = Number(index);
       const a = connectorLocalPoints(el)[segment];
-      if (!a) throw new OperationError("invalid-drag", "折れ線の辺がありません");
+      if (!a) throw new OperationError("invalid-drag", "The connector segment does not exist.");
       operations = insertConnectorSegmentDetour(el, segment, { x: a.x + dx, y: a.y + dy });
     } else if (el.type === "shape" && kind === "adjust") {
       const adjustments = this.#options.adjustments;
       const h = adjustments?.handles(el)[Number(index)];
-      if (!h || !adjustments) throw new OperationError("invalid-drag", "図形の調整ハンドルがありません");
+      if (!h || !adjustments) throw new OperationError("invalid-drag", "The shape adjustment handle does not exist.");
       const axis = h.controls[0]?.axis;
       const bent = shapeGeometry(el).startsWith("bentConnector");
       if (bent && !constrain && this.#transposeConnector === undefined && Math.hypot(dx, dy) >= 8 * scale) {
@@ -235,7 +235,7 @@ export class DragSession {
     else if (el.type === "image" && kind === "pan") operations = panImageCrop(el, dx, dy);
     else if (el.type === "image" && kind === "crop")
       operations = cropImageEdge(el, index as keyof typeof el.crop, index === "left" || index === "right" ? dx : dy);
-    else throw new OperationError("invalid-drag", "対象に対応しないハンドルです");
+    else throw new OperationError("invalid-drag", "The handle does not belong to the target.");
     operations = editor.storeDrawingOperations(operations);
     let proposal = editor.propose({
       baseVersion: this.#version,
@@ -256,7 +256,7 @@ export class DragSession {
           label: "表のサイズ変更",
         });
     }
-    if (!proposal.preview) throw new OperationError("invalid-drag", "変形結果を計算できません");
+    if (!proposal.preview) throw new OperationError("invalid-drag", "Cannot compute the transform result.");
     if (resizing && guides.length) {
       const frame = locateElement(proposal.preview, el.id)!.element.frame;
       const point = resizeHandlePoint(frame, index as ResizeDirection);

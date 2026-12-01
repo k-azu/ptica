@@ -16,8 +16,8 @@ const timer =
       if (name === "Timeout") return `${name} ${String(h._onTimeout).replace(/\s+/g, " ").slice(0, 120)}`;
       return name;
     };
-    console.error(`::error title=検証が${seconds}秒で終わりません::${process.argv.slice(1).join(" ")}`);
-    console.error("残っているハンドル:");
+    console.error(`::error title=Check did not finish within ${seconds} s::${process.argv.slice(1).join(" ")}`);
+    console.error("Remaining handles:");
     for (const h of process._getActiveHandles()) console.error(`  ${describe(h)}`);
     for (const r of process._getActiveRequests()) console.error(`  request ${r?.constructor?.name}`);
     process.exit(124);

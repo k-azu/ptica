@@ -11,13 +11,13 @@ export const textOf = (node: XmlNode | undefined): string =>
 export function number(value: string | undefined, fallback: number, part: string): number {
   if (value === undefined) return fallback;
   if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
-    throw new PptxImportError("invalid-value", "OOXMLの整数値が不正です", part);
+    throw new PptxImportError("invalid-value", "Invalid OOXML integer.", part);
   return Number(value);
 }
 export function percentage(value: string | undefined, part: string): number {
   if (value !== undefined && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%$/.test(value)) {
     const result = Number(value.slice(0, -1)) / 100;
-    if (!Number.isFinite(result)) throw new PptxImportError("invalid-value", "OOXMLの百分率が不正です", part);
+    if (!Number.isFinite(result)) throw new PptxImportError("invalid-value", "Invalid OOXML percentage.", part);
     return result;
   }
   return number(value, 100000, part) / 100000;

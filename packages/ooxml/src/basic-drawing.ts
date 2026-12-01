@@ -15,7 +15,7 @@ export function basicDrawing(deck: Deck): { deck: Deck; diagnostics: Diagnostic[
     if (value.kind !== "gradient") return value;
     const paint = basicGradient(value);
     if (paint !== value)
-      report("basic-gradient", path, "基本編集のグラデーションは線形または円形で、タイル・反転・独立回転の指定を持ちません");
+      report("basic-gradient", path, "Basic gradients are linear or circular and have no tiling, flip or independent rotation.");
     return paint;
   }
   function element(el: SlideElement, path: Path): SlideElement {
@@ -30,14 +30,18 @@ export function basicDrawing(deck: Deck): { deck: Deck; diagnostics: Diagnostic[
         report(
           "basic-geometry",
           path.concat(el.customGeometry ? "customGeometry" : "geometry"),
-          "基本編集で扱えない形状です。枠と本文を四角形で保持します",
+          "Basic editing does not support this geometry. The frame and text are kept as a rectangle.",
         );
         const { customGeometry: _, ...shape } = el;
         next = { ...shape, geometry: "rect", adjustments: {}, fill: paint };
       } else if (paint !== el.fill) next = { ...el, fill: paint };
     }
     if (el.type === "image" && el.geometry && !geometries.has(el.geometry)) {
-      report("basic-geometry", path.concat("geometry"), "基本編集で扱えない切り抜き形状です。画像とトリミングを四角の枠で保持します");
+      report(
+        "basic-geometry",
+        path.concat("geometry"),
+        "Basic editing does not support this clip geometry. The image and crop are kept in a rectangular frame.",
+      );
       const { geometry: _, adjustments: __, ...image } = el;
       next = image;
     }

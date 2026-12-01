@@ -10,17 +10,17 @@ const command: Command = (args) => spawnSync("dotnet", args, { encoding: "utf8",
 
 export function prepareValidator(run: Command = command): void {
   if (run(["--version"]).status !== 0)
-    throw new Error(".NET SDKが利用できません。mise install と mise exec -- pnpm doctor --integration で環境を修復してください。");
+    throw new Error(".NET SDK is not available. Repair the environment with mise install and mise exec -- pnpm doctor --integration.");
   for (const rebuild of [false, true]) {
     const built = run(["build", project, "--nologo", "-p:RestoreLockedMode=true", ...(rebuild ? ["-t:Rebuild"] : [])]);
     if (built.status !== 0)
-      throw new Error(`検証器をビルドできません。環境と復元エラーを確認してください。\n${built.stdout}\n${built.stderr}`);
+      throw new Error(`Cannot build the validator. Check the environment and the restore errors.\n${built.stdout}\n${built.stderr}`);
     const probe = run(["run", "--no-build", "--project", project, "--"]);
     // 引数なしは使い方のエラー。ホストが起動し、検証器本体へ到達したことを確認する。
     if (probe.status === 2 && probe.stderr.includes("usage: ooxml-validate")) return;
   }
   throw new Error(
-    "検証器を起動できません。生成済みbin/objと.NET実行環境を確認し、mise exec -- pnpm doctor --integration を再実行してください。",
+    "Cannot start the validator. Check the generated bin/obj and the .NET runtime, then run mise exec -- pnpm doctor --integration again.",
   );
 }
 

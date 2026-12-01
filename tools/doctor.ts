@@ -19,13 +19,13 @@ export function doctor(root: string, integration = false, options: { toolsOnly?:
     const run = spawnSync(tool, ["--version"], { cwd: root, encoding: "utf8", timeout: 15_000 });
     if (!required || run.status !== 0 || !versionMatches((run.stdout ?? "").replace(/^prek /, ""), required)) {
       throw new Error(
-        `${tool}の指定版を利用できません。mise install 後、mise exec -- pnpm doctor${integration ? " --integration" : ""} で確認してください。`,
+        `The pinned version of ${tool} is not available. Run mise install, then check again with mise exec -- pnpm doctor${integration ? " --integration" : ""}.`,
       );
     }
   }
   for (const pkg of ["vitest", "typescript", "@biomejs/biome"]) {
     if (!existsSync(resolve(root, "node_modules", pkg, "package.json"))) {
-      throw new Error("依存が不足しています。mise exec -- pnpm install --frozen-lockfile を実行してください。");
+      throw new Error("Dependencies are missing. Run mise exec -- pnpm install --frozen-lockfile.");
     }
   }
   // pnpm checkでは準備をVitestのglobalSetupへ集約する。単独の環境修復ではここで準備する。
@@ -35,7 +35,7 @@ export function doctor(root: string, integration = false, options: { toolsOnly?:
 if (import.meta.main) {
   try {
     doctor(process.cwd(), process.argv.includes("--integration"), { toolsOnly: process.argv.includes("--tools-only") });
-    console.log("検証に必要な環境を確認しました。");
+    console.log("The verification environment is ready.");
   } catch (error) {
     console.error((error as Error).message);
     process.exitCode = 1;

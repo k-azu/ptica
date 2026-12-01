@@ -39,24 +39,24 @@ it("未追跡・ステージ済み・未ステージの変更を拒否する", (
   prePush(input, root, run);
   expect(calls).toBe(1);
   writeFileSync(join(root, "b.ts"), "");
-  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  expect(() => prePush(input, root, run)).toThrow("uncommitted");
   git("add", "b.ts");
-  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  expect(() => prePush(input, root, run)).toThrow("uncommitted");
   git("reset", "-q");
   rmSync(join(root, "b.ts"));
   writeFileSync(join(root, "a.ts"), "changed");
-  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  expect(() => prePush(input, root, run)).toThrow("uncommitted");
   expect(calls).toBe(1);
 });
 it("全件検証の失敗・検証中の編集を拒否する", () => {
   const { root, input } = repo();
-  expect(() => prePush(input, root, () => false)).toThrow("全件検証が失敗");
+  expect(() => prePush(input, root, () => false)).toThrow("full check before push failed");
   expect(() =>
     prePush(input, root, () => {
       writeFileSync(join(root, "b.ts"), "");
       return true;
     }),
-  ).toThrow("検証中");
+  ).toThrow("changed during the check");
 });
 it("hookの導入はワークツリー別に設定し、既存の独自設定を置換しない", () => {
   const { root, git } = repo();
@@ -70,6 +70,6 @@ it("hookの導入はワークツリー別に設定し、既存の独自設定を
     execFileSync("git", ["config", "--get", "core.hooksPath"], { cwd: linked, stdio: "pipe", env: verificationEnvironment() }),
   ).toThrow();
   git("config", "--worktree", "core.hooksPath", "custom-hooks");
-  expect(() => installHooks(root)).toThrow("既存");
+  expect(() => installHooks(root)).toThrow("already");
   expect(git("config", "--worktree", "core.hooksPath")).toBe("custom-hooks");
 });

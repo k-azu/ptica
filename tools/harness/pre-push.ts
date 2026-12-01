@@ -12,7 +12,7 @@ export function pushTarget(input: string, head: string): boolean {
     .filter(Boolean)
     .map((line) => line.trim().split(/\s+/));
   if (updates.length === 0) return false;
-  if (updates.length !== 1) throw new Error("一度にpushできるのは現在のHEADの1ブランチだけです。ブランチごとに検証してください。");
+  if (updates.length !== 1) throw new Error("Push only the current HEAD branch at a time. Check each branch separately.");
   const [localRef, sha, remoteRef, remoteSha] = updates[0]!;
   if (
     !remoteSha ||
@@ -22,7 +22,7 @@ export function pushTarget(input: string, head: string): boolean {
     sha !== head
   )
     throw new Error(
-      "push対象が現在のHEADのブランチではありません。対象をチェックアウトして検証してください。削除・タグのpushはこの入口では扱いません。",
+      "The push target is not the branch at the current HEAD. Check out the target and check it. This entry point does not push deletions or tags.",
     );
   return true;
 }
@@ -35,15 +35,15 @@ export function prePush(
 ) {
   const git = (args: string[]) => {
     const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-    if (result.status !== 0) throw new Error("push対象のGit状態を確認できません。");
+    if (result.status !== 0) throw new Error("Cannot inspect the Git state of the push target.");
     return result.stdout.trim();
   };
   const head = git(["rev-parse", "HEAD"]);
   if (!pushTarget(input, head)) return;
   const clean = () => git(["status", "--porcelain", "--untracked-files=normal"]) === "";
-  if (!clean()) throw new Error("未コミットの変更があります。push前の全件検証はクリーンな作業ツリーで実行してください。");
-  if (!run()) throw new Error("push前の全件検証が失敗しました。");
-  if (!clean() || git(["rev-parse", "HEAD"]) !== head) throw new Error("検証中に作業ツリーまたはHEADが変わりました。再検証してください。");
+  if (!clean()) throw new Error("There are uncommitted changes. The full check before push requires a clean working tree.");
+  if (!run()) throw new Error("The full check before push failed.");
+  if (!clean() || git(["rev-parse", "HEAD"]) !== head) throw new Error("The working tree or HEAD changed during the check. Check again.");
 }
 if (import.meta.main) {
   try {

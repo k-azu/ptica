@@ -12,7 +12,7 @@ export function readCustomGeometry(node: XmlNode, part: string): CustomGeometry 
   const rect = a(node, "rect")?.attributes;
   const position = (parent: XmlNode) => {
     const pos = a(parent, "pos");
-    if (!pos) throw new PptxImportError("invalid-value", "自由形状の位置指定がありません", part);
+    if (!pos) throw new PptxImportError("invalid-value", "The freeform has no position.", part);
     return pos.attributes;
   };
   return {

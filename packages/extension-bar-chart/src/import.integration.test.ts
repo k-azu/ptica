@@ -74,7 +74,7 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
   ).toBe(true);
   expect(bookIn(write(editor.deck))).toEqual(book);
   const initial = editor.deck;
-  expect(() => extensions.command("barChart.setValues", initial, { elementId: el.id, values: [7, 5] })).toThrow(/数式/);
+  expect(() => extensions.command("barChart.setValues", initial, { elementId: el.id, values: [7, 5] })).toThrow(/formula/);
   const operations = extensions.command("barChart.setValues", initial, { elementId: el.id, values: [2, 8] });
   expect(editor.transact({ operations }).ok).toBe(true);
   const revised = editor.deck;
@@ -101,7 +101,7 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
 it("配列数式の出力範囲のセルは変更しない", () => {
   const { deck } = read(withWorkbook('<f t="array" ref="B2:B3">ROW(B2:B3)</f>'));
   const el = deck.slides[0]!.elements[0]!;
-  expect(() => extensions.command("barChart.setValues", deck, { elementId: el.id, values: [2, 7] })).toThrow(/数式/);
+  expect(() => extensions.command("barChart.setValues", deck, { elementId: el.id, values: [2, 7] })).toThrow(/formula/);
 });
 it("折れ線を標準処理に戻す際、確認したグラフXMLを二重に上限へ計上しない", () => {
   const bytes = chartPptx("line");

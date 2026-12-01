@@ -149,8 +149,8 @@ describe("ネイティブ表の取り込み", () => {
   });
   it("表も要素・文字数上限に数え、上限を広げない", () => {
     const bytes = fixture();
-    expect(() => importPptx(bytes, { limits: { elements: 6 } })).toThrow(/要素数/);
-    expect(() => importPptx(bytes, { limits: { elements: 7, textCharacters: 5 } })).toThrow(/文字数/);
+    expect(() => importPptx(bytes, { limits: { elements: 6 } })).toThrow(/output elements/);
+    expect(() => importPptx(bytes, { limits: { elements: 7, textCharacters: 5 } })).toThrow(/output characters/);
     expect(importPptx(bytes, { limits: { elements: 7, textCharacters: 6 } }).diagnostics).toEqual([]);
   });
   it("グループの非一様拡縮後も整数の行列寸法の合計を外枠に一致させる", () => {

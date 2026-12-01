@@ -30,5 +30,5 @@ it("全件検証の環境診断は全ツールを確認し、SDKの準備はテ�
 });
 it("ビルドを省く環境診断でもツール不足を成功にしない", () => {
   vi.mocked(spawnSync).mockReturnValue({ status: 1, stdout: "", stderr: "" } as ReturnType<typeof spawnSync>);
-  expect(() => doctor(".", true, { toolsOnly: true })).toThrow("指定版");
+  expect(() => doctor(".", true, { toolsOnly: true })).toThrow("pinned version");
 });

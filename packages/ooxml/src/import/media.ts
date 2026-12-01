@@ -38,8 +38,8 @@ export function imageHeader(bytes: Uint8Array): Pick<ImageAsset, "mimeType" | "p
     mime = "image/gif";
     width = view.getUint16(6, true);
     height = view.getUint16(8, true);
-  } else throw new PptxImportError("unsupported-media", "PNG・JPEG・GIFの画像ヘッダーに対応しています");
+  } else throw new PptxImportError("unsupported-media", "Supported image headers are PNG, JPEG and GIF.");
   if (!width || !height || width > 100000 || height > 100000 || width * height > 100000000)
-    throw new PptxImportError("invalid-media", "画像の寸法が不正または1億画素の上限を超えています");
+    throw new PptxImportError("invalid-media", "The image dimensions are invalid or exceed 100 million pixels.");
   return { mimeType: mime, pixelWidth: width, pixelHeight: height };
 }

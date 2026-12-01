@@ -29,7 +29,7 @@ function definition(properties: XmlNode | undefined, styles: Styles): XmlNode | 
       for (const node of nodes(styles.pkg.xml(part))) {
         if (node.namespace !== NS.drawing || node.name !== "tblStyle") continue;
         const key = node.attributes.styleId?.toUpperCase();
-        if (!key || index.has(key)) throw new PptxImportError("invalid-table-style", "表スタイルIDが欠落または重複しています", part);
+        if (!key || index.has(key)) throw new PptxImportError("invalid-table-style", "A table style ID is missing or duplicated.", part);
         index.set(key, node);
       }
     indexes.set(styles.pkg, index);
@@ -41,7 +41,8 @@ function definition(properties: XmlNode | undefined, styles: Styles): XmlNode | 
     if (builtin) {
       found = styles.pkg.parseXml(builtin, styles.part);
       index.set(id, found);
-    } else styles.warn("unsupported-table-style", "表スタイルの定義がないため、セルの直接書式と既定値を使いました");
+    } else
+      styles.warn("unsupported-table-style", "Used direct cell formatting and defaults because the table style definition is missing.");
   }
   return found;
 }
@@ -53,14 +54,15 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
     last = bool(properties?.attributes.lastRow),
     band = bool(properties?.attributes.bandRow);
   if (["firstCol", "lastCol", "bandCol"].some((key) => bool(properties?.attributes[key])))
-    styles.warn("unsupported-table-style-region", "列・隅セルの条件付き表スタイルは未対応です");
-  if (a(root, "tblBg")) styles.warn("unsupported-table-style-background", "表スタイルの背景は未対応です");
-  if (rows === 1 && first && last) styles.warn("ambiguous-table-style-row", "1行の表では見出し行の書式を最終行より優先しました");
+    styles.warn("unsupported-table-style-region", "Conditional table styles for columns and corner cells are not supported.");
+  if (a(root, "tblBg")) styles.warn("unsupported-table-style-background", "Table style backgrounds are not supported.");
+  if (rows === 1 && first && last)
+    styles.warn("ambiguous-table-style-row", "In a single-row table, header row formatting takes precedence over the last row.");
   const regions = new Map<string, Region>();
   const reference = (node: XmlNode, line = false) => {
     const item = styles.matrix(node, line);
     if (!item.node && number(node.attributes.idx, 0, styles.part) !== 0)
-      styles.warn("missing-table-style-reference", "表スタイルのテーマ参照を解決できません");
+      styles.warn("missing-table-style-reference", "Cannot resolve a theme reference in the table style.");
     return item;
   };
   const read = (name: string): Region => {
@@ -76,7 +78,7 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
       const item = reference(a(cell, "fillRef")!);
       result.fill = item.node ? styles.fill({ ...item.node, children: [item.node] }, undefined, item.color) : { kind: "none" };
     }
-    if (a(cell, "cell3D")) styles.warn("unsupported-table-style-effect", "表スタイルの立体効果は未対応です");
+    if (a(cell, "cell3D")) styles.warn("unsupported-table-style-effect", "3-D effects in table styles are not supported.");
     const borders = a(cell, "tcBdr");
     for (const side of ["left", "right", "top", "bottom", "insideH", "insideV"] as const) {
       const border = a(borders, side),
@@ -84,20 +86,21 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
       if (line) {
         result.borders[side] = styles.line(line);
         if ((line.attributes.cmpd && line.attributes.cmpd !== "sng") || a(line, "custDash"))
-          styles.warn("unsupported-table-border", "表スタイルの未対応の罫線を単純化しました");
+          styles.warn("unsupported-table-border", "Simplified unsupported borders in the table style.");
       } else if (a(border, "lnRef")) {
         const item = reference(a(border, "lnRef")!, true);
         result.borders[side] = item.node ? styles.line(item.node, undefined, item.color) : { kind: "none" };
       }
     }
-    if (a(borders, "tl2br") || a(borders, "tr2bl")) styles.warn("unsupported-table-border", "表スタイルの対角罫線は未対応です");
+    if (a(borders, "tl2br") || a(borders, "tr2bl"))
+      styles.warn("unsupported-table-border", "Diagonal borders in table styles are not supported.");
     for (const [attr, key] of [
       ["b", "bold"],
       ["i", "italic"],
     ] as const) {
       const value = tx?.attributes[attr];
       if (value === "on" || value === "off") result.text[key] = value === "on";
-      else if (value !== undefined && value !== "def") styles.warn("unsupported-table-text-style", "表の文字装飾指定が不正です");
+      else if (value !== undefined && value !== "def") styles.warn("unsupported-table-text-style", "Invalid text decoration in the table.");
     }
     if (
       nodes(tx).some(
@@ -106,7 +109,7 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
     )
       result.text.color = styles.color(tx);
     if (a(tx, "schemeClr")?.attributes.val === "phClr")
-      styles.warn("unsupported-table-text-style", "表スタイルの文字のプレースホルダー色は未対応です");
+      styles.warn("unsupported-table-text-style", "Placeholder text colors in table styles are not supported.");
     const ref = a(tx, "fontRef"),
       font = a(tx, "font");
     if (ref) {
@@ -115,7 +118,7 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
           latin: styles.font(undefined, false, ref.attributes.idx === "major"),
           eastAsian: styles.font(undefined, true, ref.attributes.idx === "major"),
         };
-      else if (ref.attributes.idx !== "none") styles.warn("unsupported-table-text-style", "表のフォント参照を解決できません");
+      else if (ref.attributes.idx !== "none") styles.warn("unsupported-table-text-style", "Cannot resolve a font reference in the table.");
     }
     if (font) {
       for (const [tag, key] of [
@@ -153,7 +156,10 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
       rowStyles.set(row, cached);
     }
     if (rowSpan > 1 && (band || first || last))
-      styles.warn("approximated-merged-table-style", "複数行にまたがる結合セルの条件付き書式を先頭行で近似しました");
+      styles.warn(
+        "approximated-merged-table-style",
+        "Approximated conditional formatting of a merged cell spanning several rows with its first row.",
+      );
     const borders: Partial<Record<Side, Line>> = {};
     for (const [index, layer] of cached.layers.entries()) {
       const keys: Record<Side, BorderName> = {
