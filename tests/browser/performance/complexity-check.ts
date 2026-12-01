@@ -32,6 +32,11 @@ test("complexity-check", async ({ context, browser }) => {
     styled: number;
     /** キャンバスのDOMの変更（追加・削除したノードと、属性・文字の変更）の数。 */
     mutations: number;
+    /**
+     * Forced layouts inside the action that started at the document root. A layout from the root revisits every
+     * element on the slide even when few objects changed, so typing must lay out only the edited text box.
+     */
+    rootLayouts: number;
   }
 
   function deckOf(count: number, slides = 2) {
@@ -60,7 +65,7 @@ test("complexity-check", async ({ context, browser }) => {
     name: string;
     ph: string;
     ts: number;
-    args?: { elementCount?: number; beginData?: { dirtyObjects?: number } };
+    args?: { elementCount?: number; beginData?: { dirtyObjects?: number }; endData?: { layoutRoots?: { nodeName?: string }[] } };
   }
 
   /** 画面が落ち着いてから action を1回だけ同期で実行し、その間の仕事をトレースで数える。 */
@@ -84,8 +89,12 @@ test("complexity-check", async ({ context, browser }) => {
           total += count(records);
         });
         observer.observe(document.querySelector(target)!, { subtree: true, childList: true, attributes: true, characterData: true });
+        // A deferred task, such as the format panel redrawn after typing pauses, can change the DOM just before the action.
+        // Lay out those changes first so that only the action's own work is counted.
+        canvas.getBoundingClientRect();
         performance.mark("ptica-work-start");
         (window as unknown as Record<string, () => void>)[action]!();
+        performance.mark("ptica-action-end");
         // 利用者が見るまでに必ず起きるレイアウトも数に含める。
         canvas.getBoundingClientRect();
         performance.mark("ptica-work-end");
@@ -100,13 +109,23 @@ test("complexity-check", async ({ context, browser }) => {
     const mark = (name: string) => traceEvents.find((e) => e.name === name)!.ts;
     const start = mark("ptica-work-start");
     const end = mark("ptica-work-end");
+    const actionEnd = mark("ptica-action-end");
     const inside = traceEvents.filter((e) => e.ts >= start && e.ts <= end && (e.ph === "X" || e.ph === "B"));
     const layouts = inside.filter((e) => e.name === "Layout");
+    // The layout roots are recorded when a layout ends, on the complete event or on the closing event of a pair.
+    const rootLayouts = traceEvents.filter(
+      (e) =>
+        e.name === "Layout" &&
+        e.ts >= start &&
+        e.ts <= actionEnd &&
+        e.args?.endData?.layoutRoots?.some((root) => root.nodeName === "#document"),
+    ).length;
     return {
       layouts: layouts.length,
       dirty: layouts.reduce((n, e) => n + (e.args?.beginData?.dirtyObjects ?? 0), 0),
       styled: inside.filter((e) => e.name === "UpdateLayoutTree").reduce((n, e) => n + (e.args?.elementCount ?? 0), 0),
       mutations,
+      rootLayouts,
     };
   }
 
@@ -188,7 +207,13 @@ test("complexity-check", async ({ context, browser }) => {
   const typical = (works: Work[]): Work => {
     const rest = works.slice(1);
     const median = (key: keyof Work) => rest.map((w) => w[key]).sort((a, b) => a - b)[Math.floor(rest.length / 2)]!;
-    return { layouts: median("layouts"), dirty: median("dirty"), styled: median("styled"), mutations: median("mutations") };
+    return {
+      layouts: median("layouts"),
+      dirty: median("dirty"),
+      styled: median("styled"),
+      mutations: median("mutations"),
+      rootLayouts: median("rootLayouts"),
+    };
   };
 
   /** 枚数の違う文書で本文を1文字入力し、サムネイルの一覧のDOMの変更も数える。 */
@@ -244,6 +269,14 @@ test("complexity-check", async ({ context, browser }) => {
     assert.ok(large.dirty <= small.dirty + SLACK, `${label}のレイアウトの範囲が要素数で広がりました`);
     assert.ok(large.styled <= small.styled + SLACK, `${label}のスタイル再計算の範囲が要素数で広がりました`);
   }
+  // The counts above stay small while a layout from the document root still revisits every element on the slide.
+  // That happens when typing also rewrites nodes outside the edited text box, such as the handles or a status text.
+  for (const size of ["small", "large"] as const)
+    assert.equal(
+      report.input[size].rootLayouts,
+      0,
+      `Typing laid out the document from its root instead of only the edited text box: ${JSON.stringify(report.input)}`,
+    );
   // 小さいスライドは同期で検査するので、大きいスライドの操作の仕事はそれ以下になる。
   const { small: fewer, large: more } = report.deselect;
   assert.ok(more.layouts <= fewer.layouts, `選択の解除の強制レイアウトの回数が要素数で増えました: ${JSON.stringify(report.deselect)}`);

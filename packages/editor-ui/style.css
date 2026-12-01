@@ -543,6 +543,11 @@ body {
   cursor: text;
   outline: none;
 }
+/* Typing lays out only the edited text box, not every element on the slide. The renderer sizes the box explicitly,
+   so size containment does not change it. */
+.pg-canvas .cx-text[contenteditable="true"] {
+  contain: layout size;
+}
 .pg-changed {
   position: absolute;
   outline: 2px solid var(--pg-accent);

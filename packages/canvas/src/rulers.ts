@@ -102,7 +102,8 @@ export class CanvasRulers {
 
   hide(): void {
     this.#view = undefined;
-    for (const node of [this.#top, this.#left, this.#corner, ...Object.values(this.#markers)]) node.hidden = true;
+    // Rendering calls this on every keystroke. Setting the attribute again invalidates the editor's :has() styles.
+    for (const node of [this.#top, this.#left, this.#corner, ...Object.values(this.#markers)]) if (!node.hidden) node.hidden = true;
   }
 
   update(view: RulerView, width: number, height: number): void {

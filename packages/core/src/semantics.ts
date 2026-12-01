@@ -4,7 +4,18 @@ import { connectionPoint, lineEndpoints } from "./connectors.ts";
 import type { Deck, Fill, FlowLayout, SlideElement } from "./drawing-view.ts";
 import { isConnectionTarget, supportsFlowLayout } from "./element-traits.ts";
 import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
+import { isSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
+
+/** Asset references of frozen elements. An edit keeps the unchanged elements, so each check collects only the changed ones. */
+const elementAssets = new WeakMap<SlideElement, readonly string[]>();
+function referencedAssets(el: SlideElement): readonly string[] {
+  const cached = elementAssets.get(el);
+  if (cached) return cached;
+  const ids = elementAssetIds(el);
+  if (isSnapshot(el)) elementAssets.set(el, ids);
+  return ids;
+}
 
 const svgIdSets = new WeakMap<Deck["assets"], ReadonlySet<string>>();
 function svgAssetIds(assets: Deck["assets"]): ReadonlySet<string> {
@@ -80,13 +91,15 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
       if (svgIds.has(id)) reportRasterOnly(path);
     }
   };
+  // This runs for every element on the edited slide at each edit, so build paths only when reporting.
   const visit = (el: SlideElement, path: (string | number)[], siblings: SlideElement[]) => {
-    checkId(el.id, [...path, "id"]);
+    if (ids.has(el.id)) report("error", "duplicate-id", `Duplicate ID: ${el.id}`, [...path, "id"]);
+    ids.add(el.id);
     if (el.placeholder && (path.length !== 4 || el.type === "group"))
       report("error", "nested-placeholder", "Groups cannot contain placeholders.", path);
-    if (el.type === "shape" || el.type === "table" || el.type === "custom")
-      for (const id of elementAssetIds(el)) if (!assetIds.has(id)) report("error", "missing-asset", `Asset not found: ${id}`, path);
-    if (el.type === "shape" || el.type === "table") for (const id of elementAssetIds(el)) if (svgIds.has(id)) reportRasterOnly(path);
+    const referenced = el.type === "shape" || el.type === "table" || el.type === "custom" ? referencedAssets(el) : [];
+    for (const id of referenced) if (!assetIds.has(id)) report("error", "missing-asset", `Asset not found: ${id}`, path);
+    if (el.type === "shape" || el.type === "table") for (const id of referenced) if (svgIds.has(id)) reportRasterOnly(path);
     if (el.type === "custom")
       for (const body of Object.values(el.textSlots ?? {}))
         for (const p of body.paragraphs) if (p.bullet.kind === "image" && svgIds.has(p.bullet.assetId)) reportRasterOnly(path);
@@ -118,7 +131,7 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
           }
         }
         if (model?.checkShape) out.push(...model.checkShape(el, path));
-        checkFill(el.fill, [...path, "fill"]);
+        if (el.fill.kind === "gradient") checkFill(el.fill, [...path, "fill"]);
         if (el.pageNumber && (path.length !== 4 || !el.text || !el.textBox || el.geometry !== "rect"))
           report("error", "page-number-slot", "Set the page number on a top-level slide text box.", path);
         if (el.routing && (el.geometry !== "line" || el.text))

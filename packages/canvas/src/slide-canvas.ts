@@ -261,6 +261,8 @@ export class SlideCanvas {
   private _surface: HTMLElement;
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
+  /** The text host attached at the last render, used to find the edited element without searching the slide. */
+  private _editingHost: HTMLElement | undefined;
   private _gridLayer: HTMLElement;
   private _rulers: CanvasRulers;
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
@@ -1538,18 +1540,25 @@ export class SlideCanvas {
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles"))
       handles.style.setProperty("--cx-handle-unit", `${1 / this._zoom}px`);
     const deck = this.shownDeck();
-    const bounds =
-      deck.slides[this._slideIndex]?.elements
-        .filter((el) => isElementVisible(deck, el))
-        .map((el) => {
-          const key = el.type === "group" ? el : el.frame;
-          let bounds = this._canvasBounds.get(key);
-          if (!bounds) {
-            bounds = visualBounds(el);
-            this._canvasBounds.set(key, bounds);
-          }
-          return bounds;
-        }) ?? [];
+    // The extent of the visible elements beyond each slide edge. This runs on every keystroke, so collect it without
+    // building arrays for every element.
+    let left = 0,
+      top = 0,
+      right = 0,
+      bottom = 0;
+    for (const el of deck.slides[this._slideIndex]?.elements ?? []) {
+      if (!isElementVisible(deck, el)) continue;
+      const key = el.type === "group" ? el : el.frame;
+      let bounds = this._canvasBounds.get(key);
+      if (!bounds) {
+        bounds = visualBounds(el);
+        this._canvasBounds.set(key, bounds);
+      }
+      left = Math.min(left, bounds.x);
+      top = Math.min(top, bounds.y);
+      right = Math.max(right, bounds.x + bounds.cx - deck.slideSize.cx);
+      bottom = Math.max(bottom, bounds.y + bounds.cy - deck.slideSize.cy);
+    }
     const scale = this._emuPerPx() / this._zoom;
     // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
     this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
@@ -1557,10 +1566,10 @@ export class SlideCanvas {
     Object.assign(this._canvasSpace.style, {
       width: `${this._width * this._zoom}px`,
       height: `${deck.slideSize.cy / scale}px`,
-      marginLeft: `${Math.max(0, -Math.min(0, ...bounds.map((b) => b.x))) / scale}px`,
-      marginTop: `${Math.max(0, -Math.min(0, ...bounds.map((b) => b.y))) / scale}px`,
-      marginRight: `${Math.max(0, ...bounds.map((b) => b.x + b.cx - deck.slideSize.cx)) / scale}px`,
-      marginBottom: `${Math.max(0, ...bounds.map((b) => b.y + b.cy - deck.slideSize.cy)) / scale + (this._chrome.bottomInset?.() ?? 0)}px`,
+      marginLeft: `${-left / scale}px`,
+      marginTop: `${-top / scale}px`,
+      marginRight: `${right / scale}px`,
+      marginBottom: `${bottom / scale + (this._chrome.bottomInset?.() ?? 0)}px`,
     });
     this._updateGrid();
     this._updateRulers();
@@ -1804,7 +1813,10 @@ export class SlideCanvas {
     // ドラッグ中はプロパティ入力欄を再構築せず、確定後の値を表示する。
     if (!this._pointer.cellDrag && !this._pointer.drag && !this._pointer.handleDrag) this._renderProperties();
 
-    this._overlay.replaceChildren();
+    // Typing redraws the edited text box. Keep the unchanged selection frames and handles, because laying out
+    // both in the same pass relays out every element on the slide.
+    const overlay: HTMLElement[] = [];
+    if (!slide) this._overlay.replaceChildren();
     if (slide) {
       const scale = this._emuPerPx();
       for (const id of this._selection) {
@@ -1824,7 +1836,7 @@ export class SlideCanvas {
           width: `${b.cx / scale}px`,
           height: `${b.cy / scale}px`,
         });
-        if (!(selectedElement.type === "shape" && isLineGeometry(selectedElement.geometry))) this._overlay.append(box);
+        if (!(selectedElement.type === "shape" && isLineGeometry(selectedElement.geometry))) overlay.push(box);
         if (
           this._previewId === null &&
           // グループ内は書式編集用の選択。全体の拡縮は親グループのハンドルから行う。
@@ -1846,7 +1858,7 @@ export class SlideCanvas {
             this._options.adjustments,
           );
           if (this._selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
-          this._overlay.append(handles);
+          overlay.push(handles);
         }
       }
       if (this._previewId !== null) {
@@ -1861,9 +1873,12 @@ export class SlideCanvas {
             width: `${b.cx / scale}px`,
             height: `${b.cy / scale}px`,
           });
-          this._overlay.append(box);
+          overlay.push(box);
         }
       }
+      const current = this._overlay.children;
+      if (current.length !== overlay.length || overlay.some((node, i) => !node.isEqualNode(current[i]!)))
+        this._overlay.replaceChildren(...overlay);
       this._stage.update(deck, slide);
       this._layoutCanvas();
       const content = this._stage.element;
@@ -1895,7 +1910,12 @@ export class SlideCanvas {
       }
       if (this._editing) {
         const id = this._editing.elementId;
-        const element = content.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(id)}"]`);
+        // The renderer keeps the editing host while typing, so check it before searching every node on the slide.
+        const kept = this._editingHost?.parentElement;
+        const element =
+          kept?.dataset.elementId === id && content.contains(kept)
+            ? kept
+            : content.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(id)}"]`);
         const cell = this._editing.cellId
           ? [...(element?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])].find((c) => c.dataset.cellId === this._editing!.cellId)
           : undefined;
@@ -1903,6 +1923,7 @@ export class SlideCanvas {
           ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(this._editing.textSlot)}"]`)
           : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
         // Undo などで図形やテキストがなくなったら、編集を終える。
+        this._editingHost = text ?? undefined;
         if (text) this._editing.attach(text);
         else {
           this._editing.detach();
@@ -1918,19 +1939,25 @@ export class SlideCanvas {
     this._canvas.toggleAttribute("data-preview", previewing);
     for (const listener of this._listeners) listener();
     if (this._editing) {
-      this._setStatus("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
+      this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
       return;
     }
     if (previewing) {
-      this._setStatus(`提案「${this._preview!.label}」のプレビュー中（青い枠が変わる要素）。右のパネルで承認・破棄できます。Esc で戻る`);
+      this._showMode(`提案「${this._preview!.label}」のプレビュー中（青い枠が変わる要素）。右のパネルで承認・破棄できます。Esc で戻る`);
       return;
     }
     if (this._customInteractionId) {
-      this._setStatus("グラフを操作中 · Escapeで通常の編集に戻る");
+      this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
       return;
     }
     const names = this._selection.map((id) => visible.get(id)?.name ?? id);
-    this._setStatus(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
+    this._showMode(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
+  }
+
+  /** Show the current mode after a render. Rewriting the same text on every keystroke would lay out the document again. */
+  private _showMode(text: string): void {
+    if (!this._status.hasAttribute("data-error") && this._status.textContent === this._translate(text)) return;
+    this._setStatus(text);
   }
 
   renderOptions() {
