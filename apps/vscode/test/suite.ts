@@ -17,6 +17,7 @@ import {
   createTextRun,
   type Deck,
   getTextBody,
+  points,
 } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { chromium, type Frame } from "playwright";
@@ -1092,6 +1093,14 @@ export async function run(): Promise<void> {
           id: "fit-text",
           rect: { x: 28.35, y: 28.35, width: 7.87, height: 7.87 },
           text: "AIによる入力でも図形の幅と高さを自動調整する。",
+          autofit: "resizeShape",
+        },
+        {
+          type: "addTextBox",
+          slideId: "slide-1",
+          id: "fixed-text",
+          rect: { x: 50, y: 100, width: 100, height: 30 },
+          text: "Fixed",
         },
       ],
     });
@@ -1099,7 +1108,12 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
     for (let i = 0; i < 50 && !decodeProject(doc.getText()).slides[0]!.elements.length; i++)
       await new Promise((resolve) => setTimeout(resolve, 100));
-    const autoText = decodeProject(doc.getText()).slides[0]!.elements[0]!;
+    const textBoxes = decodeProject(doc.getText()).slides[0]!.elements;
+    const autoText = textBoxes.find((element) => element.id === "fit-text")!;
+    const fixedText = textBoxes.find((element) => element.id === "fixed-text")!;
+    assert.equal(fixedText.frame.cx, points(100));
+    assert.equal(fixedText.frame.cy, points(30));
+    assert.ok(fixedText.type === "shape" && fixedText.text?.autofit.kind === "none" && fixedText.text.wrap);
     assert.ok(autoText.frame.cx > 100000 && autoText.frame.cy > 100000, "AI提案でも文字を計測して幅・高さを確定する");
     assert.ok(autoText.type === "shape" && autoText.text?.autofit.kind === "resizeShape");
     await vscode.commands.executeCommand("undo");
