@@ -86,8 +86,8 @@ it("描画参照が欠けても他のSmartArtで代用せず、欠落の診断�
 
 it("SmartArtの展開も要素数と文字数の上限に含める", () => {
   const data = fixture();
-  expect(() => importPptx(data, { limits: { elements: 3 } })).toThrow(/上限/);
-  expect(() => importPptx(data, { limits: { textCharacters: 2 } })).toThrow(/上限/);
+  expect(() => importPptx(data, { limits: { elements: 3 } })).toThrow(/exceeds the limit/);
+  expect(() => importPptx(data, { limits: { textCharacters: 2 } })).toThrow(/exceeds the limit/);
 });
 
 it("保存済みの文字矩形に明示した余白を失わない", () => {

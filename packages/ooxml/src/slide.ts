@@ -102,7 +102,7 @@ export class SlideContext {
   }
 
   graphicData(el: CustomElement): PptxGraphicData {
-    if (!this.graphicFrames) throw new Error(`図表のPPTX出力先がありません: ${el.id}`);
+    if (!this.graphicFrames) throw new Error(`No PPTX writer for the graphic frame: ${el.id}`);
     return this.graphicFrames.write(el, (type, target) => this.addRel(type, target), this.diagnostics);
   }
   imageRel(assetId: string): string {
@@ -171,7 +171,7 @@ export class ElementWriters {
   private readonly overrides = new Map<ElementKind, (el: SlideElement, ctx: PptxElementWriteContext) => string | undefined>();
   constructor(writers: readonly PptxElementWriter[]) {
     for (const writer of writers) {
-      if (this.overrides.has(writer.type)) throw new Error(`要素の出力登録が重複しています: ${writer.type}`);
+      if (this.overrides.has(writer.type)) throw new Error(`Duplicate element writer: ${writer.type}`);
       // 種類と引数の対応は公開型で検査し、呼び出し時も同じ種類をキーにする。
       this.overrides.set(writer.type, writer.write as (el: SlideElement, ctx: PptxElementWriteContext) => string | undefined);
     }
@@ -200,7 +200,7 @@ function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]
     ctx.diagnostics.push({
       severity: "warning",
       code: "group-binding-not-exported",
-      message: "グループの拡張を通常の子図形として出力しました",
+      message: "Exported the group extension as ordinary child shapes.",
       path,
     });
   const id = ctx.drawingId(el.id);
@@ -541,7 +541,7 @@ export function textBodyXml(
       ctx.diagnostics.push({
         severity: "warning",
         code: "autofit-not-computed",
-        message: "文字の縮小率を計測せずに出力しました。PowerPointでの表示が変わる可能性があります",
+        message: "Exported without measuring the text shrink ratio. PowerPoint may display the text differently.",
         path: [...path, "autofit"],
       });
   }

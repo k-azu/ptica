@@ -22,9 +22,9 @@ export class ExporterRegistry {
   }
   async export(id: string, deck: Deck): Promise<ExportResult<Uint8Array>> {
     const exporter = this.#exporters.get(id);
-    if (!exporter) throw new Error(`Exporterがありません: ${id}`);
+    if (!exporter) throw new Error(`No exporter: ${id}`);
     const errors = validateDeck(deck).filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(`出力する文書が不正です: ${errors.map((d) => d.message).join(" / ")}`);
+    if (errors.length) throw new Error(`The document to export is invalid: ${errors.map((d) => d.message).join(" / ")}`);
     const snapshot: Deck = JSON.parse(JSON.stringify(deck));
     const freeze = (value: unknown): void => {
       if (value && typeof value === "object") {
@@ -34,7 +34,8 @@ export class ExporterRegistry {
     };
     freeze(snapshot);
     const result = await exporter.export(snapshot);
-    if (!(result.data instanceof Uint8Array) || !Array.isArray(result.diagnostics)) throw new Error("Exporterの戻り値が不正です");
+    if (!(result.data instanceof Uint8Array) || !Array.isArray(result.diagnostics))
+      throw new Error("The exporter returned an invalid result.");
     return { data: result.data.slice(), diagnostics: JSON.parse(JSON.stringify(result.diagnostics)) };
   }
 }

@@ -18,6 +18,6 @@ it("DLLだけ残った起動不能状態を再ビルドで修復する", () => {
 });
 it("再ビルド後も起動しなければ明示的に失敗する", () => {
   expect(() => prepareValidator((args) => ({ status: args[0] === "run" ? 1 : 0, stdout: "", stderr: "" }))).toThrow(
-    "検証器を起動できません",
+    "Cannot start the validator",
   );
 });

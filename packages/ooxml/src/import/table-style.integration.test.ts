@@ -270,7 +270,7 @@ describe("PPTXに埋め込まれた表スタイル", () => {
     );
   });
   it("重複IDは拒否し、未定義ID・列書式・効果は診断する", () => {
-    expect(() => table(fixture({ style: TABLE_STYLE_XML.repeat(2) }))).toThrow(/表スタイルID/);
+    expect(() => table(fixture({ style: TABLE_STYLE_XML.repeat(2) }))).toThrow(/table style ID/);
     expect(table(fixture({ style: "" })).diagnostics).toMatchObject([{ code: "unsupported-table-style" }]);
     const result = table(
       fixture({

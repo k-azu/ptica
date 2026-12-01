@@ -83,7 +83,7 @@ it("未登録と辞退は標準の読み取りを使い、同じURIの登録を�
       type: "custom",
       extension: "ptica.chart",
     });
-  expect(() => importPptx(bytes, { graphicFrameReaders: [reader, reader] })).toThrow(/重複/);
+  expect(() => importPptx(bytes, { graphicFrameReaders: [reader, reader] })).toThrow(/Duplicate/);
 });
 it("独自のURIを登録して本文と診断を読み、未登録なら代替枠を返す", () => {
   const uri = "urn:example:caption";
@@ -132,7 +132,7 @@ it("表もURIから選択し、辞退時は標準の結合範囲・行高とセ�
   expect(fallback.diagnostics).toEqual(standard.diagnostics);
   const table = fallback.deck.slides[0]!.elements[0]!;
   expect(table).toMatchObject({ type: "table", cells: expect.arrayContaining([expect.objectContaining({ columnSpan: 3 })]) });
-  expect(() => importPptx(input, { graphicFrameReaders: [tableReader], limits: { elements: 4 } })).toThrow(/出力要素数/);
+  expect(() => importPptx(input, { graphicFrameReaders: [tableReader], limits: { elements: 4 } })).toThrow(/output elements/);
   const claimed = importPptx(input, { graphicFrameReaders: [{ ...tableReader, read: () => null }] });
   expect(claimed.deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: "example:table", data: null, frame: table.frame });
 });
@@ -149,5 +149,5 @@ it("関係とcontent typeを検査し、拡張の文字列にも取り込み上�
       return "あ".repeat(40);
     },
   };
-  expect(() => importPptx(bytes, { graphicFrameReaders: [probe], limits: { textCharacters: 20 } })).toThrow(/出力文字数/);
+  expect(() => importPptx(bytes, { graphicFrameReaders: [probe], limits: { textCharacters: 20 } })).toThrow(/output characters/);
 });

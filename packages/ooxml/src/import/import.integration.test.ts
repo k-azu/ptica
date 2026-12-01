@@ -71,7 +71,7 @@ describe("ZIP索引と展開", () => {
     view.setUint32(22, 256, true);
     view.setUint32(central + 24, 256, true);
     const archive = new PptxArchive(bytes, { expandedBytes: 512 });
-    expect(() => archive.read("bomb.xml")).toThrow(/実際の展開量/);
+    expect(() => archive.read("bomb.xml")).toThrow(/actual expanded size/);
     expect(archive.stats.compressedBytesFed).toBeLessThan(view.getUint32(central + 20, true));
     const fed = archive.stats.compressedBytesFed;
     expect(() => archive.read("bomb.xml")).toThrow();
@@ -85,8 +85,8 @@ describe("ZIP索引と展開", () => {
     expect(() => new PptxArchive(corrupt).read("a.xml")).toThrow(/CRC/);
     const mismatch = bytes.slice();
     header(mismatch).view.setUint32(22, 9, true);
-    expect(() => new PptxArchive(mismatch)).toThrow(/一致/);
-    expect(() => new PptxArchive(bytes.subarray(0, bytes.length - 1))).toThrow(/終端/);
+    expect(() => new PptxArchive(mismatch)).toThrow(/differs between headers/);
+    expect(() => new PptxArchive(bytes.subarray(0, bytes.length - 1))).toThrow(/end of central directory/);
   });
 
   it.each(["../a.xml", "/a.xml", "a\\b.xml", "a//b.xml", "a/%2f.xml", "a/%2e%2e/b.xml"])("不正な部品名 %s を拒否する", (name) => {
@@ -94,7 +94,7 @@ describe("ZIP索引と展開", () => {
   });
 
   it("大文字小文字とURIエスケープによる重複を拒否する", () => {
-    for (const name of ["A.XML", "%61.xml"]) expect(() => new PptxArchive(zip({ "a.xml": "a", [name]: "b" }))).toThrow(/重複/);
+    for (const name of ["A.XML", "%61.xml"]) expect(() => new PptxArchive(zip({ "a.xml": "a", [name]: "b" }))).toThrow(/Duplicate/);
   });
 
   it("宣言量・圧縮量・件数の上限と不正オプションを検査する", () => {
@@ -102,11 +102,11 @@ describe("ZIP索引と展開", () => {
     for (const options of [{ compressedBytes: 1 }, { expandedBytes: 9 }, { files: 1 }, { files: 0 }, { xmlNodes: NaN }, { xmlDepth: 257 }])
       expect(() => new PptxArchive(bytes, options)).toThrow(PptxImportError);
     const archive = new PptxArchive(bytes);
-    expect(() => archive.read("a", 4)).toThrow(/上限/);
+    expect(() => archive.read("a", 4)).toThrow(/exceeds the limit/);
   });
 
   it("暗号化・ZIP64・未対応圧縮を識別する", () => {
-    expect(() => new PptxArchive(new Uint8Array([0xd0, 0xcf]))).toThrow(/暗号化/);
+    expect(() => new PptxArchive(new Uint8Array([0xd0, 0xcf]))).toThrow(/Encrypted/);
     for (const [offset, value] of [
       [8, 1],
       [10, 99],
@@ -116,7 +116,7 @@ describe("ZIP索引と展開", () => {
       const { view, central } = header(bytes);
       if (offset === 20) view.setUint32(central + offset!, value!, true);
       else view.setUint16(central + offset!, value!, true);
-      expect(() => new PptxArchive(bytes)).toThrow(/対応/);
+      expect(() => new PptxArchive(bytes)).toThrow(/not supported/);
     }
   });
 });
@@ -167,11 +167,11 @@ describe("XMLと互換分岐", () => {
   it("DTD・破損XML・深さ・累積ノード数・XMLサイズを検査する", () => {
     expect(() => xml('<!DOCTYPE r SYSTEM "https://example.com/x"><r/>')).toThrow(/DTD/);
     expect(() => xml("<r><x></r>")).toThrow(/XML/);
-    expect(() => xml("<r><x><y/></x></r>", context({ xmlDepth: 2 }))).toThrow(/深さ/);
+    expect(() => xml("<r><x><y/></x></r>", context({ xmlDepth: 2 }))).toThrow(/XML depth/);
     const ctx = context({ xmlNodes: 3 });
     xml("<r><a/></r>", ctx);
-    expect(() => xml("<r><a/></r>", ctx)).toThrow(/総数/);
-    expect(() => xml("<r/>", context({ xmlPartBytes: 3 }))).toThrow(/サイズ/);
+    expect(() => xml("<r><a/></r>", ctx)).toThrow(/total number of XML nodes/);
+    expect(() => xml("<r/>", context({ xmlPartBytes: 3 }))).toThrow(/XML part size/);
   });
 
   it("UTF-16を読み、不正なUTF-8を代替文字に置き換えない", () => {
@@ -234,7 +234,7 @@ describe("部品参照とpresentation", () => {
     });
     expect(pkg.diagnostics.items).toMatchObject([{ code: "missing-media", source: { part: path } }]);
     delete files["ppt/slideLayouts/slideLayout1.xml"];
-    expect(() => openPptxPackage(zip(files))).toThrow(/必要な部品/);
+    expect(() => openPptxPackage(zip(files))).toThrow(/Missing required part/);
   });
 
   it("パッケージ外への参照と曖昧なURIを拒否する", () => {
@@ -246,13 +246,13 @@ describe("部品参照とpresentation", () => {
   it("参照IDの重複・必須部品の欠落・偽の名前空間を拒否する", () => {
     const missing = parts();
     delete missing["ppt/slides/slide1.xml"];
-    expect(() => openPptxPackage(zip(missing))).toThrow(/必要な部品/);
+    expect(() => openPptxPackage(zip(missing))).toThrow(/Missing required part/);
     const duplicate = parts();
     duplicate["_rels/.rels"] = (duplicate["_rels/.rels"] as string).replace('Id="rId2"', 'Id="rId1"');
-    expect(() => openPptxPackage(zip(duplicate))).toThrow(/重複/);
+    expect(() => openPptxPackage(zip(duplicate))).toThrow(/Duplicate/);
     const wrong = parts();
     wrong["ppt/presentation.xml"] = (wrong["ppt/presentation.xml"] as string).replace(NS.presentation, "urn:unknown");
-    expect(() => openPptxPackage(zip(wrong))).toThrow(/ルート/);
+    expect(() => openPptxPackage(zip(wrong))).toThrow(/root element/);
   });
 
   it("Strictの名前空間はTransitionalへ読み替え、通常PPTX以外のContentTypeは拒否する", () => {
@@ -269,7 +269,7 @@ describe("部品参照とpresentation", () => {
       "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
       "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
     );
-    expect(() => openPptxPackage(zip(macro))).toThrow(/形式/);
+    expect(() => openPptxPackage(zip(macro))).toThrow(/content type does not match/);
   });
 });
 

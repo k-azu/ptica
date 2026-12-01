@@ -71,7 +71,7 @@ export class PackageBuilder {
   private readonly rootRels: Relationship[] = [];
 
   addPart(path: string, contentType: string, data: PartData, rels: Relationship[] = []): void {
-    if (this.parts.has(path)) throw new Error(`パーツが重複しています: ${path}`);
+    if (this.parts.has(path)) throw new Error(`Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
     const coveredByDefault = data instanceof Uint8Array && DEFAULT_CONTENT_TYPES[ext] === contentType;
     this.parts.set(path, { contentType: coveredByDefault ? null : contentType, data, rels });
@@ -79,9 +79,9 @@ export class PackageBuilder {
 
   /** 拡張子から種類が決まるバイナリのパーツ（画像など）を追加する。 */
   addBinaryPart(path: string, data: Uint8Array): void {
-    if (this.parts.has(path)) throw new Error(`パーツが重複しています: ${path}`);
+    if (this.parts.has(path)) throw new Error(`Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
-    if (!DEFAULT_CONTENT_TYPES[ext]) throw new Error(`未対応の拡張子です: ${path}`);
+    if (!DEFAULT_CONTENT_TYPES[ext]) throw new Error(`Unsupported file extension: ${path}`);
     this.parts.set(path, { contentType: null, data, rels: [] });
   }
 

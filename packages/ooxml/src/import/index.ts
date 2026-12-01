@@ -61,36 +61,37 @@ export class PptxPackage {
     this.diagnostics = new ImportDiagnostics(this.archive.limits.diagnostics);
     this.context = { limits: this.archive.limits, diagnostics: this.diagnostics, nodes: 0, resolveAlternateContent: resolveChartStyle };
     this.readContentTypes();
-    if (!this.archive.has("_rels/.rels")) throw new PptxImportError("missing-part", "パッケージの関連ファイルがありません", "_rels/.rels");
+    if (!this.archive.has("_rels/.rels"))
+      throw new PptxImportError("missing-part", "The package relationships part is missing.", "_rels/.rels");
     const rootRels = [...this.relationships("").values()];
     const office = rootRels.filter((rel) => rel.type === REL.officeDocument);
     if (office.length !== 1 || office[0]!.external)
-      throw new PptxImportError("invalid-presentation", "プレゼンテーションの内部参照が1つ必要です");
+      throw new PptxImportError("invalid-presentation", "Exactly one presentation relationship is required.");
     this.presentationPart = this.requirePart(office[0]!.target);
     const presentation = this.typedXml(this.presentationPart, "presentation");
     const sizes = children(presentation, NS.presentation, "sldSz");
-    if (sizes.length !== 1) throw new PptxImportError("invalid-presentation", "スライドサイズが1つ必要です", this.presentationPart);
+    if (sizes.length !== 1) throw new PptxImportError("invalid-presentation", "Exactly one slide size is required.", this.presentationPart);
     const dimension = (key: string) => {
       const text = requiredAttribute(sizes[0]!, key, this.presentationPart);
       const value = Number(text);
       if (!/^\d+$/.test(text) || !Number.isSafeInteger(value) || value <= 0)
-        throw new PptxImportError("invalid-presentation", "スライドサイズが不正です", this.presentationPart);
+        throw new PptxImportError("invalid-presentation", "Invalid slide size.", this.presentationPart);
       return value;
     };
     this.slideSize = { cx: dimension("cx"), cy: dimension("cy") };
     const lists = children(presentation, NS.presentation, "sldIdLst");
-    if (lists.length > 1) throw new PptxImportError("invalid-presentation", "スライド一覧が重複しています", this.presentationPart);
+    if (lists.length > 1) throw new PptxImportError("invalid-presentation", "The slide list is duplicated.", this.presentationPart);
     const rels = this.relationships(this.presentationPart);
     const ids = new Set<number>();
     for (const node of lists.flatMap((list) => children(list, NS.presentation, "sldId"))) {
       const id = requiredAttribute(node, "id", this.presentationPart);
       if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) > 0xffffffff || ids.has(Number(id)))
-        throw new PptxImportError("invalid-presentation", "スライドIDが不正または重複しています", this.presentationPart);
+        throw new PptxImportError("invalid-presentation", "A slide ID is invalid or duplicated.", this.presentationPart);
       ids.add(Number(id));
       const rid = requiredAttribute(node, expandedName(NS.relationships, "id"), this.presentationPart);
       const rel = rels.get(rid);
       if (!rel || rel.type !== REL.slide || rel.external)
-        throw new PptxImportError("invalid-presentation", `スライドの内部参照がありません: ${rid}`, this.presentationPart);
+        throw new PptxImportError("invalid-presentation", `Missing slide relationship: ${rid}`, this.presentationPart);
       this.slides.push({ id, part: this.requirePart(rel.target) });
     }
     // マスターの全レイアウトを読む（使っていないレイアウトもPticaのレイアウトとして取り込むため。2026-11-02から）。
@@ -119,7 +120,7 @@ export class PptxPackage {
       const key = partKey(part);
       const previous = visited.get(key);
       if (previous) {
-        if (previous !== kind) throw new PptxImportError("invalid-relationship", "同じ部品が異なる役割で参照されています", part);
+        if (previous !== kind) throw new PptxImportError("invalid-relationship", "The same part is referenced with different roles.", part);
         continue;
       }
       visited.set(key, kind);
@@ -128,7 +129,12 @@ export class PptxPackage {
       for (const rel of this.relationships(part).values()) {
         const nextKind = follow[kind].find((candidate) => rel.type === relation(candidate));
         if (!nextKind) continue;
-        if (rel.external) throw new PptxImportError("invalid-relationship", "マスター・レイアウトなどの構造部品は内部参照が必要です", part);
+        if (rel.external)
+          throw new PptxImportError(
+            "invalid-relationship",
+            "Structural parts such as masters and layouts require an internal relationship.",
+            part,
+          );
         queue.push({ part: this.requirePart(rel.target), kind: nextKind });
       }
     }
@@ -162,14 +168,14 @@ export class PptxPackage {
     let result = new Map<string, PackageRelationship>();
     if (this.archive.has(relPart)) {
       if (this.contentType(relPart) !== "application/vnd.openxmlformats-package.relationships+xml")
-        throw new PptxImportError("invalid-content-type", "関連ファイルのContentTypeが不正です", relPart);
+        throw new PptxImportError("invalid-content-type", "Invalid content type of a relationships part.", relPart);
       result = readRelationships(this.xml(relPart), part);
       this.stats.relationshipParses++;
       for (const rel of result.values()) {
         if (!rel.external && !this.archive.has(rel.target))
           this.diagnostics.add(
             rel.type === REL.image ? "missing-media" : "missing-related-part",
-            "参照先の部品がありません",
+            "The target part does not exist.",
             relPart,
             "missing",
           );
@@ -185,16 +191,17 @@ export class PptxPackage {
 
   private requirePart(part: string): string {
     const found = this.archive.canonicalName(part);
-    if (found === undefined) throw new PptxImportError("missing-part", `必要な部品がありません: ${part}`, part);
+    if (found === undefined) throw new PptxImportError("missing-part", `Missing required part: ${part}`, part);
     return found;
   }
 
   private typedXml(part: string, kind: Kind): XmlNode {
     const [namespace, name, type] = kinds[kind];
-    if (this.contentType(part) !== type) throw new PptxImportError("unsupported-content-type", `部品の形式が${kind}と一致しません`, part);
+    if (this.contentType(part) !== type)
+      throw new PptxImportError("unsupported-content-type", `The part content type does not match ${kind}.`, part);
     const root = this.xml(part);
     if (root.namespace !== namespace || root.name !== name)
-      throw new PptxImportError("invalid-part", `部品のルート要素が${kind}と一致しません`, part);
+      throw new PptxImportError("invalid-part", `The part root element does not match ${kind}.`, part);
     return root;
   }
 
@@ -202,24 +209,24 @@ export class PptxPackage {
     const part = "[Content_Types].xml";
     const root = this.xml(part);
     if (root.namespace !== NS.contentTypes || root.name !== "Types")
-      throw new PptxImportError("invalid-content-types", "ContentTypesのルート要素が不正です", part);
+      throw new PptxImportError("invalid-content-types", "Invalid [Content_Types] root element.", part);
     for (const node of elements(root)) {
       const type = requiredAttribute(node, "ContentType", part);
-      if (node.namespace !== NS.contentTypes) throw new PptxImportError("invalid-content-types", "ContentTypesの名前空間が不正です", part);
+      if (node.namespace !== NS.contentTypes)
+        throw new PptxImportError("invalid-content-types", "Invalid [Content_Types] namespace.", part);
       if (node.name === "Default") {
         const extension = requiredAttribute(node, "Extension", part);
-        if (/[./\\:%?#\s]/.test(extension)) throw new PptxImportError("invalid-content-types", "既定の拡張子が不正です", part);
+        if (/[./\\:%?#\s]/.test(extension)) throw new PptxImportError("invalid-content-types", "Invalid default extension.", part);
         const key = partKey(extension);
-        if (this.defaults.has(key)) throw new PptxImportError("invalid-content-types", "既定のContentTypeが重複しています", part);
+        if (this.defaults.has(key)) throw new PptxImportError("invalid-content-types", "Duplicate default content type.", part);
         this.defaults.set(key, type);
       } else if (node.name === "Override") {
         const raw = requiredAttribute(node, "PartName", part);
-        if (!raw.startsWith("/"))
-          throw new PptxImportError("invalid-content-types", "PartNameはパッケージのルートから指定してください", part);
+        if (!raw.startsWith("/")) throw new PptxImportError("invalid-content-types", "PartName must start at the package root.", part);
         const key = partKey(partName(raw.slice(1)));
-        if (this.overrides.has(key)) throw new PptxImportError("invalid-content-types", "部品のContentTypeが重複しています", part);
+        if (this.overrides.has(key)) throw new PptxImportError("invalid-content-types", "Duplicate part content type.", part);
         this.overrides.set(key, type);
-      } else throw new PptxImportError("invalid-content-types", "ContentTypesの子要素が不正です", part);
+      } else throw new PptxImportError("invalid-content-types", "Invalid [Content_Types] child element.", part);
     }
   }
 }

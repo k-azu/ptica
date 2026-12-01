@@ -160,7 +160,7 @@ export function restoreConnectorRoutes(
         el.connections ??= {};
         el.connections[end] = { elementId: target.id, side };
         sites[end] = connectionPoint(target, side);
-      } else warn("unresolved-connection", "折れ線の接続先を特定できないため、端点の位置を保持しました");
+      } else warn("unresolved-connection", "Kept the end point positions because the connector targets could not be determined.");
     }
     const mode = link.marker?.attributes.mode;
     if (
@@ -179,7 +179,7 @@ export function restoreConnectorRoutes(
         const p = sites[end];
         if (p && (Math.abs(p.x - ends[end].x) > 1 || Math.abs(p.y - ends[end].y) > 1)) delete el.connections?.[end];
       }
-      warn("connector-path-limit", "折れ位置が経路の寸法上限を超えるため、標準コネクタの調整値を保持しました");
+      warn("connector-path-limit", "Kept the standard connector adjustments because a bend position exceeds the path dimension limit.");
     }
   }
   if (!elements.some((el) => links.get(el.id)?.marker?.attributes.chain)) return;

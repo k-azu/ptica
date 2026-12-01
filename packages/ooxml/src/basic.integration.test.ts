@@ -58,7 +58,7 @@ it("利用側が登録したグループの出力器へ枠と子を渡し、未�
       (d) => d.code === "group-binding-not-exported",
     ),
   ).toBe(true);
-  expect(() => exportBasic(deck, { groupFrameWriters: [writer, writer] })).toThrow(/重複/);
+  expect(() => exportBasic(deck, { groupFrameWriters: [writer, writer] })).toThrow(/Duplicate/);
 });
 
 it("ネイティブ出力の前に登録されたモデルで系列と図解の内容を検証する", () => {

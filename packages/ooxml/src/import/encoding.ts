@@ -6,7 +6,7 @@ export function utf8(bytes: Uint8Array, part: string): string {
     const first = bytes[i++]!;
     if (first < 0x80) continue;
     const count = first >= 0xc2 && first <= 0xdf ? 1 : first >= 0xe0 && first <= 0xef ? 2 : first >= 0xf0 && first <= 0xf4 ? 3 : -1;
-    if (count < 0 || i + count > bytes.length) throw new PptxImportError("invalid-encoding", "UTF-8のバイト列が不正です", part);
+    if (count < 0 || i + count > bytes.length) throw new PptxImportError("invalid-encoding", "Invalid UTF-8 byte sequence.", part);
     const second = bytes[i]!;
     if (
       (first === 0xe0 && second < 0xa0) ||
@@ -14,9 +14,9 @@ export function utf8(bytes: Uint8Array, part: string): string {
       (first === 0xf0 && second < 0x90) ||
       (first === 0xf4 && second >= 0x90)
     )
-      throw new PptxImportError("invalid-encoding", "UTF-8の文字が範囲外です", part);
+      throw new PptxImportError("invalid-encoding", "UTF-8 character out of range.", part);
     for (let j = 0; j < count; j++)
-      if ((bytes[i++]! & 0xc0) !== 0x80) throw new PptxImportError("invalid-encoding", "UTF-8の継続バイトが不正です", part);
+      if ((bytes[i++]! & 0xc0) !== 0x80) throw new PptxImportError("invalid-encoding", "Invalid UTF-8 continuation byte.", part);
   }
   return strFromU8(bytes);
 }
@@ -27,7 +27,7 @@ export function xmlText(bytes: Uint8Array, part: string): string {
   const little = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0x3c && bytes[1] === 0);
   const big = (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0 && bytes[1] === 0x3c);
   if (little || big) {
-    if (bytes.length % 2) throw new PptxImportError("invalid-encoding", "UTF-16のバイト数が不正です", part);
+    if (bytes.length % 2) throw new PptxImportError("invalid-encoding", "Invalid UTF-16 byte count.", part);
     encoding = little ? "utf-16le" : "utf-16be";
     const chunks: string[] = [];
     const start = bytes[0] === 0xff || bytes[0] === 0xfe ? 2 : 0;
@@ -41,6 +41,6 @@ export function xmlText(bytes: Uint8Array, part: string): string {
   } else text = utf8(bytes, part).replace(/^\uFEFF/, "");
   const declaration = /^<\?xml\s[^?]*\bencoding\s*=\s*(['"])([^'"]+)\1/i.exec(text)?.[2]?.toLowerCase();
   if (declaration && declaration !== encoding && !(declaration === "utf-16" && (little || big)))
-    throw new PptxImportError("unsupported-encoding", `XMLの文字コードに対応していません: ${declaration}`, part);
+    throw new PptxImportError("unsupported-encoding", `Unsupported XML encoding: ${declaration}`, part);
   return text;
 }

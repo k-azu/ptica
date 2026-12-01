@@ -39,7 +39,7 @@ it("失敗で修復を要求し、修復後はstop_hook_activeでも再実行す
     run = fake("test:unit");
   expect(handleStop({}, { root, run })).toMatchObject({ decision: "block", reason: expect.stringContaining("検証失敗") });
   expect(handleStop({ stop_hook_active: true }, { root, run: fake() })).toEqual({});
-  expect(handleStop({ stop_hook_active: true }, { root, run })).toMatchObject({ systemMessage: expect.stringContaining("未検証") });
+  expect(handleStop({ stop_hook_active: true }, { root, run })).toMatchObject({ systemMessage: expect.stringContaining("unverified") });
   expect(run.calls).toHaveLength(2);
 });
 it("全件検証は環境を先に確認し、自動修正せず全テストを実行する", () => {
@@ -62,7 +62,7 @@ it("全件検証は環境を先に確認し、自動修正せず全テストを�
 it("競合する検証と実行例外を成功にせず、例外後もロックを解放する", () => {
   const root = repo();
   const run: Runner = () => {
-    expect(verify(root, "unit", { run: fake() })).toMatchObject({ ok: false, reason: expect.stringContaining("別の検証") });
+    expect(verify(root, "unit", { run: fake() })).toMatchObject({ ok: false, reason: expect.stringContaining("Another check is running") });
     throw new Error("起動失敗");
   };
   expect(() => verify(root, "unit", { run })).toThrow("起動失敗");

@@ -123,7 +123,7 @@ export function copyData(value: JsonValue, source: Pick<FrameSource, "consumeCha
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, copyData(child, source)]));
   if (typeof value === "string") source.consumeCharacters(value.length, source.part);
   if (typeof value === "number" && !Number.isFinite(value))
-    throw new PptxImportError("invalid-import-result", "独自要素の数値は有限にしてください", source.part);
+    throw new PptxImportError("invalid-import-result", "Custom element numbers must be finite.", source.part);
   return value;
 }
 
@@ -133,7 +133,11 @@ const tableReader: ReadFrame = (data, source) => {
   const { base } = source;
   const grid = readTable(table, base.frame, source.original, base.id, source.styles, source.part, source.consumeCells, source.consumeText);
   if (grid) return { type: "table", ...base, frame: { ...base.frame, cy: grid.rows.reduce((sum, row) => sum + row.height, 0) }, ...grid };
-  source.warn("unsupported-table", "100行・100列を超える表や、未対応の寸法・変形の表を枠で表示します", "missing");
+  source.warn(
+    "unsupported-table",
+    "Showing tables with more than 100 rows or columns, or with unsupported dimensions or transforms, as frames.",
+    "missing",
+  );
   return source.fallback(base.id, base.name, base.frame, "未対応の表");
 };
 
@@ -144,7 +148,7 @@ export class GraphicFrameReaders {
     for (const list of [...defaults, readers]) {
       seen.clear();
       for (const reader of list) {
-        if (seen.has(reader.uri)) throw new PptxImportError("invalid-options", `図表の取り込みURIが重複しています: ${reader.uri}`);
+        if (seen.has(reader.uri)) throw new PptxImportError("invalid-options", `Duplicate graphic frame reader URI: ${reader.uri}`);
         seen.add(reader.uri);
         const standard = this.#byUri.get(reader.uri);
         this.#byUri.set(reader.uri, (graphic, source) => {

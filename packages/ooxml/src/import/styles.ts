@@ -105,7 +105,7 @@ export class Styles {
       if (ph) this.masterByType.set(ph.attributes.type ?? "obj", n);
     }
     for (const source of [part, this.layoutPart])
-      if (source && related(pkg, source, "themeOverride")) this.warn("unsupported-theme-override", "テーマの上書きは未対応です");
+      if (source && related(pkg, source, "themeOverride")) this.warn("unsupported-theme-override", "Theme overrides are not supported.");
   }
   registerSource(node: XmlNode, part: string): void {
     if (sourceParts.has(node)) return;
@@ -158,19 +158,26 @@ export class Styles {
     } else if (c.name === "sysClr") value = c.attributes.lastClr ?? systemColor(c.attributes.val) ?? fallback;
     else if (c.name === "prstClr") {
       const preset = presetColor(c.attributes.val);
-      if (!preset) this.warn("unsupported-color", "未知の名前付きの色を既定色で近似しました");
+      if (!preset) this.warn("unsupported-color", "Approximated an unknown named color with the default color.");
       value = preset ?? fallback;
     } else if (c.name === "hslClr") value = hslColor(c, this.part);
     else if (c.name === "scrgbClr") value = scrgbColor(c, this.part);
     else if (c.name !== "srgbClr") {
-      this.warn("unsupported-color", "未対応の色を既定色で近似しました");
+      this.warn("unsupported-color", "Approximated an unsupported color with the default color.");
       value = fallback;
     }
     if (!/^[0-9a-f]{6}$/i.test(value)) {
-      this.warn("invalid-color", "色が不正なため既定色を使いました");
+      this.warn("invalid-color", "Used the default color because a color is invalid.");
       value = fallback;
     }
-    return transformColor(value, alpha, c, this.part, () => this.warn("unsupported-color-transform", "未対応の色変換を省略しました"), base);
+    return transformColor(
+      value,
+      alpha,
+      c,
+      this.part,
+      () => this.warn("unsupported-color-transform", "Omitted unsupported color transforms."),
+      base,
+    );
   }
   /** part は画像の参照を解決する部品。テーマの塗りのように解決できないときは省く。 */
   fill(node: XmlNode | undefined, fallback: Fill = { kind: "none" }, ph?: Color, groupFill?: Fill, part?: string): Fill {
@@ -188,7 +195,7 @@ export class Styles {
         const tile = a(fill, "tile");
         const alpha = a(blip, "alphaModFix");
         if (nodes(blip).some((n) => !["extLst", "alphaModFix"].includes(n.name)))
-          this.warn("unsupported-image-effect", "未対応の画像効果を省略しました");
+          this.warn("unsupported-image-effect", "Omitted unsupported image effects.");
         const rect = a(fill, "srcRect")?.attributes;
         const side = (key: string) => number(rect?.[key], 0, this.part);
         const crop = { left: side("l"), top: side("t"), right: side("r"), bottom: side("b") };
@@ -214,7 +221,7 @@ export class Styles {
     if (fill.name === "pattFill") {
       const preset = fill.attributes.prst ?? "pct5";
       if (!(PATTERN_PRESETS as readonly string[]).includes(preset)) {
-        this.warn("unsupported-fill", "未知の柄を前景の色で塗りました");
+        this.warn("unsupported-fill", "Filled an unknown pattern with its foreground color.");
         return { kind: "solid", color: this.color(a(fill, "fgClr"), "000000", ph) };
       }
       // 色の省略時は前景が黒、背景が白（ECMA-376 20.1.8.47）。
@@ -249,11 +256,14 @@ export class Styles {
         const rotWithShape = bool(fill.attributes.rotWithShape, inherited?.rotWithShape ?? true);
         const flip = fill.attributes.flip ?? inherited?.flip ?? "none";
         if (!rotWithShape)
-          this.warn("approximated-gradient", "グラデーションの固定方向を保持しましたが、描画は図形と回転する方向に近似しました");
+          this.warn("approximated-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
         if (tileRect && (tileRect.left + tileRect.right >= 100000 || tileRect.top + tileRect.bottom >= 100000))
-          this.warn("approximated-gradient", "大きさが0以下のグラデーション基準矩形を保持しましたが、描画は図形全体に近似しました");
+          this.warn(
+            "approximated-gradient",
+            "Kept a gradient reference rectangle with a size of zero or less, but drawing approximates it as the whole shape.",
+          );
         if (!["none", "x", "y", "xy"].includes(flip))
-          this.warn("approximated-gradient", "未知のグラデーション反転を反転なしに近似しました");
+          this.warn("approximated-gradient", "Approximated an unknown gradient flip as no flip.");
         const lin = a(fill, "lin");
         const pathNode = a(fill, "path");
         // lin・path のどちらもないときは参照元の形を引き継ぐ。
@@ -266,7 +276,7 @@ export class Styles {
             focus: relativeRect(rect),
           };
           if (!["circle", "rect", "shape"].includes(kind))
-            this.warn("approximated-gradient", "未知のグラデーション種類を円形に近似しました");
+            this.warn("approximated-gradient", "Approximated an unknown gradient type as circular.");
         }
         return {
           kind: "gradient",
@@ -280,7 +290,7 @@ export class Styles {
         };
       }
     }
-    this.warn("unsupported-fill", "未対応の塗りを単純化しました");
+    this.warn("unsupported-fill", "Simplified an unsupported fill.");
     const stop = nodes(a(fill, "gsLst"))[0];
     return stop ? { kind: "solid", color: this.color(stop, "FFFFFF", ph) } : fallback;
   }
@@ -293,8 +303,8 @@ export class Styles {
       ph,
     );
     if (fill.kind === "none") return { kind: "none" };
-    if (fill.kind === "gradient") this.warn("unsupported-line-fill", "線のグラデーションを先頭の色で近似しました");
-    if (fill.kind === "pattern") this.warn("unsupported-line-fill", "線の柄を前景の色で近似しました");
+    if (fill.kind === "gradient") this.warn("unsupported-line-fill", "Approximated a line gradient with its first color.");
+    if (fill.kind === "pattern") this.warn("unsupported-line-fill", "Approximated a line pattern with its foreground color.");
     if (fill.kind === "image") return fallback;
     const dash = a(node, "prstDash")?.attributes.val ?? (fallback.kind === "solid" ? fallback.dash : "solid");
     const end = (tag: "headEnd" | "tailEnd"): Extract<Line, { kind: "solid" }>["headEnd"] => {
@@ -309,7 +319,7 @@ export class Styles {
       };
     };
     if (!["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash))
-      this.warn("unsupported-line", "未対応の線種を実線にしました");
+      this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
     return {
       kind: "solid",
       color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,

@@ -66,7 +66,7 @@ export interface ExportResult<T> {
 export class DeckValidationError extends Error {
   readonly diagnostics: Diagnostic[];
   constructor(diagnostics: Diagnostic[]) {
-    super(`ドキュメントに${diagnostics.length}件のエラーがあります: ${diagnostics.map((d) => d.code).join(", ")}`);
+    super(`The document has ${diagnostics.length} errors: ${diagnostics.map((d) => d.code).join(", ")}`);
     this.name = "DeckValidationError";
     this.diagnostics = diagnostics;
   }
@@ -91,7 +91,7 @@ function metadataDiagnostics(deck: Deck): Diagnostic[] {
         severity: "warning",
         code: "property-extension-not-exported",
         path,
-        message: `拡張書式 ${extension.extension} の代替値をPPTXに出力しました`,
+        message: `Exported the fallback values of the format extension ${extension.extension} to PPTX.`,
       });
   };
   const elements = (list: SlideElement[], path: (string | number)[]): void => {
@@ -168,7 +168,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const elementWriters = new ElementWriters(options.elementWriters ?? []);
   const groupWriters = new Map<string, PptxGroupFrameWriter>();
   for (const writer of options.groupFrameWriters ?? []) {
-    if (groupWriters.has(writer.extension)) throw new Error(`グループの出力登録が重複しています: ${writer.extension}`);
+    if (groupWriters.has(writer.extension)) throw new Error(`Duplicate group writer: ${writer.extension}`);
     groupWriters.set(writer.extension, writer);
   }
   const custom = customElements(deck);
@@ -188,7 +188,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
           .map((element) => ({
             severity: "error",
             code: "unsupported-custom-export",
-            message: `独自要素の変換器または有効な画像がありません: ${element.extension}`,
+            message: `No converter or valid image for the custom element: ${element.extension}`,
             path: ["elements", element.id],
           })),
       );
@@ -210,7 +210,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
       errors.push({
         severity: "error",
         code: "notes-invalid-character",
-        message: "ノートにXMLで表現できない文字があります",
+        message: "The notes contain characters that XML cannot represent.",
         path: ["slides", i, "notes"],
       });
   if (errors.length) throw new DeckValidationError(errors);
@@ -221,13 +221,14 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     ...rasterized.map((el) => ({
       severity: "warning" as const,
       code: "custom-rasterized",
-      message: "独自要素を静止画像として出力しました",
+      message: "Exported the custom element as a static image.",
       path: ["elements", el.id],
     })),
     ...convertedElements.map((el) => ({
       severity: "warning" as const,
       code: "custom-data-not-exported",
-      message: "独自要素の表示を出力しました。独自データはPPTXに保存せず、再取り込みによる復元は保証しません",
+      message:
+        "Exported the appearance of the custom element. Its custom data is not saved in the PPTX, and reimporting does not restore it.",
       path: ["elements", el.id],
     })),
     ...nativeDiagnostics,
@@ -238,7 +239,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     diagnostics.push({
       severity: "warning",
       code: "default-layout-not-exported",
-      message: "追加時の既定レイアウト設定はPPTXへ保存しません。各スライドのマスター・レイアウトは保持します",
+      message: "The default layout for new slides is not saved in the PPTX. Each slide keeps its master and layout.",
       path: ["defaultMasterLayoutId"],
     });
 
@@ -253,8 +254,8 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     let name = media.get(assetId);
     if (!name) {
       const asset = assets.get(assetId);
-      if (!asset) throw new Error(`PPTX出力で指定された画像アセットがありません: ${assetId}`);
-      if (!options.resolveAsset) throw new Error("画像を出力するには resolveAsset が必要です");
+      if (!asset) throw new Error(`The image asset for PPTX export is missing: ${assetId}`);
+      if (!options.resolveAsset) throw new Error("Exporting images requires resolveAsset.");
       name = `image${media.size + 1}.${MEDIA_EXT[asset.mimeType]}`;
       pkg.addBinaryPart(`ppt/media/${name}`, options.resolveAsset(asset));
       media.set(assetId, name);
@@ -284,7 +285,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
         const result = render(
           (key) => {
             const target = targets.find((t) => t.part.key === key);
-            if (!target) throw new Error(`未登録の描画パーツです: ${key}`);
+            if (!target) throw new Error(`Unregistered drawing part: ${key}`);
             return target.id;
           },
           {
@@ -372,7 +373,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
       diagnostics.push({
         severity: "warning",
         code: "layout-not-exported",
-        message: "自動配置の制約はPPTXへ保存せず、計算済みの位置と寸法で出力します",
+        message: "Layout constraints are not saved in the PPTX. Elements are exported at their computed positions and sizes.",
         path: ["slides", i, "layout"],
       });
     const rid = `rId${presRels.length + 1}`;

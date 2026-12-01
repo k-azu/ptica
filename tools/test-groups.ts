@@ -19,7 +19,7 @@ export const generationTests = [
 
 export function testKind(name: string): TestKind {
   const match = /\.(unit|integration)\.test\.ts$/.exec(name);
-  if (!match) throw new Error(`テストの検証対象をファイル名で明示してください（*.unit.test.ts / *.integration.test.ts）: ${name}`);
+  if (!match) throw new Error(`Name each test file by what it verifies (*.unit.test.ts / *.integration.test.ts): ${name}`);
   return match[1] as TestKind;
 }
 
@@ -44,7 +44,7 @@ export function testGroups(root: string) {
     .sort();
   for (const name of files) groups[testGroup(name)].push(name);
   for (const name of [...sdkTests, ...generationTests]) {
-    if (!files.includes(name) || testKind(name) !== "integration") throw new Error(`結合テストの実行定義を確認してください: ${name}`);
+    if (!files.includes(name) || testKind(name) !== "integration") throw new Error(`Check the integration test registration: ${name}`);
   }
   return groups;
 }

@@ -16,9 +16,9 @@ export type ImportLimits = { [K in keyof typeof DEFAULT_IMPORT_LIMITS]: number }
 export function importLimits(input: Partial<ImportLimits> = {}): ImportLimits {
   for (const [key, value] of Object.entries(input)) {
     if (!Object.hasOwn(DEFAULT_IMPORT_LIMITS, key) || !Number.isSafeInteger(value) || value <= 0 || value > 0xffffffff)
-      throw new PptxImportError("invalid-options", `読み取り上限が不正です: ${key}`);
+      throw new PptxImportError("invalid-options", `Invalid read limit: ${key}`);
   }
   const result = { ...DEFAULT_IMPORT_LIMITS, ...input };
-  if (result.xmlDepth > 256) throw new PptxImportError("invalid-options", "XMLの深さの上限は256以下にしてください");
+  if (result.xmlDepth > 256) throw new PptxImportError("invalid-options", "The XML depth limit must be 256 or less.");
   return result;
 }

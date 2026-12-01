@@ -62,7 +62,7 @@ export function readText(
     if (attr.i !== undefined) result.italic = bool(attr.i);
     if (attr.u !== undefined) {
       result.underline = attr.u === "none" ? "none" : attr.u === "dbl" ? "double" : "single";
-      if (!["none", "sng", "dbl"].includes(attr.u)) styles.warn("unsupported-underline", "下線の種類を単純化しました");
+      if (!["none", "sng", "dbl"].includes(attr.u)) styles.warn("unsupported-underline", "Simplified the underline style.");
     }
     if (attr.strike !== undefined) result.strike = attr.strike !== "noStrike";
     if (a(node, "solidFill")) result.color = styles.color(a(node, "solidFill"));
@@ -77,11 +77,11 @@ export function readText(
     if (link) {
       const rel = styles.pkg.relationships(part).get(link.attributes[expandedName(NS.relationships, "id")] ?? "");
       if (rel?.external && /^https?:|^mailto:/i.test(rel.target)) result.link = { url: rel.target };
-      else styles.warn("unsupported-link", "未対応のリンクを省略しました");
+      else styles.warn("unsupported-link", "Omitted an unsupported link.");
     }
     if (attr.cap !== undefined) {
       if (attr.cap === "none" || attr.cap === "all" || attr.cap === "small") result.caps = attr.cap;
-      else styles.warn("unsupported-text-style", "未知の大文字表示を省略しました");
+      else styles.warn("unsupported-text-style", "Omitted unknown capitalization.");
     }
     return result;
   };
@@ -135,7 +135,7 @@ export function readText(
       if (attrs.algn) {
         const align = { l: "left", ctr: "center", r: "right", just: "justify" } as const;
         props.align = align[attrs.algn as keyof typeof align] ?? "left";
-        if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "段落の揃えを左揃えで近似しました");
+        if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
       }
       props.marginLeft = number(attrs.marL, props.marginLeft, part);
       props.indent = number(attrs.indent, props.indent, part);
@@ -190,7 +190,7 @@ export function readText(
           };
         else {
           bullet = { kind: "number", scheme: "arabicPeriod", startAt: 1 };
-          styles.warn("unsupported-bullet", "番号形式を算用数字で近似しました");
+          styles.warn("unsupported-bullet", "Approximated the numbering format with Arabic numerals.");
         }
       }
       const picture = a(source, "buBlip");
@@ -198,7 +198,7 @@ export function readText(
         const assetId = styles.image(styles.sourcePart(source), a(picture, "blip")?.attributes[expandedName(NS.relationships, "embed")]);
         bullet = assetId ? { kind: "image", assetId, size: bulletSize } : { kind: "none" };
       }
-      if (bool(attrs.rtl)) styles.warn("unsupported-paragraph", "右から左の段落は未対応です");
+      if (bool(attrs.rtl)) styles.warn("unsupported-paragraph", "Right-to-left paragraphs are not supported.");
     }
     if (bullet.kind !== "none") {
       if (bullet.kind !== "number" || bulletSize !== 100000) bullet.size = bulletSize;
@@ -212,12 +212,12 @@ export function readText(
     const inlines: Inline[] = [];
     for (const run of nodes(para)) {
       if (run.namespace !== NS.drawing) {
-        styles.warn("unsupported-text-element", "未知のテキスト拡張を省略しました");
+        styles.warn("unsupported-text-element", "Omitted an unknown text extension.");
         continue;
       }
       if (run.name === "pPr" || run.name === "endParaRPr") continue;
       if (!["r", "br", "fld"].includes(run.name)) {
-        styles.warn("unsupported-text-element", "未対応のテキスト要素を省略しました");
+        styles.warn("unsupported-text-element", "Omitted an unsupported text element.");
         continue;
       }
       const runStyle = applyStyle(style, a(run, "rPr"));
@@ -231,9 +231,10 @@ export function readText(
           if (i) inlines.push({ type: "break", style: runStyle });
           if (segment) inlines.push({ type: "text", text: segment, style: runStyle });
         }
-        if (slideNumber !== undefined) styles.warn("field-as-text", "文字と混在するページ番号を、現在の番号の文字へ変換しました");
+        if (slideNumber !== undefined)
+          styles.warn("field-as-text", "Converted a page number mixed with text to the text of the current number.");
         else if (run.name === "fld" && !(preserveSlideNumber && run.attributes.type === "slidenum") && !styles.dateFieldSlot)
-          styles.warn("field-as-text", "フィールドを保存済みの表示文字列へ変換しました");
+          styles.warn("field-as-text", "Converted a field to its saved display text.");
       }
     }
     props.inlines = inlines;
@@ -272,14 +273,14 @@ export function readText(
   }
   if (autofit?.name === "spAutoFit") result.autofit = { kind: "resizeShape" };
   if (number(bodyAttrs.numCol, 1, part) !== 1 || number(bodyAttrs.rot, 0, part) !== 0)
-    styles.warn("unsupported-text-layout", "複数段組み・文字単独の回転は未対応です");
+    styles.warn("unsupported-text-layout", "Multiple text columns and rotation of individual characters are not supported.");
   return result;
 }
 
 export function readTextVertical(value: string | undefined, styles: Styles): TextBody["vertical"] {
   if (value === undefined) return;
   if (TEXT_VERTICAL_MODES.includes(value as NonNullable<TextBody["vertical"]>)) return value as TextBody["vertical"];
-  styles.warn("unsupported-text-layout", "未知の文字方向を横書きとして取り込みました");
+  styles.warn("unsupported-text-layout", "Imported an unknown text direction as horizontal.");
   return "horz";
 }
 

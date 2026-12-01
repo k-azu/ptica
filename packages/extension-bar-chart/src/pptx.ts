@@ -76,7 +76,11 @@ export const barChartReader: PptxGraphicFrameReader = {
       formula(ser, "cat", "strRef") !== `Sheet1!$A$2:$A$${count}` ||
       formula(ser, "val", "numRef") !== `Sheet1!$B$2:$B$${count}`
     ) {
-      ctx.warn("bar-chart-workbook-layout", "標準の取り込みを使います。元のブックの参照範囲は保持できません", "omitted");
+      ctx.warn(
+        "bar-chart-workbook-layout",
+        "Used the standard chart import. References to ranges in the original workbook are not kept.",
+        "omitted",
+      );
       return undefined;
     }
     for (const warning of warnings) ctx.warn(warning.code, warning.message);

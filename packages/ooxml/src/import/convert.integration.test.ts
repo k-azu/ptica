@@ -170,8 +170,8 @@ describe("編集用文書へのインポート", () => {
   });
   it("出力要素数・文字数の上限とCore検証エラーを成功にしない", () => {
     const bytes = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data;
-    expect(() => importPptx(bytes, { limits: { elements: 1 } })).toThrow(/要素数/);
-    expect(() => importPptx(bytes, { limits: { textCharacters: 1 } })).toThrow(/文字数/);
+    expect(() => importPptx(bytes, { limits: { elements: 1 } })).toThrow(/output elements/);
+    expect(() => importPptx(bytes, { limits: { textCharacters: 1 } })).toThrow(/output characters/);
     expect(() =>
       importPptx(
         modified((parts) => {
@@ -209,7 +209,7 @@ it("PNGとJPEGの寸法を復号せず読み、不正・過大なヘッダーを
   expect(() => imageHeader(new Uint8Array([255, 216, 255, 192, 0, 11, 8]))).toThrow(PptxImportError);
   const huge = images.gradient!.slice();
   new DataView(huge.buffer).setUint32(16, 1000001);
-  expect(() => imageHeader(huge)).toThrow(/寸法/);
+  expect(() => imageHeader(huge)).toThrow(/image dimensions/);
 });
 
 describe("入力枠の継承の規則", () => {

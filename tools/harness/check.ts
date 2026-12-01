@@ -15,7 +15,7 @@ export function verify(root: string, mode: "unit" | "full", options: { run?: Run
   const dir = resolve(root, ".harness");
   mkdirSync(dir, { recursive: true });
   const release = lock(dir);
-  if (!release) return { ok: false, reason: "別の検証が実行中です。完了後に検証を再実行してください。" };
+  if (!release) return { ok: false, reason: "Another check is running. Run the check again after it finishes." };
   const log = resolve(dir, `${mode}.log`);
   try {
     writeFileSync(log, "");
@@ -35,14 +35,14 @@ export function verify(root: string, mode: "unit" | "full", options: { run?: Run
     for (const [script, args] of commands) {
       const start = performance.now();
       const remaining = Math.floor(budget - (start - started));
-      if (!options.run) console.error(`検証: ${script}`);
+      if (!options.run) console.error(`Check: ${script}`);
       const ok = remaining > 0 && (options.run ?? runPnpm)(root, script, log, args, remaining);
       steps.push({ script, milliseconds: Math.round(performance.now() - start), ok });
       writeFileSync(resolve(dir, `${mode}-timings.json`), `${JSON.stringify({ mode, steps }, null, 2)}\n`);
       if (!ok)
         return {
           ok: false,
-          reason: `検証が失敗しました。.harness/${mode}.log を確認してください。環境不足は環境を修復し、期待値やスキップ条件を緩めないでください。\n${tail(log)}`,
+          reason: `Check failed. See .harness/${mode}.log. Repair a missing environment instead of relaxing expectations or skip conditions.\n${tail(log)}`,
         };
     }
     return { ok: true };
@@ -121,7 +121,7 @@ function tail(log: string): string {
 }
 if (import.meta.main) {
   const mode = process.argv[2];
-  if (mode !== "unit" && mode !== "full") throw new Error("検証範囲はunitまたはfullを指定してください。");
+  if (mode !== "unit" && mode !== "full") throw new Error("Specify unit or full as the check scope.");
   const result = verify(process.cwd(), mode);
   if (!result.ok) {
     console.error(result.reason);

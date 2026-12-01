@@ -45,7 +45,7 @@ export class ImportDiagnostics {
       if (last.code !== "diagnostics-truncated") {
         this.groups.delete(JSON.stringify([last.code, last.source.part, last.action]));
         last.code = "diagnostics-truncated";
-        last.message = "診断件数が上限に達したため、以降の診断を集約しました";
+        last.message = "Aggregated further diagnostics because the diagnostic limit was reached.";
         last.source = { part: "" };
         last.action = "omitted";
       }

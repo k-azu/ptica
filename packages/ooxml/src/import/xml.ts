@@ -53,7 +53,7 @@ export const children = (node: XmlNode, namespace: string, name: string): XmlNod
   elements(node).filter((child) => child.namespace === namespace && child.name === name);
 export function requiredAttribute(node: XmlNode, name: string, part: string): string {
   const value = node.attributes[name];
-  if (!value) throw new PptxImportError("invalid-xml", `必要な属性がありません: ${node.name}.${name}`, part);
+  if (!value) throw new PptxImportError("invalid-xml", `Missing required attribute: ${node.name}.${name}`, part);
   return value;
 }
 
@@ -82,7 +82,7 @@ export function readXml(
   context: XmlContext,
   onOpen?: (node: XmlNode, contentStart: number) => void,
 ): XmlNode {
-  if (bytes.length > context.limits.xmlPartBytes) throw new PptxImportError("limit-exceeded", "XML部品のサイズが上限を超えています", part);
+  if (bytes.length > context.limits.xmlPartBytes) throw new PptxImportError("limit-exceeded", "The XML part size exceeds the limit.", part);
   const parser = new SaxesParser({ xmlns: true });
   const stack: XmlNode[] = [];
   const required = new WeakMap<XmlNode, string[]>();
@@ -91,25 +91,26 @@ export function readXml(
   let root: XmlNode | undefined;
   let compatibility = false;
   const count = () => {
-    if (++context.nodes > context.limits.xmlNodes) throw new PptxImportError("limit-exceeded", "XMLノードの総数が上限を超えています", part);
+    if (++context.nodes > context.limits.xmlNodes)
+      throw new PptxImportError("limit-exceeded", "The total number of XML nodes exceeds the limit.", part);
   };
   const namespaces = (value: string) => {
-    if (!value.trim()) throw new PptxImportError("invalid-compatibility", "互換名前空間の一覧が空です", part);
+    if (!value.trim()) throw new PptxImportError("invalid-compatibility", "The list of compatibility namespaces is empty.", part);
     return value
       .trim()
       .split(/\s+/)
       .map((prefix) => {
         const uri = parser.resolve(prefix);
-        if (!uri) throw new PptxImportError("invalid-compatibility", `未宣言の互換名前空間です: ${prefix}`, part);
+        if (!uri) throw new PptxImportError("invalid-compatibility", `Undeclared compatibility namespace: ${prefix}`, part);
         return transitionalName(uri) ?? uri;
       });
   };
   parser.on("doctype", () => {
-    throw new PptxImportError("unsupported-xml", "DTD・外部実体宣言には対応していません", part);
+    throw new PptxImportError("unsupported-xml", "DTDs and external entity declarations are not supported.", part);
   });
   parser.on("opentag", (tag) => {
     count();
-    if (stack.length >= context.limits.xmlDepth) throw new PptxImportError("limit-exceeded", "XMLの深さが上限を超えています", part);
+    if (stack.length >= context.limits.xmlDepth) throw new PptxImportError("limit-exceeded", "The XML depth exceeds the limit.", part);
     const attributes: Record<string, string> = Object.create(null);
     // Strict形式は、名前空間と値の表し方をTransitionalへ読み替えて、以降の処理を共通にする。
     const strictNamespace = transitionalName(tag.uri);
@@ -149,29 +150,30 @@ export function readXml(
     parser.write(xmlText(bytes, part)).close();
   } catch (error) {
     if (error instanceof PptxImportError) throw error;
-    throw new PptxImportError("invalid-xml", `XMLの読み取りに失敗しました: ${String(error)}`, part);
+    throw new PptxImportError("invalid-xml", `Failed to read the XML: ${String(error)}`, part);
   }
-  if (!root) throw new PptxImportError("invalid-xml", "XMLのルート要素がありません", part);
+  if (!root) throw new PptxImportError("invalid-xml", "The XML has no root element.", part);
   if (!compatibility) return root;
   function visit(node: XmlNode, parent?: XmlNode): (XmlNode | string)[] {
     if (mustUnderstand.get(node)?.some((uri) => !supported.has(uri)))
-      throw new PptxImportError("unsupported-xml", "必須のXML拡張に対応していません", part);
+      throw new PptxImportError("unsupported-xml", "A required XML extension is not supported.", part);
     if (node.namespace === NS.compatibility && node.name === "AlternateContent") {
       const branches = elements(node);
       let fallback: XmlNode | undefined;
       let selected: XmlNode | undefined;
       let choices = 0;
       if (node.children.some((child) => typeof child === "string" && child.trim()))
-        throw new PptxImportError("invalid-compatibility", "互換分岐に直接文字列が含まれています", part);
+        throw new PptxImportError("invalid-compatibility", "A compatibility branch contains text directly.", part);
       for (const branch of branches) {
-        if (branch.namespace !== NS.compatibility) throw new PptxImportError("invalid-compatibility", "互換分岐の子要素が不正です", part);
+        if (branch.namespace !== NS.compatibility)
+          throw new PptxImportError("invalid-compatibility", "Invalid child element in a compatibility branch.", part);
         if (branch.name === "Choice" && !fallback) {
           choices++;
           if (!selected && required.get(branch)!.every((uri) => supported.has(uri))) selected = branch;
         } else if (branch.name === "Fallback" && !fallback) fallback = branch;
-        else throw new PptxImportError("invalid-compatibility", "互換分岐の順序または件数が不正です", part);
+        else throw new PptxImportError("invalid-compatibility", "Invalid order or number of compatibility branches.", part);
       }
-      if (!choices) throw new PptxImportError("invalid-compatibility", "互換分岐にChoiceがありません", part);
+      if (!choices) throw new PptxImportError("invalid-compatibility", "The compatibility branch has no Choice.", part);
       const resolved = context.resolveAlternateContent?.({
         root: root!,
         parent,
@@ -182,22 +184,22 @@ export function readXml(
       if (resolved) return resolved.flatMap((child) => visit(child, node));
       selected ??= fallback;
       if (!selected) {
-        context.diagnostics.add("unsupported-alternate-content", "対応する互換分岐も代替内容もありません", part, "missing");
+        context.diagnostics.add("unsupported-alternate-content", "No supported compatibility branch or fallback content.", part, "missing");
         return [];
       }
       if (selected === fallback)
-        context.diagnostics.add("alternate-content-fallback", "XML拡張の代替内容を使用しました", part, "approximated");
+        context.diagnostics.add("alternate-content-fallback", "Used the fallback content of an XML extension.", part, "approximated");
       if (mustUnderstand.get(selected)?.some((uri) => !supported.has(uri)))
-        throw new PptxImportError("unsupported-xml", "選択した互換分岐の必須拡張に対応していません", part);
+        throw new PptxImportError("unsupported-xml", "The selected compatibility branch requires an unsupported extension.", part);
       return selected.children.flatMap((child) => (typeof child === "string" ? [child] : visit(child, selected)));
     }
     if (node.namespace === NS.compatibility && (node.name === "Choice" || node.name === "Fallback"))
-      throw new PptxImportError("invalid-compatibility", "互換分岐がAlternateContentの外にあります", part);
+      throw new PptxImportError("invalid-compatibility", "A compatibility branch is outside AlternateContent.", part);
     node.children = node.children.flatMap((child) => (typeof child === "string" ? [child] : visit(child, node)));
     return [node];
   }
   const normalized = visit(root);
   if (normalized.length !== 1 || typeof normalized[0] === "string")
-    throw new PptxImportError("invalid-xml", "XMLのルート要素が不正です", part);
+    throw new PptxImportError("invalid-xml", "Invalid XML root element.", part);
   return normalized[0]!;
 }

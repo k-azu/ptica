@@ -38,7 +38,7 @@ export class ElementReaders {
     const seen = new Set<string>();
     for (const reader of readers) {
       const key = expandedName(reader.namespace, reader.name);
-      if (seen.has(key)) throw new PptxImportError("invalid-options", `要素の取り込み登録が重複しています: ${key}`);
+      if (seen.has(key)) throw new PptxImportError("invalid-options", `Duplicate element reader: ${key}`);
       seen.add(key);
       const fallback = this.readers.get(key);
       this.readers.set(key, (node, context) => reader.read(copyXml(node), context) ?? fallback?.(node, context));

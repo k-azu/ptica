@@ -33,7 +33,7 @@ export function readSections(pkg: PptxPackage, root: XmlNode, deck: Deck): Secti
   ) {
     pkg.diagnostics.add(
       "invalid-sections",
-      "セクションの所属がスライド順と一致しないため、セクションを取り込みません",
+      "Did not import sections because their slide membership does not follow the slide order.",
       pkg.presentationPart,
       "omitted",
     );

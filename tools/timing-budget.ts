@@ -12,16 +12,16 @@ export function timeBudget(label: string, valueMs: number, limitMs: number): voi
   const value = Math.round(valueMs * 10) / 10;
   const within = valueMs < limitMs;
   if (!process.env.CI) {
-    assert.ok(within, `${label}が${limitMs}ms以内（実測 ${value}ms）`);
+    assert.ok(within, `${label} within ${limitMs} ms (measured ${value} ms)`);
     return;
   }
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    if (!headerWritten) appendFileSync(summary, "\n| 処理時間（記録のみ） | 実測 | 予算 |\n| --- | ---: | ---: |\n");
+    if (!headerWritten) appendFileSync(summary, "\n| Duration (recorded only) | Measured | Budget |\n| --- | ---: | ---: |\n");
     headerWritten = true;
-    appendFileSync(summary, `| ${label} | ${value}ms | ${within ? "" : "超過 "}${limitMs}ms |\n`);
+    appendFileSync(summary, `| ${label} | ${value}ms | ${within ? "" : "over "}${limitMs}ms |\n`);
   }
   // 合否に使わないが、予算を超えたことはCIの画面で見えるようにする。
-  if (!within) console.log(`::warning title=処理時間の予算を超過（CIでは記録のみ）::${label}: ${value}ms（予算 ${limitMs}ms）`);
-  else console.log(`処理時間: ${label} ${value}ms（予算 ${limitMs}ms）`);
+  if (!within) console.log(`::warning title=Duration budget exceeded (recorded only in CI)::${label}: ${value} ms (budget ${limitMs} ms)`);
+  else console.log(`Duration: ${label} ${value} ms (budget ${limitMs} ms)`);
 }

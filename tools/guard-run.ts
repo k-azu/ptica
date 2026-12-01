@@ -43,7 +43,7 @@ const child = spawn(command, args, {
   },
 });
 const timer = setTimeout(() => {
-  console.error(`::error title=検証が${limitSeconds}秒で終わりません::${[command, ...args].join(" ")}`);
+  console.error(`::error title=Check did not finish within ${limitSeconds} s::${[command, ...args].join(" ")}`);
   console.error(
     `検証のプロセスグループに残っているプロセス:\n${leftovers(child.pid!)
       .map((line) => `  ${line}`)
@@ -58,7 +58,7 @@ child.on("exit", (code, signal) => {
   setTimeout(() => {
     const rest = leftovers(child.pid!);
     if (rest.length) {
-      console.log(`::warning title=検証の終了後にプロセスが残っています::${[command, ...args].join(" ")}`);
+      console.log(`::warning title=Processes remain after the check finished::${[command, ...args].join(" ")}`);
       console.log(rest.map((line) => `  ${line}`).join("\n"));
       stop(child.pid!);
     }
