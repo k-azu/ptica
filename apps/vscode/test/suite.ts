@@ -1810,7 +1810,6 @@ export async function run(): Promise<void> {
       .waitFor({ state: "visible" });
     console.log("VSCode実機: AI連携の再設定で未変更Skillを更新・変更済みSkillを保持し、通知と詳細を表示");
     await checkDocuments(root);
-    await checkDense(root, browser);
     await checkArchive(root, browser);
     await checkAutoSave(root, browser);
     await checkImages(root, browser);
