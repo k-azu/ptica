@@ -1,0 +1,32 @@
+{
+  "name": "@ptica/llm-tools",
+  "version": "0.0.0",
+  "description": "Tool definitions for reading slide documents and proposing edits",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "typebox": "1.4.3",
+    "@ptica/drawingml": "workspace:*"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-office": "workspace:*"
+  }
+}

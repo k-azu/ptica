@@ -1,0 +1,159 @@
+import {
+  applyOperation,
+  createEmptyDeck,
+  createSlide,
+  type Deck,
+  isElementVisible,
+  masterGraphics,
+  moveBy,
+  pasteElements,
+  type SlideElement,
+  slideTheme,
+  visualBounds,
+} from "@ptica/core/engine";
+import { refreshTextLayout } from "./alignment.ts";
+import { prepareCustomAssetSelection } from "./custom-static.ts";
+import { freezeExportStyles } from "./export-style.ts";
+import { encodePng } from "./png.ts";
+import { disposeRenderedSlide, type RenderOptions, renderSlide } from "./render.ts";
+
+/** 独立した描画をラスタ化する。画像URLは自己完結したdata URLで渡す。 */
+export async function renderSlidePng(deck: Deck, slideId: string, options: RenderOptions = {}): Promise<Uint8Array> {
+  const canvas = await renderSlideCanvas(deck, slideId, options);
+  return encodePng(canvas);
+}
+
+/** 選択要素を透明背景のPNGにする。widthは長辺の最大px数。元の文書の寸法は変えない。 */
+export async function renderElementsPng(deck: Deck, ids: string[], options: RenderOptions = {}): Promise<Uint8Array> {
+  const maximum = options.width ?? 1280;
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 4096) throw new Error("画像の長辺は1〜4096pxにしてください");
+  const slide = deck.slides.find((s) => s.elements.some((el) => ids.includes(el.id)));
+  if (!slide || !ids.length) throw new Error("コピーする要素を選んでください");
+  let snapshot: Deck = {
+    ...createEmptyDeck(),
+    theme: slideTheme(deck, slide),
+    slides: [{ ...createSlide("clipboard"), background: { kind: "none" } }],
+  };
+  const copied = pasteElements(snapshot, "clipboard", deck, ids, 0, 0);
+  for (const op of copied.operations) snapshot = applyOperation(snapshot, op).deck;
+  const resolveAssetUrl = options.resolveAssetUrl;
+  const prepared = await prepareStaticRender(
+    snapshot,
+    { ...options, resolveAssetUrl: (asset) => resolveAssetUrl?.({ ...asset, id: copied.assetIds[asset.id] ?? asset.id }) ?? "" },
+    "clipboard",
+  );
+  const elements = prepared.deck.slides[0]!.elements,
+    bounds = elements.map(visualBounds);
+  const x = Math.min(...bounds.map((b) => b.x)),
+    y = Math.min(...bounds.map((b) => b.y));
+  const cx = Math.max(1, Math.max(...bounds.map((b) => b.x + b.cx)) - x),
+    cy = Math.max(1, Math.max(...bounds.map((b) => b.y + b.cy)) - y);
+  // 文書としての検証後に描画専用の領域を設定する。スライドの最小寸法より小さい選択にも対応する。
+  snapshot = { ...prepared.deck, slideSize: { cx, cy } };
+  for (const op of moveBy(
+    snapshot,
+    elements.map((el) => el.id),
+    -x,
+    -y,
+  ))
+    snapshot = applyOperation(snapshot, op).deck;
+  snapshot = { ...snapshot, slideSize: { cx: Math.max(cx, Math.ceil(cy / maximum)), cy: Math.max(cy, Math.ceil(cx / maximum)) } };
+  const width = Math.max(1, Math.floor(maximum * Math.min(1, snapshot.slideSize.cx / snapshot.slideSize.cy)));
+  return encodePng(await renderPreparedSlideCanvas(snapshot, "clipboard", { ...prepared.options, width }));
+}
+
+export async function renderSlideCanvas(deck: Deck, slideId: string, options: RenderOptions = {}): Promise<HTMLCanvasElement> {
+  const prepared = await prepareStaticRender(deck, options, slideId);
+  return renderPreparedSlideCanvas(prepared.deck, slideId, prepared.options);
+}
+
+/** PDFの全ページで同じ派生画像を共有するため、準備とページ描画を分ける。 */
+export async function prepareStaticRender(deck: Deck, options: RenderOptions, selection?: string | readonly string[]) {
+  const selected = selection === undefined ? undefined : new Set(typeof selection === "string" ? [selection] : selection);
+  const slides = selected === undefined ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id));
+  if (selected !== undefined && !slides.length) throw new Error("出力するスライドがありません");
+  const ids = new Set<string>();
+  const visit = (elements: SlideElement[]) => {
+    for (const element of elements) {
+      if (!isElementVisible(deck, element)) continue;
+      if (element.type === "custom") ids.add(element.id);
+      if (element.type === "group") visit(element.children);
+    }
+  };
+  for (const slide of slides) visit([...masterGraphics(deck, slide), ...slide.elements]);
+  const prepared = await prepareCustomAssetSelection(deck, {}, options, "export", ids);
+  deck = prepared.deck;
+  const originalResolver = options.resolveAssetUrl;
+  options = {
+    ...options,
+    staticCustom: true,
+    customInteractive: false,
+    resolveAssetUrl: (asset) => {
+      const bytes = prepared.images[asset.id];
+      if (!bytes) return originalResolver?.(asset) ?? "";
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return `data:${asset.mimeType};base64,${btoa(binary)}`;
+    },
+  };
+  return { deck, options };
+}
+
+/** inspect は配置が確定した描画を、CSSの固定で書き換える前に読むために呼ぶ。 */
+export async function renderPreparedSlideCanvas(
+  deck: Deck,
+  slideId: string,
+  options: RenderOptions,
+  inspect?: (node: HTMLElement) => void,
+): Promise<HTMLCanvasElement> {
+  const doc = options.document ?? document,
+    slide = deck.slides.find((s) => s.id === slideId);
+  if (!slide) throw new Error("出力するスライドがありません");
+  const width = options.width ?? 1280,
+    height = Math.round((width * deck.slideSize.cy) / deck.slideSize.cx);
+  if (!Number.isInteger(width) || width < 1 || width > 4096 || height < 1 || height > 4096)
+    throw new Error("画像の各辺は1〜4096pxにしてください");
+  await doc.fonts.ready;
+  const errors: unknown[] = [];
+  const node = renderSlide(deck, slide, {
+    ...options,
+    width,
+    document: doc,
+    showOutsideSlide: false,
+    onCustomRenderError: (id, error) => {
+      errors.push(error);
+      options.onCustomRenderError?.(id, error);
+    },
+  });
+  const host = doc.createElement("div");
+  Object.assign(host.style, { position: "fixed", left: "-100000px", top: "0", pointerEvents: "none" });
+  host.append(node);
+  doc.body.append(host);
+  try {
+    if (errors.length) throw new Error(`独自要素を出力できません: ${errors.map(String).join(" / ")}`);
+    for (const img of node.querySelectorAll("img")) {
+      if (!/^data:image\/(png|jpeg|gif|svg\+xml);base64,/.test(img.src))
+        throw new Error("画像出力にはPNG・JPEG・GIF・SVGのdata URLが必要です");
+      await img.decode();
+    }
+    refreshTextLayout(node);
+    inspect?.(node);
+    const stylesheet = freezeExportStyles(node);
+    const serializer = new doc.defaultView!.XMLSerializer();
+    const xml = serializer.serializeToString(node);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${serializer.serializeToString(stylesheet)}<foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
+    const image = doc.createElement("img");
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    await image.decode();
+    const canvas = doc.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("画像出力用Canvasを作成できません");
+    ctx.drawImage(image, 0, 0);
+    return canvas;
+  } finally {
+    disposeRenderedSlide(node);
+    host.remove();
+  }
+}

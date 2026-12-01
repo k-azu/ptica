@@ -1,0 +1,50 @@
+{
+  "name": "@ptica/ooxml",
+  "version": "0.0.0",
+  "description": "PPTX import and export for Ptica documents",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/basic.ts",
+    "./chart": "./src/chart-api.ts",
+    "./basic": "./src/basic.ts",
+    "./adapter": "./src/adapter.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./chart": {
+        "types": "./dist/chart-api.d.ts",
+        "default": "./dist/chart-api.js"
+      },
+      "./basic": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./adapter": {
+        "types": "./dist/adapter.d.ts",
+        "default": "./dist/adapter.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "fflate": "0.8.3",
+    "saxes": "6.0.0",
+    "@ptica/drawingml": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-xml-parser": "5.11.2",
+    "ajv": "8.20.0",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*"
+  }
+}

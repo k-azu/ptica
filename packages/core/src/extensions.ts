@@ -1,0 +1,490 @@
+import type { TSchema } from "typebox";
+import Value from "typebox/value";
+import { applyOperation, type Changes, OperationError } from "./apply.ts";
+import { coreValidation, type ModelValidation } from "./check-schemas.ts";
+import { customFallbackImage } from "./custom-fallback.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement } from "./drawing-view.ts";
+import type { EditorOptions, TransactionCheck } from "./editor.ts";
+import { boundGroups, customElements, isConnectionTarget } from "./element-traits.ts";
+import { jsonSchemaOf } from "./json-schema.ts";
+import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
+import { type Diagnostic, schemaErrors, validateDeck, validateOperations } from "./validate.ts";
+
+// JSON Schema への変換は大きなスキーマで数十ms以上かかる。文書を開き直すたびに tool の定義を作るので、登録したスキーマごとに使い回す。
+const commandSchemas = new WeakMap<TSchema, ReturnType<typeof jsonSchemaOf>>();
+function commandSchema(schema: TSchema): ReturnType<typeof jsonSchemaOf> {
+  let json = commandSchemas.get(schema);
+  if (!json) {
+    json = freezeSnapshot(jsonSchemaOf(schema));
+    commandSchemas.set(schema, json);
+  }
+  return json;
+}
+
+/** 引数の誤りを、直す位置と、その位置に書ける形（短い場合）とともに示す。 */
+function describeInputErrors(schema: TSchema, input: unknown): string {
+  const byPath = new Map<string, { path: (string | number)[]; messages: string[] }>();
+  for (const { path, message } of schemaErrors(schema, input, "extension-input", [])) {
+    const key = JSON.stringify(path);
+    const entry = byPath.get(key) ?? { path, messages: [] };
+    entry.messages.push(message);
+    byPath.set(key, entry);
+  }
+  return [...byPath.values()]
+    .slice(0, 5)
+    .map(({ path, messages }) => {
+      const shape = path.length ? describeShape(schemaAt(schema, path)) : "";
+      const hint = shape && shape.length <= 600 ? `（使える形: ${shape}）` : "";
+      return `${["input", ...path].join(".")}: ${messages.slice(0, 4).join(" / ")}${hint}`;
+    })
+    .join("。");
+}
+
+/** 必須の項目だけの短い形。省略できる項目はスキーマ（get_extensions）で確認する。 */
+function describeShape(schema: unknown): string {
+  if (!schema || typeof schema !== "object") return "";
+  const node = schema as {
+    const?: unknown;
+    enum?: unknown[];
+    anyOf?: unknown[];
+    type?: unknown;
+    properties?: Record<string, unknown>;
+    required?: string[];
+    items?: unknown;
+    pattern?: string;
+  };
+  if (node.const !== undefined) return JSON.stringify(node.const);
+  if (node.enum) return node.enum.map((value) => JSON.stringify(value)).join(" | ");
+  if (node.anyOf) return node.anyOf.map(describeShape).filter(Boolean).join(" | ");
+  if (node.properties)
+    return `{${(node.required ?? []).map((key) => `${JSON.stringify(key)}: ${describeShape(node.properties![key])}`).join(", ")}}`;
+  if (node.items) return `[${describeShape(node.items)}]`;
+  return node.pattern ? `${String(node.type)}（${node.pattern}）` : String(node.type ?? "");
+}
+
+function schemaAt(schema: TSchema, path: readonly (string | number)[]): unknown {
+  let current: unknown = schema;
+  for (const key of path) {
+    if (!current || typeof current !== "object") return undefined;
+    const node = current as { properties?: Record<string, unknown>; items?: unknown };
+    if (typeof key === "number") current = node.items;
+    else current = node.properties && Object.hasOwn(node.properties, key) ? node.properties[key] : undefined;
+  }
+  return current;
+}
+
+export interface CustomElementDefinition {
+  id: string;
+  version: number;
+  schema: TSchema;
+  frameConstraint?: CustomElement["frameConstraint"];
+  /** 一覧に表示する短い要約。保存データと独立に、その拡張が解釈できる版だけに呼ぶ。 */
+  summarize?: (data: JsonValue) => JsonValue;
+  /** 同じデータに同じ結果を返す純粋な関数にする。凍結済みの要素ごとに結果を覚え、編集のたびには呼ばない。 */
+  validate?: (data: JsonValue) => readonly string[];
+  /** 旧版から現在版へ移行する。渡す値は凍結済みで、戻り値を改めて検証する。 */
+  migrate?: (data: JsonValue, from: number) => JsonValue;
+  /**
+   * 共通の参照フィールドは変換後の既定要素にも明示的に引き継ぐ。
+   * コネクタの接続を保つには、変換後の接続できる1つの要素（図形・画像）に元の要素のIDを引き継ぐ。
+   * 引き継がないか、グループに引き継ぐと、出力時に接続を外す。
+   */
+  toNative?: (element: CustomElement, context: { deck: Deck; allocateId: (hint: string) => string }) => SlideElement[];
+  /** 文書やスライドに依存せず、引数と枠から新しい独自要素を作る。LLMの配置（composeSlide・addContent）から使う。 */
+  create?: CustomElementCreation;
+}
+/** 独自要素の作成。共通の項目（種類・ID・枠・拡張・版）は登録側で設定し、拡張は内容だけを返す。 */
+export interface CustomElementCreation {
+  /** LLMに見せる説明。 */
+  description: string;
+  /** 作成の引数の形。build へ渡す前に検証する。 */
+  schema: TSchema;
+  /** 配置で高さを省いたときの縦横比（幅 ÷ 高さ）。省くと高さの指定が要る。 */
+  aspectRatio?: number;
+  /** 引数と枠から内容を作る。渡す値は凍結済み。同じ入力に同じ結果を返す純粋な関数にする。 */
+  build: (input: JsonValue, context: { frame: Frame }) => CustomElementContent;
+}
+export interface CustomElementContent {
+  data: JsonValue;
+  name?: string;
+  description?: string;
+  textSlots?: CustomElement["textSlots"];
+  references?: CustomElement["references"];
+}
+export interface ExtensionCommand {
+  name: string;
+  description: string;
+  schema: TSchema;
+  execute: (deck: Deck, input: unknown) => Operation[];
+}
+export interface ExtensionHook {
+  id: string;
+  deriveOperations?: EditorOptions["deriveOperations"];
+  checkTransaction?: EditorOptions["checkTransaction"];
+}
+export interface GroupExtensionDefinition {
+  id: string;
+  version: number;
+  validate(group: GroupElement): readonly string[];
+}
+export interface ExtensionOptions {
+  groups?: readonly GroupExtensionDefinition[];
+  elements?: readonly CustomElementDefinition[];
+  commands?: readonly ExtensionCommand[];
+  hooks?: readonly ExtensionHook[];
+}
+const problem = (code: string, message: string, id: string, severity: "warning" | "error" = "error"): Diagnostic => ({
+  severity,
+  code,
+  message,
+  path: ["elements", id],
+});
+
+/** 明示的なホスト単位の登録。登録後の追加・差替えは行わず、別Editorへ状態を漏らさない。 */
+export class ExtensionRegistry {
+  readonly #elements = new Map<string, CustomElementDefinition>();
+  readonly #groups = new Map<string, GroupExtensionDefinition>();
+  readonly #commands = new Map<string, ExtensionCommand>();
+  readonly #hooks: readonly ExtensionHook[];
+  /** 凍結済みの独自要素ごとの検証結果。登録は変わらず、データも変わらないので、編集のたびに検証し直さない。 */
+  readonly #elementDiagnostics = new WeakMap<CustomElement, readonly Diagnostic[]>();
+  constructor(options: ExtensionOptions = {}) {
+    const add = <T>(map: Map<string, T>, name: string, value: T) => {
+      if (!/^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name) || map.has(name)) throw new Error(`Invalid or duplicate extension name: ${name}`);
+      map.set(name, value);
+    };
+    for (const definition of options.elements ?? []) {
+      if (!Number.isSafeInteger(definition.version) || definition.version < 0)
+        throw new Error("The extension version must be a nonnegative integer.");
+      const create = definition.create;
+      if (create && create.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
+        throw new Error(`The creation aspect ratio must be positive: ${definition.id}`);
+      add(
+        this.#elements,
+        definition.id,
+        Object.freeze({
+          ...definition,
+          schema: freezeSnapshot(copyJson(definition.schema)),
+          ...(create ? { create: Object.freeze({ ...create, schema: freezeSnapshot(copyJson(create.schema)) }) } : {}),
+        }),
+      );
+    }
+    for (const group of options.groups ?? []) {
+      if (this.#elements.has(group.id) || !Number.isSafeInteger(group.version) || group.version < 0)
+        throw new Error("Invalid group extension ID or version.");
+      add(this.#groups, group.id, Object.freeze({ ...group }));
+    }
+    for (const command of options.commands ?? [])
+      add(this.#commands, command.name, Object.freeze({ ...command, schema: freezeSnapshot(copyJson(command.schema)) }));
+    const hooks = new Map<string, ExtensionHook>();
+    for (const hook of options.hooks ?? []) add(hooks, hook.id, Object.freeze({ ...hook }));
+    this.#hooks = [...hooks.values()];
+  }
+  static combine(...registries: ExtensionRegistry[]): ExtensionRegistry {
+    return new ExtensionRegistry({
+      groups: registries.flatMap((registry) => [...registry.#groups.values()]),
+      elements: registries.flatMap((registry) => [...registry.#elements.values()]),
+      commands: registries.flatMap((registry) => [...registry.#commands.values()]),
+      hooks: registries.flatMap((registry) => registry.#hooks),
+    });
+  }
+  summarize(element: CustomElement): JsonValue | undefined {
+    const definition = this.definition(element.extension);
+    if (!definition?.summarize || definition.version !== element.dataVersion) return undefined;
+    const diagnostics = this.#elementDiagnostics.get(element) ?? this.#diagnose(element);
+    if (diagnostics.some((d) => d.severity === "error")) return undefined;
+    const data = isSnapshot(element) ? element.data : freezeSnapshot(copyJson(element.data));
+    return copyJson(definition.summarize(data));
+  }
+  groupDefinition(id: string): GroupExtensionDefinition | undefined {
+    return this.#groups.get(id);
+  }
+  definition(id: string): CustomElementDefinition | undefined {
+    return this.#elements.get(id);
+  }
+  capabilities() {
+    return [...this.#elements.values(), ...this.#groups.values()]
+      .map(({ id, version }) => ({ id, version }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+  assertCapabilities(actual: unknown): void {
+    if (
+      !Array.isArray(actual) ||
+      actual.some((entry) => !entry || typeof entry.id !== "string" || !Number.isSafeInteger(entry.version)) ||
+      JSON.stringify(actual.map(({ id, version }) => ({ id, version })).sort((a, b) => a.id.localeCompare(b.id))) !==
+        JSON.stringify(this.capabilities())
+    )
+      throw new OperationError("extension-capabilities", "The host and view have different extension IDs or versions.");
+  }
+  /** 作成できる独自要素。LLMへ引数の形と高さの決め方を示す。 */
+  creatable() {
+    return [...this.#elements.values()]
+      .filter((definition) => definition.create)
+      .map(({ id, create }) => ({
+        extension: id,
+        description: create!.description,
+        inputSchema: commandSchema(create!.schema),
+        ...(create!.aspectRatio !== undefined ? { aspectRatio: create!.aspectRatio } : {}),
+      }))
+      .sort((a, b) => a.extension.localeCompare(b.extension));
+  }
+  /** 独自要素を作成できる拡張か。 */
+  canCreate(extension: string): boolean {
+    return !!this.#elements.get(extension)?.create;
+  }
+  /** 作成の縦横比（幅 ÷ 高さ）。作成できない拡張や、縦横比を決めていない拡張は undefined。 */
+  creationAspectRatio(extension: string): number | undefined {
+    return this.#elements.get(extension)?.create?.aspectRatio;
+  }
+  /**
+   * 新しい独自要素を作る。引数を検証し、拡張が返した内容に共通の項目を加え、データの検証まで済ませる。
+   * 未登録・作成なし・不正な引数・不正な内容は OperationError にする。
+   */
+  createElement(extension: string, id: string, input: unknown, frame: Frame): CustomElement {
+    const definition = this.#elements.get(extension);
+    if (!definition?.create) throw new OperationError("unknown-extension", `No creatable custom element: ${extension}`);
+    if (!Value.Check(definition.create.schema, input))
+      throw new OperationError("extension-input", describeInputErrors(definition.create.schema, input));
+    const content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
+      frame: freezeSnapshot(copyJson(frame)),
+    });
+    const element: CustomElement = copyJson({
+      type: "custom",
+      id,
+      name: content.name ?? definition.id,
+      role: "none",
+      description: content.description ?? "",
+      frame,
+      ...(definition.frameConstraint ? { frameConstraint: definition.frameConstraint } : {}),
+      extension: definition.id,
+      dataVersion: definition.version,
+      data: content.data,
+      ...(content.textSlots ? { textSlots: content.textSlots } : {}),
+      references: content.references ?? { assets: {}, elements: {} },
+    });
+    const errors = this.#diagnose(element).filter((d) => d.severity === "error");
+    if (errors.length) throw new OperationError("extension-data", errors.map((d) => d.message).join(" / "));
+    return element;
+  }
+  commands() {
+    return [...this.#commands.values()].map(({ name, description, schema }) => ({ name, description, inputSchema: commandSchema(schema) }));
+  }
+  command(name: string, deck: Deck, input: unknown, model: ModelValidation = coreValidation): Operation[] {
+    const command = this.#commands.get(name);
+    if (!command) throw new OperationError("unknown-command", `Extension command not found: ${name}`);
+    if (!Value.Check(command.schema, input))
+      throw new OperationError(
+        "extension-input",
+        schemaErrors(command.schema, input, "extension-input", [])
+          .map((d) => d.message)
+          .join(" / "),
+      );
+    const operations = command.execute(freezeSnapshot(copyJson(deck)), freezeSnapshot(copyJson(input)));
+    const invalid = validateOperations(operations, model);
+    if (invalid.length) throw new OperationError("extension-operation", invalid.map((d) => d.message).join(" / "));
+    return copyJson(operations);
+  }
+  prepare(deck: Deck): Deck {
+    const outdated = (element: CustomElement) => {
+      const definition = this.definition(element.extension);
+      return !!definition && element.dataVersion < definition.version;
+    };
+    if (!customElements(deck).some(outdated)) return deck;
+    const next = copyJson(deck);
+    for (const element of customElements(next)) {
+      if (!outdated(element)) continue;
+      const definition = this.definition(element.extension)!;
+      if (!definition.migrate) throw new OperationError("extension-migration", `Extension data migration missing: ${element.extension}`);
+      const data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
+      if (!Value.Check(definition.schema, data))
+        throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);
+      element.data = copyJson(data);
+      element.dataVersion = definition.version;
+    }
+    return next;
+  }
+  readonly #groupDiagnostics = new WeakMap<GroupElement, readonly Diagnostic[]>();
+  diagnostics(deck: Deck): Diagnostic[] {
+    const groups = boundGroups(deck).flatMap((group) => {
+      const cached = this.#groupDiagnostics.get(group);
+      if (cached) return copyJson([...cached]);
+      const binding = group.binding!;
+      const definition = this.#groups.get(binding.extension);
+      const result =
+        definition?.version === binding.dataVersion
+          ? definition
+              .validate(isSnapshot(group) ? group : freezeSnapshot(copyJson(group)))
+              .map((message) => problem("extension-data", message, group.id))
+          : [problem("missing-group-extension", "グループの拡張またはその版が未登録です", group.id, "warning")];
+      if (isSnapshot(group)) this.#groupDiagnostics.set(group, freezeSnapshot(copyJson(result)));
+      return result;
+    });
+    return groups.concat(
+      customElements(deck).flatMap((element) => {
+        const cached = this.#elementDiagnostics.get(element);
+        if (cached) return cached.map((d) => ({ ...d, path: [...d.path] }));
+        const result = this.#diagnose(element);
+        if (isSnapshot(element)) this.#elementDiagnostics.set(element, freezeSnapshot(copyJson(result)));
+        return result;
+      }),
+    );
+  }
+  #diagnose(element: CustomElement): Diagnostic[] {
+    const definition = this.definition(element.extension);
+    if (!definition) return [problem("missing-extension", `拡張が未登録です: ${element.extension}`, element.id, "warning")];
+    if (element.dataVersion !== definition.version)
+      return [problem("extension-version", `未対応の拡張データ版です: ${element.extension}@${element.dataVersion}`, element.id, "warning")];
+    if (definition.frameConstraint && definition.frameConstraint !== element.frameConstraint)
+      return [problem("extension-frame", "拡張の枠の制約が一致しません", element.id)];
+    return Value.Check(definition.schema, element.data)
+      ? (definition.validate?.(freezeSnapshot(copyJson(element.data))) ?? []).map((message) =>
+          problem("extension-data", message, element.id),
+        )
+      : schemaErrors(definition.schema, element.data, "extension-data", ["elements", element.id, "data"]);
+  }
+  check(before: Deck, after: Deck, operations: readonly Operation[]): Diagnostic[] {
+    const out = this.diagnostics(after);
+    const oldGroups = new Map(boundGroups(before).map((group) => [group.id, group]));
+    for (const group of boundGroups(after)) {
+      const prior = oldGroups.get(group.id);
+      const binding = group.binding!;
+      if (
+        prior &&
+        !sameJson(prior.binding, binding) &&
+        (prior.binding?.extension !== binding.extension ||
+          prior.binding.dataVersion !== binding.dataVersion ||
+          this.#groups.get(binding.extension)?.version !== binding.dataVersion)
+      )
+        out.push(problem("extension-readonly", "未登録のグループ拡張のデータは変更できません", group.id));
+    }
+    const old = new Map(customElements(before).map((el) => [el.id, el]));
+    for (const element of customElements(after)) {
+      const previous = old.get(element.id);
+      // 変わっていない要素は、データを書き換える操作の対象でなければ調べなくてよい。
+      if (previous === element && !operations.some((op) => op.type === "setCustomData" && op.elementId === element.id)) continue;
+      const definition = this.definition(element.extension);
+      const supported =
+        definition &&
+        element.dataVersion === definition.version &&
+        (!previous || (previous.extension === element.extension && previous.dataVersion === definition.version));
+      if (
+        !supported &&
+        (operations.some((op) => op.type === "setCustomData" && op.elementId === element.id) ||
+          (previous &&
+            (previous.extension !== element.extension ||
+              previous.dataVersion !== element.dataVersion ||
+              !sameJson(previous.data, element.data))))
+      )
+        out.push(problem("extension-readonly", "未登録・未対応版の独自データは変更できません", element.id));
+    }
+    return out;
+  }
+  derive(deck: Deck, changes: Changes, previous: Deck, model: ModelValidation = coreValidation): Operation[] {
+    const operations: Operation[] = [];
+    let current = deck;
+    for (const hook of this.#hooks) {
+      const extra = hook.deriveOperations?.(freezeSnapshot(current), changes, previous) ?? [];
+      const errors = validateOperations(extra, model);
+      if (errors.length) throw new OperationError("extension-hook", "The extension hook returned an invalid operation.");
+      const owned = copyJson(extra);
+      for (const op of owned) current = applyOperation(current, op).deck;
+      operations.push(...owned);
+    }
+    return operations;
+  }
+  checkHooks(check: TransactionCheck): Diagnostic[] {
+    return this.#hooks.flatMap((hook) => hook.checkTransaction?.(check) ?? []);
+  }
+  /**
+   * 独自要素をネイティブ要素へ変換する。未登録・未来版・変換器なしは明示的に失敗する。
+   * 変換で接続先のIDが無くなったコネクタは、線の位置を保ったまま接続だけを外し、診断で知らせる。
+   */
+  toNative(deck: Deck): { deck: Deck; diagnostics: Diagnostic[] } {
+    return this.prepareForExport(deck, () => false);
+  }
+
+  /** 出力先が直接扱える独自要素を残し、その他を既定要素か代替画像に変換する。 */
+  prepareForExport(
+    deck: Deck,
+    keepCustom: (element: Readonly<CustomElement>) => boolean,
+    validate: (deck: Deck) => Diagnostic[] = validateDeck,
+  ): { deck: Deck; diagnostics: Diagnostic[] } {
+    const source = freezeSnapshot(copyJson(deck));
+    const used = new Set<string>();
+    const collect = (value: unknown): void => {
+      if (!value || typeof value !== "object") return;
+      if ("id" in value && typeof value.id === "string") used.add(value.id);
+      for (const [key, child] of Object.entries(value)) if (key !== "metadata") collect(child);
+    };
+    collect(source);
+    const allocateId = (hint: string) => {
+      let n = 1;
+      const prefix = hint.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100) || "native";
+      while (used.has(`${prefix}-${n}`)) n++;
+      const id = `${prefix}-${n}`;
+      used.add(id);
+      return id;
+    };
+    const convert = (elements: SlideElement[]): SlideElement[] =>
+      elements.flatMap((el) => {
+        if (el.type === "group") return [{ ...el, children: convert(el.children) }];
+        if (el.type !== "custom") return [el];
+        const definition = this.definition(el.extension);
+        if (definition?.version === el.dataVersion && (!Value.Check(definition.schema, el.data) || definition.validate?.(el.data).length))
+          throw new OperationError("invalid-custom-export", `Invalid custom element data: ${el.id}`);
+        if (keepCustom(el)) return [el];
+        if (!definition?.toNative || el.dataVersion !== definition.version) {
+          const image = customFallbackImage(el, source);
+          if (image) return [image];
+        }
+        if (!definition?.toNative || el.dataVersion !== definition.version || !Value.Check(definition.schema, el.data))
+          throw new OperationError(
+            "unsupported-custom-export",
+            `Cannot convert custom element ${el.id} (${el.extension}@${el.dataVersion}).`,
+          );
+        const converted = definition.toNative(el, { deck: source, allocateId });
+        if (
+          !converted.length ||
+          customElements({ ...source, slides: [{ ...source.slides[0]!, elements: converted }], masters: [], masterLayouts: [] }).length
+        )
+          throw new OperationError("invalid-custom-export", "Conversion must return at least one built-in element.");
+        return converted;
+      });
+    const diagnostics: Diagnostic[] = [];
+    // 変換後に接続先のIDが無い、または接続先になれない要素（グループなど）に変わったら、接続を外す。線は変換前と同じ位置に残る。
+    const detach = (elements: SlideElement[]): SlideElement[] => {
+      const targets = new Set(elements.filter(isConnectionTarget).map((el) => el.id));
+      return elements.map((el) => {
+        if (el.type === "group") return { ...el, children: detach(el.children) };
+        if (el.type !== "shape" || !el.connections) return el;
+        const connections = { ...el.connections };
+        for (const side of ["start", "end"] as const) {
+          const ref = connections[side];
+          if (!ref || targets.has(ref.elementId)) continue;
+          delete connections[side];
+          diagnostics.push(
+            problem(
+              "custom-connection-detached",
+              `独自要素 ${ref.elementId} の変換結果に接続できる同じIDの要素がないため、コネクタの接続を外して出力しました`,
+              el.id,
+              "warning",
+            ),
+          );
+        }
+        const { connections: _, ...rest } = el;
+        return Object.keys(connections).length ? { ...el, connections } : rest;
+      });
+    };
+    const surface = <T extends { elements: SlideElement[] }>(s: T): T => ({ ...s, elements: detach(convert(s.elements)) });
+    const next = {
+      ...source,
+      slides: source.slides.map(surface),
+      ...(source.masters ? { masters: source.masters.map(surface) } : {}),
+      ...(source.masterLayouts ? { masterLayouts: source.masterLayouts.map(surface) } : {}),
+    };
+    const errors = validate(next).filter((d) => d.severity === "error");
+    if (errors.length) throw new OperationError("invalid-custom-export", errors.map((d) => d.message).join(" / "));
+    return { deck: next, diagnostics };
+  }
+}

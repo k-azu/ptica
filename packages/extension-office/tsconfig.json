@@ -1,0 +1,36 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["es2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"],
+  "references": [
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../drawingml"
+    },
+    {
+      "path": "../ooxml"
+    },
+    {
+      "path": "../extension-chart"
+    },
+    {
+      "path": "../extension-smartart"
+    },
+    {
+      "path": "../document"
+    },
+    {
+      "path": "../renderer"
+    },
+    {
+      "path": "../sdk"
+    }
+  ]
+}

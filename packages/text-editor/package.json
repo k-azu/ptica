@@ -1,0 +1,29 @@
+{
+  "name": "@ptica/text-editor",
+  "version": "0.0.0",
+  "description": "Contenteditable text input with IME support for Ptica shapes",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/extension-office": "workspace:*"
+  }
+}

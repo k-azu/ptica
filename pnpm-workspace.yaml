@@ -1,0 +1,12 @@
+packages:
+  - packages/*
+  - apps/*
+allowBuilds:
+  # ローカル配布のVSIXには署名用ネイティブバイナリを使わない
+  "@vscode/vsce-sign": false
+  # esbuild はプラットフォーム別のバイナリを配置するために install スクリプトを使う
+  esbuild: true
+
+# Vega-Liteのpeerも、許可ライセンスのモジュールで構成した実行部へ解決する。
+overrides:
+  vega: workspace:@ptica/vega-runtime@*

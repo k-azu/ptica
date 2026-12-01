@@ -1,0 +1,166 @@
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  dependencyViolations,
+  type FileRole,
+  type ImportEdge,
+  importEdges,
+  importSpecifiers,
+  type WorkspacePackage,
+  workspacePackages,
+} from "../../tools/dependency-policy.ts";
+
+const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+function pkg(
+  name: string,
+  options: Partial<Record<"runtime" | "optional" | "dev" | "references", string[]>> = {},
+  exports: Record<string, string> = {},
+) {
+  const dir = `packages/${name.replace("@ptica/", "")}`;
+  return {
+    dir,
+    name,
+    runtime: new Set(options.runtime ?? []),
+    optional: new Set(options.optional ?? []),
+    dev: new Set(options.dev ?? []),
+    references: new Set(options.references ?? options.runtime ?? []),
+    exports: new Map(Object.entries(exports).map(([path, file]) => [path, `${dir}/${file}`])),
+  } satisfies WorkspacePackage;
+}
+const edge = (file: string, target: string, role: FileRole = "source"): ImportEdge => ({ file, role, specifier: target, target });
+const base = [pkg("@ptica/drawingml"), pkg("@ptica/core", { runtime: ["@ptica/drawingml"] })];
+
+describe("依存の方針の検出", () => {
+  it("規則を満たす構成では違反がない", () => {
+    const packages = [
+      ...base,
+      pkg("@ptica/editor-ui", { runtime: ["@ptica/core", "@ptica/extension-a"] }),
+      pkg(
+        "@ptica/extension-a",
+        { runtime: ["@ptica/core", "@ptica/editor-ui"], optional: ["@ptica/editor-ui"] },
+        { ".": "src/index.ts", "./ui": "src/ui.ts" },
+      ),
+    ];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      edge("packages/extension-a/src/index.ts", "@ptica/core"),
+      edge("packages/extension-a/src/ui.ts", "@ptica/editor-ui"),
+      edge("packages/editor-ui/src/index.ts", "@ptica/extension-a"),
+    ];
+    expect(dependencyViolations(packages, edges)).toEqual([]);
+  });
+
+  it("core・drawingmlへ上の層の依存を足すと失敗する", () => {
+    const packages = [
+      pkg("@ptica/drawingml", { runtime: ["@ptica/core"] }),
+      pkg("@ptica/core", { runtime: ["@ptica/drawingml", "@ptica/renderer"] }),
+      pkg("@ptica/renderer"),
+    ];
+    const found = dependencyViolations(packages, []);
+    expect(found.some((f) => f.startsWith("@ptica/drawingml: 依存できるのは"))).toBe(true);
+    expect(found.some((f) => f.startsWith("@ptica/core: 依存できるのは"))).toBe(true);
+    expect(found.some((f) => f.startsWith("依存が循環しています"))).toBe(true);
+  });
+
+  it("apps と editor-ui 以外が editor-ui に必須の依存を持つと失敗する", () => {
+    const packages = [...base, pkg("@ptica/editor-ui"), pkg("@ptica/extension-a", { runtime: ["@ptica/editor-ui"] })];
+    expect(dependencyViolations(packages, [])).toContain(
+      "@ptica/extension-a: @ptica/editor-ui は参考実装です。apps 以外は省略可能な peerDependency にしてください",
+    );
+  });
+
+  it("省略可能にした editor-ui へ ui 以外の入口から届くと失敗する", () => {
+    const packages = [
+      ...base,
+      pkg("@ptica/editor-ui"),
+      pkg(
+        "@ptica/extension-a",
+        { runtime: ["@ptica/editor-ui"], optional: ["@ptica/editor-ui"] },
+        { ".": "src/index.ts", "./ui": "src/ui.ts" },
+      ),
+    ];
+    const edges = [
+      {
+        file: "packages/extension-a/src/index.ts",
+        role: "source" as const,
+        specifier: "./fields.ts",
+        resolved: "packages/extension-a/src/fields.ts",
+      },
+      edge("packages/extension-a/src/fields.ts", "@ptica/editor-ui"),
+    ];
+    expect(dependencyViolations(packages, edges)).toContain(
+      "@ptica/extension-a: 入口 . から packages/extension-a/src/fields.ts を通じて @ptica/editor-ui を import しています",
+    );
+  });
+
+  it("DOM上の編集部品が拡張に依存すると失敗する", () => {
+    const packages = [...base, pkg("@ptica/extension-a"), pkg("@ptica/canvas", { runtime: ["@ptica/extension-a"] })];
+    const found = dependencyViolations(packages, [edge("packages/canvas/src/index.ts", "@ptica/extension-a")]);
+    expect(found).toContain("@ptica/canvas: 拡張 @ptica/extension-a に依存しないでください");
+    expect(found).toContain("packages/canvas/src/index.ts: 拡張 @ptica/extension-a を import しないでください");
+  });
+
+  it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
+    const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"], references: ["@ptica/core", "@ptica/drawingml"] })];
+    const edges = [
+      edge("packages/renderer/src/index.ts", "@ptica/core"),
+      edge("packages/renderer/src/index.ts", "@ptica/drawingml"),
+      {
+        file: "packages/renderer/src/a.ts",
+        role: "source" as const,
+        specifier: "../../core/src/x.ts",
+        resolved: "packages/core/src/x.ts",
+        target: "@ptica/core",
+      },
+      edge("packages/renderer/src/a.unit.test.ts", "@ptica/drawingml", "test"),
+      {
+        file: "packages/renderer/examples/deck.ts",
+        role: "example" as const,
+        specifier: "../../drawingml/src/x.ts",
+        resolved: "packages/drawingml/src/x.ts",
+        target: "@ptica/drawingml",
+      },
+    ];
+    const found = dependencyViolations(packages, edges);
+    expect(found).toContain("packages/renderer/src/index.ts: @ptica/drawingml を import していますが package.json に宣言がありません");
+    expect(found).toContain("packages/renderer/src/a.ts: 別パッケージのファイルを相対パスで import しています（../../core/src/x.ts）");
+    expect(found).toContain("@ptica/renderer: tsconfig.json の references の @ptica/drawingml が dependencies にありません");
+    expect(found).toContain(
+      "packages/renderer/src/a.unit.test.ts: @ptica/drawingml を import していますが package.json に宣言がありません",
+    );
+    expect(found).toContain("packages/renderer/examples/deck.ts: @ptica/drawingml を import していますが package.json に宣言がありません");
+    expect(dependencyViolations(packages, edges, ["source"])).not.toContain(
+      "packages/renderer/src/a.unit.test.ts: @ptica/drawingml を import していますが package.json に宣言がありません",
+    );
+  });
+
+  it("import・export・動的importの指定子を読む", () => {
+    const text = [
+      'import { a } from "@ptica/core";',
+      'import type { B } from "@ptica/core/engine";',
+      'export * from "./model.ts";',
+      'import "./side-effect.ts";',
+      'const m = await import("@ptica/renderer");',
+      "import {\n  c,\n  d,\n} from '@ptica/ooxml';",
+    ].join("\n");
+    expect(importSpecifiers(text)).toEqual([
+      "@ptica/core",
+      "@ptica/core/engine",
+      "./model.ts",
+      "./side-effect.ts",
+      "@ptica/renderer",
+      "@ptica/ooxml",
+    ]);
+  });
+});
+
+it("ワークスペースの本体コード・試験・作例が依存の方針を守る", () => {
+  const packages = workspacePackages(root);
+  expect(packages.map((p) => p.name)).toContain("@ptica/core");
+  const edges = importEdges(root, packages);
+  expect(edges.length).toBeGreaterThan(0);
+  // 試験・作例が上の層を使うときも、devDependencies に宣言して依存の向きを見えるようにする。
+  expect(dependencyViolations(packages, edges)).toEqual([]);
+});

@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "shared-20",
+      "sha256": "5543703cedc92cebbde3afb647669ff35e1dcd0b9962d0ab718c5c9832be0f55",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 0,
+        "cells": 0,
+        "runs": 1800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-40",
+      "sha256": "baa15fcd56453791fb5326ef703b5e19492858d01551e4e65983784f798d0855",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 40,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 40,
+        "shapes": 1200,
+        "pictures": 40,
+        "tables": 0,
+        "cells": 0,
+        "runs": 3600,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "40枚", "画像共有"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-80",
+      "sha256": "59c46cff40b10acaee87c79929ce668a479a160e76837414d777e19fce0956cd",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 80,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 80,
+        "shapes": 2400,
+        "pictures": 80,
+        "tables": 0,
+        "cells": 0,
+        "runs": 7200,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "80枚", "画像共有"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "shared-100",
+      "sha256": "68d5cc0e85e1559d8ff668c956e94a139e7c7ce16061131d2aba9e16c14276b9",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "shared",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 0,
+        "cells": 0,
+        "runs": 9000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "unique-20",
+      "sha256": "324810656335e32545d87a1215e512e098326bcf65bda338f8be7fa47ace5ad8",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "unique",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 0,
+        "cells": 0,
+        "runs": 1800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像非共有"],
+      "media": {
+        "parts": 20,
+        "bytes": 4494299,
+        "logicalPixels": 1310720
+      }
+    },
+    {
+      "id": "unique-100",
+      "sha256": "2ecce5c5b04c7d7347987f02868414593c1adb8a11524feebb829b1524f16e2d",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "unique",
+          "table": false
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 0,
+        "cells": 0,
+        "runs": 9000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像非共有"],
+      "media": {
+        "parts": 100,
+        "bytes": 22470817,
+        "logicalPixels": 6553600
+      }
+    },
+    {
+      "id": "table-20",
+      "sha256": "3031c020dcf3f159f74877734056f4ce2119101feb9b4d869515a70e03ed96f7",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 20,
+          "media": "shared",
+          "table": true
+        }
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 20,
+        "cells": 1000,
+        "runs": 2800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-100",
+      "sha256": "ff2673b10ce6fcf8fafe65252ee072c6af53e94fd79369c6f2f7b8c4dcddcb10",
+      "source": {
+        "kind": "generated",
+        "config": {
+          "slides": 100,
+          "media": "shared",
+          "table": true
+        }
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 100,
+        "cells": 5000,
+        "runs": 14000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-style-20",
+      "sha256": "e290e6d7265a8e001b882a503b27abaf2894c11f294b3d9e0ce2c6b5bb018ca0",
+      "source": {
+        "kind": "table-style",
+        "slides": 20
+      },
+      "expected": {
+        "slides": 20,
+        "shapes": 600,
+        "pictures": 20,
+        "tables": 20,
+        "cells": 1000,
+        "runs": 2800,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "20枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    },
+    {
+      "id": "table-style-100",
+      "sha256": "297fcf178b9f1518c37ce8bf93116531b467b62d1d0fe5362391c1972bf726c6",
+      "source": {
+        "kind": "table-style",
+        "slides": 100
+      },
+      "expected": {
+        "slides": 100,
+        "shapes": 3000,
+        "pictures": 100,
+        "tables": 100,
+        "cells": 5000,
+        "runs": 14000,
+        "masters": 1,
+        "layouts": 1
+      },
+      "referencePdf": null,
+      "features": ["合成の性能資料", "100枚", "画像共有", "50セルの表", "埋め込みスタイル・見出し・交互行・最終行"],
+      "media": {
+        "parts": 1,
+        "bytes": 224715,
+        "logicalPixels": 65536
+      }
+    }
+  ]
+}

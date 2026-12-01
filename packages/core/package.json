@@ -1,0 +1,76 @@
+{
+  "name": "@ptica/core",
+  "version": "0.0.0",
+  "description": "Headless slide document model and transaction engine",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/basic.ts",
+    "./schema/deck.v1.schema.json": "./schema/deck.v1.schema.json",
+    "./schema/deck.v2.schema.json": "./schema/deck.v2.schema.json",
+    "./schema/deck.v3.schema.json": "./schema/deck.v3.schema.json",
+    "./schema/deck.v4.schema.json": "./schema/deck.v4.schema.json",
+    "./schema/deck.v5.schema.json": "./schema/deck.v5.schema.json",
+    "./schema/deck.v6.schema.json": "./schema/deck.v6.schema.json",
+    "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
+    "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+    "./basic": "./src/basic.ts",
+    "./engine": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./operations": "./src/operations.ts",
+    "./validation": "./src/check-schemas.ts",
+    "./drawing": "./src/drawing.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./schema/deck.v1.schema.json": "./schema/deck.v1.schema.json",
+      "./schema/deck.v2.schema.json": "./schema/deck.v2.schema.json",
+      "./schema/deck.v3.schema.json": "./schema/deck.v3.schema.json",
+      "./schema/deck.v4.schema.json": "./schema/deck.v4.schema.json",
+      "./schema/deck.v5.schema.json": "./schema/deck.v5.schema.json",
+      "./schema/deck.v6.schema.json": "./schema/deck.v6.schema.json",
+      "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
+      "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+      "./basic": {
+        "types": "./dist/basic.d.ts",
+        "default": "./dist/basic.js"
+      },
+      "./engine": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "default": "./dist/schema.js"
+      },
+      "./operations": {
+        "types": "./dist/operations.d.ts",
+        "default": "./dist/operations.js"
+      },
+      "./validation": {
+        "types": "./dist/check-schemas.d.ts",
+        "default": "./dist/check-schemas.js"
+      },
+      "./drawing": {
+        "types": "./dist/drawing.d.ts",
+        "default": "./dist/drawing.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "dependencies": {
+    "typebox": "1.4.3",
+    "@ptica/drawingml": "workspace:*"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  }
+}

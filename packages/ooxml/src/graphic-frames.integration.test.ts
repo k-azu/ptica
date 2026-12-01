@@ -1,0 +1,116 @@
+import { chartFromTsv } from "@ptica/extension-chart";
+import {
+  type CustomElement,
+  createDeck,
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createShape,
+  createSlide,
+  ExtensionRegistry,
+  JsonValue,
+} from "@ptica/extension-office/model";
+import { chartGraphicFrame, exportPptx, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
+import { strFromU8, unzipSync } from "fflate";
+import { expect, it } from "vitest";
+import { openPptxPackage } from "./import/index.ts";
+
+const extension = "example:bars";
+function bars(id: string, tsv: string): CustomElement {
+  return {
+    type: "custom",
+    id,
+    name: id,
+    role: "none",
+    description: "",
+    frame: createFrame(80000, 100000, 2000000, 900000),
+    extension,
+    dataVersion: 1,
+    data: tsv,
+    references: { assets: {}, elements: {} },
+  };
+}
+const writer: PptxGraphicFrameWriter = {
+  extension,
+  dataVersion: 1,
+  write(element, context) {
+    if (typeof element.data !== "string") throw Error("表データがありません");
+    return chartGraphicFrame(chartFromTsv(element.data, "bar", element.name), context);
+  },
+};
+const first = bars("first", "項目\t件数\nA\t2\nB\t5");
+const second = bars("second", "項目\t件数\nA\t3\nB\t8");
+function chartDocument() {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("a", [first]), createSlide("b", [createGroup("g", [second])])];
+  return deck;
+}
+
+it("登録した拡張を優先して、各スライド・グループに編集可能なグラフとそのブックを決定的に書く", () => {
+  const extensions = new ExtensionRegistry({
+    elements: [
+      {
+        id: extension,
+        version: 1,
+        schema: JsonValue,
+        toNative() {
+          throw Error("標準要素への変換が呼ばれました");
+        },
+      },
+    ],
+  });
+  const deck = chartDocument();
+  const options = { graphicFrameWriters: [writer], extensions };
+  const result = exportPptx(deck, options);
+  expect(result.data).toEqual(exportPptx(deck, options).data);
+  expect(result.diagnostics.map((d) => d.code)).not.toContain("custom-rasterized");
+  expect(result.diagnostics.filter((d) => d.code === "chart-layout-approximation")).toHaveLength(2);
+  const slides = importPptx(result.data).deck.slides;
+  expect(slides[0]!.elements[0]).toMatchObject({
+    type: "custom",
+    extension: "ptica.chart",
+    frame: first.frame,
+    data: { kind: "bar", series: [{ values: [2, 5] }] },
+  });
+  expect(slides[1]!.elements[0]).toMatchObject({
+    type: "group",
+    children: [{ type: "custom", extension: "ptica.chart", data: { series: [{ values: [3, 8] }] } }],
+  });
+  const pkg = openPptxPackage(result.data);
+  for (const [i, slide] of pkg.slides.entries()) {
+    const chart = [...pkg.relationships(slide.part).values()].find((r) => r.type.endsWith("/chart"))!;
+    const book = pkg.relationships(chart.target).get("rId1")!;
+    expect(book.type).toMatch(/\/package$/);
+    const workbook = unzipSync(pkg.archive.read(book.target));
+    expect(strFromU8(workbook["xl/worksheets/sheet1.xml"]!)).toContain(`<c r="B3"><v>${i === 0 ? 5 : 8}</v></c>`);
+  }
+});
+
+it("マスターとレイアウトで各原本が所有するグラフへの関係を保持する", () => {
+  const deck = createDeck();
+  const master = deck.masters![0]!,
+    layout = deck.masterLayouts![0]!;
+  master.elements.push(first);
+  layout.elements.push(second);
+  deck.slides.push({ ...createSlide("s"), masterLayoutId: layout.id });
+  const result = exportPptx(deck, { graphicFrameWriters: [writer] });
+  const pkg = openPptxPackage(result.data);
+  for (const surface of ["ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml"]) {
+    const rel = [...pkg.relationships(surface).values()].find((r) => r.type.endsWith("/chart"))!;
+    expect(strFromU8(pkg.archive.read(surface))).toContain(`r:id="${rel.id}"`);
+    expect(strFromU8(pkg.archive.read(rel.target))).toContain("<c:barChart>");
+  }
+});
+
+it("出力登録の重複を拒否し、版の異なる要素は登録済みの通常の変換へ戻す", () => {
+  const deck = chartDocument();
+  expect(() => exportPptx(deck, { graphicFrameWriters: [writer, writer] })).toThrow(/重複/);
+  const graphicFrameWriters = [{ ...writer, dataVersion: 2 }];
+  expect(() => exportPptx(deck, { graphicFrameWriters })).toThrow(/unsupported-custom-export/);
+  const extensions = new ExtensionRegistry({
+    elements: [{ id: extension, version: 1, schema: JsonValue, toNative: (el) => [createShape(el.id, "ellipse", el.frame)] }],
+  });
+  const result = exportPptx(deck, { graphicFrameWriters, extensions });
+  expect(importPptx(result.data).deck.slides[0]!.elements[0]?.type).toBe("shape");
+  expect(result.diagnostics.map((d) => d.code)).toContain("custom-data-not-exported");
+});

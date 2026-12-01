@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { unzipSync } from "fflate";
+import { PNG } from "pngjs";
+import type { ImageElement } from "../../../packages/extension-office/src/model.ts";
+import { clickEditorButton, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { serverURL, test } from "../../playwright/fixtures.ts";
+
+test.use({ viewport: { width: 1700, height: 1100 } });
+
+test("media-check", async ({ context }) => {
+  // 画像ファイルの挿入から、Undo/Redo、PPTXへの埋め込みまでを実ブラウザで確かめる。
+
+  const png = new PNG({ width: 80, height: 40 });
+  png.data.fill(255);
+  const bytes = PNG.sync.write(png);
+  const url = serverURL("playground");
+
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(url);
+  const chooser = page.waitForEvent("filechooser");
+  await clickEditorButton(page, "画像を挿入");
+  await (await chooser).setFiles({ name: "image.png", mimeType: "image/png", buffer: bytes });
+  await page.waitForFunction(() => {
+    const pg = window.playground;
+    return pg.canvas.editor.deck.assets.some((a) => a.uri.startsWith("asset:"));
+  });
+  const result = await page.evaluate(async () => {
+    const pg = window.playground;
+    const id = pg.canvas.selection[0]!;
+    const element = () => pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === id)!;
+    const frame = element().frame;
+    const assetCount = pg.canvas.editor.deck.assets.length;
+    pg.canvas.undo();
+    const undone = !element() && pg.canvas.editor.deck.assets.length === assetCount - 1;
+    pg.canvas.redo();
+    const restored = element().frame;
+    pg.canvas.setImageLayout(id, 3600000, { left: 25000, right: 0, top: 0, bottom: 0 });
+    const cropped = element().frame;
+    const version = pg.canvas.editor.version;
+    let invalid = false;
+    try {
+      await pg.canvas.insertImage(new File(["bad"], "bad.png", { type: "image/png" }));
+    } catch {
+      invalid = true;
+    }
+    pg.canvas.select([id]);
+    return { frame, undone, restored, cropped, invalid: invalid && pg.canvas.editor.version === version };
+  });
+  assert.equal(result.frame.cx / result.frame.cy, 2);
+  assert.ok(result.undone && result.invalid);
+  assert.deepEqual(result.frame, result.restored);
+  assert.equal(result.cropped.cx, 3600000);
+  assert.equal(result.cropped.cy, 2400000);
+  const state = () =>
+    page.evaluate(() => {
+      const pg = window.playground;
+      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === pg.canvas.selection[0]) as ImageElement;
+    });
+  const beforeProperties = await state();
+  await (await panelField(page, "幅(cm)")).fill("8");
+  await (await panelField(page, "幅(cm)")).press("Enter");
+  assert.equal((await state()).frame.cx, 2880000, "画像の幅はEnterで適用する");
+  await clickEditorButton(page, "元に戻す");
+  assert.deepEqual(await state(), beforeProperties);
+  await setEditorProperty(page, "左の切り取り(%)", "20");
+  assert.equal((await state()).crop.left, 20000);
+  await clickEditorButton(page, "元に戻す");
+  assert.deepEqual(await state(), beforeProperties);
+  const dragHandle = async (label: string, dx: number, dy: number, cancel = false) => {
+    const node = page.getByRole("button", { name: label, exact: true });
+    await node.scrollIntoViewIfNeeded();
+    const box = (await node.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 5 });
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+  };
+  let image = await state();
+  await dragHandle("画像の右下を拡大縮小", 45, 30, true);
+  assert.deepEqual(await state(), image, "Escapeで操作を取り消す");
+  await dragHandle("画像の右下を拡大縮小", 45, 30);
+  let resized = await state();
+  assert.ok(resized.frame.cx > image.frame.cx);
+  assert.ok(Math.abs(resized.frame.cx / resized.frame.cy - image.frame.cx / image.frame.cy) < 0.00001);
+  await clickEditorButton(page, "元に戻す");
+  assert.deepEqual(await state(), image);
+  await clickEditorButton(page, "トリミング");
+  await dragHandle("画像の右を切り取り", -40, 0);
+  resized = await state();
+  assert.ok(resized.crop.right > image.crop.right && resized.frame.cx < image.frame.cx);
+  await dragHandle("切り取り内の画像を移動", 20, 0);
+  assert.ok((await state()).crop.left < resized.crop.left);
+  assert.deepEqual((await state()).frame, resized.frame);
+  await clickEditorButton(page, "トリミングを終了");
+  image = await state();
+  const portrait = new PNG({ width: 40, height: 80 });
+  portrait.data.fill(180);
+  const replacing = page.waitForEvent("filechooser");
+  await clickEditorButton(page, "画像を差し替え");
+  await (await replacing).setFiles({ name: "portrait.png", mimeType: "image/png", buffer: PNG.sync.write(portrait) });
+  await page.waitForFunction((id) => window.playground.canvas.editor.deck.assets.at(-1)?.id !== id, image.assetId);
+  assert.deepEqual((await state()).frame, image.frame, "画像差し替えで枠を保つ");
+  assert.ok((await state()).crop.top > 0);
+  await clickEditorButton(page, "元に戻す");
+  assert.deepEqual(await state(), image);
+  await clickEditorButton(page, "画像全体を表示");
+  assert.deepEqual(Object.values((await state()).crop), [0, 0, 0, 0]);
+  assert.ok(Math.abs((await state()).frame.cx / (await state()).frame.cy - 2) < 0.00001);
+  await clickEditorButton(page, "元に戻す");
+  await clickEditorButton(page, "枠を画像で埋める");
+  assert.deepEqual((await state()).frame, image.frame);
+  const download = page.waitForEvent("download");
+  await clickEditorButton(page, "PPTX をダウンロード");
+  const pptx = readFileSync((await (await download).path())!);
+  const parts = unzipSync(pptx);
+  assert.ok(Object.entries(parts).some(([name, data]) => name.startsWith("ppt/media/") && Buffer.from(data).equals(bytes)));
+  const before = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck));
+  const saving = page.waitForEvent("download");
+  await clickEditorButton(page, "文書を保存");
+  const archive = readFileSync((await (await saving).path())!);
+  await page.reload();
+  const opening = page.waitForEvent("filechooser");
+  await clickEditorButton(page, "文書を開く");
+  await (await opening).setFiles({ name: "document.ptica", mimeType: "application/zip", buffer: archive });
+  await page.waitForFunction(() => document.querySelector(".pg-status")?.textContent?.startsWith("文書を開きました"));
+  assert.equal(await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck)), before);
+  const afterDownload = page.waitForEvent("download");
+  await clickEditorButton(page, "PPTX をダウンロード");
+  assert.deepEqual(readFileSync((await (await afterDownload).path())!), pptx);
+  assert.ok(
+    await page.evaluate(async () => {
+      const pg = window.playground;
+      const deck = pg.canvas.editor.deck;
+      try {
+        await pg.open(new Uint8Array([1, 2, 3]));
+      } catch {
+        return pg.canvas.editor.deck === deck;
+      }
+      return false;
+    }),
+  );
+  // 画像の入力枠を選んで画像を挿入すると、同じIDと位置のまま画像に置き換わり、1回のUndoで入力枠に戻る。
+  const placeholder = await page.evaluate(
+    async (data) => {
+      const pg = window.playground;
+      const slide = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!;
+      const frame = { x: 600000, y: 600000, cx: 2000000, cy: 1000000, rot: 0, flipH: false, flipV: false };
+      const source = slide.elements.find((el) => el.type === "shape" && el.text)!;
+      const id = "media-check-picture";
+      const inserted = pg.canvas.editor.transact({
+        operations: [
+          {
+            type: "insertElement",
+            slideId: slide.id,
+            parentId: null,
+            index: slide.elements.length,
+            element: { ...structuredClone(source), id, name: "図", frame, placeholder: { kind: "picture" } },
+          },
+        ],
+      });
+      if (!inserted.ok) throw new Error(JSON.stringify(inserted.errors));
+      pg.canvas.select([id]);
+      const before = JSON.stringify(pg.canvas.editor.deck);
+      await pg.canvas.insertImage(new File([new Uint8Array(data)], "picture.png", { type: "image/png" }));
+      const element = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === id)!;
+      const replaced = {
+        type: element.type,
+        frame: element.frame,
+        name: element.name,
+        placeholder: element.placeholder,
+        selected: pg.canvas.selection,
+      };
+      pg.canvas.undo();
+      return { replaced, frame, restored: JSON.stringify(pg.canvas.editor.deck) === before };
+    },
+    [...bytes],
+  );
+  assert.deepEqual(placeholder.replaced, {
+    type: "image",
+    frame: placeholder.frame,
+    name: "図",
+    placeholder: { kind: "picture" },
+    selected: ["media-check-picture"],
+  });
+  assert.ok(placeholder.restored, "入力枠への画像の挿入を1回のUndoで戻す");
+  console.log("文書: 保存・ページ再読み込み後の復元・PPTXバイト一致・失敗時の文書保持が合格");
+  console.log("画像: 挿入・枠を保つ差し替え・全体表示・ドラッグ拡大縮小/切り取り/移動・Escape・Undo/Redo・PPTX埋め込みが合格");
+});
+
+for (const [edge, label, dy] of [
+  ["top", "上", 40],
+  ["bottom", "下", -40],
+] as const) {
+  test(`ホストの画像サイズ制約があっても${label}辺のクロップで画像本体を縮小しない`, async ({ page }) => {
+    await page.goto(serverURL("playground"));
+    // VSCode Webviewの既定スタイルを再現する。
+    // https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/webview/browser/pre/index.html
+    await page.addStyleTag({ content: "img, video { max-width: 100%; max-height: 100%; }" });
+    const png = new PNG({ width: 400, height: 400 });
+    png.data.fill(255);
+    const chooser = page.waitForEvent("filechooser");
+    await clickEditorButton(page, "画像を挿入");
+    await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+    await page.waitForFunction(() => {
+      const canvas = window.playground.canvas;
+      return canvas.editor.deck.slides[canvas.slideIndex]!.elements.some((el) => el.id === canvas.selection[0] && el.type === "image");
+    });
+    const state = () =>
+      page.evaluate(() => {
+        const canvas = window.playground.canvas;
+        return canvas.editor.deck.slides[canvas.slideIndex]!.elements.find((el) => el.id === canvas.selection[0]) as ImageElement;
+      });
+    const before = await state();
+    const image = page.locator(`.pg-canvas .cx-element[data-element-id="${before.id}"] img`);
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    const bounds = (await image.boundingBox())!;
+    const unchangedImage = async () => {
+      const actual = (await image.boundingBox())!;
+      for (const key of ["x", "y", "width", "height"] as const)
+        assert.ok(
+          Math.abs(actual[key] - bounds[key]) < 0.1,
+          `${label}辺のクロップで画像本体の${key}を保つ: ${actual[key]} / ${bounds[key]}`,
+        );
+    };
+    await clickEditorButton(page, "トリミング");
+    const handle = page.getByRole("button", { name: `画像の${label}を切り取り`, exact: true });
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + dy, { steps: 5 });
+    await unchangedImage();
+    await page.mouse.up();
+    const after = await state();
+    assert.ok(after.crop[edge] > before.crop[edge], "操作した辺の切り取り率が増える");
+    assert.ok(after.frame.cy < before.frame.cy, "表示枠の高さだけが減る");
+    await unchangedImage();
+    await clickEditorButton(page, "元に戻す");
+    assert.deepEqual(await state(), before);
+    await unchangedImage();
+    await clickEditorButton(page, "やり直し");
+    assert.deepEqual(await state(), after);
+    await unchangedImage();
+  });
+}

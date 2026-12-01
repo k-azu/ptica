@@ -1,0 +1,75 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { verificationEnvironment } from "../../../tools/harness/git-env.ts";
+import { installHooks } from "../../../tools/harness/install-hooks.ts";
+import { prePush, pushTarget } from "../../../tools/harness/pre-push.ts";
+
+const roots: string[] = [];
+function repo() {
+  const root = mkdtempSync(join(tmpdir(), "cupptx-push-"));
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", env: verificationEnvironment() }).trim();
+  git("init", "-q");
+  writeFileSync(join(root, "a.ts"), "export {};\n");
+  git("add", ".");
+  git("-c", "user.name=Example", "-c", "user.email=example@example.com", "commit", "-qm", "初期状態");
+  const head = git("rev-parse", "HEAD");
+  return { root, git, head, input: `refs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\n` };
+}
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+it("HEAD以外・複数ref・削除・タグを検証済みとしてpushしない", () => {
+  const { head, input } = repo();
+  expect(pushTarget(input, head)).toBe(true);
+  expect(pushTarget("", head)).toBe(false);
+  for (const value of [input + input, input.replace(head, "0".repeat(40)), input.replaceAll("refs/heads/", "refs/tags/")])
+    expect(() => pushTarget(value, head)).toThrow();
+});
+it("未追跡・ステージ済み・未ステージの変更を拒否する", () => {
+  const { root, git, input } = repo();
+  let calls = 0;
+  const run = () => {
+    calls++;
+    return true;
+  };
+  prePush(input, root, run);
+  expect(calls).toBe(1);
+  writeFileSync(join(root, "b.ts"), "");
+  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  git("add", "b.ts");
+  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  git("reset", "-q");
+  rmSync(join(root, "b.ts"));
+  writeFileSync(join(root, "a.ts"), "changed");
+  expect(() => prePush(input, root, run)).toThrow("未コミット");
+  expect(calls).toBe(1);
+});
+it("全件検証の失敗・検証中の編集を拒否する", () => {
+  const { root, input } = repo();
+  expect(() => prePush(input, root, () => false)).toThrow("全件検証が失敗");
+  expect(() =>
+    prePush(input, root, () => {
+      writeFileSync(join(root, "b.ts"), "");
+      return true;
+    }),
+  ).toThrow("検証中");
+});
+it("hookの導入はワークツリー別に設定し、既存の独自設定を置換しない", () => {
+  const { root, git } = repo();
+  const linked = mkdtempSync(join(tmpdir(), "cupptx-linked-"));
+  roots.push(linked);
+  git("worktree", "add", "--detach", "-q", linked, "HEAD");
+  installHooks(root);
+  expect(git("config", "--worktree", "core.hooksPath")).toBe(".githooks");
+  installHooks(root);
+  expect(() =>
+    execFileSync("git", ["config", "--get", "core.hooksPath"], { cwd: linked, stdio: "pipe", env: verificationEnvironment() }),
+  ).toThrow();
+  git("config", "--worktree", "core.hooksPath", "custom-hooks");
+  expect(() => installHooks(root)).toThrow("既存");
+  expect(git("config", "--worktree", "core.hooksPath")).toBe("custom-hooks");
+});

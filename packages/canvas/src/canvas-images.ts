@@ -1,0 +1,187 @@
+// 画像の挿入・差し替え・塗りへの設定と、画像の大きさとトリミングの変更。
+import {
+  createFrame,
+  createImage,
+  createSlide,
+  type Fill,
+  type ImageAsset,
+  type ImageElement,
+  imagePlacement,
+  locateElement,
+  type Operation,
+} from "@ptica/core/engine";
+import type { CanvasInternals } from "./canvas-internals.ts";
+import { readInsertableImage } from "./image-file.ts";
+
+const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
+
+export class CanvasImages {
+  private readonly _h: CanvasInternals;
+
+  constructor(internals: CanvasInternals) {
+    this._h = internals;
+  }
+
+  choose(replaceId?: string): void {
+    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.setStatus(error.message, true)));
+  }
+
+  /** 画像を選び、枠を覆うように切り取った塗りを作る。SVGは代替のPNGで塗る（PPTXの塗りがSVGを持てないため）。 */
+  chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void {
+    this._pick((file) => {
+      const generation = this._h.documentGeneration();
+      void readInsertableImage(file, this._h.doc)
+        .then((image) => {
+          if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
+          this._assertIdle();
+          const asset = imageAsset(image);
+          const { crop } = imagePlacement(createFrame(0, 0, Math.max(1, size.cx), Math.max(1, size.cy)), asset, "cover");
+          this._transact(
+            [
+              { type: "insertAsset", index: this._h.canvas.editor.deck.assets.length, asset },
+              ...target({ kind: "image", assetId: asset.id, crop }),
+            ],
+            "画像の塗り",
+            { [asset.id]: image.bytes },
+          );
+        })
+        .catch((error) => this._h.setStatus(error.message, true));
+    });
+  }
+
+  /** 挿入と画像アセットの登録を1回のUndoにまとめる。差し替え前の画像もUndo用に保持する。 */
+  async insert(file: File, replaceId?: string): Promise<void> {
+    this._assertIdle();
+    const canvas = this._h.canvas;
+    const generation = this._h.documentGeneration();
+    const slideId = canvas.editor.deck.slides[canvas.slideIndex]?.id;
+    const image = await readInsertableImage(file, this._h.doc);
+    if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
+    this._assertIdle();
+    canvas.stopEditing();
+    const deck = canvas.editor.deck;
+    const asset = imageAsset(image);
+    const operations: Operation[] = [{ type: "insertAsset", index: deck.assets.length, asset }];
+    const bytes: Record<string, Uint8Array> = { [asset.id]: image.bytes };
+    const vectorAsset = image.vector ? imageAsset(image.vector) : undefined;
+    if (vectorAsset) {
+      operations.push({ type: "insertAsset", index: deck.assets.length + 1, asset: vectorAsset });
+      bytes[vectorAsset.id] = image.vector!.bytes;
+    }
+    const vector = vectorAsset ? { vectorAssetId: vectorAsset.id } : {};
+    let id: string;
+    if (!replaceId && !this._h.options.designMode) {
+      const selection = canvas.selection;
+      const selected = selection.length === 1 ? locateElement(deck, selection[0]!)?.element : undefined;
+      if (selected?.placeholder?.kind === "picture") replaceId = selected.id;
+    }
+    if (replaceId) {
+      const old = locateElement(deck, replaceId)?.element;
+      if (old?.type === "shape" && old.placeholder?.kind === "picture") {
+        id = old.id;
+        const slide = deck.slides.find((s) => s.elements.includes(old))!;
+        operations.push(
+          { type: "deleteElement", elementId: old.id },
+          {
+            type: "insertElement",
+            slideId: slide.id,
+            parentId: null,
+            index: slide.elements.indexOf(old),
+            element: createImage(old.id, asset.id, old.frame, {
+              name: old.name,
+              placeholder: old.placeholder,
+              ...vector,
+              ...imagePlacement(old.frame, asset, "cover"),
+            }),
+          },
+        );
+      } else {
+        if (old?.type !== "image") throw new Error("差し替える画像がありません");
+        id = old.id;
+        operations.push({
+          type: "setElementProps",
+          elementId: id,
+          props: { assetId: asset.id, vectorAssetId: vectorAsset?.id ?? null, ...imagePlacement(old.frame, asset, "cover") },
+        });
+      }
+    } else {
+      let slide = deck.slides.find((slide) => slide.id === slideId);
+      if (slideId && !slide) throw new Error("挿入先のスライドが削除されました");
+      if (!slide) {
+        slide = createSlide(`slide-${crypto.randomUUID()}`);
+        operations.push({ type: "insertSlide", index: deck.slides.length, slide });
+      }
+      const scale = Math.min((deck.slideSize.cx * 0.7) / image.pixelWidth, (deck.slideSize.cy * 0.7) / image.pixelHeight);
+      const width = Math.max(1, Math.round(image.pixelWidth * scale));
+      const height = Math.max(1, Math.round(image.pixelHeight * scale));
+      id = `picture-${crypto.randomUUID()}`;
+      operations.push({
+        type: "insertElement",
+        slideId: slide.id,
+        parentId: null,
+        index: slide.elements.length,
+        element: createImage(
+          id,
+          asset.id,
+          createFrame(Math.round((deck.slideSize.cx - width) / 2), Math.round((deck.slideSize.cy - height) / 2), width, height),
+          { name: file.name.slice(0, 256), ...vector },
+        ),
+      });
+    }
+    this._transact(operations, replaceId ? "画像の差し替え" : "画像の挿入", bytes);
+    canvas.selectSlide(locateElement(canvas.editor.deck, id)!.slideIndex);
+    canvas.select([id]);
+  }
+
+  setLayout(id: string, width: number, crop: ImageElement["crop"]): void {
+    const deck = this._h.canvas.editor.deck;
+    const el = locateElement(deck, id)?.element;
+    if (el?.type !== "image" || this._h.canvas.previewId !== null) return;
+    if (
+      Object.values(crop).some((v) => !Number.isInteger(v) || v < 0 || v >= 100000) ||
+      crop.left + crop.right >= 100000 ||
+      crop.top + crop.bottom >= 100000
+    )
+      throw new Error("切り取る割合は各辺0%以上、対向する2辺の合計100%未満にしてください");
+    const asset = deck.assets.find((a) => a.id === el.assetId)!;
+    const height = Math.round(
+      (width * asset.pixelHeight * (100000 - crop.top - crop.bottom)) / (asset.pixelWidth * (100000 - crop.left - crop.right)),
+    );
+    this._h.commit(
+      [{ type: "setElementProps", elementId: id, props: { crop, frame: { ...el.frame, cx: width, cy: height } } }],
+      "画像のサイズとトリミング",
+    );
+  }
+
+  private _pick(onFile: (file: File) => void): void {
+    const input = this._h.doc.createElement("input");
+    input.type = "file";
+    input.accept = ACCEPT;
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (file) onFile(file);
+    });
+    input.click();
+  }
+
+  private _assertIdle(): void {
+    if (this._h.canvas.previewId !== null || this._h.canvas.textEditing?.busy)
+      throw new Error("編集中の変換や提案のプレビューを終えてください");
+  }
+
+  /** 画像の内容を登録してから確定する。失敗したら登録を戻し、文書から参照されない内容を残さない。 */
+  private _transact(operations: Operation[], label: string, bytes: Record<string, Uint8Array>): void {
+    const images = this._h.canvas.images;
+    Object.assign(images, bytes);
+    const result = this._h.canvas.editor.transact({ operations, label, origin: "user" });
+    if (!result.ok) {
+      for (const id of Object.keys(bytes)) delete images[id];
+      throw new Error(result.errors.map((e) => e.message).join(" / "));
+    }
+  }
+}
+
+function imageAsset(image: { mimeType: ImageAsset["mimeType"]; pixelWidth: number; pixelHeight: number }): ImageAsset {
+  const id = `image-${crypto.randomUUID()}`;
+  return { id, kind: "image", uri: `asset:${id}`, mimeType: image.mimeType, pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight };
+}

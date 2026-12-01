@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mise exec -- node \"$(git rev-parse --show-toplevel)/tools/harness/edit-hook.ts\"",
+            "timeout": 40
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mise exec -- node \"$(git rev-parse --show-toplevel)/tools/harness/stop-hook.ts\"",
+            "timeout": 150,
+            "statusMessage": "単体テストを検証中"
+          }
+        ]
+      }
+    ]
+  }
+}

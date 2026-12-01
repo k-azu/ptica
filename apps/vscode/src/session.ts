@@ -1,0 +1,289 @@
+import {
+  type Deck,
+  type Editor,
+  type ImageAsset,
+  type Operation,
+  type Proposal,
+  type SettableElementProps,
+  type Slide,
+  textLength,
+  validateDeck,
+} from "@ptica/extension-office/model";
+import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
+import type { SlideSdk } from "@ptica/sdk";
+import { createSdkEditor, documentSdk, storeDocument } from "./extensions.ts";
+import { ToolError, toolError, toolResultError } from "./tool-error.ts";
+
+/** VSCodeの文書を正本とし、Coreの版と提案を同じセッションで維持する。Editor は保存用の文書を正本にする。 */
+export class DocumentSession {
+  readonly sdk: SlideSdk;
+  readonly editor: Editor;
+  readonly tools: DeckTools;
+  #writing: Deck | null = null;
+  #locked = false;
+  readonly #prepared = new WeakMap<
+    Proposal,
+    { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; result: Promise<Proposal> }
+  >();
+  readonly write: (deck: Deck) => Promise<boolean>;
+  prepareCommit?: (deck: Deck) => Promise<Operation[]>;
+  /**
+   * acceptAsset は、提案に含めてよい画像（ホストが読み込み済みのもの）を判定する。省略時は画像を登録できない。
+   * proposalId は、複数の文書を開くホストが文書をまたいで一意な提案IDを振るときに渡す。
+   */
+  constructor(
+    deck: Deck,
+    write: (deck: Deck) => Promise<boolean>,
+    options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
+  ) {
+    this.write = write;
+    this.sdk = documentSdk();
+    this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
+    this.tools = createDeckTools(this.editor, {
+      ...(options.acceptAsset ? { acceptAsset: options.acceptAsset } : {}),
+      ...(options.proposalId ? { proposalId: options.proposalId } : {}),
+    });
+  }
+  ingest(deck: Deck): readonly Operation[] {
+    const errors = validateDeck(deck).filter((d) => d.severity === "error");
+    if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
+    deck = this.editor.extensions.prepare(storeDocument(this.sdk, deck));
+    if (same(deck, this.editor.deck) || (this.#writing && same(deck, this.#writing))) return [];
+    let operations: readonly Operation[] = [];
+    const off = this.editor.subscribe((event) => {
+      operations = event.operations;
+    });
+    let result: ReturnType<Editor["transact"]>;
+    try {
+      result = this.editor.transact({ operations: replaceContents(this.editor.deck, deck), origin: "external" });
+    } finally {
+      off();
+    }
+    if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+    return operations;
+  }
+  async apply(operations: Operation[], baseVersion: number): Promise<void> {
+    if (baseVersion !== this.editor.version) throw new Error("The document changed. Retry with the current view.");
+    await this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }));
+  }
+  execute(name: string, args: unknown): ToolResult {
+    return this.tools.execute(name, args);
+  }
+  proposal(id: string): Proposal {
+    const pending = this.tools.pending().find((p) => p.id === id);
+    if (!pending) throw this.proposalError(id);
+    return pending.proposal.version === this.editor.version ? pending.proposal : this.editor.propose(pending.proposal.input);
+  }
+  async prepareProposal(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
+    const source = this.tools.pending().find((p) => p.id === id)?.proposal;
+    if (!source) throw this.proposalError(id);
+    if (!prepare) return this.prepare(id);
+    const cached = this.#prepared.get(source);
+    if (cached?.version === this.editor.version && cached.prepare === prepare) return cached.result;
+    const result = this.prepare(id, prepare);
+    this.#prepared.set(source, { version: this.editor.version, prepare, result });
+    try {
+      return await result;
+    } catch (error) {
+      if (this.#prepared.get(source)?.result === result) this.#prepared.delete(source);
+      throw error;
+    }
+  }
+  private async prepare(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
+    let proposal = this.proposal(id);
+    if (!proposal.operations || !proposal.preview) throw this.proposalError(id);
+    const version = this.editor.version;
+    if (prepare) {
+      const extra = await prepare(proposal);
+      if (version !== this.editor.version)
+        throw toolError("stale-measurement", "The document changed during measurement. Review the proposal again.");
+      if (extra.length)
+        proposal = this.editor.propose({
+          baseVersion: version,
+          operations: [...proposal.operations, ...extra],
+          origin: "llm",
+          label: proposal.input.label ?? "AI proposal",
+        });
+    }
+    return proposal;
+  }
+  async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<void> {
+    await this.commit(await this.prepareProposal(id, prepare));
+    this.tools.settle(id, "accepted");
+  }
+  /** 提案が使えない理由（承認済み・破棄・置換・更新で失効）を、LLM が判別できる文面で返す。 */
+  proposalError(id: string): ToolError {
+    const error = toolResultError(this.tools.proposalError(id).content);
+    return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
+  }
+  private async commit(proposal: Proposal): Promise<void> {
+    if (this.#locked) throw new Error("Applying document changes.");
+    if (proposal.version !== this.editor.version) throw new Error("The document changed. Review the proposal again.");
+    if (!proposal.preview || !proposal.operations)
+      throw new Error([...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
+    this.#locked = true;
+    const version = this.editor.version;
+    try {
+      if (this.prepareCommit) {
+        const extra = await this.prepareCommit(proposal.preview);
+        if (version !== this.editor.version) throw new Error("The document changed while preparing the fallback image.");
+        if (extra.length)
+          proposal = this.editor.propose({ ...proposal.input, baseVersion: version, operations: [...proposal.operations, ...extra] });
+        if (!proposal.preview || !proposal.operations || proposal.errors.length || proposal.conflicts.length)
+          throw new Error("Cannot apply the changes containing a fallback image.");
+      }
+      this.#writing = proposal.preview;
+      if (!(await this.write(proposal.preview))) throw new Error("Could not write the document.");
+      if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
+      const result = this.editor.accept(proposal);
+      if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+    } finally {
+      this.#writing = null;
+      this.#locked = false;
+    }
+  }
+}
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+/** 外部JSON編集とVSCodeのUndo/RedoもOperationを通す。構造の載せ直しは保守的に競合させる。 */
+function replaceContents(before: Deck, after: Deck): Operation[] {
+  const errors = validateDeck(after).filter((d) => d.severity === "error");
+  if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
+  if (same(before.assets, after.assets) && same(before.theme, after.theme) && same(before.slideSize, after.slideSize)) {
+    const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
+    const patches: Operation[] = [];
+    const retained = new Set(
+      after.slides
+        .filter((slide) => {
+          const old = previous.get(slide.id);
+          if (!old) return false;
+          if (same(old, slide)) return true;
+          const patch = slideChanges(old, slide);
+          if (!patch) return false;
+          patches.push(...patch);
+          return true;
+        })
+        .map((slide) => slide.id),
+    );
+    const operations: Operation[] = before.slides
+      .filter((slide) => !retained.has(slide.id))
+      .map((slide) => ({ type: "deleteSlide", slideId: slide.id }));
+    const order = before.slides.filter((slide) => retained.has(slide.id)).map((slide) => slide.id);
+    for (const [index, slide] of after.slides.entries()) {
+      const current = order.indexOf(slide.id);
+      if (current < 0) operations.push({ type: "insertSlide", index, slide });
+      else if (current !== index) {
+        operations.push({ type: "moveSlide", slideId: slide.id, index });
+        order.splice(current, 1);
+      } else continue;
+      order.splice(index, 0, slide.id);
+    }
+    const props: Extract<Operation, { type: "setDeckProps" }>["props"] = {};
+    for (const key of [
+      "pageNumbering",
+      "headerFooter",
+      "masters",
+      "masterLayouts",
+      "sections",
+      "defaultMasterLayoutId",
+      "strictFirstAndLastChars",
+    ] as const)
+      if (!same(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
+    const metadata: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
+    return [...metadata, ...operations, ...patches];
+  }
+  return [
+    ...before.slides.map((s) => ({ type: "deleteSlide" as const, slideId: s.id })),
+    ...before.assets.map((a) => ({ type: "deleteAsset" as const, assetId: a.id })),
+    {
+      type: "setDeckProps",
+      props: {
+        theme: after.theme,
+        slideSize: after.slideSize,
+        strictFirstAndLastChars: after.strictFirstAndLastChars ?? null,
+        pageNumbering: after.pageNumbering ?? null,
+        headerFooter: after.headerFooter ?? null,
+        masters: after.masters ?? null,
+        masterLayouts: after.masterLayouts ?? null,
+        defaultMasterLayoutId: after.defaultMasterLayoutId ?? null,
+        sections: after.sections ?? null,
+      },
+    },
+    ...after.assets.map((asset, index) => ({ type: "insertAsset" as const, index, asset })),
+    ...after.slides.map((slide, index) => ({ type: "insertSlide" as const, index, slide })),
+  ];
+}
+
+/** 同じ構造のページは属性だけを更新し、Undo/Redoで表や本文を丸ごと作り直さない。構造変更は従来の置換へ戻す。 */
+function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
+  const { elements: a, ...ap } = before,
+    { elements: b, ...bp } = after;
+  if (!same(ap, bp) || a.length !== b.length || a.some((el, i) => el.id !== b[i]!.id || el.type !== b[i]!.type)) return;
+  const operations: Operation[] = [];
+  for (const [i, el] of b.entries()) {
+    if (same(a[i], el)) continue;
+    if (el.type === "group") return;
+    if (el.type === "custom") {
+      const old = a[i];
+      if (
+        old?.type !== "custom" ||
+        old.extension !== el.extension ||
+        !same(old.references, el.references) ||
+        !same(old.fallback, el.fallback)
+      )
+        return;
+      if (!same(Object.keys(old.textSlots ?? {}).sort(), Object.keys(el.textSlots ?? {}).sort())) return;
+      for (const [textSlot, body] of Object.entries(el.textSlots ?? {})) {
+        const previous = old.textSlots![textSlot]!;
+        if (same(previous, body)) continue;
+        const target = { elementId: el.id, textSlot };
+        if (!same(previous.paragraphs, body.paragraphs)) {
+          operations.push({ type: "replaceText", ...target, from: 0, to: textLength(previous), paragraphs: body.paragraphs });
+          // replaceTextは先頭段落の属性を保持するため、保存された値を別操作で復元する。
+          const { inlines: _, ...paragraph } = body.paragraphs[0]!;
+          operations.push({
+            type: "setParagraphProps",
+            ...target,
+            index: 0,
+            props: {
+              ...paragraph,
+              tabs: paragraph.tabs ?? null,
+              defaultTabSize: paragraph.defaultTabSize ?? null,
+              latinLineBreak: paragraph.latinLineBreak ?? null,
+            },
+          });
+        }
+        const { paragraphs: _, ...props } = body;
+        const { paragraphs: __, ...oldProps } = previous;
+        if (!same(oldProps, props))
+          operations.push({
+            type: "setTextBodyProps",
+            ...target,
+            props: {
+              ...props,
+              paragraphSpacingAtEdges: props.paragraphSpacingAtEdges ?? null,
+            },
+          });
+      }
+      if (old.dataVersion !== el.dataVersion || !same(old.data, el.data))
+        operations.push({ type: "setCustomData", elementId: el.id, dataVersion: el.dataVersion, data: el.data });
+    }
+    const props: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(a[i]!), ...Object.keys(el)])) {
+      if (el.type === "custom" && ["data", "dataVersion", "textSlots"].includes(key)) continue;
+      const old = (a[i] as unknown as Record<string, unknown>)[key],
+        next = (el as unknown as Record<string, unknown>)[key];
+      if (same(old, next)) continue;
+      if (
+        next === undefined &&
+        !["connections", "routing", "pageNumber", "dateField", "placeholder", "vectorAssetId", "geometry", "adjustments"].includes(key)
+      )
+        return;
+      props[key] = next ?? null;
+    }
+    if (Object.keys(props).length)
+      operations.push({ type: "setElementProps", elementId: el.id, props: props as SettableElementProps, preserveLayout: true });
+  }
+  return operations;
+}

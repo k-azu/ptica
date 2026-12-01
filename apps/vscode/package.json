@@ -1,0 +1,178 @@
+{
+  "name": "ptica-vscode",
+  "displayName": "Ptica",
+  "description": "A slide editor for people and AI assistants",
+  "version": "0.0.1",
+  "publisher": "ptica",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.cjs",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/*.ptica.json",
+    "workspaceContains:**/*.ptica"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ptica.createProject",
+        "title": "Create Slide Project",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.newDocument",
+        "title": "New Slide Document",
+        "category": "Ptica",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "ptica.open",
+        "title": "Open in Slide Editor",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.setupAI",
+        "title": "Set Up AI Integration",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.importPptx",
+        "title": "Import PPTX",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.exportPptx",
+        "title": "Export PPTX",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.importDocument",
+        "title": "Extract Slide Document as JSON",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.exportDocument",
+        "title": "Export Slide Document",
+        "category": "Ptica"
+      },
+      {
+        "command": "ptica.exportWith",
+        "title": "Choose Export Format",
+        "category": "Ptica"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "ptica.editor",
+        "displayName": "Ptica Slide Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.ptica.json"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "ptica.archive",
+        "displayName": "Ptica Slide Editor (embedded images)",
+        "selector": [
+          {
+            "filenamePattern": "*.ptica"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "ptica.newDocument",
+          "group": "navigation"
+        },
+        {
+          "command": "ptica.importPptx",
+          "when": "resourceExtname == .pptx",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Ptica",
+      "properties": {
+        "ptica.autoSave": {
+          "type": "string",
+          "enum": [
+            "off",
+            "afterDelay"
+          ],
+          "default": "off",
+          "scope": "resource",
+          "description": "Save open slide documents when editing pauses. Set off to use only the VS Code autosave setting."
+        },
+        "ptica.autoSaveDelay": {
+          "type": "integer",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 60000,
+          "scope": "resource",
+          "description": "Autosave delay in milliseconds. Active IME composition completes before saving."
+        },
+        "ptica.editorLayout": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "canvas"
+          ],
+          "default": "standard",
+          "description": "Choose the standard editor UI or a canvas with a host toolbar. Reopen the document after changing this setting."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@ptica/example-kpi": "workspace:*",
+    "@ptica/extension-vega-lite": "workspace:*",
+    "@ptica/canvas": "workspace:*",
+    "@ptica/example-text-card": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/sdk": "workspace:*",
+    "typebox": "1.4.3"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.100.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.0",
+    "ajv": "8.20.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/k-azu/ptica.git",
+    "directory": "apps/vscode"
+  }
+}

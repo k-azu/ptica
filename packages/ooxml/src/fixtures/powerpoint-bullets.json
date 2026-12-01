@@ -1,0 +1,26 @@
+{
+  "source": "PowerPointの既定候補を選択して保存した参照PPTXのslide2",
+  "sha256": "3db2fcf033cebbee241f4d48bad0e5ecf251c98bb6246b0ae64678cba684857c",
+  "bullets": [
+    {
+      "name": "小さい黒丸",
+      "font": {
+        "typeface": "Arial",
+        "panose": "020B0604020202020204",
+        "pitchFamily": "34",
+        "charset": "0"
+      },
+      "char": "•"
+    },
+    {
+      "name": "大きい黒丸",
+      "font": {
+        "typeface": "Wingdings",
+        "panose": "05000000000000000000",
+        "pitchFamily": "2",
+        "charset": "2"
+      },
+      "char": "l"
+    }
+  ]
+}

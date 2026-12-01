@@ -1,0 +1,101 @@
+import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/engine";
+
+import type { PackageBuilder, PartData, Relationship } from "./package.ts";
+
+/** パーツの名前と関係IDは出力側が割り当てる。子の関係を使うXMLは割り当て後に組み立てる。 */
+export interface PptxGraphicPart {
+  /** ppt直下のディレクトリ名と、ドットを除いた拡張子。ファイル名はホストが決める。 */
+  directory: string;
+  /** パーツ名の語幹。指定がない場合もホストが一意な名前を割り当てる。 */
+  nameHint?: string;
+  extension: string;
+  contentType: string;
+  data: PartData | ((context: Pick<PptxGraphicFrameContext, "relate">) => string);
+}
+export interface PptxGraphicFrameContext {
+  /** この要素またはパーツから参照する内部パーツを追加し、XMLに書く関係IDを返す。 */
+  relate(type: string, part: PptxGraphicPart): string;
+  /** 出力時に失われる情報や描画との差を、この要素の診断に追加する。 */
+  warn(code: string, message: string): void;
+}
+export interface PptxGraphicData {
+  uri: string;
+  /** a:graphicDataの子要素。拡張が使う名前空間はその要素に宣言する。 */
+  xml: string;
+}
+export interface PptxGraphicFrameWriter {
+  extension: string;
+  dataVersion: number;
+  write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData;
+}
+
+/** グループ拡張を直接出力する。未登録の版は通常の子図形へ展開する。 */
+export interface PptxGroupFrameWriter {
+  extension: string;
+  dataVersion: number;
+  write(group: Readonly<GroupElement>, context: PptxGraphicFrameContext): PptxGraphicData;
+}
+
+/** スライド・原本・拡張パーツはいずれもppt直下の各ディレクトリにある。 */
+function addGraphicPart(pkg: PackageBuilder, part: PptxGraphicPart, allocateName: (part: PptxGraphicPart) => string): string {
+  const file = allocateName(part);
+  const rels: Relationship[] = [];
+  const data =
+    typeof part.data === "function"
+      ? part.data({
+          relate(type, child) {
+            const target = addGraphicPart(pkg, child, allocateName);
+            const id = `rId${rels.length + 1}`;
+            rels.push({ id, type, target });
+            return id;
+          },
+        })
+      : part.data;
+  pkg.addPart(`ppt/${file}`, part.contentType, data, rels);
+  return `../${file}`;
+}
+
+export class GraphicFrameWriters {
+  readonly #writers = new Map<string, PptxGraphicFrameWriter>();
+  readonly #pkg: PackageBuilder;
+  #partNumbers = new Map<string, number>();
+
+  constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[]) {
+    this.#pkg = pkg;
+    for (const writer of writers) {
+      if (this.#writers.has(writer.extension)) throw new Error(`PPTX要素の出力登録が重複しています: ${writer.extension}`);
+      this.#writers.set(writer.extension, writer);
+    }
+  }
+
+  has(element: CustomElement): boolean {
+    return this.#writers.get(element.extension)?.dataVersion === element.dataVersion;
+  }
+
+  write(element: CustomElement, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicData {
+    const writer = this.#writers.get(element.extension);
+    if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`独自要素のPPTX変換器がありません: ${element.id}`);
+    return writer.write(element, this.context(element, addRel, diagnostics));
+  }
+  allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
+    if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
+      throw new Error("拡張パーツのディレクトリまたは拡張子が不正です");
+    const stem = part.nameHint ?? "cupptxExt";
+    if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new Error("拡張パーツ名の語幹が不正です");
+    const key = `${part.directory}/${stem}`;
+    const number = (this.#partNumbers.get(key) ?? 0) + 1;
+    this.#partNumbers.set(key, number);
+    return `${part.directory}/${stem}${number}.${part.extension}`;
+  }
+
+  context(element: { id: string }, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicFrameContext {
+    return {
+      relate: (type, part) =>
+        addRel(
+          type,
+          addGraphicPart(this.#pkg, part, (p) => this.allocatePartName(p)),
+        ),
+      warn: (code, message) => diagnostics.push({ severity: "warning", code, message, path: ["elements", element.id] }),
+    };
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "@ptica/document",
+  "version": "0.0.0",
+  "description": "Read and write slide documents with embedded images",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/ooxml": "workspace:*"
+  }
+}

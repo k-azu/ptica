@@ -1,0 +1,90 @@
+{
+  "source": "PowerPoint Slide.Export PNG",
+  "pptxSha256": "5ea2ecacdd40db90e99885758a52c3a3456d9bbabb3b64027eb1116d7e1cd4a5",
+  "font": "Arial",
+  "width": 1280,
+  "pointPixels": 1.3333333333333333,
+  "cases": [
+    {
+      "text": "12345.",
+      "fontSize": 12,
+      "glyphAdvances": [8.8984375, 8.8984375, 8.8984375, 8.8984375, 8.8984375, 4.4453125],
+      "shapedAdvance": 48.9375,
+      "expectedAdvance": 48.66666666666666,
+      "png": "slide-41.png",
+      "pngSha256": "079ad26150e911ffb938ff1739fd5f8fc5cc2d759719ca79b97ab92796bb30cf"
+    },
+    {
+      "text": "12345.",
+      "fontSize": 24,
+      "glyphAdvances": [17.796875, 17.796875, 17.796875, 17.796875, 17.796875, 8.890625],
+      "shapedAdvance": 97.875,
+      "expectedAdvance": 98.0,
+      "png": "slide-41.png",
+      "pngSha256": "079ad26150e911ffb938ff1739fd5f8fc5cc2d759719ca79b97ab92796bb30cf"
+    },
+    {
+      "text": "12345.",
+      "fontSize": 42,
+      "glyphAdvances": [31.14453125, 31.14453125, 31.14453125, 31.14453125, 31.14453125, 15.55859375],
+      "shapedAdvance": 171.28125,
+      "expectedAdvance": 171.33333333333331,
+      "png": "slide-41.png",
+      "pngSha256": "079ad26150e911ffb938ff1739fd5f8fc5cc2d759719ca79b97ab92796bb30cf"
+    },
+    {
+      "text": "XXXVIII.",
+      "fontSize": 12,
+      "glyphAdvances": [10.671875, 10.671875, 10.671875, 10.671875, 4.4453125, 4.4453125, 4.4453125, 4.4453125],
+      "shapedAdvance": 60.46875,
+      "expectedAdvance": 60.66666666666666,
+      "png": "slide-51.png",
+      "pngSha256": "0286d9408161b2b3609d7bee6a44633e864b0d85acb231e38a32b87416ce9246"
+    },
+    {
+      "text": "XXXVIII.",
+      "fontSize": 24,
+      "glyphAdvances": [21.34375, 21.34375, 21.34375, 21.34375, 8.890625, 8.890625, 8.890625, 8.890625],
+      "shapedAdvance": 120.9375,
+      "expectedAdvance": 120.66666666666663,
+      "png": "slide-51.png",
+      "pngSha256": "0286d9408161b2b3609d7bee6a44633e864b0d85acb231e38a32b87416ce9246"
+    },
+    {
+      "text": "XXXVIII.",
+      "fontSize": 42,
+      "glyphAdvances": [37.3515625, 37.3515625, 37.3515625, 37.3515625, 15.55859375, 15.55859375, 15.55859375, 15.55859375],
+      "shapedAdvance": 211.640625,
+      "expectedAdvance": 211.33333333333331,
+      "png": "slide-51.png",
+      "pngSha256": "0286d9408161b2b3609d7bee6a44633e864b0d85acb231e38a32b87416ce9246"
+    },
+    {
+      "text": "xxxviii.",
+      "fontSize": 12,
+      "glyphAdvances": [8.0, 8.0, 8.0, 8.0, 3.5546875, 3.5546875, 3.5546875, 4.4453125],
+      "shapedAdvance": 47.109375,
+      "expectedAdvance": 47.0,
+      "png": "slide-56.png",
+      "pngSha256": "de698c1a2673531f83c3d9066f2126b345d30663f5621215fb4d593d634b2986"
+    },
+    {
+      "text": "xxxviii.",
+      "fontSize": 24,
+      "glyphAdvances": [16.0, 16.0, 16.0, 16.0, 7.109375, 7.109375, 7.109375, 8.890625],
+      "shapedAdvance": 94.21875,
+      "expectedAdvance": 94.33333333333326,
+      "png": "slide-56.png",
+      "pngSha256": "de698c1a2673531f83c3d9066f2126b345d30663f5621215fb4d593d634b2986"
+    },
+    {
+      "text": "xxxviii.",
+      "fontSize": 42,
+      "glyphAdvances": [28.0, 28.0, 28.0, 28.0, 12.44140625, 12.44140625, 12.44140625, 15.55859375],
+      "shapedAdvance": 164.8828125,
+      "expectedAdvance": 165.0,
+      "png": "slide-56.png",
+      "pngSha256": "de698c1a2673531f83c3d9066f2126b345d30663f5621215fb4d593d634b2986"
+    }
+  ]
+}

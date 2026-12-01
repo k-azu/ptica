@@ -1,0 +1,235 @@
+import Type from "typebox";
+import { expect, it } from "vitest";
+import {
+  type CustomElement,
+  createDeck,
+  createFrame,
+  createSlide,
+  customElements,
+  duplicateElements,
+  Editor,
+  ExtensionRegistry,
+  groupElements,
+  moveBy,
+  type Operation,
+  pasteElements,
+} from "./index.ts";
+
+const schema = Type.Object({ value: Type.Number() }, { additionalProperties: false });
+const element = (): CustomElement => ({
+  type: "custom",
+  id: "custom",
+  name: "独自",
+  role: "none",
+  description: "",
+  frame: createFrame(0, 0, 1000, 1000),
+  extension: "test:card",
+  dataVersion: 1,
+  data: { value: 1 },
+  references: { assets: {}, elements: {} },
+});
+function deck() {
+  const value = createDeck();
+  value.slides.push(createSlide("s", [element()]));
+  return value;
+}
+const registry = () => new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema }] });
+const edit = (value: number): Operation => ({ type: "setCustomData", elementId: "custom", dataVersion: 1, data: { value } });
+it("独自データ変更は不変・原子的で、位置変更とは両立し同じデータでは競合する", () => {
+  const editor = new Editor(deck(), { extensions: registry() });
+  const initial = editor.deck;
+  const p = editor.propose({ baseVersion: 0, operations: [edit(2)] });
+  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 20) }).ok).toBe(true);
+  expect(editor.accept(p).ok).toBe(true);
+  const final = editor.deck;
+  editor.undo();
+  editor.undo();
+  expect(editor.deck).toEqual(initial);
+  editor.redo();
+  editor.redo();
+  expect(editor.deck).toEqual(final);
+  const conflict = editor.propose({ baseVersion: editor.version, operations: [edit(3)] });
+  editor.transact({ operations: [edit(4)] });
+  const before = editor.deck;
+  expect(editor.accept(conflict).ok).toBe(false);
+  expect(editor.deck).toBe(before);
+  expect(editor.transact({ operations: [edit(5), { ...edit(6), data: { value: "不正" } }] }).ok).toBe(false);
+  expect(editor.deck).toBe(before);
+});
+it("未登録と未来版のデータは保持し、移動できるが独自データの変更は拒否する", () => {
+  for (const future of [false, true]) {
+    const source = deck();
+    if (future) (source.slides[0]!.elements[0] as CustomElement).dataVersion = 9;
+    const editor = new Editor(source, { extensions: future ? registry() : new ExtensionRegistry() });
+    expect(editor.extensions.diagnostics(editor.deck)[0]!.severity).toBe("warning");
+    expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 10) }).ok).toBe(true);
+    const before = editor.deck;
+    expect(editor.transact({ operations: [edit(3)] }).ok).toBe(false);
+    expect(editor.deck).toBe(before);
+  }
+});
+it("登録・移行・能力照合の失敗は入力を変更しない", () => {
+  expect(
+    () =>
+      new ExtensionRegistry({
+        elements: [
+          { id: "test:card", version: 1, schema },
+          { id: "test:card", version: 2, schema },
+        ],
+      }),
+  ).toThrow(/duplicate/);
+  expect(() => registry().assertCapabilities([])).toThrow(/different extension/);
+  expect(() => registry().assertCapabilities(registry().capabilities())).not.toThrow();
+  const source = deck();
+  (source.slides[0]!.elements[0] as CustomElement).dataVersion = 0;
+  const before = JSON.stringify(source);
+  const extensions = new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema, migrate: () => ({ value: 5 }) }] });
+  expect((new Editor(source, { extensions }).deck.slides[0]!.elements[0] as CustomElement).data).toEqual({ value: 5 });
+  expect(JSON.stringify(source)).toBe(before);
+  const broken = new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema, migrate: () => ({ value: "不正" }) }] });
+  expect(() => new Editor(source, { extensions: broken })).toThrow(/Invalid migrated extension data/);
+});
+it("複数の導出を登録順に一度実行し同じ履歴に入れる。例外で全体を取り消す", () => {
+  const calls: string[] = [];
+  const extensions = new ExtensionRegistry({
+    elements: [{ id: "test:card", version: 1, schema }],
+    hooks: [
+      {
+        id: "first",
+        deriveOperations: () => {
+          calls.push("first");
+          return [edit(2)];
+        },
+      },
+      {
+        id: "second",
+        deriveOperations: (d) => {
+          calls.push("second");
+          expect((d.slides[0]!.elements[0] as CustomElement).data).toEqual({ value: 2 });
+          return [edit(3)];
+        },
+      },
+    ],
+  });
+  const editor = new Editor(deck(), { extensions });
+  const before = editor.deck;
+  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 1, 1) }).ok).toBe(true);
+  expect(calls).toEqual(["first", "second"]);
+  editor.undo();
+  expect(editor.deck).toEqual(before);
+  expect(calls).toHaveLength(2);
+  const fail = new Editor(deck(), {
+    extensions: new ExtensionRegistry({
+      elements: [{ id: "test:card", version: 1, schema }],
+      hooks: [
+        {
+          id: "bad",
+          deriveOperations: () => {
+            throw new Error("停止");
+          },
+        },
+      ],
+    }),
+  });
+  const original = fail.deck;
+  expect(fail.transact({ operations: [edit(2)] }).ok).toBe(false);
+  expect(fail.deck).toBe(original);
+  expect(fail.canUndo).toBe(false);
+});
+it("Commandの引数検証と再入禁止を守る", () => {
+  let editor: Editor;
+  const extensions = new ExtensionRegistry({
+    elements: [{ id: "test:card", version: 1, schema }],
+    commands: [
+      {
+        name: "test.change",
+        description: "変更",
+        schema,
+        execute: () => {
+          try {
+            editor.transact({ operations: [edit(8)] });
+          } catch {}
+          return [edit(2)];
+        },
+      },
+    ],
+  });
+  editor = new Editor(deck(), { extensions });
+  const before = editor.deck;
+  expect(() => editor.command("test.change", { value: "不正" })).toThrow();
+  expect(() => editor.command("test.change", { value: 1 })).toThrow(/reentrant/);
+  expect(editor.deck).toBe(before);
+});
+it("独自要素の参照先削除を拒否する", () => {
+  const source = deck();
+  source.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  (source.slides[0]!.elements[0] as CustomElement).references.assets.picture = "image";
+  const editor = new Editor(source, { extensions: registry() });
+  expect(editor.transact({ operations: [{ type: "deleteAsset", assetId: "image" }] }).ok).toBe(false);
+});
+
+it("未登録要素も複製・グループ化・別文書への貼付で明示した参照を維持する", () => {
+  const source = deck();
+  const first = source.slides[0]!.elements[0] as CustomElement;
+  const second = { ...element(), id: "target" };
+  source.slides[0]!.elements.push(second);
+  first.references.elements.target = second.id;
+  first.references.assets.image = "image";
+  source.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  const editor = new Editor(source);
+  expect(editor.transact({ operations: duplicateElements(editor.deck, ["custom", "target"]) }).ok).toBe(true);
+  const copies = customElements(editor.deck).filter((e) => e.id.includes("copy"));
+  expect(copies[0]!.references.elements.target).toBe(copies[1]!.id);
+  expect(
+    editor.transact({
+      operations: groupElements(
+        editor.deck,
+        copies.map((e) => e.id),
+        "group",
+      ),
+    }).ok,
+  ).toBe(true);
+  editor.undo();
+  editor.undo();
+  expect(editor.deck).toEqual(source);
+  const destination = createDeck();
+  destination.slides.push(createSlide("dest"));
+  const pasted = pasteElements(destination, "dest", source, ["custom", "target"]);
+  const target = new Editor(destination);
+  expect(target.transact({ operations: pasted.operations }).ok).toBe(true);
+  const result = customElements(target.deck);
+  expect(result[0]!.references.elements.target).toBe(result[1]!.id);
+  expect(pasted.assetIds[result[0]!.references.assets.image!]).toBe("image");
+  expect(result[0]!.data).toEqual(first.data);
+});
+
+it("後続の導出へ渡す文書を凍結してもフックの返した値は凍結しない", () => {
+  const operation = edit(2);
+  const extensions = new ExtensionRegistry({
+    elements: [{ id: "test:card", version: 1, schema }],
+    hooks: [
+      { id: "first", deriveOperations: () => [operation] },
+      { id: "next", deriveOperations: () => [] },
+    ],
+  });
+  const editor = new Editor(deck(), { extensions });
+  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 1, 1) }).ok).toBe(true);
+  if (operation.type !== "setCustomData") throw new Error("操作の種類が異なります");
+  expect(Object.isFrozen(operation.data)).toBe(false);
+});
+
+it("別資料の同名IDへ独自参照を誤って接続しない", () => {
+  const source = deck();
+  source.slides[0]!.elements.push({ ...element(), id: "target" });
+  (source.slides[0]!.elements[0] as CustomElement).references.elements.target = "target";
+  const destination = deck();
+  destination.slides[0]!.elements = [{ ...element(), id: "target", data: { value: 999 } }];
+  expect(() => pasteElements(destination, "s", source, ["custom"])).toThrow(/referenced/);
+});
+it("CommandのJSON Schemaは登録ごとに一度だけ作り、書き換えられない値で返す", () => {
+  const a = new ExtensionRegistry({ commands: [{ name: "test.noop", description: "何もしない", schema, execute: () => [] }] });
+  const first = a.commands()[0]!.inputSchema;
+  expect(first).toMatchObject({ type: "object", properties: { value: { type: "number" } } });
+  expect(a.commands()[0]!.inputSchema).toBe(first);
+  expect(Object.isFrozen(first)).toBe(true);
+});

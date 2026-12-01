@@ -1,0 +1,12 @@
+import type { Deck as StoredDeck } from "@ptica/core";
+import type { Deck, Editor } from "@ptica/extension-office/model";
+import type { SlideSdk } from "@ptica/sdk";
+
+/** SDK の構成で、保存用の文書を正本にする Editor を作る。 */
+export function createSdkEditor(sdk: SlideSdk, deck: Deck): Editor {
+  return sdk.createEditor(sdk.storeDocument(deck));
+}
+
+export function renderSdkSlide(sdk: SlideSdk, deck: Deck, slideId: string, options: Parameters<SlideSdk["renderSlide"]>[2]) {
+  return sdk.renderSlide(deck as StoredDeck, slideId, options);
+}

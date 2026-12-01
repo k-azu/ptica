@@ -1,0 +1,66 @@
+import { CHART_ID } from "@ptica/extension-chart";
+import { chartRenderers } from "@ptica/extension-chart/renderer";
+import { smartArtTextIds } from "@ptica/extension-smartart";
+import {
+  CustomRendererRegistry,
+  createSlideView as createBasicView,
+  type RenderOptions,
+  renderSlide as renderBasic,
+} from "@ptica/renderer";
+import { prepareCustomAssetSelection as prepareSelection } from "@ptica/renderer/adapter";
+import type { Deck, Slide } from "./model.ts";
+import { validateDeck } from "./model.ts";
+
+export function officeOptions(options: RenderOptions): RenderOptions {
+  const custom = options.customRenderers;
+  return {
+    ...options,
+    validateDocument: validateDeck,
+    customRenderers: !custom ? chartRenderers : custom.get(CHART_ID) ? custom : CustomRendererRegistry.combine(custom, chartRenderers),
+    diagramTextIds: (group) => options.diagramTextIds?.(group) ?? smartArtTextIds(group),
+  };
+}
+export function createSlideView(options: RenderOptions = {}) {
+  return createBasicView(officeOptions(options));
+}
+export function renderSlide(deck: Deck, slide: Slide, options: RenderOptions = {}) {
+  return renderBasic(deck, slide, officeOptions(options));
+}
+
+export function prepareCustomAssetSelection(
+  deck: Deck,
+  images: Record<string, Uint8Array>,
+  options: RenderOptions,
+  purpose: "document" | "export",
+  ids?: ReadonlySet<string>,
+) {
+  return prepareSelection(deck, images, officeOptions(options), purpose, ids);
+}
+export function prepareCustomAssets(
+  deck: Deck,
+  images: Record<string, Uint8Array>,
+  options: RenderOptions = {},
+  purpose: "document" | "export" = "document",
+) {
+  return prepareCustomAssetSelection(deck, images, options, purpose);
+}
+
+export { renderChart } from "@ptica/extension-chart/renderer";
+export * from "@ptica/renderer/adapter";
+
+import * as standard from "@ptica/renderer/adapter";
+export function exportPdf(deck: Deck, options: RenderOptions & { includeHidden?: boolean } = {}) {
+  return standard.exportPdf(deck, { ...options, ...officeOptions(options) });
+}
+export function renderSlidePng(deck: Deck, slideId: string, options: RenderOptions = {}) {
+  return standard.renderSlidePng(deck, slideId, officeOptions(options));
+}
+export function renderElementsPng(deck: Deck, ids: string[], options: RenderOptions = {}) {
+  return standard.renderElementsPng(deck, ids, officeOptions(options));
+}
+export function createPrintDocument(deck: Deck, options: standard.PrintDocumentOptions = {}) {
+  return standard.createPrintDocument(deck, { ...options, ...officeOptions(options) });
+}
+export function printDeck(deck: Deck, options: standard.PrintDocumentOptions = {}) {
+  return standard.printDeck(deck, { ...options, ...officeOptions(options) });
+}

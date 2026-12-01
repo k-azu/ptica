@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+import { officeExtension } from "@ptica/extension-office";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "@ptica/extension-office/model";
+import { disposeRenderedSlide } from "@ptica/renderer";
+import { createSlideSdk } from "@ptica/sdk";
+import { afterEach, expect, it } from "vitest";
+import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
+
+const editors: StandardEditor[] = [];
+function mount(options: StandardEditorOptions) {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ui = new StandardEditor(root, options);
+  editors.push(ui);
+  return { ui, root };
+}
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor.dispose();
+  document.body.replaceChildren();
+});
+
+function starDeck() {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("star", "star5", createFrame(0, 0, 1000000, 1000000))]));
+  return deck;
+}
+
+it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
+  const sdk = createSlideSdk(officeExtension);
+  const { ui, root } = mount({ deck: starDeck(), sdk });
+  const button = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
+  button.click();
+  const slide = document.querySelector<HTMLElement>(".pg-presentation .cx-slide")!;
+  const expected = sdk.renderSlide(sdk.storeDocument(starDeck()), "s", { document, width: Number.parseFloat(slide.style.width) });
+  try {
+    const selector = '[data-element-id="star"] path';
+    const outline = expected.querySelector(selector)!.getAttribute("d");
+    expect(outline).toBeTruthy();
+    expect(ui.canvas.editor.deck.slides[0]!.elements[0]).toMatchObject({ geometry: "rect" });
+    expect(slide.querySelector(selector)!.getAttribute("d")).toBe(outline);
+  } finally {
+    disposeRenderedSlide(expected);
+  }
+});
+
+it("Office の星形を基本ホストで開いて移動し、保存後に Office ホストで元の輪郭と新しい位置を読める", async () => {
+  const { ui: office } = mount({ deck: starDeck(), sdk: createSlideSdk(officeExtension) });
+  const { ui: basic } = mount({ deck: createEmptyDeck() });
+  await basic.open(office.save());
+  const shape = basic.canvas.editor.deck.slides[0]!.elements[0]!;
+  expect(shape).toMatchObject({ geometry: "rect", geometryExtension: { data: { geometry: "star5" } } });
+  expect(
+    basic.canvas.execute([{ type: "setElementProps", elementId: shape.id, props: { frame: { ...shape.frame, x: 45000 } } }], "移動"),
+  ).toBe(true);
+  await office.open(await basic.saveAsync());
+  expect(office.canvas.editor.drawingDeck().slides[0]!.elements[0]).toMatchObject({ geometry: "star5", frame: { x: 45000 } });
+});
+
+it("独自の図解拡張の行送りを編集画面、サムネイル、発表画面に適用する", () => {
+  const sdk = createSlideSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
+  const child = createTextBox("child", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("本文")])]));
+  const group = createGroup("diagram", [child], {
+    binding: { extension: "example.diagram", dataVersion: 1, data: {}, elements: { text: child.id } },
+  });
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [group]));
+  const { root } = mount({
+    deck,
+    sdk,
+    configureRendering: () => ({ fontMetrics: () => ({ ascent: 0.985, descent: 0.302, lineGap: 0.5 }) }),
+  });
+  function lineHeight(container: string) {
+    return Number(document.querySelector<HTMLElement>(`${container} [data-element-id="child"] .cx-p`)!.style.lineHeight);
+  }
+  expect(lineHeight(".pg-canvas")).toBeCloseTo(1.7);
+  expect(lineHeight(".pg-thumb")).toBeCloseTo(1.7);
+  root.querySelector<HTMLButtonElement>('[aria-label="発表を開始"]')!.click();
+  expect(lineHeight(".pg-presentation")).toBeCloseTo(1.7);
+});

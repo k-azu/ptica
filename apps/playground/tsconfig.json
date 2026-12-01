@@ -1,0 +1,36 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": true,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "lib": ["es2023", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/example-kpi"
+    },
+    {
+      "path": "../../packages/extension-vega-lite"
+    },
+    {
+      "path": "../../packages/example-text-card"
+    },
+    {
+      "path": "../../packages/extension-bar-chart"
+    },
+    {
+      "path": "../../packages/extension-chart"
+    },
+    {
+      "path": "../../packages/extension-smartart"
+    },
+    {
+      "path": "../../packages/extension-office"
+    }
+  ]
+}

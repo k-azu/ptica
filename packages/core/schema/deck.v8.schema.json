@@ -1,0 +1,3683 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cupptx:schema:deck:v8",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "slideSize",
+    "theme",
+    "assets",
+    "slides"
+  ],
+  "properties": {
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "schemaVersion": {
+      "type": "number",
+      "const": 8
+    },
+    "slideSize": {
+      "type": "object",
+      "required": [
+        "cx",
+        "cy"
+      ],
+      "properties": {
+        "cx": {
+          "type": "integer",
+          "minimum": 914400,
+          "maximum": 51206400
+        },
+        "cy": {
+          "type": "integer",
+          "minimum": 914400,
+          "maximum": 51206400
+        }
+      },
+      "additionalProperties": false
+    },
+    "theme": {
+      "$ref": "#/$defs/Theme"
+    },
+    "strictFirstAndLastChars": {
+      "type": "boolean"
+    },
+    "pageNumbering": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "start"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        }
+      },
+      "additionalProperties": false
+    },
+    "headerFooter": {
+      "type": "object",
+      "required": [
+        "footer",
+        "date"
+      ],
+      "properties": {
+        "footer": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "text"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "additionalProperties": false
+        },
+        "date": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "mode",
+            "text"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "auto"
+                },
+                {
+                  "type": "string",
+                  "const": "fixed"
+                }
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slideIds"
+        ],
+        "properties": {
+          "metadata": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "slideIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "masters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "background",
+          "elements"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "background": {
+            "$ref": "#/$defs/Fill"
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SlideElement"
+            }
+          },
+          "theme": {
+            "$ref": "#/$defs/Theme"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "masterLayouts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "background",
+          "elements",
+          "masterId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "background": {
+            "$ref": "#/$defs/Fill"
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SlideElement"
+            }
+          },
+          "masterId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "hideMasterGraphics": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "defaultMasterLayoutId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ImageAsset"
+      }
+    },
+    "slides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Slide"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "cupptx Basic Slide Deck",
+  "$defs": {
+    "Autofit": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "resizeShape"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "shrinkText"
+            },
+            "fontScale": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "Thousandths of a percent. 100000 retains the original font size."
+            },
+            "lineSpacingReduction": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Bullet": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "char",
+            "size"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "char"
+            },
+            "char": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2
+            },
+            "font": {
+              "$ref": "#/$defs/FontRef"
+            },
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 25000,
+              "maximum": 400000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "sizePoints": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 400000
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "scheme",
+            "startAt"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "scheme": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "arabicPeriod"
+                },
+                {
+                  "type": "string",
+                  "const": "arabicParenR"
+                },
+                {
+                  "type": "string",
+                  "const": "romanUcPeriod"
+                },
+                {
+                  "type": "string",
+                  "const": "romanLcPeriod"
+                },
+                {
+                  "type": "string",
+                  "const": "alphaUcPeriod"
+                },
+                {
+                  "type": "string",
+                  "const": "alphaLcPeriod"
+                },
+                {
+                  "type": "string",
+                  "const": "circleNumDbPlain"
+                }
+              ]
+            },
+            "startAt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            },
+            "restart": {
+              "type": "boolean"
+            },
+            "font": {
+              "$ref": "#/$defs/FontRef"
+            },
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 25000,
+              "maximum": 400000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "sizePoints": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 400000
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "assetId",
+            "size"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "image"
+            },
+            "assetId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 25000,
+              "maximum": 400000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "sizePoints": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 400000
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Color": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rgb"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "alpha": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "transforms": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "tint"
+                      },
+                      {
+                        "type": "string",
+                        "const": "shade"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lum"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lumMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lumOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "sat"
+                      },
+                      {
+                        "type": "string",
+                        "const": "satMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "satOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hue"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hueMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hueOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "comp"
+                      },
+                      {
+                        "type": "string",
+                        "const": "inv"
+                      },
+                      {
+                        "type": "string",
+                        "const": "gray"
+                      },
+                      {
+                        "type": "string",
+                        "const": "gamma"
+                      },
+                      {
+                        "type": "string",
+                        "const": "invGamma"
+                      },
+                      {
+                        "type": "string",
+                        "const": "red"
+                      },
+                      {
+                        "type": "string",
+                        "const": "redMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "redOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "green"
+                      },
+                      {
+                        "type": "string",
+                        "const": "greenMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "greenOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blue"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blueMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blueOff"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "Thousandths of a percent (100000 = 100%)"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "theme"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "dk1"
+                },
+                {
+                  "type": "string",
+                  "const": "lt1"
+                },
+                {
+                  "type": "string",
+                  "const": "dk2"
+                },
+                {
+                  "type": "string",
+                  "const": "lt2"
+                },
+                {
+                  "type": "string",
+                  "const": "accent1"
+                },
+                {
+                  "type": "string",
+                  "const": "accent2"
+                },
+                {
+                  "type": "string",
+                  "const": "accent3"
+                },
+                {
+                  "type": "string",
+                  "const": "accent4"
+                },
+                {
+                  "type": "string",
+                  "const": "accent5"
+                },
+                {
+                  "type": "string",
+                  "const": "accent6"
+                },
+                {
+                  "type": "string",
+                  "const": "hlink"
+                },
+                {
+                  "type": "string",
+                  "const": "folHlink"
+                }
+              ]
+            },
+            "alpha": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "transforms": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "tint"
+                      },
+                      {
+                        "type": "string",
+                        "const": "shade"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lum"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lumMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "lumOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "sat"
+                      },
+                      {
+                        "type": "string",
+                        "const": "satMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "satOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hue"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hueMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "hueOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "comp"
+                      },
+                      {
+                        "type": "string",
+                        "const": "inv"
+                      },
+                      {
+                        "type": "string",
+                        "const": "gray"
+                      },
+                      {
+                        "type": "string",
+                        "const": "gamma"
+                      },
+                      {
+                        "type": "string",
+                        "const": "invGamma"
+                      },
+                      {
+                        "type": "string",
+                        "const": "red"
+                      },
+                      {
+                        "type": "string",
+                        "const": "redMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "redOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "green"
+                      },
+                      {
+                        "type": "string",
+                        "const": "greenMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "greenOff"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blue"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blueMod"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blueOff"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "Thousandths of a percent (100000 = 100%)"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 64
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CustomElement": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "role",
+        "description",
+        "frame",
+        "extension",
+        "dataVersion",
+        "data",
+        "references"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "custom"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "placeholder": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "title"
+                },
+                {
+                  "type": "string",
+                  "const": "body"
+                },
+                {
+                  "type": "string",
+                  "const": "picture"
+                },
+                {
+                  "type": "string",
+                  "const": "slideNumber"
+                },
+                {
+                  "type": "string",
+                  "const": "footer"
+                },
+                {
+                  "type": "string",
+                  "const": "date"
+                }
+              ]
+            },
+            "sourceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        },
+        "fallback": {
+          "type": "object",
+          "required": [
+            "assetKey",
+            "source",
+            "renderer"
+          ],
+          "properties": {
+            "assetKey": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "renderer": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "frameConstraint": {
+          "type": "string",
+          "const": "axisAligned"
+        },
+        "extension": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "dataVersion": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "textSlots": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z0-9._:-]+$": {
+              "$ref": "#/$defs/TextBody"
+            }
+          }
+        },
+        "references": {
+          "type": "object",
+          "required": [
+            "assets",
+            "elements"
+          ],
+          "properties": {
+            "assets": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                }
+              }
+            },
+            "elements": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Fill": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            },
+            "extension": {
+              "type": "object",
+              "required": [
+                "extension",
+                "dataVersion",
+                "data"
+              ],
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "dataVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "data": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "color"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solid"
+            },
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "extension": {
+              "type": "object",
+              "required": [
+                "extension",
+                "dataVersion",
+                "data"
+              ],
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "dataVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "data": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "angle",
+            "scaled",
+            "stops"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gradient"
+            },
+            "angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21599999,
+              "description": "Clockwise rotation in 1/60000 degree"
+            },
+            "scaled": {
+              "type": "boolean"
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "position",
+                  "color"
+                ],
+                "properties": {
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "description": "Thousandths of a percent (100000 = 100%)"
+                  },
+                  "color": {
+                    "$ref": "#/$defs/Color"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "maxItems": 256
+            },
+            "path": {
+              "type": "object",
+              "required": [
+                "kind",
+                "focus"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "circle"
+                },
+                "focus": {
+                  "type": "object",
+                  "required": [
+                    "left",
+                    "top",
+                    "right",
+                    "bottom"
+                  ],
+                  "properties": {
+                    "left": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647,
+                      "description": "Thousandths of a percent (100000 = 100%)"
+                    },
+                    "top": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647,
+                      "description": "Thousandths of a percent (100000 = 100%)"
+                    },
+                    "right": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647,
+                      "description": "Thousandths of a percent (100000 = 100%)"
+                    },
+                    "bottom": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647,
+                      "description": "Thousandths of a percent (100000 = 100%)"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "extension": {
+              "type": "object",
+              "required": [
+                "extension",
+                "dataVersion",
+                "data"
+              ],
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "dataVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "data": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "preset",
+            "foreground",
+            "background"
+          ],
+          "properties": {
+            "extension": {
+              "type": "object",
+              "required": [
+                "extension",
+                "dataVersion",
+                "data"
+              ],
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "dataVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "data": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              },
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "pattern"
+            },
+            "preset": {
+              "enum": [
+                "pct5",
+                "pct10",
+                "pct20",
+                "pct25",
+                "pct30",
+                "pct40",
+                "pct50",
+                "pct60",
+                "pct70",
+                "pct75",
+                "pct80",
+                "pct90",
+                "horz",
+                "vert",
+                "ltHorz",
+                "ltVert",
+                "dkHorz",
+                "dkVert",
+                "narHorz",
+                "narVert",
+                "dashHorz",
+                "dashVert",
+                "cross",
+                "dnDiag",
+                "upDiag",
+                "ltDnDiag",
+                "ltUpDiag",
+                "dkDnDiag",
+                "dkUpDiag",
+                "wdDnDiag",
+                "wdUpDiag",
+                "dashDnDiag",
+                "dashUpDiag",
+                "diagCross",
+                "smCheck",
+                "lgCheck",
+                "smGrid",
+                "lgGrid",
+                "dotGrid",
+                "smConfetti",
+                "lgConfetti",
+                "horzBrick",
+                "diagBrick",
+                "solidDmnd",
+                "openDmnd",
+                "dotDmnd",
+                "plaid",
+                "sphere",
+                "weave",
+                "divot",
+                "shingle",
+                "wave",
+                "trellis",
+                "zigZag"
+              ]
+            },
+            "foreground": {
+              "$ref": "#/$defs/Color"
+            },
+            "background": {
+              "$ref": "#/$defs/Color"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "assetId",
+            "crop"
+          ],
+          "properties": {
+            "extension": {
+              "type": "object",
+              "required": [
+                "extension",
+                "dataVersion",
+                "data"
+              ],
+              "properties": {
+                "extension": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "dataVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "data": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              },
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "image"
+            },
+            "assetId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "crop": {
+              "type": "object",
+              "required": [
+                "left",
+                "top",
+                "right",
+                "bottom"
+              ],
+              "properties": {
+                "left": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647,
+                  "description": "Thousandths of a percent (100000 = 100%)"
+                },
+                "top": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647,
+                  "description": "Thousandths of a percent (100000 = 100%)"
+                },
+                "right": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647,
+                  "description": "Thousandths of a percent (100000 = 100%)"
+                },
+                "bottom": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647,
+                  "description": "Thousandths of a percent (100000 = 100%)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "alpha": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "tile": {
+              "type": "object",
+              "required": [
+                "x",
+                "y",
+                "scaleX",
+                "scaleY",
+                "alignment",
+                "flip"
+              ],
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -204825600,
+                  "maximum": 204825600,
+                  "description": "EMU (1 in = 914400, 1 pt = 12700)"
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -204825600,
+                  "maximum": 204825600,
+                  "description": "EMU (1 in = 914400, 1 pt = 12700)"
+                },
+                "scaleX": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "scaleY": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "alignment": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "tl"
+                    },
+                    {
+                      "type": "string",
+                      "const": "t"
+                    },
+                    {
+                      "type": "string",
+                      "const": "tr"
+                    },
+                    {
+                      "type": "string",
+                      "const": "l"
+                    },
+                    {
+                      "type": "string",
+                      "const": "ctr"
+                    },
+                    {
+                      "type": "string",
+                      "const": "r"
+                    },
+                    {
+                      "type": "string",
+                      "const": "bl"
+                    },
+                    {
+                      "type": "string",
+                      "const": "b"
+                    },
+                    {
+                      "type": "string",
+                      "const": "br"
+                    }
+                  ]
+                },
+                "flip": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "none"
+                    },
+                    {
+                      "type": "string",
+                      "const": "x"
+                    },
+                    {
+                      "type": "string",
+                      "const": "y"
+                    },
+                    {
+                      "type": "string",
+                      "const": "xy"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FlowLayout": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "elementId"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "element"
+            },
+            "elementId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "x": {
+              "type": "integer",
+              "minimum": -204825600,
+              "maximum": 204825600,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "y": {
+              "type": "integer",
+              "minimum": -204825600,
+              "maximum": 204825600,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "imageMode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "contain"
+                },
+                {
+                  "type": "string",
+                  "const": "cover"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "gap",
+            "padding",
+            "children"
+          ],
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "rows"
+                },
+                {
+                  "type": "string",
+                  "const": "columns"
+                },
+                {
+                  "type": "string",
+                  "const": "grid"
+                },
+                {
+                  "type": "string",
+                  "const": "absolute"
+                }
+              ]
+            },
+            "x": {
+              "type": "integer",
+              "minimum": -204825600,
+              "maximum": 204825600,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "y": {
+              "type": "integer",
+              "minimum": -204825600,
+              "maximum": 204825600,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "gap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "padding": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "widths": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FlowLayout"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FontRef": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "theme"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "major"
+                },
+                {
+                  "type": "string",
+                  "const": "minor"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "name"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Frame": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "cx",
+        "cy",
+        "rot",
+        "flipH",
+        "flipV"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -204825600,
+          "maximum": 204825600,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -204825600,
+          "maximum": 204825600,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "cx": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 51206400,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "cy": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 51206400,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "rot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 21599999,
+          "description": "Clockwise rotation in 1/60000 degree"
+        },
+        "flipH": {
+          "type": "boolean"
+        },
+        "flipV": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "GroupElement": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "role",
+        "description",
+        "frame",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "group"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "placeholder": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "title"
+                },
+                {
+                  "type": "string",
+                  "const": "body"
+                },
+                {
+                  "type": "string",
+                  "const": "picture"
+                },
+                {
+                  "type": "string",
+                  "const": "slideNumber"
+                },
+                {
+                  "type": "string",
+                  "const": "footer"
+                },
+                {
+                  "type": "string",
+                  "const": "date"
+                }
+              ]
+            },
+            "sourceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlideElement"
+          },
+          "minItems": 1
+        },
+        "binding": {
+          "type": "object",
+          "required": [
+            "extension",
+            "dataVersion",
+            "data",
+            "elements"
+          ],
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "dataVersion": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "elements": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImageAsset": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "mimeType",
+        "uri",
+        "pixelWidth",
+        "pixelHeight"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "const": "image"
+        },
+        "mimeType": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "image/png"
+            },
+            {
+              "type": "string",
+              "const": "image/jpeg"
+            },
+            {
+              "type": "string",
+              "const": "image/gif"
+            },
+            {
+              "type": "string",
+              "const": "image/svg+xml"
+            }
+          ]
+        },
+        "uri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pixelWidth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pixelHeight": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImageElement": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "role",
+        "description",
+        "assetId",
+        "frame",
+        "crop",
+        "line"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "image"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "placeholder": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "title"
+                },
+                {
+                  "type": "string",
+                  "const": "body"
+                },
+                {
+                  "type": "string",
+                  "const": "picture"
+                },
+                {
+                  "type": "string",
+                  "const": "slideNumber"
+                },
+                {
+                  "type": "string",
+                  "const": "footer"
+                },
+                {
+                  "type": "string",
+                  "const": "date"
+                }
+              ]
+            },
+            "sourceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "shadow": {
+          "type": "object",
+          "required": [
+            "color",
+            "blurRadius",
+            "distance",
+            "angle",
+            "rotateWithShape"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "blurRadius": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "distance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21599999,
+              "description": "Clockwise rotation in 1/60000 degree"
+            },
+            "rotateWithShape": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "assetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "vectorAssetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        },
+        "crop": {
+          "type": "object",
+          "required": [
+            "left",
+            "top",
+            "right",
+            "bottom"
+          ],
+          "properties": {
+            "left": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "top": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "right": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            },
+            "bottom": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            }
+          },
+          "additionalProperties": false
+        },
+        "geometryExtension": {
+          "type": "object",
+          "required": [
+            "extension",
+            "dataVersion",
+            "data"
+          ],
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "dataVersion": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "adjustments": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-zA-Z0-9]*$": {
+              "type": "integer"
+            }
+          }
+        },
+        "line": {
+          "$ref": "#/$defs/Line"
+        },
+        "geometry": {
+          "$ref": "#/$defs/PresetGeometry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Inline": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text",
+            "style"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000-\\u0008\\u000A-\\u001F\\uFFFE\\uFFFF]+$"
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "style"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "break"
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "JsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "$ref": "#/$defs/JsonValue"
+            }
+          }
+        }
+      ]
+    },
+    "Line": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "color",
+            "width",
+            "dash",
+            "headEnd",
+            "tailEnd"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solid"
+            },
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20116800,
+              "description": "EMU (0.75 pt = 9525)"
+            },
+            "dash": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "solid"
+                },
+                {
+                  "type": "string",
+                  "const": "dash"
+                },
+                {
+                  "type": "string",
+                  "const": "sysDot"
+                },
+                {
+                  "type": "string",
+                  "const": "sysDash"
+                },
+                {
+                  "type": "string",
+                  "const": "dashDot"
+                },
+                {
+                  "type": "string",
+                  "const": "lgDash"
+                }
+              ]
+            },
+            "headEnd": {
+              "$ref": "#/$defs/LineEnd"
+            },
+            "tailEnd": {
+              "$ref": "#/$defs/LineEnd"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "LineEnd": {
+      "type": "object",
+      "required": [
+        "type",
+        "width",
+        "length"
+      ],
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "none"
+            },
+            {
+              "type": "string",
+              "const": "triangle"
+            },
+            {
+              "type": "string",
+              "const": "arrow"
+            },
+            {
+              "type": "string",
+              "const": "stealth"
+            },
+            {
+              "type": "string",
+              "const": "diamond"
+            },
+            {
+              "type": "string",
+              "const": "oval"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "sm"
+            },
+            {
+              "type": "string",
+              "const": "med"
+            },
+            {
+              "type": "string",
+              "const": "lg"
+            }
+          ]
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "sm"
+            },
+            {
+              "type": "string",
+              "const": "med"
+            },
+            {
+              "type": "string",
+              "const": "lg"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Metadata": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      }
+    },
+    "Paragraph": {
+      "type": "object",
+      "required": [
+        "align",
+        "level",
+        "marginLeft",
+        "indent",
+        "lineSpacing",
+        "spaceBefore",
+        "spaceAfter",
+        "bullet",
+        "inlines",
+        "endStyle"
+      ],
+      "properties": {
+        "latinLineBreak": {
+          "type": "boolean"
+        },
+        "align": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "left"
+            },
+            {
+              "type": "string",
+              "const": "center"
+            },
+            {
+              "type": "string",
+              "const": "right"
+            },
+            {
+              "type": "string",
+              "const": "justify"
+            }
+          ]
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "marginLeft": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 51206400,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "indent": {
+          "type": "integer",
+          "minimum": -204825600,
+          "maximum": 204825600,
+          "description": "EMU (1 in = 914400, 1 pt = 12700)"
+        },
+        "lineSpacing": {
+          "$ref": "#/$defs/Spacing"
+        },
+        "spaceBefore": {
+          "$ref": "#/$defs/Spacing"
+        },
+        "spaceAfter": {
+          "$ref": "#/$defs/Spacing"
+        },
+        "bullet": {
+          "$ref": "#/$defs/Bullet"
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "position",
+              "align"
+            ],
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 51206400,
+                "description": "EMU (1 in = 914400, 1 pt = 12700)"
+              },
+              "align": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "left"
+                  },
+                  {
+                    "type": "string",
+                    "const": "center"
+                  },
+                  {
+                    "type": "string",
+                    "const": "right"
+                  },
+                  {
+                    "type": "string",
+                    "const": "decimal"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 32
+        },
+        "defaultTabSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 51206400
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Inline"
+          }
+        },
+        "endStyle": {
+          "$ref": "#/$defs/TextStyle"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PresetGeometry": {
+      "enum": [
+        "rect",
+        "roundRect",
+        "ellipse",
+        "triangle",
+        "diamond",
+        "line",
+        "lineInv",
+        "straightConnector1",
+        "bentConnector2",
+        "bentConnector3",
+        "bentConnector4",
+        "bentConnector5",
+        "curvedConnector2",
+        "curvedConnector3",
+        "curvedConnector4",
+        "curvedConnector5"
+      ]
+    },
+    "Role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "type": "string",
+          "const": "subtitle"
+        },
+        {
+          "type": "string",
+          "const": "body"
+        }
+      ]
+    },
+    "ShapeElement": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "role",
+        "description",
+        "textBox",
+        "adjustments",
+        "frame",
+        "line",
+        "text",
+        "geometry",
+        "fill"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "shape"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "placeholder": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "title"
+                },
+                {
+                  "type": "string",
+                  "const": "body"
+                },
+                {
+                  "type": "string",
+                  "const": "picture"
+                },
+                {
+                  "type": "string",
+                  "const": "slideNumber"
+                },
+                {
+                  "type": "string",
+                  "const": "footer"
+                },
+                {
+                  "type": "string",
+                  "const": "date"
+                }
+              ]
+            },
+            "sourceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "shadow": {
+          "type": "object",
+          "required": [
+            "color",
+            "blurRadius",
+            "distance",
+            "angle",
+            "rotateWithShape"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "blurRadius": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "distance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "angle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21599999,
+              "description": "Clockwise rotation in 1/60000 degree"
+            },
+            "rotateWithShape": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "textBox": {
+          "type": "boolean"
+        },
+        "pageNumber": {
+          "type": "object",
+          "required": [
+            "visible"
+          ],
+          "properties": {
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "dateField": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^datetime(FigureOut|[0-9]{1,2})$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "connections": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "object",
+              "required": [
+                "elementId",
+                "side"
+              ],
+              "properties": {
+                "elementId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "side": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "top"
+                    },
+                    {
+                      "type": "string",
+                      "const": "left"
+                    },
+                    {
+                      "type": "string",
+                      "const": "bottom"
+                    },
+                    {
+                      "type": "string",
+                      "const": "right"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "end": {
+              "type": "object",
+              "required": [
+                "elementId",
+                "side"
+              ],
+              "properties": {
+                "elementId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "side": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "top"
+                    },
+                    {
+                      "type": "string",
+                      "const": "left"
+                    },
+                    {
+                      "type": "string",
+                      "const": "bottom"
+                    },
+                    {
+                      "type": "string",
+                      "const": "right"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "attachedTo": {
+          "type": "object",
+          "required": [
+            "elementId",
+            "region"
+          ],
+          "properties": {
+            "elementId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "region": {
+              "type": "object",
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "connectorPath": {
+          "type": "object",
+          "required": [
+            "width",
+            "height",
+            "axis",
+            "points"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 51206400
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 51206400
+            },
+            "axis": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "x"
+                },
+                {
+                  "type": "string",
+                  "const": "y"
+                }
+              ]
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": -204825600,
+                    "maximum": 204825600,
+                    "description": "EMU (1 in = 914400, 1 pt = 12700)"
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": -204825600,
+                    "maximum": 204825600,
+                    "description": "EMU (1 in = 914400, 1 pt = 12700)"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "maxItems": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        "routing": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "straight"
+            },
+            {
+              "type": "string",
+              "const": "elbow"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ],
+          "description": "straight draws a straight line, elbow a fixed elbow, and auto adjusts the bends and direction to the connected sides."
+        },
+        "adjustments": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-zA-Z0-9]*$": {
+              "type": "integer"
+            }
+          }
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        },
+        "line": {
+          "$ref": "#/$defs/Line"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextBody"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "geometry": {
+          "$ref": "#/$defs/PresetGeometry"
+        },
+        "geometryExtension": {
+          "type": "object",
+          "required": [
+            "extension",
+            "dataVersion",
+            "data"
+          ],
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            },
+            "dataVersion": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fill": {
+          "$ref": "#/$defs/Fill"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Slide": {
+      "type": "object",
+      "required": [
+        "id",
+        "background",
+        "elements",
+        "notes"
+      ],
+      "properties": {
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "masterLayoutId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "hideMasterGraphics": {
+          "type": "boolean"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "layout": {
+          "$ref": "#/$defs/FlowLayout"
+        },
+        "background": {
+          "$ref": "#/$defs/Fill"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlideElement"
+          }
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SlideElement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShapeElement"
+        },
+        {
+          "$ref": "#/$defs/ImageElement"
+        },
+        {
+          "$ref": "#/$defs/TableElement"
+        },
+        {
+          "$ref": "#/$defs/CustomElement"
+        },
+        {
+          "$ref": "#/$defs/GroupElement"
+        }
+      ]
+    },
+    "Spacing": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "percent"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 13200000,
+              "description": "Thousandths of a percent (100000 = 100%)"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "points"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 158400,
+              "description": "1/100 pt"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TableBorder": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "color",
+            "width",
+            "dash"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "solid"
+            },
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "dash": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "solid"
+                },
+                {
+                  "type": "string",
+                  "const": "dash"
+                },
+                {
+                  "type": "string",
+                  "const": "sysDot"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TableCell": {
+      "type": "object",
+      "required": [
+        "id",
+        "row",
+        "column",
+        "rowSpan",
+        "columnSpan",
+        "text",
+        "borders",
+        "fill"
+      ],
+      "properties": {
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "rowSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "columnSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "text": {
+          "$ref": "#/$defs/TextBody"
+        },
+        "borders": {
+          "type": "object",
+          "required": [
+            "left",
+            "top",
+            "right",
+            "bottom"
+          ],
+          "properties": {
+            "left": {
+              "$ref": "#/$defs/TableBorder"
+            },
+            "top": {
+              "$ref": "#/$defs/TableBorder"
+            },
+            "right": {
+              "$ref": "#/$defs/TableBorder"
+            },
+            "bottom": {
+              "$ref": "#/$defs/TableBorder"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fill": {
+          "$ref": "#/$defs/Fill"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TableElement": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "role",
+        "description",
+        "frame",
+        "columns",
+        "rows",
+        "cells"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "table"
+        },
+        "metadata": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "placeholder": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "title"
+                },
+                {
+                  "type": "string",
+                  "const": "body"
+                },
+                {
+                  "type": "string",
+                  "const": "picture"
+                },
+                {
+                  "type": "string",
+                  "const": "slideNumber"
+                },
+                {
+                  "type": "string",
+                  "const": "footer"
+                },
+                {
+                  "type": "string",
+                  "const": "date"
+                }
+              ]
+            },
+            "sourceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "frame": {
+          "$ref": "#/$defs/Frame"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "width"
+            ],
+            "properties": {
+              "metadata": {
+                "$ref": "#/$defs/Metadata"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 51206400
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "height"
+            ],
+            "properties": {
+              "metadata": {
+                "$ref": "#/$defs/Metadata"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 51206400,
+                "description": "EMU (1 in = 914400, 1 pt = 12700)"
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableCell"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "TextBody": {
+      "type": "object",
+      "required": [
+        "insets",
+        "anchor",
+        "wrap",
+        "autofit",
+        "paragraphs"
+      ],
+      "properties": {
+        "insets": {
+          "type": "object",
+          "required": [
+            "left",
+            "top",
+            "right",
+            "bottom"
+          ],
+          "properties": {
+            "left": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "top": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "right": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            },
+            "bottom": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 51206400,
+              "description": "EMU (1 in = 914400, 1 pt = 12700)"
+            }
+          },
+          "additionalProperties": false
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "top"
+            },
+            {
+              "type": "string",
+              "const": "middle"
+            },
+            {
+              "type": "string",
+              "const": "bottom"
+            }
+          ]
+        },
+        "wrap": {
+          "type": "boolean"
+        },
+        "vertical": {
+          "enum": [
+            "horz",
+            "vert",
+            "vert270",
+            "eaVert",
+            "wordArtVert",
+            "mongolianVert",
+            "wordArtVertRtl"
+          ]
+        },
+        "autofit": {
+          "$ref": "#/$defs/Autofit"
+        },
+        "paragraphSpacingAtEdges": {
+          "type": "boolean"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paragraph"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "TextStyle": {
+      "type": "object",
+      "required": [
+        "lang",
+        "size",
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "baseline",
+        "characterSpacing",
+        "color",
+        "fonts"
+      ],
+      "properties": {
+        "kerning": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400000
+        },
+        "lang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 35
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 400000,
+          "description": "1/100 pt"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "caps": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "none"
+            },
+            {
+              "type": "string",
+              "const": "all"
+            },
+            {
+              "type": "string",
+              "const": "small"
+            }
+          ]
+        },
+        "underline": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "none"
+            },
+            {
+              "type": "string",
+              "const": "single"
+            },
+            {
+              "type": "string",
+              "const": "double"
+            }
+          ]
+        },
+        "strike": {
+          "type": "boolean"
+        },
+        "baseline": {
+          "type": "integer",
+          "minimum": -100000,
+          "maximum": 100000,
+          "description": "Thousandths of a percent (100000 = 100%)"
+        },
+        "characterSpacing": {
+          "type": "integer",
+          "minimum": -400000,
+          "maximum": 400000,
+          "description": "1/100 pt"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "fonts": {
+          "type": "object",
+          "required": [
+            "latin",
+            "eastAsian"
+          ],
+          "properties": {
+            "latin": {
+              "$ref": "#/$defs/FontRef"
+            },
+            "eastAsian": {
+              "$ref": "#/$defs/FontRef"
+            }
+          },
+          "additionalProperties": false
+        },
+        "link": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Theme": {
+      "type": "object",
+      "required": [
+        "name",
+        "colors",
+        "fonts"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "colors": {
+          "type": "object",
+          "required": [
+            "dk1",
+            "lt1",
+            "dk2",
+            "lt2",
+            "accent1",
+            "accent2",
+            "accent3",
+            "accent4",
+            "accent5",
+            "accent6",
+            "hlink",
+            "folHlink"
+          ],
+          "properties": {
+            "dk1": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "lt1": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "dk2": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "lt2": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent1": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent2": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent3": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent4": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent5": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "accent6": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "hlink": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            },
+            "folHlink": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{6}$",
+              "description": "Six uppercase hexadecimal digits, e.g. FF8800"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fonts": {
+          "type": "object",
+          "required": [
+            "major",
+            "minor"
+          ],
+          "properties": {
+            "major": {
+              "type": "object",
+              "required": [
+                "latin",
+                "eastAsian"
+              ],
+              "properties": {
+                "latin": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "eastAsian": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "minor": {
+              "type": "object",
+              "required": [
+                "latin",
+                "eastAsian"
+              ],
+              "properties": {
+                "latin": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "eastAsian": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,221 @@
+import { createChart } from "@ptica/extension-chart";
+import { PNG } from "pngjs";
+import { describe, expect, it } from "vitest";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createParagraph,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "../../packages/extension-office/src/model.ts";
+import {
+  assertSameSize,
+  compareBoxes,
+  compareLines,
+  comparePixels,
+  DEFAULT_LIMITS,
+  type PdfTextItem,
+  parseLimits,
+  slidePassed,
+  summarizeBoxes,
+} from "./compare.ts";
+
+const line = (text: string, y = 30, width = 50): PdfTextItem => ({ text, x: 10, y, width, height: 20 });
+const source = [line("ABC"), line("DEF", 60)];
+const compare = (other: PdfTextItem[]) => compareLines(source, other, DEFAULT_LIMITS);
+
+describe("一致判定", () => {
+  it("同じ行は合格し、同じ文字数の別の文章は一致にしない", () => {
+    expect(compare(source).issues).toEqual([]);
+    expect(compare([line("XYZ"), line("UVW", 60)]).breaksMatch).toBe(false);
+  });
+  it("文字が同じでも折り返しの位置が変われば一致にしない", () => {
+    const moved = compare([line("AB"), line("CDEF", 60)]);
+    expect(moved.breaksMatch).toBe(false);
+    expect(moved.issues).not.toEqual([]);
+    expect(compare([line("ABCDEF")]).breaksMatch).toBe(false);
+  });
+  it("全体の平行移動を検出する", () => {
+    const result = compare(source.map((l) => ({ ...l, x: l.x + 30, y: l.y + 30 })));
+    expect(result.pitchError).toBe(0);
+    expect(result.positionMax).toBe(30);
+    expect(result.issues).not.toEqual([]);
+    expect(result.xMax).toBe(30);
+    expect(result.yMax).toBe(30);
+    expect(result.lines.map((l) => [l.dx, l.dy, l.dPitch])).toEqual([
+      [-30, -30, null],
+      [-30, -30, 0],
+    ]);
+  });
+  it("文字列が違う行を未計測にし、項目別の集計でゼロ誤差に数えない", () => {
+    const reports = [compare(source), compare([line("XYZ")]), compare([line("ABC", 32), line("DEF", 64)])].map((r, i) => ({
+      elementId: String(i),
+      ...r,
+      passed: r.issues.length === 0,
+    }));
+    expect(reports[1]!.lines).toEqual([]);
+    const summary = summarizeBoxes(reports, DEFAULT_LIMITS);
+    expect(summary.total).toBe(3);
+    expect(summary.passed).toBe(1);
+    expect(summary.breaksMatched).toBe(2);
+    expect(summary.position).toEqual({ measured: 2, passed: 1, max: 4, mean: 2 });
+    expect(summary.pitch).toEqual({ measured: 2, passed: 1, max: 2, mean: 1 });
+    expect(summary.width.passed).toBe(2);
+  });
+  it("逆向きの幅の誤差を相殺しない", () => {
+    const result = compare([line("ABC", 30, 60), line("DEF", 60, 40)]);
+    expect(result.widthError).toBe(0);
+    expect(result.widthAbsMean).toBe(10);
+    expect(result.widthMax).toBe(10);
+    expect(result.issues).not.toEqual([]);
+  });
+  it("空行を比較前に捨てず、空行の欠落による後続の位置ずれも検出する", () => {
+    expect(compareLines([line("ABC"), line("", 60, 0), line("DEF", 90)], source, DEFAULT_LIMITS).breaksMatch).toBe(false);
+    expect(compare([line("ABC"), line("DEF", 90)]).pitchMax).toBe(30);
+  });
+  it("ページ数・寸法の違いを切り詰めず拒否する", () => {
+    expect(() => assertSameSize([6], [5], "ページ数")).toThrow();
+    expect(() => assertSameSize([1280, 720], [1280, 700], "画像サイズ")).toThrow();
+    expect(() => comparePixels(new PNG({ width: 10, height: 10 }), new PNG({ width: 10, height: 11 }))).toThrow();
+  });
+  it("許容値と不正な座標を検査する", () => {
+    expect(parseLimits({ widthPx: 2 }, DEFAULT_LIMITS).widthPx).toBe(2);
+    for (const v of [{ unknown: 1 }, { widthPx: -1 }, { pixelRatio: 2 }, { pitchPx: Infinity }, []]) {
+      expect(() => parseLimits(v, DEFAULT_LIMITS)).toThrow();
+    }
+    expect(compare([line("ABC", NaN), line("DEF", 60)]).issues).not.toEqual([]);
+    expect(slidePassed([], [], 0.02, DEFAULT_LIMITS)).toBe(false);
+    expect(slidePassed([], [], NaN, DEFAULT_LIMITS)).toBe(false);
+  });
+});
+
+describe("測定対象の欠落", () => {
+  function setup() {
+    const deck = createEmptyDeck();
+    const box = createTextBox("b", createFrame(0, 0, 952500, 952500), createTextBody([createParagraph([createTextRun("ABC")])]));
+    deck.slides.push(createSlide("s", [box]));
+    const layout = [{ elementId: "b", paragraphs: [], overflow: false }];
+    return { deck, box, layout };
+  }
+  it("観測した位置ずれと、空行・対応付けの制約を別々に記録する", () => {
+    const { deck, box, layout } = setup();
+    const compare = () => compareBoxes(deck, 0, layout, [line("ABC", 32)], [line("ABC", 30)], 1280, DEFAULT_LIMITS).boxes[0]!;
+    expect(compare()).toMatchObject({ passed: false, differences: ["position"], measurementIssues: [] });
+    box.text!.paragraphs.push(createParagraph([]));
+    expect(compare()).toMatchObject({ passed: false, differences: ["position"], measurementIssues: ["trailing-empty-line"] });
+    deck.slides[0]!.elements.push({ ...box, id: "overlap" });
+    expect(compare().measurementIssues).toContain("ambiguous-assignment");
+    expect(compare().differences).not.toContain("position");
+  });
+  it("同じ本文の折り返し差と参照本文が異なる場合を区別する", () => {
+    const { deck, box, layout } = setup();
+    box.text!.paragraphs = [createParagraph([createTextRun("ABCDEF")])];
+    const wrapping = compareBoxes(deck, 0, layout, source, [line("ABCDEF")], 1280, DEFAULT_LIMITS).boxes[0]!;
+    expect(wrapping.differences).toEqual(["line-breaks"]);
+    expect(wrapping.measurementIssues).toEqual([]);
+    const changed = compareBoxes(deck, 0, layout, source, [line("OTHER")], 1280, DEFAULT_LIMITS).boxes[0]!;
+    expect(changed.measurementIssues).toContain("reference-text-mismatch");
+    expect(changed.differences).not.toContain("line-breaks");
+  });
+  it("グラフの枠の中の文字はテキストボックスへ割り当てず、要素の領域で比べる", () => {
+    const { deck, layout } = setup();
+    deck.slides[0]!.elements.push(
+      createChart("c", createFrame(1905000, 0, 1905000, 952500), {
+        kind: "bar",
+        title: "",
+        categories: ["A"],
+        series: [{ name: "系列", values: [1], color: { kind: "rgb", value: "000000" } }],
+      }),
+    );
+    // グラフの枠（x 200〜400px）の中の目盛りの文字。
+    const tick = { text: "10", x: 250, y: 30, width: 10, height: 20 };
+    const result = compareBoxes(deck, 0, layout, [line("ABC"), tick], [line("ABC"), tick], 1280, DEFAULT_LIMITS);
+    expect(result.issues).toEqual([]);
+    expect(result.boxes[0]!.passed).toBe(true);
+  });
+  it("両側の PDF で同じ文字が欠落しても文書と照合して検出する", () => {
+    const { deck, box, layout } = setup();
+    box.text!.paragraphs = [createParagraph([createTextRun("ABC DEF")])];
+    const result = compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS);
+    expect(result.boxes[0]!.passed).toBe(false);
+    expect(result.boxes[0]!.issues).toContain("Web の PDF の文字列が文書と一致しません");
+  });
+  it("箇条書きの本文も文書と照合し、両側で同じ欠落を合格にしない", () => {
+    const { deck, box, layout } = setup();
+    box.text!.paragraphs = [createParagraph([createTextRun("ABC DEF")], { bullet: { kind: "char", char: "•", size: 100000 } })];
+    expect(compareBoxes(deck, 0, layout, [line("• ABC DEF")], [line("• ABC DEF")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(true);
+    const result = compareBoxes(deck, 0, layout, [line("• ABC")], [line("• ABC")], 1280, DEFAULT_LIMITS);
+    expect(result.boxes[0]!.passed).toBe(false);
+    expect(result.boxes[0]!.issues).toContain("Web の PDF の文字列が文書と一致しません");
+  });
+  it("重なったボックスへの曖昧な割り当てを報告する", () => {
+    const { deck, box, layout } = setup();
+    deck.slides[0]!.elements.push({ ...box, id: "overlap" });
+    const result = compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS);
+    expect(result.issues.some((issue) => issue.includes("一意に割り当てられません"))).toBe(true);
+  });
+  it("枠の右端にぶら下がる単独の句読点も、本文のボックスに割り当てる", () => {
+    const { deck, box, layout } = setup();
+    box.text!.paragraphs = [createParagraph([createTextRun("ABC。")])];
+    const items = [line("ABC", 30, 90), { ...line("。", 30, 20), x: 100 }];
+    const result = compareBoxes(deck, 0, layout, items, items, 1280, DEFAULT_LIMITS, [
+      { slideId: "s", elementId: "b", text: "。", edge: "end" },
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.boxes[0]!.passed).toBe(true);
+    expect(result.boxes[0]!.anchors[0]!.ours?.x).toBe(120);
+    const reordered = compareBoxes(deck, 0, layout, [...items].reverse(), items, 1280, DEFAULT_LIMITS, [
+      { slideId: "s", elementId: "b", text: "。", edge: "end" },
+    ]);
+    expect(reordered.boxes[0]!.passed).toBe(true);
+  });
+  it("DOM と PDF の欠落、文字あふれを合格にしない", () => {
+    const { deck, layout } = setup();
+    expect(compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(true);
+    expect(compareBoxes(deck, 0, [], [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
+    expect(compareBoxes(deck, 0, layout, [], [], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
+    expect(compareBoxes(deck, 0, [{ ...layout[0]!, overflow: true }], source, source, 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
+  });
+  it("グループ内も検査し、変形した文字と末尾空行は未検証として返す", () => {
+    const { deck, box, layout } = setup();
+    deck.slides[0]!.elements = [createGroup("g", [box])];
+    expect(compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(true);
+    deck.slides[0]!.elements[0]!.frame.rot = 60000;
+    expect(compareBoxes(deck, 0, layout, source, source, 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
+    deck.slides[0]!.elements = [box];
+    box.text!.paragraphs.push(createParagraph([]));
+    expect(compareBoxes(deck, 0, layout, source, source, 1280, DEFAULT_LIMITS).boxes[0]!.issues).toContain(
+      "末尾の空行は PDF から検証できません",
+    );
+  });
+});
+
+it("表の各セルを別々に照合し、隣のセルの同じ文字で欠落を埋め合わせない", () => {
+  const deck = createEmptyDeck();
+  const table = createTable("table", createFrame(0, 0, 1905000, 952500), 1, 2);
+  for (const cell of table.cells) cell.text = createTextBody([createParagraph([createTextRun("ABC")])]);
+  deck.slides.push(createSlide("s", [table]));
+  const layout = table.cells.map((c) => ({ elementId: table.id, cellId: c.id, paragraphs: [], overflow: false }));
+  const items = [line("ABC"), { ...line("ABC"), x: 110 }];
+  const report = compareBoxes(deck, 0, layout, items, items, 1280, DEFAULT_LIMITS);
+  expect(report.issues).toEqual([]);
+  expect(report.boxes.map((b) => b.passed)).toEqual([true, true]);
+  const missing = compareBoxes(deck, 0, layout, items.slice(0, 1), items.slice(0, 1), 1280, DEFAULT_LIMITS);
+  expect(missing.boxes.map((b) => b.passed)).toEqual([true, false]);
+  expect(compareBoxes(deck, 0, layout.slice(0, 1), items, items, 1280, DEFAULT_LIMITS).boxes[1]!.passed).toBe(false);
+});
+
+it("非表示番号を文字の欠落と誤認せず、誤って描かれた番号は検出する", () => {
+  const deck = createEmptyDeck();
+  const number = createTextBox("number", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("1")])]));
+  number.pageNumber = { visible: false };
+  deck.slides = [createSlide("s", [number])];
+  const hidden = compareBoxes(deck, 0, [], [], [], 1280, DEFAULT_LIMITS);
+  expect(hidden.boxes).toEqual([]);
+  expect(hidden.issues).toEqual([]);
+  expect(compareBoxes(deck, 0, [], [line("1")], [], 1280, DEFAULT_LIMITS).issues.length).toBeGreaterThan(0);
+});

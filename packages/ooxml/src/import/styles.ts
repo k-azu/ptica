@@ -1,0 +1,341 @@
+import {
+  type Color,
+  createEmptyDeck,
+  type Fill,
+  type FontRef,
+  type Line,
+  PATTERN_PRESETS,
+  type PatternPreset,
+  type Theme,
+  type ThemeColorName,
+} from "@ptica/core/engine";
+import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
+import { a, bool, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
+import type { PptxPackage } from "./index.ts";
+import { expandedName, NS, requiredAttribute, type XmlNode } from "./xml.ts";
+
+export function related(pkg: PptxPackage, part: string, kind: string): string | undefined {
+  return [...pkg.relationships(part).values()].find((r) => !r.external && r.type === `${NS.relationships}/${kind}`)?.target;
+}
+
+const sourceParts = new WeakMap<XmlNode, string>();
+
+/**
+ * マスターで継承する入力枠の種類。マスターが持つのは title・body・dt・ftr・sldNum だけで、
+ * ctrTitle は title、subTitle・obj と内容の入力枠（pic・tbl・chart など）は body から継承する。
+ * subTitle が body を継承しないと、副題の文字がマスターの本文の書式を失う。
+ */
+export function masterPlaceholderType(type: string | undefined): "title" | "body" | "dt" | "ftr" | "sldNum" {
+  if (type === "title" || type === "ctrTitle") return "title";
+  if (type === "dt" || type === "ftr" || type === "sldNum") return type;
+  return "body";
+}
+
+/** スライドに1つしか置かない種類。idx が一致しないときは、この種類に限ってレイアウトを種類で探す。 */
+const SINGLE_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "dt", "ftr", "sldNum"]);
+
+export class Styles {
+  image: (part: string, rid: string | undefined) => string | undefined = () => undefined;
+  /** スライドで表示する番号（開始番号から数えた位置）。マスター・レイアウトでは未定義。 */
+  slideNumber: number | undefined;
+  /** 自動の日付として保持する枠の本文を読む間はtrue。フィールドの文字化を診断しない。 */
+  dateFieldSlot = false;
+  sourcePart(node: XmlNode): string {
+    return sourceParts.get(node) ?? this.part;
+  }
+  readonly theme: Theme;
+  readonly colorMap: Record<string, string>;
+  readonly layout: XmlNode | undefined;
+  readonly master: XmlNode | undefined;
+  readonly layoutPart: string | undefined;
+  readonly masterPart: string | undefined;
+  readonly themeRoot: XmlNode | undefined;
+  private readonly layoutByIndex = new Map<number, XmlNode>();
+  private readonly layoutByType = new Map<string, XmlNode>();
+  private readonly masterByType = new Map<string, XmlNode>();
+  readonly pkg: PptxPackage;
+  readonly part: string;
+  constructor(pkg: PptxPackage, part: string, slide: XmlNode, layoutPart?: string, masterPart?: string) {
+    this.pkg = pkg;
+    this.part = part;
+    this.layoutPart = layoutPart ?? related(pkg, part, "slideLayout");
+    this.layout = this.layoutPart ? pkg.xml(this.layoutPart) : undefined;
+    this.masterPart = masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
+    this.master = this.masterPart ? pkg.xml(this.masterPart) : undefined;
+    const themePart = (this.masterPart && related(pkg, this.masterPart, "theme")) || related(pkg, pkg.presentationPart, "theme");
+    this.themeRoot = themePart ? pkg.xml(themePart) : undefined;
+    for (const source of [pkg.presentationPart, this.masterPart, this.layoutPart, part])
+      if (source) this.registerSource(pkg.xml(source), source);
+    this.theme = createEmptyDeck().theme;
+    this.colorMap = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2", ...p(this.master, "clrMap")?.attributes };
+    const masterMap = { ...this.colorMap };
+    for (const root of [this.layout, slide]) {
+      if (a(p(root, "clrMapOvr"), "masterClrMapping")) Object.assign(this.colorMap, masterMap);
+      const over = a(p(root, "clrMapOvr"), "overrideClrMapping");
+      if (over) Object.assign(this.colorMap, over.attributes);
+    }
+    const te = a(this.themeRoot, "themeElements");
+    for (const n of nodes(a(te, "clrScheme"))) {
+      if (!Object.hasOwn(this.theme.colors, n.name)) continue;
+      const c = nodes(n)[0];
+      const rgb = c?.name === "sysClr" ? (c.attributes.lastClr ?? systemColor(c.attributes.val)) : c?.attributes.val;
+      if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) this.theme.colors[n.name as ThemeColorName] = rgb.toUpperCase();
+    }
+    this.theme.name = this.themeRoot?.attributes.name ?? "インポート";
+    for (const [key, tag] of [
+      ["major", "majorFont"],
+      ["minor", "minorFont"],
+    ] as const) {
+      const font = a(a(te, "fontScheme"), tag);
+      this.theme.fonts[key].latin = a(font, "latin")?.attributes.typeface || this.theme.fonts[key].latin;
+      this.theme.fonts[key].eastAsian =
+        a(font, "ea")?.attributes.typeface ||
+        nodes(font).find((n) => n.name === "font" && n.attributes.script === "Jpan")?.attributes.typeface ||
+        this.theme.fonts[key].eastAsian;
+    }
+    for (const n of nodes(shapeTree(this.layout))) {
+      const ph = placeholder(n);
+      if (!ph) continue;
+      this.layoutByIndex.set(number(ph.attributes.idx, 0, this.layoutPart!), n);
+      const type = ph.attributes.type ?? "obj";
+      if (!this.layoutByType.has(type)) this.layoutByType.set(type, n);
+    }
+    for (const n of nodes(shapeTree(this.master))) {
+      const ph = placeholder(n);
+      if (ph) this.masterByType.set(ph.attributes.type ?? "obj", n);
+    }
+    for (const source of [part, this.layoutPart])
+      if (source && related(pkg, source, "themeOverride")) this.warn("unsupported-theme-override", "テーマの上書きは未対応です");
+  }
+  registerSource(node: XmlNode, part: string): void {
+    if (sourceParts.has(node)) return;
+    sourceParts.set(node, part);
+    for (const c of nodes(node)) this.registerSource(c, part);
+  }
+  warn(code: string, message: string): void {
+    this.pkg.diagnostics.add(code, message, this.pkg.diagnostics.location?.part ?? this.part, "approximated");
+  }
+  chain(node: XmlNode): XmlNode[] {
+    const ph = placeholder(node);
+    if (!ph) return [node];
+    const own = ph.attributes.type;
+    // idx が優先。一致しなければ、1枚に1つの種類だけ種類で探す（title と ctrTitle は同じ枠）。
+    const layout =
+      this.layoutByIndex.get(number(ph.attributes.idx, 0, this.part)) ??
+      (own && SINGLE_PLACEHOLDERS.has(own)
+        ? (this.layoutByType.get(own) ??
+          (own === "ctrTitle" ? this.layoutByType.get("title") : own === "title" ? this.layoutByType.get("ctrTitle") : undefined))
+        : undefined);
+    const type = masterPlaceholderType((layout && placeholder(layout)?.attributes.type) ?? own ?? "obj");
+    const master =
+      nodes(shapeTree(this.master)).find(
+        (n) => placeholder(n)?.attributes.idx === ph.attributes.idx && masterPlaceholderType(placeholder(n)?.attributes.type) === type,
+      ) ?? this.masterByType.get(type);
+    return [...new Set([master, layout, node].filter((n): n is XmlNode => !!n))];
+  }
+  font(value: string | undefined, _eastAsian: boolean, major = false): FontRef {
+    const theme = value?.startsWith("+mj-") ? "major" : value?.startsWith("+mn-") ? "minor" : major ? "major" : "minor";
+    return value && !value.startsWith("+") ? { kind: "name", value } : { kind: "theme", value: theme };
+  }
+  color(parent: XmlNode | undefined, fallback = "000000", ph?: Color): Color {
+    const c = nodes(parent).find(
+      (n) => n.namespace === NS.drawing && ["srgbClr", "sysClr", "schemeClr", "prstClr", "scrgbClr", "hslClr"].includes(n.name),
+    );
+    if (!c) return { kind: "rgb", value: fallback };
+    let value = c.attributes.val ?? "";
+    let alpha = 100000;
+    let base: Color | undefined;
+    if (c.name === "schemeClr") {
+      if (value === "phClr" && ph) {
+        base = ph;
+        value = ph.kind === "rgb" ? ph.value : this.theme.colors[ph.value];
+        alpha = ph.alpha ?? 100000;
+      } else {
+        const name = (this.colorMap[value] ?? value) as ThemeColorName;
+        if (Object.hasOwn(this.theme.colors, name)) base = { kind: "theme", value: name };
+        value = this.theme.colors[name] ?? fallback;
+      }
+    } else if (c.name === "sysClr") value = c.attributes.lastClr ?? systemColor(c.attributes.val) ?? fallback;
+    else if (c.name === "prstClr") {
+      const preset = presetColor(c.attributes.val);
+      if (!preset) this.warn("unsupported-color", "未知の名前付きの色を既定色で近似しました");
+      value = preset ?? fallback;
+    } else if (c.name === "hslClr") value = hslColor(c, this.part);
+    else if (c.name === "scrgbClr") value = scrgbColor(c, this.part);
+    else if (c.name !== "srgbClr") {
+      this.warn("unsupported-color", "未対応の色を既定色で近似しました");
+      value = fallback;
+    }
+    if (!/^[0-9a-f]{6}$/i.test(value)) {
+      this.warn("invalid-color", "色が不正なため既定色を使いました");
+      value = fallback;
+    }
+    return transformColor(value, alpha, c, this.part, () => this.warn("unsupported-color-transform", "未対応の色変換を省略しました"), base);
+  }
+  /** part は画像の参照を解決する部品。テーマの塗りのように解決できないときは省く。 */
+  fill(node: XmlNode | undefined, fallback: Fill = { kind: "none" }, ph?: Color, groupFill?: Fill, part?: string): Fill {
+    const fill = nodes(node).find(
+      (n) => n.namespace === NS.drawing && ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].includes(n.name),
+    );
+    if (!fill) return fallback;
+    if (fill.name === "noFill") return { kind: "none" };
+    if (fill.name === "solidFill") return { kind: "solid", color: this.color(fill, "000000", ph) };
+    if (fill.name === "grpFill" && groupFill) return groupFill;
+    if (fill.name === "blipFill" && part) {
+      const blip = a(fill, "blip");
+      const assetId = this.image(part, blip?.attributes[expandedName(NS.relationships, "embed")]);
+      if (assetId) {
+        const tile = a(fill, "tile");
+        const alpha = a(blip, "alphaModFix");
+        if (nodes(blip).some((n) => !["extLst", "alphaModFix"].includes(n.name)))
+          this.warn("unsupported-image-effect", "未対応の画像効果を省略しました");
+        const rect = a(fill, "srcRect")?.attributes;
+        const side = (key: string) => number(rect?.[key], 0, this.part);
+        const crop = { left: side("l"), top: side("t"), right: side("r"), bottom: side("b") };
+        const usable = crop.left + crop.right < 100000 && crop.top + crop.bottom < 100000;
+        const image: Extract<Fill, { kind: "image" }> = {
+          kind: "image",
+          assetId,
+          crop: usable ? crop : { left: 0, top: 0, right: 0, bottom: 0 },
+        };
+        if (alpha) image.alpha = Math.round(percentage(alpha.attributes.amt ?? "100000", part) * 100000);
+        if (tile)
+          image.tile = {
+            x: number(tile.attributes.tx, 0, part),
+            y: number(tile.attributes.ty, 0, part),
+            scaleX: Math.round(percentage(tile.attributes.sx ?? "100000", part) * 100000),
+            scaleY: Math.round(percentage(tile.attributes.sy ?? "100000", part) * 100000),
+            alignment: (tile.attributes.algn ?? "tl") as NonNullable<typeof image.tile>["alignment"],
+            flip: (tile.attributes.flip ?? "none") as NonNullable<typeof image.tile>["flip"],
+          };
+        return image;
+      }
+    }
+    if (fill.name === "pattFill") {
+      const preset = fill.attributes.prst ?? "pct5";
+      if (!(PATTERN_PRESETS as readonly string[]).includes(preset)) {
+        this.warn("unsupported-fill", "未知の柄を前景の色で塗りました");
+        return { kind: "solid", color: this.color(a(fill, "fgClr"), "000000", ph) };
+      }
+      // 色の省略時は前景が黒、背景が白（ECMA-376 20.1.8.47）。
+      return {
+        kind: "pattern",
+        preset: preset as PatternPreset,
+        foreground: this.color(a(fill, "fgClr"), "000000", ph),
+        background: this.color(a(fill, "bgClr"), "FFFFFF", ph),
+      };
+    }
+    if (fill.name === "gradFill") {
+      const inherited = fallback.kind === "gradient" ? fallback : undefined;
+      const list = a(fill, "gsLst");
+      const stops = list
+        ? nodes(list)
+            .filter((n) => n.namespace === NS.drawing && n.name === "gs")
+            .map((stop) => ({
+              position: Math.round(percentage(requiredAttribute(stop, "pos", this.part), this.part) * 100000),
+              color: this.color(stop, "000000", ph),
+            }))
+        : (inherited?.stops ?? [
+            { position: 0, color: { kind: "rgb" as const, value: "000000" } },
+            { position: 100000, color: { kind: "rgb" as const, value: "FFFFFF" } },
+          ]);
+      if (stops.length >= 2 && stops.length <= 256) {
+        const tile = a(fill, "tileRect");
+        const relativeRect = (attributes: Record<string, string>) => {
+          const side = (key: string) => Math.round(percentage(attributes[key] ?? "0", this.part) * 100000);
+          return { left: side("l"), top: side("t"), right: side("r"), bottom: side("b") };
+        };
+        const tileRect = tile ? relativeRect(tile.attributes) : inherited?.tileRect;
+        const rotWithShape = bool(fill.attributes.rotWithShape, inherited?.rotWithShape ?? true);
+        const flip = fill.attributes.flip ?? inherited?.flip ?? "none";
+        if (!rotWithShape)
+          this.warn("approximated-gradient", "グラデーションの固定方向を保持しましたが、描画は図形と回転する方向に近似しました");
+        if (tileRect && (tileRect.left + tileRect.right >= 100000 || tileRect.top + tileRect.bottom >= 100000))
+          this.warn("approximated-gradient", "大きさが0以下のグラデーション基準矩形を保持しましたが、描画は図形全体に近似しました");
+        if (!["none", "x", "y", "xy"].includes(flip))
+          this.warn("approximated-gradient", "未知のグラデーション反転を反転なしに近似しました");
+        const lin = a(fill, "lin");
+        const pathNode = a(fill, "path");
+        // lin・path のどちらもないときは参照元の形を引き継ぐ。
+        let path = lin ? undefined : inherited?.path;
+        if (pathNode) {
+          const kind = pathNode.attributes.path ?? "circle";
+          const rect = a(pathNode, "fillToRect")?.attributes ?? {};
+          path = {
+            kind: (["circle", "rect", "shape"].includes(kind) ? kind : "circle") as "circle",
+            focus: relativeRect(rect),
+          };
+          if (!["circle", "rect", "shape"].includes(kind))
+            this.warn("approximated-gradient", "未知のグラデーション種類を円形に近似しました");
+        }
+        return {
+          kind: "gradient",
+          angle: number(lin?.attributes.ang, inherited?.angle ?? 0, this.part),
+          scaled: bool(lin?.attributes.scaled, inherited?.scaled ?? false),
+          stops: stops.toSorted((a, b) => a.position - b.position),
+          ...(tileRect && Object.values(tileRect).some((v) => v !== 0) ? { tileRect } : {}),
+          ...(flip !== "none" && ["x", "y", "xy"].includes(flip) ? { flip: flip as "x" | "y" | "xy" } : {}),
+          ...(!rotWithShape ? { rotWithShape: false } : {}),
+          ...(path ? { path } : {}),
+        };
+      }
+    }
+    this.warn("unsupported-fill", "未対応の塗りを単純化しました");
+    const stop = nodes(a(fill, "gsLst"))[0];
+    return stop ? { kind: "solid", color: this.color(stop, "FFFFFF", ph) } : fallback;
+  }
+  line(node: XmlNode | undefined, fallback: Line = { kind: "none" }, ph?: Color): Line {
+    if (!node) return fallback;
+    if (a(node, "noFill")) return { kind: "none" };
+    const fill = this.fill(
+      node,
+      fallback.kind === "solid" ? { kind: "solid", color: fallback.color } : { kind: "solid", color: { kind: "rgb", value: "000000" } },
+      ph,
+    );
+    if (fill.kind === "none") return { kind: "none" };
+    if (fill.kind === "gradient") this.warn("unsupported-line-fill", "線のグラデーションを先頭の色で近似しました");
+    if (fill.kind === "pattern") this.warn("unsupported-line-fill", "線の柄を前景の色で近似しました");
+    if (fill.kind === "image") return fallback;
+    const dash = a(node, "prstDash")?.attributes.val ?? (fallback.kind === "solid" ? fallback.dash : "solid");
+    const end = (tag: "headEnd" | "tailEnd"): Extract<Line, { kind: "solid" }>["headEnd"] => {
+      const attr = a(node, tag)?.attributes;
+      const type = attr?.type ?? (fallback.kind === "solid" ? fallback[tag].type : "none");
+      const width = attr?.w ?? (fallback.kind === "solid" ? fallback[tag].width : "med");
+      const length = attr?.len ?? (fallback.kind === "solid" ? fallback[tag].length : "med");
+      return {
+        type: (["none", "triangle", "arrow", "stealth", "diamond", "oval"].includes(type) ? type : "none") as "none",
+        width: (["sm", "med", "lg"].includes(width) ? width : "med") as "med",
+        length: (["sm", "med", "lg"].includes(length) ? length : "med") as "med",
+      };
+    };
+    if (!["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash))
+      this.warn("unsupported-line", "未対応の線種を実線にしました");
+    return {
+      kind: "solid",
+      color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,
+      width: number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part),
+      dash: (["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash) ? dash : "solid") as "solid",
+      headEnd: end("headEnd"),
+      tailEnd: end("tailEnd"),
+    };
+  }
+  matrix(ref: XmlNode | undefined, line = false): { node: XmlNode | undefined; color: Color } {
+    const index = number(ref?.attributes.idx, 0, this.part);
+    const fmt = a(a(this.themeRoot, "themeElements"), "fmtScheme");
+    const list = a(fmt, line ? "lnStyleLst" : index >= 1001 ? "bgFillStyleLst" : "fillStyleLst");
+    return { node: nodes(list)[index - (!line && index >= 1001 ? 1001 : 1)], color: this.color(ref) };
+  }
+  background(slide: XmlNode, roots = [this.master, this.layout, slide]): Fill {
+    let result: Fill = { kind: "solid", color: { kind: "rgb", value: "FFFFFF" } };
+    for (const root of roots) {
+      const bg = p(p(root, "cSld"), "bg");
+      if (p(bg, "bgPr")) result = this.fill(p(bg, "bgPr"), result, undefined, undefined, root && this.sourcePart(root));
+      const ref = p(bg, "bgRef");
+      if (ref) {
+        const item = this.matrix(ref);
+        if (item.node) result = this.fill({ ...item.node, children: [item.node] }, result, item.color);
+      }
+    }
+    return result;
+  }
+}

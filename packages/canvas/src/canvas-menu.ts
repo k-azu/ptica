@@ -1,0 +1,204 @@
+import {
+  addConnector,
+  align,
+  changeTableAxis,
+  clearTableCells,
+  distribute,
+  distributeTableAxis,
+  duplicateElements,
+  fitImage,
+  fitTableRows,
+  groupElements,
+  isConnectionTarget,
+  mergeTableCells,
+  type Operation,
+  reorderElements,
+  splitTableCell,
+  ungroupElements,
+} from "@ptica/core/engine";
+import { measureTableCellHeights } from "@ptica/renderer/adapter";
+import type { CanvasInternals } from "./canvas-internals.ts";
+import type { MenuItem } from "./context-menu.ts";
+import type { SlideCanvas } from "./slide-canvas.ts";
+
+/** 右クリックメニューの既定の項目。 */
+export class CanvasMenu {
+  private readonly _h: CanvasInternals;
+  private readonly _c: SlideCanvas;
+
+  constructor(internals: CanvasInternals) {
+    this._h = internals;
+    this._c = internals.canvas;
+  }
+
+  items(): (MenuItem | null)[] {
+    const deck = this._c.editor.deck,
+      slide = deck.slides[this._c.slideIndex];
+    const ids = this._c.selection.slice(),
+      elements = slide?.elements.filter((el) => ids.includes(el.id)) ?? [];
+    const single = elements.length === 1 ? elements[0] : undefined;
+    const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
+      label,
+      disabled,
+      run: () => this._c.editStructure(run, label),
+    });
+    const items: (MenuItem | null)[] = [
+      { label: "元に戻す", disabled: !this._c.editor.canUndo, run: () => this._c.undo() },
+      { label: "やり直し", disabled: !this._c.editor.canRedo, run: () => this._c.redo() },
+      null,
+      { label: "要素を切り取り", disabled: !ids.length, run: () => this._c.clipboard.copySelection(true) },
+      { label: "要素をコピー", disabled: !ids.length, run: () => this._c.clipboard.copySelection() },
+      { label: "画像としてコピー", disabled: !ids.length, run: () => this._c.clipboard.copyImage("selection") },
+      {
+        label: "要素を貼り付け",
+        disabled: !this._c.clipboard.elementClipboard || !slide,
+        run: () => this._c.clipboard.pasteElements(this._c.clipboard.elementClipboard!),
+      },
+      action("要素を複製", () => duplicateElements(this._c.editor.deck, ids), !ids.length),
+      action("要素を削除", () => ids.map((elementId) => ({ type: "deleteElement", elementId })), !ids.length),
+      { label: "すべて選択", disabled: !slide?.elements.length, run: () => this._c.select(slide!.elements.map((el) => el.id)) },
+    ];
+    const chrome = this._h.chrome();
+    if (!ids.length)
+      return [
+        ...items,
+        null,
+        { label: "テキストを挿入", run: () => this._c.insertBasic("text") },
+        ...(chrome.openShapeGallery ? [{ label: "図形を挿入", run: () => chrome.openShapeGallery?.() }] : []),
+        { label: "画像を挿入", run: () => this._c.chooseImage() },
+        { label: "表を挿入", run: () => this._c.insertTable() },
+        ...(chrome.openSlideSettings
+          ? [{ label: "スライドの設定（レイアウト・背景・配色・ページ番号）", run: () => chrome.openSlideSettings?.() }]
+          : []),
+      ];
+    items.push(
+      null,
+      {
+        label: "重なり順",
+        children: [
+          action("最前面へ", () => reorderElements(this._c.editor.deck, ids, "front")),
+          action("前面へ", () => this._stepOrder(ids, 1)),
+          action("背面へ", () => this._stepOrder(ids, -1)),
+          action("最背面へ", () => reorderElements(this._c.editor.deck, ids, "back")),
+        ],
+      },
+      {
+        label: "整列",
+        children: [
+          ...(
+            [
+              ["left", "左揃え"],
+              ["center", "左右中央揃え"],
+              ["right", "右揃え"],
+              ["top", "上揃え"],
+              ["middle", "上下中央揃え"],
+              ["bottom", "下揃え"],
+            ] as const
+          ).map(([edge, label]) =>
+            action(label, () => align(this._c.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined)),
+          ),
+          action("左右に等間隔", () => distribute(this._c.editor.deck, ids, "horizontal"), ids.length < 3),
+          action("上下に等間隔", () => distribute(this._c.editor.deck, ids, "vertical"), ids.length < 3),
+        ],
+      },
+      action("グループ化", () => groupElements(this._c.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
+      action("グループ解除", () => ungroupElements(this._c.editor.deck, ids), !elements.every((el) => el.type === "group")),
+    );
+    if (elements.length === 2 && elements.every(isConnectionTarget))
+      items.push(
+        action("図形を矢印で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
+        action("自動折れ線で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto")),
+      );
+    if (single?.type === "shape" && single.pageNumber)
+      items.push(
+        ...(chrome.openSlideSettings ? [{ label: "ページ番号の設定", run: () => chrome.openSlideSettings?.("page-numbering") }] : []),
+        action("通常の文字に変換", () => [{ type: "setElementProps", elementId: single.id, props: { pageNumber: null } }]),
+      );
+    if (single?.type === "shape" && single.text && !single.pageNumber)
+      items.push({ label: "テキストを編集", run: () => this._c.startEditing(single.id) });
+    if (single?.type === "image")
+      items.push({
+        label: "画像",
+        children: [
+          { label: "画像を差し替え", run: () => this._c.chooseImage(single.id) },
+          {
+            label: "トリミング",
+            run: () => {
+              this._c.setCropping(single.id);
+            },
+          },
+          action("画像全体を表示", () => fitImage(this._c.editor.deck, single.id, "contain")),
+          action("枠いっぱいに表示", () => fitImage(this._c.editor.deck, single.id, "cover")),
+        ],
+      });
+    if (single?.type === "table") {
+      const selected = this._h.selectedTable(),
+        range = selected?.range,
+        cell = single.cells.find((c) => c.id === this._c.cellSelection?.focus);
+      const children: (MenuItem | null)[] = [
+        action("内容に合わせて行高を調整", () =>
+          fitTableRows(
+            this._c.editor.deck,
+            single.id,
+            measureTableCellHeights(this._c.themedDeck(), single, { document: this._h.doc }),
+            "fit",
+          ),
+        ),
+        action("行高を均等に", () =>
+          distributeTableAxis(
+            this._c.editor.deck,
+            single.id,
+            "row",
+            range?.row ?? 0,
+            range?.rowSpan ?? single.rows.map((r) => r.height).length,
+          ),
+        ),
+        action("列幅を均等に", () =>
+          distributeTableAxis(
+            this._c.editor.deck,
+            single.id,
+            "column",
+            range?.column ?? 0,
+            range?.columnSpan ?? single.columns.map((c) => c.width).length,
+          ),
+        ),
+      ];
+      if (range && cell) {
+        children.push(
+          null,
+          { label: "セルの文字を編集", run: () => this._c.startEditing(single.id, undefined, cell.id) },
+          action("セルの内容を消去", () => clearTableCells(this._c.editor.deck, single.id, range)),
+          action("セルを結合", () => mergeTableCells(this._c.editor.deck, single.id, range), this._h.selectedCells(single).length < 2),
+          action("結合を解除", () => splitTableCell(this._c.editor.deck, single.id, cell.id), cell.rowSpan === 1 && cell.columnSpan === 1),
+        );
+        for (const [axis, label, index, span, count] of [
+          ["row", "行", cell.row, cell.rowSpan, single.rows.map((r) => r.height).length],
+          ["column", "列", cell.column, cell.columnSpan, single.columns.map((c) => c.width).length],
+        ] as const)
+          children.push(
+            action(`${label}を前に追加`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index, "insert")),
+            action(`${label}を後に追加`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index + span, "insert")),
+            action(`${label}を削除`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index, "delete"), count <= 1),
+          );
+      }
+      items.push({ label: "表・セル", children });
+    }
+    if (chrome.openFormatPanel) items.push({ label: "書式を設定", run: () => chrome.openFormatPanel?.() });
+    return items;
+  }
+
+  private _stepOrder(ids: string[], direction: -1 | 1): Operation[] {
+    const slide = this._c.editor.deck.slides[this._c.slideIndex]!;
+    const order = slide.elements.map((el) => el.id),
+      selected = new Set(ids),
+      operations: Operation[] = [];
+    for (let i = direction === 1 ? order.length - 2 : 1; direction === 1 ? i >= 0 : i < order.length; i -= direction) {
+      const id = order[i]!,
+        adjacent = i + direction;
+      if (!selected.has(id) || selected.has(order[adjacent]!)) continue;
+      operations.push({ type: "moveElement", elementId: id, slideId: slide.id, parentId: null, index: adjacent });
+      [order[i], order[adjacent]] = [order[adjacent]!, id];
+    }
+    return operations;
+  }
+}

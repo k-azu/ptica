@@ -1,0 +1,59 @@
+{
+  "name": "@ptica/extension-bar-chart",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./renderer": "./src/renderer.ts",
+    "./ui": "./src/ui.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "typebox": "1.4.3",
+    "fflate": "0.8.3",
+    "@ptica/drawingml": "workspace:*",
+    "@ptica/extension-chart": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/document": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/sdk": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ptica/editor-ui": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/editor-ui": {
+      "optional": true
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./renderer": {
+        "types": "./dist/renderer.d.ts",
+        "default": "./dist/renderer.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
+      },
+      "./host": {
+        "types": "./dist/host.d.ts",
+        "default": "./dist/host.js"
+      }
+    }
+  }
+}

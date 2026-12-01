@@ -1,0 +1,208 @@
+// Run named verification suites and validate PPTX files produced by the current run.
+// Use `pnpm verify --list` to see the suites or `pnpm verify sdk` to run one.
+
+import { spawnSync } from "node:child_process";
+import { globSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { printDecks } from "../tests/visual/powerpoint-check.ts";
+
+export interface Check {
+  evidence: string;
+  args: string[];
+  guardSeconds?: number;
+  pptx?: { pattern: string; versions: string[] };
+}
+interface Suite {
+  environment: "CI" | "Pinned inputs" | "Desktop PowerPoint" | "Publisher references" | "Live model";
+  checks: Check[];
+}
+
+export const suites = {
+  sdk: {
+    environment: "CI",
+    checks: [
+      {
+        evidence:
+          "Document operations, extension contracts, archives and native OOXML against package assertions, schema snapshots and Open XML SDK",
+        args: ["check"],
+      },
+      {
+        evidence: "Public entry points and human/agent undo after installing the actual package tarballs in an empty project",
+        args: ["package-check"],
+      },
+    ],
+  },
+  canvas: {
+    environment: "CI",
+    checks: [
+      {
+        evidence: "Chromium input, clipboard, IME, focus and saved document state; emitted packages against Office schemas",
+        args: ["browser-check"],
+        pptx: { pattern: "out/*.pptx", versions: ["Office2007", "Office2010"] },
+      },
+      { evidence: "Released editor objects against heap retention assertions", args: ["core-retention-check"], guardSeconds: 180 },
+      { evidence: "Scripted references exercise the MCP usability tasks and their graders in Chromium", args: ["mcp-eval", "--reference"] },
+    ],
+  },
+  host: {
+    environment: "CI",
+    checks: [
+      {
+        evidence: "VS Code edits, persistence, undo and MCP against reopened host state; exported package against the Office schema",
+        args: ["vscode:check"],
+        guardSeconds: 540,
+        pptx: { pattern: "out/vscode.pptx", versions: ["Office2007"] },
+      },
+      { evidence: "Reference host extension can be packaged as a VSIX", args: ["vscode:package"], guardSeconds: 180 },
+    ],
+  },
+  print: {
+    environment: "CI",
+    checks: [
+      ...Object.entries(printDecks).map(([id, deck]) => ({
+        evidence: `Chromium screen vs Chromium PDF: ${id}`,
+        args: ["visual", "self-test", deck, `out/visual-ci/${id}`],
+        guardSeconds: 180,
+      })),
+      {
+        evidence: "Exported media deck against the Office schema",
+        args: ["visual", "pptx", printDecks.media, "out/media.pptx"],
+        guardSeconds: 180,
+        pptx: { pattern: "out/media.pptx", versions: ["Office2007"] },
+      },
+    ],
+  },
+  "mcp-usability": {
+    environment: "Live model",
+    checks: [
+      { evidence: "A real model selects, edits, verifies and continues work on synthetic slide documents through MCP", args: ["mcp-eval"] },
+    ],
+  },
+  imports: {
+    environment: "Pinned inputs",
+    checks: [
+      {
+        evidence: "Native XML text, media and documented diagnostics in fixed decks; saved edits and re-exported XML",
+        args: ["import-pptx-check"],
+      },
+    ],
+  },
+  scale: {
+    environment: "Pinned inputs",
+    checks: [{ evidence: "Larger generated inputs with pinned bytes and round-trip expectations", args: ["test:import-scale"] }],
+  },
+  corpus: {
+    environment: "Pinned inputs",
+    checks: [
+      {
+        evidence: "Importer stability against reviewed Ptica model digests, diagnostics, counts and expected rejections",
+        args: ["import-pptx-corpus-check"],
+      },
+    ],
+  },
+  desktop: {
+    environment: "Desktop PowerPoint",
+    checks: [
+      {
+        evidence: "Edit body text and a table cell in PowerPoint, save, reopen, and check text and layout against measured expectations",
+        args: ["browser-check", "editing-layout-check"],
+      },
+      {
+        evidence: "Chromium vs same-deck PowerPoint Slide.Export PNGs for appearance and PowerPoint PDF for line geometry",
+        args: ["test:powerpoint"],
+      },
+      {
+        evidence: "Edit an embedded chart workbook in desktop Office, save, reopen and verify both series in Ptica",
+        args: ["test:powerpoint", "--edit-chart"],
+      },
+    ],
+  },
+  publications: {
+    environment: "Publisher references",
+    checks: [
+      {
+        evidence:
+          "Import published PPTX and compare visible pages with the publisher's paired PDF, pinned by both digests and PDF producer",
+        args: ["import-pptx-check", "--compare", "pdf"],
+      },
+    ],
+  },
+} satisfies Record<string, Suite>;
+
+const root = resolve(import.meta.dirname, "..");
+const groups: Record<string, Suite> = suites;
+export const ciSuites = Object.keys(groups).filter((id) => groups[id]!.environment === "CI");
+
+export function pptxSnapshot(pattern: string, cwd = root): Map<string, string> {
+  return new Map(
+    globSync(pattern, { cwd })
+      .sort()
+      .map((file) => {
+        const stat = statSync(resolve(cwd, file), { bigint: true });
+        return [file, `${stat.ino}/${stat.mtimeNs}/${stat.ctimeNs}`] as const;
+      }),
+  );
+}
+
+type Run = (args: string[], guardSeconds?: number) => boolean;
+function run(args: string[], guardSeconds?: number): boolean {
+  const pnpm = process.env.npm_execpath || "pnpm";
+  const command = /\.[cm]?js$/i.test(pnpm) ? [process.execPath, pnpm, ...args] : [pnpm, ...args];
+  if (guardSeconds && process.platform !== "win32") command.unshift(process.execPath, "tools/guard-run.ts");
+  const [executable, ...argv] = command;
+  const result = spawnSync(executable!, argv, {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, GUARD_RUN_SECONDS: String(guardSeconds ?? 180) },
+  });
+  if (result.error) console.error(result.error.message);
+  return result.status === 0;
+}
+
+// Validate only exports written by this invocation, including any produced before a failing case.
+export function runChecks(checks: Check[], fetch: boolean, execute: Run = run, snapshot = pptxSnapshot): boolean {
+  let passed = true;
+  for (const check of checks) {
+    console.log(`\nChecking: ${check.evidence}`);
+    const before = check.pptx && snapshot(check.pptx.pattern);
+    const ok = execute(fetch ? [...check.args, "--fetch"] : check.args, check.guardSeconds);
+    console.log(`${ok ? "PASS" : "FAIL"} pnpm ${check.args.join(" ")}`);
+    if (!ok) passed = false;
+    if (!check.pptx || !before) continue;
+    const files = [...snapshot(check.pptx.pattern)].filter(([file, stamp]) => before.get(file) !== stamp).map(([file]) => file);
+    if (!files.length) {
+      console.error(`FAIL No new PPTX output matching ${check.pptx.pattern} to validate.`);
+      passed = false;
+      continue;
+    }
+    for (const version of check.pptx.versions) {
+      const valid = execute(["validate-pptx", "--version", version, ...files], 180);
+      console.log(`${valid ? "PASS" : "FAIL"} Open XML SDK, ${version}, ${files.length} current exports`);
+      if (!valid) passed = false;
+    }
+  }
+  return passed;
+}
+
+if (import.meta.main) {
+  const { values, positionals } = parseArgs({ options: { list: { type: "boolean" }, fetch: { type: "boolean" } }, allowPositionals: true });
+  const [id] = positionals;
+  if (
+    positionals.length > 1 ||
+    (id && id !== "ci" && !Object.hasOwn(groups, id)) ||
+    (values.fetch && (!id || !["imports", "corpus", "publications"].includes(id)))
+  ) {
+    throw new Error("Use pnpm verify [ci | suite] [--list]. Use --fetch only with imports, corpus or publications.");
+  }
+  const selected = id && id !== "ci" ? [id] : !id && values.list ? Object.keys(groups) : ciSuites;
+  let ok = true;
+  for (const key of selected) {
+    const suite = groups[key]!;
+    console.log(`\n${key} [${suite.environment}]`);
+    if (values.list) {
+      for (const check of suite.checks) console.log(`  ${check.evidence}  (pnpm ${check.args.join(" ")})`);
+    } else if (!runChecks(suite.checks, !!values.fetch)) ok = false;
+  }
+  process.exitCode = ok ? 0 : 1;
+}

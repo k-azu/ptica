@@ -1,0 +1,2 @@
+# Preserve the vendored XML bytes used to generate the preset geometry tables.
+tools/data/presetShapeDefinitions.xml -text whitespace=cr-at-eol

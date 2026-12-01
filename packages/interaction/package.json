@@ -1,0 +1,28 @@
+{
+  "name": "@ptica/interaction",
+  "version": "0.0.0",
+  "description": "Selection, drag, and transform handles for slide editors",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/extension-office": "workspace:*"
+  }
+}

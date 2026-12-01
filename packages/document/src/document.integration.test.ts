@@ -1,0 +1,172 @@
+import {
+  addSlide,
+  addStandardMaster,
+  createEmptyDeck,
+  createFrame,
+  createImage,
+  createSlide,
+  type Deck,
+  Editor,
+  importMasters,
+  setDefaultMasterLayout,
+} from "@ptica/extension-office/model";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { tableDeck } from "../../ooxml/examples/table-deck.ts";
+import { DEFAULT_MAX_DOCUMENT_BYTES, loadDocument, saveDocument } from "./index.ts";
+
+const deck = createEmptyDeck();
+deck.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 2, pixelHeight: 1 });
+deck.slides.push(createSlide("s", [createImage("picture", "image", createFrame(0, 0, 100, 50))]));
+const images = { image: new Uint8Array([137, 80, 78, 71]) };
+
+describe("文書ファイル", () => {
+  it("取り込んだマスターの画像は元ファイルへの参照なしで保存・再読込できる", () => {
+    const source = structuredClone(deck);
+    source.masters = [{ id: "m", name: "画像原本", background: source.slides[0]!.background, elements: source.slides[0]!.elements }];
+    source.slides = [];
+    const editor = new Editor(createEmptyDeck());
+    const imported = importMasters(editor.deck, source, ["m"]);
+    expect(editor.transact({ operations: imported.operations }).ok).toBe(true);
+    const copies = Object.fromEntries(Object.keys(imported.assetIds).map((id) => [id, images.image.slice()]));
+    const restored = loadDocument(saveDocument(editor.deck, copies));
+    expect(restored.deck).toEqual(editor.deck);
+    expect(restored.images).toEqual(copies);
+    expect(restored.deck.assets[0]!.uri).toBe(`asset:${Object.keys(copies)[0]}`);
+  });
+  it("既定レイアウトを保存・再読込した後も同じ原本から追加する", () => {
+    const editor = new Editor(createEmptyDeck());
+    editor.transact({ operations: addStandardMaster(editor.deck, "standard") });
+    const id = editor.deck.masterLayouts![1]!.id;
+    editor.transact({ operations: setDefaultMasterLayout(editor.deck, id) });
+    const loaded = loadDocument(saveDocument(editor.deck, {}));
+    expect(loaded.deck).toEqual(editor.deck);
+    const restored = new Editor(loaded.deck);
+    expect(restored.transact({ operations: addSlide(restored.deck, "new") }).ok).toBe(true);
+    expect(restored.deck.slides[0]!.masterLayoutId).toBe(id);
+    expect(restored.deck.slides[0]!.elements).toHaveLength(3);
+  });
+  it("結合表の構造・文字・書式を保存して復元する", () => {
+    const source = tableDeck();
+    expect(loadDocument(saveDocument(source, {})).deck).toEqual(source);
+  });
+  it("v1文書をv2へ変換して画像も復元する", () => {
+    const parts = unzipSync(saveDocument(deck, images));
+    parts["document.json"] = strToU8(JSON.stringify({ format: "cupptx", version: 1, deck: { ...deck, schemaVersion: 1 } }));
+    expect(loadDocument(zipSync(parts))).toEqual({ deck, images });
+  });
+  it("JSON・画像を損失なく復元し、同じ入力は同じバイト列になる", () => {
+    const bytes = saveDocument(deck, images);
+    const restored = loadDocument(bytes);
+    expect(restored).toEqual({ deck, images });
+    expect(saveDocument(restored.deck, restored.images)).toEqual(bytes);
+    restored.deck.slides[0]!.notes = "変更";
+    expect(deck.slides[0]!.notes).toBe("");
+  });
+  it("画像は再圧縮せずに格納し、文書JSONは圧縮する", () => {
+    const methods: Record<string, number> = {};
+    unzipSync(saveDocument(deck, images), {
+      filter: (file) => {
+        methods[file.name] = file.compression;
+        return false;
+      },
+    });
+    expect(methods).toEqual({ "document.json": 8, "assets/image": 0 });
+  });
+  it("画像の欠落を保存時と読み込み時に拒否する", () => {
+    expect(() => saveDocument(deck, {})).toThrow("image data");
+    const parts = unzipSync(saveDocument(deck, images));
+    delete parts["assets/image"];
+    expect(() => loadDocument(zipSync(parts))).toThrow("image data");
+  });
+  it("不正・未知のスキーマと展開サイズ超過を拒否する", () => {
+    const parts = unzipSync(saveDocument(deck, images));
+    parts["document.json"] = strToU8(JSON.stringify({ format: "cupptx", version: 1, deck: { ...deck, schemaVersion: 999 } }));
+    expect(() => loadDocument(zipSync(parts))).toThrow("Unsupported document schema version");
+    expect(() => loadDocument(new Uint8Array([1, 2, 3]))).toThrow();
+    const saved = saveDocument(deck, images);
+    expect(() => loadDocument(saved, saved.length)).toThrow("limit");
+  });
+});
+
+it("本文・画像のCRC不一致を読込時に拒否する", () => {
+  const parts = unzipSync(saveDocument(deck, images));
+  for (const name of ["document.json", "assets/image"]) {
+    const bytes = zipSync(parts, { level: 0 });
+    const pattern = parts[name]!;
+    const start = bytes.findIndex((_, i) => pattern.every((b, j) => bytes[i + j] === b));
+    expect(start).toBeGreaterThan(0);
+    bytes[start + pattern.length - 1]! ^= 1;
+    expect(() => loadDocument(bytes)).toThrow(/CRC/);
+  }
+});
+
+it("圧縮データの実展開量と両ヘッダーの宣言サイズを照合する", () => {
+  const bytes = zipSync({ "document.json": strToU8("a".repeat(100000)) });
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const central = view.getUint32(bytes.length - 6, true);
+  view.setUint32(22, 10, true);
+  view.setUint32(central + 24, 10, true);
+  expect(() => loadDocument(bytes)).toThrow(/expanded size/);
+});
+
+it("各粒度のメタデータをJSONの予約語も解釈せず保存・再読込する", async () => {
+  const { createTable, createTextBox, createTextBody, createGroup } = await import("@ptica/extension-office/model");
+  const metadata = { app: { type: "table", kind: "theme", value: "accent1", id: "external", nested: [null, true, 1, "文字"] } };
+  const source = createEmptyDeck();
+  const table = createTable("t", createFrame(0, 0, 2000000, 1000000), 2, 2);
+  for (const owner of [source, table, ...table.rows, ...table.columns, ...table.cells]) owner.metadata = metadata;
+  const text = createTextBox("text", createFrame(0, 0, 1000000, 1000000), createTextBody([]));
+  text.metadata = JSON.parse('{"__proto__":{"safe":true},"app":{"type":"custom","fallback":true}}');
+  const group = createGroup("g", [table, text]);
+  group.metadata = metadata;
+  const slide = createSlide("s", [group]);
+  slide.metadata = metadata;
+  source.slides.push(slide);
+  source.sections = [{ id: "sec", name: "章", slideIds: ["s"], metadata }];
+  const bytes = saveDocument(source, {});
+  const restored = loadDocument(bytes);
+  expect(restored.deck).toEqual(source);
+  expect(saveDocument(restored.deck, restored.images)).toEqual(bytes);
+  expect(new Editor(restored.deck).deck).toEqual(source);
+});
+
+const largeDocument = (size: number) => {
+  const large = createEmptyDeck();
+  large.assets.push({ id: "big", kind: "image", uri: "asset:big", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  large.slides.push(createSlide("s"));
+  return { large, data: { big: new Uint8Array(size).fill(7) } };
+};
+
+// 100MiBの画像のCRCを計算する試験。タイムアウトは停止の検出だけに使う。
+const LARGE_TEST_TIMEOUT = 60_000;
+it(
+  "100MiBを超える文書も既定の上限で保存して読み込める",
+  () => {
+    const { large, data } = largeDocument(101 * 1024 * 1024);
+    const loaded = loadDocument(saveDocument(large, data));
+    expect(loaded.images.big!.length).toBe(data.big.length);
+  },
+  LARGE_TEST_TIMEOUT,
+);
+
+const canSave = (deck: Deck, images: Record<string, Uint8Array>, maxBytes: number) => {
+  try {
+    saveDocument(deck, images, { maxBytes });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+it("読み込めない大きさの文書は保存の時点で失敗する", () => {
+  const { large, data } = largeDocument(2000);
+  expect(() => saveDocument(large, data, { maxBytes: 1000 })).toThrow("limit");
+  // 保存を通る最小の上限でも読み込める。保存と読み込みの判定がずれると、保存した文書を開けなくなる。
+  let limit = 2000;
+  while (!canSave(large, data, limit)) limit++;
+  const saved = saveDocument(large, data, { maxBytes: limit });
+  expect(loadDocument(saved, limit).images.big!.length).toBe(2000);
+  expect(() => loadDocument(saved, limit - 1)).toThrow("limit");
+  expect(DEFAULT_MAX_DOCUMENT_BYTES).toBe(1024 * 1024 * 1024);
+});

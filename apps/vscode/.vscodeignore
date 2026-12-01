@@ -1,0 +1,10 @@
+**
+!package.json
+!README.md
+!LICENSE
+!dist/extension.cjs
+!dist/webview.js
+!dist/editor.css
+!dist/mcp.cjs
+!dist/SKILL.md
+!dist/THIRD_PARTY_NOTICES.txt
