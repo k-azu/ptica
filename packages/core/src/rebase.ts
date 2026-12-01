@@ -207,7 +207,7 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
     return b.type === "setElementProps" && key in b.props;
   };
   if (metadataStructureConflict(p, c.op) || metadataStructureConflict(c.op, p))
-    return conflict("concurrent-edit", "メタデータの対象を含む構造が同時に変更されています");
+    return conflict("concurrent-edit", "The structure that contains the metadata target was changed concurrently.");
 
   const tableAxis = (op: Operation) => op.type === "insertTableAxis" || op.type === "deleteTableAxis" || op.type === "setTableAxisSize";
   if ("elementId" in p && "elementId" in c.op && p.elementId === c.op.elementId && (tableAxis(p) || tableAxis(c.op))) {
@@ -215,9 +215,9 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
       const a = p as Extract<Operation, { axisId: string }>,
         b = c.op as Extract<Operation, { axisId: string }>;
       if (a.axisId === b.axisId || (a.type !== "setTableAxisSize" && b.type !== "setTableAxisSize"))
-        return conflict("concurrent-edit", "同じ行列または表の構造への編集が重なっています");
+        return conflict("concurrent-edit", "Edits to the same table row, column, or structure overlap.");
       if (a.type === "insertTableAxis" && b.type === "deleteTableAxis" && a.beforeId === b.axisId)
-        return conflict("target-deleted", "挿入先の行列が削除されています");
+        return conflict("target-deleted", "The row or column to insert before was deleted.");
     } else {
       const other = tableAxis(p) ? c.op : p;
       const structural = tableAxis(p) ? p.type !== "setTableAxisSize" : c.op.type !== "setTableAxisSize";
@@ -225,7 +225,7 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
         (other.type === "setElementProps" && ["cells", "rows", "columns", "frame"].some((key) => key in other.props)) ||
         (structural && "cellId" in other)
       )
-        return conflict("concurrent-edit", "表の構造・寸法の編集が重なっています");
+        return conflict("concurrent-edit", "Edits to the table structure or dimensions overlap.");
     }
   }
 
@@ -233,12 +233,12 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
   // 構造が変わった後に、別のセルへ誤って適用することを防ぐ。セルの本文の編集はセルのIDで独立に扱う。
   const replacesCells = (op: Operation) => op.type === "setElementProps" && "cells" in op.props;
   if ((replacesCells(p) || replacesCells(c.op)) && "elementId" in p && "elementId" in c.op && p.elementId === c.op.elementId)
-    return conflict("concurrent-edit", "同じ表への編集が重なっています。最新版を読み直してください");
+    return conflict("concurrent-edit", "Edits to the same table overlap. Read the latest version again.");
 
   // 1. 削除された対象を参照していないか
   const deleted = deletedIds(c);
   for (const id of referencedIds(p)) {
-    if (deleted.has(id)) return conflict("target-deleted", `対象が削除されています: ${id}`);
+    if (deleted.has(id)) return conflict("target-deleted", `The target was deleted: ${id}`);
   }
 
   // 2. 同じ対象の同じ属性を変えていないか
@@ -248,8 +248,8 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
       : [],
   );
   const touch = conflictingTouch(touches(p, contents), [...touches(c.op), ...layoutTouches]);
-  if (touch?.kind === "deleted") return conflict("concurrent-edit", `削除しようとした対象が同時に変更されています: ${touch.target}`);
-  if (touch) return conflict("concurrent-edit", `同時に変更されています: ${describeTouch(touch)}`);
+  if (touch?.kind === "deleted") return conflict("concurrent-edit", `The target to delete was changed concurrently: ${touch.target}`);
+  if (touch) return conflict("concurrent-edit", `Changed concurrently: ${describeTouch(touch)}`);
 
   // 3. テキストの範囲の位置合わせ
   const pr = textRange(p);
@@ -259,11 +259,11 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
       // 書式同士は、同じ文字の同じ属性を変えたときだけ競合とする。
       const shared = [...pr.styleKeys].filter((k) => cr.styleKeys.has(k));
       if (shared.length && Math.max(pr.from, cr.from) < Math.min(pr.to, cr.to)) {
-        return conflict("concurrent-edit", `同じ文字の書式が同時に変更されています: ${pr.target}（${shared.join(", ")}）`);
+        return conflict("concurrent-edit", `The same characters were formatted concurrently: ${pr.target} (${shared.join(", ")})`);
       }
       return { proposal: p, concurrent: c };
     }
-    if (overlaps(pr, cr)) return conflict("text-overlap", `テキストの同じ範囲が同時に変更されています: ${pr.target}`);
+    if (overlaps(pr, cr)) return conflict("text-overlap", `The same text range was changed concurrently: ${pr.target}`);
     return {
       // 同じ位置への挿入は、確定済みの方を先にする。
       proposal: withRange(p, mapRange(pr, cr, "after")),
@@ -460,7 +460,7 @@ function conflictingTouch(a: Touch[], b: Touch[]): Touch | undefined {
   return undefined;
 }
 
-const describeTouch = (t: Touch) => `${t.target}${t.prop ? `.${t.prop}` : ""}（${t.kind}）`;
+const describeTouch = (t: Touch) => `${t.target}${t.prop ? `.${t.prop}` : ""} (${t.kind})`;
 
 // ---------------------------------------------------------------------------
 // テキストの範囲

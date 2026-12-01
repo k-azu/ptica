@@ -459,7 +459,7 @@ test("pdf-print-check: 背景・図形・表の画像も自己完結を確認し
       for (const url of [blobUrl, "https://example.invalid/image.png"])
         await assert.rejects(
           page.evaluate(([d, url]) => window.ptica.printDocument(d, { image: url }), [deck, url] as const),
-          /data URLの画像が必要です/u,
+          /Printing requires images as PNG, JPEG, GIF, or SVG data URLs\./u,
           `${slide.id}の外部参照を残さない`,
         );
       await assert.rejects(

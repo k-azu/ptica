@@ -38,7 +38,7 @@ export function smartArtTextIds(group: GroupElement): Set<string> | undefined {
 
 function validateGroup(group: GroupElement): string[] {
   const art = readSmartArt(group);
-  if (!art) return ["SmartArtのデータまたは子への参照が不正です"];
+  if (!art) return ["The SmartArt data or its references to child elements are invalid."];
   const used = new Set<string>(),
     modelIds = new Set<string>([art.rootModelId]);
   const children = new Map(group.children.map((child) => [child.id, child]));
@@ -65,6 +65,6 @@ function validateGroup(group: GroupElement): string[] {
   }
   if (used.size !== group.children.length || !validCompositeLayout(art.layout, art.nodes.length, group.frame)) invalid = true;
 
-  return invalid ? ["SmartArtのデータ点・図形・本文と配置定義の対応が不正です"] : [];
+  return invalid ? ["The SmartArt data points, shapes, and text do not match the layout definition."] : [];
 }
 export const smartArtExtension: ExtensionOptions = { groups: [{ id: SMART_ART_ID, version: 1, validate: validateGroup }] };

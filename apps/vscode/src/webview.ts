@@ -56,7 +56,7 @@ styleObserver.observe(document.body, { attributes: true });
 styleObserver.observe(document.documentElement, { attributes: true });
 function assetUrl(asset: ImageAsset): string {
   const data = receivedImages[asset.id] ?? ui?.imageBytes(asset.id);
-  if (!data) throw new Error(`画像がありません: ${asset.id}`);
+  if (!data) throw new Error(`Image data is missing: ${asset.id}`);
   let encoded = encodedImages.get(data);
   if (encoded === undefined) {
     encoded = base64(data);

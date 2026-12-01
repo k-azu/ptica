@@ -45,7 +45,7 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/gu, (char) => ({ "&": 
  */
 export async function createPrintDocument(deck: Deck, options: PrintDocumentOptions = {}): Promise<string> {
   const slideIds = deck.slides.filter((slide) => options.includeHidden || !slide.hidden).map((slide) => slide.id);
-  if (!slideIds.length) throw new Error("印刷するスライドがありません");
+  if (!slideIds.length) throw new Error("No slides to print.");
   const prepared = await prepareStaticRender(deck, options, slideIds);
   const doc = options.document ?? document;
   const width = deck.slideSize.cx / EMU_PER_PX,
@@ -82,11 +82,11 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
       });
       host.append(node);
       try {
-        if (errors.length) throw new Error(`独自要素を印刷できません: ${errors.map(String).join(" / ")}`);
+        if (errors.length) throw new Error(`Cannot print custom elements: ${errors.map(String).join(" / ")}`);
         for (const img of node.querySelectorAll("img")) images.set(img.src, img);
         for (const [url, img] of images) {
           if (!/^data:image\/(png|jpeg|gif|svg\+xml);base64,/u.test(url))
-            throw new Error("印刷用の文書にはPNG・JPEG・GIF・SVGのdata URLの画像が必要です");
+            throw new Error("Printing requires images as PNG, JPEG, GIF, or SVG data URLs.");
           if (img.src !== url) img.src = url;
           await img.decode();
         }

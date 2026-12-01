@@ -35,10 +35,10 @@ function describeInputErrors(schema: TSchema, input: unknown): string {
     .slice(0, 5)
     .map(({ path, messages }) => {
       const shape = path.length ? describeShape(schemaAt(schema, path)) : "";
-      const hint = shape && shape.length <= 600 ? `（使える形: ${shape}）` : "";
+      const hint = shape && shape.length <= 600 ? ` (accepted shape: ${shape})` : "";
       return `${["input", ...path].join(".")}: ${messages.slice(0, 4).join(" / ")}${hint}`;
     })
-    .join("。");
+    .join("; ");
 }
 
 /** 必須の項目だけの短い形。省略できる項目はスキーマ（get_extensions）で確認する。 */
@@ -316,7 +316,7 @@ export class ExtensionRegistry {
           ? definition
               .validate(isSnapshot(group) ? group : freezeSnapshot(copyJson(group)))
               .map((message) => problem("extension-data", message, group.id))
-          : [problem("missing-group-extension", "グループの拡張またはその版が未登録です", group.id, "warning")];
+          : [problem("missing-group-extension", "The group extension or its version is not registered.", group.id, "warning")];
       if (isSnapshot(group)) this.#groupDiagnostics.set(group, freezeSnapshot(copyJson(result)));
       return result;
     });
@@ -332,11 +332,18 @@ export class ExtensionRegistry {
   }
   #diagnose(element: CustomElement): Diagnostic[] {
     const definition = this.definition(element.extension);
-    if (!definition) return [problem("missing-extension", `拡張が未登録です: ${element.extension}`, element.id, "warning")];
+    if (!definition) return [problem("missing-extension", `Extension not registered: ${element.extension}`, element.id, "warning")];
     if (element.dataVersion !== definition.version)
-      return [problem("extension-version", `未対応の拡張データ版です: ${element.extension}@${element.dataVersion}`, element.id, "warning")];
+      return [
+        problem(
+          "extension-version",
+          `Unsupported extension data version: ${element.extension}@${element.dataVersion}`,
+          element.id,
+          "warning",
+        ),
+      ];
     if (definition.frameConstraint && definition.frameConstraint !== element.frameConstraint)
-      return [problem("extension-frame", "拡張の枠の制約が一致しません", element.id)];
+      return [problem("extension-frame", "The frame constraint does not match the extension.", element.id)];
     return Value.Check(definition.schema, element.data)
       ? (definition.validate?.(freezeSnapshot(copyJson(element.data))) ?? []).map((message) =>
           problem("extension-data", message, element.id),
@@ -356,7 +363,7 @@ export class ExtensionRegistry {
           prior.binding.dataVersion !== binding.dataVersion ||
           this.#groups.get(binding.extension)?.version !== binding.dataVersion)
       )
-        out.push(problem("extension-readonly", "未登録のグループ拡張のデータは変更できません", group.id));
+        out.push(problem("extension-readonly", "Data of an unregistered group extension cannot be changed.", group.id));
     }
     const old = new Map(customElements(before).map((el) => [el.id, el]));
     for (const element of customElements(after)) {
@@ -376,7 +383,9 @@ export class ExtensionRegistry {
               previous.dataVersion !== element.dataVersion ||
               !sameJson(previous.data, element.data))))
       )
-        out.push(problem("extension-readonly", "未登録・未対応版の独自データは変更できません", element.id));
+        out.push(
+          problem("extension-readonly", "Data of an unregistered or unsupported custom element version cannot be changed.", element.id),
+        );
     }
     return out;
   }
@@ -466,7 +475,7 @@ export class ExtensionRegistry {
           diagnostics.push(
             problem(
               "custom-connection-detached",
-              `独自要素 ${ref.elementId} の変換結果に接続できる同じIDの要素がないため、コネクタの接続を外して出力しました`,
+              `Exported the connector without its connection because the converted custom element ${ref.elementId} has no element with the connected ID.`,
               el.id,
               "warning",
             ),
