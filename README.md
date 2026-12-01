@@ -14,3 +14,15 @@ Ptica is a TypeScript SDK in development for building slide editors. It represen
 - **A standalone presentation app.** The playground and reference integrations are places to test the SDK and show how to build with it.
 - **A hosted AI slide generator.** Model selection, prompting, and the workflow for reviewing suggestions belong to the host application.
 - **Lossless round-tripping of every PPTX feature.** Ptica aims for faithful handling of the features it supports and clear diagnostics when it has to approximate or omit content.
+
+## Try Ptica locally
+
+From a checkout with [mise](https://mise.jdx.dev/) installed, start the reference editor with these commands.
+
+```sh
+mise install
+mise exec -- pnpm install --frozen-lockfile
+mise exec -- pnpm playground
+```
+
+Open the URL printed by the server. The [Playground guide](apps/playground/README.md) shows how to load a sample deck. To embed the SDK, see the [standalone host example](tests/fixtures/packed-sdk.mjs). For contributor setup and checks, see the [development guide](tools/README.md).
