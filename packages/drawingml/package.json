@@ -2,7 +2,7 @@
   "name": "@ptica/drawingml",
   "version": "0.0.0",
   "description": "DrawingML types, geometry, and value calculations",
-  "license": "MIT",
+  "license": "MIT AND Apache-2.0",
   "private": true,
   "type": "module",
   "sideEffects": false,
