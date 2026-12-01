@@ -29,4 +29,4 @@ mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm playground
 ```
 
-Open the URL printed by the server. The [Playground guide](apps/playground/README.md) shows how to load a sample deck. To embed the SDK, see the [standalone host example](tests/fixtures/packed-sdk.mjs). For contributor setup and checks, see the [development guide](tools/README.md).
+Open the URL printed by the server. The reference editor and the VS Code extension currently have a Japanese user interface. New documents default to Japanese text (`ja-JP`) with Aptos and Yu Gothic as theme fonts. The [Playground guide](apps/playground/README.md) shows how to load a sample deck. To embed the SDK, see the [standalone host example](tests/fixtures/packed-sdk.mjs). For contributor setup and checks, see the [development guide](tools/README.md).

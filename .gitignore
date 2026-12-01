@@ -5,17 +5,17 @@ out/
 bin/
 obj/
 
-# エージェントの検証の状態とログ
+# Agent hook state and logs
 .harness/
 
-# 各自の環境の設定（API キーを取り出すコマンドなど）
+# Per-machine settings, such as commands that read API keys
 .env.local
 /mise.local.toml
 
-# VSCodeの拡張統合テスト用ランタイム
+# VS Code runtime for extension integration tests
 .vscode-test/
 
-# 個人用の入力・設定・作業記録は公開しない
+# Keep personal inputs, settings and notes out of version control
 /note/
 /.ptica/
 /slides/

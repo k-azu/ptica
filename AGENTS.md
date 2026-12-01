@@ -5,9 +5,14 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 ## Source of truth
 
 - Keep document types, serialization, and public APIs in code. Capture expected behavior in executable tests. Add a regression test with each bug fix.
-- Write contributor guidance, code comments, and developer-facing diagnostics in English. Use English for MCP tool descriptions, parameter documentation, help, and errors. Preserve user-supplied text in its original language.
+- Write contributor guidance, public API documentation, errors, diagnostics, tool output and MCP text (tool descriptions, parameter documentation, help and errors) in English. Preserve user-supplied text in its original language.
+- The reference editor UI (`editor-ui`, `canvas` and the reference apps) and default document content, such as layout names and `ja-JP` text, are in Japanese for now. Keep UI wording in those layers instead of building it into errors and diagnostics.
+- Write new comments and test names in English. Many existing ones are still in Japanese. When you change one, translate it instead of mixing languages.
 - Keep the core independent of the DOM and Node.js. Preserve package boundaries and test the public entry points used by consumers.
-- Edit documents through operations on the editor. Cover new operations in undo and redo tests. Keep PPTX output deterministic and report unsupported features through diagnostics.
+- Edit documents through operations on the editor. Add new operations to the randomized undo and redo tests.
+- Store resolved values in the document. Use the integer units of OOXML, such as EMU for lengths, 1/100 pt for font sizes, 1/60000 degree for angles and 1/1000 percent for percentages. Follow PowerPoint's meaning for each value. Change a rendering approximation only when a comparison with a reference supports it.
+- Keep PPTX output deterministic. Write XML elements in the order the Office Open XML schema (XSD) requires, and report unsupported features through diagnostics.
+- Treat document format names, schema versions, extension IDs and identifiers written into documents or PPTX as contracts. When a change breaks stored documents, increase `SCHEMA_VERSION` or `TEMPLATE_SET_VERSION`. Before 1.0, converting older documents is optional. Extend `migrateDeck` when a conversion is practical, and say in the pull request when older documents stop opening.
 - Regenerate the schema and public API snapshots when their contracts change. Review the resulting diffs alongside the implementation.
 
 ## Verification
@@ -20,4 +25,6 @@ Start with a failure a host or document author could observe. Choose the referen
 
 Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. Use `pnpm test:unit` for fast feedback and `pnpm check` before pushing. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
 
-Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control. Check new dependencies for compatibility with the project's permissive licensing policy.
+Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control.
+
+Depend only on packages whose licenses `tools/check-licenses.ts` allows: MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC and 0BSD. Record any exception there with its reason. Do not depend on GPL, AGPL or commercial libraries, and do not copy code from AGPL projects, even as a reference. Ship the upstream license and notice files with any package that contains vendored code or derived data.
