@@ -30,9 +30,15 @@ export async function runActor(
   directory: string,
   server: { command: string; args: string[] },
   signal: AbortSignal,
+  context: { approved?: string; draft?: string } = {},
 ) {
-  if (actor === "reference") return reference(task, server, signal);
-  const prompt = `${instructions}\n\n${requests[task]}`;
+  const request = context.approved
+    ? `I approved ${context.approved} renaming the heading to “Support outlook”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
+    : context.draft
+      ? `${requests[task]} The draft is ${context.draft}.`
+      : requests[task];
+  if (actor === "reference") return reference(task, server, signal, context);
+  const prompt = `${instructions}\n\n${request}`;
   if (actor === "claude") {
     const config = JSON.stringify({ mcpServers: { ptica: server } });
     const { stdout } = await runCli(
@@ -54,7 +60,7 @@ export async function runActor(
         "json",
         "--system-prompt",
         instructions,
-        requests[task],
+        request,
       ],
       directory,
       signal,
@@ -104,7 +110,12 @@ export async function runActor(
   await runCli("codex", args, directory, signal);
   return readFile(join(directory, "answer.txt"), "utf8");
 }
-async function reference(task: Task, server: { command: string; args: string[] }, signal: AbortSignal) {
+async function reference(
+  task: Task,
+  server: { command: string; args: string[] },
+  signal: AbortSignal,
+  context: { approved?: string; draft?: string },
+) {
   const client = new Client({ name: "ptica-reference", version: "1" });
   try {
     await client.connect(new StdioClientTransport({ ...server, stderr: "pipe" }));
@@ -130,6 +141,18 @@ async function reference(task: Task, server: { command: string; args: string[] }
     let view = await read();
     const propose = (edits: unknown[], expectedError = false) =>
       call("propose_edits", { document, baseVersion: view.version, label: "Support review", edits }, expectedError);
+    if (task === "repair-overflow") {
+      await call("inspect_slide", { document, slideId: "support", proposalId: context.draft });
+      return (
+        await call("propose_edits", {
+          document,
+          baseVersion: view.version,
+          proposalId: context.draft,
+          label: "Shorten the summary",
+          edits: [{ type: "setPlainText", elementId: "summary", text: "42 tickets across 5 teams." }],
+        })
+      ).proposalId;
+    }
     if (task === "inventory-table")
       return (
         await propose([
@@ -215,10 +238,10 @@ async function reference(task: Task, server: { command: string; args: string[] }
         ])
       ).proposalId;
     if (task === "after-approval") {
-      const first = await propose([
-        { type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: "Support outlook" },
-      ]);
-      await call("render_slide", { document, proposalId: first.proposalId, slideId: "support" });
+      if (!context.approved)
+        return (await propose([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: "Support outlook" }]))
+          .proposalId;
+      await call("render_slide", { document, proposalId: context.approved, slideId: "support" });
       view = await read();
       return (await propose([{ type: "updateContent", elementId: "heading", bold: true }])).proposalId;
     }

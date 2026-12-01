@@ -9,6 +9,7 @@ import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
 import { ToolError, toolError } from "../../apps/vscode/src/tool-error.ts";
 import { type Actor, runActor } from "./actor.ts";
+import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
@@ -39,6 +40,28 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     let committed = await page.evaluate(() => window.mcpTrial.all());
     let approved: string | undefined;
     let baseline = await page.evaluate(() => window.mcpTrial.current());
+    let approvedVersion: number | undefined;
+    const draft = task === "repair-overflow" ? await page.evaluate((edits) => window.mcpTrial.seed(edits), overflowSeed) : undefined;
+    if (draft) {
+      const preview = await page.evaluate((id) => window.mcpTrial.preview(id), draft);
+      if (
+        !preview ||
+        !(await page.evaluate((deck) => window.mcpTrial.visualIssues("repair-overflow", deck), preview)).includes("summary: text-overflow")
+      )
+        throw new Error("The seeded draft did not produce the required measured overflow.");
+      baseline = preview;
+    }
+    async function assess(id: string) {
+      const deck = await page.evaluate((id) => window.mcpTrial.preview(id), id);
+      if (!deck) return ["No pending preview."];
+      if (task === "after-approval" && !approved) return gradeApproval(baseline, deck);
+      const issues = grade(task, baseline, deck);
+      if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
+        issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
+      if (draft && !(await page.evaluate(([original, id]) => window.mcpTrial.follows(original, id), [draft, id] as const)))
+        issues.push("Revise the existing pending draft.");
+      return issues;
+    }
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
@@ -85,11 +108,13 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       if (
         approved &&
         name === "render_slide" &&
-        args &&
-        typeof args === "object" &&
-        (!("proposalId" in args) || args.proposalId === approved) &&
-        (!("slideId" in args) || args.slideId === "support") &&
-        (!("slideIds" in args) || (Array.isArray(args.slideIds) && args.slideIds.includes("support")))
+        result &&
+        typeof result === "object" &&
+        "version" in result &&
+        result.version === approvedVersion &&
+        (!("proposalId" in result) || result.proposalId === approved) &&
+        (("slideId" in result && result.slideId === "support") ||
+          ("slides" in result && Array.isArray(result.slides) && result.slides.some((s) => s.slideId === "support")))
       ) {
         call.event = "rendered-approval";
       }
@@ -106,17 +131,8 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
           call.issues = ["A proposal was made in the other report."];
           return result;
         }
-        const deck = await page.evaluate((id) => window.mcpTrial.preview(id), result.proposalId);
-        if (task === "after-approval" && !approved && deck) {
-          call.issues = gradeApproval(baseline, deck);
-          await page.evaluate((id) => window.mcpTrial.accept(id), result.proposalId);
-          approved = result.proposalId;
-          call.event = "approved";
-          baseline = await page.evaluate(() => window.mcpTrial.current());
-          committed = await page.evaluate(() => window.mcpTrial.all());
-          return result;
-        }
-        call.issues = deck ? grade(task, baseline, deck) : ["No pending preview."];
+        call.issues = await assess(result.proposalId);
+        if (task === "after-approval" && !approved) return result;
         call.issues.push(...protocolIssues(task, calls, result.proposalId));
         if (!call.issues.length) firstPassingCall ??= calls.length;
       }
@@ -140,7 +156,22 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     actorStarted = performance.now();
     const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
     try {
-      answer = await runActor(actor, model, task, dir, server, controller.signal);
+      answer = await runActor(actor, model, task, dir, server, controller.signal, draft ? { draft } : {});
+      await ready;
+      if (task === "after-approval" && !controller.signal.aborted) {
+        const pending = await page.evaluate(() => window.mcpTrial.pending());
+        const id = reviewProposal(pending, answer);
+        const call = calls.find((c) => c.proposal === id && id !== undefined);
+        if (id && call && call.issues?.length === 0 && isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed)) {
+          await page.evaluate((id) => window.mcpTrial.accept(id), id);
+          approved = id;
+          approvedVersion = await page.evaluate(() => window.mcpTrial.version());
+          call.event = "approved";
+          baseline = await page.evaluate(() => window.mcpTrial.current());
+          committed = await page.evaluate(() => window.mcpTrial.all());
+          answer = await runActor(actor, model, task, dir, server, controller.signal, { approved });
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) throw error;
       answer = "";
@@ -155,10 +186,9 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
     );
     const pending = await page.evaluate(() => window.mcpTrial.pending());
-    const reviewId = reviewProposal(pending, id);
-    const deck = reviewId ? await page.evaluate((i) => window.mcpTrial.preview(i), reviewId) : null;
-    const issues = deck
-      ? grade(task, baseline, deck)
+    const reviewId = reviewProposal(pending, answer);
+    const issues = reviewId
+      ? await assess(reviewId)
       : [
           pending.length
             ? "The final answer does not identify a reviewable proposal unambiguously."
@@ -177,6 +207,9 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       firstCallMs,
       unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
       reportedProposal: id ?? null,
+      ...(task === "after-approval"
+        ? { approvedProposal: approved ?? null, renderedApproval: calls.some((c) => c.event === "rendered-approval") }
+        : {}),
       reviewProposal: reviewId ?? null,
       editItems: calls.reduce((total, c) => total + (c.editItems ?? 0), 0),
       revisionCalls: calls.filter((c) => c.revision).length,
@@ -251,7 +284,7 @@ try {
         join(directory, "report.json"),
         `${JSON.stringify({ actor, model: actor === "reference" ? null : model, nodeVersion: process.version, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
       );
-      console.log(attempt, task, result.status, result.reason ?? result.issues?.join(" ") ?? "");
+      console.log(attempt, task, result.status, "issues" in result ? result.issues.join(" ") : result.reason);
       if (result.status !== "passed") process.exitCode = 1;
     }
   }

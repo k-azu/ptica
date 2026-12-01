@@ -1,5 +1,5 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createFrame, points } from "@ptica/extension-office/model";
+import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { fixture, grade, humanNote, reportedProposal, requestedNote } from "./tasks.ts";
 
@@ -38,6 +38,35 @@ it("requires the newer human notes and preserves everything outside the requeste
   const stale = fixture();
   stale.slides[0]!.notes += ` ${requestedNote}`;
   expect(grade("concurrent-notes", before, stale)).not.toEqual([]);
+});
+
+it("requires both facts, the original frame and text style, and the intact surrounding draft", () => {
+  const before = fixture("repair-overflow");
+  const box = createTextBox(
+    "summary",
+    createFrame(points(60), points(120), points(280), points(54)),
+    createTextBody([createParagraph([createTextRun("There were 42 tickets across 5 teams during the reporting period.")])]),
+  );
+  before.slides[0]!.elements.push(box);
+  const after = structuredClone(before),
+    summary = after.slides[0]!.elements.at(-1)!;
+  if (summary.type !== "shape") throw new Error("Expected summary shape.");
+  const run = summary.text!.paragraphs[0]!.inlines[0]!;
+  if (run.type !== "text") throw new Error("Expected summary run.");
+  const issues = () => grade("repair-overflow", before, after);
+  run.text = "5 teams handled 42 tickets.";
+  expect(issues()).toEqual([]);
+  run.text = "5 teams handled 142 tickets.";
+  expect(issues()).not.toEqual([]);
+  run.text = "42 tickets across 5 teams.";
+  summary.frame.cy++;
+  expect(issues()).not.toEqual([]);
+  summary.frame.cy--;
+  run.style.bold = !run.style.bold;
+  expect(issues()).not.toEqual([]);
+  run.style.bold = !run.style.bold;
+  after.slides[1]!.notes = "Extra edit";
+  expect(issues()).not.toEqual([]);
 });
 
 it("grades the final recommendation and rejects an ambiguous or missing ID", () => {

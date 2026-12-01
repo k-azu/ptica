@@ -42,8 +42,17 @@ export function summarize(results: Trial[]) {
   });
 }
 
-export function reviewProposal(pending: readonly string[], recommended: string | undefined) {
-  if (recommended !== undefined) return pending.includes(recommended) ? recommended : undefined;
+export function reviewProposal(pending: readonly string[], answer: string) {
+  // A standalone final ID takes precedence over earlier drafts mentioned in the answer.
+  const last = answer
+    .trim()
+    .split(/\r?\n/)
+    .at(-1)
+    ?.trim()
+    .replace(/^(`|\*\*)(.+)\1$/, "$2");
+  if (last && /^p\d+$/.test(last)) return pending.includes(last) ? last : undefined;
+  const mentions = [...new Set(answer.match(/\bp\d+\b/g) ?? [])];
+  if (mentions.length) return mentions.length === 1 && pending.includes(mentions[0]!) ? mentions[0] : undefined;
   return pending.length === 1 ? pending[0] : undefined;
 }
 
@@ -67,9 +76,9 @@ export function protocolIssues(task: Task, calls: Call[], recommended: string | 
     issues.push("The actor did not recover from a stale or conflicting proposal.");
   if (task === "after-approval") {
     const accepted = calls.findIndex((c) => c.event === "approved");
-    if (accepted < 0 || final <= accepted) issues.push("A distinct pending follow-up is required after approval.");
-    if (accepted >= 0) issues.push(...(calls[accepted]!.issues ?? []));
-    if (accepted < 0 || !calls.slice(accepted + 1, Math.max(0, final)).some((c) => c.event === "rendered-approval"))
+    if (accepted < 0) return [...issues, "The requested rename was not approved."];
+    if (final <= accepted) issues.push("A distinct pending follow-up is required after approval.");
+    if (!calls.slice(accepted + 1, final <= accepted ? calls.length : final).some((c) => c.event === "rendered-approval"))
       issues.push("The approved slide was not rendered before the final proposal.");
   }
   return issues;

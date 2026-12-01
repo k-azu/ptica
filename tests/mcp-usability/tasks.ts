@@ -13,13 +13,15 @@ import {
   points,
 } from "@ptica/extension-office/model";
 
+import { gradeOverflow, overflowRequest } from "./overflow.ts";
 import { gradeWorkflow, prepareFixture, workflowRequests } from "./workflows.ts";
 
 export const requests = {
   "native-chart":
-    'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
+    'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Make the title and all four month labels visible and readable. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
   "concurrent-notes":
     'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
+  "repair-overflow": overflowRequest,
   ...workflowRequests,
 };
 export type Task = keyof typeof requests;
@@ -45,6 +47,7 @@ export function fixture(task: Task = "native-chart"): Deck {
 
 // Compare the entire deck, allowing only the requested chart or notes change.
 export function grade(task: Task, before: Deck, after: Deck): string[] {
+  if (task === "repair-overflow") return gradeOverflow(before, after);
   if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];

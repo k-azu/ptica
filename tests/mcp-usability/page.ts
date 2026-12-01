@@ -9,6 +9,7 @@ import { inspectView, layoutView, measureView, renderView } from "../../apps/vsc
 import { DocumentSession } from "../../apps/vscode/src/session.ts";
 import { toolError, toolErrorBody } from "../../apps/vscode/src/tool-error.ts";
 import { textMeasurement } from "../../apps/vscode/src/view-data.ts";
+import { visualIssues } from "./visual.ts";
 
 const root = "file:///workspace";
 type Fixture = { target: string; documents: { path: string; deck: Deck }[] };
@@ -89,6 +90,23 @@ function trial(fixture: Fixture) {
     targets: (id: string) => owner(id) === uri,
     accept: (id: string) => target.accept(id),
     all: () => Array.from(docs.values(), (d) => d.session.editor.deck),
+    version: () => session.editor.version,
+    visualIssues,
+    async seed(edits: unknown[]) {
+      const result = await callHostTool(workspace, "propose_edits", {
+        document: uri,
+        baseVersion: session.editor.version,
+        label: "Support summary draft",
+        edits,
+      });
+      if (!result || typeof result !== "object" || !("proposalId" in result) || typeof result.proposalId !== "string")
+        throw new Error("Unable to prepare the pending draft.");
+      return result.proposalId;
+    },
+    follows: (original: string, id: string) => {
+      const result = session.tools.proposalTarget(original);
+      return original !== id && "proposalId" in result && result.proposalId === id;
+    },
     definitions: () => hostToolDefinitions(workspace.reference),
     async call(name: string, args: unknown) {
       try {

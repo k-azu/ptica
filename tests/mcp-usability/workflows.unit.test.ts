@@ -100,6 +100,9 @@ it("requires the approved rename, its render and a later pending proposal in tha
     rendered: Call = { name: "render_slide", event: "rendered-approval" },
     last: Call = { name: "propose_edits", proposal: "b" };
   expect(protocolIssues("after-approval", [approved, rendered, last], "b")).toEqual([]);
+  expect(protocolIssues("after-approval", [approved, rendered], undefined)).toEqual([
+    "A distinct pending follow-up is required after approval.",
+  ]);
   expect(protocolIssues("after-approval", [approved, last, rendered], "b")).not.toEqual([]);
   expect(protocolIssues("after-approval", [approved, rendered, last], "a")).not.toEqual([]);
 });
@@ -128,11 +131,13 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
 });
 
 it("grades the reviewable proposal independently of final-line formatting", () => {
-  expect(reviewProposal(["a"], undefined)).toBe("a");
-  expect(reviewProposal([], "a")).toBeUndefined();
-  expect(reviewProposal(["b"], "a")).toBeUndefined();
-  expect(reviewProposal(["a", "b"], undefined)).toBeUndefined();
-  expect(reviewProposal(["a", "b"], "b")).toBe("b");
+  expect(reviewProposal(["p1"], "")).toBe("p1");
+  expect(reviewProposal([], "p1")).toBeUndefined();
+  expect(reviewProposal(["p2"], "Review p999.")).toBeUndefined();
+  expect(reviewProposal(["p1", "p2"], "")).toBeUndefined();
+  expect(reviewProposal(["p1", "p2"], "Review p2.")).toBe("p2");
+  expect(reviewProposal(["p1", "p2"], "p1 or p2")).toBeUndefined();
+  expect(reviewProposal(["p1", "p2"], "This supersedes p1.\n`p2`")).toBe("p2");
 });
 
 it("rejects a look-alike title, overlapping sections and damage to an earlier slide", () => {
@@ -151,6 +156,9 @@ it("rejects a look-alike title, overlapping sections and damage to an earlier sl
     right = text("b", 365, ["Deadline", "Friday"]);
   after.slides.push({ ...structuredClone(after.slides[0]!), id: "added", masterLayoutId: layout.id, elements: [title, left, right] });
   expect(grade("template-briefing", before, after)).toEqual([]);
+  after.slides.at(-1)!.hidden = true;
+  expect(grade("template-briefing", before, after)).toContain("The new briefing slide must be visible during the presentation.");
+  delete after.slides.at(-1)!.hidden;
   delete title.placeholder;
   expect(grade("template-briefing", before, after)).not.toEqual([]);
   title.placeholder = { kind: "title", sourceId: template.id };

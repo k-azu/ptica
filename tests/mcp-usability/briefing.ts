@@ -26,6 +26,7 @@ export function gradeBriefing(before: Deck, after: Deck): string[] {
     !isDeepStrictEqual({ ...after, slides: after.slides.slice(0, -1) }, before)
   )
     return ["Append one page and preserve existing pages and the template."];
+  if (slide.hidden) return ["The new briefing slide must be visible during the presentation."];
   const layout = before.masterLayouts!.find((l) => l.name === "Briefing")!;
   const templateTitle = layout.elements.find((e) => e.placeholder?.kind === "title")!;
   const title = slide.elements.find((e) => e.placeholder?.kind === "title");

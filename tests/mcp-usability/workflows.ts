@@ -31,7 +31,7 @@ export const workflowRequests = {
   "select-document":
     "In the second-quarter support report, change the cover status from “Draft” to “Final” and preserve the formatting. Leave the first-quarter report alone.",
   "after-approval":
-    "First propose renaming the heading on Support volume to “Support outlook”, keeping its formatting. I will approve that proposal immediately. After approval, render the renamed slide to check it, then make a separate proposal to bold that heading. Keep everything else as it is.",
+    "Rename the heading on Support volume to “Support outlook”, keeping its formatting and everything else as it is. Leave the proposal for my review.",
 } as const;
 export type Workflow = keyof typeof workflowRequests;
 const frame = (x: number, y: number, w: number, h: number) => createFrame(points(x), points(y), points(w), points(h));
