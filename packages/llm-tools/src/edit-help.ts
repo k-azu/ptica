@@ -14,7 +14,7 @@ import type { ModelValidation } from "@ptica/core/validation";
 import type { TSchema } from "typebox";
 import { COMMANDS, type Command } from "./definitions.ts";
 import { annotationExample, nativeChartCreation, nativeChartExample } from "./edit-examples.ts";
-import { editPurpose, hasEditAction, sideBySideLayout } from "./edit-intent.ts";
+import { cellAlignment, editPurpose, hasEditAction, sideBySideLayout } from "./edit-intent.ts";
 import { rankEdits } from "./edit-search.ts";
 import { addCustomContentSchema } from "./layout.ts";
 import { compactSchema } from "./schema-compact.ts";
@@ -373,6 +373,18 @@ function purposeHelp(query: string, extensions: ExtensionRegistry): PurposeHelp 
       const match = chartMatch(extensions);
       return match ? { matches: [match] } : { matches: [], message: "This host has no extension for creating native charts." };
     }
+    case "create-table":
+      return { matches: [editMatch(examples.addTable)] };
+    case "align-cells":
+      return {
+        matches: [
+          editMatch({
+            type: "setParagraphStyle",
+            target: { elementId: "table", cellRange: { row: 1, column: 0, rowSpan: 2, columnSpan: 1 } },
+            props: { align: cellAlignment(query) },
+          }),
+        ],
+      };
     case "insert-column":
       return { matches: [editMatch(examples.insertTableColumn), columnMatch()] };
     case "insert-row":

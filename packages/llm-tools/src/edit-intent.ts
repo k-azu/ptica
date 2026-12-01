@@ -3,6 +3,11 @@ const vocabulary = {
   chart: /(?:グラフ|チャート|\bcharts?\b)/u,
   flowchart: /(?:フローチャート|\bflow[ -]?charts?\b)/u,
   table: ["表", "一覧表", "テーブル", "table", "tables"],
+  createTable:
+    /(?:表|テーブル)(?:を|の)(?:新規(?:に)?)?(?:作[るりっ成]|作製|追加|挿入)|\b(?:add|create|insert|build|make)\s+(?:(?:a|an|new|editable|native|simple|summary|data|inventory|[\w-]+-column)\s+)*table\b/u,
+  cellAlignment:
+    /(?:[左右](?:端)?[にへ]?(?:揃|そろ)|[左右]寄せ|\b(?:right|left)[ -]align(?:ed|ment)?\b|\balign\b[^.,;]*\b(?:right|left)\b)/u,
+  cell: /(?:セル|\bcells?\b)/u,
   column: ["列", "カラム", "column", "columns"],
   row: ["行", "row", "rows"],
   slide: /(?:ページ|スライド|\b(?:pages?|slides?)\b)/u,
@@ -23,7 +28,16 @@ const vocabulary = {
   explain: /(?:説明|補足|ラベル|注釈|注記|\b(?:explain|label|caption|annotation)\b)/u,
 };
 type Term = keyof typeof vocabulary;
-type Purpose = "chart" | "insert-column" | "insert-row" | "duplicate-slide" | "replace-text" | "compose-slide" | "annotate-image";
+type Purpose =
+  | "create-table"
+  | "align-cells"
+  | "chart"
+  | "insert-column"
+  | "insert-row"
+  | "duplicate-slide"
+  | "replace-text"
+  | "compose-slide"
+  | "annotate-image";
 const segmenter = new Intl.Segmenter("ja", { granularity: "word" });
 
 const rules: readonly {
@@ -32,6 +46,7 @@ const rules: readonly {
   exclude?: readonly Term[];
   label?: RegExp;
 }[] = [
+  { purpose: "create-table", anyOf: [["createTable"]] },
   { purpose: "insert-row", anyOf: [["table", "row", "insert"]], exclude: ["moveOrReplace"] },
   {
     purpose: "insert-column",
@@ -41,6 +56,14 @@ const rules: readonly {
     ],
     exclude: ["moveOrReplace"],
     label: /^(?:add|insert)(?:a)?columns?$/u,
+  },
+  {
+    purpose: "align-cells",
+    anyOf: [
+      ["cellAlignment", "table"],
+      ["cellAlignment", "column"],
+      ["cellAlignment", "cell"],
+    ],
   },
   { purpose: "duplicate-slide", anyOf: [["slide", "duplicate"]] },
   {
@@ -81,6 +104,12 @@ export function hasEditAction(query: string): boolean {
       text,
     )
   );
+}
+
+export function cellAlignment(query: string): "left" | "right" {
+  const phrase = query.normalize("NFKC").toLowerCase().match(vocabulary.cellAlignment)?.[0] ?? "";
+  const direction = phrase.match(/左|右|\bleft\b|\bright\b/gu)?.at(-1);
+  return direction === "左" || direction === "left" ? "left" : "right";
 }
 
 export function editPurpose(query: string): Purpose | undefined {

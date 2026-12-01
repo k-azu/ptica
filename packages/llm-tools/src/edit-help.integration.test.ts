@@ -197,6 +197,37 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
   expect(bare.propose({ type: "addChart" }).value).not.toHaveProperty("alternatives");
 });
 
+it("distinguishes table creation, cell formatting, and changes to the table structure", () => {
+  const { call, propose } = setup();
+  const first = (query: string) => call("get_edit_schema", { query }).value.matches[0];
+  for (const query of [
+    "件数列を右揃えにした明細表を新規作成したい",
+    "数量を右寄せにした表を追加",
+    "Add a table showing product codes and right-aligned quantities",
+    "Build an editable table with counts aligned to the right",
+  ]) {
+    expect(first(query).type, query).toBe("addTable");
+  }
+  for (const [query, align] of [
+    ["既存の表で件数列を右揃えにして", "right"],
+    ["表の金額セルを左寄せしたい", "left"],
+    ["表の左の列を右寄せにする", "right"],
+    ["Right-align the counts in an existing table, keeping the headings as they are", "right"],
+    ["Align the values in this column to the left", "left"],
+  ]) {
+    const match = first(query!);
+    expect(match, query).toMatchObject({ type: "setParagraphStyle", example: { target: { cellRange: { rowSpan: 2 } }, props: { align } } });
+    expect(propose(match.example).isError).toBe(false);
+  }
+  for (const [query, type] of [
+    ["表に列を追加して右揃えにする", "insertTableColumn"],
+    ["Insert a row into this table", "insertTableRow"],
+    ["Add a chart on the right", "addContent"],
+  ]) {
+    expect(first(query!).type, query).toBe(type);
+  }
+});
+
 it("finds split slide layouts across clauses without changing table-column lookup", () => {
   const { call } = setup();
   const help = (query: string) => call("get_edit_schema", { query }).value.matches;
