@@ -4,6 +4,10 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
 import { basicDrawing } from "./basic-drawing.ts";
 
+// Compiles the published JSON Schemas with Ajv as an independent validator.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const frame = basic.createFrame(0, 0, 10000, 10000);
 const gradient = {
   kind: "gradient",
@@ -20,7 +24,7 @@ function page() {
   deck.slides.push(basic.createSlide("s", [basic.createGroup("g", [basic.createShape("a", "triangle", frame, { fill: gradient })])]));
   return deck;
 }
-it("原本の背景・表のセル・入れ子の図形を同じ診断で検出し、元の文書を変えない", () => {
+it("原本の背景・表のセル・入れ子の図形を同じ診断で検出し、元の文書を変えない", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const deck = page(),
     table = basic.createTable("t", frame, 1, 1);
   const fill = { ...gradient, rotWithShape: false };

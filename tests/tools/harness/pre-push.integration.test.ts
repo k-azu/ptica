@@ -7,6 +7,10 @@ import { verificationEnvironment } from "../../../tools/harness/git-env.ts";
 import { installHooks } from "../../../tools/harness/install-hooks.ts";
 import { prePush, pushTarget } from "../../../tools/harness/pre-push.ts";
 
+// Creates Git repositories and worktrees with child processes.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const roots: string[] = [];
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "ptica-push-"));
@@ -58,7 +62,7 @@ it("全件検証の失敗・検証中の編集を拒否する", () => {
     }),
   ).toThrow("changed during the check");
 });
-it("hookの導入はワークツリー別に設定し、既存の独自設定を置換しない", () => {
+it("hookの導入はワークツリー別に設定し、既存の独自設定を置換しない", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const { root, git } = repo();
   const linked = mkdtempSync(join(tmpdir(), "ptica-linked-"));
   roots.push(linked);

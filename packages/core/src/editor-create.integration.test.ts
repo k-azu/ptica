@@ -15,6 +15,10 @@ import {
   validateDeck,
 } from "./index.ts";
 
+// Collects TypeBox schema errors for many invalid documents.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 function sample() {
   const deck = createEmptyDeck();
   for (let i = 0; i < 20; i++)
@@ -69,7 +73,7 @@ it("分割初期化は同期初期化と同じ正規化・独立性・凍結・U
   expect(editor.undo()).toBeNull();
 });
 
-it("ヘッダー・スライドのスキーマとスライドをまたぐ意味の制約を省略しない", async () => {
+it("ヘッダー・スライドのスキーマとスライドをまたぐ意味の制約を省略しない", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const cases: unknown[] = [null, { ...sample(), extra: true }, { ...sample(), slides: {} }];
   const broken = sample();
   broken.slides[10]!.elements[0]!.frame.cx = -1;

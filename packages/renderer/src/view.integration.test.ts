@@ -25,6 +25,10 @@ import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { createSlideView, renderSlide } from "./index.ts";
 
+// Renders and compares the view after every step of a random edit sequence.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const doc = new Window().document as unknown as Document;
 const options = { document: doc, width: 960, resolveAssetUrl: () => "https://example.com/a.png" };
 
@@ -110,27 +114,31 @@ describe("createSlideView", () => {
     editor.redo();
     check();
   });
-  it.each([1, 2, 3, 4])("matches a fresh render after every random edit, undo and redo (seed %i)", (seed) => {
-    const editor = new Editor(sampleDeck());
-    const view = createSlideView(options);
-    const pick = random(seed);
-    const check = () => {
-      const slide = editor.deck.slides[0]!;
-      view.update(editor.deck, slide);
-      expect(view.element.outerHTML).toBe(renderSlide(editor.deck, slide, options).outerHTML);
-    };
-    check();
-    for (let step = 0; step < 60; step++) {
-      const r = pick(10);
-      if (r === 0) editor.undo();
-      else if (r === 1) editor.redo();
-      else {
-        const ops = randomOps(editor, pick, step);
-        if (ops.length) editor.transact({ operations: ops });
-      }
+  it.each([1, 2, 3, 4])(
+    "matches a fresh render after every random edit, undo and redo (seed %i)",
+    { timeout: HEAVY_TEST_TIMEOUT },
+    (seed) => {
+      const editor = new Editor(sampleDeck());
+      const view = createSlideView(options);
+      const pick = random(seed);
+      const check = () => {
+        const slide = editor.deck.slides[0]!;
+        view.update(editor.deck, slide);
+        expect(view.element.outerHTML).toBe(renderSlide(editor.deck, slide, options).outerHTML);
+      };
       check();
-    }
-  });
+      for (let step = 0; step < 60; step++) {
+        const r = pick(10);
+        if (r === 0) editor.undo();
+        else if (r === 1) editor.redo();
+        else {
+          const ops = randomOps(editor, pick, step);
+          if (ops.length) editor.transact({ operations: ops });
+        }
+        check();
+      }
+    },
+  );
 
   it("keeps the DOM of unchanged elements and redraws only the edited one", () => {
     const editor = new Editor(sampleDeck());

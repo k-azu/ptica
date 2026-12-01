@@ -4,7 +4,11 @@ import { expect, it } from "vitest";
 import { COMMANDS } from "./definitions.ts";
 import { compactSchema } from "./schema-compact.ts";
 
-it("列挙をenumにまとめ、重複した部品を$defsへ移しても、同じ値を受け付け同じ値を拒否する", () => {
+// Builds the JSON Schemas of every operation and compiles them with Ajv.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
+it("列挙をenumにまとめ、重複した部品を$defsへ移しても、同じ値を受け付け同じ値を拒否する", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const samples: unknown[] = [
     {
       type: "addContent",

@@ -18,6 +18,10 @@ import { createSlideSdk } from "@ptica/sdk";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
+// Renders the full editor in happy-dom, where style updates take most of the time.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 let ui: StandardEditor;
 afterEach(() => {
   ui?.dispose();
@@ -71,7 +75,7 @@ async function clickTrack(root: ParentNode, percent: number) {
 /** 帯のつまみを選ぶ。Tabで移ったときと同じくフォーカスで選択が変わる。 */
 const pickStop = (root: ParentNode, index: number) => root.querySelectorAll<HTMLElement>(".pg-gradient-stop")[index]!.focus();
 
-it("図形の線形グラデーションを設定し分岐点を編集・追加・削除・Undoできる", async () => {
+it("図形の線形グラデーションを設定し分岐点を編集・追加・削除・Undoできる", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
@@ -114,7 +118,9 @@ it("図形の線形グラデーションを設定し分岐点を編集・追加�
   expect(fill()).toEqual(original);
 });
 
-it("塗りを円形グラデーション・柄へ切り替え、形・柄・色を編集し、元の色を引き継いで単色へ戻せる", async () => {
+it("塗りを円形グラデーション・柄へ切り替え、形・柄・色を編集し、元の色を引き継いで単色へ戻せる", {
+  timeout: HEAVY_TEST_TIMEOUT,
+}, async () => {
   const root = setup("office");
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;

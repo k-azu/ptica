@@ -4,6 +4,7 @@
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { slowTestSection } from "../slow-test-reporter.ts";
 import { verificationEnvironment } from "./git-env.ts";
 
 export type Runner = (root: string, script: string, log: string, args?: string[], timeout?: number) => boolean;
@@ -126,5 +127,9 @@ if (import.meta.main) {
   if (!result.ok) {
     console.error(result.reason);
     process.exitCode = 1;
+  } else if (mode === "full") {
+    // The test output is only in the log, so show the slow test list after a successful full check.
+    const slow = slowTestSection(readFileSafe(resolve(process.cwd(), ".harness", "full.log")));
+    if (slow) console.error(slow);
   }
 }

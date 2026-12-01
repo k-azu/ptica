@@ -11,6 +11,10 @@ import { addSection } from "./sections.ts";
 import { createTable } from "./table.ts";
 import { type Diagnostic, validateDeck, validateSlideChanges } from "./validate.ts";
 
+// Validates the changed slides and the whole deck after each of many edits to compare the results.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const errors = (diagnostics: Diagnostic[]) =>
   diagnostics
     .filter((d) => d.severity === "error")
@@ -110,7 +114,9 @@ describe("スライドの追加・削除の後の検証", () => {
   });
 
   for (const withCustom of [false, true])
-    it(`変わったスライドだけを調べても、文書全体の検証と同じエラーになる（独自要素${withCustom ? "あり" : "なし"}）`, () => {
+    it(`変わったスライドだけを調べても、文書全体の検証と同じエラーになる（独自要素${withCustom ? "あり" : "なし"}）`, {
+      timeout: HEAVY_TEST_TIMEOUT,
+    }, () => {
       let random = withCustom ? 11 : 5;
       const next = (n: number) => {
         random = (random * 1103515245 + 12345) % 2147483648;

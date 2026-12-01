@@ -22,9 +22,13 @@ import {
   validateDeck,
 } from "./model.ts";
 
+// Compiles the published JSON Schemas with Ajv as an independent validator.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const committed = JSON.parse(readFileSync(new URL("../schema/deck.v8.schema.json", import.meta.url), "utf8"));
 
-it("テンプレートセットのJSON Schemaを再生成でき、独立した検証器でも検証できる", () => {
+it("テンプレートセットのJSON Schemaを再生成でき、独立した検証器でも検証できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const schema = JSON.parse(readFileSync(new URL("../schema/template-set.v2.schema.json", import.meta.url), "utf8"));
   expect(schema).toEqual(templateSetJsonSchema());
   const deck = createEmptyDeck();
@@ -147,7 +151,7 @@ it("JSON Schemaの再生成は入力変更を反映し、以前の生成結果�
   expect(jsonSchemaOf(input)).toEqual(second);
 });
 
-it("基本文書とOffice描画ビューのスキーマを同じ検証器へ登録できる", async () => {
+it("基本文書とOffice描画ビューのスキーマを同じ検証器へ登録できる", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const basic = (await import("@ptica/core")).deckJsonSchema();
   const validator = new Ajv2020({ strict: false }).addSchema(basic).addSchema(committed);
   expect(validator.validate(String(basic.$id), fullDeck())).toBe(false);
