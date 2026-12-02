@@ -105,8 +105,8 @@ export function createSchemaWriter(
     };
 
     const root = replace(hoistCyclicDefs(toJson(schema), defs), true) as Record<string, Json>;
-    // Cyclic から移した定義の中身も共通の型で置き換える。A root without any reference keeps no definitions, so the
-    // converted definitions would all be discarded; skip converting them.
+    // Also replace shared types inside the definitions hoisted from Cyclic. A root without any reference keeps no
+    // definitions, so the converted definitions would all be discarded; skip converting them.
     if (containsRef(root)) {
       for (const [name, def] of Object.entries(defs)) {
         if (!Object.hasOwn(shapes, name)) defs[name] = replace(def, true);
