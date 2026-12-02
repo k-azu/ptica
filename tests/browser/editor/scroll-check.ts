@@ -197,3 +197,26 @@ test("ドックの高さ変更をスクロール余白に反映し、文書の�
   });
   assert.equal(reads, 0);
 });
+
+test("scroll-check: text overflowing the edited box can still be scrolled into view", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  // A box near the bottom edge whose 30 lines overflow far below the slide.
+  const box = createShape("long", "rect", createFrame(1270000, 6096000, 2540000, 508000));
+  box.text = createTextBody(Array.from({ length: 30 }, (_, i) => createParagraph([createTextRun(`Line ${i + 1}`)])));
+  box.text.autofit = { kind: "none" };
+  deck.slides.push(createSlide("s", [box]));
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  const stage = page.locator(".pg-stage");
+  await page.locator('.pg-canvas [data-element-id="long"]').waitFor();
+  const before = await stage.evaluate((node) => node.scrollHeight);
+  await page.evaluate(() => window.playground.canvas.startEditing("long"));
+  await page.locator('.pg-canvas [contenteditable="true"]').waitFor();
+  const editing = await stage.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    const last = [...node.querySelectorAll('[contenteditable="true"] .cx-p')].at(-1)!.getBoundingClientRect();
+    return { scrollHeight: node.scrollHeight, lastBottom: last.bottom, stageBottom: node.getBoundingClientRect().bottom };
+  });
+  assert.ok(editing.scrollHeight >= before - 1, `editing shrank the scrollable area: ${JSON.stringify({ before, editing })}`);
+  assert.ok(editing.lastBottom <= editing.stageBottom + 1, `the last line cannot be scrolled into view: ${JSON.stringify(editing)}`);
+});

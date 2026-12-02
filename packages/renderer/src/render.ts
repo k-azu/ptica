@@ -139,6 +139,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
   // 通信で参照が失われても同じ内容のDOMを保持する。通常の編集では参照一致で比較を省く。
   let nodes = new Map<string, { element: SlideElement; node: HTMLElement }>();
   let previousSlide: Slide | undefined;
+  let previousCommon: SlideElement[] | undefined;
   let previousDeck: Deck | undefined;
   let condition:
     | {
@@ -163,8 +164,21 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
     nodes.clear();
     root.replaceChildren();
     previousSlide = undefined;
+    previousCommon = undefined;
     previousDeck = undefined;
     condition = undefined;
+  };
+  const disposeDetachedCustom = () => {
+    for (const [id, entry] of customInstances)
+      if (!root.contains(entry.instance.element)) {
+        try {
+          entry.instance.dispose();
+        } catch (error) {
+          reportCustomError(options, id, error);
+        } finally {
+          customInstances.delete(id);
+        }
+      }
   };
   return {
     element: root,
@@ -220,6 +234,8 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         (!refreshCustom || customInstances.size === 0)
       )
         return;
+      const slideBefore = previousSlide,
+        numberingBefore = condition?.numbering;
       previousSlide = slide;
       previousDeck = deck;
       // テーマ・寸法・アセット・禁則が変わると全要素の見た目が変わりうるので、描いた要素を使い回さない。
@@ -245,7 +261,31 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       } satisfies Partial<CSSStyleDeclaration>);
       const common = masterGraphics(deck, slide);
       const commonIds = new Set(common.map((el) => el.id));
-      const elements = [...common, ...slide.elements].filter((el) => isElementVisible(deck, el));
+      // Typing changes one element on a large slide. When the slide keeps the same elements in the same order, draw
+      // only the elements whose objects changed. Otherwise compare every element and restore the order below.
+      const changed = (() => {
+        if (!unchangedCondition || !slideBefore || numberingBefore !== !!deck.pageNumbering?.enabled) return undefined;
+        const commonBefore = previousCommon;
+        if (
+          !commonBefore ||
+          commonBefore.length !== common.length ||
+          common.some((el, i) => el !== commonBefore[i] || (refreshCustom && containsCustom(el)))
+        )
+          return undefined;
+        const before = slideBefore.elements,
+          after = slide.elements;
+        if (before.length !== after.length) return undefined;
+        const out: SlideElement[] = [];
+        for (let i = 0; i < after.length; i++) {
+          const el = after[i]!;
+          if (el === before[i] && !(refreshCustom && containsCustom(el))) continue;
+          if (el.id !== before[i]!.id || !nodes.has(el.id) || !isElementVisible(deck, el)) return undefined;
+          out.push(el);
+        }
+        return out;
+      })();
+      previousCommon = common;
+      const elements = changed ?? [...common, ...slide.elements].filter((el) => isElementVisible(deck, el));
       const next = new Map<string, { element: SlideElement; node: HTMLElement }>();
       const rendered: { el: SlideElement; previous: { element: SlideElement; node: HTMLElement } | undefined }[] = [];
       for (const el of elements) {
@@ -280,12 +320,22 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           for (const attr of [...text.attributes]) if (attr.name.startsWith("data-")) editing.setAttribute(attr.name, attr.value);
           editing.replaceChildren(...text.childNodes);
           previous.node.style.cssText = node.style.cssText;
-          for (const child of [...previous.node.children]) if (child !== editing) child.remove();
-          let afterText = false;
-          for (const child of [...node.children])
-            if (child === text) afterText = true;
-            else if (afterText) previous.node.append(child);
-            else previous.node.insertBefore(child, editing);
+          // Keep the shape's other parts when typing leaves them unchanged. Replacing an absolutely positioned
+          // part relays out every element on the slide.
+          const fresh = [...node.children];
+          const kept = [...previous.node.children];
+          const split = (children: Element[], host: Element) => [
+            children.slice(0, children.indexOf(host)),
+            children.slice(children.indexOf(host) + 1),
+          ];
+          const same = (a: Element[], b: Element[]) => a.length === b.length && a.every((child, i) => child.isEqualNode(b[i]!));
+          const [freshBefore, freshAfter] = split(fresh, text);
+          const [keptBefore, keptAfter] = split(kept, editing);
+          if (!same(keptBefore!, freshBefore!) || !same(keptAfter!, freshAfter!)) {
+            for (const child of kept) if (child !== editing) child.remove();
+            previous.node.append(...freshAfter!);
+            editing.before(...freshBefore!);
+          }
           node = previous.node;
           if (commonIds.has(el.id)) {
             node.dataset.masterGraphic = "true";
@@ -293,6 +343,17 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           }
           next.set(el.id, { element: el, node });
         }
+      }
+      if (changed) {
+        // The order and the other elements are unchanged, so put each redrawn element where its old node was. Record the
+        // new nodes only after the DOM holds them, so that a failure part way leaves the old nodes to compare against.
+        for (const { el, previous } of rendered) {
+          const { node } = next.get(el.id)!;
+          if (previous && node !== previous.node) previous.node.replaceWith(node);
+        }
+        for (const [id, entry] of next) nodes.set(id, entry);
+        disposeDetachedCustom();
+        return;
       }
       // 本文だけを編集したときは、子の順序を一度辿れば足りる。削除済みの兄弟を先に外し、編集中のノードを移動させない。
       let retained: Set<Element> | undefined;
@@ -315,16 +376,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         stale.remove();
       }
       nodes = next;
-      for (const [id, entry] of customInstances)
-        if (!root.contains(entry.instance.element)) {
-          try {
-            entry.instance.dispose();
-          } catch (error) {
-            reportCustomError(options, id, error);
-          } finally {
-            customInstances.delete(id);
-          }
-        }
+      disposeDetachedCustom();
     },
     dispose() {
       if (disposed) return;

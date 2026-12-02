@@ -952,10 +952,23 @@ export class StandardEditor {
   private _updateFrame(deck: Deck, slide: Slide | undefined): void {
     if (!this._shell || !this._buttons) return;
     this._renderFileState();
-    this._shell.count.textContent = `スライド · ${deck.slides.length}${this.canvas.selectedSlides.size > 1 ? `（${this.canvas.selectedSlides.size}枚選択）` : ""}`;
-    this._shell.position.textContent = slide ? `${this.canvas.slideIndex + 1} / ${deck.slides.length}` : "スライドなし";
-    this._buttons.undo.disabled = this.canvas.previewId !== null || !this.canvas.editor.canUndo;
-    this._buttons.redo.disabled = this.canvas.previewId !== null || !this.canvas.editor.canRedo;
-    this._buttons.delete.disabled = this.canvas.previewId !== null || !this.canvas.selection.length;
+    // Assigning the same text still replaces the text node and makes the next layout start at the document root.
+    setText(
+      this._shell.count,
+      `スライド · ${deck.slides.length}${this.canvas.selectedSlides.size > 1 ? `（${this.canvas.selectedSlides.size}枚選択）` : ""}`,
+    );
+    setText(this._shell.position, slide ? `${this.canvas.slideIndex + 1} / ${deck.slides.length}` : "スライドなし");
+    setDisabled(this._buttons.undo, this.canvas.previewId !== null || !this.canvas.editor.canUndo);
+    setDisabled(this._buttons.redo, this.canvas.previewId !== null || !this.canvas.editor.canRedo);
+    setDisabled(this._buttons.delete, this.canvas.previewId !== null || !this.canvas.selection.length);
   }
+}
+
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/** Setting the same state still restyles the button and the editor's :has() rules on every keystroke. */
+function setDisabled(button: HTMLButtonElement, disabled: boolean): void {
+  if (button.disabled !== disabled) button.disabled = disabled;
 }
