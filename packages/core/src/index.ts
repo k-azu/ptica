@@ -129,4 +129,5 @@ export {
 export * from "./text-fit.ts";
 export * from "./text-format.ts";
 export * from "./theme.ts";
-export * from "./validate.ts";
+// validate.ts also holds the editor's incremental drawing diagnostics, which are not part of the engine API.
+export { type Diagnostic, schemaErrors, validateDeck, validateOperations, validateSlideChanges } from "./validate.ts";
