@@ -52,12 +52,19 @@ it("未追跡・ステージ済み・未ステージの変更を拒否する", (
   expect(() => prePush(input, root, run)).toThrow("uncommitted");
   expect(calls).toBe(1);
 });
-it("全件検証の失敗・検証中の編集を拒否する", () => {
-  const { root, input } = repo();
+it("rejects a failed full check and edits or commits made during the check", () => {
+  const { root, git, input } = repo();
   expect(() => prePush(input, root, () => false)).toThrow("full check before push failed");
   expect(() =>
     prePush(input, root, () => {
       writeFileSync(join(root, "b.ts"), "");
+      return true;
+    }),
+  ).toThrow("changed during the check");
+  rmSync(join(root, "b.ts"));
+  expect(() =>
+    prePush(input, root, () => {
+      git("-c", "user.name=Example", "-c", "user.email=example@example.com", "commit", "--allow-empty", "-qm", "During the check");
       return true;
     }),
   ).toThrow("changed during the check");
