@@ -26,6 +26,8 @@ export function linePreview(doc: Document, value: string, kind: "dash" | "headEn
     svg.append(p);
     return p;
   };
+  // No dash, as when the dashes of several lines differ, leaves the sample empty instead of suggesting a solid line.
+  if (kind === "dash" && !value) return svg;
   const line = path("M5 10H59");
   if (kind === "dash") {
     const dash =

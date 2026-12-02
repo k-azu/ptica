@@ -52,7 +52,9 @@ import {
   type SlideElement,
   setDefaultMasterLayout,
   setPlainText,
+  setTableBorders,
   splitTableCell,
+  type TableBorderTarget,
   type TableElement,
   textLength,
   ungroupElements,
@@ -739,6 +741,29 @@ describe("表のランダム操作列のUndo/Redo", () => {
         case 5:
           ops = resizeTableAxis(editor.deck, table.id, axis, int(n), 100000 + int(500000));
           break;
+        case 6: {
+          // The range of one cell never cuts a merged cell. Its outer edges also change the facing sides of its neighbors.
+          const targets: TableBorderTarget[] = [
+            "all",
+            "outside",
+            "inside",
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "insideHorizontal",
+            "insideVertical",
+          ];
+          const patches = [
+            { width: int(5) * 12700 },
+            { dash: rand() < 0.5 ? ("dash" as const) : ("sysDot" as const) },
+            { paint: { kind: "color" as const, color: { kind: "rgb" as const, value: "336699" } } },
+            { paint: { kind: "none" as const } },
+          ];
+          const range = { row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan };
+          ops = setTableBorders(editor.deck, table.id, range, targets[int(targets.length)]!, patches[int(patches.length)]!);
+          break;
+        }
         case 7:
           ops = pasteTableTsv(editor.deck, table.id, cell.row, cell.column, `貼付${i}`);
           break;

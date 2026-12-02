@@ -62,10 +62,17 @@ it("finds the sides on each edge group, including the facing sides of cells next
   expect(sides(table, wholeTableRange(table), "top")).toEqual(["r0c0.top", "r0c1.top", "r0c2.top"]);
 });
 
-it("leaves out a merged neighbor that extends past the range and rejects a range that cuts a merged cell", () => {
+it("includes a merged neighbor that extends past the range and rejects a range that cuts a merged cell", () => {
   const deck = deckOf(createTable("t", frame, 3, 3));
-  const table = tableOf(applied(deck, mergeTableCells(deck, "t", { row: 2, column: 0, rowSpan: 1, columnSpan: 3 })));
-  expect(sides(table, topLeft, "bottom")).toEqual(["r1c0.bottom", "r1c1.bottom"]);
+  const merged = applied(deck, mergeTableCells(deck, "t", { row: 2, column: 0, rowSpan: 1, columnSpan: 3 }));
+  const table = tableOf(merged);
+  // The merged cell's top runs under all three columns, and it is the only side across from the range's bottom edge.
+  expect(sides(table, topLeft, "bottom")).toEqual(["r1c0.bottom", "r1c1.bottom", "r2c0.top"]);
+  // Removing that edge leaves no line on it. Past the range, r1c2 keeps its own bottom line.
+  const cleared = tableOf(applied(merged, setTableBorders(merged, "t", topLeft, "bottom", { width: 0 })));
+  expect(border(cleared, "r2c0", "top")).toEqual({ kind: "none" });
+  expect(tableBorderFormat(cleared, topLeft, "bottom")).toMatchObject({ width: { value: 0, mixed: false } });
+  expect(border(cleared, "r1c2", "bottom")).toMatchObject({ kind: "solid" });
   // Inside the merged cell there is no edge.
   expect(sides(table, { row: 2, column: 0, rowSpan: 1, columnSpan: 3 }, "insideVertical")).toEqual([]);
   expect(() => tableBorderSides(table, { row: 2, column: 0, rowSpan: 1, columnSpan: 2 }, "all")).toThrow(

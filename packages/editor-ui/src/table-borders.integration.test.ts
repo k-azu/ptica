@@ -47,6 +47,10 @@ it("applies a border to the chosen edges of the whole table from the panel", { t
   const root = setup();
   ui.canvas.select(["table"]);
   await frame();
+  expect(panel(root).querySelector(".pg-table-scope")!.textContent).toBe("対象: 表全体（2行×2列）");
+  // The header row has a fill and the other cells do not, so both swatches show mixed values.
+  expect(control(panel(root), "セル背景").dataset.mixed).toBe("true");
+  expect(control(bubble(root), "セルの塗りつぶし色").dataset.mixed).toBe("true");
   // Without a cell selection, cell formatting covers the whole table.
   await change(control(panel(root), "セル背景"), "#112233");
   expect(table().cells.map((c) => c.fill)).toEqual(Array(4).fill({ kind: "solid", color: { kind: "rgb", value: "112233" } }));
@@ -73,7 +77,10 @@ it("applies a border to the chosen edges of the whole table from the panel", { t
   await choose(panel(root), "格子");
   const width = control(panel(root), "罫線(pt)");
   expect([width.value, width.placeholder]).toEqual(["", "混在"]);
-  expect(control(panel(root), "罫線の線種").textContent).toBe("混在");
+  const dash = control(panel(root), "罫線の線種");
+  expect(dash.textContent).toBe("混在");
+  // The sample of mixed dashes stays empty instead of showing a solid line.
+  expect(dash.querySelector("svg path")).toBeNull();
 });
 
 it("shares the chosen edges between the bubble and the panel and changes both sides of a shared edge", {
@@ -99,10 +106,47 @@ it("shares the chosen edges between the bubble and the panel and changes both si
   expect([border("r0c0", "right"), border("r0c1", "left")]).toEqual([{ kind: "none" }, { kind: "none" }]);
   expect(border("r0c0", "bottom")).toMatchObject({ kind: "solid" });
 
+  // Arrow keys skip the disabled inside groups: from 外枠 the next choice is 上罫線.
+  await choose(panel(root), "外枠");
+  target(panel(root), "外枠").focus();
+  target(panel(root), "外枠").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await frame();
+  expect(target(panel(root), "上罫線").getAttribute("aria-checked")).toBe("true");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("上罫線");
+
   // Another cell starts again from all edges.
   ui.canvas.startEditing("table", undefined, "table.r1c1");
   ui.canvas.stopEditing();
   ui.canvas.refresh();
   await frame();
   expect(target(panel(root), "格子").getAttribute("aria-checked")).toBe("true");
+});
+
+it("widens the first cell to the whole table and leaves only horizontal lines with 罫線なし", {
+  timeout: HEAVY_TEST_TIMEOUT,
+}, async () => {
+  const root = setup();
+  // Inserting a table selects its first cell, so the fields say that they format only that cell.
+  ui.canvas.startEditing("table", undefined, "table.r0c0");
+  ui.canvas.stopEditing();
+  ui.canvas.refresh();
+  await frame();
+  const scope = () => panel(root).querySelector(".pg-table-scope")!;
+  expect(scope().textContent).toBe("対象: 選択したセル（1行×1列）表全体を選択");
+  scope().querySelector("button")!.click();
+  await frame();
+  expect(ui.canvas.cellSelection).toBeNull();
+  expect(scope().textContent).toBe("対象: 表全体（2行×2列）");
+
+  for (const label of ["縦罫線（内側）", "左罫線", "右罫線"]) {
+    await choose(panel(root), label);
+    control<HTMLButtonElement>(panel(root), "罫線なし").click();
+    await frame();
+  }
+  expect(table().cells.flatMap((c) => [c.borders.left, c.borders.right])).toEqual(Array(8).fill({ kind: "none" }));
+  expect(
+    table()
+      .cells.flatMap((c) => [c.borders.top, c.borders.bottom])
+      .every((b) => b.kind === "solid"),
+  ).toBe(true);
 });

@@ -47,8 +47,8 @@ export interface SelectionBubbleContext {
 }
 
 export interface TableCellControls {
-  /** The fill the swatch shows. */
-  fill: Fill;
+  /** The fill the swatch shows, and whether the cells differ in it. */
+  fill: { value: Fill; mixed: boolean };
   setFill(edit: PaintEdit): void;
   /** The color of the chosen edges. It is null when they have no line. */
   border: { value: Color | null; mixed: boolean };
@@ -202,7 +202,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
   const cells = context.tableCells;
   if (cells) {
     const style = group("セルの塗りと罫線");
-    const { fill, border } = cells;
+    const fill = cells.fill.value,
+      border = cells.border;
     const fillInput = swatch(
       style,
       "セルの塗りつぶし色",
@@ -212,6 +213,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       false,
     );
     enableColorAlpha(fillInput, fill.kind === "solid" ? fill.color : undefined);
+    if (cells.fill.mixed) markColorMixed(fillInput);
     fillInput.addEventListener("change", (event) => {
       const edit = colorEdit(event, fillInput);
       if (edit) cells.setFill(edit);

@@ -8,16 +8,17 @@ import {
   type Color,
   changeTableAxis,
   distributeTableAxis,
+  type Fill,
   fitTableRows,
   locateElement,
   mergeTableCells,
   type Operation,
   resolveColor,
+  sameJson,
   setTableCellSize,
   splitTableCell,
   TABLE_BORDER_DASHES,
   type TableBorderTarget,
-  type TableCell,
   type TableElement,
   tableBorderFormat,
   tableBorderSides,
@@ -52,11 +53,13 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
     ),
   );
   const cells = new PropertyFields(parent, "セル");
-  const { fill } = shownCell(canvas, table);
+  formatScope(cells, canvas, table);
+  const { value: fill, mixed } = shownFill(canvas, table);
   const input = cells.input("cellFill", "セル背景", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color");
   input.dataset.colorNone = "塗りなし";
   if (fill.kind === "none") input.dataset.empty = "true";
   enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
+  if (mixed) markColorMixed(input);
   cells.onChange((event) => {
     const edit = colorEdit(event, input);
     if (edit) canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) }));
@@ -66,11 +69,50 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
 
 const hexColor = (canvas: SlideCanvas, color: Color) => `#${resolveColor(color, canvas.themedDeck().theme)}`;
 
-/** The cell whose fill the editor shows: the focused cell, or the first cell of the range that formatting applies to. */
-function shownCell(canvas: SlideCanvas, table: TableElement): TableCell {
+/**
+ * The fill the editor shows for the cells that formatting applies to: that of the focused cell, or of the first cell of
+ * the range. It is mixed when those cells differ in it.
+ */
+function shownFill(canvas: SlideCanvas, table: TableElement): { value: Fill; mixed: boolean } {
   const range = canvas.formatRange(table);
   const focus = canvas.cellSelection?.tableId === table.id ? canvas.cellSelection.focus : undefined;
-  return table.cells.find((cell) => cell.id === focus) ?? tableCellAt(table, range.row, range.column)!;
+  const shown = (table.cells.find((cell) => cell.id === focus) ?? tableCellAt(table, range.row, range.column)!).fill;
+  const cells = table.cells.filter(
+    (cell) =>
+      cell.row >= range.row &&
+      cell.row < range.row + range.rowSpan &&
+      cell.column >= range.column &&
+      cell.column < range.column + range.columnSpan,
+  );
+  return { value: shown, mixed: cells.some((cell) => !sameJson(cell.fill, shown)) };
+}
+
+/**
+ * Says which cells the formatting below applies to. Right after a table is inserted, its frame looks selected while
+ * its first cell is selected too, so without this the fields seem to format the whole table. When cells are selected,
+ * a button selects the whole table instead.
+ */
+function formatScope(fields: PropertyFields, canvas: SlideCanvas, table: TableElement): void {
+  const doc = fields.parent.ownerDocument;
+  const range = canvas.formatRange(table);
+  const selected = canvas.cellRange(table) !== undefined;
+  const row = doc.createElement("div");
+  row.className = "pg-table-scope";
+  const text = doc.createElement("span");
+  text.textContent = `${selected ? "対象: 選択したセル" : "対象: 表全体"}（${range.rowSpan}行×${range.columnSpan}列）`;
+  row.append(text);
+  if (selected) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.textContent = "表全体を選択";
+    button.title = "セルの選択を外し、表のすべてのセルを対象にする";
+    button.onclick = () => {
+      canvas.stopEditing();
+      canvas.select([table.id]);
+    };
+    row.append(button);
+  }
+  fields.parent.append(row);
 }
 
 /** The edge groups a border change can apply to, laid out as a 3×3 grid like PowerPoint's Borders menu. */
@@ -146,8 +188,24 @@ function tableBorderFields(
   choice.closest("label")!.classList.add("pg-field-wide");
   const grid = iconSegments(choice, TABLE_BORDER_TARGET_ITEMS);
   grid.classList.add("pg-border-targets");
-  for (const button of grid.querySelectorAll<HTMLButtonElement>("button[data-value]"))
+  for (const button of grid.querySelectorAll<HTMLButtonElement>("button[data-value]")) {
     button.disabled = !tableBorderSides(table, range, button.dataset.value as TableBorderTarget).length;
+    if (button.disabled) button.title = `${button.title}（選択したセルにはこの罫線がありません）`;
+  }
+  // Like PowerPoint's No Border, but for the chosen edges: with 格子 chosen it removes every line of the cells.
+  const none = doc.createElement("button");
+  none.type = "button";
+  none.className = "pg-border-none";
+  none.setAttribute("aria-label", "罫線なし");
+  none.title = "選んだ辺の罫線をなくす";
+  const noneText = doc.createElement("span");
+  noneText.textContent = "罫線なし";
+  none.append(propertyIcon(doc, "borderNone"), noneText);
+  none.onclick = () => canvas.setCellBorders(table.id, target, { paint: { kind: "none" } });
+  const targetRow = doc.createElement("span");
+  targetRow.className = "pg-border-target-row";
+  grid.replaceWith(targetRow);
+  targetRow.append(grid, none);
   let color: HTMLInputElement | undefined;
   if (withColor) {
     color = fields.input("borderColor", "罫線色", format.color.value ? hexColor(canvas, format.color.value) : "#000000", "color");
@@ -192,12 +250,16 @@ function tableBorderFields(
 export function tableCellControls(canvas: SlideCanvas, table: TableElement, targets: TableBorderTargets): TableCellControls {
   const { target, format } = borderState(canvas, table, targets);
   return {
-    fill: shownCell(canvas, table).fill,
+    fill: shownFill(canvas, table),
     setFill: (edit) => canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) })),
     border: format.color,
     setBorderColor: (paint) => canvas.setCellBorders(table.id, target, { paint }),
     borderIcon: TABLE_BORDER_TARGET_ITEMS[target].icon,
-    borderOptions: (panel) => tableBorderFields(new PropertyFields(panel), canvas, table, targets, false),
+    borderOptions: (panel) => {
+      const fields = new PropertyFields(panel);
+      formatScope(fields, canvas, table);
+      tableBorderFields(fields, canvas, table, targets, false);
+    },
   };
 }
 

@@ -241,9 +241,11 @@ export function wholeTableRange(table: TableElement): TableRange {
 }
 
 /**
- * The cell sides that lie on the chosen edges of a range. Both cells that meet at an edge store it, so an outer edge
- * also includes the facing side of the neighboring cell outside the range. A side that extends past the range, such as
- * that of a merged neighbor, is left out so that a change never reaches cells beyond the range.
+ * The cell sides that lie on the chosen edges of a range. Both cells that meet at an edge store it and both are drawn,
+ * so an outer edge also includes the facing side of the neighboring cell outside the range. A merged neighbor stores one
+ * side for its whole width, which can extend past the range. It is included all the same, because leaving it out would
+ * keep its line on the edge however the range changes. Past the range the change reaches only that one side, and the
+ * cell across from it keeps its own line there.
  */
 export function tableBorderSides(table: TableElement, range: TableRange, target: TableBorderTarget): TableBorderSide[] {
   const top = range.row,
@@ -273,8 +275,9 @@ export function tableBorderSides(table: TableElement, range: TableRange, target:
     x === left ? "left" : x === right ? "right" : x > left && x < right ? "insideVertical" : undefined;
   const sides: TableBorderSide[] = [];
   for (const cell of table.cells) {
-    const across = cell.column >= left && cell.column + cell.columnSpan <= right;
-    const down = cell.row >= top && cell.row + cell.rowSpan <= bottom;
+    // Overlap is enough: a side within the range lies fully inside it, since the range never cuts a merged cell.
+    const across = cell.column < right && cell.column + cell.columnSpan > left;
+    const down = cell.row < bottom && cell.row + cell.rowSpan > top;
     const candidates = [
       ["top", across ? horizontal(cell.row) : undefined],
       ["bottom", across ? horizontal(cell.row + cell.rowSpan) : undefined],
