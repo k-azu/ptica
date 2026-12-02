@@ -201,6 +201,10 @@ const ProposeShape = Type.Object(
 );
 
 export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}): DeckTools {
+  // Building the JSON Schemas of the tools takes tens of milliseconds, and hosts that only execute tools never need
+  // them. Build them on first use and keep returning the same array.
+  let built: ReturnType<typeof toolDefinitions> | undefined;
+  const definitions = () => (built ??= toolDefinitions(editor.extensions));
   const snapshots = new Map<number, Deck>();
   const limit = options.snapshotLimit ?? 20;
   const proposals = new Map<string, PendingProposal>();
@@ -634,7 +638,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         recovery,
       );
     }
-    if (name !== "propose_edits") return fail(`Unknown tool: ${name}`, { tools: toolDefinitions(editor.extensions).map((t) => t.name) });
+    if (name !== "propose_edits") return fail(`Unknown tool: ${name}`, { tools: definitions().map((t) => t.name) });
     const task = proposeEdits(input);
     let step = task.next();
     while (!step.done) {
@@ -647,7 +651,9 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     return step.value;
   }
   return {
-    definitions: toolDefinitions(editor.extensions),
+    get definitions() {
+      return definitions();
+    },
     execute,
     async executeAsync(name, input, resolveLayout, resolveProposal) {
       if (name === "read_deck" && resolveProposal) {
