@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
 import { createKpi, createKpiExtensions, kpiJsonExporter } from "./index.ts";
 
 // Runs the .NET Open XML SDK validator in a child process.
-// It takes over a second in a full run, so give it room under concurrent load.
+// It takes over four seconds in a full run, so give it room under concurrent load.
 const HEAVY_TEST_TIMEOUT = 30_000;
 
 const data = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
@@ -86,24 +86,19 @@ it("Exporterの選択・入力の不変性・重複登録を保証する", async
   await expect(bad.export("example.kpi.json", deck)).rejects.toThrow();
   expect(JSON.stringify(deck)).toBe(before);
 });
-it(
-  "KPIのPPTXがOpen XML SDKの検証を通る",
-  { timeout: HEAVY_TEST_TIMEOUT },
-  () => {
-    const dir = mkdtempSync(join(tmpdir(), "ptica-kpi-")),
-      file = join(dir, "kpi.pptx");
-    try {
-      writeFileSync(file, exportPptx(sample(), { extensions: createKpiExtensions() }).data);
-      execFileSync(
-        "dotnet",
-        ["run", "--no-build", "--project", new URL("../../../tools/ooxml-validate", import.meta.url).pathname, "--", file],
-        {
-          stdio: "pipe",
-        },
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  },
-  30000,
-);
+it("KPIのPPTXがOpen XML SDKの検証を通る", { timeout: HEAVY_TEST_TIMEOUT }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ptica-kpi-")),
+    file = join(dir, "kpi.pptx");
+  try {
+    writeFileSync(file, exportPptx(sample(), { extensions: createKpiExtensions() }).data);
+    execFileSync(
+      "dotnet",
+      ["run", "--no-build", "--project", new URL("../../../tools/ooxml-validate", import.meta.url).pathname, "--", file],
+      {
+        stdio: "pipe",
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

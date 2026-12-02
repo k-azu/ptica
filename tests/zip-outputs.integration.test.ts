@@ -17,9 +17,10 @@ function zipDigests(timeZone: string) {
 }
 
 let utc: ReturnType<typeof zipDigests>;
+// The hook runs the same child process as each test, so it needs the same room as the tests.
 beforeAll(() => {
   utc = zipDigests("UTC");
-});
+}, HEAVY_TEST_TIMEOUT);
 
 it.each(["Asia/Tokyo", "America/Los_Angeles"])(
   "writes the same document, presentation and workbook bytes in %s and UTC",
