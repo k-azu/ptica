@@ -17,7 +17,7 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 
 ## Verification
 
-Use the tool versions in `mise.toml`. Install dependencies with `mise exec -- pnpm install --frozen-lockfile`.
+Use the tool versions in `mise.toml`. Set up each worktree with the steps in [Set up a worktree](tools/README.md#set-up-a-worktree). They install the tools and dependencies, build the Open XML validator and enable the Git hooks that run `pnpm check` before a push.
 
 When changing repository tools, follow the [tool contribution guidelines](tools/AGENTS.md).
 
