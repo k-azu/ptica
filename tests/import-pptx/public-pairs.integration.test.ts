@@ -11,6 +11,10 @@ import { catalog, readAsset, selectExternal } from "./external.ts";
 import { hash } from "./fixtures.ts";
 import { publicPairPages, selectPublicPairPages } from "./public-pairs.ts";
 
+// Runs the comparison command in a child process.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 function fixture(show: string) {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("one"), createSlide("hidden"), createSlide("three")];
@@ -44,7 +48,7 @@ it("存在しないスライドを空の比較として成功させない", () =
   expect(() => selectPublicPairPages(createEmptyDeck(), [1])).toThrow(/スライドがありません/);
 });
 
-it("原本のハッシュ不一致を失敗として保存し、以前の比較レポートを残さない", () => {
+it("原本のハッシュ不一致を失敗として保存し、以前の比較レポートを残さない", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const directory = mkdtempSync(join(tmpdir(), "ptica-public-pair-"));
   const output = join(directory, "output");
   const caseOutput = join(output, "hci-motivation");

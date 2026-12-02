@@ -13,7 +13,11 @@ import { createVennDiagram, insertSmartArtNode, readSmartArt, smartArtExtension,
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 
-it("新規のベン図を1〜7項目でネイティブ出力し、再読込後も項目を追加できる", () => {
+// Exports and reimports a Venn diagram for each of one to seven items.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
+it("新規のベン図を1〜7項目でネイティブ出力し、再読込後も項目を追加できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   for (let count = 1; count <= 7; count++) {
     const deck = createEmptyDeck();
     const group = createVennDiagram(

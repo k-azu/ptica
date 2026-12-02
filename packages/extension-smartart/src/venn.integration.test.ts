@@ -19,7 +19,11 @@ import {
 } from "@ptica/extension-smartart";
 import { expect, it } from "vitest";
 
-it("挿入と項目増減・並べ替え・本文・移動を混ぜ、Undo/Redoで文書全体を復元する", () => {
+// Replays a long random operation sequence and checks every undo and redo.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
+it("挿入と項目増減・並べ替え・本文・移動を混ぜ、Undo/Redoで文書全体を復元する", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const editor = new Editor(deck, { extensions: new ExtensionRegistry(smartArtExtension) }),

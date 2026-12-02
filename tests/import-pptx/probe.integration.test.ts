@@ -5,6 +5,10 @@ import { generate } from "./generate.ts";
 import { extract, LIMITS, sourceInventory } from "./probe.ts";
 import { NS, parseSaxes as parse, textOf, walk } from "./xml.ts";
 
+// Regenerates the synthetic import decks.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 describe("Source XML inventory", () => {
   it("図形の重なり順とrun・改行の交互の順序を保持する", () => {
     const root = parse(
@@ -60,7 +64,7 @@ it("固定したmanifestの資料に改変があれば拒否し、内容の欠�
   expect(() => verifyInventory({ ...fixtures[0]!, expected: { slides: 2 } }, inventory)).toThrow(/slides/);
 });
 
-it("合成資料の生成を再現できる", () => {
+it("合成資料の生成を再現できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const config = { slides: 1, media: "shared", table: false } as const;
   expect(generate(config)).toEqual(generate(config));
 });

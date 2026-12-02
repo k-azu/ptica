@@ -5,6 +5,10 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { authoringDeck, authoringImages, CHART_OPTIONS } from "../examples/authoring-deck.ts";
 
+// Exports the authoring sample twice to compare the bytes.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const resolveAsset = (asset: { id: string }) => authoringImages[asset.id]!;
 const roundTrip = () => {
   const deck = authoringDeck();
@@ -14,7 +18,7 @@ const roundTrip = () => {
 const xml = (data: Uint8Array, path: string) => strFromU8(unzipSync(data)[path]!);
 
 describe("資料作成の機能の入出力", () => {
-  it("同じ入力から同じバイト列を出す", () => {
+  it("同じ入力から同じバイト列を出す", { timeout: HEAVY_TEST_TIMEOUT }, () => {
     const deck = authoringDeck();
     expect(validateDeck(deck).filter((d) => d.severity === "error")).toEqual([]);
     expect(exportPptx(deck, { resolveAsset }).data).toEqual(exportPptx(deck, { resolveAsset }).data);

@@ -14,6 +14,10 @@ import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
+// Renders the full editor in happy-dom, where style updates take most of the time.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 let ui: StandardEditor;
 afterEach(() => {
   ui?.dispose();
@@ -48,7 +52,7 @@ async function change(node: HTMLInputElement | HTMLSelectElement, value?: string
   await frame();
 }
 
-it("テキストの図形を選ぶと、塗り・線・文字の主要な書式をバブルで変えられる", async () => {
+it("テキストの図形を選ぶと、塗り・線・文字の主要な書式をバブルで変えられる", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup();
   ui.canvas.select(["text"]);
   expect(bubble(root).hidden).toBe(false);

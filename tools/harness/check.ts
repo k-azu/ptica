@@ -4,12 +4,15 @@
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { slowTestAnnotations, slowTestSection } from "../slow-test-reporter.ts";
 import { verificationEnvironment } from "./git-env.ts";
 
 export type Runner = (root: string, script: string, log: string, args?: string[], timeout?: number) => boolean;
 export interface Verification {
   ok: boolean;
   reason?: string;
+  /** Tests that used more than a fifth of their timeout in a passing full check. Read while the lock is held. */
+  slowTests?: string;
 }
 export function verify(root: string, mode: "unit" | "full", options: { run?: Runner } = {}): Verification {
   const dir = resolve(root, ".harness");
@@ -45,7 +48,8 @@ export function verify(root: string, mode: "unit" | "full", options: { run?: Run
           reason: `Check failed. See .harness/${mode}.log. Repair a missing environment instead of relaxing expectations or skip conditions.\n${tail(log)}`,
         };
     }
-    return { ok: true };
+    const slowTests = mode === "full" ? slowTestSection(readFileSafe(log)) : "";
+    return slowTests ? { ok: true, slowTests } : { ok: true };
   } finally {
     release();
   }
@@ -126,5 +130,10 @@ if (import.meta.main) {
   if (!result.ok) {
     console.error(result.reason);
     process.exitCode = 1;
+  } else if (result.slowTests) {
+    // The test output is only in the log, so show the slow test list after a successful full check. In GitHub Actions,
+    // workflow commands on this step's standard output become warnings on the run.
+    console.error(result.slowTests);
+    if (process.env.GITHUB_ACTIONS === "true") for (const line of slowTestAnnotations(result.slowTests)) console.log(line);
   }
 }

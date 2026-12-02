@@ -61,7 +61,8 @@ it("コミット時にステージ内容を検査し、未ステージの内容�
   const passed = run("git", ["commit", "-qm", "整形済み"]);
   expect(passed.status, passed.stdout + passed.stderr).toBe(0);
 });
-it("実際のpushでprekの全件検証を呼び、失敗したpushはリモートを更新しない", { timeout: 30_000 }, () => {
+// Pushing through prek and Git hooks in temporary repositories takes up to 12 s in a full run.
+it("実際のpushでprekの全件検証を呼び、失敗したpushはリモートを更新しない", { timeout: 60_000 }, () => {
   const { root, git, run } = fixture();
   // このfixtureだけは、全件検証の代わりに呼び出しを記録する小さなコマンドを使う。
   writeFileSync(join(root, "package.json"), JSON.stringify({ private: true, type: "module", scripts: { check: "node verify.cjs" } }));

@@ -23,7 +23,7 @@ When changing repository tools, follow the [tool contribution guidelines](tools/
 
 Start with a failure a host or document author could observe. Choose the reference that can detect it. See [Verification](docs/verification.md) for evidence, prerequisites and acceptance criteria.
 
-Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. Use `pnpm test:unit` for fast feedback and `pnpm check` before pushing. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
+Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. Use `pnpm test:unit` for fast feedback and `pnpm check` before pushing. Keep each test well within its timeout, since concurrent checks can slow tests several times. A full check lists tests that use more than a fifth of their timeout. Make such a test faster, or, when its work is inherently heavy, give it an explicit timeout with a comment that explains why. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
 
 Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control.
 

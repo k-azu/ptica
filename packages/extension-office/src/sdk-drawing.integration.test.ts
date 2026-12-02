@@ -33,6 +33,10 @@ import {
 } from "./model.ts";
 import { validation } from "./validation.ts";
 
+// Replays a long random operation sequence and checks every undo and redo.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 function rng(seed: number) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -325,7 +329,7 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
     expect(editor.deck.slides.map((s) => s.id)).toEqual(["s1", "s2"]);
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])("ランダムな操作列を往復し、Undo/Redoで復元する（seed %i）", (seed) => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("ランダムな操作列を往復し、Undo/Redoで復元する（seed %i）", { timeout: HEAVY_TEST_TIMEOUT }, (seed) => {
     const rand = rng(seed);
     const sdk = createSlideSdk(officeExtension);
     const editor = sdk.createEditor(storeOfficeDrawing(initialView()) as StoredDeck);

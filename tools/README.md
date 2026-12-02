@@ -13,7 +13,7 @@ mise exec -- pnpm hooks:install
 
 ## Run checks
 
-Use `mise exec -- pnpm verify --list` to find the suite for your change. For example, run `mise exec -- pnpm verify sdk` for an SDK change. The [verification guide](../docs/verification.md) explains what each suite checks and which prerequisites it needs.
+Use `mise exec -- pnpm verify --list` to find the suite for your change. After a successful `pnpm check`, the output lists tests that used more than a fifth of their timeout; the list does not fail the check. For example, run `mise exec -- pnpm verify sdk` for an SDK change. The [verification guide](../docs/verification.md) explains what each suite checks and which prerequisites it needs.
 
 When changing a tool, run `mise exec -- pnpm exec vitest run tests/tools` or pass the path of one test file under [tests/tools/](../tests/tools/).
 

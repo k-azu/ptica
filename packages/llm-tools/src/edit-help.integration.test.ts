@@ -17,6 +17,10 @@ import { expect, it } from "vitest";
 import { annotationExample, nativeChartExample } from "./edit-examples.ts";
 import { createDeckTools } from "./index.ts";
 
+// Builds the JSON Schemas of operations that reference shared definitions, which takes several hundred milliseconds the first time.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 function setup(withChart = true) {
   const deck = createEmptyDeck();
   deck.assets.push({ id: "screen", kind: "image", uri: "asset:screen", mimeType: "image/png", pixelWidth: 1000, pixelHeight: 600 });
@@ -86,7 +90,7 @@ it("利用可能な操作の用途と、作成拡張・拡張コマンドの詳�
   expect(editor.version).toBe(version);
 });
 
-it("一覧から個別ヘルプを引き、標準グラフ・列追加・画像注釈の例をそのまま提案できる", () => {
+it("一覧から個別ヘルプを引き、標準グラフ・列追加・画像注釈の例をそのまま提案できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const { call, propose } = setup();
   const list = call("get_edit_schema", {}).value;
   const ajv = new Ajv2020({ strict: false });

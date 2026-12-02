@@ -8,7 +8,11 @@ import { createDeckTools } from "@ptica/llm-tools";
 import { expect, it } from "vitest";
 import { createTextCardExtensions } from "./index.ts";
 
-it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open XML SDKで検証する", () => {
+// Runs the .NET Open XML SDK validator in a child process.
+// It takes over four seconds in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 30_000;
+
+it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open XML SDKで検証する", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   expect("document" in globalThis).toBe(false);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
@@ -35,4 +39,4 @@ it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open X
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30000);
+});

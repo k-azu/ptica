@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
-it("keeps Node alive with the default listener error reporter", () => {
+// Runs a Node.js child process.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
+it("keeps Node alive with the default listener error reporter", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   // テストランナーの未処理拒否ハンドラに影響されない、通常の Node プロセスで確かめる。
   const result = spawnSync(
     process.execPath,

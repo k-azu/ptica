@@ -20,6 +20,10 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
+// Every test builds the standard editor with master and layout previews in happy-dom, where style updates take
+// most of the time. Tests take up to three seconds in a full run, so give them room under concurrent load.
+vi.setConfig({ testTimeout: 20_000 });
+
 let ui: StandardEditor;
 afterEach(() => {
   for (const d of document.querySelectorAll("dialog")) d.close();

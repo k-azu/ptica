@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 
-// 時間は判定の対象ではない。正本のスキーマから検証器を組み立てるので単独でも約2秒かかり、
-// 並列実行で負荷が高いと既定の5秒を超える。停止の検出に十分な上限にする。
-it("共通定義を参照する生成検証器は正本と同じ入力を受理・拒否する", { timeout: 30_000 }, async () => {
+// Time is not under test. Building the validators from the canonical schemas takes about 6 s alone and 12-18 s in a
+// full run, so allow about five times that and still detect a hang.
+it("共通定義を参照する生成検証器は正本と同じ入力を受理・拒否する", { timeout: 90_000 }, async () => {
   const { default: Value } = await import("typebox/value");
   const { checkSchemas } = await import("./check-schemas.ts");
   const { schemaChecks } = await import("./schema-checks.generated.ts");

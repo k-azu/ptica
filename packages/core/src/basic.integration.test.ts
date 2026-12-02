@@ -4,6 +4,10 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
 import { type Fill, type Operation, createShape as officeShape } from "./index.ts";
 
+// Compiles the published JSON Schemas with Ajv as an independent validator.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 const frame = basic.createFrame(0, 0, 10000, 10000);
 const gradient = {
   kind: "gradient",
@@ -20,7 +24,7 @@ function page() {
   deck.slides.push(basic.createSlide("s", [basic.createGroup("g", [basic.createShape("a", "triangle", frame, { fill: gradient })])]));
   return deck;
 }
-it("保存スキーマ・初期化・提案・確定・Undoで同じ図形と塗りの範囲を使う", async () => {
+it("保存スキーマ・初期化・提案・確定・Undoで同じ図形と塗りの範囲を使う", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const deck = page(),
     schema = basic.deckJsonSchema();
   expect(schema).toEqual(storedSchema);

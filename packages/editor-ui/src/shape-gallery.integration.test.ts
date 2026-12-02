@@ -7,6 +7,10 @@ import { expect, it, vi } from "vitest";
 import { officeUi } from "./office-ui.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
+// Renders the full editor in happy-dom, where style updates take most of the time.
+// It takes over a second in a full run, so give it room under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
+
 it("ギャラリーで選ぶだけで図形を挿入し、Undo/Redoで戻せる", async () => {
   const root = document.createElement("div"),
     deck = createEmptyDeck();
@@ -118,7 +122,7 @@ it("Office描画にホストの拡張を足してもグラフとSmartArtを使�
   }
 });
 
-it("Office向けUIを登録しない標準UIは、Office描画の文書でも基本の図形・表・文字だけを出す", async () => {
+it("Office向けUIを登録しない標準UIは、Office描画の文書でも基本の図形・表・文字だけを出す", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = document.createElement("div"),
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
