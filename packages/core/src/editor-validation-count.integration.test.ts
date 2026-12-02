@@ -19,7 +19,7 @@ function countingModel() {
 }
 
 it("validates a document once when the extensions leave it unchanged", () => {
-  // Validating a large document takes hundreds of milliseconds, and the second check before this fix was the same.
+  // Validating a large document takes hundreds of milliseconds, and an unchanged document needs no second check.
   const { counter, model } = countingModel();
   class CountingEditor extends Editor {
     static override readonly validation = model;

@@ -90,7 +90,7 @@ it("独自の図解拡張の行送りを編集画面、サムネイル、発表�
 });
 
 it("checks the drawing view once when it opens a document, and still rejects an invalid one", () => {
-  // Count the drawing view checks: storing the document checked it once more before the Editor did.
+  // Count the drawing view checks. Storing the document for the Editor must leave the check to the Editor.
   let checks = 0;
   const reuse = officeExtension.drawing.diagnosticReuse;
   const validate: typeof reuse.validate = (view) => {
