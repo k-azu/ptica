@@ -125,12 +125,16 @@ test("scale-check", async ({ context }) => {
     await pinSlideSidebar(page);
     await page.locator(".pg-thumb").last().scrollIntoViewIfNeeded();
     await page.locator(".pg-thumb").last().locator(".cx-element").first().waitFor();
+    // Idle time draws the other thumbnails; wait until every one is drawn.
+    await page.waitForFunction((total) => document.querySelectorAll(".pg-thumb .cx-element").length === total, slides * count, {
+      timeout: 120_000,
+    });
     const thumbnails = await page.locator(".pg-thumb .cx-element").count();
     assert.ok(result.stableFocus && result.undone && result.redone && moved, "編集ホスト・フォーカスと入力・移動のUndo/Redoを保持する");
-    // The slide list renders every thumbnail when a document opens and keeps them whether the list is open or scrolled
-    // (see "閉じた一覧でも全件を生成" in scroll-check). Check that this still holds at this scale.
-    assert.equal(initial.initialThumbnails, slides * count, "Opening the document renders every thumbnail");
-    assert.equal(thumbnails, slides * count, "Scrolling the slide list keeps every thumbnail");
+    // Opening a document leaves the thumbnails to idle time, which then draws every one; the list keeps them whether it
+    // is open or scrolled (see "閉じた一覧でも全件を生成" in scroll-check). Check that this holds at this scale.
+    assert.equal(initial.initialThumbnails, 0, "Opening the document draws no thumbnail before the editor shows");
+    assert.equal(thumbnails, slides * count, "Idle time draws every thumbnail and the list keeps them");
     const entry = { slides, count, ...initial, drag, thumbnails, ...result };
     results.push(entry);
     console.log(entry);
