@@ -38,12 +38,19 @@ export function prePush(
     if (result.status !== 0) throw new Error("Cannot inspect the Git state of the push target.");
     return result.stdout.trim();
   };
-  const head = git(["rev-parse", "HEAD"]);
-  if (!pushTarget(input, head)) return;
-  const clean = () => git(["status", "--porcelain", "--untracked-files=normal"]) === "";
-  if (!clean()) throw new Error("There are uncommitted changes. The full check before push requires a clean working tree.");
+  // One status reports both HEAD and any uncommitted change, without comparing the branch with its upstream.
+  const state = () => {
+    const lines = git(["status", "--porcelain=v2", "--branch", "--no-ahead-behind", "--untracked-files=normal"]).split("\n");
+    const head = lines.find((line) => line.startsWith("# branch.oid "))?.slice("# branch.oid ".length);
+    if (!head) throw new Error("Cannot inspect the Git state of the push target.");
+    return { head, clean: lines.every((line) => line === "" || line.startsWith("# ")) };
+  };
+  const before = state();
+  if (!pushTarget(input, before.head)) return;
+  if (!before.clean) throw new Error("There are uncommitted changes. The full check before push requires a clean working tree.");
   if (!run()) throw new Error("The full check before push failed.");
-  if (!clean() || git(["rev-parse", "HEAD"]) !== head) throw new Error("The working tree or HEAD changed during the check. Check again.");
+  const after = state();
+  if (!after.clean || after.head !== before.head) throw new Error("The working tree or HEAD changed during the check. Check again.");
 }
 if (import.meta.main) {
   try {
