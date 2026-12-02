@@ -46,11 +46,14 @@ function observeThumbnails() {
     notify?.([{ target, isIntersecting: visible } as IntersectionObserverEntry], {} as IntersectionObserver);
 }
 
-it("一度も表示していないサムネイルも生成し、再表示で未変更のDOMを再利用する", () => {
+it("draws thumbnails that were never shown in idle time, and showing them again reuses the unchanged DOM", () => {
   const visibility = observeThumbnails();
   const root = setup();
   const thumb = root.querySelector('.pg-thumb[data-slide-id="second"]')!;
   visibility(thumb, false);
+  // Opening a deck draws its thumbnails in idle time, not before the editor shows.
+  expect(thumb.querySelector("img")).toBeNull();
+  vi.advanceTimersByTime(0);
   const image = thumb.querySelector("img")!;
   expect(image).not.toBeNull();
   visibility(thumb, false);
@@ -63,7 +66,21 @@ it("一度も表示していないサムネイルも生成し、再表示で未�
   expect(thumb.querySelector("img")).toBeNull();
 });
 
-it("文書読込直後から全件を表示でき、更新も一回の待機で全件へ反映する", () => {
+it("draws a thumbnail at once when it comes into view before idle time", () => {
+  const visibility = observeThumbnails();
+  const root = setup();
+  const thumb = root.querySelector('.pg-thumb[data-slide-id="second"]')!;
+  expect(thumb.querySelector("img")).toBeNull();
+  visibility(thumb, true);
+  const image = thumb.querySelector("img");
+  expect(image).not.toBeNull();
+  // A drawn thumbnail is kept; idle time and later visibility do not draw it again.
+  vi.advanceTimersByTime(200);
+  visibility(thumb, true);
+  expect(thumb.querySelector("img")).toBe(image);
+});
+
+it("draws every thumbnail in idle time after opening a deck, and one wait applies an update to all", () => {
   vi.useFakeTimers();
   const root = setup();
   const deck = createEmptyDeck();
@@ -71,6 +88,7 @@ it("文書読込直後から全件を表示でき、更新も一回の待機で�
     createSlide(`slide-${i}`, [createShape(`shape-${i}`, "rect", createFrame(0, 0, 1000000, 1000000))]),
   );
   ui.replaceDocument(deck, {});
+  vi.advanceTimersByTime(0);
   expect(root.querySelectorAll(".pg-thumb [data-element-id]")).toHaveLength(20);
   const received = JSON.parse(JSON.stringify(ui.canvas.editor.deck));
   for (const slide of received.slides) slide.elements[0].frame.x = 200000;

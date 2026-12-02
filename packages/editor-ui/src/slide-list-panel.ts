@@ -30,6 +30,8 @@ import { SlideReorder } from "./slide-reorder.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
 
 const THUMB_WIDTH = 160;
+/** How long one idle callback may spend drawing thumbnails for the first time. Input waits no longer than this. */
+const FIRST_DRAW_SLICE_MS = 8;
 
 /** スライド一覧が標準UIから受け取るもの。 */
 export interface SlideListPanelHost {
@@ -100,6 +102,7 @@ export class SlideListPanel {
   dispose(): void {
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     clearTimeout(this._thumbTimer);
+    this._stopFirstDraws();
     this.element.removeEventListener("contextmenu", this._onSlideListContextMenu);
     this._slideReorder.dispose();
   }
@@ -117,6 +120,14 @@ export class SlideListPanel {
   private _thumbs = new Map<string, { button: HTMLButtonElement; view: SlideView; state?: string }>();
   private _thumbQueue = new Set<string>();
   private _thumbTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Thumbnails created but not drawn yet. Drawing every slide when a deck opens took seconds in large decks, so they are
+   * drawn in idle time, nearest the current slide first, and at once when they come into view. Once drawn, a thumbnail
+   * is kept and updated like the others, so opening the list later shows it without waiting.
+   */
+  private _undrawn = new Set<string>();
+  private _cancelIdle: (() => void) | undefined;
+  private _visibility: IntersectionObserver | undefined;
 
   reset({ preserveView, imagesChanged }: { preserveView: boolean; imagesChanged: boolean }): void {
     if (preserveView) {
@@ -124,6 +135,7 @@ export class SlideListPanel {
       return;
     }
     clearTimeout(this._thumbTimer);
+    this._stopFirstDraws();
     this._thumbQueue.clear();
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     this._thumbs.clear();
@@ -349,6 +361,8 @@ export class SlideListPanel {
     for (const [id, thumb] of this._thumbs) {
       if (ids.has(id)) continue;
       this._thumbQueue.delete(id);
+      this._undrawn.delete(id);
+      this._visibility?.unobserve(thumb.button);
       thumb.view.dispose();
       thumb.button.remove();
       this._thumbs.delete(id);
@@ -369,9 +383,9 @@ export class SlideListPanel {
           transform: `scale(${THUMB_WIDTH / this.canvas.renderWidth})`,
         });
         frame.append(view.element);
-        // 開いた直後に空の枠を見せないよう、新規サムネイルは文書読込・追加時に生成する。
-        view.update(deck, s);
         button.append(this._el("span", "pg-thumb-number"), frame);
+        this._undrawn.add(s.id);
+        this._watchVisibility(button);
         button.addEventListener("click", (event) =>
           this.canvas.selectSlideInList(
             this.canvas.shownDeck().slides.findIndex((x) => x.id === s.id),
@@ -409,6 +423,7 @@ export class SlideListPanel {
       if (this.element.children[i] !== node) this.element.insertBefore(node, this.element.children[i] ?? null);
     if (updateContent) for (const id of this._thumbs.keys()) this._thumbQueue.add(id);
     this._scheduleThumbnails();
+    this._scheduleFirstDraws();
   }
 
   private _scheduleThumbnails(): void {
@@ -417,11 +432,71 @@ export class SlideListPanel {
     this._thumbTimer = setTimeout(() => {
       const deck = this.canvas.shownDeck();
       // 入力はまとめるが、ページ間には待機を挟まず一覧全体を同じ描画機会に更新する。
+      // Thumbnails not drawn yet are drawn later from the document shown then.
       for (const slide of deck.slides) {
-        if (this._thumbQueue.has(slide.id)) this._thumbs.get(slide.id)?.view.update(deck, slide);
+        if (this._thumbQueue.has(slide.id) && !this._undrawn.has(slide.id)) this._thumbs.get(slide.id)?.view.update(deck, slide);
       }
       this._thumbQueue.clear();
     }, 150);
+  }
+
+  /** Draw the thumbnails not drawn yet in idle time, a few milliseconds at a time, nearest the current slide first. */
+  private _scheduleFirstDraws(): void {
+    if (!this._undrawn.size || this._cancelIdle) return;
+    const run = (deadline?: IdleDeadline) => {
+      this._cancelIdle = undefined;
+      const deck = this.canvas.shownDeck();
+      const current = this.canvas.slideIndex;
+      const pending = deck.slides
+        .map((slide, index) => ({ slide, distance: Math.abs(index - current) }))
+        .filter(({ slide }) => this._undrawn.has(slide.id))
+        .sort((a, b) => a.distance - b.distance);
+      const end = performance.now() + Math.min(FIRST_DRAW_SLICE_MS, deadline?.timeRemaining() ?? FIRST_DRAW_SLICE_MS);
+      for (const { slide } of pending) {
+        this._drawFirst(deck, slide);
+        if (performance.now() >= end) break;
+      }
+      this._scheduleFirstDraws();
+    };
+    const view = this._doc.defaultView;
+    if (view?.requestIdleCallback) {
+      // Draw even when the page is never idle, so that the list fills in eventually.
+      const handle = view.requestIdleCallback(run, { timeout: 500 });
+      this._cancelIdle = () => view.cancelIdleCallback(handle);
+    } else {
+      const handle = setTimeout(run, 0);
+      this._cancelIdle = () => clearTimeout(handle);
+    }
+  }
+
+  /** Draw thumbnails that come into view at once, for example when the list opens before they were drawn. */
+  private _watchVisibility(button: HTMLElement): void {
+    const view = this._doc.defaultView;
+    if (!view?.IntersectionObserver) return;
+    this._visibility ??= new view.IntersectionObserver((entries) => {
+      const deck = this.canvas.shownDeck();
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const slide = deck.slides.find((s) => s.id === (entry.target as HTMLElement).dataset.slideId);
+        if (slide) this._drawFirst(deck, slide);
+      }
+    });
+    this._visibility.observe(button);
+  }
+
+  private _drawFirst(deck: Deck, slide: Deck["slides"][number]): void {
+    const thumb = this._thumbs.get(slide.id);
+    if (!thumb || !this._undrawn.delete(slide.id)) return;
+    this._visibility?.unobserve(thumb.button);
+    thumb.view.update(deck, slide);
+  }
+
+  private _stopFirstDraws(): void {
+    this._cancelIdle?.();
+    this._cancelIdle = undefined;
+    this._visibility?.disconnect();
+    this._visibility = undefined;
+    this._undrawn.clear();
   }
 
   private _nameSection(id?: string, slideId?: string): void {

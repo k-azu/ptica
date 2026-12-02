@@ -140,12 +140,8 @@ test("閉じた一覧でも全件を生成・更新し、展開とスクロー�
       ),
     ]),
   );
-  const prepared = await page.evaluate((deck) => {
-    window.playground.replaceDocument(deck, {});
-    // タイマーや描画フレームを待たず、読み込み直後から全件の中身が揃っている。
-    return document.querySelectorAll(".pg-thumb .cx-text").length;
-  }, deck);
-  expect(prepared).toBe(20);
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  // Thumbnails are drawn in idle time after opening, even with the list closed, and kept from then on.
   await expect(page.locator(".pg-slide-panel")).toBeHidden();
   await expect(page.locator(".pg-thumb .cx-text")).toHaveCount(20);
   const last = page.locator('.pg-thumb[data-slide-id="slide-19"] .cx-text');

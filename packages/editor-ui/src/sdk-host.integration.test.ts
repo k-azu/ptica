@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import { disposeRenderedSlide } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
 const editors: StandardEditor[] = [];
@@ -66,7 +66,7 @@ it("Office の星形を基本ホストで開いて移動し、保存後に Offic
   expect(office.canvas.editor.drawingDeck().slides[0]!.elements[0]).toMatchObject({ geometry: "star5", frame: { x: 45000 } });
 });
 
-it("独自の図解拡張の行送りを編集画面、サムネイル、発表画面に適用する", () => {
+it("独自の図解拡張の行送りを編集画面、サムネイル、発表画面に適用する", async () => {
   const sdk = createSlideSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
   const child = createTextBox("child", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("本文")])]));
   const group = createGroup("diagram", [child], {
@@ -83,7 +83,8 @@ it("独自の図解拡張の行送りを編集画面、サムネイル、発表�
     return Number(document.querySelector<HTMLElement>(`${container} [data-element-id="child"] .cx-p`)!.style.lineHeight);
   }
   expect(lineHeight(".pg-canvas")).toBeCloseTo(1.7);
-  expect(lineHeight(".pg-thumb")).toBeCloseTo(1.7);
+  // Thumbnails are drawn in idle time after the deck opens.
+  await vi.waitFor(() => expect(lineHeight(".pg-thumb")).toBeCloseTo(1.7));
   root.querySelector<HTMLButtonElement>('[aria-label="発表を開始"]')!.click();
   expect(lineHeight(".pg-presentation")).toBeCloseTo(1.7);
 });
