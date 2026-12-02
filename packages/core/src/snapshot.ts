@@ -43,6 +43,11 @@ export function sameJson(a: unknown, b: unknown): boolean {
 
 const snapshots = new WeakSet<object>();
 
+/**
+ * Whether freezeSnapshot froze the value and everything in it. Only documents and values with an ID, such as slides,
+ * masters, layouts and elements, are recorded; callers ask about nothing else. Recording every nested value made
+ * freezing a large document several times slower. A value not recorded only loses the caches keyed by it.
+ */
 export function isSnapshot(value: object): boolean {
   return snapshots.has(value);
 }
@@ -54,9 +59,10 @@ export function freezeSnapshot<T>(value: T): T {
       for (const child of value) freezeSnapshot(child);
     } else {
       for (const key of Object.keys(value)) freezeSnapshot((value as Record<string, unknown>)[key]);
+      const record = value as { id?: unknown; slides?: unknown };
+      if (typeof record.id === "string" || Array.isArray(record.slides)) snapshots.add(value);
     }
     Object.freeze(value);
-    snapshots.add(value);
   }
   return value;
 }
