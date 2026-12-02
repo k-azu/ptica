@@ -2247,12 +2247,11 @@ export class SlideCanvas {
 
 /** b が a を (dx, dy) だけ平行移動しただけの要素か。移動していない部分はスナップショットの参照を共有する。 */
 
+type SlideSpace = { left: number; top: number; right: number; bottom: number };
+type EmuBox = { x: number; y: number; cx: number; cy: number };
+
 /** Widen an extent beyond the slide edges so that it covers the bounds. */
-function extendSpace(
-  extent: { left: number; top: number; right: number; bottom: number },
-  bounds: { x: number; y: number; cx: number; cy: number },
-  size: { cx: number; cy: number },
-): void {
+function extendSpace(extent: SlideSpace, bounds: EmuBox, size: { cx: number; cy: number }): void {
   extent.left = Math.min(extent.left, bounds.x);
   extent.top = Math.min(extent.top, bounds.y);
   extent.right = Math.max(extent.right, bounds.x + bounds.cx - size.cx);
