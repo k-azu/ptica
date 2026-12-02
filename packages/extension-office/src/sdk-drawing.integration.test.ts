@@ -369,3 +369,13 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
     expect(JSON.stringify(replica)).toBe(JSON.stringify(editor.deck));
   });
 });
+
+it("stores a document without checking it when the Editor checks it next", () => {
+  const sdk = createSlideSdk(officeExtension);
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"), createSlide("s"));
+  expect(() => sdk.storeDocument(deck)).toThrow("Duplicate ID");
+  const stored = sdk.storeDocument(deck, { validate: false });
+  expect(stored.slides).toHaveLength(2);
+  expect(() => sdk.createEditor(stored)).toThrow("duplicate-id");
+});

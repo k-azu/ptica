@@ -188,7 +188,8 @@ export class StandardEditor {
   private _createDocumentEditor(deck: Deck): Editor {
     const sdk = this._sdk,
       create = this._options.createEditor ?? ((document, options) => new BasicEditor(document, options));
-    return createDocumentEditor(sdk.storeDocument(deck), {
+    // The Editor checks the document and its drawing view, so storing does not check them again.
+    return createDocumentEditor(sdk.storeDocument(deck, { validate: false }), {
       document: this._doc,
       extensions: sdk.extensions,
       createEditor: (document, options) => create(document, sdk.editorOptions(options)),

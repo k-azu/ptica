@@ -26,7 +26,8 @@ const customRenderers = sdk.customRenderers;
 const drawing = (deck: Deck) => resolveOfficeDrawing(deck);
 /** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
 function documentEditor(deck: Deck): Editor {
-  return createDocumentEditor(storeDocument(sdk, deck), {
+  // The Editor checks the document and its drawing view, so storing does not check them again.
+  return createDocumentEditor(storeDocument(sdk, deck, { validate: false }), {
     document,
     extensions,
     createEditor: (stored, options) => createEditor(stored, editorOptions(sdk, options)),

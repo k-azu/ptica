@@ -4,7 +4,8 @@ import type { SlideSdk } from "@ptica/sdk";
 
 /** SDK の構成で、保存用の文書を正本にする Editor を作る。 */
 export function createSdkEditor(sdk: SlideSdk, deck: Deck): Editor {
-  return sdk.createEditor(sdk.storeDocument(deck));
+  // The Editor checks the document and its drawing view, so storing does not check them again.
+  return sdk.createEditor(sdk.storeDocument(deck, { validate: false }));
 }
 
 export function renderSdkSlide(sdk: SlideSdk, deck: Deck, slideId: string, options: Parameters<SlideSdk["renderSlide"]>[2]) {
