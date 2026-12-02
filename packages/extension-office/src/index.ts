@@ -6,6 +6,7 @@ import { validateDeck } from "./model.ts";
 import { officeExport, officeImport } from "./pptx-profile.ts";
 import { officeOptions } from "./renderer.ts";
 import { Fill } from "./schema.ts";
+import { validation } from "./validation.ts";
 
 const fillTarget = Type.Union([
   Type.Object({ elementId: Type.String() }, { additionalProperties: false }),
@@ -64,6 +65,8 @@ export const officeExtension = {
       validate: validateDeck,
       resolve: resolveOfficeDrawing,
       preservesDiagnostics: (operations) => operations.every((op) => op.type === "replaceText"),
+      // validateDeck is the core validation with this model, and resolveOfficeDrawing maps each slide on its own.
+      model: validation,
     },
     store: storeOfficeDrawing,
     resolve: resolveOfficeDrawing,

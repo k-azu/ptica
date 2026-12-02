@@ -49,6 +49,61 @@ export function validateSlideChanges(
   return [...semanticChecks(deck, partial ? changed : undefined, model)].flat();
 }
 
+/**
+ * The result of validateDeck, split into schema errors, document-wide checks and the checks of each slide. Keeping the
+ * parts lets an edit of some slides recompute only those slides with updateDeckDiagnostics.
+ */
+export interface DeckDiagnostics {
+  readonly schema: readonly Diagnostic[];
+  readonly document: readonly Diagnostic[];
+  readonly slides: readonly (readonly Diagnostic[])[];
+}
+
+export function deckDiagnostics(input: unknown, model: ModelValidation = coreValidation): DeckDiagnostics {
+  const schema = validateSchema(input, model);
+  if (schema.length) return { schema, document: [], slides: [] };
+  const [document = [], ...slides] = semanticChecks(input as Deck, undefined, model);
+  return { schema: [], document, slides };
+}
+
+/** The diagnostics in the order validateDeck reports them. */
+export function flattenDiagnostics(diagnostics: DeckDiagnostics): Diagnostic[] {
+  return diagnostics.schema.length ? [...diagnostics.schema] : [...diagnostics.document, ...diagnostics.slides.flat()];
+}
+
+/**
+ * deckDiagnostics of `deck` after an edit that changed only the given slides, computed from the diagnostics of the
+ * previous version: the changed slides are checked again and the other parts are reused. `before` and `after` are the
+ * documents whose slide identity shows what changed. For a drawing view they are the stored documents it was resolved
+ * from, and an unchanged stored slide must resolve to the same view slide.
+ *
+ * The checks of an unchanged slide depend only on that slide and on what unchangedOutside keeps the same, so the result
+ * equals deckDiagnostics(deck). Returns undefined when the whole document must be checked: the previous version had
+ * errors, or the edit reached beyond the changed slides.
+ */
+export function updateDeckDiagnostics(
+  previous: DeckDiagnostics,
+  deck: Deck,
+  before: Deck,
+  after: Deck,
+  slideIds: readonly string[],
+  model: ModelValidation = coreValidation,
+): DeckDiagnostics | undefined {
+  if (previous.schema.length || [...previous.document, ...previous.slides.flat()].some((d) => d.severity === "error")) return undefined;
+  const changed = new Set(slideIds);
+  if (previous.slides.length !== after.slides.length || deck.slides.length !== after.slides.length) return undefined;
+  if (!unchangedOutside(before, after, changed)) return undefined;
+  const indexes = after.slides.flatMap((slide, i) => (changed.has(slide.id) ? [i] : []));
+  // A schema error is rare and rejects the edit, so report it exactly as validateDeck does.
+  if (indexes.some((i) => !checkSlideSchema(deck.slides[i]!, model))) return deckDiagnostics(deck, model);
+  const groups = semanticChecks(deck, changed, model);
+  // When only some slides are checked, the document-wide group is empty; the previous one still applies.
+  groups.next();
+  const slides = [...previous.slides];
+  for (const i of indexes) slides[i] = groups.next().value ?? [];
+  return { schema: [], document: previous.document, slides };
+}
+
 /** 凍結済みのスライド・原本ごとの、文書全体で一意であるべきID。スライドの追加・削除のたびに全スライドを辿らない。 */
 const surfaceIdSets = new WeakMap<object, ReadonlySet<string>>();
 function surfaceIds(surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> {

@@ -33,7 +33,12 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
   // 複数の投影を重ねると、他の投影が別のスライドの描画値を変える場合もある。
   const singleDrawing = drawings.length === 1 ? drawings[0] : undefined;
   const reuse = singleDrawing?.diagnosticReuse;
-  const sdkReuse = reuse && { resolve, validate: validateView, preservesDiagnostics: reuse.preservesDiagnostics.bind(reuse) };
+  const sdkReuse = reuse && {
+    resolve,
+    validate: validateView,
+    preservesDiagnostics: reuse.preservesDiagnostics.bind(reuse),
+    ...(reuse.model ? { model: reuse.model } : {}),
+  };
   const drawing: EditorDrawing | undefined = drawings.length
     ? {
         profile: drawings.some((adapter) => adapter.profile === "office") ? "office" : "basic",

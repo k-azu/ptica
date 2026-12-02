@@ -14,7 +14,16 @@ import { type CommittedOperation, type Conflict, rebase } from "./rebase.ts";
 import { sectionOperations } from "./sections.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { normalizeDeck } from "./text.ts";
-import { type Diagnostic, validateDeck, validateOperations, validateSlideChanges } from "./validate.ts";
+import {
+  type DeckDiagnostics,
+  type Diagnostic,
+  deckDiagnostics,
+  flattenDiagnostics,
+  updateDeckDiagnostics,
+  validateDeck,
+  validateOperations,
+  validateSlideChanges,
+} from "./validate.ts";
 
 export interface TransactionInput {
   operations: Operation[];
@@ -99,6 +108,11 @@ interface DrawingDiagnosticReuse {
   readonly validate: NonNullable<EditorDrawing["validate"]>;
   /** 保存用の検証を通った操作列（導出操作を含む）が、診断とそのパスを一切変えないときだけ true。 */
   preservesDiagnostics(operations: readonly Operation[]): boolean;
+  /**
+   * Set when validate(view) equals validateDeck(view, model) and resolve maps each stored slide on its own, so that an
+   * unchanged stored slide resolves to an equal view slide. The editor then checks only the changed slides of an edit.
+   */
+  readonly model?: ModelValidation;
 }
 
 /** 保存文書と描画用文書を対応付ける。ID・要素順・枠は両方で共通。
@@ -190,15 +204,33 @@ export class Editor {
     // 凍結後の要素で検証し、結果を以後の編集で使い回せるようにする。正規化は独自データを変えない。
     if (options.extensions) requireValid(this.extensions.diagnostics(this.#deck));
     // 提案は正本を進めない。各版に診断を結び、同じ版からの編集には既存の警告もそのまま返す。
-    const drawingDiagnostics = new WeakMap<Deck, { reuse: DrawingDiagnosticReuse; diagnostics: Diagnostic[] }>();
+    const drawingDiagnostics = new WeakMap<
+      Deck,
+      { reuse: DrawingDiagnosticReuse; diagnostics: Diagnostic[]; parts?: DeckDiagnostics | undefined }
+    >();
     const validateDrawing = (document: Deck, check?: TransactionCheck): Diagnostic[] => {
       const drawing = this.drawing;
       if (!drawing?.validate) return [];
       const reuse = drawing.diagnosticReuse;
       if (!reuse || reuse.resolve !== drawing.resolve || reuse.validate !== drawing.validate)
         return drawing.validate(this.drawingDeck(document));
-      const previous = check && reuse.preservesDiagnostics(check.operations) ? drawingDiagnostics.get(check.before) : undefined;
-      const entry = previous?.reuse === reuse ? previous : { reuse, diagnostics: copyJson(drawing.validate(this.drawingDeck(document))) };
+      const stored = check && drawingDiagnostics.get(check.before);
+      const previous = stored?.reuse === reuse ? stored : undefined;
+      if (check && previous && reuse.preservesDiagnostics(check.operations)) {
+        drawingDiagnostics.set(document, previous);
+        return previous.diagnostics;
+      }
+      let entry: NonNullable<typeof stored>;
+      if (reuse.model) {
+        const view = this.drawingDeck(document);
+        // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
+        // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
+        const parts =
+          (check && previous?.parts && !check.changes.deck && !check.changes.orderOnly
+            ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
+            : undefined) ?? deckDiagnostics(view, reuse.model);
+        entry = { reuse, parts, diagnostics: copyJson(flattenDiagnostics(parts)) };
+      } else entry = { reuse, diagnostics: copyJson(drawing.validate(this.drawingDeck(document))) };
       drawingDiagnostics.set(document, entry);
       return entry.diagnostics;
     };
