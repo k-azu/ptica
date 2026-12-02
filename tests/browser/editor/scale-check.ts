@@ -127,8 +127,10 @@ test("scale-check", async ({ context }) => {
     await page.locator(".pg-thumb").last().locator(".cx-element").first().waitFor();
     const thumbnails = await page.locator(".pg-thumb .cx-element").count();
     assert.ok(result.stableFocus && result.undone && result.redone && moved, "編集ホスト・フォーカスと入力・移動のUndo/Redoを保持する");
-    assert.equal(initial.initialThumbnails, 0, "初回の編集画面表示でサムネイル本文を同期生成しない");
-    if (slides >= 40) assert.ok(thumbnails <= 1000, "スクロール後も非表示スライドのDOMを保持し続けない");
+    // The slide list renders every thumbnail when a document opens and keeps them whether the list is open or scrolled
+    // (see "閉じた一覧でも全件を生成" in scroll-check). Check that this still holds at this scale.
+    assert.equal(initial.initialThumbnails, slides * count, "Opening the document renders every thumbnail");
+    assert.equal(thumbnails, slides * count, "Scrolling the slide list keeps every thumbnail");
     const entry = { slides, count, ...initial, drag, thumbnails, ...result };
     results.push(entry);
     console.log(entry);
