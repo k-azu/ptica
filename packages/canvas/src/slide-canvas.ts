@@ -11,6 +11,7 @@ import {
   addTextBox,
   applyFormat,
   applyOperation,
+  type CellBorderPatch,
   type Changes,
   type Color,
   type CopiedFormat,
@@ -41,8 +42,10 @@ import {
   type ShapeElement,
   type SlideElement,
   setParagraphStyle,
+  setTableBorders,
   setTextStyle,
   shapeTextRect,
+  type TableBorderTarget,
   type TableCell,
   type TableElement,
   type TableRange,
@@ -55,6 +58,7 @@ import {
   validateDeck,
   validateOperations,
   visualBounds,
+  wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { createHandles, ElementSelection, type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
@@ -1215,7 +1219,15 @@ export class SlideCanvas {
       : [];
   }
 
-  /** 選択中のセルの書式を変える。セルごとに値が違うときは、セルを受け取る関数で渡す。 */
+  /** The cells that cell formatting applies to: the selected range, or the whole table when no cells are selected. */
+  formatRange(table: TableElement): TableRange {
+    return this.cellRange(table) ?? wholeTableRange(table);
+  }
+
+  /**
+   * Changes the formatting of the selected cells, or of every cell when no cells are selected. Pass a function of the
+   * cell when the value differs from cell to cell.
+   */
   setCellStyle(
     tableId: string,
     props: Partial<Pick<TableCell, "fill" | "borders">> | ((cell: TableCell) => Partial<Pick<TableCell, "fill" | "borders">>),
@@ -1224,7 +1236,7 @@ export class SlideCanvas {
     this.stopEditing();
     const table = locateElement(this.editor.deck, tableId)?.element;
     if (table?.type !== "table") return;
-    const selected = new Set(this._selectedCells(table).map((c) => c.id));
+    const selected = new Set((this.cellRange(table) ? this._selectedCells(table) : table.cells).map((c) => c.id));
     this._commit(
       [
         {
@@ -1237,6 +1249,16 @@ export class SlideCanvas {
       ],
       "セルの書式",
     );
+  }
+
+  /** Changes the chosen edges of the cells that formatRange returns. */
+  setCellBorders(tableId: string, target: TableBorderTarget, patch: CellBorderPatch): void {
+    if (this._previewId !== null || this._editing?.busy) return;
+    this.stopEditing();
+    const table = locateElement(this.editor.deck, tableId)?.element;
+    if (table?.type !== "table") return;
+    const operations = setTableBorders(this.editor.deck, tableId, this.formatRange(table), target, patch);
+    if (operations.length) this._commit(operations, "罫線の変更");
   }
 
   measureTable(table: TableElement): Record<string, number> {

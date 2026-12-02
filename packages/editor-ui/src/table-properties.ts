@@ -1,8 +1,10 @@
-// 表の書式・セルの塗りと罫線・行と列の寸法と構造の操作。書式パネルと書式バブルで使う。
+// Table formatting, the fill and borders of cells, and the size and structure of rows and columns. Used by the format
+// panel and the format bubble.
 import type { SlideCanvas } from "@ptica/canvas";
 import {
   applyFillEdit,
   applyTablePreset,
+  type CellBorderPatch,
   type Color,
   changeTableAxis,
   distributeTableAxis,
@@ -10,21 +12,28 @@ import {
   locateElement,
   mergeTableCells,
   type Operation,
-  patchCellBorders,
   resolveColor,
   setTableCellSize,
   splitTableCell,
+  TABLE_BORDER_DASHES,
+  type TableBorderTarget,
+  type TableCell,
   type TableElement,
+  tableBorderFormat,
+  tableBorderSides,
+  tableCellAt,
   tableCellFormat,
 } from "@ptica/core/engine";
-import { colorEdit, enableColorAlpha } from "./color-picker.ts";
-import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
+import { iconSegments, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { linePicker } from "./line-picker.ts";
 import { propertyNumber } from "./property-controls.ts";
 import { PropertyFields } from "./property-fields.ts";
-import type { BubbleAction } from "./selection-bubble.ts";
+import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
+import { LINE_DASHES } from "./shape-properties.ts";
 
-/** スタイルのタブ: 表の書式と、選択中のセルの塗り・罫線。 */
-export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
+/** Style tab: the table preset, and the fill and borders of the selected cells, or of every cell when none are selected. */
+export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, targets: TableBorderTargets): void {
   const fields = new PropertyFields(parent, "表");
   fields.select(
     "preset",
@@ -42,33 +51,154 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
       "表の書式",
     ),
   );
-  cellStyleFields(parent, canvas, table);
+  const cells = new PropertyFields(parent, "セル");
+  const { fill } = shownCell(canvas, table);
+  const input = cells.input("cellFill", "セル背景", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color");
+  input.dataset.colorNone = "塗りなし";
+  if (fill.kind === "none") input.dataset.empty = "true";
+  enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
+  cells.onChange((event) => {
+    const edit = colorEdit(event, input);
+    if (edit) canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) }));
+  });
+  tableBorderFields(new PropertyFields(parent, "罫線"), canvas, table, targets, true);
 }
 
-function cellStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
-  const focus = canvas.cellSelection?.focus;
-  const format = focus ? tableCellFormat(table, focus) : null;
-  if (!format) return;
-  const theme = () => canvas.themedDeck().theme;
-  const fields = new PropertyFields(parent, "セル");
-  const color = (value: Color) => `#${resolveColor(value, theme())}`;
-  const fill = fields.input("cellFill", "セル背景", format.fillColor ? color(format.fillColor) : "#ffffff", "color");
-  const border = fields.input("cellBorder", "罫線色", format.borderColor ? color(format.borderColor) : "#000000", "color");
-  fill.dataset.colorNone = "塗りなし";
-  if (format.cell.fill.kind === "none") fill.dataset.empty = "true";
-  enableColorAlpha(fill, format.fillColor ?? undefined);
-  enableColorAlpha(border, format.borderColor ?? undefined);
-  const weight = fields.input("cellWeight", "罫線(pt)", format.borderWidth / 12700, "number");
-  weight.min = "0";
-  fields.onChange((event) => {
-    const fillEdit = colorEdit(event, fill);
-    if (fillEdit) canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, fillEdit) }));
-    const borderEdit = colorEdit(event, border);
-    if (borderEdit || event.target === weight) {
-      const patch = borderEdit ? { paint: borderEdit } : { width: Math.round(Number(weight.value) * 12700) };
-      canvas.setCellStyle(table.id, (cell) => ({ borders: patchCellBorders(cell.borders, patch) }));
+const hexColor = (canvas: SlideCanvas, color: Color) => `#${resolveColor(color, canvas.themedDeck().theme)}`;
+
+/** The cell whose fill the editor shows: the focused cell, or the first cell of the range that formatting applies to. */
+function shownCell(canvas: SlideCanvas, table: TableElement): TableCell {
+  const range = canvas.formatRange(table);
+  const focus = canvas.cellSelection?.tableId === table.id ? canvas.cellSelection.focus : undefined;
+  return table.cells.find((cell) => cell.id === focus) ?? tableCellAt(table, range.row, range.column)!;
+}
+
+/** The edge groups a border change can apply to, laid out as a 3×3 grid like PowerPoint's Borders menu. */
+const TABLE_BORDER_TARGET_ITEMS: Record<TableBorderTarget, { icon: PropertyIconName; label: string }> = {
+  all: { icon: "borderAll", label: "格子" },
+  outside: { icon: "borderOutside", label: "外枠" },
+  inside: { icon: "borderInside", label: "内側" },
+  top: { icon: "borderTop", label: "上罫線" },
+  bottom: { icon: "borderBottom", label: "下罫線" },
+  insideHorizontal: { icon: "borderInsideHorizontal", label: "横罫線（内側）" },
+  left: { icon: "borderLeft", label: "左罫線" },
+  right: { icon: "borderRight", label: "右罫線" },
+  insideVertical: { icon: "borderInsideVertical", label: "縦罫線（内側）" },
+};
+
+/**
+ * Remembers which edges border changes apply to while the same cells stay selected. The panel and the bubble share
+ * one, so that both show the same choice. A different selection starts again from all edges.
+ */
+export class TableBorderTargets {
+  #key = "";
+  #target: TableBorderTarget = "all";
+  get(key: string): TableBorderTarget {
+    if (key !== this.#key) {
+      this.#key = key;
+      this.#target = "all";
     }
+    return this.#target;
+  }
+  set(key: string, target: TableBorderTarget): void {
+    this.#key = key;
+    this.#target = target;
+  }
+}
+
+/** The range formatting applies to, the chosen edges and their current borders. */
+function borderState(canvas: SlideCanvas, table: TableElement, targets: TableBorderTargets) {
+  const range = canvas.formatRange(table);
+  const key = `${table.id}:${range.row}:${range.column}:${range.rowSpan}:${range.columnSpan}`;
+  let target = targets.get(key);
+  let format = tableBorderFormat(table, range, target);
+  // The range no longer has the chosen edges, for example after its rows were merged.
+  if (!format) {
+    target = "all";
+    targets.set(key, target);
+    format = tableBorderFormat(table, range, target)!;
+  }
+  return { range, key, target, format };
+}
+
+const TABLE_DASHES = TABLE_BORDER_DASHES.map((dash) => [dash, LINE_DASHES.find(([value]) => value === dash)?.[1] ?? dash] as const);
+
+/**
+ * Border fields for the cells formatting applies to: which edges to change, then the color, width and dash of those
+ * edges. Each field shows the current value of the chosen edges, or 混在 when they differ, and changes them at once.
+ * The bubble shows its color as a swatch of its own, so it leaves the color field out.
+ */
+function tableBorderFields(
+  fields: PropertyFields,
+  canvas: SlideCanvas,
+  table: TableElement,
+  targets: TableBorderTargets,
+  withColor: boolean,
+): void {
+  const doc = fields.parent.ownerDocument;
+  const { range, key, target, format } = borderState(canvas, table, targets);
+  const choice = fields.select(
+    "borderTarget",
+    "罫線の適用先",
+    Object.entries(TABLE_BORDER_TARGET_ITEMS).map(([value, item]) => [value, item.label] as const),
+    target,
+  );
+  choice.closest("label")!.classList.add("pg-field-wide");
+  const grid = iconSegments(choice, TABLE_BORDER_TARGET_ITEMS);
+  grid.classList.add("pg-border-targets");
+  for (const button of grid.querySelectorAll<HTMLButtonElement>("button[data-value]"))
+    button.disabled = !tableBorderSides(table, range, button.dataset.value as TableBorderTarget).length;
+  let color: HTMLInputElement | undefined;
+  if (withColor) {
+    color = fields.input("borderColor", "罫線色", format.color.value ? hexColor(canvas, format.color.value) : "#000000", "color");
+    color.dataset.colorNone = "線なし";
+    if (!format.color.value) color.dataset.empty = "true";
+    enableColorAlpha(color, format.color.value ?? undefined);
+    if (format.color.mixed) markColorMixed(color);
+  }
+  const width = fields.input("borderWidth", "罫線(pt)", format.width.mixed ? "" : format.width.value / 12700, "number");
+  width.min = "0";
+  if (format.width.mixed) {
+    width.placeholder = "混在";
+    width.dataset.mixed = "true";
+  }
+  const dash = fields.select("borderDash", "罫線の線種", TABLE_DASHES, format.dash.value);
+  dash.closest("label")!.classList.add("pg-field-wide");
+  if (format.dash.mixed) {
+    const mixed = doc.createElement("option");
+    mixed.value = "";
+    mixed.textContent = "混在";
+    mixed.disabled = true;
+    dash.prepend(mixed);
+    mixed.selected = true;
+  }
+  linePicker(dash, "dash");
+  fields.onChange((event) => {
+    if (event.target === choice) {
+      // The change event also redraws the panel and the bubble, which then show the newly chosen edges.
+      targets.set(key, choice.value as TableBorderTarget);
+      return;
+    }
+    const paint = color && colorEdit(event, color);
+    if (paint) canvas.setCellBorders(table.id, target, { paint });
+    else if (event.target === width && width.value.trim())
+      canvas.setCellBorders(table.id, target, { width: Math.round(propertyNumber(width) * 12700) });
+    else if (event.target === dash && dash.value)
+      canvas.setCellBorders(table.id, target, { dash: dash.value as NonNullable<CellBorderPatch["dash"]> });
   });
+}
+
+/** Fill and border controls of the selected cells for the bubble. */
+export function tableCellControls(canvas: SlideCanvas, table: TableElement, targets: TableBorderTargets): TableCellControls {
+  const { target, format } = borderState(canvas, table, targets);
+  return {
+    fill: shownCell(canvas, table).fill,
+    setFill: (edit) => canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) })),
+    border: format.color,
+    setBorderColor: (paint) => canvas.setCellBorders(table.id, target, { paint }),
+    borderIcon: TABLE_BORDER_TARGET_ITEMS[target].icon,
+    borderOptions: (panel) => tableBorderFields(new PropertyFields(panel), canvas, table, targets, false),
+  };
 }
 
 /** 配置のタブ: 行と列。書式バブルを出さないときは、構造の操作もここに並べる。 */

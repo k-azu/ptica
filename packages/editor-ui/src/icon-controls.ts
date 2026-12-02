@@ -1,4 +1,43 @@
+type BorderEdge = "top" | "bottom" | "left" | "right" | "horizontal" | "vertical";
+/** A 2×2 cell grid with the chosen edges as lines and the rest as dots, as in PowerPoint's Borders menu. */
+function borderTargetIcon(edges: readonly BorderEdge[]): string {
+  const lines: Record<BorderEdge, string> = {
+    top: "M4 4h16",
+    bottom: "M4 20h16",
+    left: "M4 4v16",
+    right: "M20 4v16",
+    horizontal: "M4 12h16",
+    vertical: "M12 4v16",
+  };
+  const drawn = new Set(edges);
+  const covered = (x: number, y: number) =>
+    (y === 4 && drawn.has("top")) ||
+    (y === 20 && drawn.has("bottom")) ||
+    (y === 12 && drawn.has("horizontal")) ||
+    (x === 4 && drawn.has("left")) ||
+    (x === 20 && drawn.has("right")) ||
+    (x === 12 && drawn.has("vertical"));
+  const dots = new Set<string>();
+  for (const along of [4, 8, 12, 16, 20])
+    for (const across of [4, 12, 20])
+      for (const [x, y] of [
+        [along, across],
+        [across, along],
+      ] as const)
+        if (!covered(x, y)) dots.add(`M${x} ${y}h.01`);
+  return [...edges.map((edge) => lines[edge]), ...dots].join("");
+}
+
 const paths = {
+  borderAll: borderTargetIcon(["top", "bottom", "left", "right", "horizontal", "vertical"]),
+  borderOutside: borderTargetIcon(["top", "bottom", "left", "right"]),
+  borderInside: borderTargetIcon(["horizontal", "vertical"]),
+  borderTop: borderTargetIcon(["top"]),
+  borderBottom: borderTargetIcon(["bottom"]),
+  borderLeft: borderTargetIcon(["left"]),
+  borderRight: borderTargetIcon(["right"]),
+  borderInsideHorizontal: borderTargetIcon(["horizontal"]),
+  borderInsideVertical: borderTargetIcon(["vertical"]),
   textLeft: "M4 6h16M4 10h10M4 14h16M4 18h10",
   textCenter: "M4 6h16M7 10h10M4 14h16M7 18h10",
   textRight: "M4 6h16M10 10h10M4 14h16M10 18h10",

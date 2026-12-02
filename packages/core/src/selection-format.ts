@@ -23,7 +23,8 @@ import type {
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
-import { resizeTable } from "./table.ts";
+import { sameJson } from "./snapshot.ts";
+import { resizeTable, type TableRange } from "./table.ts";
 import { resolvePosition, styleAt } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
 
@@ -181,29 +182,176 @@ export function cellBordersWithAlpha(borders: TableCell["borders"], alpha: numbe
   return patchCellBorders(borders, { paint: { kind: "alpha", alpha } });
 }
 
-/** セル罫線の部分変更。省略した項目は辺ごとに保つ。 */
+export type TableBorderDash = Extract<TableBorder, { kind: "solid" }>["dash"];
+
+/** A partial change to cell borders. Each side keeps the items the patch leaves out. */
 export interface CellBorderPatch {
   width?: number;
   paint?: PaintEdit;
+  dash?: TableBorderDash;
 }
 
-/** 太さ0と塗りなしは線を消す。線のない辺は色・正の太さを指定したときだけ作る。 */
+/** Zero width and a none paint remove the line. A side without a line gets one only for a color, a dash or a positive width. */
+function patchTableBorder(side: TableBorder, patch: CellBorderPatch, fallback: Color): TableBorder {
+  if (patch.width === 0 || patch.paint?.kind === "none") return { kind: "none" };
+  if (side.kind === "none" && patch.width === undefined && patch.dash === undefined && patch.paint?.kind !== "color") return side;
+  const base = side.kind === "solid" ? side : { kind: "solid" as const, color: fallback, width: 12700, dash: "solid" as const };
+  return {
+    ...base,
+    ...(patch.width !== undefined ? { width: patch.width } : {}),
+    ...(patch.dash !== undefined ? { dash: patch.dash } : {}),
+    color: patch.paint ? applyColorEdit(base.color, patch.paint) : base.color,
+  };
+}
+
+/** Applies a patch to all four sides of a cell. See patchTableBorder for when a side gains or loses its line. */
 export function patchCellBorders(
   borders: TableCell["borders"],
   patch: CellBorderPatch,
   fallback: Color = { kind: "rgb", value: "000000" },
 ): TableCell["borders"] {
-  const apply = (side: TableBorder): TableBorder => {
-    if (patch.width === 0 || patch.paint?.kind === "none") return { kind: "none" };
-    if (side.kind === "none" && patch.width === undefined && patch.paint?.kind !== "color") return side;
-    const base = side.kind === "solid" ? side : { kind: "solid" as const, color: fallback, width: 12700, dash: "solid" as const };
-    return {
-      ...base,
-      ...(patch.width !== undefined ? { width: patch.width } : {}),
-      color: patch.paint ? applyColorEdit(base.color, patch.paint) : base.color,
-    };
-  };
+  const apply = (side: TableBorder) => patchTableBorder(side, patch, fallback);
   return { left: apply(borders.left), top: apply(borders.top), right: apply(borders.right), bottom: apply(borders.bottom) };
+}
+
+/** Edges of a cell range that a border change applies to, as in PowerPoint's Borders menu. */
+export type TableBorderTarget = "all" | "outside" | "inside" | "top" | "bottom" | "left" | "right" | "insideHorizontal" | "insideVertical";
+
+type RangeEdge = "top" | "bottom" | "left" | "right" | "insideHorizontal" | "insideVertical";
+const TARGET_EDGES: Record<TableBorderTarget, readonly RangeEdge[]> = {
+  all: ["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"],
+  outside: ["top", "bottom", "left", "right"],
+  inside: ["insideHorizontal", "insideVertical"],
+  top: ["top"],
+  bottom: ["bottom"],
+  left: ["left"],
+  right: ["right"],
+  insideHorizontal: ["insideHorizontal"],
+  insideVertical: ["insideVertical"],
+};
+
+export interface TableBorderSide {
+  cellId: string;
+  side: keyof TableCell["borders"];
+}
+
+/** The whole table as a cell range. */
+export function wholeTableRange(table: TableElement): TableRange {
+  return { row: 0, column: 0, rowSpan: table.rows.length, columnSpan: table.columns.length };
+}
+
+/**
+ * The cell sides that lie on the chosen edges of a range. Both cells that meet at an edge store it, so an outer edge
+ * also includes the facing side of the neighboring cell outside the range. A side that extends past the range, such as
+ * that of a merged neighbor, is left out so that a change never reaches cells beyond the range.
+ */
+export function tableBorderSides(table: TableElement, range: TableRange, target: TableBorderTarget): TableBorderSide[] {
+  const top = range.row,
+    bottom = range.row + range.rowSpan,
+    left = range.column,
+    right = range.column + range.columnSpan;
+  if (
+    ![top, left, range.rowSpan, range.columnSpan].every(Number.isInteger) ||
+    top < 0 ||
+    left < 0 ||
+    range.rowSpan < 1 ||
+    range.columnSpan < 1 ||
+    bottom > table.rows.length ||
+    right > table.columns.length
+  )
+    throw new OperationError("invalid-range", "Border range outside the table.");
+  const overlaps = (cell: TableCell) =>
+    cell.row < bottom && cell.row + cell.rowSpan > top && cell.column < right && cell.column + cell.columnSpan > left;
+  const inside = (cell: TableCell) =>
+    cell.row >= top && cell.row + cell.rowSpan <= bottom && cell.column >= left && cell.column + cell.columnSpan <= right;
+  if (table.cells.some((cell) => overlaps(cell) && !inside(cell)))
+    throw new OperationError("invalid-range", "A border range cannot cover part of a merged cell.");
+  const edges = new Set(TARGET_EDGES[target]);
+  const horizontal = (y: number): RangeEdge | undefined =>
+    y === top ? "top" : y === bottom ? "bottom" : y > top && y < bottom ? "insideHorizontal" : undefined;
+  const vertical = (x: number): RangeEdge | undefined =>
+    x === left ? "left" : x === right ? "right" : x > left && x < right ? "insideVertical" : undefined;
+  const sides: TableBorderSide[] = [];
+  for (const cell of table.cells) {
+    const across = cell.column >= left && cell.column + cell.columnSpan <= right;
+    const down = cell.row >= top && cell.row + cell.rowSpan <= bottom;
+    const candidates = [
+      ["top", across ? horizontal(cell.row) : undefined],
+      ["bottom", across ? horizontal(cell.row + cell.rowSpan) : undefined],
+      ["left", down ? vertical(cell.column) : undefined],
+      ["right", down ? vertical(cell.column + cell.columnSpan) : undefined],
+    ] as const;
+    for (const [side, edge] of candidates) if (edge && edges.has(edge)) sides.push({ cellId: cell.id, side });
+  }
+  return sides;
+}
+
+/** What the chosen edges of a range have in common. An item is mixed when the edges differ in it. */
+export interface TableBorderFormat {
+  /** The color of the first edge with a line, or null when no edge has one. */
+  color: FormatValue<Color | null>;
+  /** Width in EMU. An edge without a line counts as 0. */
+  width: FormatValue<number>;
+  /** The dash of the edges that have a line. */
+  dash: FormatValue<TableBorderDash>;
+}
+
+/** The current borders on the chosen edges, or null when the range has no such edge, such as inside a single cell. */
+export function tableBorderFormat(table: TableElement, range: TableRange, target: TableBorderTarget): TableBorderFormat | null {
+  const cells = new Map(table.cells.map((cell) => [cell.id, cell]));
+  const borders = tableBorderSides(table, range, target).map(({ cellId, side }) => cells.get(cellId)!.borders[side]);
+  if (!borders.length) return null;
+  const lines = borders.flatMap((border) => (border.kind === "solid" ? [border] : []));
+  const shared = <T>(values: T[], fallback: T): FormatValue<T> => ({
+    value: values[0] ?? fallback,
+    mixed: values.some((value) => !sameJson(value, values[0])),
+  });
+  return {
+    color: {
+      value: lines[0]?.color ?? null,
+      mixed: shared(
+        borders.map((b) => (b.kind === "solid" ? b.color : null)),
+        null,
+      ).mixed,
+    },
+    width: shared(
+      borders.map((b) => (b.kind === "solid" ? b.width : 0)),
+      0,
+    ),
+    dash: shared(
+      lines.map((line) => line.dash),
+      "solid",
+    ),
+  };
+}
+
+/**
+ * Changes the borders on the chosen edges of a range and keeps every other side. A new line takes the color of the
+ * first line already on those edges, so that it matches the color the editor shows.
+ */
+export function setTableBorders(
+  deck: Deck,
+  tableId: string,
+  range: TableRange,
+  target: TableBorderTarget,
+  patch: CellBorderPatch,
+): Operation[] {
+  const table = locateElement(deck, tableId)?.element;
+  if (table?.type !== "table") throw new OperationError("invalid-target", `Table not found: ${tableId}`);
+  const chosen = new Map<string, TableBorderSide["side"][]>();
+  for (const { cellId, side } of tableBorderSides(table, range, target)) chosen.set(cellId, [...(chosen.get(cellId) ?? []), side]);
+  const fallback = tableBorderFormat(table, range, target)?.color.value ?? { kind: "rgb", value: "000000" };
+  let changed = false;
+  const cells = table.cells.map((cell) => {
+    const sides = chosen.get(cell.id);
+    if (!sides) return cell;
+    const borders = { ...cell.borders };
+    for (const side of sides) borders[side] = patchTableBorder(cell.borders[side], patch, fallback);
+    if (sameJson(borders, cell.borders)) return cell;
+    changed = true;
+    return { ...cell, borders };
+  });
+  return changed ? [{ type: "setElementProps", elementId: table.id, props: { cells } }] : [];
 }
 
 /** 要素の位置・寸法・回転を変える。指定しなかった項目は保つ。表は行列、グループは子も一緒に変わる。 */

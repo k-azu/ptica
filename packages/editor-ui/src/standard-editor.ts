@@ -784,7 +784,7 @@ export class StandardEditor {
         deck: this.canvas.themedDeck(),
         text,
         apply: (run, label) => this.canvas.editStructure(run, label),
-        ...(el?.type === "table" ? { tableActions: this._format.tableActions(el) } : {}),
+        ...(el?.type === "table" ? { tableActions: this._format.tableActions(el), tableCells: this._format.tableCellControls(el) } : {}),
         formatTextColor: (map) => this.canvas.formatSelectionColor(map),
         formatText: (style, paragraph, anchor) => {
           try {

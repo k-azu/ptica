@@ -2744,3 +2744,15 @@ body.vscode-dark :is(.ptica-editor, .pg-review),
 body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
   color-scheme: dark;
 }
+
+/* Border targets of table cells: a 3×3 grid like PowerPoint's Borders menu */
+.pg-segments.pg-border-targets {
+  display: inline-grid;
+  grid-template-columns: repeat(3, auto);
+  /* The field label stacks its children and would stretch the grid's background to the full width. */
+  align-self: start;
+}
+.ptica-editor .pg-segments button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

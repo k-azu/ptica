@@ -120,6 +120,8 @@ export function linePicker(select: HTMLSelectElement, kind: "dash" | "headEnd" |
     panel.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
   };
   for (const option of select.options) {
+    // A disabled option only names the current state, such as mixed values, and is not offered as a choice.
+    if (option.disabled) continue;
     const button = doc.createElement("button");
     button.type = "button";
     button.setAttribute("role", "option");

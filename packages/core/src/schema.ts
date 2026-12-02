@@ -479,6 +479,8 @@ export const TableBorder = Type.Union([
     dash: Type.Union([Type.Literal("solid"), Type.Literal("dash"), Type.Literal("sysDot")]),
   }),
 ]);
+/** Dash styles a table border can use, in the order a border editor lists them. */
+export const TABLE_BORDER_DASHES = TableBorder.anyOf[1].properties.dash.anyOf.map((dash) => dash.const);
 const cellFields = {
   metadata,
   id: Id,
