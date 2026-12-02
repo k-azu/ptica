@@ -59,6 +59,7 @@ interface CompiledGuides {
 }
 
 const DIVISORS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 32];
+// The values are filled by position in geometryGuideValues, in this order. A unit test checks every name against its value.
 const BUILTINS = ["w", "h", "l", "t", "r", "b", "hc", "vc", "ss", "ls"];
 for (const d of DIVISORS) BUILTINS.push(`wd${d}`, `hd${d}`, `ssd${d}`);
 for (const d of [2, 4, 8]) for (let n = 1; n < d; n++) BUILTINS.push(`${n === 1 ? "" : n}cd${d}`);
@@ -109,7 +110,9 @@ function compileGuides(def: GuideSource): CompiledGuides {
   };
   const entry = ([key, fmla]: readonly string[]) => {
     const formula = compile(fmla!);
-    return { key: key!, formula, slot: slot(key!) };
+    // Guides used to live in a plain object, where assigning "__proto__" was ignored and the name stayed undefined.
+    // Evaluate it as before, but give it no slot so that references to it are still rejected.
+    return { key: key!, formula, slot: key === "__proto__" ? -1 : slot(key!) };
   };
   const adjustmentFormulas = def.adjustments.map(entry);
   const guideFormulas = def.guides.map(entry);
@@ -155,7 +158,7 @@ export function geometryGuideValues(
     const x = f.slot0 >= 0 ? vars[f.slot0]! : f.const0,
       y = f.slot1 >= 0 ? vars[f.slot1]! : f.const1,
       z = f.slot2 >= 0 ? vars[f.slot2]! : f.const2;
-    // 標準プリセットにも末尾に余分な0を含む定義がある。既存と同じく必要な引数だけ使う。
+    // Some standard presets have extra trailing 0 arguments. Use only the arguments the operator needs, as before.
     if (f.invalid) throw new Error(`Invalid shape guide formula argument: ${name}.${f.source}`);
     switch (f.code) {
       case 0: // val
@@ -198,7 +201,7 @@ export function geometryGuideValues(
   };
   const set = (key: string, slot: number, result: number) => {
     if (!Number.isFinite(result)) throw new Error(`Nonfinite shape guide: ${name}.${key}`);
-    vars[slot] = result;
+    if (slot >= 0) vars[slot] = result;
   };
   for (const { key, slot, formula: f } of compiled.adjustmentFormulas)
     set(key, slot, Object.hasOwn(adjustments, key) ? adjustments[key]! : formula(f));
