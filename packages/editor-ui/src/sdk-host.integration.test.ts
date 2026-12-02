@@ -88,3 +88,36 @@ it("独自の図解拡張の行送りを編集画面、サムネイル、発表�
   root.querySelector<HTMLButtonElement>('[aria-label="発表を開始"]')!.click();
   expect(lineHeight(".pg-presentation")).toBeCloseTo(1.7);
 });
+
+it("checks the drawing view once when it opens a document, and still rejects an invalid one", () => {
+  // Count the drawing view checks. Storing the document for the Editor must leave the check to the Editor.
+  let checks = 0;
+  const reuse = officeExtension.drawing.diagnosticReuse;
+  const validate: typeof reuse.validate = (view) => {
+    checks++;
+    return reuse.validate(view);
+  };
+  const model = {
+    ...reuse.model,
+    checks: {
+      ...reuse.model.checks,
+      deck: (value: unknown) => {
+        checks++;
+        return reuse.model.checks.deck!(value);
+      },
+    },
+  };
+  const sdk = createSlideSdk({
+    ...officeExtension,
+    drawing: { ...officeExtension.drawing, validate, diagnosticReuse: { ...reuse, validate, model } },
+  });
+  const { ui } = mount({ deck: starDeck(), sdk });
+  expect(checks).toBe(1);
+  ui.replaceDocument(starDeck(), {});
+  expect(checks).toBe(2);
+  const editor = ui.canvas.editor;
+  const invalid = starDeck();
+  invalid.slides.push(createSlide("s"));
+  expect(() => ui.replaceDocument(invalid, {})).toThrow("duplicate-id");
+  expect(ui.canvas.editor).toBe(editor);
+});

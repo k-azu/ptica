@@ -27,8 +27,8 @@ export function documentExtensions(): ExtensionRegistry {
 
 // アプリは Office の型で文書を扱い、SDK は基本の型で保存用の文書を扱う。実行時の値は同じなので、型の境界をここに集める。
 /** 描画用・保存用のどちらの文書も保存用にする。保存用を渡しても変わらない。 */
-export function storeDocument(sdk: SlideSdk, deck: Deck): Deck {
-  return sdk.storeDocument(deck as unknown as Parameters<SlideSdk["storeDocument"]>[0]) as unknown as Deck;
+export function storeDocument(sdk: SlideSdk, deck: Deck, options?: Parameters<SlideSdk["storeDocument"]>[1]): Deck {
+  return sdk.storeDocument(deck as unknown as Parameters<SlideSdk["storeDocument"]>[0], options) as unknown as Deck;
 }
 /** SDK の構成を含む Editor の設定。Editor の部分クラスを作るときに渡す。 */
 export function editorOptions(sdk: SlideSdk, options: EditorOptions = {}): EditorOptions {
@@ -36,7 +36,8 @@ export function editorOptions(sdk: SlideSdk, options: EditorOptions = {}): Edito
 }
 export function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions = {}): Editor {
   return sdk.createEditor(
-    storeDocument(sdk, deck) as unknown as StoredDeck,
+    // The Editor checks the document and its drawing view, so storing does not check them again.
+    storeDocument(sdk, deck, { validate: false }) as unknown as StoredDeck,
     options as Parameters<SlideSdk["createEditor"]>[1],
   ) as unknown as Editor;
 }

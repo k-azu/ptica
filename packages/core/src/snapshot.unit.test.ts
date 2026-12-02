@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { copyJson, freezeSnapshot, sameJson } from "./snapshot.ts";
+import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 
 it("JSONの深いコピーと凍結は元データを変更せず、特殊なキーも保持する", () => {
   const source = JSON.parse('{"__proto__":{"value":1},"nested":[{"text":"元の値"}]}');
@@ -35,4 +35,17 @@ it("JSONの値として比べ、キーの順序と値が undefined の項目は�
     [{}, []],
   ];
   for (const [a, b] of cases) expect(sameJson(a, b)).toBe(JSON.stringify(a) === JSON.stringify(b));
+});
+
+it("freezes every nested value and records only documents and values with an ID", () => {
+  const deck = freezeSnapshot(
+    copyJson({ slides: [{ id: "s", elements: [{ id: "e", frame: { x: 0 }, text: { paragraphs: [{ runs: [] }] } }] }] }),
+  );
+  const slide = deck.slides[0]!,
+    element = slide.elements[0]!;
+  for (const value of [deck, deck.slides, slide, element, element.frame, element.text.paragraphs[0]!])
+    expect(Object.isFrozen(value)).toBe(true);
+  // Callers ask only about documents, slides and elements. Recording every nested value made freezing several times slower.
+  for (const value of [deck, slide, element]) expect(isSnapshot(value)).toBe(true);
+  for (const value of [deck.slides, element.frame, element.text]) expect(isSnapshot(value)).toBe(false);
 });

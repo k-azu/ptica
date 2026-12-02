@@ -195,15 +195,18 @@ export class Editor {
     this.extensions = options.extensions ?? new ExtensionRegistry();
     // Editor.create で検証済みの文書は、拡張データの移行で変わらなければ検証し直さない。
     let prepared = Editor.#prepared.delete(deck);
+    // Validating a large document takes hundreds of milliseconds, so validate it again only after a migration changed it.
+    let valid = prepared;
     if (options.extensions) {
-      if (!prepared) requireValid(validateDeck(deck, this.validation));
+      if (!valid) requireValid(validateDeck(deck, this.validation));
       const migrated = this.extensions.prepare(deck);
-      if (migrated !== deck) prepared = false;
+      valid = migrated === deck;
+      if (!valid) prepared = false;
       deck = migrated;
     }
     if (prepared) this.#deck = deck;
     else {
-      requireValid(validateDeck(deck, this.validation));
+      if (!valid) requireValid(validateDeck(deck, this.validation));
       // 隣り合う同じ書式のテキストをまとめておく。Undo で元と同じ形に戻すための前提。
       this.#deck = freezeSnapshot(resolvePageNumbers(normalizeDeck(copyJson(deck))));
     }

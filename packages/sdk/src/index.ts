@@ -103,8 +103,14 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
     customRenderers: renderers,
     /** Canvas など描画用の文書を表示するホストに、SDK と同じ検証・描画の設定を渡す。 */
     renderOptions,
-    storeDocument(view: DrawingDeck): Deck {
+    /**
+     * Convert a document in either form to the stored form, and check it and its drawing view. Pass validate: false
+     * when the result goes straight into an Editor created with editorOptions: the Editor checks both itself, and
+     * checking a large document twice took about half of the time to open it.
+     */
+    storeDocument(view: DrawingDeck, options: { validate?: boolean } = {}): Deck {
       const document = store(view);
+      if (options.validate === false) return document as Deck;
       const errors = [...validateDeck(document), ...validateView(resolve(document))];
       const error = errors.find((d) => d.severity === "error");
       if (error) throw new Error(error.message);

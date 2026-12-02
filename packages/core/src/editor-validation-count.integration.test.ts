@@ -1,0 +1,39 @@
+import { expect, it } from "vitest";
+import { coreValidation, type ModelValidation } from "./check-schemas.ts";
+import { createEmptyDeck, createFrame, createShape, createSlide, Editor, ExtensionRegistry } from "./index.ts";
+
+/** A model that counts whole-document schema checks. */
+function countingModel() {
+  const counter = { checks: 0 };
+  const model: ModelValidation = {
+    ...coreValidation,
+    checks: {
+      ...coreValidation.checks,
+      deck: (value: unknown) => {
+        counter.checks++;
+        return coreValidation.checks.deck!(value);
+      },
+    },
+  };
+  return { counter, model };
+}
+
+it("validates a document once when the extensions leave it unchanged", () => {
+  // Validating a large document takes hundreds of milliseconds, and an unchanged document needs no second check.
+  const { counter, model } = countingModel();
+  class CountingEditor extends Editor {
+    static override readonly validation = model;
+  }
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 1000, 1000))]));
+  new CountingEditor(deck, { extensions: new ExtensionRegistry() });
+  expect(counter.checks).toBe(1);
+  new CountingEditor(deck);
+  expect(counter.checks).toBe(2);
+});
+
+it("rejects an invalid document when created with extensions", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 1000, 1000))]), createSlide("s"));
+  expect(() => new Editor(deck, { extensions: new ExtensionRegistry() })).toThrow("duplicate-id");
+});
