@@ -107,12 +107,7 @@ function decodeGeometry(el: GeometryElement): GeometryElement {
 }
 
 /** 原本・レイアウト・入れ子も、通常のスライドと同じ正本から投影する。 */
-function mapDrawing(
-  deck: Deck,
-  fill: (value: Fill) => Fill,
-  geometry: (el: GeometryElement) => GeometryElement,
-  surfaces?: WeakMap<object, unknown>,
-): Deck {
+function mapDrawing(deck: Deck, fill: (value: Fill) => Fill, geometry: (el: GeometryElement) => GeometryElement): Deck {
   function map<T>(values: T[], fn: (v: T) => T): T[] {
     let result: T[] | undefined;
     for (let i = 0; i < values.length; i++) {
@@ -144,14 +139,9 @@ function mapDrawing(
     return el.type === "image" ? geometry(el) : el;
   }
   function page<T extends Pick<Deck["slides"][number], "elements" | "background">>(surface: T): T {
-    const cached = surfaces?.get(surface) as T | undefined;
-    if (cached) return cached;
     const background = fill(surface.background),
       elements = map(surface.elements, element);
-    const result = background === surface.background && elements === surface.elements ? surface : { ...surface, background, elements };
-    // Typing changes one slide. Reuse the result for frozen slides instead of visiting their elements again.
-    if (surfaces && Object.isFrozen(surface)) surfaces.set(surface, result);
-    return result;
+    return background === surface.background && elements === surface.elements ? surface : { ...surface, background, elements };
   }
   const slides = map(deck.slides, page),
     masters = deck.masters && map(deck.masters, page),
@@ -163,7 +153,6 @@ function mapDrawing(
 export function storeOfficeDrawing(deck: Deck): BasicDeck {
   return mapDrawing(deck, encodeFill, encodeGeometry) as BasicDeck;
 }
-const resolvedSurfaces = new WeakMap<object, unknown>();
 export function resolveOfficeDrawing(deck: Deck): Deck {
-  return mapDrawing(deck, decodeFill, decodeGeometry, resolvedSurfaces);
+  return mapDrawing(deck, decodeFill, decodeGeometry);
 }

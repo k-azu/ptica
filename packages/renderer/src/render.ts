@@ -286,7 +286,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       })();
       previousCommon = common;
       const elements = changed ?? [...common, ...slide.elements].filter((el) => isElementVisible(deck, el));
-      const next = changed ? nodes : new Map<string, { element: SlideElement; node: HTMLElement }>();
+      const next = new Map<string, { element: SlideElement; node: HTMLElement }>();
       const rendered: { el: SlideElement; previous: { element: SlideElement; node: HTMLElement } | undefined }[] = [];
       for (const el of elements) {
         const previous = nodes.get(el.id);
@@ -345,11 +345,13 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         }
       }
       if (changed) {
-        // The order and the other elements are unchanged, so put each redrawn element where its old node was.
+        // The order and the other elements are unchanged, so put each redrawn element where its old node was. Record the
+        // new nodes only after the DOM holds them, so that a failure part way leaves the old nodes to compare against.
         for (const { el, previous } of rendered) {
           const { node } = next.get(el.id)!;
           if (previous && node !== previous.node) previous.node.replaceWith(node);
         }
+        for (const [id, entry] of next) nodes.set(id, entry);
         disposeDetachedCustom();
         return;
       }

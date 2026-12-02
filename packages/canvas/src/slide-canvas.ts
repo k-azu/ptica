@@ -263,6 +263,10 @@ export class SlideCanvas {
   private _overlay: HTMLElement;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
+  /** The text being edited, in slide EMU, as last measured. It extends the space around the slide. */
+  private _editingText: { x: number; y: number; cx: number; cy: number } | undefined;
+  /** How far the visible elements extend beyond each slide edge, in EMU, as last collected. */
+  private _elementSpace = { left: 0, top: 0, right: 0, bottom: 0 };
   private _gridLayer: HTMLElement;
   private _rulers: CanvasRulers;
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
@@ -1435,6 +1439,8 @@ export class SlideCanvas {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this._editingHost = undefined;
+    this._editingText = undefined;
     this._documentGeneration++;
     this._plugins?.dispose();
     this._pointer.onPointerCancel();
@@ -1540,12 +1546,20 @@ export class SlideCanvas {
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles"))
       handles.style.setProperty("--cx-handle-unit", `${1 / this._zoom}px`);
     const deck = this.shownDeck();
+    // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
+    this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
+    Object.assign(this._canvas.style, { width: `${this._width}px`, transform: `scale(${this._zoom})`, transformOrigin: "0 0" });
+    this._updateCanvasSpace(deck);
+    this._updateGrid();
+    this._updateRulers();
+    this._chrome.layoutChanged?.();
+  }
+
+  /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
+  private _updateCanvasSpace(deck: Deck): void {
     // The extent of the visible elements beyond each slide edge. This runs on every keystroke, so collect it without
     // building arrays for every element.
-    let left = 0,
-      top = 0,
-      right = 0,
-      bottom = 0;
+    const extent = { left: 0, top: 0, right: 0, bottom: 0 };
     for (const el of deck.slides[this._slideIndex]?.elements ?? []) {
       if (!isElementVisible(deck, el)) continue;
       const key = el.type === "group" ? el : el.frame;
@@ -1554,15 +1568,21 @@ export class SlideCanvas {
         bounds = visualBounds(el);
         this._canvasBounds.set(key, bounds);
       }
-      left = Math.min(left, bounds.x);
-      top = Math.min(top, bounds.y);
-      right = Math.max(right, bounds.x + bounds.cx - deck.slideSize.cx);
-      bottom = Math.max(bottom, bounds.y + bounds.cy - deck.slideSize.cy);
+      extendSpace(extent, bounds, deck.slideSize);
     }
+    this._elementSpace = extent;
+    this._applyCanvasSpace(deck);
+  }
+
+  /** Apply the element extent and the text being edited to the space around the slide. */
+  private _applyCanvasSpace(deck: Deck): void {
+    const extent = { ...this._elementSpace };
+    // The text box being edited contains its own layout, so text overflowing it no longer extends the scrollable
+    // area by itself. Include that text, as last measured after attaching the box, so that it can still be scrolled
+    // into view.
+    if (this._editing && this._editingText) extendSpace(extent, this._editingText, deck.slideSize);
+    const { left, top, right, bottom } = extent;
     const scale = this._emuPerPx() / this._zoom;
-    // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
-    this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
-    Object.assign(this._canvas.style, { width: `${this._width}px`, transform: `scale(${this._zoom})`, transformOrigin: "0 0" });
     Object.assign(this._canvasSpace.style, {
       width: `${this._width * this._zoom}px`,
       height: `${deck.slideSize.cy / scale}px`,
@@ -1571,9 +1591,30 @@ export class SlideCanvas {
       marginRight: `${right / scale}px`,
       marginBottom: `${bottom / scale + (this._chrome.bottomInset?.() ?? 0)}px`,
     });
-    this._updateGrid();
-    this._updateRulers();
-    this._chrome.layoutChanged?.();
+  }
+
+  /**
+   * Measure the text being edited, in slide EMU, and resize the space around the slide when it moved. Call this after
+   * attaching the text box: restoring the selection has laid it out, so the measurement adds no layout.
+   */
+  private _measureEditingText(deck: Deck): void {
+    const host = this._editing ? this._editingHost : undefined;
+    const slide = this._stage.element;
+    let bounds: { x: number; y: number; cx: number; cy: number } | undefined;
+    if (host && slide.contains(host)) {
+      const range = this._doc.createRange();
+      range.selectNodeContents(host);
+      const rect = range.getBoundingClientRect();
+      if (rect.width || rect.height) {
+        const origin = slide.getBoundingClientRect();
+        const emu = this._emuPerPx() / this._zoom;
+        bounds = { x: (rect.left - origin.left) * emu, y: (rect.top - origin.top) * emu, cx: rect.width * emu, cy: rect.height * emu };
+      }
+    }
+    const before = this._editingText;
+    if (before?.x === bounds?.x && before?.y === bounds?.y && before?.cx === bounds?.cx && before?.cy === bounds?.cy) return;
+    this._editingText = bounds;
+    this._applyCanvasSpace(deck);
   }
 
   // -------------------------------------------------------------------------
@@ -1924,14 +1965,21 @@ export class SlideCanvas {
           : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
         // Undo などで図形やテキストがなくなったら、編集を終える。
         this._editingHost = text ?? undefined;
-        if (text) this._editing.attach(text);
-        else {
+        if (text) {
+          this._editing.attach(text);
+          this._measureEditingText(deck);
+        } else {
           this._editing.detach();
           this._editing = null;
         }
       }
     } else {
       this._canvas.replaceChildren();
+    }
+    // Do not keep a detached text box and its shape alive after editing ends.
+    if (!this._editing) {
+      this._editingHost = undefined;
+      this._editingText = undefined;
     }
 
     propertyFocus?.focus({ preventScroll: true });
@@ -2198,3 +2246,15 @@ export class SlideCanvas {
 }
 
 /** b が a を (dx, dy) だけ平行移動しただけの要素か。移動していない部分はスナップショットの参照を共有する。 */
+
+/** Widen an extent beyond the slide edges so that it covers the bounds. */
+function extendSpace(
+  extent: { left: number; top: number; right: number; bottom: number },
+  bounds: { x: number; y: number; cx: number; cy: number },
+  size: { cx: number; cy: number },
+): void {
+  extent.left = Math.min(extent.left, bounds.x);
+  extent.top = Math.min(extent.top, bounds.y);
+  extent.right = Math.max(extent.right, bounds.x + bounds.cx - size.cx);
+  extent.bottom = Math.max(extent.bottom, bounds.y + bounds.cy - size.cy);
+}
