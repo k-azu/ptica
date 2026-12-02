@@ -103,14 +103,17 @@ export interface TransactionCheck {
   kind: "transact" | "proposal";
 }
 
+type DrawingStep = Pick<TransactionCheck, "before" | "operations" | "changes">;
+
 interface DrawingDiagnosticReuse {
   readonly resolve: EditorDrawing["resolve"];
   readonly validate: NonNullable<EditorDrawing["validate"]>;
   /** 保存用の検証を通った操作列（導出操作を含む）が、診断とそのパスを一切変えないときだけ true。 */
   preservesDiagnostics(operations: readonly Operation[]): boolean;
   /**
-   * Set when validate(view) equals validateDeck(view, model) and resolve maps each stored slide on its own, so that an
-   * unchanged stored slide resolves to an equal view slide. The editor then checks only the changed slides of an edit.
+   * Set when validate(view) equals validateDeck(view, model) and resolve maps each stored slide on its own: a view slide
+   * depends only on its stored slide, and resolving a deck with some of its slides gives the same view slides and the
+   * same other fields. The editor then checks only the changed slides of an edit and resolves only new slides.
    */
   readonly model?: ModelValidation;
 }
@@ -167,6 +170,8 @@ export class Editor {
   readonly extensions: ExtensionRegistry;
   readonly drawing: EditorDrawing | undefined;
   readonly #drawingViews = new WeakMap<Deck, Deck>();
+  /** View slides by frozen stored slide, for drawings that resolve each slide on its own. */
+  readonly #drawingSlides = new WeakMap<Deck["slides"][number], Deck["slides"][number]>();
   static readonly #prepared = new WeakSet<Deck>();
   #deck: Deck;
   #inHook = false;
@@ -180,6 +185,7 @@ export class Editor {
   #notifying = false;
   readonly #deriveOperations: EditorOptions["deriveOperations"];
   readonly #checkTransaction: EditorOptions["checkTransaction"];
+  readonly #followDrawing: (after: Deck, step: DrawingStep) => void;
   readonly #historyLimit: number;
   readonly #logLimit: number;
   readonly #onListenerError: (error: unknown, event: ChangeEvent) => void;
@@ -208,7 +214,7 @@ export class Editor {
       Deck,
       { reuse: DrawingDiagnosticReuse; diagnostics: Diagnostic[]; parts?: DeckDiagnostics | undefined }
     >();
-    const validateDrawing = (document: Deck, check?: TransactionCheck): Diagnostic[] => {
+    const validateDrawing = (document: Deck, check?: DrawingStep): Diagnostic[] => {
       const drawing = this.drawing;
       if (!drawing?.validate) return [];
       const reuse = drawing.diagnosticReuse;
@@ -235,6 +241,17 @@ export class Editor {
       return entry.diagnostics;
     };
     requireValid(validateDrawing(this.#deck));
+    // Undo and redo skip the transaction check, so their version would have no diagnostics to start from, and every move
+    // of a drag after undo would validate the whole view. Derive them from the previous version, which takes only the
+    // changed slides unless the step reorders slides or changes the whole document, as the edit it reverts did.
+    this.#followDrawing = (after, step) => {
+      if (!this.drawing?.diagnosticReuse?.model || !drawingDiagnostics.get(step.before)?.parts) return;
+      try {
+        this.#runHook(() => validateDrawing(after, step));
+      } catch {
+        // The next edit from this version validates it again and reports the failure.
+      }
+    };
     this.#deriveOperations = (next, changes, previous) => {
       const extra = this.extensions.derive(next, changes, previous, this.validation);
       let current = next;
@@ -283,9 +300,23 @@ export class Editor {
     if (!isSnapshot(deck)) return this.drawing.resolve(deck);
     const cached = this.#drawingViews.get(deck);
     if (cached) return cached;
-    const resolved = freezeSnapshot(this.drawing.resolve(deck));
+    const resolved = freezeSnapshot(this.#resolveDrawing(deck));
     this.#drawingViews.set(deck, resolved);
     return resolved;
+  }
+
+  /**
+   * Resolving the whole document on every edit grows with the document, for example on each move of a drag. When the
+   * drawing resolves each slide on its own, reuse the view of every frozen slide resolved before.
+   */
+  #resolveDrawing(deck: Deck): Deck {
+    const drawing = this.drawing!;
+    const reuse = drawing.diagnosticReuse;
+    if (!reuse?.model || reuse.resolve !== drawing.resolve) return drawing.resolve(deck);
+    const fresh = deck.slides.filter((slide) => !this.#drawingSlides.has(slide));
+    const view = drawing.resolve(fresh.length === deck.slides.length ? deck : { ...deck, slides: fresh });
+    for (const [i, slide] of fresh.entries()) this.#drawingSlides.set(slide, view.slides[i]!);
+    return fresh.length === deck.slides.length ? view : { ...view, slides: deck.slides.map((slide) => this.#drawingSlides.get(slide)!) };
   }
 
   /** 解決済みの描画から作った操作を、transactやproposeに渡す保存形式へ戻す。 */
@@ -626,7 +657,10 @@ export class Editor {
     const rejected = checked.filter((d) => d.severity === "error");
     if (rejected.length) return { ok: false, errors: rejected };
     const warnings = [...applied.warnings, ...checked];
+    const before = this.#deck;
     this.#deck = freezeSnapshot(applied.deck);
+    if (kind !== "transact")
+      this.#followDrawing(this.#deck, { before, operations: applied.committed.map((c) => c.op), changes: applied.changes });
     this.#version++;
     this.#log.push({ version: this.#version, operations: applied.committed });
     if (this.#log.length > this.#logLimit) this.#log.shift();

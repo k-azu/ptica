@@ -66,11 +66,14 @@ test("scale-check", async ({ context }) => {
       const before = JSON.stringify(ui.canvas.editor.deck);
       ui.canvas.startEditing("s0e0");
       const root = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+      // Find the canvas before timing: in large documents the slide list precedes it in the DOM, and searching it on
+      // every sample took several milliseconds that the editor never spends.
+      const canvas = document.querySelector(".pg-canvas")!;
       const samples = [];
       for (let i = 0; i < 20; i++) {
         const t = performance.now();
         root.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "あ", bubbles: true, cancelable: true }));
-        document.querySelector(".pg-canvas")!.getBoundingClientRect();
+        canvas.getBoundingClientRect();
         samples.push(performance.now() - t);
         await next();
       }
@@ -86,12 +89,13 @@ test("scale-check", async ({ context }) => {
     const beforeMove = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck));
     const dragWatch = await page.evaluateHandle(() => {
       const samples: number[] = [];
+      const canvas = document.querySelector(".pg-canvas")!;
       let start = 0;
       const begin = () => {
         start = performance.now();
       };
       const end = () => {
-        document.querySelector(".pg-canvas")!.getBoundingClientRect();
+        canvas.getBoundingClientRect();
         samples.push(performance.now() - start);
       };
       window.addEventListener("pointermove", begin, true);

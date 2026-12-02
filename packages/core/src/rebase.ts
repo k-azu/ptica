@@ -32,6 +32,9 @@ export type RebaseResult = { ok: true; operations: Operation[] } | { ok: false; 
  * 提案内の先行する移動・追加・削除も反映して、実際に削除される子孫を調べる。
  */
 export function rebase(proposal: Operation[], concurrent: CommittedOperation[], current: Deck): RebaseResult {
+  // Nothing to transform against. The containment map below walks the whole document, which on every move of a drag
+  // in a large document took longer than the rest of the proposal.
+  if (!concurrent.length) return { ok: true, operations: [...proposal] };
   let structure = current;
   let contents = containedIds(structure);
   const conflicts: Conflict[] = [];
