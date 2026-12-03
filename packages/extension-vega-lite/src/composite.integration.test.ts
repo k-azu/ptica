@@ -260,27 +260,50 @@ describe("redrawing in the editor", () => {
     const chart = () => locateElement(editor.deck, "chart")!.element as CustomElement;
     const instance = vegaLiteRenderer.create!(chart(), context(doc));
     await waitReady(instance.element);
-    const drawn = instance.element.querySelector("svg");
+    let drawn = instance.element.querySelector("svg");
+    const redrawn = async (element: CustomElement) => {
+      instance.update(element, context(doc));
+      await waitReady(instance.element);
+      const next = instance.element.querySelector("svg");
+      const changed = next !== drawn;
+      drawn = next;
+      return changed;
+    };
     // Moving keeps the data, which is not written out again.
-    expect(
-      editor.transact({
-        operations: [{ type: "setElementProps", elementId: "chart", props: { frame: createFrame(PT, PT, 874 * PT, 346 * PT) } }],
-      }).ok,
-    ).toBe(true);
+    const move = (frame: ReturnType<typeof createFrame>) =>
+      editor.transact({ operations: [{ type: "setElementProps", elementId: "chart", props: { frame } }] }).ok;
+    expect(move(createFrame(PT, PT, 874 * PT, 346 * PT))).toBe(true);
     const stringify = vi.spyOn(JSON, "stringify");
     instance.update(chart(), context(doc));
     const data = chart().data;
     expect(stringify.mock.calls.some(([value]) => value === data || (Array.isArray(value) && value.includes(data)))).toBe(false);
     stringify.mockRestore();
     expect(instance.element.querySelector("svg")).toBe(drawn);
+    // Resizing draws it again.
+    expect(move(createFrame(PT, PT, 600 * PT, 346 * PT))).toBe(true);
+    expect(await redrawn(chart())).toBe(true);
     // Data changed in place is drawn again.
     const mutable = structuredClone(chart());
-    instance.update(mutable, context(doc));
-    expect(instance.element.querySelector("svg")).toBe(drawn);
+    expect(await redrawn(mutable)).toBe(false);
     (mutable.data as { spec: { mark: string } }).spec.mark = "point";
-    instance.update(mutable, context(doc));
-    await waitReady(instance.element);
-    expect(instance.element.querySelector("svg")).not.toBe(drawn);
+    expect(await redrawn(mutable)).toBe(true);
+    // Data frozen only at the top can still change inside.
+    const shallow = structuredClone(chart());
+    Object.freeze(shallow.data);
+    expect(await redrawn(shallow)).toBe(true);
+    (shallow.data as { spec: { mark: string } }).spec.mark = "point";
+    expect(await redrawn(shallow)).toBe(true);
+    // Data shown before it was frozen can have changed before freezing.
+    const later = structuredClone(chart());
+    expect(await redrawn(later)).toBe(true);
+    (later.data as { spec: { mark: string } }).spec.mark = "point";
+    const freeze = (value: unknown): void => {
+      if (value === null || typeof value !== "object") return;
+      Object.values(value).forEach(freeze);
+      Object.freeze(value);
+    };
+    freeze(later.data);
+    expect(await redrawn(later)).toBe(true);
     instance.dispose();
   });
 });

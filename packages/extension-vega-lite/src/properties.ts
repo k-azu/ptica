@@ -1,5 +1,6 @@
 import type { JsonValue } from "@ptica/core";
 import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { isDeeplyFrozen } from "./frozen.ts";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
 /** 書式パネルのタブ。操作と表示状態を「グラフ」、パラメーターと仕様を組み込みのグラフと同じ「データ」に置く。 */
@@ -9,18 +10,18 @@ export const vegaLitePropertyTabs = [
 ] as const;
 
 /**
- * The text of each frozen specification. The panel is built again after each edit, and writing a specification with a
- * large data set took tens of milliseconds.
+ * The text of the last specification shown while frozen all the way down. The panel is built again after each edit, and
+ * writing a specification with a large data set took tens of milliseconds. The panel shows one chart, so only the
+ * last text is kept: the text is several times the size of the data, and the undo history keeps every version.
  */
-const specTexts = new WeakMap<object, string>();
+let shownSpec: object | undefined,
+  shownText = "";
 function specText(spec: VegaLiteData["spec"]): string {
-  if (!Object.isFrozen(spec)) return JSON.stringify(spec, null, 2);
-  let text = specTexts.get(spec);
-  if (text === undefined) {
-    text = JSON.stringify(spec, null, 2);
-    specTexts.set(spec, text);
+  if (spec !== shownSpec || shownSpec === undefined) {
+    shownText = JSON.stringify(spec, null, 2);
+    shownSpec = spec !== null && typeof spec === "object" && isDeeplyFrozen(spec) ? spec : undefined;
   }
-  return text;
+  return shownText;
 }
 
 /**

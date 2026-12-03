@@ -3,6 +3,7 @@ import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry }
 import { loader, logger, parse, View } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
 import { compile, type TopLevelSpec } from "vega-lite";
+import { isDeeplyFrozen } from "./frozen.ts";
 import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVegaLite } from "./index.ts";
 import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
@@ -209,9 +210,10 @@ export const vegaLiteRenderer: CustomRenderer = {
       });
       bindings.hidden = !ctx.interactive;
       if (!ctx.interactive) tooltip.style.display = "none";
-      // Writing a large data set took tens of milliseconds for each edit. Frozen data that was already shown is unchanged.
-      const nextDataKey = next.data === shownData && Object.isFrozen(next.data) ? dataKey : JSON.stringify(next.data);
-      shownData = next.data;
+      // Writing a large data set took tens of milliseconds for each edit. Data that was shown while frozen all the way
+      // down is unchanged.
+      const nextDataKey = next.data === shownData ? dataKey : JSON.stringify(next.data);
+      shownData = isDeeplyFrozen(next.data) ? next.data : undefined;
       const nextKey = JSON.stringify([next.frame.cx, next.frame.cy, ctx.interactive, ctx.theme]);
       if (key === nextKey && dataKey === nextDataKey) return;
       key = nextKey;
