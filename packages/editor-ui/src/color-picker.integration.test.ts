@@ -452,7 +452,7 @@ it("セル背景の不透明度を調整した直後に塗りなしを選ぶ", a
   expect(result.type === "table" && result.cells[0]!.fill).toEqual({ kind: "none" });
 });
 
-it("セル罫線の色だけを変更しても辺ごとの太さを保つ", async () => {
+it("keeps a theme color chosen for table borders as a reference when a border button draws it", async () => {
   const { createTable } = await import("@ptica/extension-office/model");
   const table = createTable("table", createFrame(0, 0, 3000000, 1000000), 1, 1);
   const line = (width: number) => ({
@@ -467,17 +467,21 @@ it("セル罫線の色だけを変更しても辺ごとの太さを保つ", asyn
   ui!.canvas.stopEditing();
   ui!.canvas.refresh();
   await frame();
+  const borders = () => {
+    const result = ui!.canvas.editor.deck.slides[0]!.elements[0]!;
+    return result.type === "table" ? result.cells[0]!.borders : undefined;
+  };
+  const before = borders();
+  // 罫線色 sets the line to draw, so choosing a color changes no border.
   field("罫線色").click();
   button("テーマ色 アクセント 2").click();
   await frame();
-  const result = ui!.canvas.editor.deck.slides[0]!.elements[0];
-  expect(
-    result.type === "table" &&
-      (["left", "right", "top", "bottom"] as const).map((side) => {
-        const b = result.cells[0]!.borders[side];
-        return b.kind === "solid" && b.width;
-      }),
-  ).toEqual([12700, 38100, 25400, 50800]);
+  expect(borders()).toEqual(before);
+  // The pen started as the cell's first line, its top, and only its color changed.
+  document.querySelector<HTMLButtonElement>('.pg-inspector [aria-label="罫線の位置"] [aria-label="格子"]')!.click();
+  await frame();
+  const drawn = { kind: "solid", color: { kind: "theme", value: "accent2" }, width: 25400, dash: "solid" };
+  expect(borders()).toEqual({ left: drawn, right: drawn, top: drawn, bottom: drawn });
 });
 
 it("バブルで不透明度だけを変えてもグラデーションを単色にしない", async () => {

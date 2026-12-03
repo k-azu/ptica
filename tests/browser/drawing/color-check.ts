@@ -43,6 +43,13 @@ test("color-check", async ({ context }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const select = async (id: string) => page.evaluate((id) => window.playground.canvas.select(id ? [id] : []), id);
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
+  const nextFrames = () =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  /** 罫線色 sets the line to draw, as PowerPoint's pen does. A border button draws it. */
+  const drawBorder = async (label: string) => {
+    await (await revealProperty(page.locator(`.pg-inspector [aria-label="罫線の位置"] [aria-label="${label}"]`))).click();
+    await nextFrames();
+  };
   const choose = async (field: string, color: string, scope: Pick<typeof page, "getByLabel"> = page) => {
     await (await revealProperty(scope.getByLabel(field, { exact: true }))).click();
     await page.getByRole("button", { name: color, exact: true }).click();
@@ -79,8 +86,12 @@ test("color-check", async ({ context }) => {
   await choose("セル背景", "テーマ色 アクセント 3");
   await setColorOpacity(page, "セル背景", "25");
   assert.deepEqual(await cellFill(), { kind: "solid", color: { kind: "theme", value: "accent3", alpha: 25000 } });
+  const leftBorder = async () => ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.borders.left;
+  const tableBorder = await leftBorder();
   await setColorOpacity(page, "罫線色", "50");
-  const cellBorder = ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.borders.left;
+  assert.deepEqual(await leftBorder(), tableBorder, "changing the pen changes no border");
+  await drawBorder("左罫線");
+  const cellBorder = await leftBorder();
   assert.ok(cellBorder.kind === "solid" && cellBorder.color.alpha === 50000);
   // 色の違うセルをまとめて選んでも、不透明度だけを変えて色はセルごとに保つ。
   await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').click();
@@ -118,10 +129,11 @@ test("color-check", async ({ context }) => {
   );
   await setColorOpacity(page, "セル背景", "100");
   await choose("罫線色", "テーマ色 アクセント 4");
+  await drawBorder("左罫線");
   const cell = ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!;
   assert.deepEqual(cell.fill, { kind: "solid", color: { kind: "theme", value: "accent3" } });
   assert.ok(cell.borders.left.kind === "solid");
-  assert.deepEqual(cell.borders.left.color, { kind: "theme", value: "accent4", alpha: 50000 }, "色を選んでも辺の不透明度を保つ");
+  assert.deepEqual(cell.borders.left.color, { kind: "theme", value: "accent4", alpha: 50000 }, "choosing a color keeps the pen's opacity");
   await select("");
   await choose("スライド背景", "テーマ色 淡色 2");
   assert.deepEqual((await state()).slides[0]!.background, { kind: "solid", color: { kind: "theme", value: "lt2" } });

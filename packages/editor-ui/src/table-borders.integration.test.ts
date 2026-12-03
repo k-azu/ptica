@@ -70,6 +70,11 @@ it("draws the pen on edges of the whole table and removes a line that is already
   expect(table().cells.flatMap((c) => [c.borders.top, c.borders.bottom])).toEqual(Array(8).fill(thin));
   expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
 
+  // A width the document cannot store stays out of the pen.
+  await change(control(panel(root), "罫線(pt)"), "5000");
+  expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
+  expect(control(panel(root), "罫線(pt)").value).toBe("0.75");
+
   // Changing the pen changes no border, and the edges no longer have the pen's line.
   const before = table();
   await change(control(panel(root), "罫線(pt)"), "3");

@@ -81,6 +81,13 @@ it("includes a merged neighbor that extends past the range and rejects a range t
     "A border range cannot cover part of a merged cell.",
   );
   expect(() => tableBorderSides(table, { row: 0, column: 2, rowSpan: 1, columnSpan: 2 }, "all")).toThrow("Border range outside the table.");
+  for (const range of [
+    { row: 0, column: 0, rowSpan: 0, columnSpan: 1 },
+    { row: 0, column: 0.5, rowSpan: 1, columnSpan: 1 },
+  ])
+    expect(() => tableBorderSides(table, range, "all"), JSON.stringify(range)).toThrow(
+      "A border range needs integer positions and spans of at least 1.",
+    );
 });
 
 it("sets both sides of each chosen edge to the border and keeps every other side", () => {
@@ -108,6 +115,6 @@ it("sets both sides of each chosen edge to the border and keeps every other side
   expect([border(table, "r0c0", "right"), border(table, "r0c1", "left"), border(table, "r1c0", "top")]).toEqual([NONE, NONE, NONE]);
   expect(border(table, "r0c0", "top")).toEqual(thick);
 
-  while (editor.undo());
+  while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(deck);
 });

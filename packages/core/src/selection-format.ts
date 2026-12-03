@@ -245,15 +245,9 @@ export function tableBorderSides(table: TableElement, range: TableRange, target:
     bottom = range.row + range.rowSpan,
     left = range.column,
     right = range.column + range.columnSpan;
-  if (
-    ![top, left, range.rowSpan, range.columnSpan].every(Number.isInteger) ||
-    top < 0 ||
-    left < 0 ||
-    range.rowSpan < 1 ||
-    range.columnSpan < 1 ||
-    bottom > table.rows.length ||
-    right > table.columns.length
-  )
+  if (![top, left, range.rowSpan, range.columnSpan].every(Number.isInteger) || range.rowSpan < 1 || range.columnSpan < 1)
+    throw new OperationError("invalid-range", "A border range needs integer positions and spans of at least 1.");
+  if (top < 0 || left < 0 || bottom > table.rows.length || right > table.columns.length)
     throw new OperationError("invalid-range", "Border range outside the table.");
   const overlaps = (cell: TableCell) =>
     cell.row < bottom && cell.row + cell.rowSpan > top && cell.column < right && cell.column + cell.columnSpan > left;

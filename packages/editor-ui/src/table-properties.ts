@@ -129,6 +129,9 @@ export class TableBorderPen {
   }
 }
 
+/** The widest table border, in points. PPTX writes each side as a:lnL and the like, whose ST_LineWidth allows 20116800 EMU. */
+const MAX_BORDER_POINTS = 20116800 / 12700;
+
 const TABLE_DASHES = TABLE_BORDER_DASHES.map((dash) => [dash, LINE_DASHES.find(([value]) => value === dash)?.[1] ?? dash] as const);
 
 /**
@@ -153,13 +156,14 @@ function tableBorderFields(
   }
   const width = fields.input("borderWidth", "罫線(pt)", line.width / 12700, "number");
   width.min = "0.25";
+  width.max = String(MAX_BORDER_POINTS);
   const dash = fields.select("borderDash", "罫線の線種", TABLE_DASHES, line.dash);
   dash.closest("label")!.classList.add("pg-field-wide");
   linePicker(dash, "dash");
 
   const cells = new Map(table.cells.map((cell) => [cell.id, cell]));
-  const has = (target: TableBorderTarget, border: TableBorder) =>
-    tableBorderSides(table, range, target).every(({ cellId, side }) => sameJson(cells.get(cellId)!.borders[side], border));
+  const bordersOn = (target: TableBorderTarget) =>
+    tableBorderSides(table, range, target).map(({ cellId, side }) => cells.get(cellId)!.borders[side]);
   const row = doc.createElement("div");
   row.className = "pg-field pg-field-wide pg-border-draw";
   const caption = doc.createElement("span");
@@ -176,12 +180,13 @@ function tableBorderFields(
     button.append(propertyIcon(doc, icon));
     if (target === "none") {
       // Pressed when the cells have no line at all.
-      button.setAttribute("aria-pressed", String(has("all", { kind: "none" })));
+      button.setAttribute("aria-pressed", String(bordersOn("all").every((border) => border.kind === "none")));
       button.onclick = () => canvas.setCellBorders(table.id, "all", { kind: "none" });
     } else {
-      const drawn = tableBorderSides(table, range, target).length > 0 && has(target, line);
+      const borders = bordersOn(target);
+      const drawn = borders.length > 0 && borders.every((border) => sameJson(border, line));
       button.setAttribute("aria-pressed", String(drawn));
-      button.disabled = !tableBorderSides(table, range, target).length;
+      button.disabled = !borders.length;
       button.onclick = () => canvas.setCellBorders(table.id, target, drawn ? { kind: "none" } : line);
     }
     grid.append(button);
@@ -193,9 +198,12 @@ function tableBorderFields(
   fields.onChange((event) => {
     const edit = color && colorEdit(event, color);
     if (edit && edit.kind !== "none") pen.change(table, range, { color: applyColorEdit(line.color, edit) });
-    else if (event.target === width && width.value.trim() && propertyNumber(width) > 0)
-      pen.change(table, range, { width: Math.round(propertyNumber(width) * 12700) });
-    else if (event.target === dash) pen.change(table, range, { dash: dash.value as TableLine["dash"] });
+    else if (event.target === width) {
+      // A width the document cannot store would make every button fail, so the pen keeps its width instead.
+      const points = width.value.trim() ? propertyNumber(width) : Number.NaN;
+      if (Number.isFinite(points) && points > 0 && points <= MAX_BORDER_POINTS)
+        pen.change(table, range, { width: Math.round(points * 12700) });
+    } else if (event.target === dash) pen.change(table, range, { dash: dash.value as TableLine["dash"] });
   });
 }
 

@@ -718,7 +718,8 @@ describe("表のランダム操作列のUndo/Redo", () => {
       const axis = rand() < 0.5 ? "row" : "column";
       const n = axis === "row" ? table.rows.map((r) => r.height).length : table.columns.map((c) => c.width).length;
       let ops: Operation[];
-      switch (int(12)) {
+      // Values 0 to 11 have cases of their own, and 12 formats cell text in the default branch.
+      switch (int(13)) {
         case 0:
           ops = setPlainText(editor.deck, table.id, `文字${i}\n次段落`, cell.id);
           break;
