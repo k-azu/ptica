@@ -4,8 +4,10 @@ import {
   applyLineEdit,
   type Color,
   type Deck,
+  type Fill,
   isLineGeometry,
   type Operation,
+  type PaintEdit,
   type Paragraph,
   resolveColor,
   type SlideElement,
@@ -13,7 +15,7 @@ import {
   type TextStyle,
   type TextStylePatch,
 } from "@ptica/core/engine";
-import { COLOR_DISPLAY_EVENT, colorEdit, enableColorAlpha } from "./color-picker.ts";
+import { COLOR_DISPLAY_EVENT, colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
 import {
   attachPopover,
   glyph,
@@ -37,9 +39,23 @@ export interface SelectionBubbleContext {
   apply(run: () => Operation[], label: string): void;
   /** 表の構造の操作（行高の調整・セルの結合・行列の追加など）。表を選んだときだけ渡す。 */
   tableActions?: readonly BubbleAction[];
+  /** Fill and borders of the selected cells, or of every cell when none are selected. Given only for a table. */
+  tableCells?: TableCellControls;
   formatText(style: TextStylePatch, paragraph?: Partial<Omit<Paragraph, "inlines" | "endStyle">>, anchor?: TextBody["anchor"]): void;
   /** 文字の色をランごとに置き換える。色と不透明度の片方だけの変更で、もう片方を揃えないために使う。 */
   formatTextColor(map: (color: Color) => Color): void;
+}
+
+export interface TableCellControls {
+  /** The fill the swatch shows, and whether the cells differ in it. */
+  fill: { value: Fill; mixed: boolean };
+  setFill(edit: PaintEdit): void;
+  /** The color of the line the border buttons draw. */
+  borderColor: Color;
+  /** Changes the color of the line to draw. No border changes until a border button is pressed. */
+  setBorderColor(edit: PaintEdit): void;
+  /** Adds the width and dash of the line to draw and the border buttons to the border options. */
+  borderOptions(panel: HTMLElement): void;
 }
 
 export interface BubbleAction {
@@ -178,6 +194,44 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     fields.onChange((event) =>
       context.apply(() => [{ type: "setElementProps", elementId: el.id, props: { line: next(event) } }], "線の変更"),
     );
+    attachPopover(options, panel);
+    style.append(options, panel);
+  }
+  const cells = context.tableCells;
+  if (cells) {
+    const style = group("セルの塗りと罫線");
+    const fill = cells.fill.value;
+    const fillInput = swatch(
+      style,
+      "セルの塗りつぶし色",
+      fill.kind === "solid" ? `#${resolveColor(fill.color, deck.theme)}` : "#FFFFFF",
+      fill.kind === "none",
+      "塗りなし",
+      false,
+    );
+    enableColorAlpha(fillInput, fill.kind === "solid" ? fill.color : undefined);
+    if (cells.fill.mixed) markColorMixed(fillInput);
+    fillInput.addEventListener("change", (event) => {
+      const edit = colorEdit(event, fillInput);
+      if (edit) cells.setFill(edit);
+    });
+    // The color of the line to draw has no "none": 罫線なし in the options removes lines.
+    const stroke = swatch(style, "罫線の色", `#${resolveColor(cells.borderColor, deck.theme)}`, false, "", true);
+    enableColorAlpha(stroke, cells.borderColor);
+    stroke.addEventListener("change", (event) => {
+      const edit = colorEdit(event, stroke);
+      if (edit) cells.setBorderColor(edit);
+    });
+    const options = doc.createElement("button");
+    options.type = "button";
+    options.className = "pg-bubble-button";
+    options.title = "罫線のオプション";
+    options.setAttribute("aria-label", "罫線のオプション");
+    options.append(propertyIcon(doc, "borderAll"), propertyIcon(doc, "chevron"));
+    const panel = doc.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "罫線のオプション");
+    cells.borderOptions(panel);
     attachPopover(options, panel);
     style.append(options, panel);
   }

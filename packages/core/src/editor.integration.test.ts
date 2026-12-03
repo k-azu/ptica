@@ -52,7 +52,10 @@ import {
   type SlideElement,
   setDefaultMasterLayout,
   setPlainText,
+  setTableBorders,
   splitTableCell,
+  type TableBorder,
+  type TableBorderTarget,
   type TableElement,
   textLength,
   ungroupElements,
@@ -715,7 +718,8 @@ describe("表のランダム操作列のUndo/Redo", () => {
       const axis = rand() < 0.5 ? "row" : "column";
       const n = axis === "row" ? table.rows.map((r) => r.height).length : table.columns.map((c) => c.width).length;
       let ops: Operation[];
-      switch (int(12)) {
+      // Values 0 to 11 have cases of their own, and 12 formats cell text in the default branch.
+      switch (int(13)) {
         case 0:
           ops = setPlainText(editor.deck, table.id, `文字${i}\n次段落`, cell.id);
           break;
@@ -739,6 +743,27 @@ describe("表のランダム操作列のUndo/Redo", () => {
         case 5:
           ops = resizeTableAxis(editor.deck, table.id, axis, int(n), 100000 + int(500000));
           break;
+        case 6: {
+          // The range of one cell never cuts a merged cell. Its outer edges also change the facing sides of its neighbors.
+          const targets: TableBorderTarget[] = [
+            "all",
+            "outside",
+            "inside",
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "insideHorizontal",
+            "insideVertical",
+          ];
+          const borders: TableBorder[] = [
+            { kind: "none" },
+            { kind: "solid", color: { kind: "rgb", value: "336699" }, width: 12700 * (1 + int(4)), dash: rand() < 0.5 ? "dash" : "sysDot" },
+          ];
+          const range = { row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan };
+          ops = setTableBorders(editor.deck, table.id, range, targets[int(targets.length)]!, borders[int(borders.length)]!);
+          break;
+        }
         case 7:
           ops = pasteTableTsv(editor.deck, table.id, cell.row, cell.column, `貼付${i}`);
           break;

@@ -2744,3 +2744,40 @@ body.vscode-dark :is(.ptica-editor, .pg-review),
 body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
   color-scheme: dark;
 }
+
+/* Buttons that draw table borders, five to a row like the borders menu of Google Sheets */
+.pg-fields .pg-border-draw {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--pg-muted);
+  font-size: 10px;
+}
+.pg-border-targets {
+  display: inline-grid;
+  grid-template-columns: repeat(5, auto);
+  align-self: start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--pg-field);
+}
+.ptica-editor .pg-border-targets button {
+  width: 29px;
+  min-height: 27px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--pg-muted);
+}
+.ptica-editor .pg-border-targets button[aria-pressed="true"] {
+  background: var(--pg-bg);
+  color: var(--pg-text);
+  box-shadow:
+    0 0 0 1px var(--pg-border),
+    0 1px 2px #0000000f;
+}
+.ptica-editor .pg-border-targets button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

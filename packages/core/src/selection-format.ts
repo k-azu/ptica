@@ -23,7 +23,8 @@ import type {
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
-import { resizeTable } from "./table.ts";
+import { sameJson } from "./snapshot.ts";
+import { resizeTable, type TableRange } from "./table.ts";
 import { resolvePosition, styleAt } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
 
@@ -204,6 +205,97 @@ export function patchCellBorders(
     };
   };
   return { left: apply(borders.left), top: apply(borders.top), right: apply(borders.right), bottom: apply(borders.bottom) };
+}
+
+/** Edges of a cell range that a border change applies to, as in PowerPoint's Borders menu. */
+export type TableBorderTarget = "all" | "outside" | "inside" | "top" | "bottom" | "left" | "right" | "insideHorizontal" | "insideVertical";
+
+type RangeEdge = "top" | "bottom" | "left" | "right" | "insideHorizontal" | "insideVertical";
+const TARGET_EDGES: Record<TableBorderTarget, readonly RangeEdge[]> = {
+  all: ["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"],
+  outside: ["top", "bottom", "left", "right"],
+  inside: ["insideHorizontal", "insideVertical"],
+  top: ["top"],
+  bottom: ["bottom"],
+  left: ["left"],
+  right: ["right"],
+  insideHorizontal: ["insideHorizontal"],
+  insideVertical: ["insideVertical"],
+};
+
+export interface TableBorderSide {
+  cellId: string;
+  side: keyof TableCell["borders"];
+}
+
+/** The whole table as a cell range. */
+export function wholeTableRange(table: TableElement): TableRange {
+  return { row: 0, column: 0, rowSpan: table.rows.length, columnSpan: table.columns.length };
+}
+
+/**
+ * The cell sides that lie on the chosen edges of a range. Both cells that meet at an edge store it and both are drawn,
+ * so an outer edge also includes the facing side of the neighboring cell outside the range. A merged neighbor stores one
+ * side for its whole width, which can extend past the range. It is included all the same, because leaving it out would
+ * keep its line on the edge however the range changes. Past the range the change reaches only that one side, and the
+ * cell across from it keeps its own line there.
+ */
+export function tableBorderSides(table: TableElement, range: TableRange, target: TableBorderTarget): TableBorderSide[] {
+  const top = range.row,
+    bottom = range.row + range.rowSpan,
+    left = range.column,
+    right = range.column + range.columnSpan;
+  if (![top, left, range.rowSpan, range.columnSpan].every(Number.isInteger) || range.rowSpan < 1 || range.columnSpan < 1)
+    throw new OperationError("invalid-range", "A border range needs integer positions and spans of at least 1.");
+  if (top < 0 || left < 0 || bottom > table.rows.length || right > table.columns.length)
+    throw new OperationError("invalid-range", "Border range outside the table.");
+  const overlaps = (cell: TableCell) =>
+    cell.row < bottom && cell.row + cell.rowSpan > top && cell.column < right && cell.column + cell.columnSpan > left;
+  const inside = (cell: TableCell) =>
+    cell.row >= top && cell.row + cell.rowSpan <= bottom && cell.column >= left && cell.column + cell.columnSpan <= right;
+  if (table.cells.some((cell) => overlaps(cell) && !inside(cell)))
+    throw new OperationError("invalid-range", "A border range cannot cover part of a merged cell.");
+  const edges = new Set(TARGET_EDGES[target]);
+  const horizontal = (y: number): RangeEdge | undefined =>
+    y === top ? "top" : y === bottom ? "bottom" : y > top && y < bottom ? "insideHorizontal" : undefined;
+  const vertical = (x: number): RangeEdge | undefined =>
+    x === left ? "left" : x === right ? "right" : x > left && x < right ? "insideVertical" : undefined;
+  const sides: TableBorderSide[] = [];
+  for (const cell of table.cells) {
+    // Overlap is enough: a side within the range lies fully inside it, since the range never cuts a merged cell.
+    const across = cell.column < right && cell.column + cell.columnSpan > left;
+    const down = cell.row < bottom && cell.row + cell.rowSpan > top;
+    const candidates = [
+      ["top", across ? horizontal(cell.row) : undefined],
+      ["bottom", across ? horizontal(cell.row + cell.rowSpan) : undefined],
+      ["left", down ? vertical(cell.column) : undefined],
+      ["right", down ? vertical(cell.column + cell.columnSpan) : undefined],
+    ] as const;
+    for (const [side, edge] of candidates) if (edge && edges.has(edge)) sides.push({ cellId: cell.id, side });
+  }
+  return sides;
+}
+
+/** Sets every side on the chosen edges of a range to one border, a line or none, and keeps every other side. */
+export function setTableBorders(
+  deck: Deck,
+  tableId: string,
+  range: TableRange,
+  target: TableBorderTarget,
+  border: TableBorder,
+): Operation[] {
+  const table = locateElement(deck, tableId)?.element;
+  if (table?.type !== "table") throw new OperationError("invalid-target", `Table not found: ${tableId}`);
+  const chosen = new Map<string, TableBorderSide["side"][]>();
+  for (const { cellId, side } of tableBorderSides(table, range, target)) chosen.set(cellId, [...(chosen.get(cellId) ?? []), side]);
+  let changed = false;
+  const cells = table.cells.map((cell) => {
+    const sides = chosen.get(cell.id);
+    if (!sides || sides.every((side) => sameJson(cell.borders[side], border))) return cell;
+    changed = true;
+    return { ...cell, borders: { ...cell.borders, ...Object.fromEntries(sides.map((side) => [side, border])) } };
+  });
+  return changed ? [{ type: "setElementProps", elementId: table.id, props: { cells } }] : [];
 }
 
 /** 要素の位置・寸法・回転を変える。指定しなかった項目は保つ。表は行列、グループは子も一緒に変わる。 */
