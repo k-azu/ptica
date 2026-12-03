@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { applyOperation } from "./apply.ts";
 import { customRenderSource } from "./custom-fallback.ts";
 import type { CustomElement, Deck } from "./drawing-view.ts";
@@ -60,21 +60,33 @@ it("does not reuse the data of an element that can still change", () => {
   expect(sources(deck)).toEqual(sources(copyJson(deck)));
 });
 
-it("writes the data of a frozen element once for all its positions", () => {
+it("writes the data of frozen elements once for all their positions", () => {
   // A map of 400 regions with 100 points each, about 600,000 characters. Writing and hashing it took about 20 ms for
-  // each element shown, and the limit leaves room for a machine that is busy with other tests.
+  // each element shown.
   const regions = Array.from({ length: 400 }, (_, region) => ({
     properties: { value: region },
     geometry: { type: "Polygon", coordinates: [Array.from({ length: 101 }, (_, i) => [region + i / 7, i / 9])] },
   }));
   const deck = sample();
-  deck.slides[0]!.elements = [chart("map", { values: regions })];
+  // Two elements share the data and refer to other assets, so the source text before the data differs.
+  const data = { values: regions };
+  deck.slides[0]!.elements = [chart("map", data), chart("logo map", data, { logo: "logo" })];
   const frozen = freezeSnapshot(deck);
-  const first = sources(frozen)[0];
-  const start = performance.now();
-  for (let x = 0; x < 100; x++) {
-    const moved = { ...(frozen.slides[0]!.elements[0] as CustomElement), frame: createFrame(x, x, 3000, 2000) };
-    expect(customRenderSource(moved, frozen, "r1")).toBe(first);
+  const first = sources(frozen);
+  // Count the values written, since a time limit would depend on how busy the machine is. Writing the data once
+  // writes each of its values.
+  const count = (value: unknown): number =>
+    value !== null && typeof value === "object" ? Object.values(value).reduce((sum: number, item) => sum + count(item), 0) : 1;
+  const values = count(data);
+  const moved: string[] = [];
+  const stringify = vi.spyOn(JSON, "stringify");
+  try {
+    for (let x = 0; x < 20; x++)
+      for (const element of frozen.slides[0]!.elements)
+        moved.push(customRenderSource({ ...(element as CustomElement), frame: createFrame(x, x, 3000, 2000) }, frozen, "r1"));
+    expect(stringify.mock.calls.length).toBeLessThan(values / 20);
+  } finally {
+    stringify.mockRestore();
   }
-  expect(performance.now() - start).toBeLessThan(500);
+  expect(moved).toEqual(Array.from({ length: 20 }, () => first).flat());
 });

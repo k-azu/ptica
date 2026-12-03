@@ -421,6 +421,6 @@ it("rejects an edit whose drawing view is invalid", async () => {
   Object.assign(next.slides[0]!.elements[0]!, {
     geometryExtension: { extension: "ptica.office.geometry", dataVersion: 1, data: { unknown: true } },
   });
-  expect(() => session.ingest(next)).toThrow();
+  expect(() => session.ingest(next)).toThrow("Invalid Office shape data.");
   expect(session.editor.deck).toBe(before);
 });

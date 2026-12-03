@@ -611,6 +611,9 @@ export class Editor {
       : changes.deck && changes.allSlides !== false
         ? validateDeck(next, this.validation)
         : validateSlideChanges(next, changes.slides, deck, this.validation);
+    // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
+    // later edits that keep it. The result is frozen when it is committed anyway.
+    next = freezeSnapshot(next);
     diagnostics.push(...this.extensions.check(deck, next, operations));
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length) return { ok: false, errors };

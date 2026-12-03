@@ -492,3 +492,22 @@ describe("フォントの一覧と診断", () => {
     expect(read.fontIssues.map((issue: { font: string }) => issue.font)).toEqual(["Aptos Display", "游ゴシック", "Aptos"]);
   });
 });
+
+it("reports invalid content for the core model as an invalid edit", async () => {
+  // The content of addContent is one of several schemas. The check once skipped such a list, so expanding the edit threw.
+  const basic = await import("@ptica/core");
+  const editor = new basic.Editor(basic.createEmptyDeck());
+  const tools = createDeckTools(editor);
+  for (const content of [{ type: "text", id: "t1", text: 5, x: 10, y: 10, width: 100, height: 50 }, { type: "bogus" }]) {
+    const result = tools.execute("propose_edits", {
+      baseVersion: editor.version,
+      label: "edit",
+      edits: [
+        { type: "addSlide", id: "s" },
+        { type: "addContent", slideId: "s", content },
+      ],
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content).error).toMatch(/^Invalid edit/);
+  }
+});

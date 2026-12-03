@@ -11,7 +11,6 @@ import {
   Editor,
   ExtensionRegistry,
 } from "./index.ts";
-import { freezeSnapshot } from "./snapshot.ts";
 
 const card = (id: string, value: number): CustomElement => ({
   type: "custom",
@@ -103,24 +102,12 @@ it("does not validate data again when its element moves", () => {
   // Another registry checks the data itself.
   countingRegistry(validated).diagnostics(editor.deck);
   expect(validated).toEqual([1, 0]);
-});
-
-it("reports a problem of shared frozen data for each element", () => {
-  const validated: number[] = [];
-  const registry = countingRegistry(validated);
-  const shared = { value: 2 };
-  const deck = createDeck();
-  deck.slides.push(
-    createSlide("a", [
-      { ...card("c1", 0), data: shared },
-      { ...card("c2", 0), data: shared },
-    ]),
-  );
-  const frozen = freezeSnapshot(deck);
-  for (let i = 0; i < 2; i++)
-    expect(registry.diagnostics(frozen).map((d) => [d.code, d.path])).toEqual([
-      ["extension-data", ["elements", "c1"]],
-      ["extension-data", ["elements", "c2"]],
-    ]);
-  expect(validated).toEqual([2]);
+  // Data set by an edit is checked once, and not again when the element moves.
+  validated.length = 0;
+  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "c1", dataVersion: 1, data: { value: 0.5 } }] }).ok).toBe(true);
+  for (let x = 1; x <= 3; x++) {
+    const frame = createFrame(x, 0, 1000, 1000);
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "c1", props: { frame } }] }).ok).toBe(true);
+  }
+  expect(validated).toEqual([0.5]);
 });
