@@ -191,7 +191,9 @@ export const vegaLiteRenderer: CustomRenderer = {
       latest = context;
     let disposed = false,
       generation = 0,
-      key = "";
+      key = "",
+      shownData: unknown,
+      dataKey = "";
     // フォントの読み込みを待つ間に取得を求められたら、描画を待ってから状態を返す。
     let pending: Promise<void> = Promise.resolve();
     let resized: MutationObserver | undefined;
@@ -207,9 +209,13 @@ export const vegaLiteRenderer: CustomRenderer = {
       });
       bindings.hidden = !ctx.interactive;
       if (!ctx.interactive) tooltip.style.display = "none";
-      const nextKey = JSON.stringify([next.data, next.frame.cx, next.frame.cy, ctx.interactive, ctx.theme]);
-      if (key === nextKey) return;
+      // Writing a large data set took tens of milliseconds for each edit. Frozen data that was already shown is unchanged.
+      const nextDataKey = next.data === shownData && Object.isFrozen(next.data) ? dataKey : JSON.stringify(next.data);
+      shownData = next.data;
+      const nextKey = JSON.stringify([next.frame.cx, next.frame.cy, ctx.interactive, ctx.theme]);
+      if (key === nextKey && dataKey === nextDataKey) return;
       key = nextKey;
+      dataKey = nextDataKey;
       const token = ++generation;
       view?.finalize();
       view = undefined;

@@ -3,9 +3,15 @@ import { elementAssetIds } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, ImageElement, SlideElement } from "./drawing-view.ts";
 import { createImage } from "./factory.ts";
-import { sameJson } from "./snapshot.ts";
+import { isSnapshot, sameJson } from "./snapshot.ts";
+
+// Stands for the element data while the rest of the source is written. JSON text escapes control characters, so the
+// mark cannot appear anywhere else in the source.
+const dataMark = {};
+const DATA_MARK = "\u0000";
 
 function canonical(value: unknown): string {
+  if (value === dataMark) return DATA_MARK;
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object")
     return `{${Object.entries(value)
@@ -29,6 +35,20 @@ function renderDependency(element: SlideElement | undefined): unknown {
   };
 }
 
+const HASH_START: readonly number[] = [2166136261, 2246822507, 3266489909, 668265263];
+
+function hashText(hashes: number[], text: string): void {
+  for (let i = 0; i < text.length; i++)
+    for (let j = 0; j < hashes.length; j++) hashes[j] = Math.imul(hashes[j]! ^ text.charCodeAt(i), 16777619 + j * 2) >>> 0;
+}
+
+/**
+ * The hash state after the data of a frozen element, with the source text before the data. Moving or resizing an
+ * element keeps its data object, so the data, which can be a large data set, is written and hashed once. Only the data
+ * of snapshot elements is recorded, because it cannot change.
+ */
+const dataHashes = new WeakMap<object, { prefix: string; hashes: readonly number[] }>();
+
 /** 派生画像の鮮度識別用。位置・回転・画像自身を除き、描画の入力を比較する（署名には使わない）。 */
 export function customRenderSource(element: CustomElement, deck: Deck, renderer: string): string {
   const assets = Object.entries(element.references.assets)
@@ -41,7 +61,7 @@ export function customRenderSource(element: CustomElement, deck: Deck, renderer:
   const source = canonical({
     extension: element.extension,
     version: element.dataVersion,
-    data: element.data,
+    data: dataMark,
     ...(element.textSlots
       ? {
           textSlots: element.textSlots,
@@ -57,9 +77,21 @@ export function customRenderSource(element: CustomElement, deck: Deck, renderer:
     elements,
     renderer,
   });
-  const hashes = [2166136261, 2246822507, 3266489909, 668265263];
-  for (let i = 0; i < source.length; i++)
-    for (let j = 0; j < hashes.length; j++) hashes[j] = Math.imul(hashes[j]! ^ source.charCodeAt(i), 16777619 + j * 2) >>> 0;
+  // The hash is that of the whole source with the data written in place of the mark.
+  const at = source.indexOf(DATA_MARK);
+  const prefix = source.slice(0, at);
+  const data = element.data;
+  const frozen = data !== null && typeof data === "object" && (isSnapshot(element) || dataHashes.has(data)) ? data : undefined;
+  const cached = frozen && dataHashes.get(frozen);
+  let hashes: number[];
+  if (cached && cached.prefix === prefix) hashes = [...cached.hashes];
+  else {
+    hashes = [...HASH_START];
+    hashText(hashes, prefix);
+    hashText(hashes, canonical(data));
+    if (frozen) dataHashes.set(frozen, { prefix, hashes: [...hashes] });
+  }
+  hashText(hashes, source.slice(at + DATA_MARK.length));
   return hashes.map((hash) => hash.toString(16).padStart(8, "0")).join("");
 }
 

@@ -1,9 +1,17 @@
-import { createDeck, createFrame, type JsonValue } from "@ptica/extension-office/model";
+import {
+  type CustomElement,
+  createDeck,
+  createFrame,
+  createSlide,
+  Editor,
+  type JsonValue,
+  locateElement,
+} from "@ptica/extension-office/model";
 import type { CustomRenderContext } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { View } from "vega";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createVegaLite } from "./index.ts";
+import { createVegaLite, createVegaLiteExtensions } from "./index.ts";
 import { svgSize } from "./layout.ts";
 import { vegaLiteRenderer } from "./renderer.ts";
 
@@ -236,6 +244,43 @@ describe("編集画面のフォントと寸法の変化", () => {
     const match = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(plot.style.transform)!;
     const [x, y, scale] = match.slice(1).map(Number) as [number, number, number];
     expectCentered((874 * PT) / PX, (346 * PT) / PX, x, y, width * scale, height * scale);
+    instance.dispose();
+  });
+});
+
+describe("redrawing in the editor", () => {
+  it("draws a chart again only when its data or size changes", async () => {
+    const doc = document();
+    const deck = createDeck();
+    deck.slides.push(
+      createSlide("s", [createVegaLite("chart", createFrame(0, 0, 874 * PT, 346 * PT), heatmap as Record<string, JsonValue>)]),
+    );
+    // The Editor freezes its document, as in the editor views.
+    const editor = new Editor(deck, { extensions: createVegaLiteExtensions() });
+    const chart = () => locateElement(editor.deck, "chart")!.element as CustomElement;
+    const instance = vegaLiteRenderer.create!(chart(), context(doc));
+    await waitReady(instance.element);
+    const drawn = instance.element.querySelector("svg");
+    // Moving keeps the data, which is not written out again.
+    expect(
+      editor.transact({
+        operations: [{ type: "setElementProps", elementId: "chart", props: { frame: createFrame(PT, PT, 874 * PT, 346 * PT) } }],
+      }).ok,
+    ).toBe(true);
+    const stringify = vi.spyOn(JSON, "stringify");
+    instance.update(chart(), context(doc));
+    const data = chart().data;
+    expect(stringify.mock.calls.some(([value]) => value === data || (Array.isArray(value) && value.includes(data)))).toBe(false);
+    stringify.mockRestore();
+    expect(instance.element.querySelector("svg")).toBe(drawn);
+    // Data changed in place is drawn again.
+    const mutable = structuredClone(chart());
+    instance.update(mutable, context(doc));
+    expect(instance.element.querySelector("svg")).toBe(drawn);
+    (mutable.data as { spec: { mark: string } }).spec.mark = "point";
+    instance.update(mutable, context(doc));
+    await waitReady(instance.element);
+    expect(instance.element.querySelector("svg")).not.toBe(drawn);
     instance.dispose();
   });
 });

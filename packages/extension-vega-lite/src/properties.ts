@@ -9,6 +9,21 @@ export const vegaLitePropertyTabs = [
 ] as const;
 
 /**
+ * The text of each frozen specification. The panel is built again after each edit, and writing a specification with a
+ * large data set took tens of milliseconds.
+ */
+const specTexts = new WeakMap<object, string>();
+function specText(spec: VegaLiteData["spec"]): string {
+  if (!Object.isFrozen(spec)) return JSON.stringify(spec, null, 2);
+  let text = specTexts.get(spec);
+  if (text === undefined) {
+    text = JSON.stringify(spec, null, 2);
+    specTexts.set(spec, text);
+  }
+  return text;
+}
+
+/**
  * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
  * 状態は見出しの短い表示（配置中・操作中）で、補足はツールチップと読み上げで示す。
  */
@@ -153,7 +168,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   input.dataset.pendingApply = "true";
   input.rows = 14;
   input.spellcheck = false;
-  input.value = JSON.stringify(spec, null, 2);
+  input.value = specText(spec);
   advanced.parent.append(input);
   const error = alert(advanced.parent);
   button(
