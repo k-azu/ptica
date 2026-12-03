@@ -219,10 +219,12 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
 
 /** 同じ構造のページは属性だけを更新し、Undo/Redoで表や本文を丸ごと作り直さない。構造変更は従来の置換へ戻す。 */
 function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
-  const { elements: a, ...ap } = before,
-    { elements: b, ...bp } = after;
+  const { elements: a, metadata: am, ...ap } = before,
+    { elements: b, metadata: bm, ...bp } = after;
   if (!sameJson(ap, bp) || a.length !== b.length || a.some((el, i) => el.id !== b[i]!.id || el.type !== b[i]!.type)) return;
   const operations: Operation[] = [];
+  // Metadata is set on its own, so that a change to it does not replace the slide and conflict with other edits.
+  if (!sameJson(am, bm)) operations.push({ type: "setMetadata", target: { kind: "slide", slideId: after.id }, metadata: bm ?? null });
   for (const [i, el] of b.entries()) {
     if (sameJson(a[i], el)) continue;
     if (el.type === "group") return;
@@ -264,6 +266,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
             ...target,
             props: {
               ...props,
+              vertical: props.vertical ?? null,
               paragraphSpacingAtEdges: props.paragraphSpacingAtEdges ?? null,
             },
           });

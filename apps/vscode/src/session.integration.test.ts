@@ -439,12 +439,17 @@ it.each([false, true])("takes in metadata changed outside the Editor (whole docu
   const session = new DocumentSession(initial, async () => true);
   const changed = structuredClone(initial);
   changed.metadata = { "com.example.app": { revision: 1 } };
+  changed.slides[0]!.metadata = { "com.example.app": { page: 1 } };
   changed.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-1" } };
   if (replace) changed.slideSize.cx += 100;
-  session.ingest(changed);
+  const operations = session.ingest(changed);
   expect(session.editor.deck).toEqual(changed);
+  // Without other changes, metadata is set on its own and the slide is kept, so it does not conflict with other edits.
+  if (!replace)
+    expect(operations.map((op) => (op.type === "setMetadata" ? op.target.kind : op.type))).toEqual(["deck", "slide", "element"]);
   const edited = structuredClone(changed);
   edited.metadata = { "com.example.app": { revision: 2 } };
+  edited.slides[0]!.metadata = { "com.example.app": { page: 2 } };
   edited.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-2" } };
   session.ingest(edited);
   expect(session.editor.deck).toEqual(edited);
@@ -463,4 +468,20 @@ it("takes in a frame constraint of a custom element changed outside the Editor",
   expect(session.editor.deck).toEqual(changed);
   session.ingest(initial);
   expect(session.editor.deck).toEqual(initial);
+});
+
+it("takes in vertical text removed from a text slot outside the Editor", () => {
+  // setTextBodyProps keeps a property that is left out, so a removed one is sent as null.
+  const initial = sample();
+  initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
+  const session = new DocumentSession(initial, async () => true);
+  const original = session.editor.deck;
+  const vertical = structuredClone(original);
+  const card = vertical.slides[0]!.elements[0]!;
+  if (card.type !== "custom") throw new Error("The card is missing.");
+  card.textSlots!.body!.vertical = "eaVert";
+  session.ingest(vertical);
+  expect(session.editor.deck).toEqual(vertical);
+  session.ingest(original);
+  expect(session.editor.deck).toEqual(original);
 });
