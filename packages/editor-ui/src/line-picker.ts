@@ -26,8 +26,6 @@ export function linePreview(doc: Document, value: string, kind: "dash" | "headEn
     svg.append(p);
     return p;
   };
-  // No dash, as when the dashes of several lines differ, leaves the sample empty instead of suggesting a solid line.
-  if (kind === "dash" && !value) return svg;
   const line = path("M5 10H59");
   if (kind === "dash") {
     const dash =
@@ -122,8 +120,6 @@ export function linePicker(select: HTMLSelectElement, kind: "dash" | "headEnd" |
     panel.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
   };
   for (const option of select.options) {
-    // A disabled option only names the current state, such as mixed values, and is not offered as a choice.
-    if (option.disabled) continue;
     const button = doc.createElement("button");
     button.type = "button";
     button.setAttribute("role", "option");

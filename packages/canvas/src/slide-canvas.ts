@@ -11,7 +11,6 @@ import {
   addTextBox,
   applyFormat,
   applyOperation,
-  type CellBorderPatch,
   type Changes,
   type Color,
   type CopiedFormat,
@@ -45,6 +44,7 @@ import {
   setTableBorders,
   setTextStyle,
   shapeTextRect,
+  type TableBorder,
   type TableBorderTarget,
   type TableCell,
   type TableElement,
@@ -1251,13 +1251,13 @@ export class SlideCanvas {
     );
   }
 
-  /** Changes the chosen edges of the cells that formatRange returns. */
-  setCellBorders(tableId: string, target: TableBorderTarget, patch: CellBorderPatch): void {
+  /** Sets the chosen edges of the cells that formatRange returns to one border, a line or none. */
+  setCellBorders(tableId: string, target: TableBorderTarget, border: TableBorder): void {
     if (this._previewId !== null || this._editing?.busy) return;
     this.stopEditing();
     const table = locateElement(this.editor.deck, tableId)?.element;
     if (table?.type !== "table") return;
-    const operations = setTableBorders(this.editor.deck, tableId, this.formatRange(table), target, patch);
+    const operations = setTableBorders(this.editor.deck, tableId, this.formatRange(table), target, border);
     if (operations.length) this._commit(operations, "罫線の変更");
   }
 

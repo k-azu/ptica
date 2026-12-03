@@ -68,7 +68,7 @@ import {
   styleProperties,
 } from "./shape-properties.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
-import { TableBorderTargets, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
+import { TableBorderPen, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
 import { textProperties } from "./text-properties.ts";
 import { themeProperties } from "./theme-properties.ts";
 
@@ -216,8 +216,8 @@ export class FormatPanel {
   /** 利用者が開いた詳細設定。別の要素を選んでも開いたままにする。 */
   private _openDetails = new Set<string>();
   private _gradientStop: GradientStopState = { index: 0 };
-  /** The table edges that border changes apply to, shared by the panel and the bubble. */
-  private _borderTargets = new TableBorderTargets();
+  /** The line that the table border buttons draw, shared by the panel and the bubble. */
+  private _borderPen = new TableBorderPen();
   /** 入力欄の変更で書式欄を作り直し、操作していた欄へフォーカスと入力中の値を戻す。 */
   watchChanges(container: HTMLElement): void {
     // 文字の編集中にマウスで操作したかどうか。キーボードで操作したときは、操作した欄へフォーカスを戻す（読み上げ・連続入力のため）。
@@ -788,7 +788,7 @@ export class FormatPanel {
         },
       },
       table: {
-        style: (parent, el) => tableStyleFields(parent, this.canvas, el, this._borderTargets),
+        style: (parent, el) => tableStyleFields(parent, this.canvas, el, this._borderPen),
         arrange: (parent, el) =>
           tablePropertyFields(parent, this.canvas, el, (this._options as StandardEditorOptions).selectionBubble !== false),
       },
@@ -1059,9 +1059,9 @@ export class FormatPanel {
     return tableActions(this.canvas, table);
   }
 
-  /** Cell fill and borders for the format bubble. It shares the chosen border edges with the panel. */
+  /** Cell fill and borders for the format bubble. It shares the border pen with the panel. */
   tableCellControls(table: TableElement): TableCellControls {
-    return tableCellControls(this.canvas, table, this._borderTargets);
+    return tableCellControls(this.canvas, table, this._borderPen);
   }
 
   /** スライドの範囲: レイアウト・背景・このスライドの番号。原本編集では背景だけ。 */

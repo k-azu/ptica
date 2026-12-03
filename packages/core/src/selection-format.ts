@@ -182,35 +182,28 @@ export function cellBordersWithAlpha(borders: TableCell["borders"], alpha: numbe
   return patchCellBorders(borders, { paint: { kind: "alpha", alpha } });
 }
 
-export type TableBorderDash = Extract<TableBorder, { kind: "solid" }>["dash"];
-
-/** A partial change to cell borders. Each side keeps the items the patch leaves out. */
+/** セル罫線の部分変更。省略した項目は辺ごとに保つ。 */
 export interface CellBorderPatch {
   width?: number;
   paint?: PaintEdit;
-  dash?: TableBorderDash;
 }
 
-/** Zero width and a none paint remove the line. A side without a line gets one only for a color, a dash or a positive width. */
-function patchTableBorder(side: TableBorder, patch: CellBorderPatch, fallback: Color): TableBorder {
-  if (patch.width === 0 || patch.paint?.kind === "none") return { kind: "none" };
-  if (side.kind === "none" && patch.width === undefined && patch.dash === undefined && patch.paint?.kind !== "color") return side;
-  const base = side.kind === "solid" ? side : { kind: "solid" as const, color: fallback, width: 12700, dash: "solid" as const };
-  return {
-    ...base,
-    ...(patch.width !== undefined ? { width: patch.width } : {}),
-    ...(patch.dash !== undefined ? { dash: patch.dash } : {}),
-    color: patch.paint ? applyColorEdit(base.color, patch.paint) : base.color,
-  };
-}
-
-/** Applies a patch to all four sides of a cell. See patchTableBorder for when a side gains or loses its line. */
+/** 太さ0と塗りなしは線を消す。線のない辺は色・正の太さを指定したときだけ作る。 */
 export function patchCellBorders(
   borders: TableCell["borders"],
   patch: CellBorderPatch,
   fallback: Color = { kind: "rgb", value: "000000" },
 ): TableCell["borders"] {
-  const apply = (side: TableBorder) => patchTableBorder(side, patch, fallback);
+  const apply = (side: TableBorder): TableBorder => {
+    if (patch.width === 0 || patch.paint?.kind === "none") return { kind: "none" };
+    if (side.kind === "none" && patch.width === undefined && patch.paint?.kind !== "color") return side;
+    const base = side.kind === "solid" ? side : { kind: "solid" as const, color: fallback, width: 12700, dash: "solid" as const };
+    return {
+      ...base,
+      ...(patch.width !== undefined ? { width: patch.width } : {}),
+      color: patch.paint ? applyColorEdit(base.color, patch.paint) : base.color,
+    };
+  };
   return { left: apply(borders.left), top: apply(borders.top), right: apply(borders.right), bottom: apply(borders.bottom) };
 }
 
@@ -289,70 +282,24 @@ export function tableBorderSides(table: TableElement, range: TableRange, target:
   return sides;
 }
 
-/** What the chosen edges of a range have in common. An item is mixed when the edges differ in it. */
-export interface TableBorderFormat {
-  /** The color of the first edge with a line, or null when no edge has one. */
-  color: FormatValue<Color | null>;
-  /** Width in EMU. An edge without a line counts as 0. */
-  width: FormatValue<number>;
-  /** The dash of the edges that have a line. */
-  dash: FormatValue<TableBorderDash>;
-}
-
-/** The current borders on the chosen edges, or null when the range has no such edge, such as inside a single cell. */
-export function tableBorderFormat(table: TableElement, range: TableRange, target: TableBorderTarget): TableBorderFormat | null {
-  const cells = new Map(table.cells.map((cell) => [cell.id, cell]));
-  const borders = tableBorderSides(table, range, target).map(({ cellId, side }) => cells.get(cellId)!.borders[side]);
-  if (!borders.length) return null;
-  const lines = borders.flatMap((border) => (border.kind === "solid" ? [border] : []));
-  const shared = <T>(values: T[], fallback: T): FormatValue<T> => ({
-    value: values[0] ?? fallback,
-    mixed: values.some((value) => !sameJson(value, values[0])),
-  });
-  return {
-    color: {
-      value: lines[0]?.color ?? null,
-      mixed: shared(
-        borders.map((b) => (b.kind === "solid" ? b.color : null)),
-        null,
-      ).mixed,
-    },
-    width: shared(
-      borders.map((b) => (b.kind === "solid" ? b.width : 0)),
-      0,
-    ),
-    dash: shared(
-      lines.map((line) => line.dash),
-      "solid",
-    ),
-  };
-}
-
-/**
- * Changes the borders on the chosen edges of a range and keeps every other side. A new line takes the color of the
- * first line already on those edges, so that it matches the color the editor shows.
- */
+/** Sets every side on the chosen edges of a range to one border, a line or none, and keeps every other side. */
 export function setTableBorders(
   deck: Deck,
   tableId: string,
   range: TableRange,
   target: TableBorderTarget,
-  patch: CellBorderPatch,
+  border: TableBorder,
 ): Operation[] {
   const table = locateElement(deck, tableId)?.element;
   if (table?.type !== "table") throw new OperationError("invalid-target", `Table not found: ${tableId}`);
   const chosen = new Map<string, TableBorderSide["side"][]>();
   for (const { cellId, side } of tableBorderSides(table, range, target)) chosen.set(cellId, [...(chosen.get(cellId) ?? []), side]);
-  const fallback = tableBorderFormat(table, range, target)?.color.value ?? { kind: "rgb", value: "000000" };
   let changed = false;
   const cells = table.cells.map((cell) => {
     const sides = chosen.get(cell.id);
-    if (!sides) return cell;
-    const borders = { ...cell.borders };
-    for (const side of sides) borders[side] = patchTableBorder(cell.borders[side], patch, fallback);
-    if (sameJson(borders, cell.borders)) return cell;
+    if (!sides || sides.every((side) => sameJson(cell.borders[side], border))) return cell;
     changed = true;
-    return { ...cell, borders };
+    return { ...cell, borders: { ...cell.borders, ...Object.fromEntries(sides.map((side) => [side, border])) } };
   });
   return changed ? [{ type: "setElementProps", elementId: table.id, props: { cells } }] : [];
 }

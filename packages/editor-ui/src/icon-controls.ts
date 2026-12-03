@@ -169,17 +169,10 @@ export function iconSegments(
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    const step = ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1;
-    // A disabled button takes neither focus nor clicks, so move on to the next one that can be chosen.
-    let index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
-    for (let tries = 0; tries < buttons.length; tries++) {
-      index = (index + step + buttons.length) % buttons.length;
-      const next = buttons[index]!;
-      if (next.disabled) continue;
-      next.focus();
-      next.click();
-      return;
-    }
+    const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+    const next = buttons[(index + (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) + buttons.length) % buttons.length]!;
+    next.focus();
+    next.click();
   });
   select.addEventListener("change", update);
   update();

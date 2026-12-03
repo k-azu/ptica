@@ -50,13 +50,11 @@ export interface TableCellControls {
   /** The fill the swatch shows, and whether the cells differ in it. */
   fill: { value: Fill; mixed: boolean };
   setFill(edit: PaintEdit): void;
-  /** The color of the chosen edges. It is null when they have no line. */
-  border: { value: Color | null; mixed: boolean };
-  /** Changes the color of the chosen edges. */
+  /** The color of the line the border buttons draw. */
+  borderColor: Color;
+  /** Changes the color of the line to draw. No border changes until a border button is pressed. */
   setBorderColor(edit: PaintEdit): void;
-  /** The icon of the chosen edges, shown on the button that opens the border options. */
-  borderIcon: PropertyIconName;
-  /** Adds the fields for the chosen edges, their width and their dash to the border options. */
+  /** Adds the width and dash of the line to draw and the border buttons to the border options. */
   borderOptions(panel: HTMLElement): void;
 }
 
@@ -202,8 +200,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
   const cells = context.tableCells;
   if (cells) {
     const style = group("セルの塗りと罫線");
-    const fill = cells.fill.value,
-      border = cells.border;
+    const fill = cells.fill.value;
     const fillInput = swatch(
       style,
       "セルの塗りつぶし色",
@@ -218,16 +215,9 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       const edit = colorEdit(event, fillInput);
       if (edit) cells.setFill(edit);
     });
-    const stroke = swatch(
-      style,
-      "罫線の色",
-      border.value ? `#${resolveColor(border.value, deck.theme)}` : "#000000",
-      !border.value,
-      "線なし",
-      true,
-    );
-    enableColorAlpha(stroke, border.value ?? undefined);
-    if (border.mixed) markColorMixed(stroke);
+    // The color of the line to draw has no "none": 罫線なし in the options removes lines.
+    const stroke = swatch(style, "罫線の色", `#${resolveColor(cells.borderColor, deck.theme)}`, false, "", true);
+    enableColorAlpha(stroke, cells.borderColor);
     stroke.addEventListener("change", (event) => {
       const edit = colorEdit(event, stroke);
       if (edit) cells.setBorderColor(edit);
@@ -237,7 +227,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     options.className = "pg-bubble-button";
     options.title = "罫線のオプション";
     options.setAttribute("aria-label", "罫線のオプション");
-    options.append(propertyIcon(doc, cells.borderIcon), propertyIcon(doc, "chevron"));
+    options.append(propertyIcon(doc, "borderAll"), propertyIcon(doc, "chevron"));
     const panel = doc.createElement("div");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "罫線のオプション");

@@ -2745,17 +2745,43 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   color-scheme: dark;
 }
 
-/* Border targets of table cells: a 3×3 grid like PowerPoint's Borders menu */
+/* Buttons that draw table borders: a 3×3 grid like PowerPoint's Borders menu, and 罫線なし beside it */
+.pg-fields .pg-border-draw {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--pg-muted);
+  font-size: 10px;
+}
 .pg-border-target-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
 }
-.pg-segments.pg-border-targets {
+.pg-border-targets {
   display: inline-grid;
   grid-template-columns: repeat(3, auto);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--pg-field);
 }
-.ptica-editor .pg-segments button:disabled {
+.ptica-editor .pg-border-targets button {
+  width: 29px;
+  min-height: 27px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--pg-muted);
+}
+.ptica-editor .pg-border-targets button[aria-pressed="true"] {
+  background: var(--pg-bg);
+  color: var(--pg-text);
+  box-shadow:
+    0 0 0 1px var(--pg-border),
+    0 1px 2px #0000000f;
+}
+.ptica-editor .pg-border-targets button:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -2770,21 +2796,4 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   color: var(--pg-text);
   font-size: 11px;
   white-space: nowrap;
-}
-/* Which cells the table formatting applies to, with a button that selects the whole table */
-.pg-table-scope {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  color: var(--pg-muted);
-  font-size: 11px;
-}
-.ptica-editor .pg-table-scope button {
-  min-height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--pg-border);
-  border-radius: 6px;
-  font-size: 11px;
 }

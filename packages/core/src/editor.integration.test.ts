@@ -54,6 +54,7 @@ import {
   setPlainText,
   setTableBorders,
   splitTableCell,
+  type TableBorder,
   type TableBorderTarget,
   type TableElement,
   textLength,
@@ -754,14 +755,12 @@ describe("表のランダム操作列のUndo/Redo", () => {
             "insideHorizontal",
             "insideVertical",
           ];
-          const patches = [
-            { width: int(5) * 12700 },
-            { dash: rand() < 0.5 ? ("dash" as const) : ("sysDot" as const) },
-            { paint: { kind: "color" as const, color: { kind: "rgb" as const, value: "336699" } } },
-            { paint: { kind: "none" as const } },
+          const borders: TableBorder[] = [
+            { kind: "none" },
+            { kind: "solid", color: { kind: "rgb", value: "336699" }, width: 12700 * (1 + int(4)), dash: rand() < 0.5 ? "dash" : "sysDot" },
           ];
           const range = { row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan };
-          ops = setTableBorders(editor.deck, table.id, range, targets[int(targets.length)]!, patches[int(patches.length)]!);
+          ops = setTableBorders(editor.deck, table.id, range, targets[int(targets.length)]!, borders[int(borders.length)]!);
           break;
         }
         case 7:
