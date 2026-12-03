@@ -1,4 +1,4 @@
-import { coreValidation, type ModelValidation } from "./check-schemas.ts";
+import { coreValidation, isJsonValue, type ModelValidation } from "./check-schemas.ts";
 import type { Deck, Slide, SlideElement } from "./drawing-view.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { resolvePageNumbers } from "./page-numbering.ts";
@@ -9,6 +9,23 @@ import { normalizeDeck } from "./text.ts";
 import { type Diagnostic, schemaErrors } from "./validate.ts";
 
 const checkedByModel = new WeakMap<ModelValidation, WeakSet<object>>();
+/**
+ * Frozen data of custom elements that is a JsonValue. The data of a chart can be large, and moving or resizing the
+ * element replaces the element but keeps its data, on every step of a drag. Every model checks the data as a JsonValue.
+ */
+const checkedData = new WeakSet<object>();
+
+function checkCustom(element: object, checks: ModelValidation["checks"]): boolean {
+  if (!checks.customHeader) return checks.custom!(element);
+  if (!checks.customHeader(element)) return false;
+  const { data } = element as { data?: unknown };
+  const stored = typeof data === "object" && data !== null;
+  if (stored && checkedData.has(data)) return true;
+  if (!isJsonValue(data)) return false;
+  // A frozen element was frozen with its contents, so its data cannot change afterwards.
+  if (stored && isSnapshot(element)) checkedData.add(data);
+  return true;
+}
 
 export function checkSlideSchema(slide: unknown, model: ModelValidation = coreValidation): boolean {
   let checkedElements = checkedByModel.get(model);
@@ -33,7 +50,7 @@ export function checkSlideSchema(slide: unknown, model: ModelValidation = coreVa
     } else if (element.type === "table") {
       if (!schemaChecks.table!(element)) return false;
     } else if (element.type === "custom") {
-      if (!schemaChecks.custom!(element)) return false;
+      if (!checkCustom(element, schemaChecks)) return false;
     } else if (element.type === "group") {
       if (!schemaChecks.groupHeader!(element)) return false;
       for (const child of (element as Extract<SlideElement, { type: "group" }>).children) pending.push(child);

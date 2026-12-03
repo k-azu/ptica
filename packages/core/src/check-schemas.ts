@@ -6,9 +6,21 @@ import { schemaChecks } from "./schema-checks.generated.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 
 /** 事前生成する検証器の入力。再帰する子要素は型ごとに検証し、初期化も分割できるようにする。 */
-type NamedSchema = "deck" | "templateSet" | "deckHeader" | "slideHeader" | "groupHeader" | "shape" | "image" | "table" | "custom";
+type NamedSchema =
+  | "deck"
+  | "templateSet"
+  | "deckHeader"
+  | "slideHeader"
+  | "groupHeader"
+  | "shape"
+  | "image"
+  | "table"
+  | "custom"
+  | "customHeader";
 // 子を検査しない見出しは再帰定義のGroupElementとは別の型なので、同じ識別子を引き継がない。
-type ModelShapes = Record<"TemplateSet" | "ShapeElement" | "ImageElement" | "TableElement" | "CustomElement", TSchema> & {
+type ModelShapes = Record<"TemplateSet" | "ShapeElement" | "ImageElement" | "TableElement", TSchema> & {
+  // checkSlideSchema checks the data of a custom element as a JsonValue, apart from the rest of the element.
+  CustomElement: TObject<{ data: typeof Core.JsonValue }>;
   Deck: TObject<{ slides: TArray }>;
   Slide: TObject<{ elements: TArray }>;
   SlideElement: TSchema & { $defs: { GroupElement: TObject<{ children: TArray }> } };
@@ -32,6 +44,7 @@ export function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record
     image: ImageElement,
     table: TableElement,
     custom: CustomElement,
+    customHeader: { ...CustomElement, properties: { ...CustomElement.properties, data: Type.Unknown() } },
     ...Object.fromEntries(Object.entries(operations).map(([name, schema]) => [`op:${name}`, schema])),
   };
 }

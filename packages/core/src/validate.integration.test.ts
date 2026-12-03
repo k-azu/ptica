@@ -183,27 +183,34 @@ describe("変わったスライドだけの検証", () => {
     expect(codes(validateSlideChanges({ ...next, slides: [...next.slides].reverse() }, ["a"], previous))).toContain("missing-asset");
   });
 
-  it("独自要素のあるスライドは参照先の確認のために文書全体を調べる", () => {
+  it("checks only a changed slide with a custom element, and its references against the whole document", () => {
     const { previous, next } = versions();
-    const custom = {
-      id: "c",
-      type: "custom",
-      name: "独自",
-      role: "none",
-      description: "",
-      extension: "test:card",
-      dataVersion: 1,
-      data: {},
-      frame: createFrame(0, 0, 10, 10),
-      references: { elements: { target: "gone" }, assets: {} },
-    } as unknown as SlideElement;
-    const before = { ...previous.slides[0]!, elements: [...previous.slides[0]!.elements, custom] };
-    const after = { ...next.slides[0]!, elements: [...next.slides[0]!.elements, custom] };
-    const list = validateSlideChanges({ ...next, slides: [after, next.slides[1]!] }, ["a"], {
-      ...previous,
-      slides: [before, previous.slides[1]!],
-    });
-    expect(codes(list)).toContain("missing-element-reference");
+    const custom = (target: string) =>
+      ({
+        id: "c",
+        type: "custom",
+        name: "独自",
+        role: "none",
+        description: "",
+        extension: "test:card",
+        dataVersion: 1,
+        data: {},
+        frame: createFrame(0, 0, 10, 10),
+        references: { elements: { target }, assets: {} },
+      }) as unknown as SlideElement;
+    const check = (target: string) => {
+      const before = { ...previous.slides[0]!, elements: [...previous.slides[0]!.elements, custom("i")] };
+      const after = { ...next.slides[0]!, elements: [...next.slides[0]!.elements, custom(target)] };
+      const list = validateSlideChanges({ ...next, slides: [after, next.slides[1]!] }, ["a"], {
+        ...previous,
+        slides: [before, previous.slides[1]!],
+      });
+      return codes(list);
+    };
+    // The image on the other slide exists, so the reference holds. Its missing asset is not reported, since the other
+    // slide did not change.
+    expect(check("i")).toEqual([]);
+    expect(check("gone")).toEqual(["missing-element-reference"]);
   });
 
   it("凍結していない文書のアセットの変更を次の検証に反映する", () => {

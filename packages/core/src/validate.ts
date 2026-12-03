@@ -214,7 +214,9 @@ function unchangedOutside(previous: Deck, deck: Deck, changed: ReadonlySet<strin
     if (slide.elements.length !== before.elements.length) return false;
     for (const [index, el] of slide.elements.entries()) {
       const old = before.elements[index]!;
-      if (old.type !== el.type || old.id !== el.id || containsCustom(el) || containsCustom(old)) return false;
+      // A custom element can reference other elements. The IDs of the document stay the same, so semanticChecks checks
+      // its references against the whole document.
+      if (old.type !== el.type || old.id !== el.id) return false;
       // 単一IDの要素や、同じ不変要素の子のIDは列挙し直さなくてよい。
       if (old === el || (el.type !== "group" && el.type !== "table")) continue;
       const ids = ownedIds(el),

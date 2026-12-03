@@ -1,3 +1,4 @@
+import { createChart } from "@ptica/extension-chart";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it } from "vitest";
 import { officeExtension } from "./index.ts";
@@ -144,5 +145,52 @@ it("checks only the changed slides of an edit after undo and redo", () => {
     expect(proposal).toEqual(whole.propose({ baseVersion: whole.version, operations: move(x) }));
   }
   expect(editor.transact({ operations: move(500000) })).toEqual(whole.transact({ operations: move(500000) }));
+  expect(wholeChecks).toBe(before);
+});
+
+it("checks only the changed slide on each step of a drag of a chart, or of a shape beside it", () => {
+  // A chart is a custom element. Its references are checked against the whole document, but the rest of the document
+  // does not need to be validated again.
+  let wholeChecks = 0;
+  const counted = {
+    ...validation,
+    checks: {
+      ...validation.checks,
+      deck: (value: unknown) => {
+        wholeChecks++;
+        return validation.checks.deck!(value);
+      },
+    },
+  };
+  const incremental = createSlideSdk({
+    ...officeExtension,
+    drawing: { ...officeExtension.drawing, diagnosticReuse: { ...reuse, model: counted } },
+  });
+  const deck = view();
+  deck.slides[0]!.elements.push(
+    createChart("chart", createFrame(0, 1200000, 2000000, 1500000), {
+      kind: "bar",
+      title: "",
+      categories: ["a", "b"],
+      series: [{ name: "s", values: [1, 2], color: { kind: "theme", value: "accent1" } }],
+    }),
+  );
+  const document = incremental.storeDocument(deck);
+  const a = incremental.createEditor(document);
+  const b = createSlideSdk(wholeDocument).createEditor(document);
+  const before = wholeChecks;
+  const move = (elementId: string, x: number): Operation[] => [
+    { type: "setElementProps", elementId, props: { frame: createFrame(x, 1200000, 2000000, 1500000) } },
+  ];
+  for (const [id, x] of [
+    ["chart", 100000],
+    ["chart", 200000],
+    ["a-1", 300000],
+  ] as const)
+    expect(a.propose({ baseVersion: a.version, operations: move(id, x) })).toEqual(
+      b.propose({ baseVersion: b.version, operations: move(id, x) }),
+    );
+  expect(a.transact({ operations: move("chart", 400000) })).toEqual(b.transact({ operations: move("chart", 400000) }));
+  expect(a.drawingDeck()).toEqual(b.drawingDeck());
   expect(wholeChecks).toBe(before);
 });

@@ -43,23 +43,31 @@ function assetIdSet(assets: Deck["assets"]): ReadonlySet<string> {
 }
 
 /**
- * 文書の意味の検査。onlySlides を渡すと、文書全体の検査を省いて指定のスライドだけを調べる。
- * 省いた分の正しさは呼び出し側が保証する（validate.ts の unchangedOutside）。
+ * Semantic checks of the document. With onlySlides, the document-wide checks are skipped and only the given slides are
+ * checked. The caller makes sure that the skipped checks still hold (unchangedOutside in validate.ts).
  */
 export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, model?: ModelValidation): Generator<Diagnostic[]> {
   let out: Diagnostic[] = [];
   const report = (severity: Diagnostic["severity"], code: string, message: string, path: (string | number)[]) =>
     out.push({ severity, code, message, path });
 
-  const allElements = new Set<string>();
-  const collectElements = (elements: SlideElement[]) => {
+  // A custom element can reference an element on any slide or template, even when only some slides are checked. Collect
+  // the IDs only when an element has such a reference, since a move of a chart is checked on every step of a drag.
+  let allElements: Set<string> | undefined;
+  const collectElements = (elements: SlideElement[], into: Set<string>) => {
     for (const el of elements) {
-      allElements.add(el.id);
-      if (el.type === "group") collectElements(el.children);
+      into.add(el.id);
+      if (el.type === "group") collectElements(el.children, into);
     }
   };
-  if (!onlySlides)
-    for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) collectElements(surface.elements);
+  const elementIds = () => {
+    if (!allElements) {
+      allElements = new Set();
+      for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
+        collectElements(surface.elements, allElements);
+    }
+    return allElements;
+  };
   const ids = new Set<string>();
   const checkId = (id: string, path: (string | number)[]) => {
     if (ids.has(id)) report("error", "duplicate-id", `Duplicate ID: ${id}`, path);
@@ -107,7 +115,7 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
       report("error", "missing-fallback-reference", "Fallback image reference key missing.", path);
     if (el.type === "custom")
       for (const ref of Object.values(el.references.elements))
-        if (!allElements.has(ref)) report("error", "missing-element-reference", `Custom element reference not found: ${ref}`, path);
+        if (!elementIds().has(ref)) report("error", "missing-element-reference", `Custom element reference not found: ${ref}`, path);
     switch (el.type) {
       case "shape":
         if (el.routing === "auto" && !el.connectorPath)
