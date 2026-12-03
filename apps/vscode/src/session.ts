@@ -69,9 +69,13 @@ export class DocumentSession {
     if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
     return operations;
   }
-  async apply(operations: Operation[], baseVersion: number): Promise<void> {
+  /**
+   * Commit operations made in the editor view. Returns the operations added while committing, such as new fallback
+   * images of the changed charts, which the view does not have yet.
+   */
+  async apply(operations: Operation[], baseVersion: number): Promise<readonly Operation[]> {
     if (baseVersion !== this.editor.version) throw new Error("The document changed. Retry with the current view.");
-    await this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }));
+    return this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }));
   }
   execute(name: string, args: unknown): ToolResult {
     return this.tools.execute(name, args);
@@ -123,19 +127,21 @@ export class DocumentSession {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
   }
-  private async commit(proposal: Proposal): Promise<void> {
+  private async commit(proposal: Proposal): Promise<readonly Operation[]> {
     if (this.#locked) throw new Error("Applying document changes.");
     if (proposal.version !== this.editor.version) throw new Error("The document changed. Review the proposal again.");
     if (!proposal.preview || !proposal.operations)
       throw new Error([...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
     this.#locked = true;
     const version = this.editor.version;
+    let added: readonly Operation[] = [];
     try {
       if (this.prepareCommit) {
         const extra = await this.prepareCommit(proposal.preview);
         if (version !== this.editor.version) throw new Error("The document changed while preparing the fallback image.");
         if (extra.length)
           proposal = this.editor.propose({ ...proposal.input, baseVersion: version, operations: [...proposal.operations, ...extra] });
+        added = extra;
         if (!proposal.preview || !proposal.operations || proposal.errors.length || proposal.conflicts.length)
           throw new Error("Cannot apply the changes containing a fallback image.");
       }
@@ -148,6 +154,7 @@ export class DocumentSession {
       this.#writing = null;
       this.#locked = false;
     }
+    return added;
   }
 }
 /**
@@ -156,7 +163,11 @@ export class DocumentSession {
  * document, and the Editor checks the operations.
  */
 function replaceContents(before: Deck, after: Deck): Operation[] {
-  if (sameJson(before.assets, after.assets) && sameJson(before.theme, after.theme) && sameJson(before.slideSize, after.slideSize)) {
+  const assets =
+    sameJson(before.theme, after.theme) && sameJson(before.slideSize, after.slideSize)
+      ? assetChanges(before.assets, after.assets)
+      : undefined;
+  if (assets) {
     const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
     const patches: Operation[] = [];
     const retained = new Set(
@@ -197,7 +208,8 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
     ] as const)
       if (!sameJson(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
     const metadata: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
-    return [...metadata, ...operations, ...patches];
+    // Add the new assets before the slides that use them, and remove the old ones after the slides stop using them.
+    return [...assets.insert, ...metadata, ...operations, ...patches, ...assets.remove];
   }
   return [
     ...before.slides.map((s) => ({ type: "deleteSlide" as const, slideId: s.id })),
@@ -221,6 +233,31 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
   ];
 }
 
+/**
+ * Operations that turn the assets of one version into those of another, or undefined when a kept asset changed or the
+ * kept assets are in another order. Committing an edit of a chart adds a new fallback image, so undoing the edit
+ * removes an asset. That replaced the whole document and drew every chart again.
+ */
+function assetChanges(before: Deck["assets"], after: Deck["assets"]): { insert: Operation[]; remove: Operation[] } | undefined {
+  const next = new Set(after.map((asset) => asset.id));
+  const prior = new Set(before.map((asset) => asset.id));
+  const kept = before.filter((asset) => next.has(asset.id));
+  const keptAfter = after.filter((asset) => prior.has(asset.id));
+  if (kept.some((asset, index) => !sameJson(asset, keptAfter[index]))) return;
+  return {
+    // After the removals only the kept assets remain, in the same order, so inserting in order rebuilds the list.
+    insert: after.flatMap((asset, index) => (prior.has(asset.id) ? [] : [{ type: "insertAsset" as const, index, asset }])),
+    remove: before.filter((asset) => !next.has(asset.id)).map((asset) => ({ type: "deleteAsset" as const, assetId: asset.id })),
+  };
+}
+
+/** The asset references of a custom element other than its fallback image. */
+function ownAssets(element: Extract<Slide["elements"][number], { type: "custom" }>): Record<string, string> {
+  const assets = { ...element.references.assets };
+  if (element.fallback) delete assets[element.fallback.assetKey];
+  return assets;
+}
+
 /** 同じ構造のページは属性だけを更新し、Undo/Redoで表や本文を丸ごと作り直さない。構造変更は従来の置換へ戻す。 */
 function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
   const { elements: a, ...ap } = before,
@@ -235,10 +272,14 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
       if (
         old?.type !== "custom" ||
         old.extension !== el.extension ||
-        !sameJson(old.references, el.references) ||
-        !sameJson(old.fallback, el.fallback)
+        !sameJson(old.references.elements, el.references.elements) ||
+        !sameJson(ownAssets(old), ownAssets(el))
       )
         return;
+      // A new or removed fallback image changes only the image reference, and the chart is not drawn again.
+      const fallbackAsset = (element: typeof el) => (element.fallback ? element.references.assets[element.fallback.assetKey]! : null);
+      if (!sameJson(old.fallback, el.fallback) || fallbackAsset(old) !== fallbackAsset(el))
+        operations.push({ type: "setCustomFallback", elementId: el.id, fallback: el.fallback ?? null, assetId: fallbackAsset(el) });
       if (!sameJson(Object.keys(old.textSlots ?? {}).sort(), Object.keys(el.textSlots ?? {}).sort())) return;
       for (const [textSlot, body] of Object.entries(el.textSlots ?? {})) {
         const previous = old.textSlots![textSlot]!;
@@ -277,7 +318,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
     }
     const props: Record<string, unknown> = {};
     for (const key of new Set([...Object.keys(a[i]!), ...Object.keys(el)])) {
-      if (el.type === "custom" && ["data", "dataVersion", "textSlots"].includes(key)) continue;
+      if (el.type === "custom" && ["data", "dataVersion", "textSlots", "references", "fallback"].includes(key)) continue;
       const old = (a[i] as unknown as Record<string, unknown>)[key],
         next = (el as unknown as Record<string, unknown>)[key];
       if (sameJson(old, next)) continue;

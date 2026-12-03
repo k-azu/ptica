@@ -163,8 +163,23 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     assert.equal((savedStateGraph.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value, 40);
     assert.notEqual(savedStateGraph.fallback!.source, changedGraph.fallback!.source);
     await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
+    // The host added the new fallback image when it committed the edit made in the view. The view takes the undo in as a
+    // change, instead of drawing the whole document again.
+    const received = await frame.evaluateHandle(() => {
+      const counter = { patches: 0, documents: 0 };
+      window.addEventListener("message", (event) => {
+        const { kind, value } = event.data;
+        if (kind === "patch") counter.patches++;
+        if (kind === "state" || (kind === "reply" && value && typeof value === "object" && "deck" in value)) counter.documents++;
+      });
+      return counter;
+    });
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), changedGraph, "表示状態と派生画像を同じUndo単位で戻す");
+    // After the change arrives, a round trip through the view lets a whole document that the view asked for arrive too.
+    await frame.waitForFunction((counter) => counter.patches > 0, received);
+    await call("render_slide", { slideId: "slide-1", width: 64 });
+    assert.equal(await received.evaluate((counter) => counter.documents), 0, "The view takes in the undo of a chart edit as a change.");
     await vscode.commands.executeCommand("redo");
     assert.deepEqual(await graph(), savedStateGraph);
     changedGraph = savedStateGraph;

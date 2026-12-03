@@ -16,6 +16,7 @@ import {
   setPlainText,
 } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
+import { createVegaLite, sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { expect, it, vi } from "vitest";
 import { needsCustomSnapshot } from "./extensions.ts";
 import { assetFile, decodeProject, encodeProject } from "./project.ts";
@@ -455,4 +456,61 @@ it("rejects an edit whose drawing view is invalid", async () => {
   });
   expect(() => session.ingest(next)).toThrow();
   expect(session.editor.deck).toBe(before);
+});
+
+it("undoes a new fallback image without replacing the slides", async () => {
+  // Committing an edit of a chart adds a new fallback image. Undoing it replaced the whole document, so the editor view
+  // drew every chart again.
+  const image = (id: string) => ({
+    id,
+    kind: "image" as const,
+    mimeType: "image/png" as const,
+    uri: `asset:${id}`,
+    pixelWidth: 2,
+    pixelHeight: 1,
+  });
+  const chart = createVegaLite("chart", createFrame(0, 0, 3000000, 2000000), structuredClone(sampleVegaLiteSpec));
+  chart.references.assets["ptica.snapshot"] = "old";
+  chart.fallback = { assetKey: "ptica.snapshot", source: "old", renderer: "test" };
+  const initial = sample();
+  initial.assets.push(image("logo"), image("old"));
+  initial.slides[0]!.elements.push(chart);
+  initial.slides.push(createSlide("other"));
+  const session = new DocumentSession(initial, async () => true);
+  const before = session.editor.deck;
+  // The edit: a wider chart with a new fallback image in place of the old one.
+  const resized = structuredClone(before);
+  resized.assets.splice(1, 1, image("new"));
+  const element = resized.slides[0]!.elements[0]!;
+  if (element.type !== "custom") throw new Error("The chart is missing.");
+  element.frame.cx = 4000000;
+  element.references.assets["ptica.snapshot"] = "new";
+  element.fallback = { assetKey: "ptica.snapshot", source: "new", renderer: "test" };
+  for (const to of [resized, before]) {
+    const other = session.editor.deck.slides[1];
+    const operations = session.ingest(structuredClone(to));
+    expect(operations.map((op) => op.type)).toEqual(["insertAsset", "setCustomFallback", "setElementProps", "deleteAsset"]);
+    expect(session.editor.deck).toEqual(to);
+    expect(session.editor.deck.slides[1]).toBe(other);
+  }
+});
+
+it("returns the operations that committing adds for the editor view", async () => {
+  // The host adds the fallback images of changed charts while it commits an edit made in the editor view. The view
+  // applies them, so that it can take in a later undo as a change.
+  const session = new DocumentSession(sample(), async () => true);
+  const asset = {
+    id: "fallback",
+    kind: "image" as const,
+    mimeType: "image/png" as const,
+    uri: "asset:fallback",
+    pixelWidth: 2,
+    pixelHeight: 1,
+  };
+  session.prepareCommit = async (deck) => [{ type: "insertAsset", index: deck.assets.length, asset }];
+  const added = await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
+  expect(added).toEqual([{ type: "insertAsset", index: 0, asset }]);
+  expect(session.editor.deck.assets).toEqual([asset]);
+  delete session.prepareCommit;
+  expect(await session.apply(addTextBox(session.editor.deck, "s", "u", createFrame(0, 0, 1000000, 1000000), "本文"), 1)).toEqual([]);
 });

@@ -1062,8 +1062,9 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     if (!(model.document instanceof ArchiveDocument))
       model.imageFiles = Object.assign(Object.create(null), oldFiles, await writeImages(model.document.uri, images));
     Object.assign(model.images, images);
+    let added: readonly Operation[];
     try {
-      await model.session.apply(input.operations, input.baseVersion);
+      added = await model.session.apply(input.operations, input.baseVersion);
     } catch (error) {
       try {
         if (!(model.document instanceof ArchiveDocument)) model.imageFiles = projectImages(model.document.getText());
@@ -1075,7 +1076,16 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     }
     if (model.writtenVersion === model.document.version)
       model.verified = { documentVersion: model.document.version, editorVersion: model.session.editor.version };
-    return { version: model.session.editor.version };
+    // Committing adds the fallback images of changed charts. Send them back, so that the view keeps the same document:
+    // without them, the next undo did not apply in the view, which then took in the whole document again.
+    const addedImages = Object.fromEntries(
+      added.flatMap((op) => (op.type === "insertAsset" && model.images[op.asset.id] ? [[op.asset.id, model.images[op.asset.id]!]] : [])),
+    );
+    return {
+      version: model.session.editor.version,
+      operations: added,
+      images: panel ? model.transfers.get(panel)!.take(addedImages) : {},
+    };
   }
   if (method === "undo" || method === "redo") {
     await vscode.commands.executeCommand(method);

@@ -10,6 +10,7 @@ import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { editorOptions, storeDocument } from "./extensions.ts";
+import { replacesImages } from "./image-transfer.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 import type { DocumentPatch, Reply, Request, Snapshot } from "./protocol.ts";
@@ -364,11 +365,22 @@ function createEditor(deck: Deck, options: EditorOptions): Editor {
         if (waiting === batch) waiting = undefined;
         if (generation !== ownGeneration) return;
         try {
-          const state = (await call("transact", { baseVersion: version, operations: batch.operations, images: batch.images })) as Pick<
-            Snapshot,
-            "version"
-          >;
-          version = state.version;
+          const reply = (await call("transact", { baseVersion: version, operations: batch.operations, images: batch.images })) as {
+            version: number;
+            operations?: Operation[];
+            images?: Record<string, number[]>;
+          };
+          // The host adds the fallback images of the changed charts when it commits. A document taken in meanwhile has them.
+          if (reply.operations?.length && generation === ownGeneration) {
+            receiveImages(reply.images ?? {});
+            try {
+              receivePatch?.(reply.operations);
+            } catch {
+              install((await call("state")) as Snapshot);
+              return;
+            }
+          }
+          version = reply.version;
         } catch (error) {
           const state = (await call("state")) as Snapshot;
           install(state);
@@ -384,8 +396,10 @@ function createEditor(deck: Deck, options: EditorOptions): Editor {
 }
 function installPatch(patch: DocumentPatch): void {
   if (patch.version <= version) return;
+  // The canvas reads images from receivedImages, so new images can be added while the operations are applied.
+  const replacing = replacesImages(receivedImages, patch.images);
   receiveImages(patch.images);
-  if (!ui || ui.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
+  if (!ui || ui.busy || queued || root.hidden || replacing || localChanges || version !== patch.baseVersion) {
     void call("state")
       .then((state) => install(state as Snapshot))
       .catch(showError);

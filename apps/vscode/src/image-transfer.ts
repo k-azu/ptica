@@ -15,3 +15,15 @@ export class ImageTransfer {
     return result;
   }
 }
+
+/**
+ * Whether received images give a known image other bytes. The editor view keeps what it made from the bytes of each
+ * image, so it has to take in the whole document again. New images, such as the fallback image of a chart after an edit,
+ * and images sent again unchanged can be added while a change is applied.
+ */
+export function replacesImages(known: Readonly<Record<string, Uint8Array>>, images: Readonly<Record<string, readonly number[]>>): boolean {
+  return Object.entries(images).some(([id, data]) => {
+    const old = Object.hasOwn(known, id) ? known[id] : undefined;
+    return !!old && (old.length !== data.length || old.some((byte, i) => byte !== data[i]));
+  });
+}
