@@ -46,11 +46,26 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       assert.deepEqual(saved.data, chart.data);
       assert.equal(saved.fallback, undefined, "Saving writes the chart without an image of it.");
     };
-    const exportsChartImage = async (name: string) => {
+    // The PPTX has a picture with the chart's name that shows a drawn PNG.
+    const exportsChartImage = async (name: string, chart: CustomElement) => {
       const file = vscode.Uri.joinPath(root, name);
       await vscode.commands.executeCommand("ptica.exportWith", "pptx", file);
       const parts = unzipSync(await vscode.workspace.fs.readFile(file));
-      return Object.entries(parts).some(([part, data]) => part.startsWith("ppt/media/") && part.endsWith(".png") && data.length > 500);
+      const text = (part: string) => new TextDecoder().decode(parts[part]);
+      const escaped = chart.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return Object.keys(parts).some((slide) => {
+        if (!/^ppt\/slides\/slide\d+\.xml$/.test(slide)) return false;
+        const picture = text(slide)
+          .split("<p:pic>")
+          .slice(1)
+          .find((entry) => entry.includes(`name="${escaped}"`));
+        const embed = picture && /r:embed="([^"]+)"/.exec(picture)?.[1];
+        if (!embed) return false;
+        const relations = text(slide.replace(/slides\/(slide\d+\.xml)$/, "slides/_rels/$1.rels"));
+        const relation = relations.split("<Relationship ").find((entry) => entry.includes(`Id="${embed}"`));
+        const target = relation && /Target="\.\.\/media\/([^"]+\.png)"/.exec(relation)?.[1];
+        return Boolean(target && (parts[`ppt/media/${target}`]?.length ?? 0) > 500);
+      });
     };
     const card = async () => (await read()).slide.elements.find((e): e is CustomElement => e.type === "custom");
     let frame: Frame | undefined;
@@ -186,8 +201,9 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     changedGraph = savedStateGraph;
     await vscode.commands.executeCommand("workbench.action.files.save");
     await assertSavedWithoutImage(changedGraph);
-    assert.ok(await exportsChartImage(`vega-${layout}.pptx`), "Exporting a PPTX draws the chart as an image.");
-    assert.deepEqual(await graph(), changedGraph, "Exporting does not change the document.");
+    const beforeExport = await read();
+    assert.ok(await exportsChartImage(`vega-${layout}.pptx`, changedGraph), "Exporting a PPTX draws the chart as an image.");
+    assert.deepEqual(await read(), beforeExport, "Exporting does not change the document.");
     const warningSpec = {
       data: {
         values: [
@@ -245,7 +261,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     assert.equal(png.mimeType, "image/png");
     await vscode.commands.executeCommand("workbench.action.files.save");
     await assertSavedWithoutImage(warningGraph);
-    assert.ok(await exportsChartImage(`vega-warning-${layout}.pptx`));
+    assert.ok(await exportsChartImage(`vega-warning-${layout}.pptx`, warningGraph));
     const textProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
       command: "example.textCard.insert",

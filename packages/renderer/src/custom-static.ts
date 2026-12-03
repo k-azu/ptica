@@ -86,7 +86,7 @@ export async function prepareCustomAssetSelection(
       },
       pixelRatio: 2,
     });
-    if (renderErrors.length) throw new Error(`Cannot render the static image: ${renderErrors.map(String).join(" / ")}`);
+    if (renderErrors.length) throw new Error(`Cannot render the static image of ${element.id}: ${renderErrors.map(String).join(" / ")}`);
     if (
       !Number.isInteger(result.pixelWidth) ||
       !Number.isInteger(result.pixelHeight) ||
