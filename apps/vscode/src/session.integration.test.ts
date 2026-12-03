@@ -464,7 +464,7 @@ it("takes in a frame constraint of a custom element changed outside the Editor",
   const session = new DocumentSession(initial, async () => true);
   const changed = structuredClone(initial);
   Object.assign(changed.slides[0]!.elements[0]!, { frameConstraint: "axisAligned" });
-  session.ingest(changed);
+  expect(session.ingest(changed).map((op) => op.type)).toEqual(["deleteSlide", "insertSlide"]);
   expect(session.editor.deck).toEqual(changed);
   session.ingest(initial);
   expect(session.editor.deck).toEqual(initial);
@@ -484,4 +484,23 @@ it("takes in vertical text removed from a text slot outside the Editor", () => {
   expect(session.editor.deck).toEqual(vertical);
   session.ingest(original);
   expect(session.editor.deck).toEqual(original);
+});
+
+it("keeps a pending proposal on another property of a text slot changed outside the Editor", () => {
+  const initial = sample();
+  initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
+  const session = new DocumentSession(initial, async () => true);
+  const original = session.editor.deck;
+  const proposal = session.editor.propose({
+    baseVersion: session.editor.version,
+    operations: [{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { vertical: "eaVert" } }],
+  });
+  expect(proposal.conflicts).toEqual([]);
+  const next = structuredClone(original);
+  const card = next.slides[0]!.elements[0]!;
+  if (card.type !== "custom") throw new Error("The card is missing.");
+  card.textSlots!.body!.anchor = "bottom";
+  expect(session.ingest(next)).toEqual([{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { anchor: "bottom" } }]);
+  expect(session.editor.deck).toEqual(next);
+  expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
 });

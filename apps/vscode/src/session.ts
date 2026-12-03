@@ -258,17 +258,18 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
             },
           });
         }
-        const { paragraphs: _, ...props } = body;
-        const { paragraphs: __, ...oldProps } = previous;
-        if (!sameJson(oldProps, props))
+        // Send only the changed properties, so that the change does not conflict with pending proposals that change
+        // another one. setTextBodyProps keeps a property that is left out, so a removed one is sent as null.
+        const { paragraphs: _, ...props } = body as unknown as Record<string, unknown>;
+        const { paragraphs: __, ...oldProps } = previous as unknown as Record<string, unknown>;
+        const changed: Record<string, unknown> = {};
+        for (const key of new Set([...Object.keys(oldProps), ...Object.keys(props)]))
+          if (!sameJson(oldProps[key], props[key])) changed[key] = props[key] ?? null;
+        if (Object.keys(changed).length)
           operations.push({
             type: "setTextBodyProps",
             ...target,
-            props: {
-              ...props,
-              vertical: props.vertical ?? null,
-              paragraphSpacingAtEdges: props.paragraphSpacingAtEdges ?? null,
-            },
+            props: changed as Extract<Operation, { type: "setTextBodyProps" }>["props"],
           });
       }
       if (old.dataVersion !== el.dataVersion || !sameJson(old.data, el.data))
