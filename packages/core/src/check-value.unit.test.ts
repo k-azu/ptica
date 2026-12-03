@@ -40,6 +40,16 @@ it("checks JSON values in a schema like Value.Check", () => {
     none: Type.Object({ count: Type.Number() }),
     // Keywords next to the reference still apply.
     constrained: Type.Object({ value: { ...JsonValue, type: "array" } as TSchema }),
+    // TypeBox checks a list keyword only when it holds an array.
+    union: Type.Object({ value: Type.Union([Type.Literal("x"), JsonValue]) }),
+    tuple: Type.Tuple([JsonValue, Type.Number()]),
+    intersect: Type.Intersect([Type.Object({ value: JsonValue }), Type.Object({ count: Type.Number() })]),
+    refined: Type.Refine(JsonValue, (value) => typeof value === "string"),
+    "refined property": Type.Object({ value: Type.Refine(JsonValue, (value) => Array.isArray(value)) }),
+    // A plain reference resolves to the definition next to another JsonValue.
+    reference: Type.Object({ value: JsonValue, count: Type.Ref("JsonValue") }),
+    unevaluated: { ...JsonValue, unevaluatedProperties: false } as TSchema,
+    "unevaluated object": { ...Type.Object({ value: JsonValue }), unevaluatedProperties: false } as TSchema,
   };
   // An extension registry checks a frozen copy of the schema it received.
   const schemas = {
@@ -52,12 +62,21 @@ it("checks JSON values in a schema like Value.Check", () => {
     ...values.map((value) => ({ value, count: 1 })),
     { count: 1 },
     { value: [1], count: 1 },
+    { value: "x", count: Number.NaN },
+    { value: { a: Number.NaN }, count: [] },
+    { value: 1, count: 2, extra: 3 },
+    [1, 2],
+    [{ a: Number.NaN }, 2],
+    ["x", "y"],
     { spec: {}, extra: 1 },
     values,
   ];
   for (const [name, schema] of Object.entries(schemas))
     for (const input of inputs) expect(checkValue(schema, input), name).toBe(Value.Check(schema, input));
   for (const value of values) expect(isJsonValue(value)).toBe(Value.Check(JsonValue, value));
+  // A schema can be a boolean.
+  for (const schema of [true, false] as unknown as TSchema[])
+    for (const input of inputs) expect(checkValue(schema, input)).toBe(Value.Check(schema, input));
 });
 
 it("checks a large data set without checking each nested value through the recursive schema", () => {

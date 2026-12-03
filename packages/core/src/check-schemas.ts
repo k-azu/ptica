@@ -51,7 +51,8 @@ export const coreValidation: ModelValidation = { schemas: checkSchemas, checks: 
 /**
  * Whether the value is a JsonValue. It accepts and rejects the same values as Value.Check(JsonValue, value), with a
  * validator generated in advance: TypeBox resolves the recursive reference again at every nested value, which took
- * seconds for a chart with a large data set.
+ * seconds for a chart with a large data set. Like that check, it looks at own enumerable properties only, so it also
+ * accepts objects such as a Date or a Map, which JSON.stringify does not keep.
  */
 export function isJsonValue(value: unknown): value is Core.JsonValue {
   return schemaChecks.json!(value);
@@ -60,19 +61,39 @@ export function isJsonValue(value: unknown): value is Core.JsonValue {
 // Registries copy the schemas they receive, so a JsonValue is recognized by its shape rather than by identity.
 const jsonDefinitions = copyJson((Core.JsonValue as { $defs: unknown }).$defs);
 const jsonRefinement = Object.getOwnPropertyDescriptor(Type.Refine(Type.Unknown(), isJsonValue), "~refine")!;
-const fastSchemas = new WeakMap<TSchema, TSchema>();
+const fastSchemas = new WeakMap<object, unknown>();
+const isJsonNode = (node: object) => {
+  const schema = node as { $ref?: unknown; $defs?: unknown };
+  return schema.$ref === "JsonValue" && sameJson(schema.$defs, jsonDefinitions);
+};
 
 /**
  * Check a value against a schema. The result is the same as Value.Check(schema, value), but each JsonValue in the
  * schema is checked with isJsonValue. Use it for extension data and inputs, which can hold large data sets.
  */
 export function checkValue(schema: TSchema, value: unknown): boolean {
+  if (!schema || typeof schema !== "object") return Value.Check(schema, value);
   let fast = fastSchemas.get(schema);
   if (!fast) {
-    fast = withFastJson(schema, new Map()) as TSchema;
+    fast = fastJsonApplies(schema, new Set()) ? withFastJson(schema, new Map()) : schema;
     fastSchemas.set(schema, fast);
   }
-  return Value.Check(fast, value);
+  return Value.Check(fast as TSchema, value);
+}
+
+/**
+ * Whether replacing each JsonValue keeps the meaning of the schema. Another reference to JsonValue resolves to the
+ * definitions that the replacement removes, and unevaluatedProperties and unevaluatedItems depend on what the
+ * reference evaluated. Such schemas are checked as they are.
+ */
+function fastJsonApplies(node: unknown, seen: Set<object>): boolean {
+  if (!node || typeof node !== "object" || seen.has(node)) return true;
+  seen.add(node);
+  const schema = node as Record<string, unknown>;
+  if ("unevaluatedProperties" in schema || "unevaluatedItems" in schema) return false;
+  if (isJsonNode(node)) return true;
+  if (schema.$ref === "JsonValue") return false;
+  return Object.values(schema).every((value) => fastJsonApplies(value, seen));
 }
 
 /** Copy only the parts of a schema that contain a JsonValue, and keep the other keywords of each part. */
@@ -80,26 +101,34 @@ function withFastJson(node: unknown, seen: Map<object, unknown>): unknown {
   if (!node || typeof node !== "object") return node;
   const known = seen.get(node);
   if (known) return known;
-  const schema = node as { $ref?: unknown; $defs?: unknown };
-  if (schema.$ref === "JsonValue" && sameJson(schema.$defs, jsonDefinitions)) {
-    const { $defs, $ref, "~kind": kind, ...rest } = Object.getOwnPropertyDescriptors(node);
-    const result = Object.create(Object.getPrototypeOf(node), { ...rest, "~refine": jsonRefinement }) as object;
+  if (isJsonNode(node)) {
+    const { $defs, $ref, "~kind": kind, "~refine": refine, ...rest } = Object.getOwnPropertyDescriptors(node);
+    // Refinements of the JsonValue itself still apply, after the check that it is a JsonValue.
+    const refinements = [...(jsonRefinement.value as unknown[]), ...((refine?.value as unknown[] | undefined) ?? [])];
+    const result = Object.create(Object.getPrototypeOf(node), { ...rest, "~refine": { ...jsonRefinement, value: refinements } }) as object;
     seen.set(node, result);
     return result;
   }
   seen.set(node, node);
-  const descriptors = Object.getOwnPropertyDescriptors(node) as Record<PropertyKey, PropertyDescriptor>;
-  let changed = false;
-  for (const key of Reflect.ownKeys(descriptors)) {
-    const descriptor = descriptors[key]!;
-    if (!("value" in descriptor)) continue;
-    const next = withFastJson(descriptor.value, seen);
-    if (next === descriptor.value) continue;
-    descriptors[key] = { ...descriptor, value: next };
-    changed = true;
+  let result: unknown = node;
+  if (Array.isArray(node)) {
+    // TypeBox checks anyOf, allOf, prefixItems and the like only when they are arrays.
+    const items = node.map((item) => withFastJson(item, seen));
+    if (items.some((item, index) => item !== node[index])) result = items;
+  } else {
+    const descriptors = Object.getOwnPropertyDescriptors(node) as Record<PropertyKey, PropertyDescriptor>;
+    let changed = false;
+    for (const key of Reflect.ownKeys(descriptors)) {
+      const descriptor = descriptors[key]!;
+      if (!("value" in descriptor)) continue;
+      const next = withFastJson(descriptor.value, seen);
+      if (next === descriptor.value) continue;
+      descriptors[key] = { ...descriptor, value: next };
+      changed = true;
+    }
+    // The schemas of a registry are frozen, so build the copy from descriptors instead of assigning to it.
+    if (changed) result = Object.create(Object.getPrototypeOf(node), descriptors) as object;
   }
-  // The schemas of a registry are frozen, so build the copy from descriptors instead of assigning to it.
-  const result = changed ? (Object.create(Object.getPrototypeOf(node), descriptors) as object) : node;
   seen.set(node, result);
   return result;
 }
