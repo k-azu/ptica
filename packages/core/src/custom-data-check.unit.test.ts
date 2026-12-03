@@ -64,8 +64,8 @@ it("still checks data that is not frozen, and the rest of a moved custom element
 });
 
 it("checks the data of a custom element once while an editor without a drawing view drags it", () => {
-  // The editor checks a proposed edit before it freezes the result. A moved element must be frozen by then, or its data
-  // is checked on every step.
+  // The editor checks a proposed edit before it freezes the result, so the moved element is not frozen yet. Its data is
+  // the frozen data of the previous version.
   const deck = createDeck();
   deck.slides.push(createSlide("s", [chart(0, { values: [{ x: 1 }] })]));
   const editor = new Editor(deck);
@@ -88,4 +88,16 @@ it("checks the data apart from the element only for a model whose data is a Json
   const data = Type.Object({ values: Type.Array(Type.Number()) });
   const strict = { ...Core.CustomElement, properties: { ...Core.CustomElement.properties, data } };
   expect(makeCheckSchemas({ ...Core, CustomElement: strict }, {})).not.toHaveProperty("customHeader");
+  // A schema without properties, such as an intersection, is checked as a whole as well.
+  const combined = Type.Intersect([Core.CustomElement, Type.Object({ data: data })]);
+  expect(makeCheckSchemas({ ...Core, CustomElement: combined }, {})).not.toHaveProperty("customHeader");
+});
+
+it("checks again data that is frozen only on the outside", () => {
+  // A host can return such data from its drawing, and freezing the element does not freeze what is already frozen.
+  const values: number[] = [1];
+  const data = Object.freeze({ values });
+  expect(checkSlideSchema(freezeSnapshot(createSlide("s", [chart(0, data)])))).toBe(true);
+  values.push(Number.NaN);
+  expect(checkSlideSchema(freezeSnapshot(createSlide("s", [chart(100, data)])))).toBe(false);
 });

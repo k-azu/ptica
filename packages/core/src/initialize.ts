@@ -10,14 +10,26 @@ import { type Diagnostic, schemaErrors } from "./validate.ts";
 
 const checkedByModel = new WeakMap<ModelValidation, WeakSet<object>>();
 /**
- * Frozen data of custom elements that is a JsonValue. The data of a chart can be large, and moving or resizing the
- * element replaces the element but keeps its data, on every step of a drag. A model has the customHeader check only when
- * it checks the data as a JsonValue.
- *
- * Like the checks of the extension registry, this relies on freezeSnapshot: an element it froze was frozen with all of its
- * contents, because values frozen elsewhere are copied before they are frozen.
+ * Data of custom elements that is a JsonValue and frozen all the way down, so it cannot change. The data of a chart can
+ * be large, and moving or resizing the element replaces the element but keeps its data, on every step of a drag. A model
+ * has the customHeader check only when it checks the data as a JsonValue.
  */
 const checkedData = new WeakSet<object>();
+
+/**
+ * Whether every object in the value is frozen. A host can freeze only the outside of a value, so the check of a frozen
+ * element does not show it. Checked once for each value that is remembered.
+ */
+function frozenThroughout(value: object): boolean {
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (typeof next !== "object" || next === null) continue;
+    if (!Object.isFrozen(next)) return false;
+    pending.push(...Object.values(next));
+  }
+  return true;
+}
 
 function checkCustom(element: object, checks: ModelValidation["checks"]): boolean {
   if (!checks.customHeader) return checks.custom!(element);
@@ -26,7 +38,7 @@ function checkCustom(element: object, checks: ModelValidation["checks"]): boolea
   const stored = typeof data === "object" && data !== null;
   if (stored && checkedData.has(data)) return true;
   if (!isJsonValue(data)) return false;
-  if (stored && isSnapshot(element)) checkedData.add(data);
+  if (stored && frozenThroughout(data)) checkedData.add(data);
   return true;
 }
 

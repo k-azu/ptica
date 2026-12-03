@@ -30,9 +30,12 @@ export function validateDeck(input: unknown, model: ModelValidation = coreValida
 }
 
 /**
- * 編集の後の検証。前の版が検証を通っていて、テーマ・アセットなどの共通設定が変わっていない前提で、
- * スキーマは変わったスライドだけを調べる（文書全体を調べるのと同じ結果になる）。意味の検証（IDの重複など）は軽いので全体に行う。
- * 文書全体の値が変わったときは validateDeck を使う。
+ * Validation after an edit. It assumes that the previous version passed validation and that shared settings, such as
+ * the theme and assets, did not change. The schema is checked only on the changed slides, with the same result as a
+ * check of the whole document. The semantic checks, such as duplicate IDs, also cover only the changed slides when the
+ * edit cannot affect the rest of the document (unchangedOutside or structuralOnly), and the whole document otherwise. A
+ * check of only the changed slides does not report the warnings of the other slides again. When a value of the whole
+ * document changed, use validateDeck.
  */
 export function validateSlideChanges(
   deck: Deck,

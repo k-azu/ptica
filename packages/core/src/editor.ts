@@ -604,10 +604,6 @@ export class Editor {
       if (!(error instanceof OperationError)) throw error;
       return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
     }
-    // Freeze the result before checking it, so the checks remember new elements and data for later edits that keep them:
-    // the schema check the data of a moved custom element, and the registry the checks of new data, such as that of
-    // setCustomData. The result is frozen when it is committed anyway.
-    next = freezeSnapshot(next);
     // 前の版は検証済みなので、文書全体の値が変わっていなければ、変わったスライドだけのスキーマを調べれば足りる。
     // 並べ替えだけなら、検証済みのスライドと共通設定はそのままなので再検証は不要。
     const diagnostics = changes.orderOnly
@@ -615,6 +611,9 @@ export class Editor {
       : changes.deck && changes.allSlides !== false
         ? validateDeck(next, this.validation)
         : validateSlideChanges(next, changes.slides, deck, this.validation);
+    // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
+    // later edits that keep it. The result is frozen when it is committed anyway.
+    next = freezeSnapshot(next);
     diagnostics.push(...this.extensions.check(deck, next, operations));
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length) return { ok: false, errors };
