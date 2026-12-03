@@ -147,6 +147,10 @@ export class DocumentSession {
  * document, and the Editor checks the operations.
  */
 function replaceContents(before: Deck, after: Deck): Operation[] {
+  // setDeckProps does not set the metadata of the document, so both ways of taking in a change set it on their own.
+  const metadata: Operation[] = sameJson(before.metadata, after.metadata)
+    ? []
+    : [{ type: "setMetadata", target: { kind: "deck" }, metadata: after.metadata ?? null }];
   if (sameJson(before.assets, after.assets) && sameJson(before.theme, after.theme) && sameJson(before.slideSize, after.slideSize)) {
     const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
     const patches: Operation[] = [];
@@ -187,8 +191,8 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
       "strictFirstAndLastChars",
     ] as const)
       if (!sameJson(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
-    const metadata: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
-    return [...metadata, ...operations, ...patches];
+    const deckProps: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
+    return [...deckProps, ...metadata, ...operations, ...patches];
   }
   return [
     ...before.slides.map((s) => ({ type: "deleteSlide" as const, slideId: s.id })),
@@ -209,6 +213,7 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
     },
     ...after.assets.map((asset, index) => ({ type: "insertAsset" as const, index, asset })),
     ...after.slides.map((slide, index) => ({ type: "insertSlide" as const, index, slide })),
+    ...metadata,
   ];
 }
 
@@ -272,6 +277,14 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
       const old = (a[i] as unknown as Record<string, unknown>)[key],
         next = (el as unknown as Record<string, unknown>)[key];
       if (sameJson(old, next)) continue;
+      // setElementProps does not set metadata, nor the frame constraint of a custom element. A changed frame constraint
+      // replaces the slide.
+      if (key === "metadata") {
+        const metadata = (next ?? null) as Extract<Operation, { type: "setMetadata" }>["metadata"];
+        operations.push({ type: "setMetadata", target: { kind: "element", elementId: el.id }, metadata });
+        continue;
+      }
+      if (key === "frameConstraint") return;
       if (
         next === undefined &&
         !["connections", "routing", "pageNumber", "dateField", "placeholder", "vectorAssetId", "geometry", "adjustments"].includes(key)

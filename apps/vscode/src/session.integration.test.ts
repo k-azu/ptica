@@ -424,3 +424,43 @@ it("rejects an edit whose drawing view is invalid", async () => {
   expect(() => session.ingest(next)).toThrow("Invalid Office shape data.");
   expect(session.editor.deck).toBe(before);
 });
+
+const withKpi = () => {
+  const deck = sample();
+  deck.slides[0]!.elements.push(
+    createKpi("kpi", createFrame(0, 0, 1000000, 1000000), { title: "売上", value: 1, unit: "円", color: "FFFFFF" }),
+  );
+  return deck;
+};
+
+it.each([false, true])("takes in metadata changed outside the Editor (whole document replaced: %s)", (replace) => {
+  // A VS Code undo or an edit of the JSON text can change the metadata of the document and of its elements.
+  const initial = withKpi();
+  const session = new DocumentSession(initial, async () => true);
+  const changed = structuredClone(initial);
+  changed.metadata = { "com.example.app": { revision: 1 } };
+  changed.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-1" } };
+  if (replace) changed.slideSize.cx += 100;
+  session.ingest(changed);
+  expect(session.editor.deck).toEqual(changed);
+  const edited = structuredClone(changed);
+  edited.metadata = { "com.example.app": { revision: 2 } };
+  edited.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-2" } };
+  session.ingest(edited);
+  expect(session.editor.deck).toEqual(edited);
+  // Restoring the first version removes the metadata again.
+  session.ingest(initial);
+  expect(session.editor.deck).toEqual(initial);
+});
+
+it("takes in a frame constraint of a custom element changed outside the Editor", () => {
+  // setElementProps cannot set the frame constraint, so the slide is replaced.
+  const initial = withKpi();
+  const session = new DocumentSession(initial, async () => true);
+  const changed = structuredClone(initial);
+  Object.assign(changed.slides[0]!.elements[0]!, { frameConstraint: "axisAligned" });
+  session.ingest(changed);
+  expect(session.editor.deck).toEqual(changed);
+  session.ingest(initial);
+  expect(session.editor.deck).toEqual(initial);
+});
