@@ -88,18 +88,22 @@ function shownFill(canvas: SlideCanvas, table: TableElement): { value: Fill; mix
   return { value: shown, mixed: cells.some((cell) => !sameJson(cell.fill, shown)) };
 }
 
-/** The edges each border button draws on, laid out as a 3×3 grid like PowerPoint's Borders menu. */
-const TABLE_BORDER_TARGET_ITEMS: Record<TableBorderTarget, { icon: PropertyIconName; label: string }> = {
-  all: { icon: "borderAll", label: "格子" },
-  outside: { icon: "borderOutside", label: "外枠" },
-  inside: { icon: "borderInside", label: "内側" },
-  top: { icon: "borderTop", label: "上罫線" },
-  bottom: { icon: "borderBottom", label: "下罫線" },
-  insideHorizontal: { icon: "borderInsideHorizontal", label: "横罫線（内側）" },
-  left: { icon: "borderLeft", label: "左罫線" },
-  right: { icon: "borderRight", label: "右罫線" },
-  insideVertical: { icon: "borderInsideVertical", label: "縦罫線（内側）" },
-};
+/**
+ * The border buttons in the order they are laid out, five to a row like the borders menu of Google Sheets: groups of
+ * edges first, then single sides and 罫線なし, which removes every line like PowerPoint's No Border.
+ */
+const TABLE_BORDER_BUTTONS: readonly { target: TableBorderTarget | "none"; icon: PropertyIconName; label: string }[] = [
+  { target: "all", icon: "borderAll", label: "格子" },
+  { target: "outside", icon: "borderOutside", label: "外枠" },
+  { target: "inside", icon: "borderInside", label: "内側" },
+  { target: "insideHorizontal", icon: "borderInsideHorizontal", label: "横罫線（内側）" },
+  { target: "insideVertical", icon: "borderInsideVertical", label: "縦罫線（内側）" },
+  { target: "top", icon: "borderTop", label: "上罫線" },
+  { target: "bottom", icon: "borderBottom", label: "下罫線" },
+  { target: "left", icon: "borderLeft", label: "左罫線" },
+  { target: "right", icon: "borderRight", label: "右罫線" },
+  { target: "none", icon: "borderNone", label: "罫線なし" },
+];
 
 type TableLine = Extract<TableBorder, { kind: "solid" }>;
 const DEFAULT_LINE: TableLine = { kind: "solid", color: { kind: "rgb", value: "000000" }, width: 12700, dash: "solid" };
@@ -154,44 +158,35 @@ function tableBorderFields(
   linePicker(dash, "dash");
 
   const cells = new Map(table.cells.map((cell) => [cell.id, cell]));
+  const has = (target: TableBorderTarget, border: TableBorder) =>
+    tableBorderSides(table, range, target).every(({ cellId, side }) => sameJson(cells.get(cellId)!.borders[side], border));
   const row = doc.createElement("div");
   row.className = "pg-field pg-field-wide pg-border-draw";
   const caption = doc.createElement("span");
-  caption.textContent = "罫線を引く";
-  const buttons = doc.createElement("div");
-  buttons.className = "pg-border-target-row";
+  caption.textContent = "罫線の位置";
   const grid = doc.createElement("div");
   grid.className = "pg-border-targets";
   grid.setAttribute("role", "group");
-  grid.setAttribute("aria-label", "罫線を引く");
-  for (const [target, item] of Object.entries(TABLE_BORDER_TARGET_ITEMS) as [
-    TableBorderTarget,
-    (typeof TABLE_BORDER_TARGET_ITEMS)[TableBorderTarget],
-  ][]) {
-    const sides = tableBorderSides(table, range, target);
-    const drawn = sides.length > 0 && sides.every(({ cellId, side }) => sameJson(cells.get(cellId)!.borders[side], line));
+  grid.setAttribute("aria-label", "罫線の位置");
+  for (const { target, icon, label } of TABLE_BORDER_BUTTONS) {
     const button = doc.createElement("button");
     button.type = "button";
-    button.title = item.label;
-    button.setAttribute("aria-label", item.label);
-    button.setAttribute("aria-pressed", String(drawn));
-    button.disabled = !sides.length;
-    button.append(propertyIcon(doc, item.icon));
-    button.onclick = () => canvas.setCellBorders(table.id, target, drawn ? { kind: "none" } : line);
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.append(propertyIcon(doc, icon));
+    if (target === "none") {
+      // Pressed when the cells have no line at all.
+      button.setAttribute("aria-pressed", String(has("all", { kind: "none" })));
+      button.onclick = () => canvas.setCellBorders(table.id, "all", { kind: "none" });
+    } else {
+      const drawn = tableBorderSides(table, range, target).length > 0 && has(target, line);
+      button.setAttribute("aria-pressed", String(drawn));
+      button.disabled = !tableBorderSides(table, range, target).length;
+      button.onclick = () => canvas.setCellBorders(table.id, target, drawn ? { kind: "none" } : line);
+    }
     grid.append(button);
   }
-  // PowerPoint's No Border: removes every line of the cells, whatever the pen.
-  const none = doc.createElement("button");
-  none.type = "button";
-  none.className = "pg-border-none";
-  none.title = "罫線なし";
-  none.setAttribute("aria-label", "罫線なし");
-  const noneText = doc.createElement("span");
-  noneText.textContent = "罫線なし";
-  none.append(propertyIcon(doc, "borderNone"), noneText);
-  none.onclick = () => canvas.setCellBorders(table.id, "all", { kind: "none" });
-  buttons.append(grid, none);
-  row.append(caption, buttons);
+  row.append(caption, grid);
   fields.parent.append(row);
 
   // Changing the pen changes no border. The change event redraws the panel and the bubble with the new pen.

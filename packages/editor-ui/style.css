@@ -2745,7 +2745,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   color-scheme: dark;
 }
 
-/* Buttons that draw table borders: a 3×3 grid like PowerPoint's Borders menu, and 罫線なし beside it */
+/* Buttons that draw table borders, five to a row like the borders menu of Google Sheets */
 .pg-fields .pg-border-draw {
   grid-column: 1 / -1;
   display: flex;
@@ -2754,14 +2754,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   color: var(--pg-muted);
   font-size: 10px;
 }
-.pg-border-target-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
 .pg-border-targets {
   display: inline-grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(5, auto);
+  align-self: start;
   gap: 2px;
   padding: 2px;
   border-radius: 7px;
@@ -2784,16 +2780,4 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
 .ptica-editor .pg-border-targets button:disabled {
   opacity: 0.35;
   cursor: default;
-}
-.ptica-editor .pg-border-none {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 27px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--pg-field);
-  color: var(--pg-text);
-  font-size: 11px;
-  white-space: nowrap;
 }

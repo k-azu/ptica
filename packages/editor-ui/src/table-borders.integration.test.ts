@@ -37,14 +37,14 @@ const bubble = (root: ParentNode) => root.querySelector<HTMLElement>(".pg-bubble
 const control = <T extends HTMLElement = HTMLInputElement>(scope: ParentNode, label: string) =>
   scope.querySelector<T>(`[aria-label="${label}"]`)!;
 const drawButton = (scope: ParentNode, label: string) =>
-  scope.querySelector<HTMLButtonElement>(`[aria-label="罫線を引く"] [aria-label="${label}"]`)!;
+  scope.querySelector<HTMLButtonElement>(`[aria-label="罫線の位置"] [aria-label="${label}"]`)!;
 async function draw(scope: ParentNode, label: string) {
   drawButton(scope, label).click();
   await frame();
 }
 const pressed = (scope: ParentNode) =>
-  [...scope.querySelectorAll('[aria-label="罫線を引く"] [aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"));
-const ALL_TARGETS = ["格子", "外枠", "内側", "上罫線", "下罫線", "横罫線（内側）", "左罫線", "右罫線", "縦罫線（内側）"];
+  [...scope.querySelectorAll('[aria-label="罫線の位置"] [aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"));
+const ALL_TARGETS = ["格子", "外枠", "内側", "横罫線（内側）", "縦罫線（内側）", "上罫線", "下罫線", "左罫線", "右罫線"];
 const NONE = { kind: "none" };
 
 it("draws the pen on edges of the whole table and removes a line that is already there", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
@@ -68,7 +68,7 @@ it("draws the pen on edges of the whole table and removes a line that is already
   for (const label of ["縦罫線（内側）", "左罫線", "右罫線"]) await draw(panel(root), label);
   expect(table().cells.flatMap((c) => [c.borders.left, c.borders.right])).toEqual(Array(8).fill(NONE));
   expect(table().cells.flatMap((c) => [c.borders.top, c.borders.bottom])).toEqual(Array(8).fill(thin));
-  expect(pressed(panel(root))).toEqual(["上罫線", "下罫線", "横罫線（内側）"]);
+  expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
 
   // Changing the pen changes no border, and the edges no longer have the pen's line.
   const before = table();
@@ -92,9 +92,9 @@ it("draws the pen on edges of the whole table and removes a line that is already
   await draw(panel(root), "外枠");
   expect([border("r0c0", "top"), border("r0c0", "left"), border("r1c1", "bottom")]).toEqual([NONE, NONE, NONE]);
 
-  control<HTMLButtonElement>(panel(root), "罫線なし").click();
-  await frame();
+  await draw(panel(root), "罫線なし");
   expect(table().cells.flatMap((c) => Object.values(c.borders))).toEqual(Array(16).fill(NONE));
+  expect(pressed(panel(root))).toEqual(["罫線なし"]);
 });
 
 it("shares the pen between the bubble and the panel and keeps it for other cells", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
