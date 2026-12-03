@@ -4,7 +4,6 @@ import { kpiJsonExporter } from "@ptica/example-kpi";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
-  customAssetOperations,
   customElements,
   customFallbackImage,
   type Deck,
@@ -412,14 +411,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (restoringSavePoint.has(document)) return;
       const model = documents.get(document.uri.toString())!;
       if (model.panels.size) await requestView(model, "flush");
-      await ensureCustomSnapshots(model);
       await document.save(token);
       postFileState(model);
     },
     saveCustomDocumentAs: async (document, target, token) => {
       const model = documents.get(document.uri.toString())!;
       if (model.panels.size) await requestView(model, "flush");
-      await ensureCustomSnapshots(model);
       await document.saveAs(target, token);
     },
     revertCustomDocument: async (document) => {
@@ -430,7 +427,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     backupCustomDocument: async (document, backupContext, token) => {
       const model = documents.get(document.uri.toString())!;
       if (model.panels.size) await requestView(model, "flush");
-      await ensureCustomSnapshots(model);
       return document.backup(backupContext.destination, token);
     },
   };
@@ -491,12 +487,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.workspace.onWillSaveTextDocument((event) => {
       const model = documents.get(event.document.uri.toString());
-      if (model?.panels.size && !(model.document instanceof ArchiveDocument))
-        event.waitUntil(
-          requestView(model, "flush")
-            .then(() => ensureCustomSnapshots(model))
-            .then(() => []),
-        );
+      if (model?.panels.size && !(model.document instanceof ArchiveDocument)) event.waitUntil(requestView(model, "flush").then(() => []));
     }),
   );
   context.subscriptions.push(
@@ -739,7 +730,6 @@ function createArchiveModel(document: ArchiveDocument): OpenDocument {
       return measurement ? ((await requestView(model, "measure", measurement)) as Operation[]) : [];
     },
   };
-  connectCustomPreparation(model);
   return model;
 }
 function getDocument(document: vscode.TextDocument): Promise<OpenDocument> {
@@ -802,38 +792,43 @@ async function loadDocumentModel(document: vscode.TextDocument): Promise<OpenDoc
       return measurement ? ((await requestView(model!, "measure", measurement)) as Operation[]) : [];
     },
   };
-  connectCustomPreparation(model);
   await reloadImages(model);
   documents.set(document.uri.toString(), model);
   return model;
 }
-function connectCustomPreparation(model: OpenDocument): void {
-  model.session.prepareCommit = async (deck) => customAssetOperations(deck, await prepareModelCustom(model, deck));
-}
-async function prepareModelCustom(model: OpenDocument, deck: Deck): Promise<Deck> {
-  const elements = customElements(deck).filter((element) => needsCustomSnapshot(element, model.session.editor.extensions));
-  if (
-    elements.every((element) => {
-      const image = customFallbackImage(element, deck);
-      return (
-        image &&
-        model.images[image.assetId] &&
-        (element.extension !== VEGA_LITE_ID || element.fallback?.renderer === VEGA_LITE_RENDER_REVISION)
-      );
-    })
-  )
-    return deck;
-  const version = model.session.editor.version;
-  const response = (await requestView(model, "prepare_custom", {
-    deck,
-    version,
-    images: Object.fromEntries(Object.entries(model.images).map(([id, bytes]) => [id, Array.from(bytes)])),
-  })) as { version: number; deck: Deck; images: Record<string, number[]> };
-  if (response.version !== version || model.session.editor.version !== version)
-    throw new Error("The document changed while preparing the fallback image.");
+/**
+ * Draw the images that stand in for custom elements, such as Vega-Lite charts, in an exported file. The images are made
+ * for each export and are not added to the document, so edits, undo and saving do not wait for them. The export uses
+ * the given version of the document and its images, even if the document is edited while the view draws.
+ */
+async function prepareExportImages(
+  model: OpenDocument,
+  deck: Deck,
+  documentImages: Readonly<Record<string, Uint8Array>>,
+): Promise<{ deck: Deck; images: Record<string, Uint8Array> }> {
+  const images: Record<string, Uint8Array> = Object.create(null);
+  const missing = customElements(deck).filter((element) => {
+    if (!needsCustomSnapshot(element, model.session.editor.extensions)) return false;
+    const image = customFallbackImage(element, deck);
+    return !(
+      image &&
+      documentImages[image.assetId] &&
+      (element.extension !== VEGA_LITE_ID || element.fallback?.renderer === VEGA_LITE_RENDER_REVISION)
+    );
+  });
+  if (!missing.length) return { deck, images };
+  if (!model.panels.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
+  const panel = viewPanel(model);
+  // A chart can take seconds to draw, so the time limit grows with the number of charts.
+  const response = (await requestView(
+    model,
+    "prepare_custom",
+    { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(documentImages) },
+    panel,
+    VIEW_TIMEOUT_MS * missing.length,
+  )) as { deck: Deck; images: Record<string, number[]> };
   const errors = validateDeck(response.deck).filter((diagnostic) => diagnostic.severity === "error");
   if (errors.length) throw new Error("The view returned an invalid document.");
-  const images: Record<string, Uint8Array> = Object.create(null);
   for (const asset of response.deck.assets) {
     if (deck.assets.some((entry) => entry.id === asset.id)) continue;
     const bytes = response.images[asset.id];
@@ -846,19 +841,7 @@ async function prepareModelCustom(model: OpenDocument, deck: Deck): Promise<Deck
       throw new Error("Invalid fallback image data.");
     images[asset.id] = new Uint8Array(bytes);
   }
-  if (!(model.document instanceof ArchiveDocument)) Object.assign(model.imageFiles, await writeImages(model.document.uri, images));
-  Object.assign(model.images, images);
-  return response.deck;
-}
-async function ensureCustomSnapshots(model: OpenDocument): Promise<void> {
-  const version = model.session.editor.version;
-  const deck = model.session.editor.deck;
-  const prepared = await prepareModelCustom(model, deck);
-  const operations = customAssetOperations(deck, prepared);
-  if (operations.length) {
-    await model.session.apply(operations, version);
-    broadcast(model);
-  }
+  return { deck: response.deck, images };
 }
 function assertCurrent(model: OpenDocument): void {
   if (model.document instanceof ArchiveDocument) return;
@@ -1009,13 +992,20 @@ function viewPanel(model: OpenDocument): vscode.WebviewPanel {
   if (!panel) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
   return panel;
 }
-function requestView(model: OpenDocument, method: string, args?: unknown, panel = viewPanel(model)): Promise<unknown> {
+const VIEW_TIMEOUT_MS = 10000;
+function requestView(
+  model: OpenDocument,
+  method: string,
+  args?: unknown,
+  panel = viewPanel(model),
+  timeoutMs = VIEW_TIMEOUT_MS,
+): Promise<unknown> {
   const id = ++requestId;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       model.requests.delete(id);
       reject(toolError("editor-timeout", `The editor did not respond to ${method}. Wait briefly and retry.`));
-    }, 10000);
+    }, timeoutMs);
     model.requests.set(id, {
       resolve: (value) => {
         clearTimeout(timeout);
@@ -1209,14 +1199,17 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     await vscode.commands.executeCommand("workbench.action.files.save");
     return;
   }
-  const preparedDeck = await prepareModelCustom(model, model.session.editor.deck);
-  const result =
-    kind === "pptx"
-      ? exportPptx(model.session.editor.drawingDeck(preparedDeck), {
-          extensions: model.session.editor.extensions,
-          resolveAsset: (asset) => model.images[asset.id]!,
-        })
-      : { data: saveDocument(preparedDeck, model.images), diagnostics: [] };
+  let result: { data: Uint8Array; diagnostics: readonly unknown[] };
+  if (kind === "pptx") {
+    // Export the current version. Edits made while the view draws the charts belong to the next export.
+    const deck = model.session.editor.deck;
+    const images = { ...model.images };
+    const prepared = await prepareExportImages(model, deck, images);
+    result = exportPptx(model.session.editor.drawingDeck(prepared.deck), {
+      extensions: model.session.editor.extensions,
+      resolveAsset: (asset) => prepared.images[asset.id] ?? images[asset.id]!,
+    });
+  } else result = { data: saveDocument(model.session.editor.deck, model.images), diagnostics: [] };
   await vscode.workspace.fs.writeFile(target, result.data);
   void vscode.window.showInformationMessage(`Exported ${kind} with ${result.diagnostics.length} diagnostics.`);
 }

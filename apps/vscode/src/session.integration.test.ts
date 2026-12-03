@@ -275,38 +275,6 @@ it("独自データの外部更新とUndo相当の復元は専用Operationを通
   expect(session.editor.deck).toEqual(initial);
 });
 
-it("非同期の確定準備が失敗したら書き込みも文書変更も行わない", async () => {
-  const write = vi.fn(async () => true);
-  const session = new DocumentSession(sample(), write);
-  const before = session.editor.deck;
-  session.prepareCommit = async () => {
-    throw new Error("画像生成失敗");
-  };
-  await expect(session.apply(addTextBox(before, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0)).rejects.toThrow("画像生成失敗");
-  expect(write).not.toHaveBeenCalled();
-  expect(session.editor.deck).toBe(before);
-  delete session.prepareCommit;
-  await session.apply(addTextBox(before, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
-  expect(write).toHaveBeenCalledTimes(1);
-});
-it("非同期の確定準備中に外部更新されたら古い版を書き込まない", async () => {
-  const write = vi.fn(async () => true);
-  const session = new DocumentSession(sample(), write);
-  let finish!: (operations: import("@ptica/extension-office/model").Operation[]) => void;
-  session.prepareCommit = () =>
-    new Promise((resolve) => {
-      finish = resolve;
-    });
-  const applying = session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
-  const external = sample();
-  external.slides[0]!.notes = "外部からの変更";
-  session.ingest(external);
-  finish([]);
-  await expect(applying).rejects.toThrow("while preparing the fallback image");
-  expect(write).not.toHaveBeenCalled();
-  expect(session.editor.deck).toEqual(external);
-});
-
 it.each([false, true])("禁則設定の外部変更と保存を反映する（文書全体の置換: %s）", async (replace) => {
   const initial = sample();
   const write = vi.fn(async (_deck: import("@ptica/extension-office/model").Deck) => true);

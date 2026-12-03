@@ -163,7 +163,8 @@ it("警告通知先の例外で画像生成を止めず、reportErrorは失敗�
     context.reportError(new Error("描画失敗"));
     return encode(element, context);
   });
-  await expect(prepareCustomAssets(deck, {}, options)).rejects.toThrow("描画失敗");
+  // The message names the element, so a host can tell which one blocks an export.
+  await expect(prepareCustomAssets(deck, {}, options)).rejects.toThrow("Cannot render the static image of custom: Error: 描画失敗");
 });
 
 it("v3の拡張データ内に文書の予約語があっても移行時に解釈しない", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { loadDocument } from "@ptica/extension-office/document";
 import type { CustomElement, Slide } from "@ptica/extension-office/model";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
+import { unzipSync } from "fflate";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
@@ -36,6 +37,36 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     const call = (name: string, args: Record<string, unknown> = {}) =>
       bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
     const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
+    // Edits and saving do not make images of charts. Exporting a PPTX draws them.
+    const assertSavedWithoutImage = async (chart: CustomElement) => {
+      const saved = (await readSaved()).deck.slides
+        .flatMap((slide) => slide.elements)
+        .find((element): element is CustomElement => element.id === chart.id);
+      assert.ok(saved);
+      assert.deepEqual(saved.data, chart.data);
+      assert.equal(saved.fallback, undefined, "Saving writes the chart without an image of it.");
+    };
+    // The PPTX has a picture with the chart's name that shows a drawn PNG.
+    const exportsChartImage = async (name: string, chart: CustomElement) => {
+      const file = vscode.Uri.joinPath(root, name);
+      await vscode.commands.executeCommand("ptica.exportWith", "pptx", file);
+      const parts = unzipSync(await vscode.workspace.fs.readFile(file));
+      const text = (part: string) => new TextDecoder().decode(parts[part]);
+      const escaped = chart.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return Object.keys(parts).some((slide) => {
+        if (!/^ppt\/slides\/slide\d+\.xml$/.test(slide)) return false;
+        const picture = text(slide)
+          .split("<p:pic>")
+          .slice(1)
+          .find((entry) => entry.includes(`name="${escaped}"`));
+        const embed = picture && /r:embed="([^"]+)"/.exec(picture)?.[1];
+        if (!embed) return false;
+        const relations = text(slide.replace(/slides\/(slide\d+\.xml)$/, "slides/_rels/$1.rels"));
+        const relation = relations.split("<Relationship ").find((entry) => entry.includes(`Id="${embed}"`));
+        const target = relation && /Target="\.\.\/media\/([^"]+\.png)"/.exec(relation)?.[1];
+        return Boolean(target && (parts[`ppt/media/${target}`]?.length ?? 0) > 500);
+      });
+    };
     const card = async () => (await read()).slide.elements.find((e): e is CustomElement => e.type === "custom");
     let frame: Frame | undefined;
     for (let i = 0; i < 60 && !frame; i++) {
@@ -133,9 +164,9 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       (await read()).slide.elements.find(
         (element): element is CustomElement => element.type === "custom" && element.extension === "ptica:vega-lite",
       );
-    for (let i = 0; i < 80 && !(await graph())?.fallback; i++) await new Promise((resolve) => setTimeout(resolve, 100));
     const firstGraph = (await graph())!;
-    assert.ok(firstGraph?.fallback, "WebviewのCSP内で静止画像を生成し、同じ操作へ追加する");
+    assert.ok(firstGraph);
+    assert.equal(firstGraph.fallback, undefined, "Adding a chart does not wait for an image of it.");
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] [data-vega-ready="true"]`).waitFor();
     const graphProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
@@ -145,9 +176,9 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     })) as { proposalId: string };
     await vscode.commands.executeCommand("ptica.acceptProposal", graphProposal.proposalId);
     let changedGraph = (await graph())!;
-    assert.notEqual(changedGraph.fallback!.source, firstGraph.fallback!.source);
+    assert.notDeepEqual(changedGraph.data, firstGraph.data);
     await vscode.commands.executeCommand("undo");
-    assert.deepEqual(await graph(), firstGraph, "グラフの内容と静止画像を一度のUndoで戻す");
+    assert.deepEqual(await graph(), firstGraph, "One undo restores the chart.");
     await vscode.commands.executeCommand("redo");
     assert.deepEqual(await graph(), changedGraph);
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).click();
@@ -161,17 +192,18 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       await new Promise((resolve) => setTimeout(resolve, 100));
     const savedStateGraph = (await graph())!;
     assert.equal((savedStateGraph.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value, 40);
-    assert.notEqual(savedStateGraph.fallback!.source, changedGraph.fallback!.source);
+    assert.equal(savedStateGraph.fallback, undefined);
     await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
     await vscode.commands.executeCommand("undo");
-    assert.deepEqual(await graph(), changedGraph, "表示状態と派生画像を同じUndo単位で戻す");
+    assert.deepEqual(await graph(), changedGraph, "One undo restores the chart state saved in the view.");
     await vscode.commands.executeCommand("redo");
     assert.deepEqual(await graph(), savedStateGraph);
     changedGraph = savedStateGraph;
     await vscode.commands.executeCommand("workbench.action.files.save");
-    const graphSaved = await readSaved();
-    assert.ok(graphSaved.images[changedGraph.references.assets[changedGraph.fallback!.assetKey]!]!.length > 500);
-    await vscode.commands.executeCommand("ptica.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-${layout}.pptx`));
+    await assertSavedWithoutImage(changedGraph);
+    const beforeExport = await read();
+    assert.ok(await exportsChartImage(`vega-${layout}.pptx`, changedGraph), "Exporting a PPTX draws the chart as an image.");
+    assert.deepEqual(await read(), beforeExport, "Exporting does not change the document.");
     const warningSpec = {
       data: {
         values: [
@@ -207,7 +239,6 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await frame.locator("#proposal").waitFor({ state: "detached" });
     const warningGraph = (await graph())!;
     assert.deepEqual(warningGraph.data, { spec: warningSpec });
-    assert.notEqual(warningGraph.fallback!.source, changedGraph.fallback!.source);
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), changedGraph);
     await vscode.commands.executeCommand("redo");
@@ -229,9 +260,8 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     const png = (await call("render_slide", { slideId: "slide-1", width: 640 })) as { mimeType: string };
     assert.equal(png.mimeType, "image/png");
     await vscode.commands.executeCommand("workbench.action.files.save");
-    const warningSaved = await readSaved();
-    assert.ok(warningSaved.images[warningGraph.references.assets[warningGraph.fallback!.assetKey]!]!.length > 500);
-    await vscode.commands.executeCommand("ptica.exportWith", "pptx", vscode.Uri.joinPath(root, `vega-warning-${layout}.pptx`));
+    await assertSavedWithoutImage(warningGraph);
+    assert.ok(await exportsChartImage(`vega-warning-${layout}.pptx`, warningGraph));
     const textProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
       command: "example.textCard.insert",
