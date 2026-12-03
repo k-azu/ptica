@@ -6,6 +6,7 @@ import {
   type Proposal,
   type SettableElementProps,
   type Slide,
+  sameJson,
   textLength,
   validateDeck,
 } from "@ptica/extension-office/model";
@@ -44,11 +45,17 @@ export class DocumentSession {
       ...(options.proposalId ? { proposalId: options.proposalId } : {}),
     });
   }
+  /**
+   * Bring the Editor to a document changed outside it, such as by VS Code's undo or an edit of the JSON text. The
+   * document is checked once here. The Editor checks the operations that change it, with their extension data and
+   * drawing view, and keeps its checked slides where the document did not change them. Unchanged parts of a restored
+   * version are the same objects as in the Editor, so comparing them takes no time.
+   */
   ingest(deck: Deck): readonly Operation[] {
     const errors = validateDeck(deck).filter((d) => d.severity === "error");
     if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
-    deck = this.editor.extensions.prepare(storeDocument(this.sdk, deck));
-    if (same(deck, this.editor.deck) || (this.#writing && same(deck, this.#writing))) return [];
+    deck = this.editor.extensions.prepare(storeDocument(this.sdk, deck, { validate: false }));
+    if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
     let operations: readonly Operation[] = [];
     const off = this.editor.subscribe((event) => {
       operations = event.operations;
@@ -143,14 +150,13 @@ export class DocumentSession {
     }
   }
 }
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-/** 外部JSON編集とVSCodeのUndo/RedoもOperationを通す。構造の載せ直しは保守的に競合させる。 */
+/**
+ * Turn a document changed outside the Editor, by an edit of the JSON text or by VS Code's undo and redo, into operations.
+ * Slides with a changed structure are replaced, which conflicts with other edits to them. The caller checks the
+ * document, and the Editor checks the operations.
+ */
 function replaceContents(before: Deck, after: Deck): Operation[] {
-  const errors = validateDeck(after).filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
-  if (same(before.assets, after.assets) && same(before.theme, after.theme) && same(before.slideSize, after.slideSize)) {
+  if (sameJson(before.assets, after.assets) && sameJson(before.theme, after.theme) && sameJson(before.slideSize, after.slideSize)) {
     const previous = new Map(before.slides.map((slide) => [slide.id, slide]));
     const patches: Operation[] = [];
     const retained = new Set(
@@ -158,7 +164,7 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
         .filter((slide) => {
           const old = previous.get(slide.id);
           if (!old) return false;
-          if (same(old, slide)) return true;
+          if (sameJson(old, slide)) return true;
           const patch = slideChanges(old, slide);
           if (!patch) return false;
           patches.push(...patch);
@@ -189,7 +195,7 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
       "defaultMasterLayoutId",
       "strictFirstAndLastChars",
     ] as const)
-      if (!same(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
+      if (!sameJson(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
     const metadata: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
     return [...metadata, ...operations, ...patches];
   }
@@ -219,26 +225,26 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
 function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
   const { elements: a, ...ap } = before,
     { elements: b, ...bp } = after;
-  if (!same(ap, bp) || a.length !== b.length || a.some((el, i) => el.id !== b[i]!.id || el.type !== b[i]!.type)) return;
+  if (!sameJson(ap, bp) || a.length !== b.length || a.some((el, i) => el.id !== b[i]!.id || el.type !== b[i]!.type)) return;
   const operations: Operation[] = [];
   for (const [i, el] of b.entries()) {
-    if (same(a[i], el)) continue;
+    if (sameJson(a[i], el)) continue;
     if (el.type === "group") return;
     if (el.type === "custom") {
       const old = a[i];
       if (
         old?.type !== "custom" ||
         old.extension !== el.extension ||
-        !same(old.references, el.references) ||
-        !same(old.fallback, el.fallback)
+        !sameJson(old.references, el.references) ||
+        !sameJson(old.fallback, el.fallback)
       )
         return;
-      if (!same(Object.keys(old.textSlots ?? {}).sort(), Object.keys(el.textSlots ?? {}).sort())) return;
+      if (!sameJson(Object.keys(old.textSlots ?? {}).sort(), Object.keys(el.textSlots ?? {}).sort())) return;
       for (const [textSlot, body] of Object.entries(el.textSlots ?? {})) {
         const previous = old.textSlots![textSlot]!;
-        if (same(previous, body)) continue;
+        if (sameJson(previous, body)) continue;
         const target = { elementId: el.id, textSlot };
-        if (!same(previous.paragraphs, body.paragraphs)) {
+        if (!sameJson(previous.paragraphs, body.paragraphs)) {
           operations.push({ type: "replaceText", ...target, from: 0, to: textLength(previous), paragraphs: body.paragraphs });
           // replaceTextは先頭段落の属性を保持するため、保存された値を別操作で復元する。
           const { inlines: _, ...paragraph } = body.paragraphs[0]!;
@@ -256,7 +262,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
         }
         const { paragraphs: _, ...props } = body;
         const { paragraphs: __, ...oldProps } = previous;
-        if (!same(oldProps, props))
+        if (!sameJson(oldProps, props))
           operations.push({
             type: "setTextBodyProps",
             ...target,
@@ -266,7 +272,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
             },
           });
       }
-      if (old.dataVersion !== el.dataVersion || !same(old.data, el.data))
+      if (old.dataVersion !== el.dataVersion || !sameJson(old.data, el.data))
         operations.push({ type: "setCustomData", elementId: el.id, dataVersion: el.dataVersion, data: el.data });
     }
     const props: Record<string, unknown> = {};
@@ -274,7 +280,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
       if (el.type === "custom" && ["data", "dataVersion", "textSlots"].includes(key)) continue;
       const old = (a[i] as unknown as Record<string, unknown>)[key],
         next = (el as unknown as Record<string, unknown>)[key];
-      if (same(old, next)) continue;
+      if (sameJson(old, next)) continue;
       if (
         next === undefined &&
         !["connections", "routing", "pageNumber", "dateField", "placeholder", "vectorAssetId", "geometry", "adjustments"].includes(key)

@@ -1,3 +1,4 @@
+import { coreValidation } from "@ptica/core/validation";
 import { createKpi } from "@ptica/example-kpi";
 import { createTextCard } from "@ptica/example-text-card";
 import { CHART_ID, chartFromTsv } from "@ptica/extension-chart";
@@ -7,6 +8,7 @@ import {
   createEmptyDeck,
   createFrame,
   createSlide,
+  Editor,
   fitTableRows,
   pageNumberElement,
   setDefaultMasterLayout,
@@ -415,4 +417,42 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
     }).content,
   );
   expect(result.code).toBe("asset-not-imported");
+});
+
+it("takes in a restored version with one check of the whole document", async () => {
+  // VS Code's undo restores a version that shares its unchanged parts with the Editor. With large chart data, checking
+  // the whole document four times and writing both versions out as text to compare them took about 0.4 s for each undo.
+  const initial = sample();
+  const session = new DocumentSession(initial, async () => true);
+  await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
+  const before = session.editor.deck;
+  const frame = before.slides[0]!.elements[0]!.frame;
+  await session.apply([{ type: "setElementProps", elementId: "t", props: { frame: { ...frame, x: 10000 } } }], 1);
+  const checks = [vi.spyOn(coreValidation.checks, "deck"), vi.spyOn(Editor.validation.checks, "deck")];
+  const stringify = vi.spyOn(JSON, "stringify");
+  try {
+    expect(session.ingest(before)).toEqual([{ type: "setElementProps", elementId: "t", props: { frame }, preserveLayout: true }]);
+    expect(checks.map((check) => check.mock.calls.length)).toEqual([0, 1]);
+    const documents = stringify.mock.calls.filter(
+      ([value]) => !!value && typeof value === "object" && ("slides" in value || "elements" in value),
+    );
+    expect(documents).toEqual([]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(session.editor.deck).toEqual(before);
+});
+
+it("rejects an edit whose drawing view is invalid", async () => {
+  // The Editor checks the drawing view of the changed slides, in place of a check of the whole document.
+  const initial = sample();
+  const session = new DocumentSession(initial, async () => true);
+  await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
+  const before = session.editor.deck;
+  const next = structuredClone(before);
+  Object.assign(next.slides[0]!.elements[0]!, {
+    geometryExtension: { extension: "ptica.office.geometry", dataVersion: 1, data: { unknown: true } },
+  });
+  expect(() => session.ingest(next)).toThrow();
+  expect(session.editor.deck).toBe(before);
 });
