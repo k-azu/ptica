@@ -11,7 +11,11 @@ import { type Diagnostic, schemaErrors } from "./validate.ts";
 const checkedByModel = new WeakMap<ModelValidation, WeakSet<object>>();
 /**
  * Frozen data of custom elements that is a JsonValue. The data of a chart can be large, and moving or resizing the
- * element replaces the element but keeps its data, on every step of a drag. Every model checks the data as a JsonValue.
+ * element replaces the element but keeps its data, on every step of a drag. A model has the customHeader check only when
+ * it checks the data as a JsonValue.
+ *
+ * Like the checks of the extension registry, this relies on freezeSnapshot: an element it froze was frozen with all of its
+ * contents, because values frozen elsewhere are copied before they are frozen.
  */
 const checkedData = new WeakSet<object>();
 
@@ -22,7 +26,6 @@ function checkCustom(element: object, checks: ModelValidation["checks"]): boolea
   const stored = typeof data === "object" && data !== null;
   if (stored && checkedData.has(data)) return true;
   if (!isJsonValue(data)) return false;
-  // A frozen element was frozen with its contents, so its data cannot change afterwards.
   if (stored && isSnapshot(element)) checkedData.add(data);
   return true;
 }

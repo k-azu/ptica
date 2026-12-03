@@ -181,7 +181,9 @@ function structuralOnly(previous: Deck, deck: Deck, changed: ReadonlySet<string>
 
 /** スライドが持つIDを文書順に集める。文書全体で一意であるべきIDの増減と入れ替わりを見つける。 */
 function collectIds(elements: readonly SlideElement[], ids: string[]): boolean {
-  // 独自要素は別の要素を参照するので、参照先の確認に文書全体が要る。
+  // Adding or replacing a slide with a custom element still checks the whole document. semanticChecks checks the
+  // references of a custom element against the whole document either way, but this rule has not been narrowed as
+  // unchangedOutside was, since such edits do not repeat on every step of a drag.
   if (elements.some(containsCustom)) return false;
   for (const el of elements) ids.push(...ownedIds(el));
   return true;

@@ -1,7 +1,12 @@
-import { expect, it } from "vitest";
+import Type from "typebox";
+import { expect, it, vi } from "vitest";
+import { makeCheckSchemas } from "./check-schemas.ts";
 import type { CustomElement } from "./drawing-view.ts";
-import { createFrame, createSlide } from "./index.ts";
+import { Editor } from "./editor.ts";
+import { createDeck, createFrame, createSlide } from "./index.ts";
 import { checkSlideSchema } from "./initialize.ts";
+import * as Core from "./schema.ts";
+import { schemaChecks } from "./schema-checks.generated.ts";
 import { freezeSnapshot } from "./snapshot.ts";
 
 const chart = (x: number, data: unknown): CustomElement => ({
@@ -56,4 +61,31 @@ it("still checks data that is not frozen, and the rest of a moved custom element
   const element = frozen.elements[0] as CustomElement;
   expect(checkSlideSchema(freezeSnapshot(createSlide("s", [{ ...element, dataVersion: -1 }])))).toBe(false);
   expect(checkSlideSchema(freezeSnapshot(createSlide("s", [{ ...element, frame: createFrame(Number.NaN, 0, 1, 1) }])))).toBe(false);
+});
+
+it("checks the data of a custom element once while an editor without a drawing view drags it", () => {
+  // The editor checks a proposed edit before it freezes the result. A moved element must be frozen by then, or its data
+  // is checked on every step.
+  const deck = createDeck();
+  deck.slides.push(createSlide("s", [chart(0, { values: [{ x: 1 }] })]));
+  const editor = new Editor(deck);
+  const data = (editor.deck.slides[0]!.elements[0] as CustomElement).data;
+  const json = vi.spyOn(schemaChecks, "json");
+  try {
+    for (const x of [100, 200, 300]) {
+      const operations = [{ type: "setElementProps" as const, elementId: "chart", props: { frame: createFrame(x, 0, 1000, 1000) } }];
+      expect(editor.propose({ baseVersion: editor.version, operations }).errors).toEqual([]);
+    }
+    expect(json.mock.calls.filter(([value]) => value === data)).toHaveLength(1);
+  } finally {
+    json.mockRestore();
+  }
+});
+
+it("checks the data apart from the element only for a model whose data is a JsonValue", () => {
+  expect(makeCheckSchemas(Core, {})).toHaveProperty("customHeader");
+  // A model with stricter data keeps checking the whole element, so its data schema still applies.
+  const data = Type.Object({ values: Type.Array(Type.Number()) });
+  const strict = { ...Core.CustomElement, properties: { ...Core.CustomElement.properties, data } };
+  expect(makeCheckSchemas({ ...Core, CustomElement: strict }, {})).not.toHaveProperty("customHeader");
 });
