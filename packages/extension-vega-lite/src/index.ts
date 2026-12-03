@@ -8,6 +8,7 @@ import {
   locateElement,
   points,
 } from "@ptica/core";
+import { checkValue } from "@ptica/core/validation";
 import Type, { type TSchema } from "typebox";
 import Value from "typebox/value";
 import schema from "vega-lite/vega-lite-schema.json" with { type: "json" };
@@ -30,7 +31,7 @@ export interface VegaLiteData {
 
 /** スキーマ評価は動的なコード生成を使わず、VSCodeのCSP内でも検証できる。 */
 export function validateVegaLite(data: Json): string[] {
-  if (!Value.Check(VegaLiteData, data)) return ["Specify a Vega-Lite specification object."];
+  if (!checkValue(VegaLiteData, data)) return ["Specify a Vega-Lite specification object."];
   const spec = (data as unknown as VegaLiteData).spec;
   if (!Value.Check(schema as unknown as TSchema, spec)) return ["The specification does not conform to the Vega-Lite 6 JSON Schema."];
   const errors: string[] = [];

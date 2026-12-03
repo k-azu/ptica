@@ -2,12 +2,12 @@
 // The schema generator calls schemaCheckCode() during `pnpm gen-schema`.
 
 import { createRequire } from "node:module";
-import { checkSchemas } from "../packages/core/src/check-schemas.ts";
+import { checkSchemas, type makeCheckSchemas } from "../packages/core/src/check-schemas.ts";
 import { jsonSchemaOf } from "../packages/core/src/json-schema.ts";
 
 /** TypeBoxの公式コード生成を使い、CSPでevalが禁止されたホストにも同じ検証器を配る。 */
 export async function schemaCheckCode(
-  schemas: Record<string, (typeof checkSchemas)[string]> = checkSchemas,
+  schemas: Record<string, ReturnType<typeof makeCheckSchemas>[string]> = checkSchemas,
   writer = jsonSchemaOf,
 ): Promise<string> {
   const require = createRequire(new URL("../packages/core/package.json", import.meta.url));

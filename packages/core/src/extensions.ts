@@ -1,7 +1,6 @@
 import type { TSchema } from "typebox";
-import Value from "typebox/value";
 import { applyOperation, type Changes, OperationError } from "./apply.ts";
-import { coreValidation, type ModelValidation } from "./check-schemas.ts";
+import { checkValue, coreValidation, type ModelValidation } from "./check-schemas.ts";
 import { customFallbackImage } from "./custom-fallback.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement } from "./drawing-view.ts";
@@ -244,7 +243,7 @@ export class ExtensionRegistry {
   createElement(extension: string, id: string, input: unknown, frame: Frame): CustomElement {
     const definition = this.#elements.get(extension);
     if (!definition?.create) throw new OperationError("unknown-extension", `No creatable custom element: ${extension}`);
-    if (!Value.Check(definition.create.schema, input))
+    if (!checkValue(definition.create.schema, input))
       throw new OperationError("extension-input", describeInputErrors(definition.create.schema, input));
     const content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
       frame: freezeSnapshot(copyJson(frame)),
@@ -273,7 +272,7 @@ export class ExtensionRegistry {
   command(name: string, deck: Deck, input: unknown, model: ModelValidation = coreValidation): Operation[] {
     const command = this.#commands.get(name);
     if (!command) throw new OperationError("unknown-command", `Extension command not found: ${name}`);
-    if (!Value.Check(command.schema, input))
+    if (!checkValue(command.schema, input))
       throw new OperationError(
         "extension-input",
         schemaErrors(command.schema, input, "extension-input", [])
@@ -297,7 +296,7 @@ export class ExtensionRegistry {
       const definition = this.definition(element.extension)!;
       if (!definition.migrate) throw new OperationError("extension-migration", `Extension data migration missing: ${element.extension}`);
       const data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
-      if (!Value.Check(definition.schema, data))
+      if (!checkValue(definition.schema, data))
         throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);
       element.data = copyJson(data);
       element.dataVersion = definition.version;
@@ -344,7 +343,7 @@ export class ExtensionRegistry {
       ];
     if (definition.frameConstraint && definition.frameConstraint !== element.frameConstraint)
       return [problem("extension-frame", "The frame constraint does not match the extension.", element.id)];
-    return Value.Check(definition.schema, element.data)
+    return checkValue(definition.schema, element.data)
       ? (definition.validate?.(freezeSnapshot(copyJson(element.data))) ?? []).map((message) =>
           problem("extension-data", message, element.id),
         )
@@ -440,14 +439,14 @@ export class ExtensionRegistry {
         if (el.type === "group") return [{ ...el, children: convert(el.children) }];
         if (el.type !== "custom") return [el];
         const definition = this.definition(el.extension);
-        if (definition?.version === el.dataVersion && (!Value.Check(definition.schema, el.data) || definition.validate?.(el.data).length))
+        if (definition?.version === el.dataVersion && (!checkValue(definition.schema, el.data) || definition.validate?.(el.data).length))
           throw new OperationError("invalid-custom-export", `Invalid custom element data: ${el.id}`);
         if (keepCustom(el)) return [el];
         if (!definition?.toNative || el.dataVersion !== definition.version) {
           const image = customFallbackImage(el, source);
           if (image) return [image];
         }
-        if (!definition?.toNative || el.dataVersion !== definition.version || !Value.Check(definition.schema, el.data))
+        if (!definition?.toNative || el.dataVersion !== definition.version || !checkValue(definition.schema, el.data))
           throw new OperationError(
             "unsupported-custom-export",
             `Cannot convert custom element ${el.id} (${el.extension}@${el.dataVersion}).`,

@@ -900,7 +900,7 @@
     "SetTextBodyProps",
     "SettableElementProps"
   ],
-  "@ptica/core/validation": ["ModelValidation", "checkSchemas", "coreValidation", "makeCheckSchemas"],
+  "@ptica/core/validation": ["ModelValidation", "checkSchemas", "checkValue", "coreValidation", "isJsonValue", "makeCheckSchemas"],
   "@ptica/core/drawing": [
     "Deck",
     "Fill",

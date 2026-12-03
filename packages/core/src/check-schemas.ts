@@ -1,7 +1,9 @@
 import { type TArray, type TObject, type TSchema, Type } from "typebox";
+import Value from "typebox/value";
 import { OPERATIONS } from "./operations.ts";
 import * as Core from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+import { copyJson, sameJson } from "./snapshot.ts";
 
 /** 事前生成する検証器の入力。再帰する子要素は型ごとに検証し、初期化も分割できるようにする。 */
 type NamedSchema = "deck" | "templateSet" | "deckHeader" | "slideHeader" | "groupHeader" | "shape" | "image" | "table" | "custom";
@@ -33,7 +35,8 @@ export function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record
     ...Object.fromEntries(Object.entries(operations).map(([name, schema]) => [`op:${name}`, schema])),
   };
 }
-export const checkSchemas = makeCheckSchemas(Core, OPERATIONS);
+// JSON values have their own generated check, which checkValue uses inside extension schemas.
+export const checkSchemas = { ...makeCheckSchemas(Core, OPERATIONS), json: Core.JsonValue };
 export interface ModelValidation {
   commandSchema?(schema: TSchema): TSchema;
   acceptsFocusArea?: boolean;
@@ -44,3 +47,59 @@ export interface ModelValidation {
   slide: TSchema;
 }
 export const coreValidation: ModelValidation = { schemas: checkSchemas, checks: schemaChecks, deck: Core.Deck, slide: Core.Slide };
+
+/**
+ * Whether the value is a JsonValue. It accepts and rejects the same values as Value.Check(JsonValue, value), with a
+ * validator generated in advance: TypeBox resolves the recursive reference again at every nested value, which took
+ * seconds for a chart with a large data set.
+ */
+export function isJsonValue(value: unknown): value is Core.JsonValue {
+  return schemaChecks.json!(value);
+}
+
+// Registries copy the schemas they receive, so a JsonValue is recognized by its shape rather than by identity.
+const jsonDefinitions = copyJson((Core.JsonValue as { $defs: unknown }).$defs);
+const jsonRefinement = Object.getOwnPropertyDescriptor(Type.Refine(Type.Unknown(), isJsonValue), "~refine")!;
+const fastSchemas = new WeakMap<TSchema, TSchema>();
+
+/**
+ * Check a value against a schema. The result is the same as Value.Check(schema, value), but each JsonValue in the
+ * schema is checked with isJsonValue. Use it for extension data and inputs, which can hold large data sets.
+ */
+export function checkValue(schema: TSchema, value: unknown): boolean {
+  let fast = fastSchemas.get(schema);
+  if (!fast) {
+    fast = withFastJson(schema, new Map()) as TSchema;
+    fastSchemas.set(schema, fast);
+  }
+  return Value.Check(fast, value);
+}
+
+/** Copy only the parts of a schema that contain a JsonValue, and keep the other keywords of each part. */
+function withFastJson(node: unknown, seen: Map<object, unknown>): unknown {
+  if (!node || typeof node !== "object") return node;
+  const known = seen.get(node);
+  if (known) return known;
+  const schema = node as { $ref?: unknown; $defs?: unknown };
+  if (schema.$ref === "JsonValue" && sameJson(schema.$defs, jsonDefinitions)) {
+    const { $defs, $ref, "~kind": kind, ...rest } = Object.getOwnPropertyDescriptors(node);
+    const result = Object.create(Object.getPrototypeOf(node), { ...rest, "~refine": jsonRefinement }) as object;
+    seen.set(node, result);
+    return result;
+  }
+  seen.set(node, node);
+  const descriptors = Object.getOwnPropertyDescriptors(node) as Record<PropertyKey, PropertyDescriptor>;
+  let changed = false;
+  for (const key of Reflect.ownKeys(descriptors)) {
+    const descriptor = descriptors[key]!;
+    if (!("value" in descriptor)) continue;
+    const next = withFastJson(descriptor.value, seen);
+    if (next === descriptor.value) continue;
+    descriptors[key] = { ...descriptor, value: next };
+    changed = true;
+  }
+  // The schemas of a registry are frozen, so build the copy from descriptors instead of assigning to it.
+  const result = changed ? (Object.create(Object.getPrototypeOf(node), descriptors) as object) : node;
+  seen.set(node, result);
+  return result;
+}

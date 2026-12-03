@@ -1,4 +1,4 @@
-import type { ModelValidation } from "@ptica/core/validation";
+import { checkValue, type ModelValidation } from "@ptica/core/validation";
 // tool の実行。LLM の編集は Editor の提案（propose）として作り、ユーザーが承認するまで文書を変えない。
 
 import {
@@ -80,7 +80,6 @@ import {
   validateOperations,
 } from "@ptica/core/engine";
 import { type Static, type TSchema, Type } from "typebox";
-import { Value } from "typebox/value";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import { COMMANDS, type Command, GetEditSchemaInput, ReadDeckInput, type Rect, toolDefinitions } from "./definitions.ts";
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
@@ -718,7 +717,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
 
 /** 入力がスキーマに合わなければ診断を返す。 */
 function check(schema: TSchema, input: unknown, prefix: (string | number)[] = []): Diagnostic[] | undefined {
-  return Value.Check(schema, input) ? undefined : schemaErrors(schema, input, "invalid-input", prefix);
+  return checkValue(schema, input) ? undefined : schemaErrors(schema, input, "invalid-input", prefix);
 }
 
 function isCommand(edit: unknown): edit is Command {
