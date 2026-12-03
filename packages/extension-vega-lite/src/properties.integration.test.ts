@@ -126,3 +126,43 @@ it("初期値は名前を表示し、JSON値の直接編集を適用する", () 
   button("minimumの初期値を適用").click();
   expect(data()).toMatchObject({ spec: { params: [{ name: "minimum", value: 35 }] } });
 });
+
+it("builds the panel again without writing out an unchanged specification", () => {
+  setup();
+  const element = locateElement(canvas.editor.deck, "chart")!.element;
+  const build = () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const close = vegaLiteProperties(host, element, canvas, { chart: host, data: host });
+    close();
+    return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
+  };
+  const text = build();
+  expect(JSON.parse(text)).toEqual(sampleVegaLiteSpec);
+  // The panel is built again after each edit. The frozen specification of the Editor is written out once.
+  const stringify = vi.spyOn(JSON, "stringify");
+  expect(build()).toBe(text);
+  expect(stringify.mock.calls.some(([value]) => value === (element.type === "custom" && (element.data as { spec: unknown }).spec))).toBe(
+    false,
+  );
+  stringify.mockRestore();
+});
+
+it("shows the current specification when it is not frozen all the way down or is not an object", () => {
+  setup();
+  const element = locateElement(canvas.editor.deck, "chart")!.element;
+  const build = (spec: unknown) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const close = vegaLiteProperties(host, { ...element, data: { spec } } as typeof element, canvas, { chart: host, data: host });
+    close();
+    return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
+  };
+  // A specification frozen only at the top can still change inside.
+  const spec = Object.freeze(structuredClone(sampleVegaLiteSpec) as Record<string, unknown>);
+  expect(JSON.parse(build(spec))).toEqual(sampleVegaLiteSpec);
+  (spec.encoding as Record<string, unknown>).changed = true;
+  expect(JSON.parse(build(spec))).toEqual(spec);
+  // A document that the Vega-Lite extension does not check can hold any JSON value.
+  expect(build("x")).toBe('"x"');
+});

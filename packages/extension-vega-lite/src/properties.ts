@@ -1,5 +1,6 @@
 import type { JsonValue } from "@ptica/core";
 import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { isDeeplyFrozen } from "./frozen.ts";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
 /** 書式パネルのタブ。操作と表示状態を「グラフ」、パラメーターと仕様を組み込みのグラフと同じ「データ」に置く。 */
@@ -7,6 +8,21 @@ export const vegaLitePropertyTabs = [
   { id: "chart", label: "グラフ" },
   { id: "data", label: "データ" },
 ] as const;
+
+/**
+ * The text of the last specification shown while frozen all the way down. The panel is built again after each edit, and
+ * writing a specification with a large data set took tens of milliseconds. The panel shows one chart, so only the
+ * last text is kept: the text is several times the size of the data, and the undo history keeps every version.
+ */
+let shownSpec: object | undefined,
+  shownText = "";
+function specText(spec: VegaLiteData["spec"]): string {
+  if (spec !== shownSpec || shownSpec === undefined) {
+    shownText = JSON.stringify(spec, null, 2);
+    shownSpec = spec !== null && typeof spec === "object" && isDeeplyFrozen(spec) ? spec : undefined;
+  }
+  return shownText;
+}
 
 /**
  * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
@@ -153,7 +169,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   input.dataset.pendingApply = "true";
   input.rows = 14;
   input.spellcheck = false;
-  input.value = JSON.stringify(spec, null, 2);
+  input.value = specText(spec);
   advanced.parent.append(input);
   const error = alert(advanced.parent);
   button(
