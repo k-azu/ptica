@@ -111,6 +111,8 @@ function createView(element: CustomElement, container?: HTMLElement, bindings?: 
   if (container) view.initialize(container, bindings).hover();
   return { view, warnings, composite };
 }
+/** How long the frame size of a chart stays unchanged before the chart is drawn again for it. */
+const RESIZE_SETTLE_MS = 150;
 /** 要素枠（CSS px）に対する図の配置。編集画面と静止画像で同じ計算を使う。 */
 const placement = (element: CustomElement, size: { width: number; height: number }) =>
   fitPlacement(element.frame.cx / 9525, element.frame.cy / 9525, size.width, size.height);
@@ -164,7 +166,7 @@ export const vegaLiteRenderer: CustomRenderer = {
     const host = context.document.createElement("div");
     const chart = context.document.createElement("div");
     // 複合図は描画後の寸法で拡縮・中央配置する。Vegaは画面座標をgetScreenCTMで戻すため、拡縮後も操作が対応する。
-    const plot = context.document.createElement("div");
+    let plot = context.document.createElement("div");
     plot.style.transformOrigin = "0 0";
     chart.append(plot);
     const bindings = context.document.createElement("div");
@@ -191,61 +193,103 @@ export const vegaLiteRenderer: CustomRenderer = {
       latest = context;
     let disposed = false,
       generation = 0,
-      key = "",
       shownData: unknown,
       dataKey = "";
+    // The drawing on screen, and the drawing being made. Each records the settings, data and frame size it is drawn for.
+    type Drawing = { key: string; dataKey: string; cx: number; cy: number };
+    let shown: Drawing | undefined, requested: Drawing | undefined;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     // フォントの読み込みを待つ間に取得を求められたら、描画を待ってから状態を返す。
     let pending: Promise<void> = Promise.resolve();
     let resized: MutationObserver | undefined;
+    /** Lay out the drawing on screen, drawn for the frame size `size`, stretched to fill `frame`. */
+    const layout = (frame: { cx: number; cy: number }, size = frame) => {
+      const scale = 9525 * latest.scale;
+      Object.assign(chart.style, {
+        width: `${size.cx / 9525}px`,
+        height: `${size.cy / 9525}px`,
+        transformOrigin: "0 0",
+        transform:
+          size.cx === frame.cx && size.cy === frame.cy
+            ? `scale(${scale})`
+            : `scale(${(scale * frame.cx) / size.cx}, ${(scale * frame.cy) / size.cy})`,
+      });
+    };
     const update = (next: CustomElement, ctx: CustomRenderContext) => {
       current = next;
       latest = ctx;
-      const scale = 9525 * ctx.scale;
-      Object.assign(chart.style, {
-        width: `${next.frame.cx / 9525}px`,
-        height: `${next.frame.cy / 9525}px`,
-        transformOrigin: "0 0",
-        transform: `scale(${scale})`,
-      });
+      layout(next.frame, shown);
       bindings.hidden = !ctx.interactive;
       if (!ctx.interactive) tooltip.style.display = "none";
       // Writing a large data set took tens of milliseconds for each edit. Frozen data that was already shown is unchanged.
       const nextDataKey = next.data === shownData && Object.isFrozen(next.data) ? dataKey : JSON.stringify(next.data);
       shownData = next.data;
-      const nextKey = JSON.stringify([next.frame.cx, next.frame.cy, ctx.interactive, ctx.theme]);
-      if (key === nextKey && dataKey === nextDataKey) return;
-      key = nextKey;
       dataKey = nextDataKey;
+      const wanted: Drawing = {
+        key: JSON.stringify([ctx.interactive, ctx.theme]),
+        dataKey: nextDataKey,
+        cx: next.frame.cx,
+        cy: next.frame.cy,
+      };
+      const same = (a: Drawing | undefined, size = true) =>
+        a?.key === wanted.key && a.dataKey === wanted.dataKey && (!size || (a.cx === wanted.cx && a.cy === wanted.cy));
+      if (same(requested)) {
+        // Already drawn, or being drawn, for this element.
+        if (requested === shown) {
+          clearTimeout(settle);
+          settle = undefined;
+          host.dataset.vegaReady = "true";
+        }
+        return;
+      }
+      clearTimeout(settle);
+      settle = undefined;
+      if (!same(shown, false)) {
+        redraw(next);
+        return;
+      }
+      // Drawing a large chart takes up to a second. While its frame is resized, the drawing on screen is stretched, and the
+      // chart is drawn again once its size has not changed for a moment.
+      generation++;
+      requested = shown;
+      host.dataset.vegaReady = "false";
+      settle = setTimeout(() => {
+        settle = undefined;
+        if (!disposed) redraw(current);
+      }, RESIZE_SETTLE_MS);
+    };
+    const redraw = (next: CustomElement) => {
       const token = ++generation;
-      view?.finalize();
-      view = undefined;
-      resized?.disconnect();
-      plot.replaceChildren();
-      bindings.replaceChildren();
+      requested = { key: JSON.stringify([latest.interactive, latest.theme]), dataKey, cx: next.frame.cx, cy: next.frame.cy };
+      const drawing = requested;
       host.dataset.vegaReady = "false";
       // 未読込のフォントで測った寸法で配置しないよう、読み込みを待ってから描く。読み込み後に作り直すと操作の状態が消える。
-      pending = loadFonts(ctx.document, next, ctx.theme)
-        .then(() => {
-          if (!disposed && token === generation) draw(next, token);
-        })
+      pending = loadFonts(latest.document, next, latest.theme)
+        .then(() => (!disposed && token === generation ? draw(next, token, drawing) : undefined))
         .catch((error: unknown) => {
           if (!disposed && token === generation) fail(error);
         });
     };
     const fail = (error: unknown) => {
       host.dataset.vegaReady = "false";
+      shown = requested = undefined;
+      view?.finalize();
+      view = undefined;
+      resized?.disconnect();
+      layout(current.frame);
       plot.style.transform = "";
-      plot.style.visibility = "";
       plot.textContent = `グラフを表示できません: ${String(error)}`;
+      bindings.replaceChildren();
       latest.reportError(error);
     };
-    const draw = (next: CustomElement, token: number) => {
+    /** Draw the chart off screen, and replace the drawing on screen once it is done. */
+    const draw = async (next: CustomElement, token: number, drawing: Drawing) => {
       const ctx = latest;
-      const created = createView(next, plot, bindings, ctx.interactive, ctx.theme);
+      const target = ctx.document.createElement("div");
+      target.style.transformOrigin = "0 0";
+      const targetBindings = ctx.document.createElement("div");
+      const created = createView(next, target, targetBindings, ctx.interactive, ctx.theme);
       const active = created.view;
-      view = active;
-      plot.style.transform = "";
-      plot.style.visibility = created.composite ? "hidden" : "";
       active.tooltip((_handler, _event, _item, value) => {
         tooltip.textContent =
           value == null
@@ -258,35 +302,44 @@ export const vegaLiteRenderer: CustomRenderer = {
         tooltip.style.display = value == null ? "none" : "block";
       });
       for (const warning of created.warnings) ctx.reportWarning?.(`Vega-Lite: ${warning}`);
-      void active
-        .runAsync()
-        .then(() => {
-          if (disposed || token !== generation) return;
-          if (created.composite) {
-            const svg = plot.querySelector("svg");
-            if (!svg) throw new Error("Cannot measure chart dimensions.");
-            // 操作による絞り込みなどで図の寸法が変わったら、配置し直して枠に収める。
-            const place = () => {
-              const p = placement(next, { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) });
-              plot.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.scale})`;
-            };
-            place();
-            const Observer = ctx.document.defaultView?.MutationObserver;
-            if (Observer) {
-              resized = new Observer(() => {
-                if (!disposed && token === generation) place();
-              });
-              resized.observe(svg, { attributes: true, attributeFilter: ["width", "height"] });
-            }
-            plot.style.visibility = "";
+      try {
+        await active.runAsync();
+        if (disposed || token !== generation) {
+          active.finalize();
+          return;
+        }
+        if (created.composite) {
+          const svg = target.querySelector("svg");
+          if (!svg) throw new Error("Cannot measure chart dimensions.");
+          // 操作による絞り込みなどで図の寸法が変わったら、配置し直して枠に収める。
+          const place = () => {
+            const p = placement(next, { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) });
+            target.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.scale})`;
+          };
+          place();
+          resized?.disconnect();
+          const Observer = ctx.document.defaultView?.MutationObserver;
+          if (Observer) {
+            resized = new Observer(() => {
+              if (!disposed && view === active) place();
+            });
+            resized.observe(svg, { attributes: true, attributeFilter: ["width", "height"] });
           }
-          // 単一ビューと同じく、余白にも図の背景を出す。
-          chart.style.background = created.composite ? (active.background() ?? "") : "";
-          host.dataset.vegaReady = "true";
-        })
-        .catch((error: unknown) => {
-          if (!disposed && token === generation) fail(error);
-        });
+        }
+      } catch (error) {
+        active.finalize();
+        throw error;
+      }
+      view?.finalize();
+      view = active;
+      plot.replaceWith(target);
+      plot = target;
+      bindings.replaceChildren(targetBindings);
+      shown = drawing;
+      layout(current.frame, shown);
+      // 単一ビューと同じく、余白にも図の背景を出す。
+      chart.style.background = created.composite ? (active.background() ?? "") : "";
+      host.dataset.vegaReady = "true";
     };
     update(element, context);
     return {
@@ -304,6 +357,7 @@ export const vegaLiteRenderer: CustomRenderer = {
       dispose() {
         disposed = true;
         generation++;
+        clearTimeout(settle);
         resized?.disconnect();
         view?.finalize();
         host.remove();

@@ -169,13 +169,13 @@ describe("複合図の編集画面", () => {
         height = Number(svg.getAttribute("height")) * scale;
       expectCentered((874 * PT) / PX, (346 * PT) / PX, x, y, width, height);
       expect(plot.style.visibility).toBe("");
-      // 枠を縦長に変えると測り直す。
+      // A tall frame is measured again. The new drawing replaces the old one.
       const tall = { ...element, frame: createFrame(0, 0, 300 * PT, 700 * PT) };
       instance.update(tall, context(doc));
       await waitReady(instance.element);
-      const next = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(plot.style.transform)!;
-      const [nx, ny, ns] = next.slice(1).map(Number) as [number, number, number];
       const resized = instance.element.querySelector("svg")!;
+      const next = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(resized.parentElement!.style.transform)!;
+      const [nx, ny, ns] = next.slice(1).map(Number) as [number, number, number];
       expectCentered(
         (300 * PT) / PX,
         (700 * PT) / PX,
@@ -282,5 +282,50 @@ describe("redrawing in the editor", () => {
     await waitReady(instance.element);
     expect(instance.element.querySelector("svg")).not.toBe(drawn);
     instance.dispose();
+  });
+
+  it("stretches the drawing while its frame is resized, and draws it once for the final size", async () => {
+    // A drag resizes the frame in many steps. Drawing a large map again for each step took a quarter of a second.
+    const doc = document();
+    const frame = (cx: number) => createFrame(0, 0, cx * PT, 346 * PT);
+    const element = createVegaLite("chart", frame(874), heatmap as Record<string, JsonValue>);
+    const instance = vegaLiteRenderer.create!(element, context(doc));
+    await waitReady(instance.element);
+    const chart = instance.element.firstElementChild as HTMLElement;
+    const drawn = instance.element.querySelector("svg");
+    // Vega initializes a view again when it changes its renderer, so count the views.
+    const initialize = vi.spyOn(View.prototype, "initialize");
+    const views = () => new Set(initialize.mock.contexts).size;
+    try {
+      for (const cx of [900, 950, 1000]) instance.update({ ...element, frame: frame(cx) }, context(doc));
+      expect(instance.element.querySelector("svg")).toBe(drawn);
+      expect(instance.element.dataset.vegaReady).toBe("false");
+      const stretch = /^scale\(([\d.]+), ([\d.]+)\)$/.exec(chart.style.transform)!;
+      expect(Number(stretch[1])).toBeCloseTo(1000 / 874, 5);
+      expect(Number(stretch[2])).toBe(1);
+      expect(Number.parseFloat(chart.style.width)).toBeCloseTo((874 * PT) / PX, 5);
+      await waitReady(instance.element);
+      expect(views()).toBe(1);
+      expect(instance.element.querySelector("svg")).not.toBe(drawn);
+      expect(Number.parseFloat(chart.style.width)).toBeCloseTo((1000 * PT) / PX, 5);
+      expect(chart.style.transform).toBe("scale(1)");
+      // Returning to the drawn size keeps the drawing.
+      const resized = instance.element.querySelector("svg");
+      instance.update({ ...element, frame: frame(1100) }, context(doc));
+      instance.update({ ...element, frame: frame(1000) }, context(doc));
+      expect(instance.element.dataset.vegaReady).toBe("true");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(views()).toBe(1);
+      expect(instance.element.querySelector("svg")).toBe(resized);
+      // Other data is drawn at once, and the drawing on screen stays until the new one is done.
+      instance.update({ ...element, frame: frame(1000), data: { spec: { ...heatmap, mark: "point" } } }, context(doc));
+      expect(instance.element.querySelector("svg")).toBe(resized);
+      await waitReady(instance.element);
+      expect(views()).toBe(2);
+      expect(instance.element.querySelector("svg")).not.toBe(resized);
+    } finally {
+      initialize.mockRestore();
+      instance.dispose();
+    }
   });
 });
