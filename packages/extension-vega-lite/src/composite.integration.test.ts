@@ -287,16 +287,17 @@ describe("redrawing in the editor", () => {
     expect(await redrawn(mutable)).toBe(false);
     (mutable.data as { spec: { mark: string } }).spec.mark = "point";
     expect(await redrawn(mutable)).toBe(true);
-    // Data frozen only at the top can still change inside.
-    const shallow = structuredClone(chart());
+    // Data frozen only at the top can still change inside. Each case starts from a copy of the data on screen, which is
+    // not drawn again.
+    const shallow = structuredClone(mutable);
     Object.freeze(shallow.data);
-    expect(await redrawn(shallow)).toBe(true);
-    (shallow.data as { spec: { mark: string } }).spec.mark = "point";
+    expect(await redrawn(shallow)).toBe(false);
+    (shallow.data as { spec: { mark: string } }).spec.mark = "square";
     expect(await redrawn(shallow)).toBe(true);
     // Data shown before it was frozen can have changed before freezing.
-    const later = structuredClone(chart());
-    expect(await redrawn(later)).toBe(true);
-    (later.data as { spec: { mark: string } }).spec.mark = "point";
+    const later = structuredClone(shallow);
+    expect(await redrawn(later)).toBe(false);
+    (later.data as { spec: { mark: string } }).spec.mark = "circle";
     const freeze = (value: unknown): void => {
       if (value === null || typeof value !== "object") return;
       Object.values(value).forEach(freeze);
