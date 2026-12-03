@@ -27,7 +27,6 @@ export class DocumentSession {
     { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; result: Promise<Proposal> }
   >();
   readonly write: (deck: Deck) => Promise<boolean>;
-  prepareCommit?: (deck: Deck) => Promise<Operation[]>;
   /**
    * acceptAsset は、提案に含めてよい画像（ホストが読み込み済みのもの）を判定する。省略時は画像を登録できない。
    * proposalId は、複数の文書を開くホストが文書をまたいで一意な提案IDを振るときに渡す。
@@ -131,14 +130,6 @@ export class DocumentSession {
     this.#locked = true;
     const version = this.editor.version;
     try {
-      if (this.prepareCommit) {
-        const extra = await this.prepareCommit(proposal.preview);
-        if (version !== this.editor.version) throw new Error("The document changed while preparing the fallback image.");
-        if (extra.length)
-          proposal = this.editor.propose({ ...proposal.input, baseVersion: version, operations: [...proposal.operations, ...extra] });
-        if (!proposal.preview || !proposal.operations || proposal.errors.length || proposal.conflicts.length)
-          throw new Error("Cannot apply the changes containing a fallback image.");
-      }
       this.#writing = proposal.preview;
       if (!(await this.write(proposal.preview))) throw new Error("Could not write the document.");
       if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
