@@ -200,6 +200,10 @@ export const vegaLiteRenderer: CustomRenderer = {
     // the drawing that failed, and the size a resize waits to settle at.
     type Drawing = { key: string; dataKey: string; cx: number; cy: number };
     let shown: Drawing | undefined, requested: Drawing | undefined, failed: Drawing | undefined, waiting: Drawing | undefined;
+    // Whether the drawing on screen can be kept when the element returns to it. A drawing that the user interacted with
+    // can hold state that was not saved, so once other settings, such as the end of the interaction, ask for another
+    // drawing, it is not kept: restoring the saved state stops and starts the interaction to draw the chart again.
+    let keepShown = true;
     let settle: ReturnType<typeof setTimeout> | undefined;
     // When the state is asked for while fonts load, it is returned after the drawing.
     let pending: Promise<void> = Promise.resolve();
@@ -247,7 +251,9 @@ export const vegaLiteRenderer: CustomRenderer = {
       };
       const same = (a: Drawing | undefined, size = true) =>
         a?.key === wanted.key && a.dataKey === wanted.dataKey && (!size || (a.cx === wanted.cx && a.cy === wanted.cy));
-      if (same(shown)) {
+      if (shown && shown.key !== wanted.key) keepShown = false;
+      const kept = keepShown ? shown : undefined;
+      if (same(kept)) {
         // The drawing on screen is right, also after an undo while another drawing was being made.
         cancel();
         host.dataset.vegaReady = "true";
@@ -256,7 +262,7 @@ export const vegaLiteRenderer: CustomRenderer = {
       // The drawing is being made, failed, or waits for its size to settle. Other edits update every chart.
       if (same(requested) || same(failed) || same(waiting)) return;
       cancel();
-      if (!same(shown, false)) {
+      if (!same(kept, false)) {
         redraw(next);
         return;
       }
@@ -356,6 +362,7 @@ export const vegaLiteRenderer: CustomRenderer = {
       plot = target;
       bindings.replaceChildren(targetBindings);
       shown = drawing;
+      keepShown = true;
       requested = undefined;
       layout(current.frame, shown);
       // Show the chart background in the margins too, as a single view does.

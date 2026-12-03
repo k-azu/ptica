@@ -420,6 +420,29 @@ describe("redrawing in the editor", () => {
     }
   });
 
+  it("draws a chart again when its interaction stops and starts before the drawing is done", async () => {
+    // Restoring the saved state stops and starts the interaction, to discard the state that was not saved.
+    const doc = document();
+    const interactive = { ...context(doc), interactive: true };
+    const element = createVegaLite("chart", createFrame(0, 0, 874 * PT, 346 * PT), heatmap as Record<string, JsonValue>);
+    const instance = vegaLiteRenderer.create!(element, interactive);
+    await waitReady(instance.element);
+    const drawn = instance.element.querySelector("svg");
+    const runs = holdRuns();
+    try {
+      instance.update(element, context(doc));
+      await vi.waitFor(() => expect(runs.held).toHaveLength(1));
+      instance.update(element, interactive);
+      expect(instance.element.dataset.vegaReady).toBe("false");
+      runs.release();
+      await waitReady(instance.element);
+      expect(instance.element.querySelector("svg")).not.toBe(drawn);
+    } finally {
+      runs.restore();
+      instance.dispose();
+    }
+  });
+
   it("draws a resized chart once its size settles, while other edits update it", async () => {
     const doc = document();
     const frame = (cx: number) => createFrame(0, 0, cx * PT, 346 * PT);
