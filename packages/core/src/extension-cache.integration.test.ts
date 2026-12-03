@@ -69,3 +69,45 @@ it("未登録の拡張の警告は、変わっていない要素についても�
     expect(result.ok && result.diagnostics.map((d) => d.code)).toEqual(["missing-extension"]);
   }
 });
+
+function countingRegistry(validated: number[]) {
+  return new ExtensionRegistry({
+    elements: [
+      {
+        id: "test:card",
+        version: 1,
+        schema: Type.Object({ value: Type.Number() }, { additionalProperties: false }),
+        validate: (data) => {
+          const value = (data as { value: number }).value;
+          validated.push(value);
+          return value > 1 ? [`Too large: ${value}`] : [];
+        },
+      },
+    ],
+  });
+}
+
+it("does not validate data again when its element moves", () => {
+  // Moving keeps the data object. Checking a chart with a large data set took tens of milliseconds for each move.
+  const validated: number[] = [];
+  const deck = createDeck();
+  deck.slides.push(createSlide("a", [card("c1", 1), card("c2", 0)]));
+  const editor = new Editor(deck, { extensions: countingRegistry(validated) });
+  validated.length = 0;
+  for (let x = 1; x <= 3; x++) {
+    const frame = createFrame(x, x, 1000, 1000);
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "c1", props: { frame } }] }).ok).toBe(true);
+  }
+  expect(validated).toEqual([]);
+  // Another registry checks the data itself.
+  countingRegistry(validated).diagnostics(editor.deck);
+  expect(validated).toEqual([1, 0]);
+  // Data set by an edit is checked once, and not again when the element moves.
+  validated.length = 0;
+  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "c1", dataVersion: 1, data: { value: 0.5 } }] }).ok).toBe(true);
+  for (let x = 1; x <= 3; x++) {
+    const frame = createFrame(x, 0, 1000, 1000);
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "c1", props: { frame } }] }).ok).toBe(true);
+  }
+  expect(validated).toEqual([0.5]);
+});

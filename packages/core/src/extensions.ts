@@ -80,7 +80,10 @@ export interface CustomElementDefinition {
   frameConstraint?: CustomElement["frameConstraint"];
   /** 一覧に表示する短い要約。保存データと独立に、その拡張が解釈できる版だけに呼ぶ。 */
   summarize?: (data: JsonValue) => JsonValue;
-  /** 同じデータに同じ結果を返す純粋な関数にする。凍結済みの要素ごとに結果を覚え、編集のたびには呼ばない。 */
+  /**
+   * Make it a pure function that returns the same result for the same data. The registry remembers the result for frozen
+   * data, and does not call it again when an element is moved or the data is otherwise kept.
+   */
   validate?: (data: JsonValue) => readonly string[];
   /** 旧版から現在版へ移行する。渡す値は凍結済みで、戻り値を改めて検証する。 */
   migrate?: (data: JsonValue, from: number) => JsonValue;
@@ -148,6 +151,12 @@ export class ExtensionRegistry {
   readonly #hooks: readonly ExtensionHook[];
   /** 凍結済みの独自要素ごとの検証結果。登録は変わらず、データも変わらないので、編集のたびに検証し直さない。 */
   readonly #elementDiagnostics = new WeakMap<CustomElement, readonly Diagnostic[]>();
+  /**
+   * The result of checking frozen data against a definition: the messages of validate, or undefined when the data does
+   * not fit the schema. Moving an element keeps its data object, and checking a large data set took tens of milliseconds.
+   * Only the data of snapshot elements is recorded, because it cannot change.
+   */
+  readonly #dataChecks = new WeakMap<object, { definition: CustomElementDefinition; messages: readonly string[] | undefined }>();
   constructor(options: ExtensionOptions = {}) {
     const add = <T>(map: Map<string, T>, name: string, value: T) => {
       if (!/^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name) || map.has(name)) throw new Error(`Invalid or duplicate extension name: ${name}`);
@@ -343,11 +352,19 @@ export class ExtensionRegistry {
       ];
     if (definition.frameConstraint && definition.frameConstraint !== element.frameConstraint)
       return [problem("extension-frame", "The frame constraint does not match the extension.", element.id)];
-    return checkValue(definition.schema, element.data)
-      ? (definition.validate?.(freezeSnapshot(copyJson(element.data))) ?? []).map((message) =>
-          problem("extension-data", message, element.id),
-        )
+    const messages = this.#checkData(definition, element);
+    return messages
+      ? messages.map((message) => problem("extension-data", message, element.id))
       : schemaErrors(definition.schema, element.data, "extension-data", ["elements", element.id, "data"]);
+  }
+  #checkData(definition: CustomElementDefinition, element: CustomElement): readonly string[] | undefined {
+    const data = element.data;
+    const frozen = data !== null && typeof data === "object" && (isSnapshot(element) || this.#dataChecks.has(data)) ? data : undefined;
+    const cached = frozen && this.#dataChecks.get(frozen);
+    if (cached && cached.definition === definition) return cached.messages;
+    const messages = checkValue(definition.schema, data) ? [...(definition.validate?.(freezeSnapshot(copyJson(data))) ?? [])] : undefined;
+    if (frozen) this.#dataChecks.set(frozen, { definition, messages: messages && Object.freeze(messages) });
+    return messages;
   }
   check(before: Deck, after: Deck, operations: readonly Operation[]): Diagnostic[] {
     const out = this.diagnostics(after);
