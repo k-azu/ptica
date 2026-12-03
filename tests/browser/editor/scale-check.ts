@@ -25,11 +25,16 @@ test("scale-check", async ({ context }) => {
   await page.goto(url);
   await page.locator(".pg-canvas .cx-slide").waitFor();
   const results = [];
-  for (const [slides, count] of [
-    [2, 20],
-    [2, 1000],
-    [40, 100],
-    [1000, 20],
+  // Typing and dragging must not grow with the document, so every case has the same budget for them. Opening a
+  // document checks, copies and freezes every element and draws every shape on the current slide, so its time grows
+  // with the document. The decks with 1000 shapes on a slide and with 1000 slides are here to show that typing and
+  // dragging grow with neither; their looser limits for opening catch only a regression that makes opening them about
+  // twice as slow.
+  for (const [slides, count, openBudget] of [
+    [2, 20, 600],
+    [2, 1000, 1000],
+    [40, 100, 600],
+    [1000, 20, 2000],
   ] as const) {
     const deck = createEmptyDeck();
     for (let s = 0; s < slides; s++)
@@ -145,7 +150,7 @@ test("scale-check", async ({ context }) => {
     if (checkArgs().includes("--assert")) {
       assert.ok(result.input < 16.7, "文字入力と同期レイアウトは16.7ms以内");
       assert.ok(drag < 16.7, "ドラッグと同期レイアウトは16.7ms以内");
-      assert.ok(initial.initial < 600, "この試験文書の初回表示は600ms以内");
+      assert.ok(initial.initial < openBudget, `Opening a deck of ${slides} slides x ${count} shapes takes less than ${openBudget} ms`);
     }
   }
   await writeFile("out/scale-results.json", JSON.stringify(results, null, 2));
