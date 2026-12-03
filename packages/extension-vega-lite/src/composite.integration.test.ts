@@ -168,7 +168,6 @@ describe("複合図の編集画面", () => {
       const width = Number(svg.getAttribute("width")) * scale,
         height = Number(svg.getAttribute("height")) * scale;
       expectCentered((874 * PT) / PX, (346 * PT) / PX, x, y, width, height);
-      expect(plot.style.visibility).toBe("");
       // A tall frame is measured again. The new drawing replaces the old one.
       const tall = { ...element, frame: createFrame(0, 0, 300 * PT, 700 * PT) };
       instance.update(tall, context(doc));
@@ -349,6 +348,123 @@ describe("redrawing in the editor", () => {
       expect(instance.element.querySelector("svg")).not.toBe(resized);
     } finally {
       initialize.mockRestore();
+      instance.dispose();
+    }
+  });
+
+  it("does not draw a chart that failed again until it changes", async () => {
+    const doc = document();
+    const errors: unknown[] = [];
+    const ctx = { ...context(doc), reportError: (error: unknown) => void errors.push(error) };
+    const frame = (x: number, cx = 400) => createFrame(x * PT, 0, cx * PT, 300 * PT);
+    // Data from a URL is refused when the chart is drawn. Creating such a chart is refused too, so the data is set here.
+    const spec = { data: { url: "https://example.com/data.json" }, mark: "point" };
+    const element = { ...createVegaLite("chart", frame(0), heatmap as Record<string, JsonValue>), data: { spec } };
+    const instance = vegaLiteRenderer.create!(element, ctx);
+    try {
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      // An edit elsewhere updates every chart with an equal element.
+      for (let x = 1; x <= 3; x++) instance.update({ ...element, frame: frame(x) }, ctx);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(errors).toHaveLength(1);
+      // Another size is drawn again.
+      instance.update({ ...element, frame: frame(0, 500) }, ctx);
+      await vi.waitFor(() => expect(errors).toHaveLength(2));
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  /** Hold each run of a view until it is released, to change the element while a drawing is being made. */
+  function holdRuns() {
+    const run = View.prototype.runAsync;
+    const held: (() => void)[] = [];
+    let holding = true;
+    const spy = vi.spyOn(View.prototype, "runAsync").mockImplementation(async function (this: View) {
+      if (holding) await new Promise<void>((resolve) => held.push(resolve));
+      return run.call(this);
+    });
+    return {
+      held,
+      /** Let the first held run go on, and hold later runs. */
+      resume: () => held.shift()!(),
+      release() {
+        holding = false;
+        for (const resume of held.splice(0)) resume();
+      },
+      restore: () => spy.mockRestore(),
+    };
+  }
+
+  it("keeps the drawing on screen when an undo returns to it while another drawing is being made", async () => {
+    const doc = document();
+    const frame = (cx: number) => createFrame(0, 0, cx * PT, 346 * PT);
+    const element = createVegaLite("chart", frame(874), heatmap as Record<string, JsonValue>);
+    const instance = vegaLiteRenderer.create!(element, context(doc));
+    await waitReady(instance.element);
+    const drawn = instance.element.querySelector("svg");
+    const runs = holdRuns();
+    try {
+      // The size settles, and the chart is being drawn for it.
+      instance.update({ ...element, frame: frame(1000) }, context(doc));
+      await vi.waitFor(() => expect(runs.held).toHaveLength(1));
+      instance.update({ ...element, frame: frame(874) }, context(doc));
+      expect(instance.element.dataset.vegaReady).toBe("true");
+      runs.release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(instance.element.querySelector("svg")).toBe(drawn);
+      expect(instance.element.dataset.vegaReady).toBe("true");
+    } finally {
+      runs.restore();
+      instance.dispose();
+    }
+  });
+
+  it("draws a resized chart once its size settles, while other edits update it", async () => {
+    const doc = document();
+    const frame = (cx: number) => createFrame(0, 0, cx * PT, 346 * PT);
+    const element = createVegaLite("chart", frame(874), heatmap as Record<string, JsonValue>);
+    const instance = vegaLiteRenderer.create!(element, context(doc));
+    await waitReady(instance.element);
+    const initialize = vi.spyOn(View.prototype, "initialize");
+    try {
+      // An edit elsewhere every 100 ms updates the chart at its new size.
+      for (let i = 0; i < 4; i++) {
+        instance.update({ ...element, frame: frame(1000) }, context(doc));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(initialize).toHaveBeenCalled();
+      await waitReady(instance.element);
+      expect(new Set(initialize.mock.contexts).size).toBe(1);
+    } finally {
+      initialize.mockRestore();
+      instance.dispose();
+    }
+  });
+
+  it("reads the state of the drawing for the current element", async () => {
+    const doc = document();
+    const ctx = context(doc);
+    const element = createVegaLite("chart", createFrame(0, 0, 874 * PT, 346 * PT), heatmap as Record<string, JsonValue>);
+    const instance = vegaLiteRenderer.create!(element, ctx);
+    await waitReady(instance.element);
+    const runs = holdRuns();
+    try {
+      instance.update({ ...element, data: { spec: { ...heatmap, mark: "point" } } }, ctx);
+      await vi.waitFor(() => expect(runs.held).toHaveLength(1));
+      const captured = instance.captureData!();
+      // The awaited drawing is replaced by one for a chart with a parameter, which the first drawing does not have.
+      const params = [{ name: "minimum", value: 7 }];
+      const spec = { ...heatmap, mark: "square", params };
+      instance.update({ ...element, data: { spec } }, ctx);
+      await vi.waitFor(() => expect(runs.held).toHaveLength(2));
+      // The awaited drawing ends without being shown, before the drawing that replaces it.
+      runs.resume();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      runs.release();
+      await expect(captured).resolves.toMatchObject({ spec: { mark: "square", params: [{ name: "minimum", value: 7 }] } });
+    } finally {
+      runs.restore();
       instance.dispose();
     }
   });

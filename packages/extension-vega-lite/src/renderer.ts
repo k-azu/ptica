@@ -196,16 +196,19 @@ export const vegaLiteRenderer: CustomRenderer = {
       generation = 0,
       shownData: unknown,
       dataKey = "";
-    // The drawing on screen, and the drawing being made. Each records the settings, data and frame size it is drawn for.
+    // Each drawing records the settings, data and frame size it is for: the drawing on screen, the drawing being made,
+    // the drawing that failed, and the size a resize waits to settle at.
     type Drawing = { key: string; dataKey: string; cx: number; cy: number };
-    let shown: Drawing | undefined, requested: Drawing | undefined;
+    let shown: Drawing | undefined, requested: Drawing | undefined, failed: Drawing | undefined, waiting: Drawing | undefined;
     let settle: ReturnType<typeof setTimeout> | undefined;
-    // フォントの読み込みを待つ間に取得を求められたら、描画を待ってから状態を返す。
+    // When the state is asked for while fonts load, it is returned after the drawing.
     let pending: Promise<void> = Promise.resolve();
     let resized: MutationObserver | undefined;
     /** Lay out the drawing on screen, drawn for the frame size `size`, stretched to fill `frame`. */
-    const layout = (frame: { cx: number; cy: number }, size = frame) => {
+    const layout = (frame: { cx: number; cy: number }, drawn = frame) => {
       const scale = 9525 * latest.scale;
+      // A drawing for an empty frame cannot be stretched, so it is shown at the frame size until it is drawn again.
+      const size = drawn.cx > 0 && drawn.cy > 0 ? drawn : frame;
       Object.assign(chart.style, {
         width: `${size.cx / 9525}px`,
         height: `${size.cy / 9525}px`,
@@ -215,6 +218,15 @@ export const vegaLiteRenderer: CustomRenderer = {
             ? `scale(${scale})`
             : `scale(${(scale * frame.cx) / size.cx}, ${(scale * frame.cy) / size.cy})`,
       });
+    };
+    /** Stop the drawing being made and the wait for a resize to settle. */
+    const cancel = () => {
+      if (requested) {
+        generation++;
+        requested = undefined;
+      }
+      clearTimeout(settle);
+      settle = waiting = undefined;
     };
     const update = (next: CustomElement, ctx: CustomRenderContext) => {
       current = next;
@@ -235,50 +247,52 @@ export const vegaLiteRenderer: CustomRenderer = {
       };
       const same = (a: Drawing | undefined, size = true) =>
         a?.key === wanted.key && a.dataKey === wanted.dataKey && (!size || (a.cx === wanted.cx && a.cy === wanted.cy));
-      if (same(requested)) {
-        // Already drawn, or being drawn, for this element.
-        if (requested === shown) {
-          clearTimeout(settle);
-          settle = undefined;
-          host.dataset.vegaReady = "true";
-        }
+      if (same(shown)) {
+        // The drawing on screen is right, also after an undo while another drawing was being made.
+        cancel();
+        host.dataset.vegaReady = "true";
         return;
       }
-      clearTimeout(settle);
-      settle = undefined;
+      // The drawing is being made, failed, or waits for its size to settle. Other edits update every chart.
+      if (same(requested) || same(failed) || same(waiting)) return;
+      cancel();
       if (!same(shown, false)) {
         redraw(next);
         return;
       }
       // Drawing a large chart takes up to a second. While its frame is resized, the drawing on screen is stretched, and the
       // chart is drawn again once its size has not changed for a moment.
-      generation++;
-      requested = shown;
+      waiting = wanted;
       host.dataset.vegaReady = "false";
       settle = setTimeout(() => {
-        settle = undefined;
+        settle = waiting = undefined;
         if (!disposed) redraw(current);
       }, RESIZE_SETTLE_MS);
     };
     const redraw = (next: CustomElement) => {
       const token = ++generation;
+      failed = undefined;
       requested = { key: JSON.stringify([latest.interactive, latest.theme]), dataKey, cx: next.frame.cx, cy: next.frame.cy };
       const drawing = requested;
       host.dataset.vegaReady = "false";
-      // 未読込のフォントで測った寸法で配置しないよう、読み込みを待ってから描く。読み込み後に作り直すと操作の状態が消える。
+      // Wait for fonts, so that the drawing is not measured with fonts that have not loaded. Drawing again after they load
+      // would lose the state of the interaction.
       pending = loadFonts(latest.document, next, latest.theme)
         .then(() => (!disposed && token === generation ? draw(next, token, drawing) : undefined))
         .catch((error: unknown) => {
-          if (!disposed && token === generation) fail(error);
+          if (!disposed && token === generation) fail(error, drawing);
         });
     };
-    const fail = (error: unknown) => {
+    const fail = (error: unknown, drawing: Drawing) => {
       host.dataset.vegaReady = "false";
       shown = requested = undefined;
+      failed = drawing;
       view?.finalize();
       view = undefined;
       resized?.disconnect();
+      resized = undefined;
       layout(current.frame);
+      chart.style.background = "";
       plot.style.transform = "";
       plot.textContent = `グラフを表示できません: ${String(error)}`;
       bindings.replaceChildren();
@@ -293,6 +307,8 @@ export const vegaLiteRenderer: CustomRenderer = {
       const created = createView(next, target, targetBindings, ctx.interactive, ctx.theme);
       const active = created.view;
       active.tooltip((_handler, _event, _item, value) => {
+        // A drawing that is not on screen, such as one cancelled and finalized, leaves the tooltip alone.
+        if (view !== active) return;
         tooltip.textContent =
           value == null
             ? ""
@@ -304,6 +320,7 @@ export const vegaLiteRenderer: CustomRenderer = {
         tooltip.style.display = value == null ? "none" : "block";
       });
       for (const warning of created.warnings) ctx.reportWarning?.(`Vega-Lite: ${warning}`);
+      let observer: MutationObserver | undefined;
       try {
         await active.runAsync();
         if (disposed || token !== generation) {
@@ -313,19 +330,18 @@ export const vegaLiteRenderer: CustomRenderer = {
         if (created.composite) {
           const svg = target.querySelector("svg");
           if (!svg) throw new Error("Cannot measure chart dimensions.");
-          // 操作による絞り込みなどで図の寸法が変わったら、配置し直して枠に収める。
+          // When an interaction such as filtering changes the size of the drawing, place it again to fit the frame.
           const place = () => {
             const p = placement(next, { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) });
             target.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.scale})`;
           };
           place();
-          resized?.disconnect();
           const Observer = ctx.document.defaultView?.MutationObserver;
           if (Observer) {
-            resized = new Observer(() => {
+            observer = new Observer(() => {
               if (!disposed && view === active) place();
             });
-            resized.observe(svg, { attributes: true, attributeFilter: ["width", "height"] });
+            observer.observe(svg, { attributes: true, attributeFilter: ["width", "height"] });
           }
         }
       } catch (error) {
@@ -334,12 +350,15 @@ export const vegaLiteRenderer: CustomRenderer = {
       }
       view?.finalize();
       view = active;
+      resized?.disconnect();
+      resized = observer;
       plot.replaceWith(target);
       plot = target;
       bindings.replaceChildren(targetBindings);
       shown = drawing;
+      requested = undefined;
       layout(current.frame, shown);
-      // 単一ビューと同じく、余白にも図の背景を出す。
+      // Show the chart background in the margins too, as a single view does.
       chart.style.background = created.composite ? (active.background() ?? "") : "";
       host.dataset.vegaReady = "true";
     };
@@ -348,12 +367,22 @@ export const vegaLiteRenderer: CustomRenderer = {
       element: host,
       update,
       async captureData() {
-        await pending;
+        // Read the drawing for the current element. A resize that has not settled is drawn now, and a drawing that is
+        // replaced while it is awaited is followed by the next one.
+        if (settle) {
+          clearTimeout(settle);
+          settle = waiting = undefined;
+          redraw(current);
+        }
+        for (let awaited: Promise<void> | undefined; awaited !== pending; ) {
+          awaited = pending;
+          await awaited;
+        }
         const active = view,
           token = generation;
-        if (!active || disposed) throw new Error("Chart is not visible.");
+        if (!active || disposed || requested || shown?.dataKey !== dataKey) throw new Error("Chart is not visible.");
         await active.runAsync();
-        if (disposed || generation !== token) throw new Error("The chart changed while reading its state.");
+        if (disposed || generation !== token || view !== active) throw new Error("The chart changed while reading its state.");
         return captureVegaLiteData(current.data as unknown as VegaLiteData, active) as unknown as JsonValue;
       },
       dispose() {
