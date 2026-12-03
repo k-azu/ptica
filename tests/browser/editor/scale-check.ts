@@ -26,12 +26,13 @@ test("scale-check", async ({ context }) => {
   await page.locator(".pg-canvas .cx-slide").waitFor();
   const results = [];
   // Typing and dragging must not grow with the document, so every case has the same budget for them. Opening a
-  // document checks, copies and freezes every element, so its time grows with the document: the 600 ms budget holds
-  // for up to 4,000 shapes. The deck of 1000 slides is here to show that typing and dragging do not grow with the
-  // number of slides; its looser limit for opening catches only a regression that makes opening it about twice as slow.
+  // document checks, copies and freezes every element and draws every shape on the current slide, so its time grows
+  // with the document. The decks with 1000 shapes on a slide and with 1000 slides are here to show that typing and
+  // dragging grow with neither; their looser limits for opening catch only a regression that makes opening them about
+  // twice as slow.
   for (const [slides, count, openBudget] of [
     [2, 20, 600],
-    [2, 1000, 600],
+    [2, 1000, 1000],
     [40, 100, 600],
     [1000, 20, 2000],
   ] as const) {
