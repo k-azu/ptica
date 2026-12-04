@@ -20,6 +20,19 @@ const uniformColor = (values: Color[]): Color | undefined => {
 
 /** 全体・スライドの要約に値を含める独自要素のデータの大きさの上限（JSONの文字数）。要素を指定した読み取りでは省略しない。 */
 const CUSTOM_DATA_LIMIT = 4000;
+/**
+ * The length of each frozen data value of a custom element in JSON. The reader reads only documents of the Editor, whose
+ * values are frozen copies, and a move of an element keeps its data, so a large chart is written out once.
+ */
+const dataLengths = new WeakMap<object, number>();
+function dataLength(data: unknown): number {
+  if (typeof data !== "object" || data === null || !Object.isFrozen(data)) return JSON.stringify(data).length;
+  const known = dataLengths.get(data);
+  if (known !== undefined) return known;
+  const length = JSON.stringify(data).length;
+  dataLengths.set(data, length);
+  return length;
+}
 
 /**
  * 要約では既定値の項目を省く（読み取りは会話に残り、毎ターン送り直すため）。省いた項目の値は次のとおりで、
@@ -155,13 +168,13 @@ export function readPoints(
     }
     if (el.type === "custom") {
       // 拡張の値はsetCustomDataにそのまま渡せる。全体・スライドの要約で大きい値を省いたときは、読み方を示す。
-      const data = JSON.stringify(el.data);
+      const chars = fullData ? 0 : dataLength(el.data);
       result.custom = {
         extension: el.extension,
         dataVersion: el.dataVersion,
-        ...(fullData || data.length <= CUSTOM_DATA_LIMIT
+        ...(chars <= CUSTOM_DATA_LIMIT
           ? { data: el.data }
-          : { dataChars: data.length, read: { tool: "read_deck", arguments: { elementIds: [el.id] } } }),
+          : { dataChars: chars, read: { tool: "read_deck", arguments: { elementIds: [el.id] } } }),
       };
     }
     if (el.type === "shape") {

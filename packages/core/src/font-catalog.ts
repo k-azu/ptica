@@ -3,6 +3,7 @@
 
 import type { Deck, Theme } from "./drawing-view.ts";
 import { fontFamilyNames } from "./font-names.ts";
+import { isSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
 /** 標準で入っている環境。office は Windows・macOS とも Office に付属する（クラウドフォントを含む）。 */
@@ -115,7 +116,44 @@ export function extendFontCatalog(
 
 type Path = (string | number)[];
 
-/** 文書で名前を指定しているフォントと、最初に現れる場所。テーマのフォントも含める。 */
+/** Fonts named in a frozen slide, master or layout, with paths from it. Unchanged parts of a new version reuse them. */
+const partFonts = new WeakMap<object, Map<string, Path>>();
+
+/** The fonts named in a slide, master or layout, with the first place of each, relative to it. */
+function fontsIn(part: object): Map<string, Path> {
+  const cached = partFonts.get(part);
+  if (cached) return cached;
+  const found = new Map<string, Path>();
+  // Only font references (FontRef) have kind "name". Values of the host (metadata and the data of custom elements) are
+  // not formatting of the document, so they are skipped.
+  const walk = (value: unknown, path: Path): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => {
+        walk(item, [...path, i]);
+      });
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    const record = value as Record<string, unknown>;
+    if (record.kind === "name" && typeof record.value === "string" && Object.keys(record).length === 2) {
+      if (!found.has(record.value)) found.set(record.value, path);
+      return;
+    }
+    for (const [key, child] of Object.entries(record)) {
+      if (key === "metadata" || key === "theme" || (key === "data" && record.type === "custom")) continue;
+      walk(child, [...path, key]);
+    }
+  };
+  walk(part, []);
+  if (isSnapshot(part)) partFonts.set(part, found);
+  return found;
+}
+
+/**
+ * The fonts that the document names, with the first place of each, including the fonts of its themes. The fonts of
+ * each frozen slide, master and layout are found once, so checking a new version of a large document takes little
+ * time.
+ */
 export function documentFonts(deck: Deck): Map<string, Path> {
   const found = new Map<string, Path>();
   const add = (name: string, path: Path) => {
@@ -129,26 +167,10 @@ export function documentFonts(deck: Deck): Map<string, Path> {
   deck.masters?.forEach((master, i) => {
     if (master.theme) theme(master.theme, ["masters", i, "theme"]);
   });
-  // 名前のフォントの参照（FontRef）だけが kind:"name" を持つ。利用側の値（metadata・独自要素のdata）は文書の書式ではないので見ない。
-  const walk = (value: unknown, path: Path): void => {
-    if (Array.isArray(value)) {
-      value.forEach((item, i) => {
-        walk(item, [...path, i]);
-      });
-      return;
-    }
-    if (typeof value !== "object" || value === null) return;
-    const record = value as Record<string, unknown>;
-    if (record.kind === "name" && typeof record.value === "string" && Object.keys(record).length === 2) {
-      add(record.value, path);
-      return;
-    }
-    for (const [key, child] of Object.entries(record)) {
-      if (key === "metadata" || key === "theme" || (key === "data" && record.type === "custom")) continue;
-      walk(child, [...path, key]);
-    }
-  };
-  for (const key of ["slides", "masters", "masterLayouts"] as const) walk(deck[key] ?? [], [key]);
+  for (const key of ["slides", "masters", "masterLayouts"] as const)
+    (deck[key] ?? []).forEach((part, i) => {
+      for (const [name, path] of fontsIn(part)) if (!found.has(name)) found.set(name, [key, i, ...path]);
+    });
   return found;
 }
 
