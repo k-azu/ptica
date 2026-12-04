@@ -28,7 +28,7 @@ import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { encodeProject } from "./project.ts";
 import { projectFormat } from "./project-format.ts";
-import { decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
+import { acceptWithImages, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import type { Reply, Request, Snapshot } from "./protocol.ts";
 import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
@@ -106,15 +106,45 @@ async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
  * keep its version, and whose unsaved edits would meet the written file. `action` names the command, such as "export to".
  * A file of `anyName` may have another extension, but not the one of slide documents of another kind.
  */
-function checkOutput(target: vscode.Uri, extension: string, action: string, anyName = false): void {
+async function checkOutput(target: vscode.Uri, extension: string, action: string, anyName = false): Promise<void> {
   const path = target.path.toLowerCase();
   const Action = `${action[0]!.toUpperCase()}${action.slice(1)}`;
   if (!anyName && !path.endsWith(extension)) throw new Error(`${Action} a ${extension} file.`);
   // The slide editor opens these files, and reads only their formats.
   const slides = path.endsWith(".ptica.json") ? ".ptica.json" : path.endsWith(".ptica") ? ".ptica" : undefined;
   if (slides && slides !== extension) throw new Error(`${Action} a ${extension} file that is not a ${slides} document.`);
-  if (documents.has(target.toString()))
+  // A renamed document waits in its tab to open at the path, with its history.
+  const waiting = [...renamedDocuments].filter(([, entry]) => entry.confirmed).map(([key]) => vscode.Uri.parse(key));
+  if ((await documentAt(target)) || (await fileOf(target, waiting)))
     throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or ${action} another file.`);
+}
+/** The open document whose file is at the target, also under other letter cases on a file system that ignores them. */
+async function documentAt(target: vscode.Uri): Promise<OpenDocument | undefined> {
+  const models = [...documents.values()];
+  const uri = await fileOf(
+    target,
+    models.map((model) => model.document.uri),
+  );
+  return uri && models.find((model) => model.document.uri === uri);
+}
+/**
+ * The URI that names the file at the target: the same URI, or one whose names differ only in case where the file system
+ * finds the file under the target's names and does not list them.
+ */
+async function fileOf(target: vscode.Uri, uris: readonly vscode.Uri[]): Promise<vscode.Uri | undefined> {
+  const exact = uris.find((uri) => uri.toString() === target.toString());
+  if (exact) return exact;
+  for (const uri of uris) {
+    if (uri.scheme !== target.scheme || uri.authority !== target.authority || listedFrom(target.path, uri.path) === undefined) continue;
+    if (await existsAs(target, uri)) continue;
+    try {
+      await vscode.workspace.fs.stat(target);
+      return uri;
+    } catch (error) {
+      if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+    }
+  }
+  return undefined;
 }
 /**
  * Whether a file is at the path with the letter cases of its names, from the first name that differs from the other
@@ -800,8 +830,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             model.restoringHistory = false;
             model.autoSave?.changed();
             postFileState(model);
-            // A change on disk that the document at the old path had not read yet.
-            document.onChangedOnDisk();
+            // A change on disk that the document at the old path had not read yet. A file that did not change is not read
+            // again.
+            if (document.changedOnDisk) document.onChangedOnDisk();
           });
       },
       saveCustomDocument: async (document, token) => {
@@ -966,7 +997,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!registry.list().some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
     const target = output instanceof vscode.Uri ? output : await vscode.window.showSaveDialog({ filters: { JSON: ["json"] } });
     if (!target) return;
-    checkOutput(target, ".json", "export to");
+    await checkOutput(target, ".json", "export to");
     await assertReady(model);
     const result = await registry.export(id, model.session.editor.deck);
     await vscode.workspace.fs.writeFile(target, result.data);
@@ -997,7 +1028,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
-    checkOutput(target, ".ptica", "import into");
+    await checkOutput(target, ".ptica", "import into");
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
@@ -1432,7 +1463,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       throw new Error("Invalid output data.");
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", input.name) });
     if (!target) return false;
-    checkOutput(target, input.name.slice(input.name.lastIndexOf(".")), "save to", true);
+    await checkOutput(target, input.name.slice(input.name.lastIndexOf(".")), "save to", true);
     await vscode.workspace.fs.writeFile(target, new Uint8Array(input.data));
     return true;
   }
@@ -1522,16 +1553,7 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   }
   await assertReady(model);
   const proposal = await model.session.prepareProposal(id, model.measure);
-  // The images object of a version is shared with the versions of the document, so it is not changed.
-  const before = model.images;
-  const added = Object.assign(Object.create(null), before, imagesFor(model, proposal.preview!));
-  model.images = added;
-  try {
-    await model.session.accept(id, model.measure);
-  } catch (error) {
-    if (model.images === added) model.images = before;
-    throw error;
-  }
+  await acceptWithImages(model, imagesFor(model, proposal.preview!), () => model.session.accept(id, model.measure));
   pruneStagedImages(model);
   broadcast(model);
   return true;
@@ -1554,11 +1576,11 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     }));
   if (!target) return;
   await assertReady(model);
-  if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
+  if (kind === "ptica" && model.document.extension === ".ptica" && (await documentAt(target)) === model) {
     if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
     return;
   }
-  checkOutput(target, `.${kind}`, "export to");
+  await checkOutput(target, `.${kind}`, "export to");
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.

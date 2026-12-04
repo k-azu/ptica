@@ -129,6 +129,26 @@ async function checkExportOverOpenDocument(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("ptica.exportDocument", target);
   assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an export over another open document is refused");
   assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the other document stays as it is");
+  // A name that differs only in case names the same file where the file system ignores case, and another file elsewhere.
+  const variant = vscode.Uri.joinPath(root, "slides", "Export-Target.ptica");
+  const ignoresCase = await vscode.workspace.fs.stat(variant).then(
+    () => true,
+    () => false,
+  );
+  const beforeVariant = api.errors().length;
+  await vscode.commands.executeCommand("ptica.exportDocument", variant);
+  if (ignoresCase) {
+    assert.match(
+      api.errors().slice(beforeVariant).join("\n"),
+      /is open in an editor/,
+      "an export over an open document under other cases is refused",
+    );
+    assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes);
+  } else {
+    assert.deepEqual(api.errors().slice(beforeVariant), [], "a name that differs in case from an open document is another file");
+    assert.equal(loadDocument(await vscode.workspace.fs.readFile(variant)).deck.slides[0]!.id, "source-slide");
+    await vscode.workspace.fs.delete(variant);
+  }
   // The editor of .ptica.json documents reads JSON text, so an archive is not exported under that name, nor a PPTX
   // under the name of a slide document, nor KPI JSON under the name of a .ptica.json document.
   const json = vscode.Uri.joinPath(root, "slides", "export-target.ptica.json");
@@ -162,6 +182,33 @@ async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
   assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an import over an open document is refused");
   assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the open document stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // A renamed document waits in its tab behind another editor to open at the new path with its history, which would
+  // take the place of the imported file.
+  const waiting = vscode.Uri.joinPath(root, "slides", "waiting.ptica");
+  const renamed = vscode.Uri.joinPath(root, "slides", "waiting-renamed.ptica");
+  const waitingBytes = saveDocument(open, {});
+  await vscode.workspace.fs.writeFile(waiting, waitingBytes);
+  await vscode.commands.executeCommand("vscode.openWith", waiting, "ptica.archive");
+  const front = vscode.Uri.joinPath(root, "front-of-waiting.txt");
+  await vscode.workspace.fs.writeFile(front, new TextEncoder().encode("in front"));
+  await vscode.window.showTextDocument(front, { preview: false });
+  const rename = new vscode.WorkspaceEdit();
+  rename.renameFile(waiting, renamed);
+  assert.ok(await vscode.workspace.applyEdit(rename));
+  const tabAt = (uri: vscode.Uri) =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+  for (let i = 0; i < 100 && !tabAt(renamed); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(tabAt(renamed) && !api.document(renamed), "the renamed document waits in its tab");
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, renamed);
+  assert.match(
+    api.errors().slice(errors).join("\n"),
+    /waiting-renamed\.ptica is open in an editor/,
+    "an import into the path of a waiting document is refused",
+  );
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(renamed)), waitingBytes, "the renamed file stays as it is");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   // The import writes a .ptica archive, which the slide editor does not open under a .ptica.json name.
   const json = vscode.Uri.joinPath(root, "slides", "imported.ptica.json");

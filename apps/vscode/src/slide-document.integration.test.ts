@@ -75,6 +75,18 @@ it("keeps added images through undo and redo, and restores them from the saved f
   expect(loadDocument(files.get(path.toString())!)).toEqual(doc.data);
 });
 
+it("reports a change on disk after an open only when the file changed since the history or the backup", async () => {
+  const { doc, storage, files, path, changed, bytes } = await setup();
+  doc.edit(changed("unsaved edit"), {});
+  const history = doc.captureHistory();
+  const backup = await doc.backup(uri("/backup"));
+  // The extension reads the file again after it replays the history of a document with such a change.
+  expect((await SlideDocument.open(path, bytes, storage, archiveFormat(), { history })).changedOnDisk).toBe(false);
+  expect((await SlideDocument.open(path, bytes, storage, archiveFormat(), { backup: files.get(backup.id)! })).changedOnDisk).toBe(false);
+  const pulled = saveDocument(changed("from Git"), {});
+  expect((await SlideDocument.open(path, pulled, storage, archiveFormat(), { history })).changedOnDisk).toBe(true);
+});
+
 it("restores an unsaved document from its backup without writing the file", async () => {
   const { doc, changed, files, storage, path, bytes } = await setup();
   doc.edit(changed("未保存"), {});

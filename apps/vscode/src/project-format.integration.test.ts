@@ -184,6 +184,27 @@ it("keeps the line breaks and the byte order mark of the file, as a text editor 
   expect(new TextDecoder().decode(plain)).not.toContain("\r");
 });
 
+it("keeps the line breaks and the byte order mark of a file that does not open when a backup restores the document", async () => {
+  const { files, storage, assets, path, text } = await setup();
+  const windows = new TextEncoder().encode(`\uFEFF${text.replaceAll("\n", "\r\n")}`);
+  files.set(path.path, windows);
+  const doc = await SlideDocument.open(path, windows, storage, projectFormat(assets));
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "unsaved";
+  doc.edit(deck, doc.data.images);
+  const backup = await doc.backup(uri("/backup"));
+  // Git removes an image file while VS Code is closed, so only the backup opens.
+  files.delete("/slides/assets/legacy.bin");
+  const restored = await SlideDocument.open(path, windows, storage, projectFormat(assets), {
+    backup: files.get(new URL(backup.id).pathname)!,
+  });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  await restored.save();
+  const saved = files.get(path.path)!;
+  expect([...saved.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  expect(new TextDecoder().decode(saved).replaceAll("\r\n", "")).not.toContain("\n");
+});
+
 it("reports a text over the limit before it builds its line breaks, and a text longer than a string can be", async () => {
   const { files, storage, assets, path, text } = await setup();
   const windows = new TextEncoder().encode(text.replaceAll("\n", "\r\n"));

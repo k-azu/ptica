@@ -117,7 +117,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     maxFileBytes: maxTextBytes,
     async load(uri, bytes) {
       home = folder(uri);
-      return (await read(uri, bytes, {}, true)).data;
+      return (await read(uri, bytes, {}, bytes)).data;
     },
     accept(_uri, data) {
       pending.get(data)?.();
@@ -168,10 +168,10 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       }
       return packBackup(new TextEncoder().encode(encodeProject(data.deck, paths)), images, hashed);
     },
-    async restore(uri, bytes) {
+    async restore(uri, bytes, file) {
       home = folder(uri);
       const backup = unpackBackup(bytes);
-      return read(uri, backup.text, backup.images, false, backup.files);
+      return read(uri, backup.text, backup.images, file, backup.files);
     },
     async changed(uri, data, changedFiles) {
       const here = folder(uri);
@@ -209,13 +209,14 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
   /**
    * The data of a text, with the given images and the others from their files. `hashes` holds the SHA-256 of the files
    * that held given images. Such a file that holds them still is used by the data, and one that changed makes the data
-   * outdated. A file that is gone is written again by a save.
+   * outdated. A file that is gone is written again by a save. The line breaks and the byte order mark of `file`, the
+   * bytes of the document's file, are kept once the document takes the data.
    */
   async function read(
     uri: Uri,
     bytes: Uint8Array,
     given: Record<string, Uint8Array> = {},
-    file = false,
+    file?: Uint8Array,
     hashes: Record<string, string> = {},
   ): Promise<{ data: DocumentData; outdated: boolean }> {
     const { deck, images: paths } = decodeProjectFile(decodeText(bytes));
@@ -245,7 +246,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
         known.set(id, entry);
         stale.delete(entry.path);
       }
-      if (file) remember(bytes);
+      if (file) remember(file);
     });
     return { data: result, outdated };
   }

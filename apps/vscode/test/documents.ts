@@ -312,6 +312,20 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("vscode.openWith", merged, "ptica.editor");
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // Export Slide Document writes a .ptica archive, also when its target is the file of the .ptica.json document itself.
+  const own = vscode.Uri.joinPath(root, "merge", "own.ptica.json");
+  const ownText = new TextEncoder().encode(encodeProject(onDisk));
+  await vscode.workspace.fs.writeFile(own, ownText);
+  await vscode.commands.executeCommand("vscode.openWith", own, "ptica.editor");
+  const ownErrors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.exportDocument", own);
+  assert.match(
+    api.errors().slice(ownErrors).join("\n"),
+    /Export to a \.ptica file/,
+    "an export to the document's own .ptica.json is refused",
+  );
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(own)), ownText);
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   // New documents are .ptica files. Existing .ptica.json documents open but are not created.
   const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");
   await assert.rejects(() => call("create_document", { path: "slides/新規.ptica.json" }), /ending in \.ptica\b/);

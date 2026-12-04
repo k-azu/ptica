@@ -53,9 +53,9 @@ export interface DocumentFormat {
   backup?(uri: Uri, data: DocumentData): Promise<Uint8Array>;
   /**
    * The data of a backup. `outdated` is set when files that the data uses changed since the backup was written, so that
-   * a save reports them.
+   * a save reports them. `file` holds the bytes of the file, also when they do not open, whose text style a save keeps.
    */
-  restore?(uri: Uri, bytes: Uint8Array): Promise<{ data: DocumentData; outdated: boolean }>;
+  restore?(uri: Uri, bytes: Uint8Array, file: Uint8Array): Promise<{ data: DocumentData; outdated: boolean }>;
   /**
    * Whether other files that the data uses, such as images, hold other bytes than when they were read or written.
    * `files` changed on disk. Without them, the sizes of the files are checked too.
@@ -302,7 +302,7 @@ export class SlideDocument implements CustomDocument {
       const backup = unpackBackup(typeof restore.backup === "function" ? await restore.backup() : restore.backup);
       header = backup.header;
       const payload = backup.payload;
-      if (format.restore && !isArchive(payload)) ({ data: restored, outdated } = await format.restore(uri, payload));
+      if (format.restore && !isArchive(payload)) ({ data: restored, outdated } = await format.restore(uri, payload, bytes));
       else restored = loadDocument(payload);
     } catch (error) {
       // A backup that cannot be read, such as one that refers to image files that are gone or one over the size limit.
@@ -349,6 +349,10 @@ export class SlideDocument implements CustomDocument {
   }
   get isDirty(): boolean {
     return this.#data !== this.#saved;
+  }
+  /** The file changed on disk since the version the document read, such as before a rename handed over its history. */
+  get changedOnDisk(): boolean {
+    return this.#changedOnDisk;
   }
   /** The size of the file as the document last read or wrote it. */
   get fileSize(): number {
