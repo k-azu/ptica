@@ -30,9 +30,12 @@ export function validateDeck(input: unknown, model: ModelValidation = coreValida
 }
 
 /**
- * 編集の後の検証。前の版が検証を通っていて、テーマ・アセットなどの共通設定が変わっていない前提で、
- * スキーマは変わったスライドだけを調べる（文書全体を調べるのと同じ結果になる）。意味の検証（IDの重複など）は軽いので全体に行う。
- * 文書全体の値が変わったときは validateDeck を使う。
+ * Validation after an edit. It assumes that the previous version passed validation and that shared settings, such as
+ * the theme and assets, did not change. The schema is checked only on the changed slides, with the same result as a
+ * check of the whole document. The semantic checks, such as duplicate IDs, also cover only the changed slides when the
+ * edit cannot affect the rest of the document (unchangedOutside or structuralOnly), and the whole document otherwise. A
+ * check of only the changed slides does not report the warnings of the other slides again. When a value of the whole
+ * document changed, use validateDeck.
  */
 export function validateSlideChanges(
   deck: Deck,
@@ -181,7 +184,9 @@ function structuralOnly(previous: Deck, deck: Deck, changed: ReadonlySet<string>
 
 /** スライドが持つIDを文書順に集める。文書全体で一意であるべきIDの増減と入れ替わりを見つける。 */
 function collectIds(elements: readonly SlideElement[], ids: string[]): boolean {
-  // 独自要素は別の要素を参照するので、参照先の確認に文書全体が要る。
+  // Adding or replacing a slide with a custom element still checks the whole document. semanticChecks checks the
+  // references of a custom element against the whole document either way, but this rule has not been narrowed as
+  // unchangedOutside was, since such edits do not repeat on every step of a drag.
   if (elements.some(containsCustom)) return false;
   for (const el of elements) ids.push(...ownedIds(el));
   return true;
@@ -214,7 +219,9 @@ function unchangedOutside(previous: Deck, deck: Deck, changed: ReadonlySet<strin
     if (slide.elements.length !== before.elements.length) return false;
     for (const [index, el] of slide.elements.entries()) {
       const old = before.elements[index]!;
-      if (old.type !== el.type || old.id !== el.id || containsCustom(el) || containsCustom(old)) return false;
+      // A custom element can reference other elements. The IDs of the document stay the same, so semanticChecks checks
+      // its references against the whole document.
+      if (old.type !== el.type || old.id !== el.id) return false;
       // 単一IDの要素や、同じ不変要素の子のIDは列挙し直さなくてよい。
       if (old === el || (el.type !== "group" && el.type !== "table")) continue;
       const ids = ownedIds(el),

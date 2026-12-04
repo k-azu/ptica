@@ -6,7 +6,17 @@ import { schemaChecks } from "./schema-checks.generated.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 
 /** 事前生成する検証器の入力。再帰する子要素は型ごとに検証し、初期化も分割できるようにする。 */
-type NamedSchema = "deck" | "templateSet" | "deckHeader" | "slideHeader" | "groupHeader" | "shape" | "image" | "table" | "custom";
+type NamedSchema =
+  | "deck"
+  | "templateSet"
+  | "deckHeader"
+  | "slideHeader"
+  | "groupHeader"
+  | "shape"
+  | "image"
+  | "table"
+  | "custom"
+  | "customHeader";
 // 子を検査しない見出しは再帰定義のGroupElementとは別の型なので、同じ識別子を引き継がない。
 type ModelShapes = Record<"TemplateSet" | "ShapeElement" | "ImageElement" | "TableElement" | "CustomElement", TSchema> & {
   Deck: TObject<{ slides: TArray }>;
@@ -16,6 +26,7 @@ type ModelShapes = Record<"TemplateSet" | "ShapeElement" | "ImageElement" | "Tab
 export function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record<string, TSchema>>): Record<NamedSchema | string, TSchema> {
   const { Deck, TemplateSet, Slide, ShapeElement, ImageElement, TableElement, CustomElement } = model;
   const group = model.SlideElement.$defs.GroupElement;
+  const customProperties = (CustomElement as { properties?: Record<string, TSchema> }).properties;
   return {
     deck: Deck,
     templateSet: TemplateSet,
@@ -32,6 +43,11 @@ export function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record
     image: ImageElement,
     table: TableElement,
     custom: CustomElement,
+    // checkSlideSchema checks the data of a custom element as a JsonValue, apart from the rest of the element. A model with
+    // other data checks the whole element.
+    ...(customProperties?.data === Core.JsonValue && {
+      customHeader: { ...CustomElement, properties: { ...customProperties, data: Type.Unknown() } },
+    }),
     ...Object.fromEntries(Object.entries(operations).map(([name, schema]) => [`op:${name}`, schema])),
   };
 }
@@ -42,6 +58,10 @@ export interface ModelValidation {
   acceptsFocusArea?: boolean;
   checkShape?(shape: import("./drawing-view.ts").ShapeElement, path: (string | number)[]): import("./validate.ts").Diagnostic[];
   schemas: Readonly<Record<string, TSchema>>;
+  /**
+   * Generated checks by name. When customHeader is present, slide checks use it with the JSON value check of the data,
+   * and do not call custom. To check custom elements another way, replace custom and leave out customHeader.
+   */
   checks: Readonly<Record<string, (value: unknown) => boolean>>;
   deck: TSchema;
   slide: TSchema;
