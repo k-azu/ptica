@@ -368,22 +368,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           const baseVersion = model.session.editor.version;
           const operations = model.session.ingest(data.deck);
           model.images = data.images;
+          if (!operations.length) broadcast(model);
+          else
+            for (const panel of model.panels)
+              void panel.webview.postMessage({
+                kind: "patch",
+                patch: {
+                  baseVersion,
+                  version: model.session.editor.version,
+                  operations,
+                  images: model.transfers.get(panel)!.take(model.images),
+                },
+              });
+          // After the content, so that the view shows the restored version first.
           postFileState(model);
           model.autoSave?.changed();
-          if (!operations.length) {
-            broadcast(model);
-            return;
-          }
-          for (const panel of model.panels)
-            void panel.webview.postMessage({
-              kind: "patch",
-              patch: {
-                baseVersion,
-                version: model.session.editor.version,
-                operations,
-                images: model.transfers.get(panel)!.take(model.images),
-              },
-            });
         };
         // VS Code does not watch the file of a custom document. Changes on disk, such as from Git, appear while the
         // document has no unsaved edits.
