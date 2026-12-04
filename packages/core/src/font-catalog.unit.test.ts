@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,6 +11,7 @@ import {
 } from "./factory.ts";
 import { checkFonts, documentFonts, extendFontCatalog, type FontCatalog, findCatalogFont, standardFontCatalog } from "./font-catalog.ts";
 import type { Deck } from "./schema.ts";
+import { freezeSnapshot } from "./snapshot.ts";
 
 const named = (value: string) => ({ kind: "name" as const, value });
 
@@ -106,6 +107,59 @@ describe("フォントの診断", () => {
       ]),
     );
     expect(documentFonts(deck).has("Metadata Font")).toBe(false);
+  });
+});
+
+describe("fonts of a new version", () => {
+  const slideWith = (id: string, font: string) =>
+    createSlide(id, [
+      createTextBox(
+        `${id}t`,
+        createFrame(0, 0, 100, 100),
+        createTextBody([
+          createParagraph([createTextRun("text", { fonts: { latin: named(font), eastAsian: { kind: "theme", value: "minor" } } })]),
+        ]),
+      ),
+    ]);
+  const frozenDeck = (count: number) => {
+    const deck = createEmptyDeck();
+    for (let i = 0; i < count; i++) deck.slides.push(slideWith(`s${i}`, `Font ${i % 3}`));
+    return freezeSnapshot(deck);
+  };
+  /** The calls of Object.entries, which reads each object of a slide whose fonts are found. */
+  const reads = (deck: Deck) => {
+    const entries = vi.spyOn(Object, "entries");
+    try {
+      documentFonts(deck);
+      return entries.mock.calls.length;
+    } finally {
+      entries.mockRestore();
+    }
+  };
+
+  it("reads only the slides that changed since an earlier version was checked", () => {
+    const counts = [2, 100].map((count) => {
+      const deck = frozenDeck(count);
+      documentFonts(deck);
+      return reads({ ...deck, slides: deck.slides.with(1, freezeSnapshot(slideWith("s1", "Changed Font"))) });
+    });
+    expect(counts[0]).toBeGreaterThan(0);
+    expect(counts[1]).toBe(counts[0]);
+  });
+
+  it("reports the fonts of unchanged slides at their place in the new version", () => {
+    const deck = frozenDeck(3);
+    documentFonts(deck);
+    const next = { ...deck, slides: [freezeSnapshot(slideWith("new", "New Font")), deck.slides[0]!, deck.slides[2]!] };
+    const path = ["elements", 0, "text", "paragraphs", 0, "inlines", 0, "style", "fonts", "latin"];
+    expect(documentFonts(deck).get("Font 0")).toEqual(["slides", 0, ...path]);
+    const fonts = documentFonts(next);
+    expect([fonts.get("New Font"), fonts.get("Font 0"), fonts.get("Font 2")]).toEqual([
+      ["slides", 0, ...path],
+      ["slides", 1, ...path],
+      ["slides", 2, ...path],
+    ]);
+    expect(fonts.has("Font 1")).toBe(false);
   });
 });
 

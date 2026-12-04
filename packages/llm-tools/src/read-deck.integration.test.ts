@@ -1,8 +1,8 @@
 // read_deckの読み取りの大きさに関わる振る舞い。読み取りは会話に残って毎ターン送り直すので、
 // 同じ情報を重ねて返さず、既定値を省き、編集する要素だけを1回で読めるようにする。
-import { createEmptyDeck, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
+import { type CustomElement, createEmptyDeck, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
 import Type from "typebox";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { toolDefinitions } from "./definitions.ts";
 import { createDeckTools } from "./index.ts";
 import { OMITTED_DEFAULTS } from "./read-points.ts";
@@ -98,6 +98,28 @@ it("全体・スライドの要約で大きな値を省いたときは、値を�
   const chart = read({ slideId: "b" }).value.pt.slides[0].elements.find((e: { elementId: string }) => e.elementId === "chart");
   expect(chart.custom).toMatchObject({ dataChars: expect.any(Number), read: { tool: "read_deck", arguments: { elementIds: ["chart"] } } });
   expect(chart.custom.data).toBeUndefined();
+});
+
+it("measures the omitted data of a custom element once across reads and moves", () => {
+  const { editor, read } = setup();
+  const chart = () => editor.deck.slides[1]!.elements.find((e) => e.id === "chart") as CustomElement;
+  const { data, frame } = chart();
+  const stringify = vi.spyOn(JSON, "stringify");
+  try {
+    read({ slideId: "b" });
+    expect(
+      editor.transact({ operations: [{ type: "setElementProps", elementId: "chart", props: { frame: { ...frame, x: frame.x + 12700 } } }] })
+        .ok,
+    ).toBe(true);
+    // A move keeps the data, so the next reads do not write it out again.
+    expect(chart().data).toBe(data);
+    read({ slideId: "b" });
+    const summary = read({ includePt: true }).value.pt.slides[1].elements.find((e: { elementId: string }) => e.elementId === "chart");
+    expect(stringify.mock.calls.filter(([value]) => value === data)).toHaveLength(1);
+    expect(summary.custom.dataChars).toBe(JSON.stringify(data).length);
+  } finally {
+    stringify.mockRestore();
+  }
 });
 
 it("要素の一覧とptを両方求めても同じ要素を2回返さず、slidesは目次にする", () => {
