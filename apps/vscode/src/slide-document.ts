@@ -17,7 +17,8 @@ export interface SlideHistory {
   disk: Uint8Array;
 }
 export interface Storage {
-  read(uri: Uri): Promise<Uint8Array>;
+  /** Read a file, and reject one larger than the given size. */
+  read(uri: Uri, maxBytes?: number): Promise<Uint8Array>;
   exists(uri: Uri): Promise<boolean>;
   write(uri: Uri, bytes: Uint8Array): Promise<void>;
   remove(uri: Uri): Promise<void>;
@@ -27,6 +28,8 @@ export interface Storage {
 export interface DocumentFormat {
   /** The end of the names of files in the format, such as ".ptica". */
   readonly extension: string;
+  /** The largest file of the format that the extension reads, 100 MiB when not given. */
+  readonly maxFileBytes?: number;
   /** Read a document from the bytes of its file. */
   load(uri: Uri, bytes: Uint8Array): Promise<DocumentData>;
   /**
@@ -50,8 +53,13 @@ export interface DocumentFormat {
 // A ZIP archive starts with a local file header.
 const isArchive = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
 
-/** The largest document file the extension reads. A .ptica.json file is also saved only up to this size. */
+/** The largest .ptica file the extension reads and saves. */
 export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
+/**
+ * The largest .ptica.json text the extension reads and saves. JavaScript holds a string of at most about 512 Mi
+ * characters, which also limited these files when they opened as text documents.
+ */
+export const MAX_PROJECT_TEXT_BYTES = 500 * 1024 * 1024;
 
 /** Reject a document file larger than the given limit. */
 export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
@@ -80,6 +88,7 @@ export function archiveFormat(maxBytes?: number): DocumentFormat {
 export function limitSavedFile(format: DocumentFormat, maxBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
   return {
     ...format,
+    maxFileBytes: maxBytes,
     save: async (uri, data) => {
       const bytes = await format.save(uri, data);
       checkFileSize(bytes.length, maxBytes);
@@ -133,7 +142,8 @@ export class SlideDocument implements CustomDocument {
     storage: Storage,
     format: DocumentFormat,
     restore: {
-      backup?: Uint8Array | undefined;
+      /** The bytes of a backup, or a function that reads them. */
+      backup?: Uint8Array | (() => Promise<Uint8Array>) | undefined;
       history?: SlideHistory | undefined;
       /** Reports a problem that does not stop the document from opening. */
       report?: (error: unknown) => void;
@@ -159,10 +169,11 @@ export class SlideDocument implements CustomDocument {
       // The file may have changed on disk while the document had unsaved edits.
       doc.#changedOnDisk = disk === history.disk && !sameBytes(bytes, disk);
       doc.#states = history.states.slice(0, history.index + 1);
-      doc.#base = history.saved;
       doc.#index = history.index;
       // The extension replays the history from the saved version and saves at its position.
       const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
+      // The saved version comes before the first version only when the history does not hold it, as after a backup.
+      doc.#base = savedIndex < 0 ? history.saved : undefined;
       doc.#savedIndex = savedIndex >= 0 || history.saved ? savedIndex : undefined;
       return doc;
     }
@@ -175,10 +186,11 @@ export class SlideDocument implements CustomDocument {
     if (!restore.backup) return new SlideDocument(uri, bytes, saved, storage, format, saved!);
     let restored: DocumentData;
     try {
-      restored = format.restore && !isArchive(restore.backup) ? await format.restore(uri, restore.backup) : loadDocument(restore.backup);
+      const backup = typeof restore.backup === "function" ? await restore.backup() : restore.backup;
+      restored = format.restore && !isArchive(backup) ? await format.restore(uri, backup) : loadDocument(backup);
     } catch (error) {
-      // A backup that cannot be read, such as one that refers to image files that are gone. VS Code passes it again at
-      // each open, so the file opens instead.
+      // A backup that cannot be read, such as one that refers to image files that are gone or one over the size limit.
+      // VS Code passes it again at each open, so the file opens instead.
       if (!saved) throw error;
       report("The unsaved edits in the backup could not be restored", error);
       return new SlideDocument(uri, bytes, saved, storage, format, saved);
@@ -286,8 +298,16 @@ export class SlideDocument implements CustomDocument {
     };
   }
   /**
+   * The first position of a history that the extension reports to VS Code. VS Code starts before the first edit it is
+   * told of, so a history that holds its saved version starts after its first version. A history that does not, such as
+   * of a document restored from a backup, starts with the change from the saved version to its first version.
+   */
+  static historyStart(history: SlideHistory): number {
+    return history.saved && history.states.includes(history.saved) ? 1 : 0;
+  }
+  /**
    * The edit that reaches the version at an index of the history the document was opened with. The first edit starts at
-   * the saved version, when the history does not start there.
+   * the saved version, when the history does not hold it.
    */
   historyEdit(history: SlideHistory, index: number): SlideEdit | undefined {
     const before = index === 0 ? history.saved : history.states[index - 1]!;
@@ -295,6 +315,9 @@ export class SlideDocument implements CustomDocument {
     // return to it, and the document stays unsaved until a save.
     if (!before) return undefined;
     return this.#edit(index === 0 ? "Restore unsaved edits" : "Edit slides", before, index - 1, history.states[index]!, index);
+  }
+  get #maxFileBytes(): number {
+    return this.#format.maxFileBytes ?? MAX_DOCUMENT_FILE_BYTES;
   }
   #cancel(token?: CancellationToken): void {
     if (token?.isCancellationRequested) throw new Error("Document save canceled.");
@@ -308,7 +331,7 @@ export class SlideDocument implements CustomDocument {
     await this.#serialize(async () => {
       this.#cancel(token);
       // A file deleted on disk is written again, as a text editor does.
-      if ((await this.#storage.exists(this.uri)) && !sameBytes(await this.#storage.read(this.uri), this.#disk))
+      if ((await this.#storage.exists(this.uri)) && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
       const before = { disk: this.#disk, saved: this.#saved };
       let written = false;
@@ -359,12 +382,14 @@ export class SlideDocument implements CustomDocument {
   async revert(): Promise<void> {
     await this.#serialize(async () => {
       const version = this.version;
-      const bytes = await this.#storage.read(this.uri);
+      const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
       const data = await this.#format.load(this.uri, bytes);
       if (version !== this.version) throw new Error("The document changed during reload. Retry.");
       if (this.#savedIndex === undefined || this.#savedIndex >= this.#states.length) {
-        // The save point was dropped, so the earlier edits have no position. They no longer change the document.
+        // The save point was dropped, so the earlier edits have no position. They no longer change the document,
+        // including an edit from the saved version before the first version.
         this.#read(bytes, data, 0, []);
+        this.#base = undefined;
         this.#savedIndex = 0;
         return;
       }
@@ -382,31 +407,37 @@ export class SlideDocument implements CustomDocument {
    * is read and `reload` returns false, to be called again later.
    */
   async reload(prepare: () => Promise<boolean> = async () => true): Promise<boolean> {
-    let done = true;
-    // In the queue of saves, so that the file written by a save is not read as a change on disk.
-    await this.#serialize(async () => {
-      const bytes = await this.#storage.read(this.uri);
-      if (sameBytes(bytes, this.#disk)) {
-        this.#changedOnDisk = false;
-        return;
-      }
-      if (!this.isDirty && !(await prepare())) {
-        done = false;
-        return;
-      }
-      if (this.isDirty) {
-        this.#changedOnDisk = true;
-        return;
-      }
-      const data = await this.#format.load(this.uri, bytes);
-      // Edits made while the file was read and undone again leave the document without unsaved edits.
-      if (this.isDirty) {
-        this.#changedOnDisk = true;
-        return;
-      }
-      this.#read(bytes, data, this.#index);
-    });
-    return done;
+    // In the queue of saves, so that the file written by a save is not read as a change on disk. `prepare` runs outside
+    // it, so that a view that is slow to answer does not hold up saves, and the file is checked again after it.
+    let prepared = false;
+    for (;;) {
+      let ask = false;
+      await this.#serialize(async () => {
+        const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
+        if (sameBytes(bytes, this.#disk)) {
+          this.#changedOnDisk = false;
+          return;
+        }
+        if (this.isDirty) {
+          this.#changedOnDisk = true;
+          return;
+        }
+        if (!prepared) {
+          ask = true;
+          return;
+        }
+        const data = await this.#format.load(this.uri, bytes);
+        // Edits made while the file was read and undone again leave the document without unsaved edits.
+        if (this.isDirty) {
+          this.#changedOnDisk = true;
+          return;
+        }
+        this.#read(bytes, data, this.#index);
+      });
+      if (!ask) return true;
+      if (!(await prepare())) return false;
+      prepared = true;
+    }
   }
   /**
    * Make a version read from the file the saved and current version at a position, and drop the positions after it. The

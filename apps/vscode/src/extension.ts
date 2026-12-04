@@ -62,7 +62,9 @@ interface OpenDocument {
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }
 const documents = new Map<string, OpenDocument>();
-const sameIgnoringCase = (a: vscode.Uri, b: vscode.Uri) => a.toString().toLowerCase() === b.toString().toLowerCase();
+// The path of a URI is decoded, so that letters outside ASCII compare without their case too.
+const sameIgnoringCase = (a: vscode.Uri, b: vscode.Uri) =>
+  a.scheme === b.scheme && a.authority.toLowerCase() === b.authority.toLowerCase() && a.path.toLowerCase() === b.path.toLowerCase();
 /** The histories of renamed documents, by the new URI, with the bytes of the file when it was renamed. */
 const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri; file: Uint8Array }>();
 let requestId = 0;
@@ -318,7 +320,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   } catch (error) {
                     if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
                   }
-                movedAway.add(model.document);
                 // A rename that fails leaves the document where it was, and a history that no editor opened is dropped.
                 const document = model.document;
                 const entry = {
@@ -326,6 +327,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   source: document.uri,
                   file: await vscode.workspace.fs.readFile(document.uri),
                 };
+                movedAway.add(document);
                 setTimeout(() => {
                   if (renamedDocuments.get(target.toString()) === entry) renamedDocuments.delete(target.toString());
                   void vscode.workspace.fs.stat(document.uri).then(
@@ -388,7 +390,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       openCustomDocument: async (uri, openContext) => {
         let transferred = renamedDocuments.get(uri.toString());
         renamedDocuments.delete(uri.toString());
-        const bytes = await read(uri);
+        const documentFormat = format();
+        let bytes: Uint8Array;
+        try {
+          bytes = await read(uri, documentFormat.maxFileBytes);
+        } catch (error) {
+          // A backup opens even when the file cannot be read, such as a file deleted on disk.
+          if (!openContext.backupId) throw error;
+          bytes = new Uint8Array();
+        }
         // A history is handed over only when the file at the new path is the one that was renamed.
         if (transferred && !sameBytes(bytes, transferred.file)) transferred = undefined;
         if (transferred && !sameIgnoringCase(transferred.source, uri)) {
@@ -400,9 +410,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           }
         }
         const backup = openContext.backupId && !transferred;
-        const document = await SlideDocument.open(uri, bytes, storage, format(), {
+        const document = await SlideDocument.open(uri, bytes, storage, documentFormat, {
           // A backup can be a .ptica archive with all images, up to the limit of archives.
-          backup: backup ? await read(vscode.Uri.parse(openContext.backupId!), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
+          backup: backup ? () => read(vscode.Uri.parse(openContext.backupId!), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
           history: transferred?.history,
           report: (error) =>
             showError(new Error(`${uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`)),
@@ -440,9 +450,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           model.autoSave?.changed();
         };
         // VS Code does not watch the file of a custom document. Changes on disk, such as from Git, appear while the
-        // document has no unsaved edits. The images of a .ptica.json document may arrive after its text.
+        // document has no unsaved edits. The images of a .ptica.json document may arrive after its text. Patterns
+        // without a folder keep the watchers from watching the folders below, which may be large outside a workspace.
         const folder = vscode.Uri.joinPath(uri, "..");
-        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "{*,assets/*}"));
+        const watchers = [vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"))];
+        if (documentFormat.extension === ".ptica.json")
+          watchers.push(vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(folder, "assets"), "*")));
         // Another program may write the file in several steps, so the file is read once it has not changed for a moment, and
         // a file that cannot be read is tried once more before the error is shown.
         let waiting: ReturnType<typeof setTimeout> | undefined;
@@ -457,7 +470,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             // When the file differs from the saved version, edits still in the view reach the document first, so that
             // they count as unsaved. During IME composition, the file is read later. The view is not asked after the
             // extension's own saves.
-            const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready"));
+            // A view that does not answer is asked again later.
+            const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready").catch(() => false));
             if (!(await document.reload(settle))) {
               if (!disposed) waiting = setTimeout(() => void readChanged(retry), 1000);
               return;
@@ -483,13 +497,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           clearTimeout(waiting);
           waiting = setTimeout(() => void readChanged(true), 300);
         };
-        watcher.onDidChange(reload);
-        watcher.onDidCreate(reload);
+        for (const watcher of watchers) {
+          watcher.onDidChange(reload);
+          watcher.onDidCreate(reload);
+        }
         document.onChangedOnDisk = () => reload(uri);
         document.onDispose = () => {
           disposed = true;
           clearTimeout(waiting);
-          watcher.dispose();
+          for (const watcher of watchers) watcher.dispose();
           model.autoSave?.dispose();
           if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
         };
@@ -505,10 +521,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         void (async () => {
           await model.ready.get(panel)!.promise;
           const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
-          // Mark the save point on VS Code's stack too. This save does not write the file. A history that starts at the
-          // saved version has no edit before its first version. Without a saved version, the first version is a change
-          // that undo does not reverse.
-          const start = history.saved && history.states[0] === history.saved ? 1 : 0;
+          // Mark the save point on VS Code's stack too. This save does not write the file. A history that holds its saved
+          // version has no edit before its first version. Without a saved version, the first version is a change that
+          // undo does not reverse.
+          const start = SlideDocument.historyStart(history);
           for (let index = start; index < history.states.length; index++) {
             const edit = document.historyEdit(history, index);
             edits.fire(edit ? { document, ...edit } : { document });

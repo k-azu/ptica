@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { DocumentData } from "@ptica/extension-office/document";
 import type { Uri } from "vscode";
 import { assetFile, decodeProjectFile, encodeProject, projectImages } from "./project.ts";
-import { checkFileSize, type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, sameBytes } from "./slide-document.ts";
+import { checkFileSize, type DocumentFormat, MAX_PROJECT_TEXT_BYTES, sameBytes } from "./slide-document.ts";
 
 /** Files next to a .ptica.json document, by their paths from the folder of the document. */
 export interface ProjectFiles {
@@ -59,14 +59,15 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
  * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. A file with that name and
  * another size, such as one cut short by an interrupted save, is written again. An image keeps the file it was read from
  * or written to while its bytes stay the same, including the files of older documents named by asset ID. The text is
- * limited to the size of document files the extension reads. The images have no limit. A backup holds the text and
+ * limited to the size of .ptica.json files the extension reads. The images have no limit. A backup holds the text and
  * the images that are not in files in the folder, and writes nothing there.
  */
-export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
+export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TEXT_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
   const known = new Map<string, { folder: string; path: string; bytes: Uint8Array }>();
   return {
     extension: ".ptica.json",
+    maxFileBytes: maxTextBytes,
     load: (uri, bytes) => read(uri, bytes),
     // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
     // so that the file opens again. Existing files are not replaced. A file under the older name that holds another

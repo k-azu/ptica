@@ -518,7 +518,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       await vscode.window.showTextDocument(otherEditor.document);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
       await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
-      await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
+      // The view may stay narrow after the editor beside it closes.
+      await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
       const cleanName = `${nextName}-保存済み`;
       await frame.getByRole("button", { name: "文書名を変更" }).click();
       await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill(cleanName);

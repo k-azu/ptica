@@ -2,7 +2,7 @@ import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
-import { archiveFormat, limitSavedFile, SlideDocument, type SlideEdit } from "./slide-document.ts";
+import { archiveFormat, limitSavedFile, MAX_DOCUMENT_FILE_BYTES, SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => path }) as Uri;
 async function setup() {
@@ -241,21 +241,27 @@ it("fails to save a document over the size limit and leaves the file unchanged",
 
 it("hands the unsaved content, the save point and the undo history to the renamed document without writing the file", async () => {
   const { doc, storage, files, path, changed } = await setup();
-  doc.edit(changed("保存した編集"), {});
+  doc.edit(changed("saved edit"), {});
   await doc.save();
-  doc.edit(changed("未保存の編集"), {});
+  doc.edit(changed("unsaved edit"), {});
   const history = doc.captureHistory();
   const target = uri("/renamed.ptica");
   const disk = files.get(path.toString())!;
   files.set(target.toString(), disk);
   const renamed = await SlideDocument.open(target, disk, storage, archiveFormat(), { history });
-  expect(renamed.data.deck.slides[0]!.notes).toBe("未保存の編集");
+  expect(renamed.data.deck.slides[0]!.notes).toBe("unsaved edit");
   expect(renamed.isDirty).toBe(true);
   const last = renamed.historyEdit(history, 2)!;
   last.undo();
-  expect(renamed.data.deck.slides[0]!.notes).toBe("保存した編集");
+  expect(renamed.data.deck.slides[0]!.notes).toBe("saved edit");
   expect(renamed.isDirty).toBe(false);
   renamed.historyEdit(history, 1)!.undo();
+  expect(renamed.data.deck.slides[0]!.notes).toBe("");
+  expect(renamed.isDirty).toBe(true);
+  // The history holds its saved version, so the extension reports no edit before its first version, as VS Code's stack
+  // had none. Such an edit would return to the saved version where VS Code has no save point.
+  expect(SlideDocument.historyStart(history)).toBe(1);
+  renamed.historyEdit(history, 0)!.undo();
   expect(renamed.data.deck.slides[0]!.notes).toBe("");
   expect(renamed.isDirty).toBe(true);
   renamed.historyEdit(history, 1)!.redo();
@@ -465,11 +471,18 @@ it("returns to the saved version of a renamed document after a later save", asyn
   doc.edit(changed("saved"), {});
   await doc.save();
   doc.edit(changed("unsaved"), {});
-  const history = doc.captureHistory();
+  await doc.backup(uri("/backup"));
+  // The history of a document restored from a backup does not hold its saved version, which comes before it.
+  const restored = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), {
+    backup: files.get("/backup")!,
+  });
+  restored.edit(changed("later"), {});
+  const history = restored.captureHistory();
+  expect(SlideDocument.historyStart(history)).toBe(0);
   const renamed = await SlideDocument.open(uri("/renamed.ptica"), files.get(path.toString())!, storage, archiveFormat(), { history });
   files.set("/renamed.ptica", files.get(path.toString())!);
   await renamed.save();
-  for (const index of [2, 1, 0]) renamed.historyEdit(history, index)!.undo();
+  for (const index of [1, 0]) renamed.historyEdit(history, index)!.undo();
   expect(renamed.data.deck.slides[0]!.notes).toBe("saved");
   expect(renamed.isDirty).toBe(true);
 });
@@ -491,6 +504,90 @@ it("lets edits on their way reach the document before it reads a changed file, a
   ).toBe(true);
   expect(doc.data.deck.slides[0]!.notes).toBe("typed");
   expect(doc.isDirty).toBe(true);
+});
+
+it("does not hold up a save while it waits for edits on their way, and checks the file again after them", async () => {
+  const { doc, changed, files, path } = await setup();
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  let answer!: (ready: boolean) => void;
+  const reloading = doc.reload(
+    () =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  doc.edit(changed("typed"), {});
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  answer(true);
+  expect(await reloading).toBe(true);
+  // The edit made the document unsaved, so the file is read once undo returns to the saved version.
+  expect(doc.data.deck.slides[0]!.notes).toBe("typed");
+  expect(doc.isDirty).toBe(true);
+});
+
+it("reads files up to the limit of their format", async () => {
+  const { doc, storage, files } = await setup();
+  await doc.reload();
+  expect(storage.read).toHaveBeenLastCalledWith(expect.anything(), MAX_DOCUMENT_FILE_BYTES);
+  const limited = limitSavedFile(archiveFormat(), 2000);
+  const bytes = saveDocument(doc.data.deck, {});
+  files.set("/small.ptica", bytes);
+  const small = await SlideDocument.open(uri("/small.ptica"), bytes, storage, limited);
+  storage.read.mockClear();
+  await small.reload();
+  expect(storage.read).toHaveBeenLastCalledWith(expect.anything(), 2000);
+});
+
+it("opens a backup of a file deleted on disk, and saves the file again", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("unsaved"), {});
+  await doc.backup(uri("/backup"));
+  files.delete(path.toString());
+  const restored = await SlideDocument.open(path, new Uint8Array(), storage, archiveFormat(), {
+    backup: async () => files.get("/backup")!,
+  });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  expect(restored.isDirty).toBe(true);
+  await restored.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
+});
+
+it("opens the file when reading its backup fails, and reports it", async () => {
+  const { path, storage, bytes } = await setup();
+  const report = vi.fn();
+  const restored = await SlideDocument.open(path, bytes, storage, archiveFormat(), {
+    backup: async () => {
+      throw new Error("Document files must be at most 1024 MiB.");
+    },
+    report,
+  });
+  expect(restored.isDirty).toBe(false);
+  expect(String(report.mock.calls[0]![0])).toContain("at most 1024 MiB");
+});
+
+it("stops the edit from the saved version before a backup from changing the document after a revert", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("restored"), {});
+  await doc.backup(uri("/backup"));
+  const restored = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), {
+    backup: files.get("/backup")!,
+  });
+  const history = restored.captureHistory();
+  const restore = restored.historyEdit(history, 0)!;
+  const edits: SlideEdit[] = [];
+  restored.onEdit = (edit) => edits.push(edit);
+  restored.edit(changed("saved later"), {});
+  await restored.save();
+  edits[0]!.undo();
+  // A later edit drops the save point, and revert reads the file.
+  restored.edit(changed("after the save"), {});
+  await restored.revert();
+  expect(restored.data.deck.slides[0]!.notes).toBe("saved later");
+  edits[1]!.undo();
+  restore.undo();
+  expect(restored.data.deck.slides[0]!.notes).toBe("saved later");
+  expect(restored.isDirty).toBe(false);
 });
 
 it("does not save a file larger than the extension opens", async () => {
@@ -534,23 +631,27 @@ it("reads a changed file when an edit made during the read was undone", async ()
   expect(doc.isDirty).toBe(false);
 });
 
-it("drops a save point after the position of a reload, so that revert keeps the history whole", async () => {
+it("reads a changed file at the saved version before a backup's first version, and keeps the history whole", async () => {
   const { doc, changed, files, path, storage } = await setup();
-  doc.edit(changed("saved"), {});
-  await doc.save();
   doc.edit(changed("unsaved"), {});
-  const history = doc.captureHistory();
-  const renamed = await SlideDocument.open(uri("/renamed.ptica"), files.get(path.toString())!, storage, archiveFormat(), { history });
-  files.set("/renamed.ptica", files.get(path.toString())!);
-  // Undo to the saved version at the start of the renamed history, then the file changes on disk.
-  for (const index of [2, 1, 0]) renamed.historyEdit(history, index)!.undo();
-  expect(renamed.isDirty).toBe(false);
-  files.set("/renamed.ptica", saveDocument(changed("from Git"), {}));
-  await renamed.reload();
-  await renamed.revert();
+  await doc.backup(uri("/backup"));
+  const restored = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), {
+    backup: files.get("/backup")!,
+  });
+  const restore = restored.historyEdit(restored.captureHistory(), 0)!;
+  // Undo returns to the saved version before the first version, and then the file changes on disk.
+  restore.undo();
+  expect(restored.isDirty).toBe(false);
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await restored.reload();
+  expect(restored.data.deck.slides[0]!.notes).toBe("from Git");
+  // The restored version was made from the content before the change, so redo no longer returns to it.
+  restore.redo();
+  expect(restored.data.deck.slides[0]!.notes).toBe("from Git");
+  await restored.revert();
   // A version list with holes would hand over missing versions to the next rename.
-  expect([...renamed.captureHistory().states]).toEqual([renamed.data]);
-  expect(renamed.data.deck.slides[0]!.notes).toBe("from Git");
+  expect([...restored.captureHistory().states]).toEqual([restored.data]);
+  expect(restored.isDirty).toBe(false);
 });
 
 it("reports a change on disk of a renamed document whose file changed before the rename", async () => {

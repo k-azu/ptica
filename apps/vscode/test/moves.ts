@@ -61,7 +61,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     );
     assert.ok(inFolder.isDirty);
 
-    const alone = vscode.Uri.joinPath(root, `alone-${kind}`, `Deck${suffix}`);
+    const alone = vscode.Uri.joinPath(root, `alone-${kind}`, `Été${suffix}`);
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(alone, ".."));
     const moveFile = new vscode.WorkspaceEdit();
     moveFile.renameFile(inFolder.uri, alone);
@@ -74,8 +74,8 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     );
 
     // On a file system that ignores case, the new name of a rename that changes only the case already finds the file.
-    // A copy of the file under the new name stands in for it here.
-    const recased = vscode.Uri.joinPath(alone, "..", `deck${suffix}`);
+    // A copy of the file under the new name stands in for it here. The letter outside ASCII is encoded in the URI.
+    const recased = vscode.Uri.joinPath(alone, "..", `été${suffix}`);
     await vscode.workspace.fs.writeFile(recased, await vscode.workspace.fs.readFile(alone));
     const changeCase = new vscode.WorkspaceEdit();
     changeCase.renameFile(alone, recased, { overwrite: true });

@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { Uri } from "vscode";
 import { decodeProject, encodeProject, projectImages } from "./project.ts";
 import { projectFormat } from "./project-format.ts";
-import { SlideDocument, type SlideEdit } from "./slide-document.ts";
+import { MAX_DOCUMENT_FILE_BYTES, MAX_PROJECT_TEXT_BYTES, SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => `file://${path}` }) as Uri;
 const sha = (bytes: Uint8Array) => `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
@@ -145,6 +145,13 @@ it("backs up a .ptica.json document as an archive with all images when it cannot
     backup: files.get(new URL(backup.id).pathname)!,
   });
   expect([...restored.data.images.added!]).toEqual([3]);
+});
+
+it("reads and saves .ptica.json text larger than a .ptica file, as text documents did", async () => {
+  const { doc, storage } = await setup();
+  await doc.reload();
+  expect(storage.read).toHaveBeenLastCalledWith(expect.anything(), MAX_PROJECT_TEXT_BYTES);
+  expect(MAX_PROJECT_TEXT_BYTES).toBeGreaterThan(MAX_DOCUMENT_FILE_BYTES);
 });
 
 it("reads the file and its images again on revert", async () => {
