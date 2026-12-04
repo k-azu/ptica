@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { loadDocument } from "@ptica/extension-office/document";
-import type { Slide } from "@ptica/extension-office/model";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { createEmptyDeck, createFrame, createSlide, createTable, createTextRun, type Slide } from "@ptica/extension-office/model";
+import { exportPptx } from "@ptica/extension-office/pptx";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
+import { testApi } from "./scenario-document.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
@@ -103,5 +105,41 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
     arguments: { path: "slides/AI作成.ptica" },
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
+  await checkImportBesideOtherEditor(root);
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+}
+
+/**
+ * Import PPTX saves the row heights of its tables through the same check as the save button. VS Code would also save
+ * another editor of the file, such as a hex editor with its own copy, so the save stops while one is open.
+ */
+async function checkImportBesideOtherEditor(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const deck = createEmptyDeck();
+  const table = createTable("low-table", createFrame(0, 0, 6000000, 20000), 2, 2);
+  table.cells[0]!.text.paragraphs[0]!.inlines = [createTextRun("取り込んだ表の本文", { size: 2400 })];
+  deck.slides.push(createSlide("low-slide", [table]));
+  const pptx = vscode.Uri.joinPath(root, "beside-other.pptx");
+  const target = vscode.Uri.joinPath(root, "slides", "beside-other.ptica");
+  await vscode.workspace.fs.writeFile(pptx, exportPptx(deck).data);
+  await vscode.workspace.fs.writeFile(target, saveDocument(createEmptyDeck(), {}));
+  // The Markdown preview of VS Code stands in for another editor of the file.
+  await vscode.commands.executeCommand("vscode.openWith", target, "vscode.markdown.preview.editor");
+  assert.ok(
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .some(({ input }) => input instanceof vscode.TabInputCustom && input.viewType === "vscode.markdown.preview.editor"),
+  );
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
+  assert.match(
+    api.errors().slice(errors).join("\n"),
+    /also open in another editor/,
+    "the import stops its save while another editor is open",
+  );
+  assert.equal(loadDocument(await vscode.workspace.fs.readFile(target)).deck.slides[0]!.elements[0]!.frame.cy, table.frame.cy);
+  assert.equal(api.document(target)?.dirty, true, "the row heights stay unsaved");
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }

@@ -44,7 +44,7 @@ import {
 } from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
-import { createProjectDocument, documentPath } from "./workspace-documents.ts";
+import { createProjectDocument, documentPath, folderPath } from "./workspace-documents.ts";
 
 interface OpenDocument {
   autoSave?: DocumentAutoSave;
@@ -66,12 +66,17 @@ const viewTypeOf = (document: SlideDocument) => (document.extension === ".ptica"
 /** Another editor has the file of the document open, such as a text or hex editor, with its own copy of the file. */
 const otherEditorOpen = (document: SlideDocument) => {
   const uri = document.uri.toString();
+  // VS Code loads no text of a binary file, such as a .ptica archive in a diff of Source Control, unless asked to open it
+  // anyway, and has no copy to save then. The text of a large file does not reach extensions, so the tab of a
+  // .ptica.json counts without it.
+  const text = document.extension !== ".ptica" || vscode.workspace.textDocuments.some((open) => open.uri.toString() === uri);
   return vscode.window.tabGroups.all.some((group) =>
     group.tabs.some(({ input }) => {
       if (input instanceof vscode.TabInputCustom) return input.viewType !== viewTypeOf(document) && input.uri.toString() === uri;
-      if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputNotebook) return input.uri.toString() === uri;
-      if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff)
-        return input.original.toString() === uri || input.modified.toString() === uri;
+      if (input instanceof vscode.TabInputNotebook) return input.uri.toString() === uri;
+      if (input instanceof vscode.TabInputText) return text && input.uri.toString() === uri;
+      if (input instanceof vscode.TabInputNotebookDiff) return input.original.toString() === uri || input.modified.toString() === uri;
+      if (input instanceof vscode.TabInputTextDiff) return text && (input.original.toString() === uri || input.modified.toString() === uri);
       return false;
     }),
   );
@@ -103,7 +108,7 @@ async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
       return true;
     }
     for (; index < names.length; index++) {
-      const entries = await vscode.workspace.fs.readDirectory(uri.with({ path: names.slice(0, index).join("/") }));
+      const entries = await vscode.workspace.fs.readDirectory(uri.with({ path: folderPath(uri.path, index) }));
       if (!entries.some(([name]) => name.normalize() === names[index]!.normalize())) return false;
     }
     return true;
@@ -113,13 +118,16 @@ async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
   }
 }
 /**
- * The history of a renamed document, until a document opens at the new path. `confirmed` is set once the rename has
- * happened. A rename may take long, such as a move to another drive, so the history is kept without a time limit, as
- * VS Code keeps its own backups of renamed documents. `adopt` is set for a .ptica.json moved to another folder without
- * its images, which it writes there when it opens.
+ * The history of a renamed document, until a document opens at the new path. VS Code keeps the document at the old path
+ * open during the rename, and the edits made in it are taken when it closes or the new document opens. `confirmed` is
+ * set once the rename has happened. A rename may take long, such as a move to another drive, so the history is kept
+ * without a time limit, as VS Code keeps its own backups of renamed documents. `adopt` is set for a .ptica.json moved to
+ * another folder without its images, which it writes there when it opens.
  */
 interface RenamedDocument {
   history: SlideHistory;
+  /** The document at the old path, whose history is taken again while it stays open, with the edits made since. */
+  document?: SlideDocument;
   source: vscode.Uri;
   viewType: string;
   confirmed: boolean;
@@ -296,11 +304,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         save: () => saveThroughVsCode(model.document),
         error: (error) => {
           autoSaveOutput.appendLine(`${model.document.uri.toString()}: ${String(error)}`);
-          void vscode.window
-            .showWarningMessage("Ptica autosave failed. Unsaved changes are available. Try saving manually.", "Show details")
-            .then((action) => {
-              if (action) autoSaveOutput.show(true);
-            });
+          void (async () => {
+            // The unsaved edits of a renamed document move with it.
+            if (model.document.moving && !(await storage.exists(model.document.uri).catch(() => true))) return;
+            const action = await vscode.window.showWarningMessage(
+              "Ptica autosave failed. Unsaved changes are available. Try saving manually.",
+              "Show details",
+            );
+            if (action) autoSaveOutput.show(true);
+          })();
         },
       });
       model.autoSave.changed();
@@ -382,9 +394,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     for (const [key, entry] of [...renamedDocuments]) {
       if (entry.confirmed || !uris.some((uri) => within(at === "source" ? entry.source.toString() : key, uri))) continue;
       renamedDocuments.delete(key);
-      const old = documents.get(entry.source.toString());
-      if (old) movedAway.delete(old.document);
+      if (!entry.document) continue;
+      movedAway.delete(entry.document);
+      entry.document.stay();
     }
+  };
+  // The edits made at the old path after the history was taken, as during a move to another drive.
+  const retake = async (entry: RenamedDocument) => {
+    const old = entry.document && documents.get(entry.document.uri.toString());
+    if (!old || old.document !== entry.document || !movedAway.has(old.document)) return;
+    if (old.panels.size) await requestView(old, "flush").catch(() => {});
+    entry.history = await old.document.captureSettledHistory(true);
   };
   // VS Code opens the document at the new path of a rename only when its tab is shown. Until then, VS Code does not count
   // its edits as unsaved, does not back them up, and does not ask to save them when it closes, and a .ptica.json moved
@@ -484,7 +504,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 // VS Code checks the new path before it asks the extension, so a file there is one that the rename replaces.
                 const document = model.document;
                 const entry = {
-                  history: await document.captureSettledHistory(),
+                  // A save during the rename no longer writes a file at the old path.
+                  history: await document.captureSettledHistory(true),
+                  document,
                   source: document.uri,
                   viewType: viewTypeOf(document),
                   confirmed: false,
@@ -554,8 +576,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         try {
           bytes = await read(uri, documentFormat.maxFileBytes);
         } catch (error) {
-          // A backup opens even when the file cannot be read, such as a file deleted on disk.
-          if (!openContext.backupId) throw error;
+          // A backup or the history of a rename opens even when the file cannot be read, such as a file deleted on disk.
+          if (!openContext.backupId && !transferred) throw error;
           bytes = new Uint8Array();
         }
         // A file at the old path means that the rename did not happen, or that the file came back. A file at the new
@@ -570,6 +592,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           renamedDocuments.delete(uri.toString());
           transferred = undefined;
         }
+        if (transferred) await retake(transferred);
         const backup = openContext.backupId && !transferred;
         const document = await SlideDocument.open(uri, bytes, storage, documentFormat, {
           // A backup can be a .ptica archive with all images, up to the limit of archives.
@@ -667,6 +690,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         document.onChangedOnDisk = () => reload(uri);
         document.onSavePointDropped = () => edits.fire({ document });
         document.onDispose = () => {
+          // VS Code closes the document at the old path of a rename when it has no unsaved edits for VS Code, which may be
+          // before the document at the new path opens.
+          if (movedAway.has(document))
+            for (const entry of renamedDocuments.values()) if (entry.document === document) entry.history = document.captureHistory();
           disposed = true;
           clearTimeout(waiting);
           for (const watcher of watchers) watcher.dispose();
@@ -747,6 +774,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       revertCustomDocument: async (document) => {
         try {
           await document.revert();
+          // A revert asked for at the old path of a rename leaves the history taken before it.
+          for (const entry of renamedDocuments.values()) if (entry.document === document) delete entry.document;
         } catch (error) {
           // The renamed document has taken over the content.
           if (movedAway.has(document) && error instanceof vscode.FileSystemError && error.code === "FileNotFound") return;

@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadDocument } from "@ptica/extension-office/document";
 import { expect, it } from "vitest";
-import { createProjectDocument, documentPath } from "./workspace-documents.ts";
+import { createProjectDocument, documentPath, folderPath } from "./workspace-documents.ts";
+
+it("lists a drive root with its slash, since a drive letter alone is the current folder on that drive", () => {
+  expect(folderPath("/c:/deck.ptica", 2)).toBe("/c:/");
+  expect(folderPath("/C:/slides/deck.ptica", 3)).toBe("/C:/slides");
+  expect(folderPath("/srv/slides/deck.ptica", 2)).toBe("/srv");
+});
 
 it("creates documents in one folder and protects existing documents and paths outside the workspace", async () => {
   const root = await mkdtemp(join(tmpdir(), "ptica-documents-"));

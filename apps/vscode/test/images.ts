@@ -9,7 +9,7 @@ import { images as sampleImages } from "../../../packages/ooxml/examples/sample-
 import { bridgeRequest } from "../src/bridge.ts";
 import { decodeProject, projectImages } from "../src/project.ts";
 import { ToolError } from "../src/tool-error.ts";
-import { createJsonDocument } from "./scenario-document.ts";
+import { createJsonDocument, testApi } from "./scenario-document.ts";
 
 export async function checkImages(root: vscode.Uri, browser: Browser): Promise<void> {
   const source = vscode.Uri.joinPath(root, "mcp-source.png");
@@ -168,6 +168,26 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     assert.deepEqual((await read()).slide, accepted);
     await vscode.commands.executeCommand("redo");
     assert.deepEqual((await read()).slide, pasted);
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual((await read()).slide, accepted);
+    // An edit from the view that fails, here for an image without its data, keeps the images of the document, which
+    // its versions share, also one that the edit sent again.
+    const api = await testApi();
+    const view = (await api.viewRequest(uri, "state", undefined)) as { version: number; deck: Deck };
+    const asset = view.deck.assets.find((candidate) => accepted.elements.some((el) => el.type === "image" && el.assetId === candidate.id))!;
+    await assert.rejects(
+      () =>
+        api.viewRequest(uri, "transact", {
+          baseVersion: view.version,
+          operations: [{ type: "insertAsset", index: view.deck.assets.length, asset: { ...asset, id: "image-without-data" } }],
+          images: { [asset.id]: [...bytes] },
+        }),
+      /Image data not found: image-without-data/,
+    );
+    const later = decodeProject(api.document(uri)!.text);
+    later.slides[0]!.notes = "After a failed edit";
+    api.replaceDocument(uri, later);
+    assert.equal((await read()).slide.notes, "After a failed edit", "a later edit still has the image of the document");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual((await read()).slide, accepted);
     const svg =

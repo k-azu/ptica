@@ -540,6 +540,28 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
         // state.
         await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
         await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.editor");
+      } else {
+        // A text diff of the archive, which Source Control opens with a git: URI, has no text copy that VS Code would save,
+        // so the slides save.
+        const api = await testApi();
+        const deck = decodeProject(api.document(nextPath)!.text);
+        deck.slides[0]!.notes = "Edited while a diff is open";
+        api.replaceDocument(nextPath, deck);
+        const original = nextPath.with({ scheme: "git", query: JSON.stringify({ path: nextPath.fsPath, ref: "HEAD" }) });
+        await vscode.commands.executeCommand("vscode.diff", original, nextPath, "original ↔ edited", {
+          viewColumn: vscode.ViewColumn.Beside,
+          preview: false,
+        });
+        assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some(({ input }) => input instanceof vscode.TabInputTextDiff)));
+        await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
+        for (let i = 0; i < 100 && api.document(nextPath)?.dirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.equal(api.document(nextPath)?.dirty, false, "The slides save while a diff of the archive is open");
+        const diffTab = vscode.window.tabGroups.all
+          .flatMap((group) => group.tabs)
+          .find(({ input }) => input instanceof vscode.TabInputTextDiff);
+        assert.ok(diffTab && (await vscode.window.tabGroups.close(diffTab)));
+        await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
+        await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.archive");
       }
       await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
       await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });

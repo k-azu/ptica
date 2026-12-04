@@ -4,6 +4,15 @@ import { saveDocument } from "@ptica/extension-office/document";
 import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
 import { toolError } from "./tool-error.ts";
 
+/**
+ * The folder of the first names of a URI path, such as `/c:/Users`. A drive root keeps its slash, since `c:` without it
+ * is the current folder on that drive.
+ */
+export function folderPath(path: string, count: number): string {
+  const folder = path.split("/").slice(0, count).join("/");
+  return /^\/[a-zA-Z]:$/.test(folder) ? `${folder}/` : folder;
+}
+
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
   if (!path.trim() || !/\.ptica(?:\.json)?$/i.test(path) || path.includes("\0"))

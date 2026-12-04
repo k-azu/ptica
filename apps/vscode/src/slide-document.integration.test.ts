@@ -547,6 +547,78 @@ it("keeps the versions that redo returns to when it reads a changed file, and re
   await doc.save();
 });
 
+it("reports a save of a version from before a change on disk that undo returns to", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  doc.edit(changed("first"), {});
+  await doc.save();
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await doc.reload();
+  // Undo returns to the version before the edit, which was made from the content before the change on disk.
+  edits[0]!.undo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("");
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  edits[0]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  await doc.save();
+});
+
+it("reports a save of a version before a revert to a changed file, and saves one before a revert to the same file", async () => {
+  const changedFile = await setup();
+  changedFile.doc.edit(changedFile.changed("saved"), {});
+  await changedFile.doc.save();
+  changedFile.doc.edit(changedFile.changed("unsaved"), {});
+  changedFile.files.set(changedFile.path.toString(), saveDocument(changedFile.changed("from Git"), {}));
+  await changedFile.doc.revert();
+  changedFile.edits[0]!.undo();
+  expect(changedFile.doc.data.deck.slides[0]!.notes).toBe("");
+  await expect(changedFile.doc.save()).rejects.toThrow("changed externally");
+  const sameFile = await setup();
+  sameFile.doc.edit(sameFile.changed("saved"), {});
+  await sameFile.doc.save();
+  sameFile.doc.edit(sameFile.changed("unsaved"), {});
+  await sameFile.doc.revert();
+  sameFile.edits[0]!.undo();
+  await sameFile.doc.save();
+  expect(loadDocument(sameFile.files.get(sameFile.path.toString())!).deck.slides[0]!.notes).toBe("");
+});
+
+it("writes no file at the old path of a rename, which would show that the rename did not happen", async () => {
+  const { doc, changed, files, path } = await setup();
+  doc.edit(changed("unsaved"), {});
+  await doc.captureSettledHistory(true);
+  expect(doc.moving).toBe(true);
+  files.delete(path.toString());
+  await expect(doc.save()).rejects.toThrow("renamed");
+  expect(files.has(path.toString())).toBe(false);
+  // A rename that did not happen leaves a document whose file was deleted, which a save writes again.
+  doc.stay();
+  await doc.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
+});
+
+it("keeps VS Code's save point after a revert of a document that was never saved", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("unsaved"), {});
+  await doc.backup(uri("/backup"));
+  files.delete(path.toString());
+  const restored = await SlideDocument.open(path, new Uint8Array(), storage, archiveFormat(), {
+    backup: async () => files.get("/backup")!,
+  });
+  const dropped = vi.fn();
+  restored.onSavePointDropped = dropped;
+  const edits: SlideEdit[] = [];
+  restored.onEdit = (edit) => edits.push(edit);
+  // The file comes back, and a revert reads it. VS Code reverts to its save point before all its edits, so undo of a
+  // later edit returns to it.
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await restored.revert();
+  restored.edit(changed("later"), {});
+  expect(dropped).not.toHaveBeenCalled();
+  edits[0]!.undo();
+  expect(restored.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(restored.isDirty).toBe(false);
+});
+
 it("returns to the saved version of a renamed document after a later save", async () => {
   const { doc, changed, files, path, storage } = await setup();
   doc.edit(changed("saved"), {});

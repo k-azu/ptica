@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { chmod } from "node:fs/promises";
 import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
@@ -191,6 +192,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
   await checkRenameOverOpenDocument(root);
+  await checkEditsDuringRename(root);
   console.log(
     "VS Code: renaming a folder and moving a file away from its images keep unsaved edits, saving writes the images, and a moved file opens again",
   );
@@ -344,6 +346,112 @@ async function checkRenameOverOpenDocument(root: vscode.Uri): Promise<void> {
   assert.equal(notes(), "Unsaved in the renamed document", "a rename over an open document keeps its unsaved edits");
   assert.ok(target.isDirty);
   await vscode.commands.executeCommand("vscode.openWith", replaced, "ptica.editor");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+}
+
+/**
+ * Edits and saves at the old path while a file is renamed, which takes long for a move to another drive. The edits move
+ * with the file, and a save writes no file at the old path. A renamed file that cannot be read opens with its unsaved
+ * edits.
+ */
+async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const open = async (uri: vscode.Uri) => {
+    for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return new ScenarioDocument(api, uri);
+  };
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const notesOf = (document: ScenarioDocument) =>
+    api.document(document.uri) ? decodeProject(document.getText()).slides[0]!.notes : undefined;
+  const setNotes = (document: ScenarioDocument, notes: string) => {
+    const deck = decodeProject(document.getText());
+    deck.slides[0]!.notes = notes;
+    document.replace(encodeProject(deck));
+  };
+  const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(from, to);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+  };
+  const before = vscode.Uri.joinPath(root, "during", "before.ptica.json");
+  const after = vscode.Uri.joinPath(root, "during", "after.ptica.json");
+  await createJsonDocument(before);
+  const source = await open(before);
+  setNotes(source, "Before the rename");
+  await pause(300);
+  let saved: unknown;
+  let leftFile: boolean | undefined;
+  // This handler runs after the extension's, which took the history of the document.
+  const late = vscode.workspace.onWillRenameFiles((event) => {
+    if (!event.files.some(({ oldUri }) => oldUri.toString() === before.toString())) return;
+    event.waitUntil(
+      (async () => {
+        setNotes(source, "During the rename");
+        // A save that comes once the file has left the old path writes no file there.
+        const bytes = await vscode.workspace.fs.readFile(before);
+        await vscode.workspace.fs.delete(before);
+        saved = await source.save().catch((error: unknown) => error);
+        leftFile = await vscode.workspace.fs.stat(before).then(
+          () => true,
+          () => false,
+        );
+        await vscode.workspace.fs.writeFile(before, bytes);
+      })(),
+    );
+  });
+  try {
+    await rename(before, after);
+  } finally {
+    late.dispose();
+  }
+  assert.equal(leftFile, false, "a save during a rename writes no file at the old path");
+  assert.notEqual(saved, true);
+  const target = await open(after);
+  for (let i = 0; i < 100 && notesOf(target) !== "During the rename"; i++) await pause(50);
+  assert.equal(notesOf(target), "During the rename", "an edit during a rename moves with the file");
+  assert.ok(target.isDirty);
+  await vscode.commands.executeCommand("vscode.openWith", after, "ptica.editor");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+  // A rename and a second one of the same edit, which VS Code runs as one operation. The history waiting at the first
+  // new path moves with the second rename.
+  const first = vscode.Uri.joinPath(root, "during", "first.ptica.json");
+  const second = vscode.Uri.joinPath(root, "during", "second.ptica.json");
+  const third = vscode.Uri.joinPath(root, "during", "third.ptica.json");
+  await createJsonDocument(first);
+  const twice = await open(first);
+  setNotes(twice, "Unsaved before two renames");
+  await pause(300);
+  const renames = new vscode.WorkspaceEdit();
+  renames.renameFile(first, second);
+  renames.renameFile(second, third);
+  assert.ok(await vscode.workspace.applyEdit(renames));
+  const last = await open(third);
+  for (let i = 0; i < 100 && notesOf(last) !== "Unsaved before two renames"; i++) await pause(50);
+  assert.equal(notesOf(last), "Unsaved before two renames", "a history moves with a second rename of the same edit");
+  await vscode.commands.executeCommand("vscode.openWith", third, "ptica.editor");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+  const locked = vscode.Uri.joinPath(root, "during", "locked.ptica.json");
+  const moved = vscode.Uri.joinPath(root, "during", "moved.ptica.json");
+  await createJsonDocument(locked);
+  const unreadable = await open(locked);
+  setNotes(unreadable, "Unsaved in a file that cannot be read");
+  await pause(300);
+  await chmod(locked.fsPath, 0o000);
+  try {
+    await rename(locked, moved);
+    const opened = await open(moved);
+    for (let i = 0; i < 100 && notesOf(opened) !== "Unsaved in a file that cannot be read"; i++) await pause(50);
+    assert.equal(notesOf(opened), "Unsaved in a file that cannot be read", "a renamed file that cannot be read opens from its history");
+  } finally {
+    await chmod(moved.fsPath, 0o644).catch(() => {});
+    await chmod(locked.fsPath, 0o644).catch(() => {});
+  }
+  await vscode.commands.executeCommand("vscode.openWith", moved, "ptica.editor");
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }

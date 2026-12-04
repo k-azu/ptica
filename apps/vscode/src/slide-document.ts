@@ -184,6 +184,10 @@ export class SlideDocument implements CustomDocument {
    * point, which no longer match the positions of the document, until a save.
    */
   #lostSavePoint = false;
+  // An edit dropped the save point, which VS Code keeps after the edits before it.
+  #savePointDropped = false;
+  // The file is being renamed, so a save does not write a file at the old path.
+  #moving = false;
   /**
    * Versions made from other content of the file than the one on disk, such as the versions that redo returns to after
    * the document read a change on disk. A save of one reports the change on disk instead of writing over it.
@@ -342,7 +346,10 @@ export class SlideDocument implements CustomDocument {
     this.#states.splice(++this.#index, Infinity, next);
     // VS Code drops the edits after the current one, including a save point among them.
     const dropped = this.#savedIndex !== undefined && this.#savedIndex >= this.#index;
-    if (dropped) this.#savedIndex = undefined;
+    if (dropped) {
+      this.#savedIndex = undefined;
+      this.#savePointDropped = true;
+    }
     const nextIndex = this.#index;
     this.onEdit(this.#edit("Edit slides", before, beforeIndex, next, nextIndex));
     if (dropped || this.#lostSavePoint) this.onSavePointDropped();
@@ -382,14 +389,26 @@ export class SlideDocument implements CustomDocument {
   }
   /**
    * The history after the saves and reads that have started, taken between them, so that its saved version and bytes
-   * are the ones in the file unless another program changed it.
+   * are the ones in the file unless another program changed it. A capture for a rename of the file starts `moving`.
    */
-  async captureSettledHistory(): Promise<SlideHistory> {
+  async captureSettledHistory(moving = false): Promise<SlideHistory> {
     let history: SlideHistory | undefined;
     await this.#serialize(async () => {
       history = this.captureHistory();
+      if (moving) this.#moving = true;
     });
     return history!;
+  }
+  /**
+   * Whether the file is being renamed, which `captureSettledHistory` starts. A save then fails when no file is at the old
+   * path, instead of writing one there, which would show that the rename did not happen.
+   */
+  get moving(): boolean {
+    return this.#moving;
+  }
+  /** The rename did not happen, and a save writes the file again when it is gone. */
+  stay(): void {
+    this.#moving = false;
   }
   /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   captureHistory(): SlideHistory {
@@ -437,6 +456,7 @@ export class SlideDocument implements CustomDocument {
       this.#cancel(token);
       // A file deleted on disk is written again, as a text editor does.
       const existed = await this.#storage.exists(this.uri);
+      if (!existed && this.#moving) throw new Error("The file was renamed. Its unsaved edits move with it.");
       if (existed && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
       // A save would write the version in memory to new files, and the document would no longer use the changed ones.
@@ -477,6 +497,7 @@ export class SlideDocument implements CustomDocument {
       }
       this.#savedIndex = this.#index;
       this.#lostSavePoint = false;
+      this.#savePointDropped = false;
     });
     return true;
   }
@@ -503,11 +524,15 @@ export class SlideDocument implements CustomDocument {
       if (version !== this.version) throw new Error("The document changed during reload. Retry.");
       if (this.#savedIndex === undefined || this.#savedIndex >= this.#states.length) {
         // The save point was dropped, so the earlier edits have no position. They no longer change the document,
-        // including an edit from the saved version before the first version.
+        // including an edit from the saved version before the first version. VS Code reverts to its save point and
+        // keeps the edits before it, which then leave it at its save point while the document has unsaved edits. A
+        // document that was never saved has no edits before VS Code's save point.
+        const lost = this.#savedIndex !== undefined || this.#savePointDropped;
         this.#read(bytes, data, 0, []);
         this.#base = undefined;
         this.#savedIndex = 0;
-        this.#lostSavePoint = true;
+        this.#lostSavePoint = lost;
+        this.#savePointDropped = false;
         return;
       }
       this.#read(bytes, data, this.#savedIndex);
@@ -567,13 +592,21 @@ export class SlideDocument implements CustomDocument {
    * other positions too. A version that the session rejects changes nothing.
    *
    * A revert drops the positions after it, as VS Code drops its edits after the save point. A read of a change on disk
-   * keeps them, since VS Code keeps its edits, and marks their versions as outdated, so that redo brings back the
-   * unsaved edits, and a save of them reports the change on disk.
+   * keeps them, since VS Code keeps its edits, so that redo brings back the unsaved edits. When the read content differs
+   * from the saved version, the versions at the other positions were made from another content of the file, so they are
+   * marked as outdated, and a save of one that undo or redo returns to reports the change on disk.
    */
   #read(bytes: Uint8Array, data: DocumentData, index: number, states = this.#states, keepLater = false): void {
     const replaced = [this.#saved, this.#at(index)];
     const saved = this.#saved,
       disk = this.#disk;
+    const changed =
+      !saved ||
+      !sameBytes(bytes, disk) ||
+      Object.entries(data.images).some(([id, image]) => {
+        const old = saved.images[id];
+        return old !== undefined && old !== image && !sameBytes(old, image);
+      });
     // The file state that the restore reports is already the new one.
     this.#saved = data;
     this.#disk = bytes;
@@ -588,7 +621,10 @@ export class SlideDocument implements CustomDocument {
     if (!keepLater) {
       this.#states.length = Math.min(this.#states.length, index + 1);
       // A save point after the position is gone too, as after an edit.
-      if (this.#savedIndex !== undefined && this.#savedIndex > index) this.#savedIndex = undefined;
+      if (this.#savedIndex !== undefined && this.#savedIndex > index) {
+        this.#savedIndex = undefined;
+        this.#savePointDropped = true;
+      }
     }
     for (const old of replaced)
       if (old && old !== data) {
@@ -597,7 +633,10 @@ export class SlideDocument implements CustomDocument {
         if (this.#base === old) this.#base = data;
       }
     if (index >= 0) this.#states[index] = data;
-    for (let i = index + 1; i < this.#states.length; i++) if (this.#states[i] !== data) this.#outdated.add(this.#states[i]!);
+    if (changed) {
+      for (const state of this.#states) if (state !== data) this.#outdated.add(state);
+      if (this.#base && this.#base !== data) this.#outdated.add(this.#base);
+    }
     this.#changedOnDisk = false;
     this.#format.accept?.(this.uri, data);
   }
