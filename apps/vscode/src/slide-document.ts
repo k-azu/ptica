@@ -489,9 +489,6 @@ export class SlideDocument implements CustomDocument {
         throw new Error("The file was renamed. Its unsaved edits move with it.");
       if (existed && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
-      // A save would write the version in memory to new files, and the document would no longer use the changed ones.
-      if (await this.#format.changed?.(this.uri, this.#data))
-        throw new Error("A file that the document uses changed externally. Save your changes under a new name or reload.");
       const before = { disk: this.#disk, saved: this.#saved };
       let written = false;
       try {
@@ -501,6 +498,10 @@ export class SlideDocument implements CustomDocument {
           // A version made from other content of the file would undo the change on disk.
           if (this.#outdated.has(data))
             throw new Error("The file changed externally after these edits began. Save your changes under a new name or reload.");
+          // A save would write the version in memory to new files, and the document would no longer use the changed ones.
+          // Each pass checks its version, since undo during a write can return to one that uses them.
+          if (await this.#format.changed?.(this.uri, data))
+            throw new Error("A file that the document uses changed externally. Save your changes under a new name or reload.");
           const bytes = await this.#format.save(this.uri, data);
           this.#cancel(token);
           await this.#storage.write(this.uri, bytes);

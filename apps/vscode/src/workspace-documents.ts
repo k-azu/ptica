@@ -17,15 +17,17 @@ export function folderPath(path: string, count: number): string {
 /**
  * The index of the first name of a path that is checked against the names its folder lists, or undefined when the file
  * system decides whether the file is there. Only a path that differs from the other one in the case of its letters
- * alone finds the file of the other one on a file system that ignores case. A drive is not listed.
+ * alone finds the file of the other one on a file system that ignores case. A drive is not listed, and the URIs of one
+ * file can name it in either case, so the names after it are compared.
  */
 export function listedFrom(path: string, other: string): number | undefined {
   if (path.toLowerCase() !== other.toLowerCase()) return undefined;
   const names = path.split("/");
   const others = other.split("/");
+  const same = (index: number) => names[index] === others[index] || (index === 1 && /^[a-zA-Z]:$/.test(names[1]!));
   let index = 0;
-  while (index < names.length && names[index] === others[index]) index++;
-  return index < 1 || index === names.length || (index === 1 && /^[a-zA-Z]:$/.test(names[1]!)) ? undefined : index;
+  while (index < names.length && same(index)) index++;
+  return index < 1 || index === names.length ? undefined : index;
 }
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */

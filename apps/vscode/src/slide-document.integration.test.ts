@@ -148,6 +148,35 @@ it("writes edits made during a save before the save finishes, because VS Code co
   expect(doc.isDirty).toBe(false);
 });
 
+it("checks the files that each pass of a save uses, since undo during a write can return to a version that uses changed ones", async () => {
+  const { files, path, storage, changed } = await setup();
+  // The format reports a changed file for the version that still uses it.
+  const format = {
+    ...archiveFormat(),
+    changed: vi.fn(
+      async (_uri: Uri, data: { deck: { slides: { notes?: string }[] } }) => data.deck.slides[0]!.notes === "uses a changed file",
+    ),
+  };
+  const bytes = files.get(path.toString())!;
+  const doc = await SlideDocument.open(path, bytes, storage, format);
+  doc.edit(changed("first pass"), {});
+  let finish!: () => void;
+  storage.write.mockImplementationOnce(async (key, value) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    files.set(key.toString(), value);
+  });
+  const saving = doc.save();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  doc.edit(changed("uses a changed file"), {});
+  finish();
+  await expect(saving).rejects.toThrow("A file that the document uses changed externally");
+  // The first pass is written back, where VS Code keeps its save point.
+  expect(files.get(path.toString())).toBe(bytes);
+  expect(doc.isDirty).toBe(true);
+});
+
 it("writes the file back when a later pass of a save fails, because VS Code keeps its save point", async () => {
   const { doc, changed, storage, files, path, bytes, edits } = await setup();
   doc.edit(changed("first pass"), {});

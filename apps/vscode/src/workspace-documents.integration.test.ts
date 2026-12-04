@@ -15,6 +15,10 @@ it("lists the names of folders only for a path that differs from the other one i
   expect(listedFrom("/Deck.ptica", "/deck.ptica")).toBe(1);
   expect(folderPath("/Deck.ptica", 1)).toBe("/");
   expect(listedFrom("/C:/deck.ptica", "/c:/deck.ptica")).toBeUndefined();
+  // The URIs of one file can name its drive in either case, so the names after the drive are compared.
+  expect(listedFrom("/c:/x/B.ptica", "/C:/x/b.ptica")).toBe(3);
+  expect(listedFrom("/c:/Deck.ptica", "/C:/deck.ptica")).toBe(2);
+  expect(folderPath("/c:/Deck.ptica", 2)).toBe("/c:/");
 });
 
 it("lists a drive root with its slash, since a drive letter alone is the current folder on that drive", () => {

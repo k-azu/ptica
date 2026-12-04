@@ -976,6 +976,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
+    // The slide editor opens a file by its extension, so a .ptica archive under another name would not open.
+    if (!target.path.toLowerCase().endsWith(".ptica")) throw new Error("Import into a .ptica file.");
     // The open document would keep its version, and its unsaved edits would meet the imported file.
     if (documents.has(target.toString()))
       throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or import into another file.`);
@@ -1527,6 +1529,8 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     await saveThroughVsCode(model.document);
     return;
   }
+  // The slide editor and PowerPoint open a file by its extension.
+  if (!target.path.toLowerCase().endsWith(`.${kind}`)) throw new Error(`Export to a .${kind} file.`);
   // The open document would keep its version, and its unsaved edits would meet the exported file.
   if (documents.has(target.toString()))
     throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or export to another file.`);
