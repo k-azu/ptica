@@ -403,6 +403,40 @@ it("reports a save of a backup taken after an image file changed on disk", async
   expect(new TextDecoder().decode(files.get(path.path))).toBe(text);
 });
 
+it("reads a document again when an image file changes under a drive letter in another case", async () => {
+  // The text of a URI has its drive letter in lower case, and its path keeps the case it was given.
+  const at = (path: string) => ({ path, toString: () => `file://${path.replace(/^\/C:/, "/c:")}` }) as Uri;
+  const files = new Map<string, Uint8Array>();
+  const key = (path: string) => path.replace(/^\/c:/, "/C:");
+  const storage = {
+    read: vi.fn(async (file: Uri) => files.get(key(file.path))!),
+    exists: vi.fn(async (file: Uri) => files.has(key(file.path))),
+    write: vi.fn(async (file: Uri, value: Uint8Array) => {
+      files.set(key(file.path), value);
+    }),
+    remove: vi.fn(async () => {}),
+  };
+  const assets = {
+    read: vi.fn(async (_document: Uri, path: string) => files.get(`/C:/slides/${path}`) ?? new Uint8Array()),
+    write: vi.fn(async (_document: Uri, path: string, bytes: Uint8Array) => {
+      files.set(`/C:/slides/${path}`, bytes);
+    }),
+    size: vi.fn(async (_document: Uri, path: string) => files.get(`/C:/slides/${path}`)?.length),
+  };
+  const deck = decodeProject((await setup()).text);
+  files.set("/C:/slides/assets/legacy.bin", new Uint8Array([1]));
+  files.set(`/C:/slides/${sha(new Uint8Array([2]))}`, new Uint8Array([2]));
+  const path = at("/C:/slides/deck.ptica.json");
+  const text = new TextEncoder().encode(encodeProject(deck, { hashed: sha(new Uint8Array([2])) }));
+  files.set(path.path, text);
+  const doc = await SlideDocument.open(path, text, storage, projectFormat(assets));
+  doc.edit({ ...doc.data.deck, slides: doc.data.deck.slides.map((slide) => ({ ...slide, notes: "unsaved" })) }, doc.data.images);
+  files.set("/C:/slides/assets/legacy.bin", new Uint8Array([9]));
+  expect(await doc.reload(undefined, [at("/c:/slides/assets/legacy.bin")])).toBe(true);
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  expect(files.get(path.path)).toBe(text);
+});
+
 it("keeps using the files of its folder after Save As to another folder", async () => {
   const { doc, files, path } = await setup();
   const deck = structuredClone(doc.data.deck);

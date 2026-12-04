@@ -43,6 +43,7 @@ import {
   opensWithoutFile,
   SlideDocument,
   type SlideHistory,
+  textTabCounts,
 } from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
@@ -69,9 +70,11 @@ const viewTypeOf = (document: SlideDocument) => (document.extension === ".ptica"
 const otherEditorOpen = (document: SlideDocument) => {
   const uri = document.uri.toString();
   // VS Code loads no text of a binary file, such as a .ptica archive in a diff of Source Control, unless asked to open it
-  // anyway, and has no copy to save then. The text of a large file does not reach extensions, so the tab of a
-  // .ptica.json counts without it.
-  const text = document.extension !== ".ptica" || vscode.workspace.textDocuments.some((open) => open.uri.toString() === uri);
+  // anyway, and has no copy to save then.
+  const text = textTabCounts(
+    document,
+    vscode.workspace.textDocuments.some((open) => open.uri.toString() === uri),
+  );
   return vscode.window.tabGroups.all.some((group) =>
     group.tabs.some(({ input }) => {
       if (input instanceof vscode.TabInputCustom) return input.viewType !== viewTypeOf(document) && input.uri.toString() === uri;
@@ -1365,7 +1368,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     }
     // The images object of a version is shared with the versions of the document, so it is not changed.
     const before = model.images;
-    const added = { ...before, ...images };
+    const added = Object.assign(Object.create(null), before, images);
     model.images = added;
     try {
       await model.session.apply(input.operations, input.baseVersion);
@@ -1473,7 +1476,7 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   const proposal = await model.session.prepareProposal(id, model.measure);
   // The images object of a version is shared with the versions of the document, so it is not changed.
   const before = model.images;
-  const added = { ...before, ...imagesFor(model, proposal.preview!) };
+  const added = Object.assign(Object.create(null), before, imagesFor(model, proposal.preview!));
   model.images = added;
   try {
     await model.session.accept(id, model.measure);
@@ -1511,7 +1514,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.
     const deck = model.session.editor.deck;
-    const images = { ...model.images };
+    const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
     const prepared = await prepareExportImages(model, deck, images);
     result = exportPptx(model.session.editor.drawingDeck(prepared.deck), {
       extensions: model.session.editor.extensions,

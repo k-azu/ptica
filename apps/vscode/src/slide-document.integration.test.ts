@@ -11,9 +11,11 @@ import {
   limitSavedFile,
   MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
+  MAX_SYNCED_TEXT_BYTES,
   opensWithoutFile,
   SlideDocument,
   type SlideEdit,
+  textTabCounts,
 } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => path }) as Uri;
@@ -500,6 +502,38 @@ it("reports a save of a backup made before the file changed on disk, as a text e
   const gone = await SlideDocument.open(path, new Uint8Array(), storage, archiveFormat(), { backup: files.get("/backup")! });
   await gone.save();
   expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
+});
+
+it("refuses a backup whose images are over the limit before it builds the backup", async () => {
+  const { files, path, storage } = await setup();
+  const format = { ...archiveFormat(), backup: vi.fn(async () => new Uint8Array([1])) };
+  const doc = await SlideDocument.open(path, files.get(path.toString())!, storage, format);
+  const deck = structuredClone(doc.data.deck);
+  deck.assets.push({ id: "large", kind: "image", uri: "asset:large", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  // The check reads only the length, so the test needs no gigabyte of memory.
+  doc.edit(deck, { large: { length: MAX_BACKUP_BYTES + 1 } as Uint8Array });
+  await expect(doc.backup(uri("/backup"))).rejects.toThrow("too large to back up");
+  expect(format.backup).not.toHaveBeenCalled();
+  expect(files.has("/backup")).toBe(false);
+});
+
+it("finds no image for an asset ID that names a member of objects", async () => {
+  const { doc } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.assets.push({ id: "constructor", kind: "image", uri: "asset:constructor", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  expect(() => doc.edit(deck, {})).toThrow("Image data not found: constructor");
+  const image = new Uint8Array([1]);
+  doc.edit(deck, { constructor: image });
+  expect(doc.data.images.constructor).toBe(image);
+  expect(Object.getPrototypeOf(doc.data.images)).toBeNull();
+});
+
+it("counts a text tab of a .ptica file whose text VS Code may not pass to extensions", () => {
+  expect(textTabCounts({ extension: ".ptica.json", fileSize: 1 }, false)).toBe(true);
+  // A binary file without text has nothing to save.
+  expect(textTabCounts({ extension: ".ptica", fileSize: 1 }, false)).toBe(false);
+  expect(textTabCounts({ extension: ".ptica", fileSize: 1 }, true)).toBe(true);
+  expect(textTabCounts({ extension: ".ptica", fileSize: MAX_SYNCED_TEXT_BYTES + 1 }, false)).toBe(true);
 });
 
 it("backs up a save that is writing the file with the file it writes", async () => {

@@ -190,6 +190,15 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     assert.equal((await read()).slide.notes, "After a failed edit", "a later edit still has the image of the document");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual((await read()).slide, accepted);
+    // An image whose asset ID names a member of objects is added like any other.
+    const current = (await api.viewRequest(uri, "state", undefined)) as { version: number; deck: Deck };
+    await api.viewRequest(uri, "transact", {
+      baseVersion: current.version,
+      operations: [{ type: "insertAsset", index: current.deck.assets.length, asset: { ...asset, id: "constructor" } }],
+      images: { constructor: [...bytes] },
+    });
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual((await read()).slide, accepted);
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><defs><linearGradient id="g"><stop stop-color="red"/></linearGradient></defs><path style="fill:url(\'#g\')" d="M0 0h40v20H0z"/></svg>';
     await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, "drawing.svg"), Buffer.from(svg));

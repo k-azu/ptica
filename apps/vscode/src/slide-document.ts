@@ -108,6 +108,7 @@ export const MAX_PROJECT_TEXT_BYTES = 500 * 1024 * 1024;
 
 /** The largest backup the extension writes and reads, as for the .ptica archives of the SDK. */
 export const MAX_BACKUP_BYTES = DEFAULT_MAX_DOCUMENT_BYTES;
+const BACKUP_TOO_LARGE = "The unsaved edits are too large to back up. Save the document.";
 
 /** A document file over the size limit of its format. */
 export class FileSizeError extends Error {}
@@ -116,6 +117,16 @@ export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES)
   const mib = 1024 * 1024;
   const limit = maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`;
   if (bytes > maxBytes) throw new FileSizeError(`Document files must be at most ${limit}.`);
+}
+/** VS Code passes no text of a file over 50 MB to extensions. */
+export const MAX_SYNCED_TEXT_BYTES = 50 * 1024 * 1024;
+/**
+ * Whether a text tab of the file of a document holds a copy of the file, which a save through VS Code would write over
+ * the document. VS Code has no text of a binary .ptica file unless it is asked to open it anyway, and extensions see such
+ * text only up to 50 MB, so a tab of a larger .ptica counts without it.
+ */
+export function textTabCounts(document: { extension: string; fileSize: number }, synced: boolean): boolean {
+  return document.extension !== ".ptica" || synced || document.fileSize > MAX_SYNCED_TEXT_BYTES;
 }
 /**
  * Whether a document opens without its file after a read of the file failed. The history of a renamed document holds
@@ -339,19 +350,22 @@ export class SlideDocument implements CustomDocument {
   get isDirty(): boolean {
     return this.#data !== this.#saved;
   }
+  /** The size of the file as the document last read or wrote it. */
+  get fileSize(): number {
+    return this.#disk.length;
+  }
 
   edit(deck: Deck, images: DocumentData["images"]): void {
     const before = this.#data;
-    const next = {
-      deck,
-      images: Object.fromEntries(
-        deck.assets.map((asset) => {
-          const bytes = images[asset.id];
-          if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
-          return [asset.id, bytes];
-        }),
-      ),
-    };
+    // Without a prototype, as the document package keeps images, so that an asset ID such as `constructor` finds no
+    // member of objects.
+    const kept: DocumentData["images"] = Object.create(null);
+    for (const asset of deck.assets) {
+      const bytes = Object.hasOwn(images, asset.id) ? images[asset.id] : undefined;
+      if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
+      kept[asset.id] = bytes;
+    }
+    const next = { deck, images: kept };
     this.#data = next;
     this.version++;
     if (this.#outdated.has(before)) this.#outdated.add(next);
@@ -673,12 +687,15 @@ export class SlideDocument implements CustomDocument {
       outdated = this.#outdated.has(data);
     });
     this.#cancel(token);
+    // A backup holds all images, so one whose images are over the limit is refused before it copies them.
+    const imageBytes = data.deck.assets.reduce((sum, asset) => sum + (data.images[asset.id]?.length ?? 0), 0);
+    if (imageBytes > MAX_BACKUP_BYTES) throw new Error(BACKUP_TOO_LARGE);
     const payload = (await this.#format.backup?.(this.uri, data).catch(() => undefined)) ?? saveDocument(data.deck, data.images);
     if (this.#diskHash?.bytes !== disk) this.#diskHash = { bytes: disk, hash: sha256(disk) };
     const header: BackupHeader = { disk: this.#diskHash.hash, outdated };
     const json = new TextEncoder().encode(JSON.stringify(header));
     // VS Code asks to save the document when it closes, instead of writing a backup that would not be restored.
-    if (backupLength(json, payload) > MAX_BACKUP_BYTES) throw new Error("The unsaved edits are too large to back up. Save the document.");
+    if (backupLength(json, payload) > MAX_BACKUP_BYTES) throw new Error(BACKUP_TOO_LARGE);
     const bytes = packBackup(json, payload);
     this.#cancel(token);
     await this.#storage.write(destination, bytes);

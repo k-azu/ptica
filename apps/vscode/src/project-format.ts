@@ -15,6 +15,11 @@ export interface ProjectFiles {
 }
 
 const folder = (uri: Uri) => uri.toString().slice(0, uri.toString().lastIndexOf("/"));
+/**
+ * A path with the letter of its drive in lower case. The path of a URI keeps the case of its drive letter, such as `/C:/`
+ * for a folder opened as `C:\`, so two URIs of a file can differ in it, while their text has it in lower case.
+ */
+const drive = (path: string) => path.replace(/^\/([a-zA-Z]):/, (_, letter: string) => `/${letter.toLowerCase()}:`);
 
 /** The text of a file, which a save would write back, so bytes that are not UTF-8 are an error instead of replaced. */
 function decodeText(bytes: Uint8Array): string {
@@ -180,7 +185,8 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       };
       for (const file of changedFiles ?? []) {
         if (!file.toString().startsWith(`${here}/`)) continue;
-        for (const entry of known.values()) if (entry.folder === here && posix.join(base, entry.path) === file.path) await check(entry);
+        for (const entry of known.values())
+          if (entry.folder === here && drive(posix.join(base, entry.path)) === drive(file.path)) await check(entry);
       }
       for (const asset of data.deck.assets) {
         const entry = known.get(asset.id);
