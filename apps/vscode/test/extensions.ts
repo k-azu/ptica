@@ -168,6 +168,15 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     assert.ok(firstGraph);
     assert.equal(firstGraph.fallback, undefined, "Adding a chart does not wait for an image of it.");
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] [data-vega-ready="true"]`).waitFor();
+    // Moving a chart reaches the document, and one undo moves it back. In a .ptica.json document, the move once waited for
+    // an image of the chart and did not reach the text within a minute.
+    await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).first().click({ force: true });
+    await frame.page().keyboard.press("ArrowRight");
+    for (let i = 0; i < 50 && (await graph())!.frame.x === firstGraph.frame.x; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.notEqual((await graph())!.frame.x, firstGraph.frame.x, "Moving a chart reaches the document.");
+    await vscode.commands.executeCommand("undo");
+    assert.deepEqual(await graph(), firstGraph, "One undo moves the chart back.");
     const graphProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
       command: "vegaLite.setParameter",

@@ -424,3 +424,83 @@ it("rejects an edit whose drawing view is invalid", async () => {
   expect(() => session.ingest(next)).toThrow("Invalid Office shape data.");
   expect(session.editor.deck).toBe(before);
 });
+
+const withKpi = () => {
+  const deck = sample();
+  deck.slides[0]!.elements.push(
+    createKpi("kpi", createFrame(0, 0, 1000000, 1000000), { title: "売上", value: 1, unit: "円", color: "FFFFFF" }),
+  );
+  return deck;
+};
+
+it.each([false, true])("takes in metadata changed outside the Editor (whole document replaced: %s)", (replace) => {
+  // A VS Code undo or an edit of the JSON text can change the metadata of the document and of its elements.
+  const initial = withKpi();
+  const session = new DocumentSession(initial, async () => true);
+  const changed = structuredClone(initial);
+  changed.metadata = { "com.example.app": { revision: 1 } };
+  changed.slides[0]!.metadata = { "com.example.app": { page: 1 } };
+  changed.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-1" } };
+  if (replace) changed.slideSize.cx += 100;
+  const operations = session.ingest(changed);
+  expect(session.editor.deck).toEqual(changed);
+  // Without other changes, metadata is set on its own and the slide is kept, so it does not conflict with other edits.
+  if (!replace)
+    expect(operations.map((op) => (op.type === "setMetadata" ? op.target.kind : op.type))).toEqual(["deck", "slide", "element"]);
+  const edited = structuredClone(changed);
+  edited.metadata = { "com.example.app": { revision: 2 } };
+  edited.slides[0]!.metadata = { "com.example.app": { page: 2 } };
+  edited.slides[0]!.elements[0]!.metadata = { "com.example.app": { recordId: "record-2" } };
+  session.ingest(edited);
+  expect(session.editor.deck).toEqual(edited);
+  // Restoring the first version removes the metadata again.
+  session.ingest(initial);
+  expect(session.editor.deck).toEqual(initial);
+});
+
+it("takes in a frame constraint of a custom element changed outside the Editor", () => {
+  // setElementProps cannot set the frame constraint, so the slide is replaced.
+  const initial = withKpi();
+  const session = new DocumentSession(initial, async () => true);
+  const changed = structuredClone(initial);
+  Object.assign(changed.slides[0]!.elements[0]!, { frameConstraint: "axisAligned" });
+  expect(session.ingest(changed).map((op) => op.type)).toEqual(["deleteSlide", "insertSlide"]);
+  expect(session.editor.deck).toEqual(changed);
+  session.ingest(initial);
+  expect(session.editor.deck).toEqual(initial);
+});
+
+it("takes in vertical text removed from a text slot outside the Editor", () => {
+  // setTextBodyProps keeps a property that is left out, so a removed one is sent as null.
+  const initial = sample();
+  initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
+  const session = new DocumentSession(initial, async () => true);
+  const original = session.editor.deck;
+  const vertical = structuredClone(original);
+  const card = vertical.slides[0]!.elements[0]!;
+  if (card.type !== "custom") throw new Error("The card is missing.");
+  card.textSlots!.body!.vertical = "eaVert";
+  session.ingest(vertical);
+  expect(session.editor.deck).toEqual(vertical);
+  session.ingest(original);
+  expect(session.editor.deck).toEqual(original);
+});
+
+it("keeps a pending proposal on another property of a text slot changed outside the Editor", () => {
+  const initial = sample();
+  initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
+  const session = new DocumentSession(initial, async () => true);
+  const original = session.editor.deck;
+  const proposal = session.editor.propose({
+    baseVersion: session.editor.version,
+    operations: [{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { vertical: "eaVert" } }],
+  });
+  expect(proposal.conflicts).toEqual([]);
+  const next = structuredClone(original);
+  const card = next.slides[0]!.elements[0]!;
+  if (card.type !== "custom") throw new Error("The card is missing.");
+  card.textSlots!.body!.anchor = "bottom";
+  expect(session.ingest(next)).toEqual([{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { anchor: "bottom" } }]);
+  expect(session.editor.deck).toEqual(next);
+  expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
+});
