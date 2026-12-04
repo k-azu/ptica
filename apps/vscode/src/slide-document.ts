@@ -226,10 +226,6 @@ export class SlideDocument implements CustomDocument {
   get extension(): string {
     return this.#format.extension;
   }
-  /** Wait for the saves and reads that have started. */
-  settled(): Promise<void> {
-    return this.#queue;
-  }
   get isDirty(): boolean {
     return this.#data !== this.#saved;
   }
@@ -289,6 +285,17 @@ export class SlideDocument implements CustomDocument {
     }
   }
   /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
+  /**
+   * The history and the bytes of the file, taken between saves, so that a save does not write the file between them. A
+   * renamed document uses the bytes to check that the file at its new path is the one renamed.
+   */
+  async captureFile(): Promise<{ history: SlideHistory; file: Uint8Array }> {
+    let result: { history: SlideHistory; file: Uint8Array } | undefined;
+    await this.#serialize(async () => {
+      result = { file: await this.#storage.read(this.uri, this.#maxFileBytes), history: this.captureHistory() };
+    });
+    return result!;
+  }
   captureHistory(): SlideHistory {
     return {
       states: this.#index < 0 ? [this.#data] : this.#states.slice(0, this.#index + 1),
@@ -413,6 +420,8 @@ export class SlideDocument implements CustomDocument {
     for (;;) {
       let ask = false;
       await this.#serialize(async () => {
+        // A file deleted on disk leaves the document as it is, and a save writes the file again.
+        if (!(await this.#storage.exists(this.uri))) return;
         const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
         if (sameBytes(bytes, this.#disk)) {
           this.#changedOnDisk = false;

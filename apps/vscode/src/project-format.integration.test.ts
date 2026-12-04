@@ -154,6 +154,31 @@ it("reads and saves .ptica.json text larger than a .ptica file, as text document
   expect(MAX_PROJECT_TEXT_BYTES).toBeGreaterThan(MAX_DOCUMENT_FILE_BYTES);
 });
 
+it("keeps the line breaks and the byte order mark of the file, as a text editor did", async () => {
+  const { files, storage, assets, path, text } = await setup();
+  const windows = new TextEncoder().encode(`\uFEFF${text.replaceAll("\n", "\r\n")}`);
+  files.set(path.path, windows);
+  const doc = await SlideDocument.open(path, windows, storage, projectFormat(assets));
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "edited";
+  doc.edit(deck, doc.data.images);
+  await doc.save();
+  const saved = files.get(path.path)!;
+  expect([...saved.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const decoded = new TextDecoder().decode(saved);
+  expect(decoded.split("\r\n").length).toBeGreaterThan(10);
+  expect(decoded.replaceAll("\r\n", "")).not.toContain("\n");
+  expect(decodeProject(decoded).slides[0]!.notes).toBe("edited");
+  // A file with line feeds keeps them.
+  const unix = await SlideDocument.open(path, new TextEncoder().encode(text), storage, projectFormat(assets));
+  files.set(path.path, new TextEncoder().encode(text));
+  unix.edit(deck, unix.data.images);
+  await unix.save();
+  const plain = files.get(path.path)!;
+  expect(plain[0]).not.toBe(0xef);
+  expect(new TextDecoder().decode(plain)).not.toContain("\r");
+});
+
 it("reads the file and its images again on revert", async () => {
   const { doc, files, path } = await setup();
   doc.onRestore = vi.fn();

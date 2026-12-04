@@ -526,6 +526,38 @@ it("does not hold up a save while it waits for edits on their way, and checks th
   expect(doc.isDirty).toBe(true);
 });
 
+it("takes the history of a renamed document and the bytes of its file after a save that has started", async () => {
+  const { doc, changed, storage, files, path } = await setup();
+  doc.edit(changed("saving"), {});
+  let finish!: () => void;
+  storage.write.mockImplementationOnce(async (key, value) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    files.set(key.toString(), value);
+  });
+  const saving = doc.save();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  const capturing = doc.captureFile();
+  finish();
+  await saving;
+  const { history, file } = await capturing;
+  expect(file).toBe(files.get(path.toString()));
+  expect(history.disk).toBe(file);
+  expect(history.saved).toBe(doc.data);
+});
+
+it("leaves a document as it is when its file is deleted on disk", async () => {
+  const { doc, changed, files, path } = await setup();
+  const before = doc.data;
+  files.delete(path.toString());
+  expect(await doc.reload()).toBe(true);
+  expect(doc.data).toBe(before);
+  doc.edit(changed("after the delete"), {});
+  await doc.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("after the delete");
+});
+
 it("reads files up to the limit of their format", async () => {
   const { doc, storage, files } = await setup();
   await doc.reload();

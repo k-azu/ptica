@@ -517,6 +517,26 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(otherFile)), "other");
       await vscode.window.showTextDocument(otherEditor.document);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      if (suffix === ".ptica.json") {
+        // A text editor of the same file holds another copy. VS Code saves it with the slides, so its unsaved changes
+        // stop the save instead of being written over them.
+        const text = await vscode.window.showTextDocument(nextPath, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+        await text.edit((edit) => edit.insert(new vscode.Position(0, 0), " "));
+        const before = await vscode.workspace.fs.readFile(nextPath);
+        await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.deepEqual(
+          await vscode.workspace.fs.readFile(nextPath),
+          before,
+          "The slide save does not write a text editor's unsaved changes",
+        );
+        assert.ok(text.document.isDirty);
+        await vscode.window.showTextDocument(text.document);
+        await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+        // Closing the text editor leaves its group. The next documents open in one group, wide enough to show their save
+        // state.
+        await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
+      }
       await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
       // The view may stay narrow after the editor beside it closes.
       await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });

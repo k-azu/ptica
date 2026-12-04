@@ -65,14 +65,26 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
 export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TEXT_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
   const known = new Map<string, { folder: string; path: string; bytes: Uint8Array }>();
+  // The line breaks and the byte order mark of the file, which a save keeps, as a text editor did.
+  let lineBreak = "\n";
+  let byteOrderMark = false;
+  const remember = (bytes: Uint8Array) => {
+    byteOrderMark = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    const end = bytes.indexOf(0x0a);
+    lineBreak = end > 0 && bytes[end - 1] === 0x0d ? "\r\n" : "\n";
+  };
   return {
     extension: ".ptica.json",
     maxFileBytes: maxTextBytes,
-    load: (uri, bytes) => read(uri, bytes),
+    load: (uri, bytes) => {
+      remember(bytes);
+      return read(uri, bytes);
+    },
     // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
     // so that the file opens again. Existing files are not replaced. A file under the older name that holds another
     // image makes the document name the file of its own image instead, in a file written again.
     async adopt(uri, bytes, saved) {
+      remember(bytes);
       const paths = projectImages(new TextDecoder().decode(bytes));
       let rename = false;
       for (const asset of saved.deck.assets) {
@@ -141,7 +153,11 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       // Older documents name the file by asset ID and leave it out of the list of images.
       if (path !== assetFile(asset.id)) paths[asset.id] = path;
     }
-    const text = new TextEncoder().encode(encodeProject(data.deck, paths));
+    // A string in JSON holds no line breaks of its own, so each one in the text is between values.
+    const json = encodeProject(data.deck, paths);
+    const text = new TextEncoder().encode(
+      `${byteOrderMark ? "\uFEFF" : ""}${lineBreak === "\n" ? json : json.replaceAll("\n", lineBreak)}`,
+    );
     checkFileSize(text.length, maxTextBytes);
     for (const { path, bytes } of writes) await files.write(uri, path, bytes);
     for (const asset of data.deck.assets)

@@ -62,6 +62,17 @@ interface OpenDocument {
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }
 const documents = new Map<string, OpenDocument>();
+/** A text editor has the file open with unsaved changes, in a copy of a .ptica.json document apart from the slides. */
+const unsavedText = (uri: vscode.Uri) =>
+  vscode.workspace.textDocuments.some((text) => text.isDirty && text.uri.toString() === uri.toString());
+/**
+ * Save a slide document through VS Code, which then moves its save point. VS Code saves the text editors of the file
+ * too, so a text editor with unsaved changes stops the save, instead of writing its changes over the slides.
+ */
+async function saveThroughVsCode(uri: vscode.Uri): Promise<boolean> {
+  if (unsavedText(uri)) throw new Error(`${uri.path.split("/").pop()} has unsaved changes in a text editor. Save or revert them first.`);
+  return Boolean(await vscode.workspace.save(uri));
+}
 // The path of a URI is decoded, so that letters outside ASCII compare without their case too.
 const sameIgnoringCase = (a: vscode.Uri, b: vscode.Uri) =>
   a.scheme === b.scheme && a.authority.toLowerCase() === b.authority.toLowerCase() && a.path.toLowerCase() === b.path.toLowerCase();
@@ -216,7 +227,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           for (const view of model.panels) if (!(await requestView(model, "auto_save_ready", undefined, view))) return false;
           return true;
         },
-        save: async () => Boolean(await vscode.workspace.save(model.document.uri)),
+        save: () => saveThroughVsCode(model.document.uri),
         error: (error) => {
           autoSaveOutput.appendLine(`${model.document.uri.toString()}: ${String(error)}`);
           void vscode.window
@@ -311,7 +322,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 // Edits still in the view and saves that have started reach the document first. A view that does not
                 // answer, such as during IME composition, keeps its last input.
                 if (model.panels.size) await requestView(model, "flush").catch(() => {});
-                await model.document.settled();
                 // A rename that changes only the case of the name finds the file itself on a file system that ignores case.
                 if (!sameIgnoringCase(target, model.document.uri))
                   try {
@@ -320,16 +330,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   } catch (error) {
                     if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
                   }
-                // A rename that fails leaves the document where it was, and a history that no editor opened is dropped.
+                // VS Code opens the document at the new path when its tab is shown, which may be much later, so the
+                // history stays until then. It is used only when the file there is the one renamed.
                 const document = model.document;
-                const entry = {
-                  history: document.captureHistory(),
-                  source: document.uri,
-                  file: await vscode.workspace.fs.readFile(document.uri),
-                };
+                const entry = { ...(await document.captureFile()), source: document.uri };
                 movedAway.add(document);
+                // A rename that fails leaves the document where it was.
                 setTimeout(() => {
-                  if (renamedDocuments.get(target.toString()) === entry) renamedDocuments.delete(target.toString());
                   void vscode.workspace.fs.stat(document.uri).then(
                     () => movedAway.delete(document),
                     () => {},
@@ -528,7 +535,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           for (let index = start; index < history.states.length; index++) {
             const edit = document.historyEdit(history, index);
             edits.fire(edit ? { document, ...edit } : { document });
-            if (index === savedIndex) {
+            // A text editor of the file would write its own unsaved changes. VS Code then shows the document as unsaved
+            // at its saved version, until it is saved.
+            if (index === savedIndex && !unsavedText(document.uri)) {
               restoringSavePoint.add(document);
               try {
                 await vscode.workspace.save(document.uri);
@@ -1119,12 +1128,14 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     if (!suffix || source.scheme === "untitled") throw new Error("Save the document before renaming it.");
     const target = vscode.Uri.joinPath(source, "..", `${name}${suffix}`);
     if (target.toString() === source.toString()) return name;
-    try {
-      await vscode.workspace.fs.stat(target);
-      throw new Error("A file with this name already exists.");
-    } catch (error) {
-      if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-    }
+    // A name that changes only in case finds the file itself on a file system that ignores case.
+    if (!sameIgnoringCase(target, source))
+      try {
+        await vscode.workspace.fs.stat(target);
+        throw new Error("A file with this name already exists.");
+      } catch (error) {
+        if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+      }
     const edit = new vscode.WorkspaceEdit();
     edit.renameFile(source, target, { overwrite: false, ignoreIfExists: false });
     try {
@@ -1136,7 +1147,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     return name;
   }
   // By its URI, since another editor may be active by the time the view's edits have arrived.
-  if (method === "save") return Boolean(await vscode.workspace.save(model.document.uri));
+  if (method === "save") return saveThroughVsCode(model.document.uri);
   if (method === "loadDocumentSource") {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -1214,7 +1225,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (!target) return;
   await assertReady(model);
   if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
-    await vscode.workspace.save(model.document.uri);
+    await saveThroughVsCode(model.document.uri);
     return;
   }
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };

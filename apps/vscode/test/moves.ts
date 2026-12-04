@@ -49,11 +49,20 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     doc.replace(encodeProject(edited));
     assert.ok(doc.isDirty);
 
+    // A text editor in front puts the document in a tab behind it. VS Code opens the renamed document only when its tab
+    // is shown, so its history waits until then.
+    const front = vscode.Uri.joinPath(root, `front-${kind}.txt`);
+    await vscode.workspace.fs.writeFile(front, new TextEncoder().encode("in front"));
+    await vscode.window.showTextDocument(front, { preview: false });
     const renamedFolder = vscode.Uri.joinPath(root, `moved-${kind}`);
     const renameFolder = new vscode.WorkspaceEdit();
     renameFolder.renameFile(folder, renamedFolder);
     assert.ok(await vscode.workspace.applyEdit(renameFolder));
-    const inFolder = await open(vscode.Uri.joinPath(renamedFolder, `資料${suffix}`));
+    const renamedUri = vscode.Uri.joinPath(renamedFolder, `資料${suffix}`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(api.document(renamedUri), undefined, `${suffix}: VS Code opens the renamed document when its tab is shown`);
+    await vscode.commands.executeCommand("vscode.openWith", renamedUri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
+    const inFolder = await open(renamedUri);
     assert.equal(
       decodeProject(inFolder.getText()).slides[0]!.notes,
       "Unsaved before the move",
