@@ -6,24 +6,25 @@ import { createJsonDocument, ScenarioDocument, testApi } from "./scenario-docume
 /**
  * VS Code keeps the position of its save point when an edit drops the edits after the current one, so a later edit at
  * that position made VS Code show a document with unsaved edits as saved. A revert that fails keeps the document unsaved
- * too.
+ * too. A renamed document whose file is also open in a text editor when its tab is shown gets no save point, so it stays
+ * unsaved until a save.
  */
 export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const uri = vscode.Uri.joinPath(root, "save-point", "deck.ptica.json");
   await createJsonDocument(uri);
   for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  const doc = new ScenarioDocument(api, uri);
-  const tab = () =>
+  let doc = new ScenarioDocument(api, uri);
+  const tab = (target = doc.uri) =>
     vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)
-      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === target.toString());
   const waitForTab = async (dirty: boolean) => {
     for (let i = 0; i < 100 && tab()?.isDirty !== dirty; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     return tab()?.isDirty;
   };
   // VS Code takes the edits that the extension reports a moment later, and the tab shows the state before until then.
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+  const settle = (ms = 500) => new Promise((resolve) => setTimeout(resolve, ms));
   const edit = async (notes: string) => {
     const deck = decodeProject(doc.getText());
     deck.slides[0]!.notes = notes;
@@ -51,6 +52,37 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   assert.equal(await waitForTab(true), true, "VS Code keeps a document unsaved when its revert fails");
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
+  assert.equal(await waitForTab(false), false);
+  const notes = () => decodeProject(doc.getText()).slides[0]!.notes;
+  // VS Code shows the document as saved before the extension has read the file.
+  for (let i = 0; i < 100 && notes() !== "B"; i++) await settle(20);
+  assert.equal(notes(), "B");
+
+  // A renamed document without unsaved edits opens when its tab is shown, here behind a text editor of another file.
+  await edit("E");
+  assert.ok(await doc.save());
+  assert.equal(doc.isDirty, false);
+  const front = vscode.Uri.joinPath(uri, "..", "front.txt");
+  await vscode.workspace.fs.writeFile(front, new TextEncoder().encode("in front"));
+  await vscode.window.showTextDocument(front, { preview: false });
+  const renamed = vscode.Uri.joinPath(uri, "..", "renamed.ptica.json");
+  const rename = new vscode.WorkspaceEdit();
+  rename.renameFile(uri, renamed);
+  assert.ok(await vscode.workspace.applyEdit(rename));
+  await settle(1000);
+  await vscode.window.showTextDocument(renamed, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+  await vscode.commands.executeCommand("vscode.openWith", renamed, "ptica.editor", vscode.ViewColumn.One);
+  for (let i = 0; i < 100 && !api.document(renamed); i++) await settle(100);
+  doc = new ScenarioDocument(api, renamed);
+  await settle(1000);
+  assert.equal(notes(), "E");
+  await vscode.commands.executeCommand("undo");
+  await settle();
+  assert.equal(notes(), "B");
+  assert.ok(doc.isDirty);
+  assert.equal(tab()?.isDirty, true, "VS Code shows a renamed document unsaved before its saved version while a text editor has its file");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  for (let i = 0; i < 100 && notes() !== "E"; i++) await settle(20);
   assert.equal(await waitForTab(false), false);
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a document stays unsaved at the position of a dropped save point and after a failed revert");

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import type { DocumentData } from "@ptica/extension-office/document";
 import type { Uri } from "vscode";
 import { assetFile, decodeProjectFile, encodeProject, projectImages } from "./project.ts";
@@ -65,6 +66,8 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
 export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TEXT_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
   const known = new Map<string, { folder: string; path: string; bytes: Uint8Array }>();
+  // Those files that hold other bytes now, such as after a pull with Git, by path.
+  const stale = new Set<string>();
   // The line breaks and the byte order mark of the file, which a save keeps, as a text editor did.
   let lineBreak = "\n";
   let byteOrderMark = false;
@@ -121,6 +124,30 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       const backup = unpackBackup(bytes);
       return read(uri, backup.text, backup.images);
     },
+    async changed(uri, data, changedFiles) {
+      const base = posix.dirname(uri.path);
+      for (const file of changedFiles ?? []) {
+        if (!file.toString().startsWith(`${folder(uri)}/`)) continue;
+        for (const entry of known.values()) {
+          if (entry.folder !== folder(uri) || stale.has(entry.path) || posix.join(base, entry.path) !== file.path) continue;
+          // A deleted file is written again by a save.
+          const size = await files.size(uri, entry.path);
+          if (size !== undefined && (size !== entry.bytes.length || !sameBytes(await files.read(uri, entry.path), entry.bytes)))
+            stale.add(entry.path);
+        }
+      }
+      for (const asset of data.deck.assets) {
+        const file = known.get(asset.id);
+        const bytes = data.images[asset.id];
+        if (file?.folder !== folder(uri) || !bytes || !(file.bytes === bytes || sameBytes(file.bytes, bytes))) continue;
+        if (stale.has(file.path)) return true;
+        if (!changedFiles) {
+          const size = await files.size(uri, file.path);
+          if (size !== undefined && size !== bytes.length) return true;
+        }
+      }
+      return false;
+    },
   };
 
   /** The document in the text, with the images in the given ones or in the files the text names. */
@@ -138,6 +165,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       images[asset.id] = data;
       known.set(asset.id, { folder: folder(uri), path, bytes: data });
     }
+    stale.clear();
     return { deck, images };
   }
 
@@ -150,7 +178,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       let path = await existingFile(uri, asset.id, bytes);
       if (!path) {
         path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
-        if ((await files.size(uri, path)) !== bytes.length) writes.push({ path, bytes });
+        if (stale.has(path) || (await files.size(uri, path)) !== bytes.length) writes.push({ path, bytes });
       }
       // Older documents name the file by asset ID and leave it out of the list of images.
       if (path !== assetFile(asset.id)) paths[asset.id] = path;
@@ -162,8 +190,15 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     );
     checkFileSize(text.length, maxTextBytes);
     for (const { path, bytes } of writes) await files.write(uri, path, bytes);
-    for (const asset of data.deck.assets)
-      known.set(asset.id, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id), bytes: data.images[asset.id]! });
+    for (const asset of data.deck.assets) {
+      const path = paths[asset.id] ?? assetFile(asset.id);
+      const bytes = data.images[asset.id]!;
+      const file = known.get(asset.id);
+      // Save As in the folder keeps a changed file that the document uses, so that saving the document reports it.
+      if (file?.folder === folder(uri) && stale.has(file.path) && (file.bytes === bytes || sameBytes(file.bytes, bytes))) continue;
+      known.set(asset.id, { folder: folder(uri), path, bytes });
+      stale.delete(path);
+    }
     return text;
   }
 
@@ -172,6 +207,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     const file = known.get(id);
     if (
       file?.folder === folder(uri) &&
+      !stale.has(file.path) &&
       (file.bytes === bytes || sameBytes(file.bytes, bytes)) &&
       (await files.size(uri, file.path)) === bytes.length
     )

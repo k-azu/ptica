@@ -50,7 +50,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.ok(doc.isDirty);
 
     // A text editor in front puts the document in a tab behind it. VS Code opens the renamed document only when its tab
-    // is shown, so its history waits until then.
+    // is shown, so the extension opens it behind the editor in front, and VS Code counts its edits as unsaved.
     const front = vscode.Uri.joinPath(root, `front-${kind}.txt`);
     await vscode.workspace.fs.writeFile(front, new TextEncoder().encode("in front"));
     await vscode.window.showTextDocument(front, { preview: false });
@@ -59,10 +59,22 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     renameFolder.renameFile(folder, renamedFolder);
     assert.ok(await vscode.workspace.applyEdit(renameFolder));
     const renamedUri = vscode.Uri.joinPath(renamedFolder, `資料${suffix}`);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    assert.equal(api.document(renamedUri), undefined, `${suffix}: VS Code opens the renamed document when its tab is shown`);
-    await vscode.commands.executeCommand("vscode.openWith", renamedUri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
     const inFolder = await open(renamedUri);
+    assert.ok(api.document(renamedUri), `${suffix}: the renamed document opens before its tab is shown`);
+    const activeUri = () => {
+      const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri.toString() : undefined;
+    };
+    for (let i = 0; i < 100 && activeUri() !== front.toString(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(activeUri(), front.toString(), `${suffix}: the editor in front stays in front`);
+    // The edits reach VS Code after the document opens.
+    const renamedTabDirty = () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === renamedUri.toString())?.isDirty;
+    for (let i = 0; i < 100 && !renamedTabDirty(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(renamedTabDirty(), `${suffix}: VS Code counts the edits of the renamed document as unsaved`);
+    await vscode.commands.executeCommand("vscode.openWith", renamedUri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
     assert.equal(
       decodeProject(inFolder.getText()).slides[0]!.notes,
       "Unsaved before the move",

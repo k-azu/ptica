@@ -48,6 +48,11 @@ export interface DocumentFormat {
    */
   backup?(uri: Uri, data: DocumentData): Promise<Uint8Array>;
   restore?(uri: Uri, bytes: Uint8Array): Promise<DocumentData>;
+  /**
+   * Whether other files that the data uses, such as images, hold other bytes than when they were read or written.
+   * `files` changed on disk. Without them, the sizes of the files are checked too.
+   */
+  changed?(uri: Uri, data: DocumentData, files?: readonly Uri[]): Promise<boolean>;
 }
 
 // A ZIP archive starts with a local file header.
@@ -292,7 +297,6 @@ export class SlideDocument implements CustomDocument {
       throw error;
     }
   }
-  /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   /**
    * The history after the saves and reads that have started, taken between them, so that its saved version and bytes
    * are the ones in the file unless another program changed it.
@@ -304,6 +308,7 @@ export class SlideDocument implements CustomDocument {
     });
     return history!;
   }
+  /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   captureHistory(): SlideHistory {
     return {
       states: this.#index < 0 ? [this.#data] : this.#states.slice(0, this.#index + 1),
@@ -348,6 +353,9 @@ export class SlideDocument implements CustomDocument {
       // A file deleted on disk is written again, as a text editor does.
       if ((await this.#storage.exists(this.uri)) && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
+      // A save would write the version in memory to new files, and the document would no longer use the changed ones.
+      if (await this.#format.changed?.(this.uri, this.#data))
+        throw new Error("A file that the document uses changed externally. Save your changes under a new name or reload.");
       const before = { disk: this.#disk, saved: this.#saved };
       let written = false;
       try {
@@ -381,7 +389,8 @@ export class SlideDocument implements CustomDocument {
     return true;
   }
   async saveAs(destination: Uri, token?: CancellationToken): Promise<void> {
-    if (!destination.path.endsWith(this.#format.extension)) throw new Error(`Save as a ${this.#format.extension} file.`);
+    // VS Code opens files with the editor whatever the case of their names.
+    if (!destination.path.toLowerCase().endsWith(this.#format.extension)) throw new Error(`Save as a ${this.#format.extension} file.`);
     if (destination.toString() === this.uri.toString()) {
       await this.save(token);
       return;
@@ -420,8 +429,11 @@ export class SlideDocument implements CustomDocument {
    * `prepare` runs when the file differs from the saved version and the document has no unsaved edits, before the file
    * is read. It can add edits that are still on their way, which then count as unsaved. When it returns false, nothing
    * is read and `reload` returns false, to be called again later.
+   *
+   * `files` are other files that changed on disk, such as images. A change to a file that the saved version uses reads
+   * the document again too.
    */
-  async reload(prepare: () => Promise<boolean> = async () => true): Promise<boolean> {
+  async reload(prepare: () => Promise<boolean> = async () => true, files: readonly Uri[] = []): Promise<boolean> {
     // In the queue of saves, so that the file written by a save is not read as a change on disk. `prepare` runs outside
     // it, so that a view that is slow to answer does not hold up saves, and the file is checked again after it.
     let prepared = false;
@@ -430,8 +442,9 @@ export class SlideDocument implements CustomDocument {
       await this.#serialize(async () => {
         // A file deleted on disk leaves the document as it is, and a save writes the file again.
         if (!(await this.#storage.exists(this.uri))) return;
+        const others = (await this.#format.changed?.(this.uri, this.#saved ?? this.#data, files)) ?? false;
         const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
-        if (sameBytes(bytes, this.#disk)) {
+        if (sameBytes(bytes, this.#disk) && !others) {
           this.#changedOnDisk = false;
           return;
         }

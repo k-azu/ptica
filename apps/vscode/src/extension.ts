@@ -61,31 +61,68 @@ interface OpenDocument {
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }
 const documents = new Map<string, OpenDocument>();
-/** A text editor has the file open, a copy of a .ptica.json document apart from the slides. */
-const textEditorOpen = (uri: vscode.Uri) =>
-  vscode.window.tabGroups.all.some((group) =>
-    group.tabs.some(
-      ({ input }) =>
-        (input instanceof vscode.TabInputText && input.uri.toString() === uri.toString()) ||
-        (input instanceof vscode.TabInputTextDiff && input.modified.toString() === uri.toString()),
-    ),
+const viewTypeOf = (document: SlideDocument) => (document.extension === ".ptica" ? "ptica.archive" : "ptica.editor");
+/** Another editor has the file of the document open, such as a text or hex editor, with its own copy of the file. */
+const otherEditorOpen = (document: SlideDocument) => {
+  const uri = document.uri.toString();
+  return vscode.window.tabGroups.all.some((group) =>
+    group.tabs.some(({ input }) => {
+      if (input instanceof vscode.TabInputCustom) return input.viewType !== viewTypeOf(document) && input.uri.toString() === uri;
+      if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputNotebook) return input.uri.toString() === uri;
+      if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff)
+        return input.original.toString() === uri || input.modified.toString() === uri;
+      return false;
+    }),
   );
+};
 /**
- * Save a slide document through VS Code, which then moves its save point. VS Code also saves the text editors of the
- * file, which would write their copy and its unsaved changes over the slides, so an open text editor stops the save.
+ * Save a slide document through VS Code, which then moves its save point. VS Code also saves the other editors of the
+ * file, which would write their copy and its unsaved changes over the slides, so another open editor stops the save.
  */
-async function saveThroughVsCode(uri: vscode.Uri): Promise<boolean> {
-  if (textEditorOpen(uri))
+async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
+  if (otherEditorOpen(document))
     throw new Error(
-      `${uri.path.split("/").pop()} is also open in a text editor, which VS Code would save with the slides. Close it without saving its changes, then save the slides.`,
+      `${document.uri.path.split("/").pop()} is also open in another editor, which VS Code would save with the slides. Close it without saving its changes, then save the slides.`,
     );
-  return Boolean(await vscode.workspace.save(uri));
+  return Boolean(await vscode.workspace.save(document.uri));
 }
-// The path of a URI is decoded, so that letters outside ASCII compare without their case too.
-const sameIgnoringCase = (a: vscode.Uri, b: vscode.Uri) =>
-  a.scheme === b.scheme && a.authority.toLowerCase() === b.authority.toLowerCase() && a.path.toLowerCase() === b.path.toLowerCase();
+/**
+ * Whether a file is at the path with the letter cases of its names, from the first name that differs from the other
+ * path. A file system that ignores case finds the file under any case, but lists its names as they are.
+ */
+async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
+  const names = uri.path.split("/");
+  const others = other.path.split("/");
+  let index = 0;
+  while (index < names.length && names[index] === others[index]) index++;
+  try {
+    // A root, such as a drive, is not listed.
+    if (index < 2) {
+      await vscode.workspace.fs.stat(uri);
+      return true;
+    }
+    for (; index < names.length; index++) {
+      const entries = await vscode.workspace.fs.readDirectory(uri.with({ path: names.slice(0, index).join("/") }));
+      if (!entries.some(([name]) => name.normalize() === names[index]!.normalize())) return false;
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return false;
+    throw error;
+  }
+}
+/**
+ * The history of a renamed document, until a document opens at the new path. `confirmed` is set once the rename has
+ * happened. The history of a rename that did not happen is dropped after a minute.
+ */
+interface RenamedDocument {
+  history: SlideHistory;
+  source: vscode.Uri;
+  viewType: string;
+  confirmed: boolean;
+}
 /** The histories of renamed documents, by the new URI. */
-const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri }>();
+const renamedDocuments = new Map<string, RenamedDocument>();
 const hasUnsavedVersion = (history: SlideHistory) => history.states[history.index] !== history.saved;
 let requestId = 0;
 // 提案IDは開いている全文書で1つの連番にする。AIが文書を取り違えても、別の文書の提案を指さない。
@@ -236,7 +273,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           for (const view of model.panels) if (!(await requestView(model, "auto_save_ready", undefined, view))) return false;
           return true;
         },
-        save: () => saveThroughVsCode(model.document.uri),
+        save: () => saveThroughVsCode(model.document),
         error: (error) => {
           autoSaveOutput.appendLine(`${model.document.uri.toString()}: ${String(error)}`);
           void vscode.window
@@ -317,45 +354,99 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   // Reads of a changed file that finished, for the integration tests.
   const reloads = new WeakMap<SlideDocument, number>();
   const restoringSavePoint = new Set<SlideDocument>();
+  const keepRenamed = (key: string, entry: RenamedDocument) => {
+    renamedDocuments.set(key, entry);
+    setTimeout(() => {
+      if (renamedDocuments.get(key) === entry && !entry.confirmed) renamedDocuments.delete(key);
+    }, 60_000).unref?.();
+  };
+  // VS Code opens the document at the new path of a rename only when its tab is shown. Until then, VS Code does not count
+  // its edits as unsaved, does not back them up, and does not ask to save them when it closes. A renamed document with
+  // unsaved edits is therefore opened behind the editor in front of its group, which stays in front.
+  // Each document is opened once. One that cannot open opens when its tab is shown, as VS Code does.
+  const opened = new WeakSet<RenamedDocument>();
+  const tabUri = ({ input }: vscode.Tab) =>
+    input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri.toString() : undefined;
+  const openRenamed = async () => {
+    for (const [key, entry] of renamedDocuments) {
+      if (!entry.confirmed || !hasUnsavedVersion(entry.history) || documents.has(key) || opened.has(entry)) continue;
+      const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs);
+      // VS Code shows the tab at the old path in front while it replaces it, until it closes it.
+      if (tabs.some((tab) => tabUri(tab) === entry.source.toString())) continue;
+      const group = vscode.window.tabGroups.all.find((candidate) =>
+        candidate.tabs.some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === key),
+      );
+      if (!group) continue;
+      opened.add(entry);
+      try {
+        const front = group.activeTab;
+        const options = { viewColumn: group.viewColumn, preserveFocus: true, preview: false };
+        await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse(key), entry.viewType, options);
+        const input = front?.input;
+        if (input instanceof vscode.TabInputText)
+          await vscode.window.showTextDocument(input.uri, { ...options, preview: front!.isPreview });
+        else if (input instanceof vscode.TabInputCustom && input.uri.toString() !== key)
+          await vscode.commands.executeCommand("vscode.openWith", input.uri, input.viewType, { ...options, preview: front!.isPreview });
+      } catch (error) {
+        showError(error);
+      }
+    }
+  };
   context.subscriptions.push(
-    // A renamed document whose tab closes before it is shown was never opened, and VS Code did not ask to save it.
     vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+      // A renamed document whose tab closes before it opens was never shown, and VS Code did not ask to save it.
+      // Reopening the file in another editor closes the tab too.
       for (const { input } of closed) {
         if (!(input instanceof vscode.TabInputCustom)) continue;
         const entry = renamedDocuments.get(input.uri.toString());
-        if (!entry) continue;
+        if (!entry || entry.viewType !== input.viewType || documents.has(input.uri.toString())) continue;
         renamedDocuments.delete(input.uri.toString());
         if (hasUnsavedVersion(entry.history))
           void vscode.window.showWarningMessage(
             `The unsaved edits of ${input.uri.path.split("/").pop()} were discarded with its tab, which closed before it was shown after a rename.`,
           );
       }
+      void openRenamed();
+    }),
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      for (const { newUri } of files) {
+        const target = newUri.toString();
+        for (const [key, entry] of renamedDocuments) {
+          if (key !== target && !key.startsWith(`${target}/`)) continue;
+          entry.confirmed = true;
+          // VS Code shows a document that is open at the new path, such as after a rename that replaced its file.
+          if (documents.has(key)) renamedDocuments.delete(key);
+        }
+      }
+      void openRenamed();
     }),
     vscode.workspace.onWillRenameFiles((event) => {
       event.waitUntil(
         (async () => {
-          for (const { oldUri, newUri } of event.files)
+          for (const { oldUri, newUri } of event.files) {
+            const source = oldUri.toString();
+            // A history that waits for its tab moves with a second rename.
+            for (const [key, entry] of [...renamedDocuments]) {
+              if (key !== source && !key.startsWith(`${source}/`)) continue;
+              renamedDocuments.delete(key);
+              keepRenamed(newUri.toString() + key.slice(source.length), { ...entry, confirmed: false });
+            }
             for (const [key, model] of documents) {
               // A renamed folder moves the open documents in it.
-              const source = oldUri.toString();
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               const target = vscode.Uri.parse(newUri.toString() + key.slice(source.length));
               try {
                 // Edits still in the view and saves that have started reach the document first. A view that does not
                 // answer, such as during IME composition, keeps its last input.
                 if (model.panels.size) await requestView(model, "flush").catch(() => {});
-                // A rename that changes only the case of the name finds the file itself on a file system that ignores case.
-                if (!sameIgnoringCase(target, model.document.uri))
-                  try {
-                    await vscode.workspace.fs.stat(target);
-                    continue;
-                  } catch (error) {
-                    if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-                  }
-                // VS Code opens the document at the new path when its tab is shown, which may be much later, so the
-                // history stays until then. It is used only when the file there is the one renamed.
+                // VS Code checks the new path before it asks the extension, so a file there is one that the rename replaces.
                 const document = model.document;
-                const entry = { history: await document.captureSettledHistory(), source: document.uri };
+                const entry = {
+                  history: await document.captureSettledHistory(),
+                  source: document.uri,
+                  viewType: viewTypeOf(document),
+                  confirmed: false,
+                };
                 movedAway.add(document);
                 // A rename that fails leaves the document where it was.
                 setTimeout(() => {
@@ -369,7 +460,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   if (document.isDirty) throw new Error(`${target.path.split("/").pop()} is not a ${document.extension} file.`);
                   continue;
                 }
-                renamedDocuments.set(target.toString(), entry);
+                keepRenamed(target.toString(), entry);
               } catch (error) {
                 // The other documents are still handed over.
                 showError(
@@ -379,6 +470,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 );
               }
             }
+          }
         })(),
       );
     }),
@@ -417,8 +509,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       // until a save or a revert.
       onDidChangeCustomDocument: edits.event as vscode.Event<vscode.CustomDocumentEditEvent<SlideDocument>>,
       openCustomDocument: async (uri, openContext) => {
-        let transferred = renamedDocuments.get(uri.toString());
-        renamedDocuments.delete(uri.toString());
+        // The history of a rename stays until the document opens, so that a failed open can be tried again.
+        const pending = renamedDocuments.get(uri.toString());
+        let transferred = pending;
         const documentFormat = format();
         let bytes: Uint8Array;
         try {
@@ -430,19 +523,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         }
         // A file at the old path means that the rename did not happen, or that the file came back. A file at the new
         // path that changed after the rename is reported as a change on disk when the document saves.
-        if (transferred && !sameIgnoringCase(transferred.source, uri)) {
-          try {
-            await vscode.workspace.fs.stat(transferred.source);
-            if (hasUnsavedVersion(transferred.history))
-              showError(
-                new Error(
-                  `${uri.path.split("/").pop()} opens from its file, without the unsaved edits from before the rename, because a file is at its old path.`,
-                ),
-              );
-            transferred = undefined;
-          } catch (error) {
-            if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-          }
+        if (transferred && (await existsAs(transferred.source, uri))) {
+          if (hasUnsavedVersion(transferred.history))
+            showError(
+              new Error(
+                `${uri.path.split("/").pop()} opens from its file, without the unsaved edits from before the rename, because a file is at its old path.`,
+              ),
+            );
+          renamedDocuments.delete(uri.toString());
+          transferred = undefined;
         }
         const backup = openContext.backupId && !transferred;
         const document = await SlideDocument.open(uri, bytes, storage, documentFormat, {
@@ -452,6 +541,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           report: (error) =>
             showError(new Error(`${uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`)),
         });
+        if (pending && renamedDocuments.get(uri.toString()) === pending) renamedDocuments.delete(uri.toString());
         // A document restored from a backup has one unsaved version after the saved version. VS Code is told of the
         // edit between them, so that undo after a later edit does not return to VS Code's save point.
         const history = transferred?.history ?? (backup ? document.captureHistory() : undefined);
@@ -495,8 +585,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         // a file that cannot be read is tried once more before the error is shown.
         let waiting: ReturnType<typeof setTimeout> | undefined;
         let disposed = false;
-        // The changed file could not be read, so a change to its images reads it again.
-        let failing = false;
+        // Images that changed, which the document reads again when it uses them.
+        const changedImages: vscode.Uri[] = [];
         // The error of a failed read is shown once until the file changes again.
         let reported = false;
         const readChanged = async (retry: boolean) => {
@@ -507,15 +597,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             // extension's own saves.
             // A view that does not answer is asked again later.
             const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready").catch(() => false));
-            if (!(await document.reload(settle))) {
+            // The document keeps the changes it has checked.
+            if (!(await document.reload(settle, changedImages.splice(0)))) {
               if (!disposed) waiting = setTimeout(() => void readChanged(retry), 1000);
               return;
             }
-            failing = false;
             postFileState(model);
           } catch (error) {
             if (disposed) return;
-            failing = true;
             if (retry) {
               waiting = setTimeout(() => void readChanged(false), 1000);
               return;
@@ -526,9 +615,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           reloads.set(document, (reloads.get(document) ?? 0) + 1);
         };
         const reload = (changed: vscode.Uri) => {
-          const image = changed.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`);
-          if (changed.toString() === uri.toString()) reported = false;
-          else if (!(failing && image)) return;
+          // A change to an image also reads a file that could not be read for want of it.
+          if (changed.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`)) changedImages.push(changed);
+          else if (changed.toString() === uri.toString()) reported = false;
+          else return;
           clearTimeout(waiting);
           waiting = setTimeout(() => void readChanged(true), 300);
         };
@@ -561,19 +651,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           // version has no edit before its first version. Without a saved version, the first version is a change that
           // undo does not reverse.
           const start = SlideDocument.historyStart(history);
+          const markSavePoint = async () => {
+            restoringSavePoint.add(document);
+            try {
+              await vscode.workspace.save(document.uri);
+            } finally {
+              restoringSavePoint.delete(document);
+            }
+          };
+          // VS Code shows a document opened from a backup as unsaved until it has edits or saves, also when the backup
+          // could not be restored and the document opened from its file. VS Code would save another editor of the file
+          // too, and then the document stays unsaved.
+          if (savedIndex === start - 1 && start === history.states.length && !otherEditorOpen(document)) await markSavePoint();
           for (let index = start; index < history.states.length; index++) {
             const edit = document.historyEdit(history, index);
             edits.fire(edit ? { document, ...edit } : { document });
-            // VS Code would save a text editor of the file too. VS Code then shows the document as unsaved at its saved
-            // version, until it is saved.
-            if (index === savedIndex && !textEditorOpen(document.uri)) {
-              restoringSavePoint.add(document);
-              try {
-                await vscode.workspace.save(document.uri);
-              } finally {
-                restoringSavePoint.delete(document);
-              }
-            }
+            if (index !== savedIndex) continue;
+            // Without the save point, VS Code would show the first version as saved, so it shows the document as
+            // unsaved until a save instead.
+            if (otherEditorOpen(document)) edits.fire({ document });
+            else await markSavePoint();
           }
           postFileState(model);
         })()
@@ -1163,14 +1260,9 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     if (!suffix || source.scheme === "untitled") throw new Error("Save the document before renaming it.");
     const target = vscode.Uri.joinPath(source, "..", `${name}${suffix}`);
     if (target.toString() === source.toString()) return name;
-    // A name that changes only in case finds the file itself on a file system that ignores case.
-    if (!sameIgnoringCase(target, source))
-      try {
-        await vscode.workspace.fs.stat(target);
-        throw new Error("A file with this name already exists.");
-      } catch (error) {
-        if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-      }
+    // A name that changes only in case finds the file itself on a file system that ignores case, but not among the names
+    // that its folder lists.
+    if (await existsAs(target, source)) throw new Error("A file with this name already exists.");
     const edit = new vscode.WorkspaceEdit();
     edit.renameFile(source, target, { overwrite: false, ignoreIfExists: false });
     try {
@@ -1182,7 +1274,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     return name;
   }
   // By its URI, since another editor may be active by the time the view's edits have arrived.
-  if (method === "save") return saveThroughVsCode(model.document.uri);
+  if (method === "save") return saveThroughVsCode(model.document);
   if (method === "loadDocumentSource") {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -1260,7 +1352,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (!target) return;
   await assertReady(model);
   if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
-    await saveThroughVsCode(model.document.uri);
+    await saveThroughVsCode(model.document);
     return;
   }
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };

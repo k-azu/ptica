@@ -308,3 +308,55 @@ it("writes an image file again when the file with its name was cut short", async
   await SlideDocument.open(uri("/other/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
   expect(files.get(`/other/${sha(added)}`)).toBe(added);
 });
+
+it("reads a document again when an image file it uses changes on disk", async () => {
+  const { doc, files, path, legacy } = await setup();
+  const updated = new Uint8Array([1, 1]);
+  files.set("/slides/assets/legacy.bin", updated);
+  // A file that the document does not use changes nothing.
+  files.set("/slides/assets/unused.bin", new Uint8Array([9]));
+  expect(await doc.reload(undefined, [uri("/slides/assets/unused.bin")])).toBe(true);
+  expect(doc.data.images.legacy).toBe(legacy);
+  expect(await doc.reload(undefined, [uri("/slides/assets/legacy.bin")])).toBe(true);
+  expect(doc.data.images.legacy).toEqual(updated);
+  expect(doc.isDirty).toBe(false);
+  // The document reads the file it uses, so a save does not report it.
+  doc.edit(structuredClone(doc.data.deck), doc.data.images);
+  await doc.save();
+  expect(projectImages(new TextDecoder().decode(files.get(path.path))).legacy).toBeUndefined();
+});
+
+it("reports an image file that changed on disk when the document saves, and Save As copies the image in memory", async () => {
+  const { doc, files, path, text, legacy } = await setup();
+  const updated = new Uint8Array([1, 1]);
+  files.set("/slides/assets/legacy.bin", updated);
+  // The unsaved edits stay, and saving them does not write the image of the document over the changed file.
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "Unsaved";
+  doc.edit(deck, doc.data.images);
+  expect(await doc.reload(undefined, [uri("/slides/assets/legacy.bin")])).toBe(true);
+  expect(doc.data.deck.slides[0]!.notes).toBe("Unsaved");
+  await expect(doc.save()).rejects.toThrow("A file that the document uses changed externally");
+  expect(new TextDecoder().decode(files.get(path.path))).toBe(text);
+  await doc.saveAs(uri("/slides/copy.ptica.json"));
+  expect(projectImages(new TextDecoder().decode(files.get("/slides/copy.ptica.json"))).legacy).toBe(sha(legacy));
+  expect(files.get(`/slides/${sha(legacy)}`)).toEqual(legacy);
+  await expect(doc.save()).rejects.toThrow("A file that the document uses changed externally");
+  expect(files.get("/slides/assets/legacy.bin")).toBe(updated);
+});
+
+it("reports an image file whose size changed on disk when the document saves without a report of the change", async () => {
+  const { doc, files, path, text } = await setup();
+  files.set("/slides/assets/legacy.bin", new Uint8Array([1, 1]));
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "Unsaved";
+  doc.edit(deck, doc.data.images);
+  await expect(doc.save()).rejects.toThrow("A file that the document uses changed externally");
+  expect(new TextDecoder().decode(files.get(path.path))).toBe(text);
+});
+
+it("saves as a file whose extension has other letter cases", async () => {
+  const { doc, files } = await setup();
+  await doc.saveAs(uri("/slides/Copy.PTICA.JSON"));
+  expect(files.has("/slides/Copy.PTICA.JSON")).toBe(true);
+});
