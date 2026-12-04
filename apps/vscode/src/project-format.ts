@@ -154,7 +154,9 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
         const bytes = data.images[asset.id];
         if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
         images.push([asset.id, bytes]);
-        const path = await existingFile(uri, asset.id, bytes);
+        // A file that changed on disk since the document read these bytes is recorded with them, so that the restored
+        // version reports the change when it saves, as the open document does.
+        const path = (await existingFile(uri, asset.id, bytes)) ?? changedFile(uri, asset.id, bytes);
         if (!path) continue;
         if (path !== assetFile(asset.id)) paths[asset.id] = path;
         hashed.push([asset.id, sha256(bytes)]);
@@ -291,6 +293,14 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       stale.delete(path);
     }
     return text;
+  }
+
+  /** The file of the asset in the folder of the document that held these bytes when it was read, and changed on disk since. */
+  function changedFile(uri: Uri, id: string, bytes: Uint8Array): string | undefined {
+    const file = known.get(id);
+    return file?.folder === folder(uri) && stale.has(file.path) && (file.bytes === bytes || sameBytes(file.bytes, bytes))
+      ? file.path
+      : undefined;
   }
 
   /** The file in the folder of the document that holds these bytes for the asset, if it is known or the older name. */

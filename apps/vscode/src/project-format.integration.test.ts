@@ -383,6 +383,26 @@ it("reports a save of a backup whose image file changed before it was restored",
   expect(decodeProject(read()).slides[0]!.notes).toBe("unsaved");
 });
 
+it("reports a save of a backup taken after an image file changed on disk", async () => {
+  const { doc, files, storage, assets, path, text, legacy } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "unsaved";
+  doc.edit(deck, doc.data.images);
+  // A checkout replaces an image file while the document has unsaved edits, which then do not save.
+  const pulled = new Uint8Array([9]);
+  files.set("/slides/assets/legacy.bin", pulled);
+  expect(await doc.reload(undefined, [uri("/slides/assets/legacy.bin")])).toBe(true);
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  // VS Code backs the document up, exits, and restores it.
+  const backup = files.get(new URL((await doc.backup(uri("/backup"))).id).pathname)!;
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  expect(restored.data.images.legacy).toEqual(legacy);
+  await expect(restored.save()).rejects.toThrow("changed externally");
+  expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
+  expect(new TextDecoder().decode(files.get(path.path))).toBe(text);
+});
+
 it("keeps using the files of its folder after Save As to another folder", async () => {
   const { doc, files, path } = await setup();
   const deck = structuredClone(doc.data.deck);

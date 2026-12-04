@@ -11,10 +11,15 @@ it("lists the names of folders only for a path that differs from the other one i
   expect(listedFrom("/srv/A.ptica", "/srv/a.ptica")).toBe(2);
   expect(listedFrom("/srv/Slides/a.ptica", "/srv/slides/a.ptica")).toBe(2);
   expect(listedFrom("/srv/a.ptica", "/srv/a.ptica")).toBeUndefined();
+  // A name at the root is listed in the root, and a drive is not listed.
+  expect(listedFrom("/Deck.ptica", "/deck.ptica")).toBe(1);
+  expect(folderPath("/Deck.ptica", 1)).toBe("/");
+  expect(listedFrom("/C:/deck.ptica", "/c:/deck.ptica")).toBeUndefined();
 });
 
 it("lists a drive root with its slash, since a drive letter alone is the current folder on that drive", () => {
   expect(folderPath("/c:/deck.ptica", 2)).toBe("/c:/");
+  expect(folderPath("/c:/deck.ptica", 1)).toBe("/");
   expect(folderPath("/C:/slides/deck.ptica", 3)).toBe("/C:/slides");
   expect(folderPath("/srv/slides/deck.ptica", 2)).toBe("/srv");
 });

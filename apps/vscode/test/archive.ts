@@ -110,10 +110,6 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
 }
 
-/**
- * Import PPTX saves the row heights of its tables through the same check as the save button. VS Code would also save
- * another editor of the file, such as a hex editor with its own copy, so the save stops while one is open.
- */
 /** An import over a document open in the slide editor would leave the document with its version. */
 async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
   const api = await testApi();
@@ -134,6 +130,10 @@ async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
+/**
+ * Import PPTX saves the row heights of its tables through the same check as the save button. VS Code would also save
+ * another editor of the file, such as a hex editor with its own copy, so the save stops while one is open.
+ */
 async function checkImportBesideOtherEditor(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const deck = createEmptyDeck();

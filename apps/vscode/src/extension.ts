@@ -388,7 +388,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       model.requests.clear();
     });
   };
-  const restoringHistories = new Map<SlideDocument, SlideHistory>();
+  // Weak, so that a document closed before its editor resolves leaves no history behind.
+  const restoringHistories = new WeakMap<SlideDocument, SlideHistory>();
   // Reads of a changed file that finished, for the integration tests.
   const reloads = new WeakMap<SlideDocument, number>();
   const restoringSavePoint = new Set<SlideDocument>();
@@ -578,26 +579,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const pending = renamedDocuments.get(uri.toString());
         let transferred = pending;
         const documentFormat = format();
-        let bytes: Uint8Array;
+        let bytes: Uint8Array = new Uint8Array();
+        let readError: { error: unknown } | undefined;
         try {
           bytes = await read(uri, documentFormat.maxFileBytes);
         } catch (error) {
-          const missing = error instanceof vscode.FileSystemError && error.code === "FileNotFound";
-          if (!opensWithoutFile(error, { history: Boolean(transferred), backup: Boolean(openContext.backupId), missing })) throw error;
-          bytes = new Uint8Array();
+          readError = { error };
         }
+        // A file that cannot be read opens from the history of a rename or from a backup, which `opensWithoutFile` decides.
+        const opens = (history: boolean) =>
+          !readError ||
+          opensWithoutFile(readError.error, {
+            history,
+            backup: Boolean(openContext.backupId),
+            missing: readError.error instanceof vscode.FileSystemError && readError.error.code === "FileNotFound",
+          });
+        if (!opens(Boolean(transferred))) throw readError!.error;
         // A file at the old path means that the rename did not happen, or that the file came back. A file at the new
         // path that changed after the rename is reported as a change on disk when the document saves.
         if (transferred && (await existsAs(transferred.source, uri))) {
-          if (hasUnsavedVersion(transferred.history))
+          const unsaved = hasUnsavedVersion(transferred.history);
+          renamedDocuments.delete(uri.toString());
+          if (transferred.document) stay(transferred.document);
+          transferred = undefined;
+          if (!opens(false)) throw readError!.error;
+          if (unsaved)
             showError(
               new Error(
                 `${uri.path.split("/").pop()} opens from its file, without the unsaved edits from before the rename, because a file is at its old path.`,
               ),
             );
-          renamedDocuments.delete(uri.toString());
-          if (transferred.document) stay(transferred.document);
-          transferred = undefined;
         }
         if (transferred) await retake(transferred);
         const backup = openContext.backupId && !transferred;

@@ -5,18 +5,19 @@ import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-
 import { toolError } from "./tool-error.ts";
 
 /**
- * The folder of the first names of a URI path, such as `/c:/Users`. A drive root keeps its slash, since `c:` without it
- * is the current folder on that drive.
+ * The folder of the first names of a URI path, such as `/c:/Users`. A root keeps its slash, and so does a drive, since
+ * `c:` without it is the current folder on that drive.
  */
 export function folderPath(path: string, count: number): string {
   const folder = path.split("/").slice(0, count).join("/");
+  if (!folder) return "/";
   return /^\/[a-zA-Z]:$/.test(folder) ? `${folder}/` : folder;
 }
 
 /**
  * The index of the first name of a path that is checked against the names its folder lists, or undefined when the file
  * system decides whether the file is there. Only a path that differs from the other one in the case of its letters
- * alone finds the file of the other one on a file system that ignores case. A root, such as a drive, is not listed.
+ * alone finds the file of the other one on a file system that ignores case. A drive is not listed.
  */
 export function listedFrom(path: string, other: string): number | undefined {
   if (path.toLowerCase() !== other.toLowerCase()) return undefined;
@@ -24,7 +25,7 @@ export function listedFrom(path: string, other: string): number | undefined {
   const others = other.split("/");
   let index = 0;
   while (index < names.length && names[index] === others[index]) index++;
-  return index < 2 || index === names.length ? undefined : index;
+  return index < 1 || index === names.length || (index === 1 && /^[a-zA-Z]:$/.test(names[1]!)) ? undefined : index;
 }
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
