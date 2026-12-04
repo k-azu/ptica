@@ -496,6 +496,14 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
   } finally {
     blocking.dispose();
   }
+  // VS Code returns to its save point before it moves a file, and the edits stay unsaved after the move fails.
+  const stuckTab = () =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === stuck.toString());
+  for (let i = 0; i < 100 && !stuckTab()?.isDirty; i++) await pause(20);
+  assert.equal(stuckTab()?.isDirty, true, "VS Code shows the edits of a document whose rename failed as unsaved");
+  assert.equal(notesOf(staying), "Unsaved after a failed rename");
   await vscode.workspace.fs.delete(taken);
   await vscode.workspace.fs.delete(stuck);
   assert.equal(await staying.save(), true, "a save after a failed rename writes the file again");

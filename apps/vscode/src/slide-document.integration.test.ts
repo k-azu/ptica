@@ -177,6 +177,34 @@ it("checks the files that each pass of a save uses, since undo during a write ca
   expect(doc.isDirty).toBe(true);
 });
 
+it("keeps the edits at VS Code's save point after a failed revert, so that undo and redo after a save follow VS Code", async () => {
+  const { doc, changed, storage, files, path, edits } = await setup();
+  doc.edit(changed("1"), {});
+  await doc.save();
+  doc.edit(changed("2"), {});
+  doc.edit(changed("3"), {});
+  // VS Code returns to its save point after edit 1 and drops edits 2 and 3, and the file cannot be read.
+  storage.read.mockRejectedValueOnce(new Error("EBUSY"));
+  await expect(doc.revert()).rejects.toThrow("EBUSY");
+  doc.keepEditsAtSavePoint();
+  const notes = () => doc.data.deck.slides[0]!.notes;
+  expect(notes()).toBe("3");
+  expect(doc.isDirty).toBe(true);
+  await doc.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("3");
+  expect(doc.isDirty).toBe(false);
+  // VS Code's stack holds edit 1 alone, with its save point after it.
+  edits[0]!.undo();
+  expect(notes()).not.toBe("3");
+  expect(doc.isDirty).toBe(true);
+  edits[0]!.redo();
+  expect(notes()).toBe("3");
+  expect(doc.isDirty).toBe(false);
+  // The edits that VS Code dropped change nothing.
+  edits[2]!.undo();
+  expect(notes()).toBe("3");
+});
+
 it("writes the file back when a later pass of a save fails, because VS Code keeps its save point", async () => {
   const { doc, changed, storage, files, path, bytes, edits } = await setup();
   doc.edit(changed("first pass"), {});

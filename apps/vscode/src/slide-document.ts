@@ -570,6 +570,35 @@ export class SlideDocument implements CustomDocument {
     });
   }
   /**
+   * VS Code returned to its save point and dropped the edits after it without the document, as when a revert fails or
+   * before it moves the file. The current version keeps its content at the position of the save point, so that undo and
+   * redo follow VS Code's stack, and stays unsaved until a save. A save point that an edit dropped has no position, and
+   * the version takes the first one, as after a revert to it.
+   */
+  keepEditsAtSavePoint(): void {
+    const data = this.#data;
+    const kept: DocumentData = { deck: data.deck, images: data.images };
+    if (this.#outdated.has(data)) this.#outdated.add(kept);
+    let index = this.#savedIndex;
+    if (index === undefined || index >= this.#states.length) {
+      this.#lostSavePoint = index !== undefined || this.#savePointDropped;
+      this.#savePointDropped = false;
+      this.#states = [];
+      this.#base = undefined;
+      index = this.#savedIndex = 0;
+    } else {
+      // The edit to the saved version takes the kept one.
+      const old = this.#at(index);
+      if (old) this.#replaced.set(old, kept);
+      this.#states.length = Math.max(index + 1, 0);
+    }
+    if (index < 0) this.#base = kept;
+    else this.#states[index] = kept;
+    this.#index = index;
+    this.#data = kept;
+    this.version++;
+  }
+  /**
    * Read the file again after it changed on disk, such as by Git, when the document has no unsaved edits. VS Code does
    * not revert a custom document without them. Unsaved edits stay, and the file is read again when undo or redo returns
    * to the saved version. Saving the unsaved edits reports the change on disk. A file that cannot be read leaves the

@@ -104,15 +104,15 @@ async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
 /**
  * Refuse to write a file that its editor would not open, or the file of a document open in the slide editor, which would
  * keep its version, and whose unsaved edits would meet the written file. `action` names the command, such as "export to".
+ * A file of `anyName` may have another extension, but not the one of slide documents of another kind.
  */
-function checkOutput(target: vscode.Uri, extension: string, action: string): void {
+function checkOutput(target: vscode.Uri, extension: string, action: string, anyName = false): void {
   const path = target.path.toLowerCase();
-  // The slide editor opens a .ptica.json file as a document.
-  const slides = extension === ".json" && path.endsWith(".ptica.json");
-  if (!path.endsWith(extension) || slides)
-    throw new Error(
-      `${action[0]!.toUpperCase()}${action.slice(1)} a ${extension} file${slides ? " that is not a .ptica.json document" : ""}.`,
-    );
+  const Action = `${action[0]!.toUpperCase()}${action.slice(1)}`;
+  if (!anyName && !path.endsWith(extension)) throw new Error(`${Action} a ${extension} file.`);
+  // The slide editor opens these files, and reads only their formats.
+  const slides = path.endsWith(".ptica.json") ? ".ptica.json" : path.endsWith(".ptica") ? ".ptica" : undefined;
+  if (slides && slides !== extension) throw new Error(`${Action} a ${extension} file that is not a ${slides} document.`);
   if (documents.has(target.toString()))
     throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or ${action} another file.`);
 }
@@ -847,6 +847,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           if (closed) return;
           // VS Code returns to its save point without waiting for the revert, so it is told that the document keeps its
           // unsaved edits, and the reason is shown.
+          document.keepEditsAtSavePoint();
           edits.fire({ document });
           showError(
             new Error(`Cannot revert ${document.uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`),
@@ -1431,7 +1432,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       throw new Error("Invalid output data.");
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", input.name) });
     if (!target) return false;
-    checkOutput(target, input.name.slice(input.name.lastIndexOf(".")), "save to");
+    checkOutput(target, input.name.slice(input.name.lastIndexOf(".")), "save to", true);
     await vscode.workspace.fs.writeFile(target, new Uint8Array(input.data));
     return true;
   }
@@ -1461,6 +1462,16 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     } catch (error) {
       renamedDocuments.delete(target.toString());
       stay(model.document);
+      // VS Code returns to its save point before it moves the file, without the document, and keeps that when the move
+      // fails.
+      const document = model.document;
+      const tab = vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === document.uri.toString());
+      if (document.isDirty && tab && !tab.isDirty) {
+        document.keepEditsAtSavePoint();
+        document.onSavePointDropped();
+      }
       throw error;
     }
     return name;
@@ -1544,7 +1555,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (!target) return;
   await assertReady(model);
   if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
-    await saveThroughVsCode(model.document);
+    if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
     return;
   }
   checkOutput(target, `.${kind}`, "export to");
