@@ -34,6 +34,7 @@ import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
 import {
   archiveFormat,
+  checkFileSize,
   type DocumentFormat,
   limitSavedFile,
   MAX_DOCUMENT_FILE_BYTES,
@@ -61,7 +62,8 @@ interface OpenDocument {
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }
 const documents = new Map<string, OpenDocument>();
-const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri }>();
+/** The histories of renamed documents, by the new URI, with the bytes of the file when it was renamed. */
+const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri; file: Uint8Array }>();
 let requestId = 0;
 // 提案IDは開いている全文書で1つの連番にする。AIが文書を取り違えても、別の文書の提案を指さない。
 let proposalSequence = 0;
@@ -302,22 +304,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
               const source = oldUri.toString();
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               const target = vscode.Uri.parse(newUri.toString() + key.slice(source.length));
-              if (model.panels.size) await requestView(model, "flush");
               try {
-                await vscode.workspace.fs.stat(target);
-                continue;
+                // Edits still in the view and saves that have started reach the document first. A view that does not
+                // answer, such as during IME composition, keeps its last input.
+                if (model.panels.size) await requestView(model, "flush").catch(() => {});
+                await model.document.settled();
+                try {
+                  await vscode.workspace.fs.stat(target);
+                  continue;
+                } catch (error) {
+                  if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+                }
+                movedAway.add(model.document);
+                // A document renamed to another format opens from its file.
+                if (!target.path.toLowerCase().endsWith(model.document.extension)) continue;
+                renamedDocuments.set(target.toString(), {
+                  history: model.document.captureHistory(),
+                  source: model.document.uri,
+                  file: await vscode.workspace.fs.readFile(model.document.uri),
+                });
               } catch (error) {
-                if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+                // The other documents are still handed over.
+                showError(
+                  new Error(
+                    `Cannot keep the unsaved edits of ${model.document.uri.path.split("/").pop()} after the rename: ${error instanceof Error ? error.message : String(error)}`,
+                  ),
+                );
               }
-              renamedDocuments.set(target.toString(), { history: model.document.captureHistory(), source: model.document.uri });
-              movedAway.add(model.document);
             }
         })(),
       );
     }),
   );
   const read = async (path: vscode.Uri, limit = MAX_DOCUMENT_FILE_BYTES) => {
-    if ((await vscode.workspace.fs.stat(path)).size > limit) throw new Error(`Document files must be at most ${limit / 1024 / 1024} MiB.`);
+    checkFileSize((await vscode.workspace.fs.stat(path)).size, limit);
     return vscode.workspace.fs.readFile(path);
   };
   const storage = {
@@ -340,8 +360,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         let transferred = renamedDocuments.get(uri.toString());
         renamedDocuments.delete(uri.toString());
         const bytes = await read(uri);
-        // A history is handed over only when the renamed file is the one it was captured from.
-        if (transferred && !sameBytes(bytes, transferred.history.disk)) transferred = undefined;
+        // A history is handed over only when the file at the new path is the one that was renamed.
+        if (transferred && !sameBytes(bytes, transferred.file)) transferred = undefined;
         if (transferred) {
           try {
             await vscode.workspace.fs.stat(transferred.source);
@@ -385,23 +405,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           model.autoSave?.changed();
         };
         // VS Code does not watch the file of a custom document. Changes on disk, such as from Git, appear while the
-        // document has no unsaved edits.
-        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, ".."), "*"));
+        // document has no unsaved edits. The images of a .ptica.json document may arrive after its text.
+        const folder = vscode.Uri.joinPath(uri, "..");
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "{*,assets/*}"));
         // Another program may write the file in several steps, so the file is read once it has not changed for a moment, and
         // a file that cannot be read is tried once more before the error is shown.
         let waiting: ReturnType<typeof setTimeout> | undefined;
+        let disposed = false;
+        // The changed file could not be read, so a change to its images reads it again.
+        let failing = false;
         const readChanged = async (retry: boolean) => {
+          if (disposed) return;
           try {
             // When the file differs from the saved version, edits still in the view reach the document first, so that
             // they count as unsaved. During IME composition, the file is read later. The view is not asked after the
             // extension's own saves.
             const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready"));
             if (!(await document.reload(settle))) {
-              waiting = setTimeout(() => void readChanged(retry), 1000);
+              if (!disposed) waiting = setTimeout(() => void readChanged(retry), 1000);
               return;
             }
+            failing = false;
             postFileState(model);
           } catch (error) {
+            if (disposed) return;
+            failing = true;
             if (retry) {
               waiting = setTimeout(() => void readChanged(false), 1000);
               return;
@@ -411,7 +439,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           reloads.set(document, (reloads.get(document) ?? 0) + 1);
         };
         const reload = (changed: vscode.Uri) => {
-          if (changed.toString() !== uri.toString()) return;
+          const image = changed.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`);
+          if (changed.toString() !== uri.toString() && !(failing && image)) return;
           clearTimeout(waiting);
           waiting = setTimeout(() => void readChanged(true), 300);
         };
@@ -419,6 +448,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         watcher.onDidCreate(reload);
         document.onChangedOnDisk = () => reload(uri);
         document.onDispose = () => {
+          disposed = true;
           clearTimeout(waiting);
           watcher.dispose();
           model.autoSave?.dispose();
@@ -497,12 +527,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(file, ".."));
       await vscode.workspace.fs.writeFile(file, bytes);
     },
-    exists: async (document: vscode.Uri, path: string) => {
+    size: async (document: vscode.Uri, path: string) => {
       try {
-        await vscode.workspace.fs.stat(vscode.Uri.joinPath(document, "..", path));
-        return true;
+        return (await vscode.workspace.fs.stat(vscode.Uri.joinPath(document, "..", path))).size;
       } catch (error) {
-        if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return false;
+        if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return undefined;
         throw error;
       }
     },
@@ -622,7 +651,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
-    await vscode.workspace.fs.writeFile(target, saveDocument(result.deck, result.images));
+    const archive = saveDocument(result.deck, result.images);
+    checkFileSize(archive.length);
+    await vscode.workspace.fs.writeFile(target, archive);
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
     const operations = (await requestView(model, "prepare_imported_tables", model.session.editor.deck)) as Operation[];
@@ -1042,7 +1073,8 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     }
     return name;
   }
-  if (method === "save") return vscode.commands.executeCommand("workbench.action.files.save");
+  // By its URI, since another editor may be active by the time the view's edits have arrived.
+  if (method === "save") return Boolean(await vscode.workspace.save(model.document.uri));
   if (method === "loadDocumentSource") {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -1112,7 +1144,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (!target) return;
   await assertReady(model);
   if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
-    await vscode.commands.executeCommand("workbench.action.files.save");
+    await vscode.workspace.save(model.document.uri);
     return;
   }
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };
@@ -1125,7 +1157,11 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
       extensions: model.session.editor.extensions,
       resolveAsset: (asset) => prepared.images[asset.id] ?? images[asset.id]!,
     });
-  } else result = { data: saveDocument(model.session.editor.deck, model.images), diagnostics: [] };
+  } else {
+    result = { data: saveDocument(model.session.editor.deck, model.images), diagnostics: [] };
+    // A .ptica file that the extension can open.
+    checkFileSize(result.data.length);
+  }
   await vscode.workspace.fs.writeFile(target, result.data);
   void vscode.window.showInformationMessage(`Exported ${kind} with ${result.diagnostics.length} diagnostics.`);
 }

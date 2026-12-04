@@ -108,9 +108,9 @@ it("does not silently overwrite a change made elsewhere, and can save as another
   expect(doc.data.deck.slides[0]!.notes).toBe("外部");
 });
 
-it("keeps edits made during a save unsaved, and includes them in the next save", async () => {
-  const { doc, changed, storage, files, path } = await setup();
-  doc.edit(changed("先の変更"), {});
+it("writes edits made during a save before the save finishes, because VS Code counts them as saved", async () => {
+  const { doc, changed, storage, files, path, edits } = await setup();
+  doc.edit(changed("before the save"), {});
   let finish!: () => void;
   storage.write.mockImplementationOnce(async (key, value) => {
     await new Promise<void>((resolve) => {
@@ -120,14 +120,17 @@ it("keeps edits made during a save unsaved, and includes them in the next save",
   });
   const saving = doc.save();
   await vi.waitFor(() => expect(finish).toBeDefined());
-  doc.edit(changed("保存中の変更"), {});
+  doc.edit(changed("during the save"), {});
   finish();
   await saving;
-  expect(doc.isDirty).toBe(true);
-  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("先の変更");
-  await doc.save();
   expect(doc.isDirty).toBe(false);
-  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("保存中の変更");
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("during the save");
+  expect(storage.write).toHaveBeenCalledTimes(2);
+  // The save point is at the last edit, as on VS Code's stack.
+  edits[1]!.undo();
+  expect(doc.isDirty).toBe(true);
+  edits[1]!.redo();
+  expect(doc.isDirty).toBe(false);
 });
 
 const withImage = (size: number) => {
@@ -433,7 +436,70 @@ it("does not save a file larger than the extension opens", async () => {
   files.set(path.toString(), bytes);
   const doc = await SlideDocument.open(path, bytes, storage, limitSavedFile(archiveFormat(), 2000));
   doc.edit(structuredClone(deck), images);
-  await expect(doc.save()).rejects.toThrow("at most 100 MiB");
+  await expect(doc.save()).rejects.toThrow("Document files must be at most 2000 bytes.");
   expect(files.get(path.toString())).toBe(bytes);
   expect(doc.isDirty).toBe(true);
+});
+
+it("reads a changed file when an edit made during the read was undone", async () => {
+  const { files, path, storage, changed } = await setup();
+  let loading: (() => void) | undefined;
+  let paused = false;
+  const format = {
+    ...archiveFormat(),
+    load: async (_uri: Uri, bytes: Uint8Array) => {
+      if (paused)
+        await new Promise<void>((resolve) => {
+          loading = resolve;
+        });
+      return loadDocument(bytes);
+    },
+  };
+  const doc = await SlideDocument.open(path, files.get(path.toString())!, storage, format);
+  const edits: SlideEdit[] = [];
+  doc.onEdit = (edit) => edits.push(edit);
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  paused = true;
+  const reading = doc.reload();
+  await vi.waitFor(() => expect(loading).toBeDefined());
+  doc.edit(changed("typed"), {});
+  edits[0]!.undo();
+  loading!();
+  await reading;
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(doc.isDirty).toBe(false);
+});
+
+it("drops a save point after the position of a reload, so that revert keeps the history whole", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("saved"), {});
+  await doc.save();
+  doc.edit(changed("unsaved"), {});
+  const history = doc.captureHistory();
+  const renamed = await SlideDocument.open(uri("/renamed.ptica"), files.get(path.toString())!, storage, archiveFormat(), { history });
+  files.set("/renamed.ptica", files.get(path.toString())!);
+  // Undo to the saved version at the start of the renamed history, then the file changes on disk.
+  for (const index of [2, 1, 0]) renamed.historyEdit(history, index).undo();
+  expect(renamed.isDirty).toBe(false);
+  files.set("/renamed.ptica", saveDocument(changed("from Git"), {}));
+  await renamed.reload();
+  await renamed.revert();
+  // A version list with holes would hand over missing versions to the next rename.
+  expect([...renamed.captureHistory().states]).toEqual([renamed.data]);
+  expect(renamed.data.deck.slides[0]!.notes).toBe("from Git");
+});
+
+it("reports a change on disk of a renamed document whose file changed before the rename", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("unsaved"), {});
+  const history = doc.captureHistory();
+  const changedFile = saveDocument(changed("from Git"), {});
+  const renamed = await SlideDocument.open(uri("/renamed.ptica"), changedFile, storage, archiveFormat(), { history });
+  files.set("/renamed.ptica", changedFile);
+  await expect(renamed.save()).rejects.toThrow("changed externally");
+  // Undo back to the saved version reads the file.
+  const reload = vi.fn();
+  renamed.onChangedOnDisk = reload;
+  renamed.historyEdit(history, 1).undo();
+  expect(reload).toHaveBeenCalled();
 });

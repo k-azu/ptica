@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { CHART_ID } from "@ptica/extension-chart";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
+import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 
 import { bridgeRequest } from "../src/bridge.ts";
 import { decodeProject, encodeProject } from "../src/project.ts";
@@ -225,6 +227,22 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   await vscode.workspace.fs.writeFile(uriC, new TextEncoder().encode(encodeProject(onDisk)));
   await unopened.reloaded(reloads);
   assert.deepEqual(decodeProject(unopened.getText()), onDisk);
+  assert.equal(unopened.isDirty, false);
+  // The text of a change can arrive before its images, as in a checkout. The document reads the file again when they
+  // arrive.
+  const png = sampleImages.gradient!;
+  const latePath = `assets/${createHash("sha256").update(png).digest("hex")}.bin`;
+  const withImage = structuredClone(onDisk);
+  withImage.assets.push({ id: "late", kind: "image", uri: "asset:late", mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 });
+  withImage.slides[0]!.elements.push(createImage("late-image", "late", createFrame(0, 0, 1000000, 1000000)));
+  const beforeText = unopened.reloads;
+  await vscode.workspace.fs.writeFile(uriC, new TextEncoder().encode(encodeProject(withImage, { late: latePath })));
+  await unopened.reloaded(beforeText);
+  assert.deepEqual(decodeProject(unopened.getText()), onDisk, "A file whose images have not arrived leaves the open version");
+  const beforeImages = unopened.reloads;
+  await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(uriC, "..", latePath), png);
+  await unopened.reloaded(beforeImages);
+  assert.deepEqual(decodeProject(unopened.getText()), withImage, "The document reads its file when the images arrive");
   assert.equal(unopened.isDirty, false);
   // New documents are .ptica files. Existing .ptica.json documents open but are not created.
   const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");

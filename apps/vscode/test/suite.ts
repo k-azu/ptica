@@ -34,7 +34,7 @@ import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
-import { checkMoves } from "./moves.ts";
+import { checkFolderRenameWhileBusy, checkMoves } from "./moves.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
@@ -503,6 +503,20 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty, false, "保存位置までUndoするとVSCodeも保存済みになる");
       await vscode.commands.executeCommand("redo");
       await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
+      // The save button saves its own document, also when another editor is active by the time the request arrives. A
+      // click event that does not move the focus keeps the text editor active.
+      const otherFile = vscode.Uri.joinPath(root, `other-${suffix.slice(1)}.txt`);
+      await vscode.workspace.fs.writeFile(otherFile, new TextEncoder().encode("other"));
+      const otherEditor = await vscode.window.showTextDocument(otherFile, { viewColumn: vscode.ViewColumn.Beside });
+      await otherEditor.edit((edit) => edit.insert(new vscode.Position(0, 0), "unsaved "));
+      assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), otherFile.toString());
+      await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
+      // A narrow view hides the save state.
+      await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
+      assert.ok(otherEditor.document.isDirty, "The save button does not save the active text editor");
+      assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(otherFile)), "other");
+      await vscode.window.showTextDocument(otherEditor.document);
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
       await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
       await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
       const cleanName = `${nextName}-保存済み`;
@@ -546,6 +560,7 @@ export async function run(): Promise<void> {
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
       await checkMoves(root);
+      await checkFolderRenameWhileBusy(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "archive") {
@@ -1852,6 +1867,7 @@ export async function run(): Promise<void> {
     await checkExtensions(root, browser);
     await checkRename(root, browser);
     await checkMoves(root);
+    await checkFolderRenameWhileBusy(root, browser);
   } finally {
     await browser.close();
   }

@@ -30,7 +30,7 @@ async function setup(maxTextBytes?: number) {
     write: vi.fn(async (document: Uri, path: string, bytes: Uint8Array) => {
       files.set(at(document, path), bytes);
     }),
-    exists: async (document: Uri, path: string) => files.has(at(document, path)),
+    size: async (document: Uri, path: string) => files.get(at(document, path))?.length,
   };
   // An older document names the file of "legacy" by its asset ID. Newer ones list the files of images by content.
   const deck = createEmptyDeck();
@@ -100,7 +100,7 @@ it("restores an unsaved .ptica.json document from its backup, with images the fo
     write: async (_document: Uri, file: string, bytes: Uint8Array) => {
       files.set(`/slides/${file}`, bytes);
     },
-    exists: async (_document: Uri, file: string) => files.has(`/slides/${file}`),
+    size: async (_document: Uri, file: string) => files.get(`/slides/${file}`)?.length,
   };
   const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
     backup: files.get(new URL(backup.id).pathname)!,
@@ -141,7 +141,7 @@ it("opens images of any total size and limits only the saved text to what the ex
   const unsaved = new Uint8Array([9]);
   doc.edit(long, { ...doc.data.images, unsaved });
   const written = assets.write.mock.calls.length;
-  await expect(doc.save()).rejects.toThrow("at most 100 MiB");
+  await expect(doc.save()).rejects.toThrow("Document files must be at most 6000 bytes.");
   expect(assets.write).toHaveBeenCalledTimes(written);
   expect(files.has(`/slides/${sha(unsaved)}`)).toBe(false);
 });
@@ -208,4 +208,22 @@ it("writes the images of a document moved to another folder, so that its file op
   await SlideDocument.open(uri("/slides/renamed.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
   expect(assets.write).not.toHaveBeenCalled();
   expect(files.get("/slides/assets/legacy.bin")).toBe(other);
+});
+
+it("writes an image file again when the file with its name was cut short", async () => {
+  const { doc, files, storage, assets, path } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  image(deck, "added");
+  const added = new Uint8Array([3, 4, 5]);
+  // An earlier save was interrupted while it wrote the image.
+  files.set(`/slides/${sha(added)}`, new Uint8Array([3]));
+  doc.edit(deck, { ...doc.data.images, added });
+  await doc.save();
+  expect(files.get(`/slides/${sha(added)}`)).toBe(added);
+  // A document moved to a folder with such a file also writes it again.
+  const history = doc.captureHistory();
+  files.set("/other/deck.ptica.json", files.get(path.path)!);
+  files.set(`/other/${sha(added)}`, new Uint8Array([3]));
+  await SlideDocument.open(uri("/other/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
+  expect(files.get(`/other/${sha(added)}`)).toBe(added);
 });

@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createImage,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextRun,
+} from "@ptica/extension-office/model";
+import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { decodeProject, encodeProject, projectImages } from "../src/project.ts";
@@ -94,4 +104,98 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   console.log(
     "VS Code: renaming a folder and moving a file away from its images keep unsaved edits, saving writes the images, and a moved file opens again",
   );
+}
+
+/**
+ * Renaming a folder keeps the unsaved edits of its documents when the file changed on disk during the edits, and when the
+ * view of a document is in IME composition and cannot hand over its input.
+ */
+export async function checkFolderRenameWhileBusy(root: vscode.Uri, browser: Browser): Promise<void> {
+  const api = await testApi();
+  const open = async (uri: vscode.Uri) => {
+    for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return new ScenarioDocument(api, uri);
+  };
+  for (const suffix of [".ptica.json", ".ptica"]) {
+    const kind = suffix === ".ptica" ? "ptica" : "json";
+    const folder = vscode.Uri.joinPath(root, `busy-${kind}`);
+    const uri = vscode.Uri.joinPath(folder, `資料${suffix}`);
+    const elementId = `busy-text-${kind}`;
+    const write = async (notes: string) => {
+      const deck = createEmptyDeck();
+      const shape = createShape(elementId, "rect", createFrame(500000, 500000, 4000000, 1000000));
+      shape.text = createTextBody([createParagraph([createTextRun("Text")])]);
+      deck.slides.push(createSlide("slide-1", [shape]));
+      deck.slides[0]!.notes = notes;
+      await vscode.workspace.fs.writeFile(
+        uri,
+        suffix === ".ptica" ? saveDocument(deck, {}) : new TextEncoder().encode(encodeProject(deck)),
+      );
+    };
+    await vscode.workspace.fs.createDirectory(folder);
+    await write("Saved");
+    await vscode.commands.executeCommand("vscode.openWith", uri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
+    const doc = await open(uri);
+    const edited = decodeProject(doc.getText());
+    edited.slides[0]!.notes = "Unsaved before the rename";
+    doc.replace(encodeProject(edited));
+    // The file changes on disk, as by Git, while the document has unsaved edits.
+    const reloads = doc.reloads;
+    await write("Changed on disk");
+    await doc.reloaded(reloads);
+    assert.ok(doc.isDirty);
+
+    let frame: Frame | undefined;
+    for (let i = 0; i < 100 && !frame; i++) {
+      for (const context of browser.contexts())
+        for (const page of context.pages())
+          for (const candidate of page.frames())
+            if (
+              !frame &&
+              (await candidate
+                .locator(`.pg-canvas [data-element-id="${elementId}"]`)
+                .count()
+                .catch(() => 0))
+            )
+              frame = candidate;
+      if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(frame);
+    await frame.locator(`.pg-canvas [data-element-id="${elementId}"]`).first().dblclick();
+    const editable = frame.locator('[contenteditable="true"]');
+    await editable.focus();
+    await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+
+    const renamed = vscode.Uri.joinPath(root, `busy-moved-${kind}`);
+    const rename = new vscode.WorkspaceEdit();
+    rename.renameFile(folder, renamed);
+    assert.ok(await vscode.workspace.applyEdit(rename));
+    const moved = await open(vscode.Uri.joinPath(renamed, `資料${suffix}`));
+    assert.equal(
+      decodeProject(moved.getText()).slides[0]!.notes,
+      "Unsaved before the rename",
+      `${suffix}: a folder rename keeps unsaved edits during IME composition and after a change on disk`,
+    );
+    assert.ok(moved.isDirty);
+    // Saving reports the change on disk instead of overwriting it. VS Code saves nothing until it has replaced the editor
+    // of the old path, and then the extension reports the change.
+    let saveError: unknown;
+    for (let i = 0; i < 100 && !saveError; i++) {
+      try {
+        assert.equal(await vscode.workspace.save(moved.uri), undefined, `${suffix}: saving does not overwrite the change on disk`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } catch (error) {
+        saveError = error;
+      }
+    }
+    assert.match(String(saveError), /changed externally/);
+    const disk = await vscode.workspace.fs.readFile(moved.uri);
+    const notes =
+      suffix === ".ptica" ? loadDocument(disk).deck.slides[0]!.notes : decodeProject(new TextDecoder().decode(disk)).slides[0]!.notes;
+    assert.equal(notes, "Changed on disk", `${suffix}: saving after the rename does not overwrite the change on disk`);
+    assert.ok(moved.isDirty);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }
+  console.log("VS Code: a folder rename keeps unsaved edits during IME composition and after a change on disk");
 }

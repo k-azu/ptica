@@ -40,6 +40,13 @@ export interface DocumentFormat {
 /** The largest document file the extension reads. A .ptica.json file is also saved only up to this size. */
 export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
 
+/** Reject a document file larger than the given limit. */
+export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
+  const mib = 1024 * 1024;
+  const limit = maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`;
+  if (bytes > maxBytes) throw new Error(`Document files must be at most ${limit}.`);
+}
+
 // A .ptica.json file of 800 slides has about 60 MB of text. Comparing it byte by byte in JavaScript takes most of a second.
 export const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && Buffer.from(a.buffer, a.byteOffset, a.length).equals(Buffer.from(b.buffer, b.byteOffset, b.length));
@@ -62,7 +69,7 @@ export function limitSavedFile(format: DocumentFormat, maxBytes = MAX_DOCUMENT_F
     ...format,
     save: async (uri, data) => {
       const bytes = await format.save(uri, data);
-      if (bytes.length > maxBytes) throw new Error("Document files must be at most 100 MiB.");
+      checkFileSize(bytes.length, maxBytes);
       return bytes;
     },
   };
@@ -119,6 +126,8 @@ export class SlideDocument implements CustomDocument {
       // A failure leaves the images to the next save.
       if (history.saved) await format.adopt?.(uri, history.disk, history.saved).catch(() => {});
       const doc = new SlideDocument(uri, history.disk, history.saved, storage, format, history.states[history.index]!);
+      // The file may have changed on disk while the document had unsaved edits.
+      doc.#changedOnDisk = !sameBytes(bytes, history.disk);
       doc.#states = history.states.slice(0, history.index + 1);
       doc.#base = history.saved;
       doc.#index = history.index;
@@ -153,6 +162,14 @@ export class SlideDocument implements CustomDocument {
   }
   get data(): DocumentData {
     return this.#data;
+  }
+  /** The end of the names of the files the document is saved in. */
+  get extension(): string {
+    return this.#format.extension;
+  }
+  /** Wait for the saves and reads that have started. */
+  settled(): Promise<void> {
+    return this.#queue;
   }
   get isDirty(): boolean {
     return this.#data !== this.#saved;
@@ -243,15 +260,19 @@ export class SlideDocument implements CustomDocument {
       this.#cancel(token);
       if (!sameBytes(await this.#storage.read(this.uri), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
-      const data = this.#data;
-      // A failure, such as a document over the size limit, leaves the file on disk unchanged, and VS Code shows the reason.
-      const bytes = await this.#format.save(this.uri, data);
-      this.#cancel(token);
-      await this.#storage.write(this.uri, bytes);
-      this.#disk = bytes;
-      this.#saved = data;
+      // VS Code moves its save point to the current edit when the save finishes, so edits made while the file is written
+      // are written too before the save finishes.
+      for (let data = this.#data; ; data = this.#data) {
+        // A failure, such as a document over the size limit, leaves the file on disk unchanged, and VS Code shows the reason.
+        const bytes = await this.#format.save(this.uri, data);
+        this.#cancel(token);
+        await this.#storage.write(this.uri, bytes);
+        this.#disk = bytes;
+        this.#saved = data;
+        this.#changedOnDisk = false;
+        if (data === this.#data) break;
+      }
       this.#savedIndex = this.#index;
-      this.#changedOnDisk = false;
     });
     return true;
   }
@@ -275,7 +296,7 @@ export class SlideDocument implements CustomDocument {
       const bytes = await this.#storage.read(this.uri);
       const data = await this.#format.load(this.uri, bytes);
       if (version !== this.version) throw new Error("The document changed during reload. Retry.");
-      if (this.#savedIndex === undefined) {
+      if (this.#savedIndex === undefined || this.#savedIndex >= this.#states.length) {
         // The save point was dropped, so the earlier edits have no position. They no longer change the document.
         this.#read(bytes, data, 0, []);
         this.#savedIndex = 0;
@@ -311,9 +332,9 @@ export class SlideDocument implements CustomDocument {
         this.#changedOnDisk = true;
         return;
       }
-      const version = this.version;
       const data = await this.#format.load(this.uri, bytes);
-      if (version !== this.version || this.isDirty) {
+      // Edits made while the file was read and undone again leave the document without unsaved edits.
+      if (this.isDirty) {
         this.#changedOnDisk = true;
         return;
       }
@@ -341,6 +362,8 @@ export class SlideDocument implements CustomDocument {
     }
     this.#states = states;
     this.#states.length = Math.min(this.#states.length, index + 1);
+    // A save point after the position is gone too, as after an edit.
+    if (this.#savedIndex !== undefined && this.#savedIndex > index) this.#savedIndex = undefined;
     for (const old of replaced)
       if (old && old !== data) {
         this.#replaced.set(old, data);
