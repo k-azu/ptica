@@ -157,9 +157,10 @@ const nextProposalId = () => `p${++proposalSequence}`;
 export interface PticaTestApi {
   /**
    * The current version of an open document as the JSON text of a .ptica.json file without images, whether it is
-   * unsaved, and how many times the extension has finished reading its file again after a change on disk.
+   * unsaved, how many times the extension has finished reading its file again after a change on disk, and whether it
+   * still reports the edits of a history to VS Code.
    */
-  document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number } | undefined;
+  document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number; restoring: boolean } | undefined;
   /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
   /** The error messages that the extension has shown. */
@@ -494,6 +495,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               renamedDocuments.delete(key);
               const target = newUri.toString() + key.slice(source.length);
+              // A history renamed to another format stays behind, as an open document renamed to it does.
+              const extension = entry.viewType === "ptica.archive" ? ".ptica" : ".ptica.json";
+              if (!vscode.Uri.parse(target).path.toLowerCase().endsWith(extension)) {
+                if (hasUnsavedVersion(entry.history))
+                  showError(
+                    new Error(
+                      `Cannot keep the unsaved edits of ${entry.source.path.split("/").pop()} after the rename: ${vscode.Uri.parse(target).path.split("/").pop()} is not a ${extension} file.`,
+                    ),
+                  );
+                continue;
+              }
               keepRenamed(target, {
                 ...entry,
                 source: vscode.Uri.parse(key),
@@ -575,13 +587,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     context.subscriptions.push(edits);
     const provider: vscode.CustomEditorProvider<SlideDocument> = {
       // VS Code takes each event by its kind: an edit with undo and redo, or a change that leaves the document unsaved
-      // until a save or a revert.
+      // until a save or a revert. The API asks an editor to fire only one kind. VS Code 1.144, which the scenarios run,
+      // handles both, and the save point of a dropped edit, the replay of a history and a failed revert rely on it.
       onDidChangeCustomDocument: edits.event as vscode.Event<vscode.CustomDocumentEditEvent<SlideDocument>>,
       openCustomDocument: async (uri, openContext) => {
-        // The history of a rename stays until the document opens, so that a failed open can be tried again.
-        const pending = renamedDocuments.get(uri.toString());
-        let transferred = pending;
         const documentFormat = format();
+        // The history of a rename stays until the document opens, so that a failed open can be tried again. Only the
+        // editor of its format takes it.
+        const waiting = renamedDocuments.get(uri.toString());
+        const pending =
+          waiting?.viewType === (documentFormat.extension === ".ptica" ? "ptica.archive" : "ptica.editor") ? waiting : undefined;
+        let transferred = pending;
         let bytes: Uint8Array = new Uint8Array();
         let readError: { error: unknown } | undefined;
         try {
@@ -1007,6 +1023,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           text: encodeProject(model.session.editor.deck),
           dirty: model.document.isDirty,
           reloads: reloads.get(model.document) ?? 0,
+          restoring: Boolean(model.restoringHistory),
         }
       );
     },
@@ -1510,6 +1527,9 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     await saveThroughVsCode(model.document);
     return;
   }
+  // The open document would keep its version, and its unsaved edits would meet the exported file.
+  if (documents.has(target.toString()))
+    throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or export to another file.`);
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.

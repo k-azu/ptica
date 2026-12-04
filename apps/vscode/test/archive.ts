@@ -107,7 +107,29 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
   await checkImportBesideOtherEditor(root);
   await checkImportOverOpenDocument(root);
+  await checkExportOverOpenDocument(root);
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+}
+
+/** An export over another document open in the slide editor would leave that document with its version. */
+async function checkExportOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const other = createEmptyDeck();
+  other.slides.push(createSlide("other-slide"));
+  const target = vscode.Uri.joinPath(root, "slides", "export-target.ptica");
+  const bytes = saveDocument(other, {});
+  await vscode.workspace.fs.writeFile(target, bytes);
+  const source = vscode.Uri.joinPath(root, "slides", "export-source.ptica");
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("source-slide"));
+  await vscode.workspace.fs.writeFile(source, saveDocument(deck, {}));
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive", vscode.ViewColumn.Beside);
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.exportDocument", target);
+  assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an export over another open document is refused");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the other document stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
 /** An import over a document open in the slide editor would leave the document with its version. */

@@ -265,6 +265,23 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   await unopened.reloaded(beforeImages);
   assert.deepEqual(decodeProject(unopened.getText()), withImage, "The document reads its file when the images arrive");
   assert.equal(unopened.isDirty, false);
+  // A document opened without a folder of images reads the images of a change once the folder and the images arrive,
+  // also after the reads of the text before them failed.
+  const bare = vscode.Uri.joinPath(root, "bare", "bare.ptica.json");
+  await vscode.workspace.fs.writeFile(bare, new TextEncoder().encode(encodeProject(onDisk)));
+  await vscode.commands.executeCommand("vscode.openWith", bare, "ptica.editor");
+  const bareDocument = new ScenarioDocument(api, bare);
+  const bareReads = bareDocument.reloads;
+  await vscode.workspace.fs.writeFile(bare, new TextEncoder().encode(encodeProject(withImage, { late: latePath })));
+  await bareDocument.reloaded(bareReads);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(bare, "..", "assets"));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(bare, "..", latePath), png);
+  for (let i = 0; i < 60 && decodeProject(bareDocument.getText()).assets.length !== withImage.assets.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(decodeProject(bareDocument.getText()), withImage, "the document reads the images in a new folder of images");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   // New documents are .ptica files. Existing .ptica.json documents open but are not created.
   const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");
   await assert.rejects(() => call("create_document", { path: "slides/新規.ptica.json" }), /ending in \.ptica\b/);

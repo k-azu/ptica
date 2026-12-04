@@ -130,6 +130,15 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     // document opens when its tab is shown.
     const viewType = suffix === ".ptica" ? "ptica.archive" : "ptica.editor";
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    // Each step waits for what VS Code does, since it moves the tab and closes the document after the rename finishes.
+    const until = async (done: () => boolean, message: string) => {
+      for (let i = 0; i < 250 && !done(); i++) await sleep(20);
+      assert.ok(done(), message);
+    };
+    const tabAt = (uri: vscode.Uri) =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
     await vscode.window.showTextDocument(front, { preview: false });
     const away = vscode.Uri.joinPath(moved.uri, "..", `away${suffix}`);
     for (const [from, to] of [
@@ -139,20 +148,22 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
       const there = new vscode.WorkspaceEdit();
       there.renameFile(from, to);
       assert.ok(await vscode.workspace.applyEdit(there));
-      await sleep(500);
+      await until(() => Boolean(tabAt(to)) && !tabAt(from) && !api.document(from), `${suffix}: the tab moves to ${to.path}`);
     }
     await vscode.commands.executeCommand("vscode.openWith", moved.uri, viewType);
     moved = await open(moved.uri);
-    await sleep(500);
+    await until(() => Boolean(tabAt(moved.uri)?.isActive), `${suffix}: the document behind another editor is shown`);
+    // Until the edits of the history reach VS Code, undo reverses the rename.
+    await until(() => api.document(moved.uri)?.restoring === false, `${suffix}: the history reaches VS Code`);
     await vscode.commands.executeCommand("undo");
-    await sleep(500);
+    await until(() => Boolean(tabAt(moved.uri)?.isDirty), `${suffix}: undo reaches the document after a rename and back`);
     assert.notEqual(
       decodeProject(moved.getText()).slides[0]!.notes,
       "Unsaved before the move",
       `${suffix}: a rename and back keeps the history of a document behind another editor`,
     );
     await vscode.commands.executeCommand("redo");
-    await sleep(500);
+    await until(() => !tabAt(moved.uri)?.isDirty, `${suffix}: redo returns to the save point`);
     assert.equal(decodeProject(moved.getText()).slides[0]!.notes, "Unsaved before the move");
     assert.equal(moved.isDirty, false);
 
@@ -437,6 +448,35 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("vscode.openWith", third, "ptica.editor");
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+  // A second rename to the other format leaves the history behind, as a rename of an open document to it does, so that
+  // neither editor opens the text of a .ptica.json as a .ptica file.
+  const json = vscode.Uri.joinPath(root, "during", "format.ptica.json");
+  const between = vscode.Uri.joinPath(root, "during", "format-between.ptica.json");
+  const archive = vscode.Uri.joinPath(root, "during", "format.ptica");
+  await createJsonDocument(json);
+  const formatted = await open(json);
+  setNotes(formatted, "Unsaved before a rename to another format");
+  await pause(300);
+  const errors = api.errors().length;
+  const toArchive = new vscode.WorkspaceEdit();
+  toArchive.renameFile(json, between);
+  toArchive.renameFile(between, archive);
+  assert.ok(await vscode.workspace.applyEdit(toArchive));
+  await pause(2000);
+  assert.equal(api.document(archive), undefined, "no editor opens the .ptica file with the history of a .ptica.json");
+  assert.ok(
+    !vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .some(
+        ({ input }) =>
+          input instanceof vscode.TabInputCustom && input.viewType === "ptica.editor" && input.uri.toString() === archive.toString(),
+      ),
+    "the editor of .ptica.json files does not open the .ptica file",
+  );
+  assert.match(api.errors().slice(errors).join("\n"), /format\.ptica is not a \.ptica\.json file/, "the lost edits are reported");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await vscode.workspace.fs.delete(archive);
 
   // A rename from the view that fails leaves the document at its path. Here a file appears at the new path after the
   // extension took the history, and VS Code does not move the file over it. A save after the file was deleted writes it
