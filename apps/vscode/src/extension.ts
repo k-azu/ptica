@@ -82,7 +82,9 @@ const otherEditorOpen = (document: SlideDocument) => {
       if (input instanceof vscode.TabInputText) return text && input.uri.toString() === uri;
       if (input instanceof vscode.TabInputNotebookDiff) return input.original.toString() === uri || input.modified.toString() === uri;
       if (input instanceof vscode.TabInputTextDiff) return text && (input.original.toString() === uri || input.modified.toString() === uri);
-      return false;
+      // The merge editor, whose tab is in the proposed API, edits the file as its result.
+      const result = (input as { result?: unknown } | undefined)?.result;
+      return result instanceof vscode.Uri && result.toString() === uri;
     }),
   );
 };
@@ -95,7 +97,24 @@ async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
     throw new Error(
       `${document.uri.path.split("/").pop()} is also open in another editor, which VS Code would save with the slides. Close it without saving its changes, then save the slides.`,
     );
-  return Boolean(await vscode.workspace.save(document.uri));
+  // VS Code reports a failure when another editor of the file saves nothing, such as a diff of an archive without its
+  // text. The slides are saved when they have no unsaved edits.
+  return Boolean(await vscode.workspace.save(document.uri)) || !document.isDirty;
+}
+/**
+ * Refuse to write a file that its editor would not open, or the file of a document open in the slide editor, which would
+ * keep its version, and whose unsaved edits would meet the written file. `action` names the command, such as "export to".
+ */
+function checkOutput(target: vscode.Uri, extension: string, action: string): void {
+  const path = target.path.toLowerCase();
+  // The slide editor opens a .ptica.json file as a document.
+  const slides = extension === ".json" && path.endsWith(".ptica.json");
+  if (!path.endsWith(extension) || slides)
+    throw new Error(
+      `${action[0]!.toUpperCase()}${action.slice(1)} a ${extension} file${slides ? " that is not a .ptica.json document" : ""}.`,
+    );
+  if (documents.has(target.toString()))
+    throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or ${action} another file.`);
 }
 /**
  * Whether a file is at the path with the letter cases of its names, from the first name that differs from the other
@@ -946,6 +965,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!registry.list().some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
     const target = output instanceof vscode.Uri ? output : await vscode.window.showSaveDialog({ filters: { JSON: ["json"] } });
     if (!target) return;
+    checkOutput(target, ".json", "export to");
     await assertReady(model);
     const result = await registry.export(id, model.session.editor.deck);
     await vscode.workspace.fs.writeFile(target, result.data);
@@ -976,11 +996,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
-    // The slide editor opens a file by its extension, so a .ptica archive under another name would not open.
-    if (!target.path.toLowerCase().endsWith(".ptica")) throw new Error("Import into a .ptica file.");
-    // The open document would keep its version, and its unsaved edits would meet the imported file.
-    if (documents.has(target.toString()))
-      throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or import into another file.`);
+    checkOutput(target, ".ptica", "import into");
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
@@ -1414,8 +1430,10 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     )
       throw new Error("Invalid output data.");
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", input.name) });
-    if (target) await vscode.workspace.fs.writeFile(target, new Uint8Array(input.data));
-    return Boolean(target);
+    if (!target) return false;
+    checkOutput(target, input.name.slice(input.name.lastIndexOf(".")), "save to");
+    await vscode.workspace.fs.writeFile(target, new Uint8Array(input.data));
+    return true;
   }
   if (method === "rename") {
     const name = (args as { name?: unknown } | undefined)?.name;
@@ -1529,11 +1547,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     await saveThroughVsCode(model.document);
     return;
   }
-  // The slide editor and PowerPoint open a file by its extension.
-  if (!target.path.toLowerCase().endsWith(`.${kind}`)) throw new Error(`Export to a .${kind} file.`);
-  // The open document would keep its version, and its unsaved edits would meet the exported file.
-  if (documents.has(target.toString()))
-    throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or export to another file.`);
+  checkOutput(target, `.${kind}`, "export to");
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.

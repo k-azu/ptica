@@ -207,10 +207,6 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
   };
 
   /**
-   * The document in the text, with the images in the given ones or in the files the text names. The files it read, and
-   * the line breaks of a file, are kept once the document takes the data.
-   */
-  /**
    * The data of a text, with the given images and the others from their files. `hashes` holds the SHA-256 of the files
    * that held given images. Such a file that holds them still is used by the data, and one that changed makes the data
    * outdated. A file that is gone is written again by a save.

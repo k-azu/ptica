@@ -129,15 +129,17 @@ async function checkExportOverOpenDocument(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("ptica.exportDocument", target);
   assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an export over another open document is refused");
   assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the other document stays as it is");
-  // The slide editor opens a .ptica.json as text, so an archive is not exported under that name, nor a PPTX under
-  // the name of a slide document.
+  // The editor of .ptica.json documents reads JSON text, so an archive is not exported under that name, nor a PPTX
+  // under the name of a slide document, nor KPI JSON under the name of a .ptica.json document.
   const json = vscode.Uri.joinPath(root, "slides", "export-target.ptica.json");
   await vscode.workspace.fs.writeFile(json, new TextEncoder().encode("{}"));
   await vscode.commands.executeCommand("ptica.exportDocument", json);
   await vscode.commands.executeCommand("ptica.exportPptx", target);
+  await vscode.commands.executeCommand("ptica.exportWith", "example.kpi.json", json);
   const refused = api.errors().slice(errors).join("\n");
   assert.match(refused, /Export to a \.ptica file/, "an archive is not exported to a .ptica.json file");
   assert.match(refused, /Export to a \.pptx file/, "a PPTX is not exported to a .ptica file");
+  assert.match(refused, /Export to a \.json file that is not a \.ptica\.json document/, "KPI JSON is not exported to a .ptica.json file");
   assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(json)), "{}");
   assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes);
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");

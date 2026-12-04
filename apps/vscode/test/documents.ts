@@ -282,6 +282,36 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   assert.deepEqual(decodeProject(bareDocument.getText()), withImage, "the document reads the images in a new folder of images");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // The merge editor edits the file as its result, which VS Code would save with the slides, so the save stops.
+  const merged = vscode.Uri.joinPath(root, "merge", "merged.ptica.json");
+  const mergedText = new TextEncoder().encode(encodeProject(onDisk));
+  await vscode.workspace.fs.writeFile(merged, mergedText);
+  const [base, ours, theirs] = ["base", "ours", "theirs"].map((name) => vscode.Uri.joinPath(root, "merge", `${name}.json`));
+  for (const side of [base!, ours!, theirs!]) await vscode.workspace.fs.writeFile(side, mergedText);
+  await vscode.commands.executeCommand("vscode.openWith", merged, "ptica.editor");
+  const mergedDocument = new ScenarioDocument(api, merged);
+  const unsaved = decodeProject(mergedDocument.getText());
+  unsaved.slides[0]!.notes = "Unsaved beside the merge editor";
+  mergedDocument.replace(encodeProject(unsaved));
+  await vscode.commands.executeCommand("_open.mergeEditor", {
+    base,
+    input1: { uri: ours, title: "Ours" },
+    input2: { uri: theirs, title: "Theirs" },
+    output: merged,
+  });
+  const mergeTab = () =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(({ input }) => (input as { result?: unknown } | undefined)?.result?.toString() === merged.toString());
+  for (let i = 0; i < 100 && !mergeTab(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(mergeTab(), "the merge editor opens");
+  await assert.rejects(() => api.viewRequest(merged, "save"), /also open in another editor/, "the save stops beside the merge editor");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(merged)), mergedText, "the file stays as it is");
+  assert.ok(mergedDocument.isDirty, "the slides stay unsaved");
+  await vscode.window.tabGroups.close(mergeTab()!);
+  await vscode.commands.executeCommand("vscode.openWith", merged, "ptica.editor");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   // New documents are .ptica files. Existing .ptica.json documents open but are not created.
   const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");
   await assert.rejects(() => call("create_document", { path: "slides/新規.ptica.json" }), /ending in \.ptica\b/);

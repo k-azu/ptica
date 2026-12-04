@@ -556,6 +556,11 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
         await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
         for (let i = 0; i < 100 && api.document(nextPath)?.dirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
         assert.equal(api.document(nextPath)?.dirty, false, "The slides save while a diff of the archive is open");
+        // The diff saves nothing, which VS Code reports as a failure of the save, but the slides are saved.
+        deck.slides[0]!.notes = "Saved again while a diff is open";
+        api.replaceDocument(nextPath, deck);
+        assert.equal(await api.viewRequest(nextPath, "save"), true, "The save reports success while a diff of the archive is open");
+        assert.equal(api.document(nextPath)?.dirty, false);
         const diffTab = vscode.window.tabGroups.all
           .flatMap((group) => group.tabs)
           .find(({ input }) => input instanceof vscode.TabInputTextDiff);
