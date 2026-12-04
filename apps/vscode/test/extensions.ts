@@ -7,6 +7,7 @@ import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
 import { decodeProject, projectImages } from "../src/project.ts";
+import { createJsonDocument } from "./scenario-document.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("ptica");
@@ -17,7 +18,8 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   ] as const) {
     await config.update("editorLayout", layout, vscode.ConfigurationTarget.Workspace);
     const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.${format}`);
-    await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
+    if (format === "ptica") await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
+    else await createJsonDocument(uri);
     const readSaved = async () => {
       const bytes = await vscode.workspace.fs.readFile(uri);
       if (format === "ptica") return loadDocument(bytes);

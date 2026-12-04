@@ -1,7 +1,7 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   customElements,
@@ -18,20 +18,21 @@ import { ExporterRegistry, exportPptx, importPptx } from "@ptica/extension-offic
 import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION } from "@ptica/extension-vega-lite";
 import { createDeckTools } from "@ptica/llm-tools";
 import * as vscode from "vscode";
-import { ArchiveDocument, type ArchiveHistory } from "./archive-document.ts";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
 import { loadDocumentSource } from "./document-source.ts";
-import { documentExtensions, needsCustomSnapshot, storeDocument } from "./extensions.ts";
+import { documentExtensions, needsCustomSnapshot } from "./extensions.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import type { ImportedImage } from "./image-paths.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
-import { assetFile, decodeProject, encodeProject, projectImages, projectTextChange } from "./project.ts";
+import { encodeProject } from "./project.ts";
+import { projectFormat } from "./project-format.ts";
 import { decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import type { Reply, Request, Snapshot } from "./protocol.ts";
 import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
+import { archiveFormat, type DocumentFormat, SlideDocument, type SlideHistory } from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
@@ -39,13 +40,10 @@ import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 interface OpenDocument {
   autoSave?: DocumentAutoSave;
   restoringHistory?: boolean;
-  document: vscode.TextDocument | ArchiveDocument;
+  document: SlideDocument;
   session: DocumentSession;
   images: Record<string, Uint8Array>;
   stagedImages: Record<string, Uint8Array>;
-  imageFiles: Record<string, string>;
-  writingText?: string;
-  writtenVersion?: number;
   panels: Set<vscode.WebviewPanel>;
   ready: Map<vscode.WebviewPanel, { promise: Promise<void>; resolve(): void }>;
   transfers: WeakMap<vscode.WebviewPanel, ImageTransfer>;
@@ -53,16 +51,22 @@ interface OpenDocument {
   /** 処理中の反映・破棄。同じ提案への重なった依頼（ボタンの連続クリックなど）をまとめる。 */
   decisions: ProposalDecisions;
   measure: (proposal: Proposal) => Promise<Operation[]>;
-  verified?: { documentVersion: number; editorVersion: number };
 }
 const documents = new Map<string, OpenDocument>();
-const archiveRenames = new Map<string, { history: ArchiveHistory; source: vscode.Uri }>();
-const loadingDocuments = new Map<string, Promise<OpenDocument>>();
+const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri }>();
 let requestId = 0;
 // 提案IDは開いている全文書で1つの連番にする。AIが文書を取り違えても、別の文書の提案を指さない。
 let proposalSequence = 0;
 const nextProposalId = () => `p${++proposalSequence}`;
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** What the extension returns only to its integration tests, which VS Code runs in the test mode of extensions. */
+export interface PticaTestApi {
+  /** The current version of an open document as the JSON text of a .ptica.json file without images, and whether it is unsaved. */
+  document(uri: vscode.Uri): { text: string; dirty: boolean } | undefined;
+  /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
+  replaceDocument(uri: vscode.Uri, deck: Deck): void;
+}
+
+export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
   const autoSaveOutput = vscode.window.createOutputChannel("Ptica autosave");
   context.subscriptions.push(
     autoSaveOutput,
@@ -73,11 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
     vscode.workspace.onDidChangeConfiguration((event) => {
       for (const model of documents.values())
-        if (
-          event.affectsConfiguration("ptica", model.document.uri) ||
-          event.affectsConfiguration("files", model.document instanceof ArchiveDocument ? undefined : model.document)
-        )
-          model.autoSave?.changed();
+        if (event.affectsConfiguration("ptica", model.document.uri) || event.affectsConfiguration("files")) model.autoSave?.changed();
     }),
   );
   const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
@@ -191,8 +191,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       model.autoSave = new DocumentAutoSave({
         delay: () => {
           const config = vscode.workspace.getConfiguration("ptica", model.document.uri);
-          // バイナリの標準afterDelayは、フォルダや言語に属さない内部URIの設定を使う。
-          const native = vscode.workspace.getConfiguration("files", model.document instanceof ArchiveDocument ? undefined : model.document);
+          // The native afterDelay of a custom document uses the settings of no folder or language.
+          const native = vscode.workspace.getConfiguration("files");
           return autoSaveDelay(config.get("autoSave"), config.get("autoSaveDelay"), native.get("autoSave"));
         },
         dirty: () => !model.restoringHistory && model.document.isDirty && model.panels.size > 0,
@@ -275,24 +275,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       model.requests.clear();
     });
   };
-  const provider: vscode.CustomTextEditorProvider = {
-    resolveCustomTextEditor: async (document, panel) => resolveEditor(await getDocument(document), panel),
-  };
-  context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider("ptica.editor", provider, {
-      webviewOptions: { retainContextWhenHidden: true },
-      supportsMultipleEditorsPerDocument: false,
-    }),
-  );
-  const restoringArchives = new Map<ArchiveDocument, ArchiveHistory>();
-  const restoringSavePoint = new Set<ArchiveDocument>();
+  const restoringHistories = new Map<SlideDocument, SlideHistory>();
+  const restoringSavePoint = new Set<SlideDocument>();
   context.subscriptions.push(
     vscode.workspace.onWillRenameFiles((event) => {
       event.waitUntil(
         (async () => {
           for (const { oldUri, newUri } of event.files) {
             const model = documents.get(oldUri.toString());
-            if (!(model?.document instanceof ArchiveDocument)) continue;
+            if (!model) continue;
             if (model.panels.size) await requestView(model, "flush");
             try {
               await vscode.workspace.fs.stat(newUri);
@@ -300,202 +291,183 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             } catch (error) {
               if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
             }
-            archiveRenames.set(newUri.toString(), { history: model.document.captureHistory(), source: oldUri });
+            renamedDocuments.set(newUri.toString(), { history: model.document.captureHistory(), source: oldUri });
           }
         })(),
       );
     }),
   );
-  const archiveEdits = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<ArchiveDocument>>();
-  const archiveProvider: vscode.CustomEditorProvider<ArchiveDocument> = {
-    onDidChangeCustomDocument: archiveEdits.event,
-    openCustomDocument: async (uri, openContext) => {
-      const read = async (path: vscode.Uri) => {
-        if ((await vscode.workspace.fs.stat(path)).size > 100 * 1024 * 1024) throw new Error("Document files must be at most 100 MiB.");
-        return vscode.workspace.fs.readFile(path);
-      };
-      const document = new ArchiveDocument(
-        uri,
-        await read(uri),
-        {
-          read,
-          write: async (path, bytes) => {
-            await vscode.workspace.fs.writeFile(path, bytes);
-          },
-          remove: async (path) => {
-            await vscode.workspace.fs.delete(path);
-          },
-        },
-        openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId)) : undefined,
-      );
-      let transferred = archiveRenames.get(uri.toString());
-      archiveRenames.delete(uri.toString());
-      if (transferred) {
-        try {
-          await vscode.workspace.fs.stat(transferred.source);
-          transferred = undefined;
-        } catch (error) {
-          if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-        }
-      }
-      if (transferred) {
-        document.restoreHistory(transferred.history);
-        restoringArchives.set(document, transferred.history);
-      }
-      const model = createArchiveModel(document);
-      model.restoringHistory = Boolean(transferred);
-      document.onEdit = (edit) => {
-        archiveEdits.fire({ document, ...edit });
-        postFileState(model);
-        model.autoSave?.changed();
-      };
-      document.onRestore = (data) => {
-        postFileState(model);
-        model.autoSave?.changed();
-        const baseVersion = model.session.editor.version;
-        const operations = model.session.ingest(data.deck);
-        model.images = data.images;
-        if (!operations.length) {
-          broadcast(model);
-          return;
-        }
-        for (const panel of model.panels)
-          void panel.webview.postMessage({
-            kind: "patch",
-            patch: {
-              baseVersion,
-              version: model.session.editor.version,
-              operations,
-              images: model.transfers.get(panel)!.take(model.images),
-            },
-          });
-      };
-      document.onDispose = () => {
-        model.autoSave?.dispose();
-        if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
-      };
-      documents.set(uri.toString(), model);
-      return document;
+  const read = async (path: vscode.Uri) => {
+    if ((await vscode.workspace.fs.stat(path)).size > 100 * 1024 * 1024) throw new Error("Document files must be at most 100 MiB.");
+    return vscode.workspace.fs.readFile(path);
+  };
+  const storage = {
+    read,
+    write: async (path: vscode.Uri, bytes: Uint8Array) => {
+      await vscode.workspace.fs.writeFile(path, bytes);
     },
-    resolveCustomEditor: async (document, panel) => {
-      const model = documents.get(document.uri.toString())!;
-      await resolveEditor(model, panel);
-      const history = restoringArchives.get(document);
-      if (!history) return;
-      restoringArchives.delete(document);
-      void (async () => {
-        await model.ready.get(panel)!.promise;
-        const savedIndex = history.states.indexOf(history.saved);
-        // 保存位置をnative履歴にも戻す。この保存ではファイルを一切書き換えない。
-        for (let index = history.states[0] === history.saved ? 1 : 0; index < history.states.length; index++) {
-          archiveEdits.fire({ document, ...document.historyEdit(index) });
-          if (index === savedIndex) {
-            restoringSavePoint.add(document);
-            try {
-              await vscode.workspace.save(document.uri);
-            } finally {
-              restoringSavePoint.delete(document);
-            }
-          }
-        }
-        postFileState(model);
-      })()
-        .catch(showError)
-        .finally(() => {
-          model.restoringHistory = false;
-          model.autoSave?.changed();
-          postFileState(model);
-        });
-    },
-    saveCustomDocument: async (document, token) => {
-      if (restoringSavePoint.has(document)) return;
-      const model = documents.get(document.uri.toString())!;
-      if (model.panels.size) await requestView(model, "flush");
-      await document.save(token);
-      postFileState(model);
-    },
-    saveCustomDocumentAs: async (document, target, token) => {
-      const model = documents.get(document.uri.toString())!;
-      if (model.panels.size) await requestView(model, "flush");
-      await document.saveAs(target, token);
-    },
-    revertCustomDocument: async (document) => {
-      await document.revert();
-      const model = documents.get(document.uri.toString());
-      if (model) postFileState(model);
-    },
-    backupCustomDocument: async (document, backupContext, token) => {
-      const model = documents.get(document.uri.toString())!;
-      if (model.panels.size) await requestView(model, "flush");
-      return document.backup(backupContext.destination, token);
+    remove: async (path: vscode.Uri) => {
+      await vscode.workspace.fs.delete(path);
     },
   };
-  context.subscriptions.push(
-    archiveEdits,
-    vscode.window.registerCustomEditorProvider("ptica.archive", archiveProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-      supportsMultipleEditorsPerDocument: false,
-    }),
-  );
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeTextDocument((event) => {
-      const model = documents.get(event.document.uri.toString());
-      if (model) postFileState(model);
-      if (!model || model.document instanceof ArchiveDocument || !event.contentChanges.length) return;
-      model.autoSave?.changed();
-      try {
-        const text = event.document.getText();
-        if (text === model.writingText) return;
-        const files = projectImages(text);
-        const deck = decodeProject(text);
-        const before = model.session.editor.version;
-        const operations = model.session.ingest(deck);
-        const imagesChanged = JSON.stringify(files) !== JSON.stringify(model.imageFiles);
-        for (const id of Object.keys(model.images)) if (files[id] !== model.imageFiles[id]) delete model.images[id];
-        model.imageFiles = files;
-        if (imagesChanged && before === model.session.editor.version) {
-          void reloadImages(model)
-            .then(() => broadcast(model))
-            .catch(showError);
-          return;
+  // Both formats open as custom documents: the extension keeps each version and its images, and writes the file to
+  // save. Editing a .ptica.json document does not rewrite its text.
+  const slideProvider = (format: () => DocumentFormat) => {
+    const edits = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<SlideDocument>>();
+    context.subscriptions.push(edits);
+    const provider: vscode.CustomEditorProvider<SlideDocument> = {
+      onDidChangeCustomDocument: edits.event,
+      openCustomDocument: async (uri, openContext) => {
+        const document = await SlideDocument.open(
+          uri,
+          await read(uri),
+          storage,
+          format(),
+          openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId)) : undefined,
+        );
+        let transferred = renamedDocuments.get(uri.toString());
+        renamedDocuments.delete(uri.toString());
+        if (transferred) {
+          try {
+            await vscode.workspace.fs.stat(transferred.source);
+            transferred = undefined;
+          } catch (error) {
+            if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+          }
         }
-        if (before !== model.session.editor.version)
-          void reloadImages(model)
-            .then(() => {
-              // 別の更新が先行した場合は、最新の完全な状態を送って版を揃える。
-              if (model.session.editor.version !== before + 1) {
-                broadcast(model);
-                return;
+        if (transferred) {
+          document.restoreHistory(transferred.history);
+          restoringHistories.set(document, transferred.history);
+        }
+        const model = createModel(document);
+        model.restoringHistory = Boolean(transferred);
+        document.onEdit = (edit) => {
+          edits.fire({ document, ...edit });
+          postFileState(model);
+          model.autoSave?.changed();
+        };
+        document.onRestore = (data) => {
+          postFileState(model);
+          model.autoSave?.changed();
+          const baseVersion = model.session.editor.version;
+          const operations = model.session.ingest(data.deck);
+          model.images = data.images;
+          if (!operations.length) {
+            broadcast(model);
+            return;
+          }
+          for (const panel of model.panels)
+            void panel.webview.postMessage({
+              kind: "patch",
+              patch: {
+                baseVersion,
+                version: model.session.editor.version,
+                operations,
+                images: model.transfers.get(panel)!.take(model.images),
+              },
+            });
+        };
+        // VS Code does not watch the file of a custom document. Changes on disk, such as from Git, appear while the
+        // document has no unsaved edits.
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, ".."), "*"));
+        const reload = (changed: vscode.Uri) => {
+          if (changed.toString() !== uri.toString()) return;
+          void document.reload().catch((error: unknown) => {
+            showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
+          });
+        };
+        watcher.onDidChange(reload);
+        watcher.onDidCreate(reload);
+        document.onDispose = () => {
+          watcher.dispose();
+          model.autoSave?.dispose();
+          if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
+        };
+        documents.set(uri.toString(), model);
+        return document;
+      },
+      resolveCustomEditor: async (document, panel) => {
+        const model = documents.get(document.uri.toString())!;
+        await resolveEditor(model, panel);
+        const history = restoringHistories.get(document);
+        if (!history) return;
+        restoringHistories.delete(document);
+        void (async () => {
+          await model.ready.get(panel)!.promise;
+          const savedIndex = history.states.indexOf(history.saved);
+          // 保存位置をnative履歴にも戻す。この保存ではファイルを一切書き換えない。
+          for (let index = history.states[0] === history.saved ? 1 : 0; index < history.states.length; index++) {
+            edits.fire({ document, ...document.historyEdit(index) });
+            if (index === savedIndex) {
+              restoringSavePoint.add(document);
+              try {
+                await vscode.workspace.save(document.uri);
+              } finally {
+                restoringSavePoint.delete(document);
               }
-              for (const panel of model.panels)
-                void panel.webview.postMessage({
-                  kind: "patch",
-                  patch: {
-                    baseVersion: before,
-                    version: model.session.editor.version,
-                    operations,
-                    images: model.transfers.get(panel)!.take(model.images),
-                  },
-                });
-            })
-            .catch(showError);
+            }
+          }
+          postFileState(model);
+        })()
+          .catch(showError)
+          .finally(() => {
+            model.restoringHistory = false;
+            model.autoSave?.changed();
+            postFileState(model);
+          });
+      },
+      saveCustomDocument: async (document, token) => {
+        if (restoringSavePoint.has(document)) return;
+        const model = documents.get(document.uri.toString())!;
+        if (model.panels.size) await requestView(model, "flush");
+        await document.save(token);
+        postFileState(model);
+      },
+      saveCustomDocumentAs: async (document, target, token) => {
+        const model = documents.get(document.uri.toString())!;
+        if (model.panels.size) await requestView(model, "flush");
+        await document.saveAs(target, token);
+      },
+      revertCustomDocument: async (document) => {
+        await document.revert();
+        const model = documents.get(document.uri.toString());
+        if (model) postFileState(model);
+      },
+      backupCustomDocument: async (document, backupContext, token) => {
+        const model = documents.get(document.uri.toString())!;
+        if (model.panels.size) await requestView(model, "flush");
+        return document.backup(backupContext.destination, token);
+      },
+    };
+    return provider;
+  };
+  const projectFiles = {
+    read: async (document: vscode.Uri, path: string) => vscode.workspace.fs.readFile(vscode.Uri.joinPath(document, "..", path)),
+    write: async (document: vscode.Uri, path: string, bytes: Uint8Array) => {
+      const file = vscode.Uri.joinPath(document, "..", path);
+      await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(file, ".."));
+      await vscode.workspace.fs.writeFile(file, bytes);
+    },
+    exists: async (document: vscode.Uri, path: string) => {
+      try {
+        await vscode.workspace.fs.stat(vscode.Uri.joinPath(document, "..", path));
+        return true;
       } catch (error) {
-        void vscode.window.showErrorMessage(`Cannot display the document. Keeping the last valid view: ${String(error)}`);
+        if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return false;
+        throw error;
       }
-    }),
-  );
-  context.subscriptions.push(
-    vscode.workspace.onWillSaveTextDocument((event) => {
-      const model = documents.get(event.document.uri.toString());
-      if (model?.panels.size && !(model.document instanceof ArchiveDocument)) event.waitUntil(requestView(model, "flush").then(() => []));
-    }),
-  );
-  context.subscriptions.push(
-    vscode.workspace.onDidCloseTextDocument((document) => {
-      const model = documents.get(document.uri.toString());
-      if (model && !(model.document instanceof ArchiveDocument) && !model.panels.size) documents.delete(document.uri.toString());
-    }),
-  );
+    },
+  };
+  for (const [viewType, format] of [
+    ["ptica.archive", () => archiveFormat()],
+    ["ptica.editor", () => projectFormat(projectFiles)],
+  ] as const)
+    context.subscriptions.push(
+      vscode.window.registerCustomEditorProvider(viewType, slideProvider(format), {
+        webviewOptions: { retainContextWhenHidden: true },
+        supportsMultipleEditorsPerDocument: false,
+      }),
+    );
   const register = (name: string, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(
       vscode.commands.registerCommand(`ptica.${name}`, async (...args: unknown[]) => {
@@ -531,7 +503,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       explicit ??
       (await vscode.window.showSaveDialog({
         defaultUri: vscode.Uri.joinPath(directory, "untitled.ptica"),
-        filters: { "Ptica (embedded images)": ["ptica"], "Ptica JSON (external image files)": ["ptica.json"] },
+        filters: { Ptica: ["ptica"] },
       }));
     if (!uri) return;
     const owner = vscode.workspace.getWorkspaceFolder(uri);
@@ -544,7 +516,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) throw new Error("Open the project folder first.");
     if (folder.uri.scheme !== "file") throw new Error("Open a local or remote project.");
-    const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.ptica.json"));
+    const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.ptica"));
     await installAI();
     await openSlideDocument(uri);
   });
@@ -627,23 +599,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     if (choice) importOutput.show(true);
   });
-  register("importDocument", async () => {
-    const uri = (await vscode.window.showOpenDialog({ filters: { Ptica: ["ptica"] }, canSelectMany: false }))?.[0];
-    if (!uri) return;
-    const data = loadDocument(await vscode.workspace.fs.readFile(uri));
-    const target = await vscode.window.showSaveDialog({ filters: { "Ptica JSON": ["ptica.json"] } });
-    if (!target) return;
-    const images = await writeImages(target, data.images);
-    await vscode.workspace.fs.writeFile(target, Buffer.from(encodeProject(data.deck, images)));
-    await vscode.commands.executeCommand("vscode.openWith", target, "ptica.editor");
-  });
   context.subscriptions.push({
     dispose: () => {
       documents.clear();
-      loadingDocuments.clear();
       void bridge?.then((server) => server.close()).catch(showError);
     },
   });
+  if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
+  return {
+    document(uri) {
+      const model = documents.get(uri.toString());
+      return model && { text: encodeProject(model.session.editor.deck), dirty: model.document.isDirty };
+    },
+    replaceDocument(uri, deck) {
+      const model = documents.get(uri.toString());
+      if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
+      const baseVersion = model.session.editor.version;
+      const operations = model.session.ingest(deck);
+      if (!operations.length) return;
+      model.document.edit(model.session.editor.deck, model.images);
+      for (const panel of model.panels)
+        void panel.webview.postMessage({
+          kind: "patch",
+          patch: { baseVersion, version: model.session.editor.version, operations, images: model.transfers.get(panel)!.take(model.images) },
+        });
+    },
+  };
 }
 /** 開いている文書を、MCPの共通層から描画・計測・画像の取り込みができる形にする。描画と計測は表示中の編集画面へ依頼する。 */
 function documentHost(model: OpenDocument): HostDocument {
@@ -703,13 +684,12 @@ async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
   if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
   return model;
 }
-function createArchiveModel(document: ArchiveDocument): OpenDocument {
+function createModel(document: SlideDocument): OpenDocument {
   let model: OpenDocument;
   const session = new DocumentSession(
     document.data.deck,
     async (deck) => {
       document.edit(deck, model.images);
-      model.writtenVersion = document.version;
       return true;
     },
     { acceptAsset: (asset) => isStagedImage(model, asset), proposalId: nextProposalId },
@@ -719,7 +699,6 @@ function createArchiveModel(document: ArchiveDocument): OpenDocument {
     session,
     images: document.data.images,
     stagedImages: Object.create(null),
-    imageFiles: {},
     panels: new Set(),
     ready: new Map(),
     transfers: new WeakMap(),
@@ -730,70 +709,6 @@ function createArchiveModel(document: ArchiveDocument): OpenDocument {
       return measurement ? ((await requestView(model, "measure", measurement)) as Operation[]) : [];
     },
   };
-  return model;
-}
-function getDocument(document: vscode.TextDocument): Promise<OpenDocument> {
-  const key = document.uri.toString();
-  const loaded = documents.get(key);
-  if (loaded) return Promise.resolve(loaded);
-  const pending = loadingDocuments.get(key);
-  if (pending) return pending;
-  const result = loadDocumentModel(document).finally(() => loadingDocuments.delete(key));
-  loadingDocuments.set(key, result);
-  return result;
-}
-async function loadDocumentModel(document: vscode.TextDocument): Promise<OpenDocument> {
-  let model = documents.get(document.uri.toString());
-  if (model) return model;
-  const session = new DocumentSession(
-    decodeProject(document.getText()),
-    async (deck) => {
-      assertCurrent(model!);
-      for (const asset of deck.assets) {
-        if (!model!.images[asset.id]) throw new Error(`Image file not found: ${asset.id}`);
-      }
-      const text = encodeProject(deck, model!.imageFiles);
-      const change = projectTextChange(document.getText(), text);
-      if (!change) {
-        model!.writtenVersion = document.version;
-        return true;
-      }
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(
-        document.uri,
-        new vscode.Range(document.positionAt(change.offset), document.positionAt(change.offset + change.length)),
-        change.text,
-      );
-      model!.writingText = text;
-      try {
-        const applied = await vscode.workspace.applyEdit(edit);
-        if (applied && document.getText() === text) model!.writtenVersion = document.version;
-        else delete model!.writtenVersion;
-        return applied;
-      } finally {
-        delete model!.writingText;
-      }
-    },
-    { acceptAsset: (asset) => Boolean(model) && isStagedImage(model!, asset), proposalId: nextProposalId },
-  );
-  model = {
-    document,
-    session,
-    images: Object.create(null),
-    stagedImages: Object.create(null),
-    imageFiles: projectImages(document.getText()),
-    panels: new Set(),
-    ready: new Map(),
-    transfers: new WeakMap(),
-    requests: new Map(),
-    decisions: new ProposalDecisions(),
-    measure: async (proposal) => {
-      const measurement = textMeasurement(proposal);
-      return measurement ? ((await requestView(model!, "measure", measurement)) as Operation[]) : [];
-    },
-  };
-  await reloadImages(model);
-  documents.set(document.uri.toString(), model);
   return model;
 }
 /**
@@ -843,44 +758,9 @@ async function prepareExportImages(
   }
   return { deck: response.deck, images };
 }
-function assertCurrent(model: OpenDocument): void {
-  if (model.document instanceof ArchiveDocument) return;
-  if (model.verified?.documentVersion === model.document.version && model.verified.editorVersion === model.session.editor.version) return;
-  const text = model.document.getText();
-  projectImages(text);
-  // JSONは保存用の文書を解決した形で読む。Editor の正本（保存用）と同じ形にして比べる。
-  const deck = storeDocument(model.session.sdk, decodeProject(text));
-  if (JSON.stringify(deck) !== JSON.stringify(model.session.editor.deck))
-    throw toolError("document-out-of-sync", "Cannot synchronize JSON changes. Check the document.");
-  model.verified = { documentVersion: model.document.version, editorVersion: model.session.editor.version };
-}
 async function assertReady(model: OpenDocument): Promise<void> {
   if (model.restoringHistory) throw toolError("document-busy", "Restoring history after renaming. Retry when restoration completes.");
-  assertCurrent(model);
-  await reloadImages(model);
-  assertCurrent(model);
 }
-async function reloadImages(model: OpenDocument): Promise<void> {
-  if (model.document instanceof ArchiveDocument) return;
-  for (const asset of model.session.editor.deck.assets) {
-    if (!model.images[asset.id])
-      model.images[asset.id] = await vscode.workspace.fs.readFile(
-        vscode.Uri.joinPath(model.document.uri, "..", model.imageFiles[asset.id] ?? assetFile(asset.id)),
-      );
-  }
-}
-async function writeImages(uri: vscode.Uri, images: Record<string, Uint8Array>): Promise<Record<string, string>> {
-  const files: Record<string, string> = Object.create(null);
-  if (!Object.keys(images).length) return files;
-  await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, "../assets"));
-  for (const [id, data] of Object.entries(images)) {
-    const path = `assets/${createHash("sha256").update(data).digest("hex")}.bin`;
-    await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(uri, "..", path), data);
-    files[id] = path;
-  }
-  return files;
-}
-
 function imagesFor(model: OpenDocument, deck: Deck): Record<string, Uint8Array> {
   return Object.fromEntries(
     deck.assets.map((asset) => {
@@ -1048,23 +928,13 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
       if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
     }
-    const oldFiles = model.imageFiles;
-    if (!(model.document instanceof ArchiveDocument))
-      model.imageFiles = Object.assign(Object.create(null), oldFiles, await writeImages(model.document.uri, images));
     Object.assign(model.images, images);
     try {
       await model.session.apply(input.operations, input.baseVersion);
     } catch (error) {
-      try {
-        if (!(model.document instanceof ArchiveDocument)) model.imageFiles = projectImages(model.document.getText());
-      } catch {
-        model.imageFiles = oldFiles;
-      }
       for (const id of Object.keys(images)) delete model.images[id];
       throw error;
     }
-    if (model.writtenVersion === model.document.version)
-      model.verified = { documentVersion: model.document.version, editorVersion: model.session.editor.version };
     return { version: model.session.editor.version };
   }
   if (method === "undo" || method === "redo") {
@@ -1111,15 +981,12 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     try {
       if (!(await vscode.workspace.applyEdit(edit))) throw new Error("Could not rename the file. Check the filename and permissions.");
     } catch (error) {
-      archiveRenames.delete(target.toString());
+      renamedDocuments.delete(target.toString());
       throw error;
     }
     return name;
   }
-  if (method === "save") {
-    if (model.document instanceof ArchiveDocument) return vscode.commands.executeCommand("workbench.action.files.save");
-    return model.document.save();
-  }
+  if (method === "save") return vscode.commands.executeCommand("workbench.action.files.save");
   if (method === "loadDocumentSource") {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -1164,16 +1031,9 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   }
   await assertReady(model);
   const proposal = await model.session.prepareProposal(id, model.measure);
-  const images = imagesFor(model, proposal.preview!);
-  if (!(model.document instanceof ArchiveDocument)) {
-    const missing = Object.fromEntries(Object.entries(images).filter(([key]) => !model.imageFiles[key]));
-    Object.assign(model.imageFiles, await writeImages(model.document.uri, missing));
-  }
-  Object.assign(model.images, images);
+  Object.assign(model.images, imagesFor(model, proposal.preview!));
   await model.session.accept(id, model.measure);
   pruneStagedImages(model);
-  if (model.writtenVersion === model.document.version)
-    model.verified = { documentVersion: model.document.version, editorVersion: model.session.editor.version };
   broadcast(model);
   return true;
 }
@@ -1195,7 +1055,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     }));
   if (!target) return;
   await assertReady(model);
-  if (kind === "ptica" && model.document instanceof ArchiveDocument && target.toString() === model.document.uri.toString()) {
+  if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
     await vscode.commands.executeCommand("workbench.action.files.save");
     return;
   }

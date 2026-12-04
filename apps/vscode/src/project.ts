@@ -35,16 +35,3 @@ export function projectImages(text: string): Record<string, string> {
 export function assetFile(id: string): string {
   return `assets/${encodeURIComponent(id)}.bin`;
 }
-
-/** JSON全体を置換せず、変わった連続区間だけをVSCodeへ送る。UTF-16のサロゲート対は分断しない。 */
-export function projectTextChange(before: string, after: string): { offset: number; length: number; text: string } | undefined {
-  if (before === after) return;
-  let start = 0;
-  const min = Math.min(before.length, after.length);
-  while (start < min && before[start] === after[start]) start++;
-  if (start > 0 && /[\uD800-\uDBFF]/u.test(before[start - 1]!)) start--;
-  let end = 0;
-  while (end < min - start && before[before.length - end - 1] === after[after.length - end - 1]) end++;
-  if (end > 0 && /[\uDC00-\uDFFF]/u.test(before[before.length - end]!)) end--;
-  return { offset: start, length: before.length - end - start, text: after.slice(start, after.length - end) };
-}

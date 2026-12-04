@@ -9,6 +9,7 @@ import { images as sampleImages } from "../../../packages/ooxml/examples/sample-
 import { bridgeRequest } from "../src/bridge.ts";
 import { decodeProject, projectImages } from "../src/project.ts";
 import { ToolError } from "../src/tool-error.ts";
+import { createJsonDocument } from "./scenario-document.ts";
 
 export async function checkImages(root: vscode.Uri, browser: Browser): Promise<void> {
   const source = vscode.Uri.joinPath(root, "mcp-source.png");
@@ -19,7 +20,14 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   assert.ok(definitions.tools.some((tool) => tool.name === "propose_image"));
   for (const suffix of ["ptica.json", "ptica"]) {
     const path = `slides/MCP画像.${suffix}`;
-    const created = (await bridgeRequest(root.fsPath, "/call", { name: "create_document", arguments: { path } })) as { document: string };
+    let created: { document: string };
+    if (suffix === "ptica")
+      created = (await bridgeRequest(root.fsPath, "/call", { name: "create_document", arguments: { path } })) as { document: string };
+    else {
+      const json = vscode.Uri.joinPath(root, path);
+      await createJsonDocument(json);
+      created = { document: json.toString() };
+    }
     const uri = vscode.Uri.parse(created.document);
     const call = (name: string, input: Record<string, unknown> = {}) =>
       bridgeRequest(root.fsPath, "/call", { name, arguments: { document: created.document, ...input } });

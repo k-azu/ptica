@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
 import { CHART_ID } from "@ptica/extension-chart";
-import { saveDocument } from "@ptica/extension-office/document";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
 
 import { bridgeRequest } from "../src/bridge.ts";
-import { decodeProject, encodeProject, projectImages } from "../src/project.ts";
+import { decodeProject, encodeProject } from "../src/project.ts";
 import { ToolError } from "../src/tool-error.ts";
+import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const call = (name: string, args: Record<string, unknown> = {}) => bridgeRequest(root.fsPath, "/call", { name, arguments: args });
-  const uriA = vscode.Uri.joinPath(root, "slides/企画書.ptica.json");
+  const api = await testApi();
+  const uriA = vscode.Uri.joinPath(root, "slides/企画書.ptica");
   await vscode.commands.executeCommand("ptica.newDocument", { target: uriA });
-  const b = (await call("create_document", { path: "slides/報告書.ptica.json" })) as { document: string; version: number };
+  const b = (await call("create_document", { path: "slides/報告書.ptica" })) as { document: string; version: number };
   assert.equal(b.version, 0);
   const a = uriA.toString();
   const raw = createEmptyDeck();
   raw.slides.push(createSlide("unopened"));
+  // A .ptica.json document from an older version opens and edits like a .ptica one.
   const uriC = vscode.Uri.joinPath(root, "slides/未表示.ptica.json");
   await vscode.workspace.fs.writeFile(uriC, Buffer.from(encodeProject(raw)));
   const closedArchive = vscode.Uri.joinPath(root, "slides/unopened.ptica");
@@ -40,8 +43,10 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
     );
   const opened = (await call("open_document", { document: uriC.toString() })) as { document: string };
   assert.equal(opened.document, uriC.toString());
-  const beforeA = (await vscode.workspace.openTextDocument(uriA)).getText();
-  const beforeB = (await vscode.workspace.openTextDocument(vscode.Uri.parse(b.document))).getText();
+  const docA = new ScenarioDocument(api, uriA);
+  const docB = new ScenarioDocument(api, vscode.Uri.parse(b.document));
+  const beforeA = docA.getText();
+  const beforeB = docB.getText();
   const pa = (await call("propose_edits", {
     document: a,
     baseVersion: 0,
@@ -56,8 +61,6 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   })) as { proposalId: string };
   await call("open_document", { document: a });
   await vscode.commands.executeCommand("ptica.acceptProposal", pa.proposalId);
-  const docA = await vscode.workspace.openTextDocument(uriA);
-  const docB = await vscode.workspace.openTextDocument(vscode.Uri.parse(b.document));
   assert.equal(decodeProject(docA.getText()).slides[0]!.notes, "企画書だけの変更");
   assert.equal(docB.getText(), beforeB, "別文書の未承認提案は確定しない");
   await call("read_deck", { document: b.document, proposalId: pb.proposalId });
@@ -123,7 +126,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
     const snapshot = (await call(name, { ...args, version: accepted.version })) as { version: number };
     assert.equal(snapshot.version, accepted.version);
   }
-  const empty = (await call("create_document", { path: "slides/雛形.ptica.json", template: "empty" })) as { document: string };
+  const empty = (await call("create_document", { path: "slides/雛形.ptica", template: "empty" })) as { document: string };
   const outline = (await call("read_deck", { document: empty.document })) as { slides: unknown[]; designs?: { layouts: unknown[] } };
   assert.deepEqual(outline.slides, []);
   assert.deepEqual(outline.designs?.layouts ?? [], []);
@@ -172,14 +175,13 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   })) as { proposalId: string };
   await vscode.commands.executeCommand("ptica.acceptProposal", design.proposalId);
   const uri = vscode.Uri.parse(empty.document);
-  const text = (await vscode.workspace.openTextDocument(uri)).getText();
-  const deck = decodeProject(text);
+  assert.ok(await vscode.workspace.save(uri));
+  const { deck, images } = loadDocument(await vscode.workspace.fs.readFile(uri));
+  assert.deepEqual(deck, decodeProject(new ScenarioDocument(api, uri).getText()));
   const logo = deck.masters![0]!.elements.find((el) => el.id === "brand.logo");
   assert.ok(logo?.type === "image" && logo.vectorAssetId);
-  const files = projectImages(text);
-  const bytes = (id: string) => vscode.workspace.fs.readFile(vscode.Uri.joinPath(uri, "..", files[id]!));
-  assert.equal(Buffer.from(await bytes(logo.vectorAssetId)).toString(), svg);
-  assert.deepEqual([...(await bytes(logo.assetId)).slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(Buffer.from(images[logo.vectorAssetId]!).toString(), svg);
+  assert.deepEqual([...images[logo.assetId]!.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   const chart = deck.masterLayouts![0]!.elements.find((el) => el.id === "cover.chart");
   assert.ok(chart?.type === "custom" && chart.extension === CHART_ID);
   const designed = (await call("read_deck", { document: empty.document, slideId: "cover-1", includePt: true })) as {
@@ -213,8 +215,14 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const height = (id: string) => sizes.pt.slides[0]!.elements.find((el) => el.elementId === id)!.height;
   assert.equal(height("theme-text"), height("mono-text"));
   assert.ok(height("mono-text") > height("sans-text"));
-  await assert.rejects(() => call("create_document", { path: "slides/報告書.ptica.json" }));
-  await assert.rejects(() => call("create_document", { path: "../outside.ptica.json" }));
+  await assert.rejects(() => call("create_document", { path: "slides/報告書.ptica" }));
+  await assert.rejects(() => call("create_document", { path: "../outside.ptica" }));
+  // New documents are .ptica files. Existing .ptica.json documents open but are not created.
+  const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");
+  await assert.rejects(() => call("create_document", { path: "slides/新規.ptica.json" }), /ending in \.ptica\b/);
+  // A command shows its error instead of throwing it.
+  assert.equal(await vscode.commands.executeCommand("ptica.newDocument", { target: json }), undefined);
+  await assert.rejects(() => Promise.resolve(vscode.workspace.fs.stat(json)));
   console.log("VSCode実機: 同じフォルダの複数文書を新規作成・列挙・開き、提案・承認・Undoを文書ごとに分離");
 }
 

@@ -69,15 +69,15 @@ export function prepareFixture(task: string, deck: Deck) {
     slide.elements.push(createTextBox("status", frame(48, 94, 240, 54), status));
   }
 }
-export const defaultPath = "slides/support.ptica.json";
-export const reportPath = "reports/blue.ptica.json";
+export const defaultPath = "slides/support.ptica";
+export const reportPath = "reports/blue.ptica";
 export function documentsFor(task: string, deck: Deck, attempt = 1) {
   if (task !== "select-document") return { target: defaultPath, documents: [{ path: defaultPath, deck }] };
   const other = structuredClone(deck);
   const heading = other.slides[0]!.elements[0]!;
   if (heading.type !== "shape") throw new Error("Invalid report cover.");
   heading.text = body("First-quarter support report");
-  const green = "reports/green.ptica.json";
+  const green = "reports/green.ptica";
   const target = attempt % 2 ? reportPath : green;
   const docs = [
     { path: attempt % 2 ? green : reportPath, deck: other },

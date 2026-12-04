@@ -2,7 +2,6 @@ import { mkdir, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { saveDocument } from "@ptica/extension-office/document";
 import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
-import { encodeProject } from "./project.ts";
 import { toolError } from "./tool-error.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
@@ -34,7 +33,13 @@ export async function documentPath(root: string, path: string): Promise<string> 
 /** standardは標準マスター・6レイアウトと白紙の1枚、emptyはテーマだけでマスター・レイアウト・スライドを持たない。 */
 export type DocumentTemplate = "standard" | "empty";
 
+/** Create a .ptica document. Existing .ptica.json documents open and save, but new documents are .ptica files only. */
 export async function createProjectDocument(root: string, path: string, template: DocumentTemplate = "standard"): Promise<string> {
+  if (!path.endsWith(".ptica"))
+    throw toolError(
+      "invalid-input",
+      "Specify a new document path ending in .ptica. Existing .ptica.json documents can be opened but not created.",
+    );
   const target = await documentPath(root, path);
   await mkdir(dirname(target), { recursive: true });
   let deck = createEmptyDeck();
@@ -50,7 +55,7 @@ export async function createProjectDocument(root: string, path: string, template
     throw error;
   });
   try {
-    await file.writeFile(target.endsWith(".ptica") ? saveDocument(deck, {}) : encodeProject(deck));
+    await file.writeFile(saveDocument(deck, {}));
   } finally {
     await file.close();
   }
