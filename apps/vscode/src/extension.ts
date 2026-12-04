@@ -141,6 +141,8 @@ export interface PticaTestApi {
   document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number } | undefined;
   /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
+  /** Send a request from the slide editor of an open document, as its view does. */
+  viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
@@ -387,11 +389,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const front = group.activeTab;
         const options = { viewColumn: group.viewColumn, preserveFocus: true, preview: false };
         await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse(key), entry.viewType, options);
+        // The API reopens editors of files and diffs. Another editor in front, such as a webview or a terminal, cannot be
+        // brought back, and the document stays in front of it.
         const input = front?.input;
-        if (input instanceof vscode.TabInputText)
-          await vscode.window.showTextDocument(input.uri, { ...options, preview: front!.isPreview });
+        const shown = { ...options, preview: front?.isPreview ?? false };
+        if (input instanceof vscode.TabInputText) await vscode.window.showTextDocument(input.uri, shown);
+        else if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff)
+          await vscode.commands.executeCommand("vscode.diff", input.original, input.modified, front!.label, shown);
+        else if (input instanceof vscode.TabInputNotebook)
+          await vscode.commands.executeCommand("vscode.openWith", input.uri, input.notebookType, shown);
         else if (input instanceof vscode.TabInputCustom && input.uri.toString() !== key)
-          await vscode.commands.executeCommand("vscode.openWith", input.uri, input.viewType, { ...options, preview: front!.isPreview });
+          await vscode.commands.executeCommand("vscode.openWith", input.uri, input.viewType, shown);
       } catch (error) {
         showError(error);
       }
@@ -551,6 +559,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           // A backup can be a .ptica archive with all images, up to the limit of archives.
           backup: backup ? () => read(vscode.Uri.parse(openContext.backupId!), MAX_BACKUP_BYTES) : undefined,
           history: transferred?.history,
+          moved: transferred?.adopt ?? false,
           report: (error) =>
             showError(new Error(`${uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`)),
         });
@@ -911,6 +920,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         }
       );
     },
+    viewRequest(uri, method, args) {
+      const model = documents.get(uri.toString());
+      if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
+      return dispatch(model, method, args, viewPanel(model));
+    },
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());
       if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
@@ -1174,6 +1188,34 @@ function viewPanel(model: OpenDocument): vscode.WebviewPanel {
   if (!panel) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
   return panel;
 }
+/** Make a panel the active editor, and whether it became one. */
+async function activatePanel(panel: vscode.WebviewPanel): Promise<boolean> {
+  const active = () => {
+    try {
+      return panel.active;
+    } catch {
+      return false;
+    }
+  };
+  if (active()) return true;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.dispose();
+      resolve();
+    };
+    const timer = setTimeout(done, 2000);
+    const subscription = panel.onDidChangeViewState(() => {
+      if (active()) done();
+    });
+    try {
+      panel.reveal(undefined, false);
+    } catch {
+      done();
+    }
+  });
+  return active();
+}
 const VIEW_TIMEOUT_MS = 10000;
 function requestView(
   model: OpenDocument,
@@ -1243,6 +1285,9 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     return { version: model.session.editor.version };
   }
   if (method === "undo" || method === "redo") {
+    // VS Code runs undo and redo on the active editor, which may be another one by the time the request arrives, so the
+    // slides are brought to the front first.
+    if (!(await activatePanel(panel ?? viewPanel(model)))) throw new Error(`Show the slides in front to ${method}.`);
     await vscode.commands.executeCommand(method);
     return true;
   }

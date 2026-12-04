@@ -168,6 +168,31 @@ it("writes the file back when a later pass of a save fails, because VS Code keep
   expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("first pass");
 });
 
+it("removes the file again when a later pass of a save fails for a file that was not there", async () => {
+  const { doc, changed, storage, files, path } = await setup();
+  doc.edit(changed("unsaved"), {});
+  await doc.backup(uri("/backup"));
+  files.delete(path.toString());
+  const restored = await SlideDocument.open(path, new Uint8Array(), storage, archiveFormat(), { backup: files.get("/backup")! });
+  let finish!: () => void;
+  storage.write.mockImplementationOnce(async (key, value) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    files.set(key.toString(), value);
+  });
+  storage.write.mockRejectedValueOnce(new Error("disk full"));
+  const saving = restored.save();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  restored.edit(changed("second pass"), {});
+  finish();
+  await expect(saving).rejects.toThrow("disk full");
+  // No empty file is left.
+  expect(files.has(path.toString())).toBe(false);
+  await restored.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("second pass");
+});
+
 it("reads the file once undo returns to the save point when a failed save could not write it back", async () => {
   const { doc, changed, storage, files, path, edits } = await setup();
   doc.edit(changed("first pass"), {});
@@ -436,6 +461,40 @@ it("reads a change on disk once undo returns to the saved version", async () => 
   await doc.reload();
   expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
   expect(doc.isDirty).toBe(false);
+  // The unsaved edit stays for redo.
+  edits[0]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("unsaved");
+  await expect(doc.save()).rejects.toThrow("changed externally");
+});
+
+it("reports a save of a backup made before the file changed on disk, as a text editor does", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  const original = files.get(path.toString())!;
+  doc.edit(changed("unsaved"), {});
+  await doc.backup(uri("/backup"));
+  // A backup of the file as it is saves.
+  const same = await SlideDocument.open(path, original, storage, archiveFormat(), { backup: files.get("/backup")! });
+  await same.save();
+  // A pull while VS Code was closed.
+  const pulled = saveDocument(changed("from Git"), {});
+  files.set(path.toString(), pulled);
+  const restored = await SlideDocument.open(path, pulled, storage, archiveFormat(), { backup: files.get("/backup")! });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  await expect(restored.save()).rejects.toThrow("changed externally");
+  // Its next backup and the history of a rename keep the report.
+  await restored.backup(uri("/backup2"));
+  const again = await SlideDocument.open(path, pulled, storage, archiveFormat(), { backup: files.get("/backup2")! });
+  await expect(again.save()).rejects.toThrow("changed externally");
+  const renamed = await SlideDocument.open(uri("/renamed.ptica"), pulled, storage, archiveFormat(), {
+    history: restored.captureHistory(),
+  });
+  files.set("/renamed.ptica", pulled);
+  await expect(renamed.save()).rejects.toThrow("changed externally");
+  // A file that is gone is written again.
+  files.delete(path.toString());
+  const gone = await SlideDocument.open(path, new Uint8Array(), storage, archiveFormat(), { backup: files.get("/backup")! });
+  await gone.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
 });
 
 it("opens a backup or a renamed document's history when the file cannot be read", async () => {
@@ -457,7 +516,7 @@ it("opens a backup or a renamed document's history when the file cannot be read"
   expect(renamed.isDirty).toBe(true);
 });
 
-it("drops the versions that redo would return to when it reads a changed file, and reports the saved state", async () => {
+it("keeps the versions that redo returns to when it reads a changed file, and reports a save of them as a change on disk", async () => {
   const { doc, edits, changed, files, path } = await setup();
   await doc.save();
   doc.edit(changed("edited"), {});
@@ -467,10 +526,23 @@ it("drops the versions that redo would return to when it reads a changed file, a
   doc.onRestore = () => dirty.push(doc.isDirty);
   await doc.reload();
   expect(dirty).toEqual([false]);
-  // Redo would bring back a version made from the content before the change on disk.
+  // Redo brings back the edit, which was made from the content before the change on disk, so a save would undo the
+  // change. An edit after it is made from that content too. Save As keeps them.
   edits[0]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("edited");
+  expect(doc.isDirty).toBe(true);
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  doc.edit(changed("more"), {});
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  await doc.saveAs(uri("/copy.ptica"));
+  expect(loadDocument(files.get("/copy.ptica")!).deck.slides[0]!.notes).toBe("more");
+  edits[1]!.undo();
+  edits[0]!.undo();
   expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
   expect(doc.isDirty).toBe(false);
+  // An edit from the file's version saves.
+  doc.edit(changed("after Git"), {});
+  await doc.save();
 });
 
 it("returns to the saved version of a renamed document after a later save", async () => {
@@ -742,9 +814,10 @@ it("reads a changed file at the saved version before a backup's first version, a
   files.set(path.toString(), saveDocument(changed("from Git"), {}));
   await restored.reload();
   expect(restored.data.deck.slides[0]!.notes).toBe("from Git");
-  // The restored version was made from the content before the change, so redo no longer returns to it.
+  // The restored version was made from the content before the change. Redo returns to it, and a save reports the change.
   restore.redo();
-  expect(restored.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  await expect(restored.save()).rejects.toThrow("changed externally");
   await restored.revert();
   // A version list with holes would hand over missing versions to the next rename.
   expect([...restored.captureHistory().states]).toEqual([restored.data]);

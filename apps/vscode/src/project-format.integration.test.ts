@@ -262,7 +262,7 @@ it("writes the images of a document moved to another folder, so that its file op
   const history = doc.captureHistory();
   const target = uri("/other/deck.ptica.json");
   files.set(target.path, files.get(path.path)!);
-  const moved = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets), { history });
+  const moved = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets), { history, moved: true });
   expect(moved.isDirty).toBe(false);
   expect(files.get("/other/assets/legacy.bin")).toBe(legacy);
   expect(files.get(`/other/${sha(hashed)}`)).toBe(hashed);
@@ -276,7 +276,10 @@ it("writes the images of a document moved to another folder, so that its file op
   const other = new Uint8Array([9]);
   files.set("/third/assets/legacy.bin", other);
   files.set("/third/deck.ptica.json", files.get(path.path)!);
-  const third = await SlideDocument.open(uri("/third/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
+  const third = await SlideDocument.open(uri("/third/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), {
+    history,
+    moved: true,
+  });
   expect(files.get("/third/assets/legacy.bin")).toBe(other);
   expect(projectImages(new TextDecoder().decode(files.get("/third/deck.ptica.json"))).legacy).toBe(sha(legacy));
   expect(third.isDirty).toBe(false);
@@ -305,8 +308,45 @@ it("writes an image file again when the file with its name was cut short", async
   const history = doc.captureHistory();
   files.set("/other/deck.ptica.json", files.get(path.path)!);
   files.set(`/other/${sha(added)}`, new Uint8Array([3]));
-  await SlideDocument.open(uri("/other/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
+  await SlideDocument.open(uri("/other/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history, moved: true });
   expect(files.get(`/other/${sha(added)}`)).toBe(added);
+});
+
+it("reports an image file that changed on disk before a rename in its folder, instead of naming another file", async () => {
+  const { doc, files, storage, assets, path, legacy } = await setup();
+  doc.edit(structuredClone(doc.data.deck), doc.data.images);
+  const history = doc.captureHistory();
+  // Git replaced the image file under the older name, and then the document was renamed in its folder.
+  const pulled = new Uint8Array([9]);
+  files.set("/slides/assets/legacy.bin", pulled);
+  const target = uri("/slides/renamed.ptica.json");
+  files.set(target.path, files.get(path.path)!);
+  files.delete(path.path);
+  const renamed = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets), { history });
+  // The file still names the pulled image, and a save reports the change instead of undoing it.
+  expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
+  expect(projectImages(new TextDecoder().decode(files.get(target.path))).legacy).toBeUndefined();
+  expect(renamed.data.images.legacy).toBe(legacy);
+  await expect(renamed.save()).rejects.toThrow("changed externally");
+  expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
+});
+
+it("restores a backup with the image files on disk, so that a save keeps a change to them", async () => {
+  const { doc, files, storage, assets, path, read } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "unsaved";
+  doc.edit(deck, doc.data.images);
+  const backup = files.get(new URL((await doc.backup(uri("/backup"))).id).pathname)!;
+  // A pull while VS Code was closed replaced the image file under the older name, but not the document's file.
+  const pulled = new Uint8Array([9]);
+  files.set("/slides/assets/legacy.bin", pulled);
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  expect(restored.data.images.legacy).toEqual(pulled);
+  await restored.save();
+  expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
+  expect(projectImages(read()).legacy).toBeUndefined();
+  expect(decodeProject(read()).slides[0]!.notes).toBe("unsaved");
 });
 
 it("reads a document again when an image file it uses changes on disk", async () => {

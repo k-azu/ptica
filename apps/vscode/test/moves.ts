@@ -156,8 +156,11 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(moved.isDirty, false);
 
     // A document without unsaved edits that moves away from its images writes them next to it, so that it opens again.
-    // A .ptica.json behind another editor opens to write them before its tab is shown.
-    await vscode.window.showTextDocument(front, { preview: false });
+    // A .ptica.json behind another editor opens to write them before its tab is shown, and the editor in front, here a
+    // diff, comes back to the front.
+    const other = vscode.Uri.joinPath(root, `other-${kind}.txt`);
+    await vscode.workspace.fs.writeFile(other, new TextEncoder().encode("other"));
+    await vscode.commands.executeCommand("vscode.diff", front, other, "front ↔ other", { preview: false });
     const clean = vscode.Uri.joinPath(root, `clean-${kind}`, `資料${suffix}`);
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(clean, ".."));
     const moveClean = new vscode.WorkspaceEdit();
@@ -176,6 +179,9 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
         );
       for (let i = 0; i < 100 && !(await written()); i++) await sleep(50);
       assert.ok(await written(), `${suffix}: a moved file behind another editor writes its images next to it`);
+      const diffInFront = () => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff;
+      for (let i = 0; i < 100 && !diffInFront(); i++) await sleep(20);
+      assert.ok(diffInFront(), `${suffix}: a diff in front of a moved file stays in front`);
     } else await vscode.commands.executeCommand("vscode.openWith", clean, viewType);
     assert.equal((await open(clean)).isDirty, false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

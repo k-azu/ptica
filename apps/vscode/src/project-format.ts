@@ -64,6 +64,9 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
   return { text, images };
 }
 
+// The file of an image saved by this extension, named by the SHA-256 of its bytes.
+const CONTENT_FILE = /^assets\/[0-9a-f]{64}\.bin$/;
+
 /**
  * A .ptica.json file: the document as JSON text, with each image in a file under assets/ next to it. Saving writes the
  * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. A file with that name and
@@ -95,10 +98,11 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       pending.get(data)?.();
       pending.delete(data);
     },
-    // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
-    // so that the file opens again. Existing files are not replaced. A file under the older name that holds another
-    // image makes the document name the file of its own image instead, in a file written again.
-    async adopt(uri, bytes, saved) {
+    // A renamed document keeps its images, and writes the ones its file refers to when they are missing, so that the file
+    // opens again. A file named by the content of an image but cut short is written again. Other files are not replaced.
+    // In another folder, a file that holds another image makes the document name a file of its own image instead, in a
+    // file written again. In the same folder, or with the folder, the file changed on disk, which a save reports.
+    async adopt(uri, bytes, saved, moved) {
       remember(bytes);
       const paths = projectImages(decodeText(bytes));
       let rename = false;
@@ -107,12 +111,15 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
         if (!data?.length) continue;
         const path = paths[asset.id] ?? assetFile(asset.id);
         const size = await files.size(uri, path);
-        if (path === assetFile(asset.id) && size !== undefined) {
-          if (size !== data.length || !sameBytes(await files.read(uri, path), data)) {
+        const named = CONTENT_FILE.test(path);
+        if (size === undefined || (named && size !== data.length)) await files.write(uri, path, data);
+        else if (!named && (size !== data.length || !sameBytes(await files.read(uri, path), data))) {
+          if (moved) {
             rename = true;
             continue;
           }
-        } else if (size !== data.length) await files.write(uri, path, data);
+          stale.add(path);
+        }
         known.set(asset.id, { folder: folder(uri), path, bytes: data });
       }
       return rename ? write(uri, saved) : undefined;

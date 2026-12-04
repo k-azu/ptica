@@ -94,6 +94,17 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.files.revert");
   for (let i = 0; i < 100 && notes() !== "E"; i++) await settle(20);
   assert.equal(await waitForTab(false), false);
+
+  // The view asks VS Code to undo while a text editor beside it is active, and VS Code runs undo on the active editor.
+  await edit("G");
+  const beside = await vscode.window.showTextDocument(front, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+  assert.ok(await beside.edit((builder) => builder.insert(new vscode.Position(0, 0), "typed ")));
+  assert.equal(await api.viewRequest(doc.uri, "undo"), true);
+  for (let i = 0; i < 100 && notes() !== "E"; i++) await settle(20);
+  assert.equal(notes(), "E", "the view's undo changes the slides");
+  assert.equal(beside.document.getText(), "typed in front", "the view's undo leaves the editor beside the slides alone");
+  await vscode.window.showTextDocument(beside.document);
+  await vscode.commands.executeCommand("workbench.action.files.revert");
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a document stays unsaved at the position of a dropped save point and after a failed revert");
 }
