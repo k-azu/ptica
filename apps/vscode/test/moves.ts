@@ -388,8 +388,10 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
     event.waitUntil(
       (async () => {
         setNotes(source, "During the rename");
-        // A save that comes once the file has left the old path writes no file there.
+        // A save that comes once the file has moved to the new path writes no file at the old path. The file goes back
+        // for the move of VS Code.
         const bytes = await vscode.workspace.fs.readFile(before);
+        await vscode.workspace.fs.writeFile(after, bytes);
         await vscode.workspace.fs.delete(before);
         saved = await source.save().catch((error: unknown) => error);
         leftFile = await vscode.workspace.fs.stat(before).then(
@@ -397,6 +399,7 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
           () => false,
         );
         await vscode.workspace.fs.writeFile(before, bytes);
+        await vscode.workspace.fs.delete(after);
       })(),
     );
   });
@@ -433,6 +436,33 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
   assert.equal(notesOf(last), "Unsaved before two renames", "a history moves with a second rename of the same edit");
   await vscode.commands.executeCommand("vscode.openWith", third, "ptica.editor");
   await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+  // A rename from the view that fails leaves the document at its path. Here a file appears at the new path after the
+  // extension took the history, and VS Code does not move the file over it. A save after the file was deleted writes it
+  // again.
+  const stuck = vscode.Uri.joinPath(root, "during", "stuck.ptica.json");
+  const taken = vscode.Uri.joinPath(root, "during", "taken.ptica.json");
+  await createJsonDocument(stuck);
+  const staying = await open(stuck);
+  setNotes(staying, "Unsaved after a failed rename");
+  await pause(300);
+  const blocking = vscode.workspace.onWillRenameFiles((event) => {
+    if (event.files.some(({ oldUri }) => oldUri.toString() === stuck.toString()))
+      event.waitUntil(Promise.resolve(vscode.workspace.fs.writeFile(taken, new TextEncoder().encode("{}"))));
+  });
+  try {
+    await assert.rejects(() => api.viewRequest(stuck, "rename", { name: "taken" }), /Could not rename/);
+  } finally {
+    blocking.dispose();
+  }
+  await vscode.workspace.fs.delete(taken);
+  await vscode.workspace.fs.delete(stuck);
+  assert.equal(await staying.save(), true, "a save after a failed rename writes the file again");
+  assert.equal(
+    decodeProject(new TextDecoder().decode(await vscode.workspace.fs.readFile(stuck))).slides[0]!.notes,
+    "Unsaved after a failed rename",
+  );
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
   const locked = vscode.Uri.joinPath(root, "during", "locked.ptica.json");

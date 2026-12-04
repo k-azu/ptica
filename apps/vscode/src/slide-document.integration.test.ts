@@ -5,10 +5,13 @@ import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
 import {
   archiveFormat,
+  checkFileSize,
   encodeArchive,
+  FileSizeError,
   limitSavedFile,
   MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
+  opensWithoutFile,
   SlideDocument,
   type SlideEdit,
 } from "./slide-document.ts";
@@ -585,15 +588,57 @@ it("reports a save of a version before a revert to a changed file, and saves one
 it("writes no file at the old path of a rename, which would show that the rename did not happen", async () => {
   const { doc, changed, files, path } = await setup();
   doc.edit(changed("unsaved"), {});
-  await doc.captureSettledHistory(true);
-  expect(doc.moving).toBe(true);
+  const target = uri("/renamed.ptica");
+  await doc.captureSettledHistory(target);
+  files.set(target.toString(), files.get(path.toString())!);
   files.delete(path.toString());
+  expect(await doc.moved()).toBe(true);
   await expect(doc.save()).rejects.toThrow("renamed");
   expect(files.has(path.toString())).toBe(false);
-  // A rename that did not happen leaves a document whose file was deleted, which a save writes again.
-  doc.stay();
+});
+
+it("writes the file again when it is deleted after a rename that failed", async () => {
+  const { doc, changed, files, path } = await setup();
+  doc.edit(changed("unsaved"), {});
+  // The rename failed, so no file is at the new path, and the extension was not told.
+  await doc.captureSettledHistory(uri("/renamed.ptica"));
+  files.delete(path.toString());
+  expect(await doc.moved()).toBe(false);
   await doc.save();
   expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
+});
+
+it("checks the files that changed with a later read when a read fails before it checked them", async () => {
+  const { files, path, storage, changed } = await setup();
+  const image = uri("/assets/image.bin");
+  const checked: string[][] = [];
+  let failures = 1;
+  const format = {
+    ...archiveFormat(),
+    changed: vi.fn(async (_uri: Uri, _data: unknown, changedFiles?: readonly Uri[]) => {
+      checked.push((changedFiles ?? []).map(String));
+      if (failures-- > 0) throw new Error("EBUSY");
+      return true;
+    }),
+  };
+  const doc = await SlideDocument.open(path, files.get(path.toString())!, storage, format);
+  await expect(doc.reload(undefined, [image])).rejects.toThrow("EBUSY");
+  // The retry of the extension passes no files.
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await doc.reload();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  // The read checks the files again after it asked the view for its edits, without the ones it checked.
+  expect(checked).toEqual([["/assets/image.bin"], ["/assets/image.bin"], []]);
+});
+
+it("opens a backup without its file only when the file is gone or too large, and a history always", () => {
+  const busy = new Error("EBUSY");
+  expect(opensWithoutFile(busy, { history: false, backup: true, missing: false })).toBe(false);
+  expect(opensWithoutFile(busy, { history: false, backup: true, missing: true })).toBe(true);
+  expect(opensWithoutFile(new FileSizeError("too large"), { history: false, backup: true, missing: false })).toBe(true);
+  expect(opensWithoutFile(busy, { history: true, backup: false, missing: false })).toBe(true);
+  expect(opensWithoutFile(busy, { history: false, backup: false, missing: true })).toBe(false);
+  expect(() => checkFileSize(3, 2)).toThrow(FileSizeError);
 });
 
 it("keeps VS Code's save point after a revert of a document that was never saved", async () => {

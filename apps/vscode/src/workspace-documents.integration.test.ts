@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadDocument } from "@ptica/extension-office/document";
 import { expect, it } from "vitest";
-import { createProjectDocument, documentPath, folderPath } from "./workspace-documents.ts";
+import { createProjectDocument, documentPath, folderPath, listedFrom } from "./workspace-documents.ts";
+
+it("lists the names of folders only for a path that differs from the other one in case alone", () => {
+  // A name that differs in more letters is found by the file system, which may ignore case.
+  expect(listedFrom("/srv/Other.ptica", "/srv/a.ptica")).toBeUndefined();
+  expect(listedFrom("/srv/A.ptica", "/srv/a.ptica")).toBe(2);
+  expect(listedFrom("/srv/Slides/a.ptica", "/srv/slides/a.ptica")).toBe(2);
+  expect(listedFrom("/srv/a.ptica", "/srv/a.ptica")).toBeUndefined();
+});
 
 it("lists a drive root with its slash, since a drive letter alone is the current folder on that drive", () => {
   expect(folderPath("/c:/deck.ptica", 2)).toBe("/c:/");

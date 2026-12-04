@@ -109,11 +109,22 @@ export const MAX_PROJECT_TEXT_BYTES = 500 * 1024 * 1024;
 /** The largest backup the extension writes and reads, as for the .ptica archives of the SDK. */
 export const MAX_BACKUP_BYTES = DEFAULT_MAX_DOCUMENT_BYTES;
 
+/** A document file over the size limit of its format. */
+export class FileSizeError extends Error {}
 /** Reject a document file larger than the given limit. */
 export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
   const mib = 1024 * 1024;
   const limit = maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`;
-  if (bytes > maxBytes) throw new Error(`Document files must be at most ${limit}.`);
+  if (bytes > maxBytes) throw new FileSizeError(`Document files must be at most ${limit}.`);
+}
+/**
+ * Whether a document opens without its file after a read of the file failed. The history of a renamed document holds
+ * the bytes of its file. A backup opens when the file is gone, which a save writes again, or over the size limit, which
+ * Save As can keep. Another failure, such as a file that another program holds, is reported, so that VS Code can open the
+ * backup again, instead of opening a document that cannot be saved in place.
+ */
+export function opensWithoutFile(error: unknown, open: { history: boolean; backup: boolean; missing: boolean }): boolean {
+  return open.history || (open.backup && (open.missing || error instanceof FileSizeError));
 }
 
 // A .ptica.json file of 800 slides has about 60 MB of text. Comparing it byte by byte in JavaScript takes most of a second.
@@ -186,8 +197,10 @@ export class SlideDocument implements CustomDocument {
   #lostSavePoint = false;
   // An edit dropped the save point, which VS Code keeps after the edits before it.
   #savePointDropped = false;
-  // The file is being renamed, so a save does not write a file at the old path.
-  #moving = false;
+  // The new path of a rename of the file. A save does not write a file at the old path while the file is at the new one.
+  #movingTo: Uri | undefined;
+  // Files that changed on disk, such as images, until the format has checked them.
+  #changedFiles: Uri[] = [];
   /**
    * Versions made from other content of the file than the one on disk, such as the versions that redo returns to after
    * the document read a change on disk. A save of one reports the change on disk instead of writing over it.
@@ -389,26 +402,28 @@ export class SlideDocument implements CustomDocument {
   }
   /**
    * The history after the saves and reads that have started, taken between them, so that its saved version and bytes
-   * are the ones in the file unless another program changed it. A capture for a rename of the file starts `moving`.
+   * are the ones in the file unless another program changed it. A capture for a rename of the file is given its new path.
    */
-  async captureSettledHistory(moving = false): Promise<SlideHistory> {
+  async captureSettledHistory(movingTo?: Uri): Promise<SlideHistory> {
     let history: SlideHistory | undefined;
     await this.#serialize(async () => {
       history = this.captureHistory();
-      if (moving) this.#moving = true;
+      if (movingTo) this.#movingTo = movingTo;
     });
     return history!;
   }
   /**
-   * Whether the file is being renamed, which `captureSettledHistory` starts. A save then fails when no file is at the old
-   * path, instead of writing one there, which would show that the rename did not happen.
+   * Whether a rename moved the file: it is at the new path and not at the old one. A save then fails, instead of writing
+   * a file at the old path, which would show that the rename did not happen. A rename that failed leaves no file at the
+   * new path, so a file deleted later is written again.
    */
-  get moving(): boolean {
-    return this.#moving;
+  async moved(): Promise<boolean> {
+    const target = this.#movingTo;
+    return Boolean(target) && !(await this.#storage.exists(this.uri)) && (await this.#storage.exists(target!));
   }
-  /** The rename did not happen, and a save writes the file again when it is gone. */
+  /** The rename did not happen. */
   stay(): void {
-    this.#moving = false;
+    this.#movingTo = undefined;
   }
   /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   captureHistory(): SlideHistory {
@@ -456,7 +471,8 @@ export class SlideDocument implements CustomDocument {
       this.#cancel(token);
       // A file deleted on disk is written again, as a text editor does.
       const existed = await this.#storage.exists(this.uri);
-      if (!existed && this.#moving) throw new Error("The file was renamed. Its unsaved edits move with it.");
+      if (!existed && this.#movingTo && (await this.#storage.exists(this.#movingTo)))
+        throw new Error("The file was renamed. Its unsaved edits move with it.");
       if (existed && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
       // A save would write the version in memory to new files, and the document would no longer use the changed ones.
@@ -555,12 +571,16 @@ export class SlideDocument implements CustomDocument {
     // In the queue of saves, so that the file written by a save is not read as a change on disk. `prepare` runs outside
     // it, so that a view that is slow to answer does not hold up saves, and the file is checked again after it.
     let prepared = false;
+    for (const file of files) if (!this.#changedFiles.some((other) => other.toString() === file.toString())) this.#changedFiles.push(file);
     for (;;) {
       let ask = false;
       await this.#serialize(async () => {
         // A file deleted on disk leaves the document as it is, and a save writes the file again.
         if (!(await this.#storage.exists(this.uri))) return;
-        const others = (await this.#format.changed?.(this.uri, this.#saved ?? this.#data, files)) ?? false;
+        // The files that changed are checked again by the next read when this one fails before the format checked them.
+        const checking = [...this.#changedFiles];
+        const others = (await this.#format.changed?.(this.uri, this.#saved ?? this.#data, checking)) ?? false;
+        this.#changedFiles = this.#changedFiles.filter((file) => !checking.includes(file));
         const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
         if (sameBytes(bytes, this.#disk) && !others) {
           this.#changedOnDisk = false;

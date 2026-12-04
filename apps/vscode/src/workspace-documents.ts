@@ -13,6 +13,20 @@ export function folderPath(path: string, count: number): string {
   return /^\/[a-zA-Z]:$/.test(folder) ? `${folder}/` : folder;
 }
 
+/**
+ * The index of the first name of a path that is checked against the names its folder lists, or undefined when the file
+ * system decides whether the file is there. Only a path that differs from the other one in the case of its letters
+ * alone finds the file of the other one on a file system that ignores case. A root, such as a drive, is not listed.
+ */
+export function listedFrom(path: string, other: string): number | undefined {
+  if (path.toLowerCase() !== other.toLowerCase()) return undefined;
+  const names = path.split("/");
+  const others = other.split("/");
+  let index = 0;
+  while (index < names.length && names[index] === others[index]) index++;
+  return index < 2 || index === names.length ? undefined : index;
+}
+
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
   if (!path.trim() || !/\.ptica(?:\.json)?$/i.test(path) || path.includes("\0"))
