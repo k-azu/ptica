@@ -66,7 +66,7 @@ it("バックアップから未保存文書を復旧でき、元ファイルは�
   const destination = uri("/backup");
   const backup = await doc.backup(destination);
   expect(files.get(path.toString())).toBe(bytes);
-  const restored = await SlideDocument.open(path, bytes, storage, archiveFormat(), files.get(backup.id)!);
+  const restored = await SlideDocument.open(path, bytes, storage, archiveFormat(), { backup: files.get(backup.id)! });
   expect(restored.isDirty).toBe(true);
   expect(restored.data.deck.slides[0]!.notes).toBe("未保存");
   await restored.save();
@@ -145,7 +145,7 @@ it(
     const { deck, images } = withImage(101 * 1024 * 1024);
     const bytes = saveDocument(deck, images);
     const storage = { read: vi.fn(), write: vi.fn(), remove: vi.fn() };
-    const doc = await SlideDocument.open(uri("/large.ptica"), bytes, storage, archiveFormat(), bytes);
+    const doc = await SlideDocument.open(uri("/large.ptica"), bytes, storage, archiveFormat(), { backup: bytes });
     expect(doc.data.images.big!.length).toBe(images.big.length);
   },
   LARGE_TEST_TIMEOUT,
@@ -172,7 +172,7 @@ it("上限を超える文書は保存を失敗させ、ディスクの文書を�
   expect(doc.isDirty).toBe(true);
 });
 
-it("改名先へ未保存の内容・保存位置・Undo履歴を渡し、ディスクを書き換えない", async () => {
+it("hands the unsaved content, the save point and the undo history to the renamed document without writing the file", async () => {
   const { doc, storage, files, path, changed } = await setup();
   doc.edit(changed("保存した編集"), {});
   await doc.save();
@@ -181,18 +181,17 @@ it("改名先へ未保存の内容・保存位置・Undo履歴を渡し、ディ
   const target = uri("/renamed.ptica");
   const disk = files.get(path.toString())!;
   files.set(target.toString(), disk);
-  const renamed = await SlideDocument.open(target, disk, storage, archiveFormat());
-  renamed.restoreHistory(history);
+  const renamed = await SlideDocument.open(target, disk, storage, archiveFormat(), { history });
   expect(renamed.data.deck.slides[0]!.notes).toBe("未保存の編集");
   expect(renamed.isDirty).toBe(true);
-  const last = renamed.historyEdit(2);
+  const last = renamed.historyEdit(history, 2);
   last.undo();
   expect(renamed.data.deck.slides[0]!.notes).toBe("保存した編集");
   expect(renamed.isDirty).toBe(false);
-  renamed.historyEdit(1).undo();
+  renamed.historyEdit(history, 1).undo();
   expect(renamed.data.deck.slides[0]!.notes).toBe("");
   expect(renamed.isDirty).toBe(true);
-  renamed.historyEdit(1).redo();
+  renamed.historyEdit(history, 1).redo();
   last.redo();
   expect(renamed.data.deck).toEqual(doc.data.deck);
   expect(files.get(target.toString())).toBe(disk);
@@ -201,19 +200,18 @@ it("改名先へ未保存の内容・保存位置・Undo履歴を渡し、ディ
   await expect(renamed.save()).rejects.toThrow("changed externally");
 });
 
-it("改名は現在までの履歴を引き継ぎ、取り消し済みの分岐や保存内容を混同しない", async () => {
+it("hands over the history up to the current version, without the undone edits or the saved version", async () => {
   const { doc, edits, changed, storage, files, path } = await setup();
   doc.edit(changed("保存する編集"), {});
   await doc.save();
   edits[0]!.undo();
   const history = doc.captureHistory();
   expect(history.states).toHaveLength(1);
-  expect(history.saved.deck.slides[0]!.notes).toBe("保存する編集");
-  const next = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat());
-  next.restoreHistory(history);
+  expect(history.saved!.deck.slides[0]!.notes).toBe("保存する編集");
+  const next = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), { history });
   expect(next.data.deck.slides[0]!.notes).toBe("");
   expect(next.isDirty).toBe(true);
-  next.historyEdit(0).undo();
+  next.historyEdit(history, 0).undo();
   expect(next.isDirty).toBe(false);
   const again = next.captureHistory();
   expect(again.states).toHaveLength(1);
@@ -266,4 +264,113 @@ it("does not read its own save as a change on disk", async () => {
   expect(doc.data.deck.slides[0]!.notes).toBe("saved");
   expect(doc.isDirty).toBe(false);
   expect(storage.write).toHaveBeenCalledTimes(1);
+});
+
+it("keeps undo and redo of earlier edits consistent after reading a changed file", async () => {
+  const { doc, edits, changed, files, path, storage } = await setup();
+  doc.edit(changed("first"), {});
+  doc.edit(changed("second"), {});
+  await doc.save();
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await doc.reload();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  // VS Code still holds the two edits. Undo goes back to the earlier version, and redo returns to the file's version.
+  edits[1]!.undo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("first");
+  expect(doc.isDirty).toBe(true);
+  edits[1]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(doc.isDirty).toBe(false);
+  // A rename after the reload hands over the versions at the positions of VS Code's stack.
+  edits[1]!.undo();
+  const history = doc.captureHistory();
+  expect(history.states.map((state) => state.deck.slides[0]!.notes)).toEqual(["", "first"]);
+  const renamed = await SlideDocument.open(uri("/renamed.ptica"), files.get(path.toString())!, storage, archiveFormat(), { history });
+  expect(renamed.data.deck.slides[0]!.notes).toBe("first");
+  renamed.historyEdit(history, 1).undo();
+  expect(renamed.data.deck.slides[0]!.notes).toBe("");
+});
+
+it("leaves the history unchanged when the session rejects the changed file", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  doc.edit(changed("first"), {});
+  doc.edit(changed("second"), {});
+  await doc.save();
+  const before = doc.captureHistory();
+  doc.onRestore = () => {
+    throw new Error("rejected");
+  };
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await expect(doc.reload()).rejects.toThrow("rejected");
+  doc.onRestore = () => {};
+  expect(doc.captureHistory()).toEqual(before);
+  expect(doc.isDirty).toBe(false);
+  edits[1]!.undo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("first");
+});
+
+it("reverts to the save point of VS Code's stack and keeps the edits before it", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  doc.edit(changed("saved"), {});
+  await doc.save();
+  doc.edit(changed("unsaved"), {});
+  files.set(path.toString(), saveDocument(changed("reverted"), {}));
+  await doc.revert();
+  expect(doc.data.deck.slides[0]!.notes).toBe("reverted");
+  expect(doc.isDirty).toBe(false);
+  // VS Code drops the edit after the save point and keeps the one before it.
+  edits[0]!.undo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("");
+  edits[0]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("reverted");
+  expect(doc.isDirty).toBe(false);
+  expect(doc.captureHistory().states.map((state) => state.deck.slides[0]!.notes)).toEqual(["", "reverted"]);
+});
+
+it("stops earlier edits from changing the document after a revert whose save point was dropped", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  doc.edit(changed("saved"), {});
+  await doc.save();
+  edits[0]!.undo();
+  doc.edit(changed("other branch"), {});
+  files.set(path.toString(), saveDocument(changed("reverted"), {}));
+  await doc.revert();
+  edits[0]!.undo();
+  edits[1]!.undo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("reverted");
+  expect(doc.captureHistory().states).toHaveLength(1);
+});
+
+it("reads a change on disk once undo returns to the saved version", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  doc.edit(changed("unsaved"), {});
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  await doc.reload();
+  expect(doc.data.deck.slides[0]!.notes).toBe("unsaved");
+  const changedOnDisk = vi.fn();
+  doc.onChangedOnDisk = changedOnDisk;
+  edits[0]!.undo();
+  expect(changedOnDisk).toHaveBeenCalledOnce();
+  await doc.reload();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(doc.isDirty).toBe(false);
+});
+
+it("opens a backup or a renamed document's history when the file cannot be read", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("unsaved"), {});
+  const backup = await doc.backup(uri("/backup"));
+  const broken = new Uint8Array([0]);
+  const restored = await SlideDocument.open(path, broken, storage, archiveFormat(), { backup: files.get(backup.id)! });
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  expect(restored.isDirty).toBe(true);
+  await expect(SlideDocument.open(path, broken, storage, archiveFormat())).rejects.toThrow();
+  const history = doc.captureHistory();
+  const load = vi.fn(async () => {
+    throw new Error("not read");
+  });
+  const renamed = await SlideDocument.open(uri("/moved/document.ptica"), broken, storage, { ...archiveFormat(), load }, { history });
+  expect(load).not.toHaveBeenCalled();
+  expect(renamed.data).toBe(doc.data);
+  expect(renamed.isDirty).toBe(true);
 });

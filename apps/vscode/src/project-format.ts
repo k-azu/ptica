@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DocumentData } from "@ptica/extension-office/document";
 import type { Uri } from "vscode";
-import { loadDocumentSource } from "./document-source.ts";
-import { assetFile, encodeProject, projectImages } from "./project.ts";
-import type { DocumentFormat } from "./slide-document.ts";
+import { assetFile, decodeProjectFile, encodeProject } from "./project.ts";
+import { type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, sameBytes } from "./slide-document.ts";
 
 /** Files next to a .ptica.json document, by their paths from the folder of the document. */
 export interface ProjectFiles {
@@ -17,39 +16,58 @@ const folder = (uri: Uri) => uri.toString().slice(0, uri.toString().lastIndexOf(
 
 /**
  * A .ptica.json file: the document as JSON text, with each image in a file under assets/ next to it. Saving writes the
- * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. An image read from
- * the folder keeps its file, including the files of older documents named by asset ID.
+ * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. An image keeps the file
+ * it was read from or written to while its bytes stay the same, including the files of older documents named by asset
+ * ID. The text is limited to the size of document files the extension reads. The images have no limit.
  */
-export function projectFormat(files: ProjectFiles): DocumentFormat {
-  // The file of each image read or written, by its bytes, which a document keeps in every version.
-  const known = new WeakMap<Uint8Array, { folder: string; path: string }>();
+export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
+  // The file of each image read or written, by asset ID.
+  const known = new Map<string, { folder: string; path: string; bytes: Uint8Array }>();
   return {
     extension: ".ptica.json",
     async load(uri, bytes) {
-      const text = new TextDecoder().decode(bytes);
-      const paths = projectImages(text);
-      const data = await loadDocumentSource(uri.path, bytes, (path) => files.read(uri, path));
-      for (const asset of data.deck.assets)
-        known.set(data.images[asset.id]!, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id) });
-      return data;
+      const { deck, images: paths } = decodeProjectFile(new TextDecoder().decode(bytes));
+      const images: DocumentData["images"] = Object.create(null);
+      for (const asset of deck.assets) {
+        const path = paths[asset.id] ?? assetFile(asset.id);
+        const data = await files.read(uri, path);
+        if (!data.length) throw new Error(`The image file is empty: ${path}`);
+        images[asset.id] = data;
+        known.set(asset.id, { folder: folder(uri), path, bytes: data });
+      }
+      return { deck, images };
     },
-    async save(uri, data: DocumentData) {
-      const paths: Record<string, string> = {};
+    async save(uri, data) {
+      const paths: Record<string, string> = Object.create(null);
+      const writes: { path: string; bytes: Uint8Array }[] = [];
       for (const asset of data.deck.assets) {
         const bytes = data.images[asset.id];
         if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
-        const file = known.get(bytes);
-        if (file?.folder === folder(uri) && (await files.exists(uri, file.path))) {
-          // Older documents name the file by asset ID and leave it out of the list of images.
-          if (file.path !== assetFile(asset.id)) paths[asset.id] = file.path;
-          continue;
+        let path = await existingFile(uri, asset.id, bytes);
+        if (!path) {
+          path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
+          if (!(await files.exists(uri, path))) writes.push({ path, bytes });
         }
-        const path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
-        if (!(await files.exists(uri, path))) await files.write(uri, path, bytes);
-        known.set(bytes, { folder: folder(uri), path });
-        paths[asset.id] = path;
+        // Older documents name the file by asset ID and leave it out of the list of images.
+        if (path !== assetFile(asset.id)) paths[asset.id] = path;
       }
-      return new TextEncoder().encode(encodeProject(data.deck, paths));
+      const text = new TextEncoder().encode(encodeProject(data.deck, paths));
+      if (text.length > maxTextBytes) throw new Error("Document files must be at most 100 MiB.");
+      for (const { path, bytes } of writes) await files.write(uri, path, bytes);
+      for (const asset of data.deck.assets)
+        known.set(asset.id, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id), bytes: data.images[asset.id]! });
+      return text;
     },
   };
+
+  /** The file in the folder of the document that holds these bytes for the asset, if it is known or the older name. */
+  async function existingFile(uri: Uri, id: string, bytes: Uint8Array): Promise<string | undefined> {
+    const file = known.get(id);
+    if (file?.folder === folder(uri) && (file.bytes === bytes || sameBytes(file.bytes, bytes)) && (await files.exists(uri, file.path)))
+      return file.path;
+    // A document restored from a backup or a rename has not read its images from this folder.
+    const legacy = assetFile(id);
+    if (file?.path !== legacy && (await files.exists(uri, legacy)) && sameBytes(await files.read(uri, legacy), bytes)) return legacy;
+    return undefined;
+  }
 }

@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
+import * as vscode from "vscode";
+import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { decodeProject, encodeProject, projectImages } from "../src/project.ts";
+import { ScenarioDocument, testApi } from "./scenario-document.ts";
+
+/**
+ * Renaming a folder keeps the unsaved edits of the open documents in it. Moving a .ptica.json document away from its
+ * images keeps them too, and saving writes its images next to it.
+ */
+export async function checkMoves(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const png = sampleImages.gradient!;
+  const open = async (uri: vscode.Uri) => {
+    for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return new ScenarioDocument(api, uri);
+  };
+  for (const suffix of [".ptica.json", ".ptica"]) {
+    const kind = suffix === ".ptica" ? "ptica" : "json";
+    const folder = vscode.Uri.joinPath(root, `move-${kind}`);
+    const uri = vscode.Uri.joinPath(folder, `資料${suffix}`);
+    const deck = createEmptyDeck();
+    deck.assets.push({ id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 });
+    deck.slides.push(createSlide("slide-1", [createImage("picture", "photo", createFrame(0, 0, 1000000, 1000000))]));
+    await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(folder, "assets"));
+    if (suffix === ".ptica") await vscode.workspace.fs.writeFile(uri, saveDocument(deck, { photo: png }));
+    else {
+      const path = `assets/${createHash("sha256").update(png).digest("hex")}.bin`;
+      await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, path), png);
+      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(encodeProject(deck, { photo: path })));
+    }
+    await vscode.commands.executeCommand("vscode.openWith", uri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
+    const doc = await open(uri);
+    const edited = decodeProject(doc.getText());
+    edited.slides[0]!.notes = "Unsaved before the move";
+    doc.replace(encodeProject(edited));
+    assert.ok(doc.isDirty);
+
+    const renamedFolder = vscode.Uri.joinPath(root, `moved-${kind}`);
+    const renameFolder = new vscode.WorkspaceEdit();
+    renameFolder.renameFile(folder, renamedFolder);
+    assert.ok(await vscode.workspace.applyEdit(renameFolder));
+    const inFolder = await open(vscode.Uri.joinPath(renamedFolder, `資料${suffix}`));
+    assert.equal(
+      decodeProject(inFolder.getText()).slides[0]!.notes,
+      "Unsaved before the move",
+      `${suffix}: renaming the folder keeps unsaved edits`,
+    );
+    assert.ok(inFolder.isDirty);
+
+    const alone = vscode.Uri.joinPath(root, `alone-${kind}`, `資料${suffix}`);
+    await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(alone, ".."));
+    const moveFile = new vscode.WorkspaceEdit();
+    moveFile.renameFile(inFolder.uri, alone);
+    assert.ok(await vscode.workspace.applyEdit(moveFile));
+    const moved = await open(alone);
+    assert.equal(
+      decodeProject(moved.getText()).slides[0]!.notes,
+      "Unsaved before the move",
+      `${suffix}: moving the file keeps unsaved edits`,
+    );
+    assert.ok(await moved.save());
+    assert.equal(moved.isDirty, false);
+    const bytes = await vscode.workspace.fs.readFile(alone);
+    let saved: DocumentData;
+    if (suffix === ".ptica") saved = loadDocument(bytes);
+    else {
+      const text = new TextDecoder().decode(bytes);
+      const files = projectImages(text);
+      saved = {
+        deck: decodeProject(text),
+        images: { photo: await vscode.workspace.fs.readFile(vscode.Uri.joinPath(alone, "..", files.photo!)) },
+      };
+    }
+    assert.equal(saved.deck.slides[0]!.notes, "Unsaved before the move");
+    assert.deepEqual(new Uint8Array(saved.images.photo!), png, `${suffix}: the moved document saves its images`);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }
+  console.log("VS Code: renaming a folder and moving a file away from its images keep unsaved edits, and saving writes the images");
+}

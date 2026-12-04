@@ -32,7 +32,7 @@ import { decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import type { Reply, Request, Snapshot } from "./protocol.ts";
 import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
-import { archiveFormat, type DocumentFormat, SlideDocument, type SlideHistory } from "./slide-document.ts";
+import { archiveFormat, type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, SlideDocument, type SlideHistory } from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
@@ -60,8 +60,11 @@ let proposalSequence = 0;
 const nextProposalId = () => `p${++proposalSequence}`;
 /** What the extension returns only to its integration tests, which VS Code runs in the test mode of extensions. */
 export interface PticaTestApi {
-  /** The current version of an open document as the JSON text of a .ptica.json file without images, and whether it is unsaved. */
-  document(uri: vscode.Uri): { text: string; dirty: boolean } | undefined;
+  /**
+   * The current version of an open document as the JSON text of a .ptica.json file without images, whether it is
+   * unsaved, and how many times the extension has finished reading its file again after a change on disk.
+   */
+  document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number } | undefined;
   /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
 }
@@ -276,29 +279,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     });
   };
   const restoringHistories = new Map<SlideDocument, SlideHistory>();
+  // Documents whose file is being renamed, or a folder of it. VS Code then reverts the document at the old path.
+  const movedAway = new WeakSet<SlideDocument>();
+  // Reads of a changed file that finished, for the integration tests.
+  const reloads = new WeakMap<SlideDocument, number>();
   const restoringSavePoint = new Set<SlideDocument>();
   context.subscriptions.push(
     vscode.workspace.onWillRenameFiles((event) => {
       event.waitUntil(
         (async () => {
-          for (const { oldUri, newUri } of event.files) {
-            const model = documents.get(oldUri.toString());
-            if (!model) continue;
-            if (model.panels.size) await requestView(model, "flush");
-            try {
-              await vscode.workspace.fs.stat(newUri);
-              continue;
-            } catch (error) {
-              if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+          for (const { oldUri, newUri } of event.files)
+            for (const [key, model] of documents) {
+              // A renamed folder moves the open documents in it.
+              const source = oldUri.toString();
+              if (key !== source && !key.startsWith(`${source}/`)) continue;
+              const target = vscode.Uri.parse(newUri.toString() + key.slice(source.length));
+              if (model.panels.size) await requestView(model, "flush");
+              try {
+                await vscode.workspace.fs.stat(target);
+                continue;
+              } catch (error) {
+                if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+              }
+              renamedDocuments.set(target.toString(), { history: model.document.captureHistory(), source: model.document.uri });
+              movedAway.add(model.document);
             }
-            renamedDocuments.set(newUri.toString(), { history: model.document.captureHistory(), source: oldUri });
-          }
         })(),
       );
     }),
   );
   const read = async (path: vscode.Uri) => {
-    if ((await vscode.workspace.fs.stat(path)).size > 100 * 1024 * 1024) throw new Error("Document files must be at most 100 MiB.");
+    if ((await vscode.workspace.fs.stat(path)).size > MAX_DOCUMENT_FILE_BYTES) throw new Error("Document files must be at most 100 MiB.");
     return vscode.workspace.fs.readFile(path);
   };
   const storage = {
@@ -318,13 +329,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const provider: vscode.CustomEditorProvider<SlideDocument> = {
       onDidChangeCustomDocument: edits.event,
       openCustomDocument: async (uri, openContext) => {
-        const document = await SlideDocument.open(
-          uri,
-          await read(uri),
-          storage,
-          format(),
-          openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId)) : undefined,
-        );
         let transferred = renamedDocuments.get(uri.toString());
         renamedDocuments.delete(uri.toString());
         if (transferred) {
@@ -335,10 +339,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
           }
         }
-        if (transferred) {
-          document.restoreHistory(transferred.history);
-          restoringHistories.set(document, transferred.history);
-        }
+        const document = await SlideDocument.open(uri, await read(uri), storage, format(), {
+          backup: openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId)) : undefined,
+          history: transferred?.history,
+        });
+        if (transferred) restoringHistories.set(document, transferred.history);
         const model = createModel(document);
         model.restoringHistory = Boolean(transferred);
         document.onEdit = (edit) => {
@@ -372,12 +377,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, ".."), "*"));
         const reload = (changed: vscode.Uri) => {
           if (changed.toString() !== uri.toString()) return;
-          void document.reload().catch((error: unknown) => {
-            showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
-          });
+          void document
+            .reload()
+            .catch((error: unknown) => {
+              showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
+            })
+            .finally(() => reloads.set(document, (reloads.get(document) ?? 0) + 1));
         };
         watcher.onDidChange(reload);
         watcher.onDidCreate(reload);
+        document.onChangedOnDisk = () => reload(uri);
         document.onDispose = () => {
           watcher.dispose();
           model.autoSave?.dispose();
@@ -394,10 +403,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         restoringHistories.delete(document);
         void (async () => {
           await model.ready.get(panel)!.promise;
-          const savedIndex = history.states.indexOf(history.saved);
-          // 保存位置をnative履歴にも戻す。この保存ではファイルを一切書き換えない。
-          for (let index = history.states[0] === history.saved ? 1 : 0; index < history.states.length; index++) {
-            edits.fire({ document, ...document.historyEdit(index) });
+          const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
+          // Mark the save point on VS Code's stack too. This save does not write the file. Without a saved version, the
+          // history starts at its first version.
+          const start = !history.saved || history.states[0] === history.saved ? 1 : 0;
+          for (let index = start; index < history.states.length; index++) {
+            edits.fire({ document, ...document.historyEdit(history, index) });
             if (index === savedIndex) {
               restoringSavePoint.add(document);
               try {
@@ -429,7 +440,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         await document.saveAs(target, token);
       },
       revertCustomDocument: async (document) => {
-        await document.revert();
+        try {
+          await document.revert();
+        } catch (error) {
+          // The renamed document has taken over the content.
+          if (movedAway.has(document) && error instanceof vscode.FileSystemError && error.code === "FileNotFound") return;
+          throw error;
+        }
         const model = documents.get(document.uri.toString());
         if (model) postFileState(model);
       },
@@ -609,7 +626,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   return {
     document(uri) {
       const model = documents.get(uri.toString());
-      return model && { text: encodeProject(model.session.editor.deck), dirty: model.document.isDirty };
+      return (
+        model && {
+          text: encodeProject(model.session.editor.deck),
+          dirty: model.document.isDirty,
+          reloads: reloads.get(model.document) ?? 0,
+        }
+      );
     },
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());

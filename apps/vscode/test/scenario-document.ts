@@ -32,6 +32,15 @@ export class ScenarioDocument {
   get isDirty(): boolean {
     return this.#state().dirty;
   }
+  /** How many times the extension has finished reading the file again after a change on disk. */
+  get reloads(): number {
+    return this.#state().reloads;
+  }
+  /** Wait until the extension finishes reading the file again after the given count. */
+  async reloaded(after: number): Promise<void> {
+    for (let i = 0; i < 100 && this.reloads <= after; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (this.reloads <= after) throw new Error(`The file was not read again: ${this.uri.toString()}`);
+  }
   async save(): Promise<boolean> {
     return Boolean(await vscode.workspace.save(this.uri));
   }

@@ -217,6 +217,15 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   assert.ok(height("mono-text") > height("sans-text"));
   await assert.rejects(() => call("create_document", { path: "slides/報告書.ptica" }));
   await assert.rejects(() => call("create_document", { path: "../outside.ptica" }));
+  // A .ptica.json document reads its file again when it changes on disk, such as a save from a text editor.
+  const unopened = new ScenarioDocument(api, uriC);
+  const onDisk = decodeProject(unopened.getText());
+  onDisk.slides[0]!.notes = "Saved in a text editor";
+  const reloads = unopened.reloads;
+  await vscode.workspace.fs.writeFile(uriC, new TextEncoder().encode(encodeProject(onDisk)));
+  await unopened.reloaded(reloads);
+  assert.deepEqual(decodeProject(unopened.getText()), onDisk);
+  assert.equal(unopened.isDirty, false);
   // New documents are .ptica files. Existing .ptica.json documents open but are not created.
   const json = vscode.Uri.joinPath(root, "slides/新規.ptica.json");
   await assert.rejects(() => call("create_document", { path: "slides/新規.ptica.json" }), /ending in \.ptica\b/);

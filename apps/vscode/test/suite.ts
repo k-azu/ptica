@@ -34,6 +34,7 @@ import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
+import { checkMoves } from "./moves.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
@@ -544,6 +545,7 @@ export async function run(): Promise<void> {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.setViewportSize({ width: 1600, height: 1000 });
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
+      await checkMoves(root);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "archive") {
@@ -1558,8 +1560,9 @@ export async function run(): Promise<void> {
     // The file on disk changes, as by Git, while the document has no unsaved edits. A file that cannot be read leaves the
     // open version, and a readable one replaces it.
     const disk = await vscode.workspace.fs.readFile(uri);
+    const reloads = doc.reloads;
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode("{broken"));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await doc.reloaded(reloads);
     await tool("read_deck");
     assert.equal(doc.getText(), valid, "A broken file on disk does not replace the open document");
     const fromDisk = decodeProject(valid);
@@ -1800,6 +1803,7 @@ export async function run(): Promise<void> {
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkRename(root, browser);
+    await checkMoves(root);
   } finally {
     await browser.close();
   }
