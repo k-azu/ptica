@@ -35,7 +35,16 @@ export interface DocumentFormat {
   adopt?(uri: Uri, bytes: Uint8Array, saved: DocumentData): Promise<void>;
   /** The bytes of the file that saves the data at the URI. The format may first write other files, such as images. */
   save(uri: Uri, data: DocumentData): Promise<Uint8Array>;
+  /**
+   * The bytes of a backup of the data, which `load` reads for the document at the URI. A format that keeps images in
+   * files writes the missing ones first, so that the backup does not hold them. Without this, or when it fails, a backup
+   * is a .ptica archive with all images.
+   */
+  backup?(uri: Uri, data: DocumentData): Promise<Uint8Array>;
 }
+
+// A ZIP archive starts with a local file header.
+const isArchive = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
 
 /** The largest document file the extension reads. A .ptica.json file is also saved only up to this size. */
 export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
@@ -77,7 +86,7 @@ export function limitSavedFile(format: DocumentFormat, maxBytes = MAX_DOCUMENT_F
 
 /**
  * A slide document opened in a custom editor. Each version is an immutable document with its images, and the file is
- * written only to save. A backup is always a .ptica archive, which holds the images of any format.
+ * written only to save.
  *
  * VS Code keeps the undo stack and calls back the edits this document reports. The positions of the versions follow
  * that stack: an edit moves from one position to the next, and a save marks the position of the save point. An edit
@@ -119,12 +128,17 @@ export class SlideDocument implements CustomDocument {
     bytes: Uint8Array,
     storage: Storage,
     format: DocumentFormat,
-    restore: { backup?: Uint8Array | undefined; history?: SlideHistory | undefined } = {},
+    restore: {
+      backup?: Uint8Array | undefined;
+      history?: SlideHistory | undefined;
+      /** Reports a problem that does not stop the document from opening. */
+      report?: (error: unknown) => void;
+    } = {},
   ): Promise<SlideDocument> {
     const { history } = restore;
     if (history) {
       // A failure leaves the images to the next save.
-      if (history.saved) await format.adopt?.(uri, history.disk, history.saved).catch(() => {});
+      if (history.saved) await format.adopt?.(uri, history.disk, history.saved).catch((error: unknown) => restore.report?.(error));
       const doc = new SlideDocument(uri, history.disk, history.saved, storage, format, history.states[history.index]!);
       // The file may have changed on disk while the document had unsaved edits.
       doc.#changedOnDisk = !sameBytes(bytes, history.disk);
@@ -142,7 +156,14 @@ export class SlideDocument implements CustomDocument {
     } catch (error) {
       if (!restore.backup) throw error;
     }
-    return new SlideDocument(uri, bytes, saved, storage, format, restore.backup ? loadDocument(restore.backup) : saved!);
+    if (!restore.backup) return new SlideDocument(uri, bytes, saved, storage, format, saved!);
+    const restored = format.backup && !isArchive(restore.backup) ? await format.load(uri, restore.backup) : loadDocument(restore.backup);
+    const doc = new SlideDocument(uri, bytes, saved, storage, format, restored);
+    // The restored version follows the saved version, as after one edit. The extension reports that edit to VS Code, so
+    // that undo returns to the saved version and the save point stays before the restored version.
+    doc.#base = saved;
+    doc.#savedIndex = saved ? -1 : undefined;
+    return doc;
   }
   private constructor(
     uri: Uri,
@@ -245,7 +266,7 @@ export class SlideDocument implements CustomDocument {
    */
   historyEdit(history: SlideHistory, index: number): SlideEdit {
     const before = index === 0 ? history.saved : history.states[index - 1]!;
-    return this.#edit(index === 0 ? "Edits from before renaming" : "Edit slides", before, index - 1, history.states[index]!, index);
+    return this.#edit(index === 0 ? "Restore unsaved edits" : "Edit slides", before, index - 1, history.states[index]!, index);
   }
   #cancel(token?: CancellationToken): void {
     if (token?.isCancellationRequested) throw new Error("Document save canceled.");
@@ -375,7 +396,8 @@ export class SlideDocument implements CustomDocument {
   }
   async backup(destination: Uri, token?: CancellationToken): Promise<CustomDocumentBackup> {
     this.#cancel(token);
-    const bytes = saveDocument(this.#data.deck, this.#data.images);
+    const data = this.#data;
+    const bytes = (await this.#format.backup?.(this.uri, data).catch(() => undefined)) ?? saveDocument(data.deck, data.images);
     this.#cancel(token);
     await this.#storage.write(destination, bytes);
     return {

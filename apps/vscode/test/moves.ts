@@ -121,14 +121,14 @@ export async function checkFolderRenameWhileBusy(root: vscode.Uri, browser: Brow
     const folder = vscode.Uri.joinPath(root, `busy-${kind}`);
     const uri = vscode.Uri.joinPath(folder, `資料${suffix}`);
     const elementId = `busy-text-${kind}`;
-    const write = async (notes: string) => {
+    const write = async (notes: string, target = uri) => {
       const deck = createEmptyDeck();
       const shape = createShape(elementId, "rect", createFrame(500000, 500000, 4000000, 1000000));
       shape.text = createTextBody([createParagraph([createTextRun("Text")])]);
       deck.slides.push(createSlide("slide-1", [shape]));
       deck.slides[0]!.notes = notes;
       await vscode.workspace.fs.writeFile(
-        uri,
+        target,
         suffix === ".ptica" ? saveDocument(deck, {}) : new TextEncoder().encode(encodeProject(deck)),
       );
     };
@@ -196,6 +196,30 @@ export async function checkFolderRenameWhileBusy(root: vscode.Uri, browser: Brow
     assert.ok(moved.isDirty);
     await vscode.commands.executeCommand("workbench.action.files.revert");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    // A change on disk that a document without unsaved edits has not read yet when its folder is renamed reaches the
+    // renamed document.
+    const pendingFolder = vscode.Uri.joinPath(root, `pending-${kind}`);
+    const pendingUri = vscode.Uri.joinPath(pendingFolder, `資料${suffix}`);
+    await vscode.workspace.fs.createDirectory(pendingFolder);
+    await write("Saved", pendingUri);
+    await vscode.commands.executeCommand("vscode.openWith", pendingUri, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
+    await open(pendingUri);
+    await write("Changed just before the rename", pendingUri);
+    const renamePending = new vscode.WorkspaceEdit();
+    const pendingMoved = vscode.Uri.joinPath(root, `pending-moved-${kind}`, `資料${suffix}`);
+    renamePending.renameFile(pendingFolder, vscode.Uri.joinPath(pendingMoved, ".."));
+    assert.ok(await vscode.workspace.applyEdit(renamePending));
+    const pending = await open(pendingMoved);
+    for (let i = 0; i < 100 && decodeProject(pending.getText()).slides[0]!.notes !== "Changed just before the rename"; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      decodeProject(pending.getText()).slides[0]!.notes,
+      "Changed just before the rename",
+      `${suffix}: the renamed document reads a pending change`,
+    );
+    assert.equal(pending.isDirty, false);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
-  console.log("VS Code: a folder rename keeps unsaved edits during IME composition and after a change on disk");
+  console.log("VS Code: a folder rename keeps unsaved edits during IME composition and after a change on disk, and reads a pending change");
 }

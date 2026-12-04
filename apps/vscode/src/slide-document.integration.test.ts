@@ -503,3 +503,27 @@ it("reports a change on disk of a renamed document whose file changed before the
   renamed.historyEdit(history, 1).undo();
   expect(reload).toHaveBeenCalled();
 });
+
+it("opens a backup as one edit after the saved version, so that undo returns to the file", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("unsaved"), {});
+  await doc.backup(uri("/backup"));
+  const restored = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), {
+    backup: files.get("/backup")!,
+  });
+  const history = restored.captureHistory();
+  expect(history.states).toHaveLength(1);
+  // The extension reports this edit to VS Code.
+  const edit = restored.historyEdit(history, 0);
+  edit.undo();
+  expect(restored.isDirty).toBe(false);
+  expect(restored.data.deck.slides[0]!.notes).not.toBe("unsaved");
+  edit.redo();
+  expect(restored.isDirty).toBe(true);
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  // Revert returns to the save point before the restored version.
+  await restored.revert();
+  expect(restored.isDirty).toBe(false);
+  edit.redo();
+  expect(restored.isDirty).toBe(false);
+});

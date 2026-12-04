@@ -316,13 +316,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
                 }
                 movedAway.add(model.document);
-                // A document renamed to another format opens from its file.
-                if (!target.path.toLowerCase().endsWith(model.document.extension)) continue;
-                renamedDocuments.set(target.toString(), {
-                  history: model.document.captureHistory(),
-                  source: model.document.uri,
-                  file: await vscode.workspace.fs.readFile(model.document.uri),
-                });
+                // A rename that fails leaves the document where it was, and a history that no editor opened is dropped.
+                const document = model.document;
+                const entry = {
+                  history: document.captureHistory(),
+                  source: document.uri,
+                  file: await vscode.workspace.fs.readFile(document.uri),
+                };
+                setTimeout(() => {
+                  if (renamedDocuments.get(target.toString()) === entry) renamedDocuments.delete(target.toString());
+                  void vscode.workspace.fs.stat(document.uri).then(
+                    () => movedAway.delete(document),
+                    () => {},
+                  );
+                }, 60_000).unref?.();
+                // A document renamed to another format opens from its file, in another editor.
+                if (!target.path.toLowerCase().endsWith(document.extension)) {
+                  if (document.isDirty) throw new Error(`${target.path.split("/").pop()} is not a ${document.extension} file.`);
+                  continue;
+                }
+                renamedDocuments.set(target.toString(), entry);
               } catch (error) {
                 // The other documents are still handed over.
                 showError(
@@ -370,14 +383,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
           }
         }
+        const backup = openContext.backupId && !transferred;
         const document = await SlideDocument.open(uri, bytes, storage, format(), {
-          // A backup is a .ptica archive with the images of a .ptica.json document, up to the limit of archives.
-          backup: openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
+          // A backup can be a .ptica archive with all images, up to the limit of archives.
+          backup: backup ? await read(vscode.Uri.parse(openContext.backupId!), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
           history: transferred?.history,
+          report: (error) =>
+            showError(
+              new Error(
+                `Cannot write the images of ${uri.path.split("/").pop()} into its folder, so the file does not open again until they are there: ${error instanceof Error ? error.message : String(error)}`,
+              ),
+            ),
         });
-        if (transferred) restoringHistories.set(document, transferred.history);
+        // A document restored from a backup has one unsaved version after the saved version. VS Code is told of the
+        // edit between them, so that undo after a later edit does not return to VS Code's save point.
+        const history = transferred?.history ?? (backup ? document.captureHistory() : undefined);
+        if (history) restoringHistories.set(document, history);
         const model = createModel(document);
-        model.restoringHistory = Boolean(transferred);
+        model.restoringHistory = Boolean(history);
         document.onEdit = (edit) => {
           edits.fire({ document, ...edit });
           postFileState(model);
@@ -414,6 +437,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         let disposed = false;
         // The changed file could not be read, so a change to its images reads it again.
         let failing = false;
+        // The error of a failed read is shown once until the file changes again.
+        let reported = false;
         const readChanged = async (retry: boolean) => {
           if (disposed) return;
           try {
@@ -434,13 +459,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
               waiting = setTimeout(() => void readChanged(false), 1000);
               return;
             }
-            showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
+            if (!reported) showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
+            reported = true;
           }
           reloads.set(document, (reloads.get(document) ?? 0) + 1);
         };
         const reload = (changed: vscode.Uri) => {
           const image = changed.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`);
-          if (changed.toString() !== uri.toString() && !(failing && image)) return;
+          if (changed.toString() === uri.toString()) reported = false;
+          else if (!(failing && image)) return;
           clearTimeout(waiting);
           waiting = setTimeout(() => void readChanged(true), 300);
         };
@@ -466,9 +493,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         void (async () => {
           await model.ready.get(panel)!.promise;
           const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
-          // Mark the save point on VS Code's stack too. This save does not write the file. Without a saved version, the
-          // history starts at its first version.
-          const start = !history.saved || history.states[0] === history.saved ? 1 : 0;
+          // Mark the save point on VS Code's stack too. This save does not write the file. A history that starts at the
+          // saved version has no edit before its first version. Without a saved version, the first edit cannot be undone.
+          const start = history.saved && history.states[0] === history.saved ? 1 : 0;
           for (let index = start; index < history.states.length; index++) {
             edits.fire({ document, ...document.historyEdit(history, index) });
             if (index === savedIndex) {
@@ -487,6 +514,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             model.restoringHistory = false;
             model.autoSave?.changed();
             postFileState(model);
+            // A change on disk that the document at the old path had not read yet.
+            document.onChangedOnDisk();
           });
       },
       saveCustomDocument: async (document, token) => {
@@ -846,7 +875,7 @@ async function prepareExportImages(
   return { deck: response.deck, images };
 }
 async function assertReady(model: OpenDocument): Promise<void> {
-  if (model.restoringHistory) throw toolError("document-busy", "Restoring history after renaming. Retry when restoration completes.");
+  if (model.restoringHistory) throw toolError("document-busy", "Restoring the history of the document. Retry when restoration completes.");
 }
 function imagesFor(model: OpenDocument, deck: Deck): Record<string, Uint8Array> {
   return Object.fromEntries(
@@ -1015,11 +1044,14 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
       if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
     }
-    Object.assign(model.images, images);
+    // The images object of a version is shared with the versions of the document, so it is not changed.
+    const before = model.images;
+    const added = { ...before, ...images };
+    model.images = added;
     try {
       await model.session.apply(input.operations, input.baseVersion);
     } catch (error) {
-      for (const id of Object.keys(images)) delete model.images[id];
+      if (model.images === added) model.images = before;
       throw error;
     }
     return { version: model.session.editor.version };

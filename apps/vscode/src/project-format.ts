@@ -20,7 +20,8 @@ const folder = (uri: Uri) => uri.toString().slice(0, uri.toString().lastIndexOf(
  * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. A file with that name and
  * another size, such as one cut short by an interrupted save, is written again. An image keeps the file it was read from
  * or written to while its bytes stay the same, including the files of older documents named by asset ID. The text is
- * limited to the size of document files the extension reads. The images have no limit.
+ * limited to the size of document files the extension reads. The images have no limit. A backup is the text, after
+ * the images are written in the same way.
  */
 export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
@@ -55,28 +56,33 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_F
         known.set(asset.id, { folder: folder(uri), path, bytes: data });
       }
     },
-    async save(uri, data) {
-      const paths: Record<string, string> = Object.create(null);
-      const writes: { path: string; bytes: Uint8Array }[] = [];
-      for (const asset of data.deck.assets) {
-        const bytes = data.images[asset.id];
-        if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
-        let path = await existingFile(uri, asset.id, bytes);
-        if (!path) {
-          path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
-          if ((await files.size(uri, path)) !== bytes.length) writes.push({ path, bytes });
-        }
-        // Older documents name the file by asset ID and leave it out of the list of images.
-        if (path !== assetFile(asset.id)) paths[asset.id] = path;
-      }
-      const text = new TextEncoder().encode(encodeProject(data.deck, paths));
-      checkFileSize(text.length, maxTextBytes);
-      for (const { path, bytes } of writes) await files.write(uri, path, bytes);
-      for (const asset of data.deck.assets)
-        known.set(asset.id, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id), bytes: data.images[asset.id]! });
-      return text;
-    },
+    save: (uri, data) => write(uri, data, maxTextBytes),
+    // The text, after the images that are not in the folder yet, as a save writes them. The backup of a large document
+    // then holds no image, and restoring it reads them from the folder.
+    backup: (uri, data) => write(uri, data, Number.POSITIVE_INFINITY),
   };
+
+  async function write(uri: Uri, data: DocumentData, maxBytes: number): Promise<Uint8Array> {
+    const paths: Record<string, string> = Object.create(null);
+    const writes: { path: string; bytes: Uint8Array }[] = [];
+    for (const asset of data.deck.assets) {
+      const bytes = data.images[asset.id];
+      if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
+      let path = await existingFile(uri, asset.id, bytes);
+      if (!path) {
+        path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
+        if ((await files.size(uri, path)) !== bytes.length) writes.push({ path, bytes });
+      }
+      // Older documents name the file by asset ID and leave it out of the list of images.
+      if (path !== assetFile(asset.id)) paths[asset.id] = path;
+    }
+    const text = new TextEncoder().encode(encodeProject(data.deck, paths));
+    checkFileSize(text.length, maxBytes);
+    for (const { path, bytes } of writes) await files.write(uri, path, bytes);
+    for (const asset of data.deck.assets)
+      known.set(asset.id, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id), bytes: data.images[asset.id]! });
+    return text;
+  }
 
   /** The file in the folder of the document that holds these bytes for the asset, if it is known or the older name. */
   async function existingFile(uri: Uri, id: string, bytes: Uint8Array): Promise<string | undefined> {

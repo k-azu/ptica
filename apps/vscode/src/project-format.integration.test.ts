@@ -88,28 +88,40 @@ it("saves as another .ptica.json with all of its images, and only as a .ptica.js
   await expect(doc.saveAs(uri("/other/copy.ptica"))).rejects.toThrow(".ptica.json file");
 });
 
-it("restores an unsaved .ptica.json document from its backup, with images the folder does not have", async () => {
-  const { doc, files, storage, path, read } = await setup();
+it("backs up a .ptica.json document as its text after writing its new images, and restores it from the folder", async () => {
+  const { doc, files, storage, assets, path, read } = await setup();
   const deck = structuredClone(doc.data.deck);
   image(deck, "added");
-  doc.edit(deck, { ...doc.data.images, added: new Uint8Array([3]) });
+  const added = new Uint8Array([3]);
+  doc.edit(deck, { ...doc.data.images, added });
   const backup = await doc.backup(uri("/backup"));
+  // The backup holds no image. The new image is in the folder, and the file is unchanged.
+  const text = new TextDecoder().decode(files.get(new URL(backup.id).pathname));
+  expect(projectImages(text).added).toBe(sha(added));
+  expect(files.get(`/slides/${sha(added)}`)).toBe(added);
   expect(read()).not.toContain('"added"');
-  const assets = {
-    read: async (_document: Uri, file: string) => files.get(`/slides/${file}`) ?? new Uint8Array(),
-    write: async (_document: Uri, file: string, bytes: Uint8Array) => {
-      files.set(`/slides/${file}`, bytes);
-    },
-    size: async (_document: Uri, file: string) => files.get(`/slides/${file}`)?.length,
-  };
   const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
     backup: files.get(new URL(backup.id).pathname)!,
   });
   expect(restored.isDirty).toBe(true);
   expect(restored.data.deck.assets.map((a) => a.id)).toEqual(["legacy", "hashed", "added"]);
+  expect([...restored.data.images.added!]).toEqual([3]);
   await restored.save();
-  expect([...files.get(`/slides/${sha(new Uint8Array([3]))}`)!]).toEqual([3]);
   expect(decodeProject(read()).assets).toHaveLength(3);
+});
+
+it("backs up a .ptica.json document as an archive with all images when it cannot write them", async () => {
+  const { doc, files, storage, assets, path } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  image(deck, "added");
+  doc.edit(deck, { ...doc.data.images, added: new Uint8Array([3]) });
+  assets.write.mockRejectedValueOnce(new Error("read-only folder"));
+  const backup = await doc.backup(uri("/backup"));
+  expect(files.has(`/slides/${sha(new Uint8Array([3]))}`)).toBe(false);
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
+    backup: files.get(new URL(backup.id).pathname)!,
+  });
+  expect([...restored.data.images.added!]).toEqual([3]);
 });
 
 it("reads the file and its images again on revert", async () => {
