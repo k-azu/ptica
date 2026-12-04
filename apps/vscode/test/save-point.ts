@@ -105,6 +105,24 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   assert.equal(beside.document.getText(), "typed in front", "the view's undo leaves the editor beside the slides alone");
   await vscode.window.showTextDocument(beside.document);
   await vscode.commands.executeCommand("workbench.action.files.revert");
+
+  // Closing a document without saving reverts it, and VS Code closes its editor without waiting. A file that cannot be
+  // read then shows no error for the closed document.
+  await edit("H");
+  await vscode.workspace.fs.delete(doc.uri);
+  await vscode.commands.executeCommand("vscode.openWith", doc.uri, "ptica.editor");
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  await settle(1000);
+  assert.equal(tab(), undefined);
+  assert.deepEqual(
+    api
+      .errors()
+      .slice(errors)
+      .filter((message) => message.startsWith("Cannot revert")),
+    [],
+    "closing a document without saving shows no error when its file is gone",
+  );
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a document stays unsaved at the position of a dropped save point and after a failed revert");
 }

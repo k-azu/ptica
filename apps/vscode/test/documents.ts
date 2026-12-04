@@ -29,7 +29,28 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const archiveBytes = saveDocument(raw, {});
   await vscode.workspace.fs.writeFile(closedArchive, archiveBytes);
   await vscode.workspace.fs.writeFile(internalArchive, archiveBytes);
+  // Names whose extensions have other letter cases are documents too.
+  const upperArchive = vscode.Uri.joinPath(root, "slides/Closed.PTICA");
+  const upperJson = vscode.Uri.joinPath(root, "slides/Closed.Ptica.JSON");
+  await vscode.workspace.fs.writeFile(upperArchive, archiveBytes);
+  await vscode.workspace.fs.writeFile(upperJson, Buffer.from(encodeProject(raw)));
   const list = (await call("list_documents")) as { documents: { document: string; path: string; open: boolean }[] };
+  for (const upper of [upperArchive, upperJson])
+    assert.ok(
+      list.documents.some((d) => d.document === upper.toString() && !d.open),
+      `list_documents finds ${upper.path.split("/").pop()}`,
+    );
+  // open_document picks the editor by the extension without its case.
+  await call("open_document", { document: upperArchive.toString() });
+  const upperTab = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === upperArchive.toString())?.input;
+  assert.equal(
+    (upperTab as vscode.TabInputCustom | undefined)?.viewType,
+    "ptica.archive",
+    "a .PTICA file opens in the editor of .ptica files",
+  );
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   assert.ok(list.documents.some((d) => d.document === uriC.toString() && !d.open));
   assert.ok(list.documents.some((d) => d.document === closedArchive.toString() && !d.open));
   assert.ok(!list.documents.some((d) => d.document === internalArchive.toString()));

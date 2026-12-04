@@ -51,7 +51,11 @@ export interface DocumentFormat {
    * images.
    */
   backup?(uri: Uri, data: DocumentData): Promise<Uint8Array>;
-  restore?(uri: Uri, bytes: Uint8Array): Promise<DocumentData>;
+  /**
+   * The data of a backup. `outdated` is set when files that the data uses changed since the backup was written, so that
+   * a save reports them.
+   */
+  restore?(uri: Uri, bytes: Uint8Array): Promise<{ data: DocumentData; outdated: boolean }>;
   /**
    * Whether other files that the data uses, such as images, hold other bytes than when they were read or written.
    * `files` changed on disk. Without them, the sizes of the files are checked too.
@@ -123,6 +127,13 @@ export function archiveFormat(maxBytes?: number): DocumentFormat {
     load: async (_uri, bytes) => loadDocument(bytes, maxBytes),
     save: async (_uri, data) => saveDocument(data.deck, data.images, maxBytes === undefined ? {} : { maxBytes }),
   };
+}
+
+/** A .ptica archive of the data that the extension can open, for exports and imports. */
+export function encodeArchive(data: DocumentData, maxBytes = MAX_DOCUMENT_FILE_BYTES): Uint8Array {
+  const bytes = saveDocument(data.deck, data.images);
+  checkFileSize(bytes.length, maxBytes);
+  return bytes;
 }
 
 /**
@@ -258,11 +269,13 @@ export class SlideDocument implements CustomDocument {
     }
     let restored: DocumentData;
     let header: BackupHeader | undefined;
+    let outdated = false;
     try {
       const backup = unpackBackup(typeof restore.backup === "function" ? await restore.backup() : restore.backup);
       header = backup.header;
       const payload = backup.payload;
-      restored = format.restore && !isArchive(payload) ? await format.restore(uri, payload) : loadDocument(payload);
+      if (format.restore && !isArchive(payload)) ({ data: restored, outdated } = await format.restore(uri, payload));
+      else restored = loadDocument(payload);
     } catch (error) {
       // A backup that cannot be read, such as one that refers to image files that are gone or one over the size limit.
       // VS Code passes it again at each open, so the file opens instead.
@@ -275,7 +288,7 @@ export class SlideDocument implements CustomDocument {
     accept(restored);
     const doc = new SlideDocument(uri, bytes, saved, storage, format, restored);
     // The file changed after the backup, such as by a pull while VS Code was closed. A file that is gone is written again.
-    if (header && (header.outdated || (bytes.length > 0 && sha256(bytes) !== header.disk))) doc.#outdated.add(restored);
+    if (outdated || (header && (header.outdated || (bytes.length > 0 && sha256(bytes) !== header.disk)))) doc.#outdated.add(restored);
     // The restored version follows the saved version, as after one edit. The extension reports that edit to VS Code, so
     // that undo returns to the saved version and the save point stays before the restored version. Without a saved
     // version, it reports a change that undo does not reverse.

@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
-import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   customElements,
@@ -36,6 +35,7 @@ import {
   archiveFormat,
   checkFileSize,
   type DocumentFormat,
+  encodeArchive,
   limitSavedFile,
   MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
@@ -114,8 +114,9 @@ async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
 }
 /**
  * The history of a renamed document, until a document opens at the new path. `confirmed` is set once the rename has
- * happened. The history of a rename that did not happen is dropped after a minute. `adopt` is set for a .ptica.json
- * moved to another folder without its images, which it writes there when it opens.
+ * happened. A rename may take long, such as a move to another drive, so the history is kept without a time limit, as
+ * VS Code keeps its own backups of renamed documents. `adopt` is set for a .ptica.json moved to another folder without
+ * its images, which it writes there when it opens.
  */
 interface RenamedDocument {
   history: SlideHistory;
@@ -124,6 +125,7 @@ interface RenamedDocument {
   confirmed: boolean;
   adopt: boolean;
 }
+const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
 /** The histories of renamed documents, by the new URI. */
 const renamedDocuments = new Map<string, RenamedDocument>();
 const hasUnsavedVersion = (history: SlideHistory) => history.states[history.index] !== history.saved;
@@ -141,6 +143,8 @@ export interface PticaTestApi {
   document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number } | undefined;
   /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
+  /** The error messages that the extension has shown. */
+  errors(): string[];
   /** Send a request from the slide editor of an open document, as its view does. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
@@ -163,7 +167,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   const workspace: HostWorkspace = {
     reference,
     async listDocuments() {
-      const files = await vscode.workspace.findFiles("**/*.{ptica,ptica.json}", "**/{node_modules,.git,.ptica}/**");
+      // The editors open names whose extensions have other letter cases too, which globs match only by their letters.
+      const files = await vscode.workspace.findFiles(
+        `**/*.{${PTICA_GLOB},${PTICA_GLOB}.[jJ][sS][oO][nN]}`,
+        "**/{node_modules,.git,.ptica}/**",
+      );
       const all = new Map(files.map((uri) => [uri.toString(), uri]));
       for (const model of documents.values()) all.set(model.document.uri.toString(), model.document.uri);
       return {
@@ -264,7 +272,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     }
   };
   const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
-    if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length) await ensureBridge();
+    // The slide editor works without AI integration.
+    if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
+      await ensureBridge().catch((error: unknown) => {
+        void vscode.window.showWarningMessage(
+          `Ptica AI integration is not available: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     model.panels.add(panel);
     if (!model.autoSave) {
       model.autoSave = new DocumentAutoSave({
@@ -360,11 +374,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   // Reads of a changed file that finished, for the integration tests.
   const reloads = new WeakMap<SlideDocument, number>();
   const restoringSavePoint = new Set<SlideDocument>();
-  const keepRenamed = (key: string, entry: RenamedDocument) => {
-    renamedDocuments.set(key, entry);
-    setTimeout(() => {
-      if (renamedDocuments.get(key) === entry && !entry.confirmed) renamedDocuments.delete(key);
-    }, 60_000).unref?.();
+  const keepRenamed = (key: string, entry: RenamedDocument) => renamedDocuments.set(key, entry);
+  const within = (key: string, uri: vscode.Uri) => key === uri.toString() || key.startsWith(`${uri.toString()}/`);
+  // A later operation on its paths shows that a rename did not happen: the file at the old path is deleted, or a file is
+  // created at the new path. The history is then dropped, so that it does not reach another file at the new path.
+  const dropUnconfirmed = (uris: readonly vscode.Uri[], at: "source" | "target") => {
+    for (const [key, entry] of [...renamedDocuments]) {
+      if (entry.confirmed || !uris.some((uri) => within(at === "source" ? entry.source.toString() : key, uri))) continue;
+      renamedDocuments.delete(key);
+      const old = documents.get(entry.source.toString());
+      if (old) movedAway.delete(old.document);
+    }
   };
   // VS Code opens the document at the new path of a rename only when its tab is shown. Until then, VS Code does not count
   // its edits as unsaved, does not back them up, and does not ask to save them when it closes, and a .ptica.json moved
@@ -408,11 +428,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
       // A renamed document whose tab closes before it opens was never shown, and VS Code did not ask to save it.
-      // Reopening the file in another editor closes the tab too.
+      // Reopening the file in another editor closes the tab too. A rename that replaces the file of an open document
+      // closes the tab of that document, while the tab of the renamed one stays at the old path or the new one.
+      const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs);
       for (const { input } of closed) {
         if (!(input instanceof vscode.TabInputCustom)) continue;
         const entry = renamedDocuments.get(input.uri.toString());
         if (!entry || entry.viewType !== input.viewType || documents.has(input.uri.toString())) continue;
+        if (tabs.some((tab) => tabUri(tab) === input.uri.toString() || tabUri(tab) === entry.source.toString())) continue;
         renamedDocuments.delete(input.uri.toString());
         if (hasUnsavedVersion(entry.history))
           void vscode.window.showWarningMessage(
@@ -427,12 +450,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         for (const [key, entry] of renamedDocuments) {
           if (key !== target && !key.startsWith(`${target}/`)) continue;
           entry.confirmed = true;
-          // VS Code shows a document that is open at the new path, such as after a rename that replaced its file.
-          if (documents.has(key)) renamedDocuments.delete(key);
         }
       }
       void openRenamed();
     }),
+    vscode.workspace.onDidDeleteFiles(({ files }) => dropUnconfirmed(files, "source")),
+    vscode.workspace.onDidCreateFiles(({ files }) => dropUnconfirmed(files, "target")),
     vscode.workspace.onWillRenameFiles((event) => {
       event.waitUntil(
         (async () => {
@@ -469,13 +492,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   adopt: document.extension === ".ptica.json" && key === source && parentOf(key) !== parentOf(target.toString()),
                 };
                 movedAway.add(document);
-                // A rename that fails leaves the document where it was.
-                setTimeout(() => {
-                  void vscode.workspace.fs.stat(document.uri).then(
-                    () => movedAway.delete(document),
-                    () => {},
-                  );
-                }, 60_000).unref?.();
                 // A document renamed to another format opens from its file, in another editor.
                 if (!target.path.toLowerCase().endsWith(document.extension)) {
                   if (document.isDirty) throw new Error(`${target.path.split("/").pop()} is not a ${document.extension} file.`);
@@ -662,7 +678,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       },
       resolveCustomEditor: async (document, panel) => {
         const model = documents.get(document.uri.toString())!;
-        await resolveEditor(model, panel);
+        try {
+          await resolveEditor(model, panel);
+        } catch (error) {
+          // The unsaved edits of a history still reach VS Code as a change, so that it backs them up and asks to save them.
+          const history = restoringHistories.get(document);
+          if (history) {
+            restoringHistories.delete(document);
+            model.restoringHistory = false;
+            if (hasUnsavedVersion(history)) edits.fire({ document });
+          }
+          throw error;
+        }
         const history = restoringHistories.get(document);
         if (!history) return;
         restoringHistories.delete(document);
@@ -723,6 +750,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         } catch (error) {
           // The renamed document has taken over the content.
           if (movedAway.has(document) && error instanceof vscode.FileSystemError && error.code === "FileNotFound") return;
+          // VS Code reverts a document closed without saving, and closes its editor without waiting for the revert. A
+          // document that no tab shows keeps nothing unsaved.
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          const shown = vscode.window.tabGroups.all.some((group) =>
+            group.tabs.some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === document.uri.toString()),
+          );
+          if (!shown) return;
           // VS Code returns to its save point without waiting for the revert, so it is told that the document keeps its
           // unsaved edits, and the reason is shown.
           edits.fire({ document });
@@ -873,9 +907,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
-    const archive = saveDocument(result.deck, result.images);
-    checkFileSize(archive.length);
-    await vscode.workspace.fs.writeFile(target, archive);
+    await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
     const operations = (await requestView(model, "prepare_imported_tables", model.session.editor.deck)) as Operation[];
@@ -884,7 +916,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       await model.session.apply(operations, baseVersion);
       broadcast(model);
       // Through VS Code, so that its save point follows.
-      if (!(await vscode.workspace.save(target))) throw new Error("Could not save the imported table row heights.");
+      if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the imported table row heights.");
     }
     if (!result.diagnostics.length) {
       void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
@@ -909,7 +941,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     },
   });
   if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
+  shownErrors = [];
   return {
+    errors: () => [...(shownErrors ?? [])],
     document(uri) {
       const model = documents.get(uri.toString());
       return (
@@ -982,9 +1016,13 @@ function documentHost(model: OpenDocument): HostDocument {
     },
   };
 }
+/** The errors shown, for the integration tests. */
+let shownErrors: string[] | undefined;
 function showError(error: unknown): void {
-  // 利用者には文言だけを見せる（「Error:」などの種類の名前は付けない）。
-  void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+  // Only the message is shown to users, without the name of the error type such as "Error:".
+  const message = error instanceof Error ? error.message : String(error);
+  shownErrors?.push(message);
+  void vscode.window.showErrorMessage(message);
 }
 function activeModel(): OpenDocument {
   const models = [...documents.values()];
@@ -1426,9 +1464,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
       resolveAsset: (asset) => prepared.images[asset.id] ?? images[asset.id]!,
     });
   } else {
-    result = { data: saveDocument(model.session.editor.deck, model.images), diagnostics: [] };
-    // A .ptica file that the extension can open.
-    checkFileSize(result.data.length);
+    result = { data: encodeArchive({ deck: model.session.editor.deck, images: model.images }), diagnostics: [] };
   }
   await vscode.workspace.fs.writeFile(target, result.data);
   void vscode.window.showInformationMessage(`Exported ${kind} with ${result.diagnostics.length} diagnostics.`);

@@ -15,7 +15,7 @@ import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { decodeProject, encodeProject, projectImages } from "../src/project.ts";
-import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { createJsonDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 
 /**
  * Renaming a folder keeps the unsaved edits of the open documents in it. Moving a .ptica.json document away from its
@@ -190,6 +190,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(decodeProject(reopened.getText()).slides[0]!.notes, "Unsaved before the move", `${suffix}: the moved file opens again`);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
+  await checkRenameOverOpenDocument(root);
   console.log(
     "VS Code: renaming a folder and moving a file away from its images keep unsaved edits, saving writes the images, and a moved file opens again",
   );
@@ -311,4 +312,38 @@ export async function checkFolderRenameWhileBusy(root: vscode.Uri, browser: Brow
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
   console.log("VS Code: a folder rename keeps unsaved edits during IME composition and after a change on disk, and reads a pending change");
+}
+
+/**
+ * A rename with overwrite onto a document open in another tab. VS Code closes that tab and shows the renamed document at
+ * its path, which keeps its unsaved edits.
+ */
+async function checkRenameOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const open = async (uri: vscode.Uri) => {
+    for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return new ScenarioDocument(api, uri);
+  };
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const replaced = vscode.Uri.joinPath(root, "replace", "target.ptica.json");
+  const replacing = vscode.Uri.joinPath(root, "replace", "source.ptica.json");
+  await createJsonDocument(replaced);
+  await createJsonDocument(replacing);
+  await open(replaced);
+  const source = await open(replacing);
+  const moving = decodeProject(source.getText());
+  moving.slides[0]!.notes = "Unsaved in the renamed document";
+  source.replace(encodeProject(moving));
+  await pause(500);
+  const replace = new vscode.WorkspaceEdit();
+  replace.renameFile(replacing, replaced, { overwrite: true });
+  assert.ok(await vscode.workspace.applyEdit(replace));
+  const target = await open(replaced);
+  const notes = () => decodeProject(target.getText()).slides[0]!.notes;
+  for (let i = 0; i < 100 && notes() !== "Unsaved in the renamed document"; i++) await pause(50);
+  assert.equal(notes(), "Unsaved in the renamed document", "a rename over an open document keeps its unsaved edits");
+  assert.ok(target.isDirty);
+  await vscode.commands.executeCommand("vscode.openWith", replaced, "ptica.editor");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }

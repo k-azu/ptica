@@ -26,11 +26,14 @@ function decodeText(bytes: Uint8Array): string {
 }
 
 // A backup: this line, the length of a JSON header as a 32-bit big-endian number, the header, the text of the document,
-// and the images that are not in files, in the order the header lists them.
+// and the images, in the order the header lists them. The header also lists the SHA-256 of the files that held images
+// when the backup was written, by asset ID. Backups of earlier builds hold only the images that were not in files.
 const BACKUP_MAGIC = new TextEncoder().encode("PTICA JSON BACKUP\n");
 
-function packBackup(text: Uint8Array, images: [string, Uint8Array][]): Uint8Array {
-  const header = new TextEncoder().encode(JSON.stringify({ text: text.length, images: images.map(([id, bytes]) => [id, bytes.length]) }));
+function packBackup(text: Uint8Array, images: [string, Uint8Array][], files: [string, string][]): Uint8Array {
+  const header = new TextEncoder().encode(
+    JSON.stringify({ text: text.length, images: images.map(([id, bytes]) => [id, bytes.length]), files }),
+  );
   const parts = [BACKUP_MAGIC, new Uint8Array(4), header, text, ...images.map(([, bytes]) => bytes)];
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   new DataView(parts[1]!.buffer).setUint32(0, header.length);
@@ -42,7 +45,7 @@ function packBackup(text: Uint8Array, images: [string, Uint8Array][]): Uint8Arra
   return out;
 }
 
-function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<string, Uint8Array> } {
+function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<string, Uint8Array>; files: Record<string, string> } {
   if (bytes.length < BACKUP_MAGIC.length + 4 || BACKUP_MAGIC.some((byte, i) => bytes[i] !== byte))
     throw new Error("This is not a backup of a .ptica.json document.");
   let offset = BACKUP_MAGIC.length;
@@ -51,6 +54,7 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(offset, offset + headerLength))) as {
     text: number;
     images: [string, number][];
+    files?: [string, string][];
   };
   offset += headerLength;
   const take = (length: number) => {
@@ -61,7 +65,9 @@ function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<str
   const text = take(header.text);
   const images: Record<string, Uint8Array> = Object.create(null);
   for (const [id, length] of header.images) images[id] = take(length);
-  return { text, images };
+  const files: Record<string, string> = Object.create(null);
+  for (const [id, hash] of header.files ?? []) files[id] = hash;
+  return { text, images, files };
 }
 
 // The file of an image saved by this extension, named by the SHA-256 of its bytes.
@@ -73,7 +79,7 @@ const CONTENT_FILE = /^assets\/[0-9a-f]{64}\.bin$/;
  * another size, such as one cut short by an interrupted save, is written again. An image keeps the file it was read from
  * or written to while its bytes stay the same, including the files of older documents named by asset ID. The text is
  * limited to the size of .ptica.json files the extension reads. The images have no limit. A backup holds the text and
- * the images that are not in files in the folder, and writes nothing there.
+ * all images, since Git may remove or change the files before the backup is restored, and writes nothing in the folder.
  */
 export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TEXT_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
@@ -82,6 +88,17 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
   const stale = new Set<string>();
   // What reading data found, which is kept once the document takes the data.
   const pending = new WeakMap<DocumentData, () => void>();
+  // The folder of the document. Save As to another folder does not change the files that the document uses.
+  let home: string | undefined;
+  const hashes = new WeakMap<Uint8Array, string>();
+  const sha256 = (bytes: Uint8Array) => {
+    let hash = hashes.get(bytes);
+    if (!hash) {
+      hash = createHash("sha256").update(bytes).digest("hex");
+      hashes.set(bytes, hash);
+    }
+    return hash;
+  };
   // The line breaks and the byte order mark of the file, which a save keeps, as a text editor did.
   let lineBreak = "\n";
   let byteOrderMark = false;
@@ -93,7 +110,10 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
   return {
     extension: ".ptica.json",
     maxFileBytes: maxTextBytes,
-    load: (uri, bytes) => read(uri, bytes, {}, true),
+    async load(uri, bytes) {
+      home = folder(uri);
+      return (await read(uri, bytes, {}, true)).data;
+    },
     accept(_uri, data) {
       pending.get(data)?.();
       pending.delete(data);
@@ -103,6 +123,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     // In another folder, a file that holds another image makes the document name a file of its own image instead, in a
     // file written again. In the same folder, or with the folder, the file changed on disk, which a save reports.
     async adopt(uri, bytes, saved, moved) {
+      home = folder(uri);
       remember(bytes);
       const paths = projectImages(decodeText(bytes));
       let rename = false;
@@ -128,18 +149,22 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     async backup(uri, data) {
       const paths: Record<string, string> = Object.create(null);
       const images: [string, Uint8Array][] = [];
+      const hashed: [string, string][] = [];
       for (const asset of data.deck.assets) {
         const bytes = data.images[asset.id];
         if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
+        images.push([asset.id, bytes]);
         const path = await existingFile(uri, asset.id, bytes);
-        if (!path) images.push([asset.id, bytes]);
-        else if (path !== assetFile(asset.id)) paths[asset.id] = path;
+        if (!path) continue;
+        if (path !== assetFile(asset.id)) paths[asset.id] = path;
+        hashed.push([asset.id, sha256(bytes)]);
       }
-      return packBackup(new TextEncoder().encode(encodeProject(data.deck, paths)), images);
+      return packBackup(new TextEncoder().encode(encodeProject(data.deck, paths)), images, hashed);
     },
     async restore(uri, bytes) {
+      home = folder(uri);
       const backup = unpackBackup(bytes);
-      return read(uri, backup.text, backup.images);
+      return read(uri, backup.text, backup.images, false, backup.files);
     },
     async changed(uri, data, changedFiles) {
       const here = folder(uri);
@@ -177,16 +202,34 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
    * The document in the text, with the images in the given ones or in the files the text names. The files it read, and
    * the line breaks of a file, are kept once the document takes the data.
    */
-  async function read(uri: Uri, bytes: Uint8Array, given: Record<string, Uint8Array> = {}, file = false): Promise<DocumentData> {
+  /**
+   * The data of a text, with the given images and the others from their files. `hashes` holds the SHA-256 of the files
+   * that held given images. Such a file that holds them still is used by the data, and one that changed makes the data
+   * outdated. A file that is gone is written again by a save.
+   */
+  async function read(
+    uri: Uri,
+    bytes: Uint8Array,
+    given: Record<string, Uint8Array> = {},
+    file = false,
+    hashes: Record<string, string> = {},
+  ): Promise<{ data: DocumentData; outdated: boolean }> {
     const { deck, images: paths } = decodeProjectFile(decodeText(bytes));
     const images: DocumentData["images"] = Object.create(null);
     const read: [string, { folder: string; path: string; bytes: Uint8Array }][] = [];
+    let outdated = false;
     for (const asset of deck.assets) {
+      const path = paths[asset.id] ?? assetFile(asset.id);
       if (Object.hasOwn(given, asset.id)) {
-        images[asset.id] = given[asset.id]!;
+        const data = given[asset.id]!;
+        images[asset.id] = data;
+        const hash = hashes[asset.id];
+        if (hash && (await files.size(uri, path)) !== undefined) {
+          if (sha256(await files.read(uri, path)) === hash) read.push([asset.id, { folder: folder(uri), path, bytes: data }]);
+          else outdated = true;
+        }
         continue;
       }
-      const path = paths[asset.id] ?? assetFile(asset.id);
       const data = await files.read(uri, path);
       if (!data.length) throw new Error(`The image file is empty: ${path}`);
       images[asset.id] = data;
@@ -200,7 +243,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       }
       if (file) remember(bytes);
     });
-    return result;
+    return { data: result, outdated };
   }
 
   async function write(uri: Uri, data: DocumentData): Promise<Uint8Array> {
@@ -211,7 +254,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
       let path = await existingFile(uri, asset.id, bytes);
       if (!path) {
-        path = `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
+        path = `assets/${sha256(bytes)}.bin`;
         if (stale.has(path) || (await files.size(uri, path)) !== bytes.length) writes.push({ path, bytes });
       }
       // Older documents name the file by asset ID and leave it out of the list of images.
@@ -224,6 +267,8 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
     );
     checkFileSize(text.length, maxTextBytes);
     for (const { path, bytes } of writes) await files.write(uri, path, bytes);
+    // The document keeps using the files of its own folder after a Save As to another one.
+    if (home !== undefined && folder(uri) !== home) return text;
     for (const asset of data.deck.assets) {
       const path = paths[asset.id] ?? assetFile(asset.id);
       const bytes = data.images[asset.id]!;

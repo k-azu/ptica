@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
 import {
   archiveFormat,
+  encodeArchive,
   limitSavedFile,
   MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
@@ -886,4 +888,12 @@ it("opens a backup as one edit after the saved version, so that undo returns to 
   expect(restored.isDirty).toBe(false);
   edit.redo();
   expect(restored.isDirty).toBe(false);
+});
+
+it("encodes an archive for an export or an import only up to the size the extension opens", () => {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  const data = { deck, images: { photo: new Uint8Array(randomBytes(4000)) } };
+  expect(loadDocument(encodeArchive(data)).deck).toEqual(data.deck);
+  expect(() => encodeArchive(data, 2000)).toThrow("Document files must be at most 2000 bytes.");
 });

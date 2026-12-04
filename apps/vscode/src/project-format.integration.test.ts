@@ -89,7 +89,7 @@ it("saves as another .ptica.json with all of its images, and only as a .ptica.js
   await expect(doc.saveAs(uri("/other/copy.ptica"))).rejects.toThrow(".ptica.json file");
 });
 
-it("backs up a .ptica.json document with the images that are not in files, without writing into its folder", async () => {
+it("backs up a .ptica.json document with all its images, without writing into its folder", async () => {
   const { doc, files, storage, assets, path, read, legacy, hashed } = await setup();
   const deck = structuredClone(doc.data.deck);
   image(deck, "added");
@@ -99,9 +99,11 @@ it("backs up a .ptica.json document with the images that are not in files, witho
   expect(assets.write).not.toHaveBeenCalled();
   expect(files.has(`/slides/${sha(added)}`)).toBe(false);
   expect(read()).not.toContain('"added"');
-  // The backup holds only the new image, and the others come from their files.
+  // The backup holds all images, since Git may remove or change their files before it is restored, and the SHA-256 of
+  // the files that hold them.
   const bytes = files.get(new URL(backup.id).pathname)!;
-  expect(new TextDecoder().decode(bytes)).toContain('"images":[["added",1]]');
+  expect(new TextDecoder().decode(bytes)).toContain('"images":[["legacy",1],["hashed",1],["added",1]]');
+  expect(new TextDecoder().decode(bytes)).toContain(`"files":[["legacy","${createHash("sha256").update(legacy).digest("hex")}"]`);
   assets.read.mockClear();
   const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup: bytes });
   expect(restored.isDirty).toBe(true);
@@ -114,24 +116,27 @@ it("backs up a .ptica.json document with the images that are not in files, witho
   expect(decodeProject(read()).assets).toHaveLength(3);
 });
 
-it("opens the file when the image files of a backup are gone, and reports it", async () => {
-  const { doc, files, storage, assets, path, text } = await setup();
-  doc.edit(structuredClone(doc.data.deck), doc.data.images);
-  const backup = await doc.backup(uri("/backup"));
-  // The images of the backup are gone, and the file on disk no longer names them.
+it("restores a backup whose image files are gone, and writes them again on save", async () => {
+  const { doc, files, storage, assets, path, text, hashed } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "unsaved";
+  doc.edit(deck, doc.data.images);
+  const backup = files.get(new URL((await doc.backup(uri("/backup"))).id).pathname)!;
+  // Git removed an image file while VS Code was closed.
   files.delete(`/slides/${projectImages(text).hashed}`);
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
+  expect(restored.isDirty).toBe(true);
+  expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
+  expect(restored.data.images.hashed).toEqual(hashed);
+  await restored.save();
+  expect(files.get(`/slides/${projectImages(text).hashed}`)).toEqual(hashed);
+  // When the file changed too, the save reports it.
   const onDisk = decodeProject(text);
-  onDisk.assets = onDisk.assets.filter((asset) => asset.id === "legacy");
-  onDisk.slides[0]!.elements = onDisk.slides[0]!.elements.filter((element) => element.type !== "image" || element.assetId === "legacy");
-  files.set(path.path, new TextEncoder().encode(encodeProject(onDisk)));
-  const report = vi.fn();
-  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
-    backup: files.get(new URL(backup.id).pathname)!,
-    report,
-  });
-  expect(restored.isDirty).toBe(false);
-  expect(restored.data.deck.assets.map((a) => a.id)).toEqual(["legacy"]);
-  expect(String(report.mock.calls[0]![0])).toContain("The unsaved edits in the backup could not be restored");
+  onDisk.slides[0]!.notes = "from Git";
+  files.set(path.path, new TextEncoder().encode(encodeProject(onDisk, projectImages(text))));
+  const again = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
+  expect(again.data.deck.slides[0]!.notes).toBe("unsaved");
+  await expect(again.save()).rejects.toThrow("changed externally");
 });
 
 it("backs up a .ptica.json document as an archive with all images when it cannot check its files", async () => {
@@ -331,8 +336,8 @@ it("reports an image file that changed on disk before a rename in its folder, in
   expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
 });
 
-it("restores a backup with the image files on disk, so that a save keeps a change to them", async () => {
-  const { doc, files, storage, assets, path, read } = await setup();
+it("reports a save of a backup whose image file changed before it was restored", async () => {
+  const { doc, files, storage, assets, path, read, legacy } = await setup();
   const deck = structuredClone(doc.data.deck);
   deck.slides[0]!.notes = "unsaved";
   doc.edit(deck, doc.data.images);
@@ -342,11 +347,30 @@ it("restores a backup with the image files on disk, so that a save keeps a chang
   files.set("/slides/assets/legacy.bin", pulled);
   const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
   expect(restored.data.deck.slides[0]!.notes).toBe("unsaved");
-  expect(restored.data.images.legacy).toEqual(pulled);
-  await restored.save();
+  expect(restored.data.images.legacy).toEqual(legacy);
+  await expect(restored.save()).rejects.toThrow("changed externally");
   expect(files.get("/slides/assets/legacy.bin")).toBe(pulled);
+  // A backup of unchanged files saves, and keeps using them.
+  files.set("/slides/assets/legacy.bin", legacy);
+  const same = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup });
+  await same.save();
   expect(projectImages(read()).legacy).toBeUndefined();
   expect(decodeProject(read()).slides[0]!.notes).toBe("unsaved");
+});
+
+it("keeps using the files of its folder after Save As to another folder", async () => {
+  const { doc, files, path } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "copied";
+  doc.edit(deck, doc.data.images);
+  await doc.saveAs(uri("/other/copy.ptica.json"));
+  expect(files.has("/other/copy.ptica.json")).toBe(true);
+  // Git replaces an image file of the document, and the watcher reports it.
+  files.set("/slides/assets/legacy.bin", new Uint8Array([9]));
+  await doc.reload(async () => true, [uri("/slides/assets/legacy.bin")]);
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  expect(files.get("/slides/assets/legacy.bin")).toEqual(new Uint8Array([9]));
+  expect(new TextDecoder().decode(files.get(path.path))).not.toContain("copied");
 });
 
 it("reads a document again when an image file it uses changes on disk", async () => {

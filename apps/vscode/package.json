@@ -18,8 +18,8 @@
     "workspace"
   ],
   "activationEvents": [
-    "workspaceContains:**/*.ptica.json",
-    "workspaceContains:**/*.ptica"
+    "workspaceContains:**/*.[pP][tT][iI][cC][aA].[jJ][sS][oO][nN]",
+    "workspaceContains:**/*.[pP][tT][iI][cC][aA]"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
