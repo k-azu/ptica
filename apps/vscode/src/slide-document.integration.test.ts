@@ -2,7 +2,7 @@ import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
-import { archiveFormat, SlideDocument, type SlideEdit } from "./slide-document.ts";
+import { archiveFormat, limitSavedFile, SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => path }) as Uri;
 async function setup() {
@@ -27,7 +27,7 @@ async function setup() {
   return { doc, files, storage, edits, changed, bytes, path };
 }
 
-it("編集時にはZIPや画像ファイルを書き込まず、ネイティブ履歴の復元と保存に対応する", async () => {
+it("writes no archive or image files while editing, and supports VS Code's undo, redo and save", async () => {
   const { doc, storage, edits, changed, files, path } = await setup();
   doc.edit(changed("編集"), {});
   expect(storage.write).not.toHaveBeenCalled();
@@ -45,7 +45,7 @@ it("編集時にはZIPや画像ファイルを書き込まず、ネイティブ�
   expect(doc.isDirty).toBe(false);
 });
 
-it("画像の追加・Undo・Redoを保持し、保存した単一ファイルから復元できる", async () => {
+it("keeps added images through undo and redo, and restores them from the saved file", async () => {
   const { doc, edits, files, path } = await setup();
   const deck = structuredClone(doc.data.deck);
   deck.assets.push({ id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
@@ -60,7 +60,7 @@ it("画像の追加・Undo・Redoを保持し、保存した単一ファイル�
   expect(loadDocument(files.get(path.toString())!)).toEqual(doc.data);
 });
 
-it("バックアップから未保存文書を復旧でき、元ファイルは上書きしない", async () => {
+it("restores an unsaved document from its backup without writing the file", async () => {
   const { doc, changed, files, storage, path, bytes } = await setup();
   doc.edit(changed("未保存"), {});
   const destination = uri("/backup");
@@ -75,7 +75,7 @@ it("バックアップから未保存文書を復旧でき、元ファイルは�
   expect(storage.remove).toHaveBeenCalledWith(destination);
 });
 
-it("保存失敗・キャンセルは未保存状態を維持し、壊れたファイルの再読込で現状態を失わない", async () => {
+it("stays unsaved when a save fails or is canceled, and keeps the open version when the file cannot be read", async () => {
   const { doc, changed, storage, files, path } = await setup();
   doc.edit(changed("保持"), {});
   storage.write.mockRejectedValueOnce(new Error("書込失敗"));
@@ -89,7 +89,7 @@ it("保存失敗・キャンセルは未保存状態を維持し、壊れたフ�
   expect(doc.isDirty).toBe(true);
 });
 
-it("外部の変更を黙って上書きせず、別名保存と変更の破棄ができる", async () => {
+it("does not silently overwrite a change made elsewhere, and can save as another file or revert", async () => {
   const { doc, changed, storage, files, path } = await setup();
   const external = saveDocument(changed("外部"), {});
   doc.edit(changed("画面"), {});
@@ -108,7 +108,7 @@ it("外部の変更を黙って上書きせず、別名保存と変更の破棄�
   expect(doc.data.deck.slides[0]!.notes).toBe("外部");
 });
 
-it("保存中の追加入力を保存済み扱いにせず、次回保存に含める", async () => {
+it("keeps edits made during a save unsaved, and includes them in the next save", async () => {
   const { doc, changed, storage, files, path } = await setup();
   doc.edit(changed("先の変更"), {});
   let finish!: () => void;
@@ -137,10 +137,10 @@ const withImage = (size: number) => {
   return { deck, images: { big: new Uint8Array(size).fill(7) } };
 };
 
-// 100MiBの画像のCRCを計算する試験。タイムアウトは停止の検出だけに使う。
+// Computes the CRC of a 100 MiB image. The timeout only detects a hang.
 const LARGE_TEST_TIMEOUT = 60_000;
 it(
-  "100MiBを超える文書を開き、バックアップからも復元できる",
+  "opens a document over 100 MiB, and restores it from a backup",
   async () => {
     const { deck, images } = withImage(101 * 1024 * 1024);
     const bytes = saveDocument(deck, images);
@@ -151,7 +151,7 @@ it(
   LARGE_TEST_TIMEOUT,
 );
 
-it("上限を超える文書は保存を失敗させ、ディスクの文書を書き換えない", async () => {
+it("fails to save a document over the size limit and leaves the file unchanged", async () => {
   const small = withImage(100);
   const path = uri("/document.ptica");
   const bytes = saveDocument(small.deck, small.images);
@@ -305,6 +305,8 @@ it("leaves the history unchanged when the session rejects the changed file", asy
   doc.onRestore = () => {};
   expect(doc.captureHistory()).toEqual(before);
   expect(doc.isDirty).toBe(false);
+  // The change on disk is still reported.
+  await expect(doc.save()).rejects.toThrow("changed externally");
   edits[1]!.undo();
   expect(doc.data.deck.slides[0]!.notes).toBe("first");
 });
@@ -373,4 +375,65 @@ it("opens a backup or a renamed document's history when the file cannot be read"
   expect(load).not.toHaveBeenCalled();
   expect(renamed.data).toBe(doc.data);
   expect(renamed.isDirty).toBe(true);
+});
+
+it("drops the versions that redo would return to when it reads a changed file, and reports the saved state", async () => {
+  const { doc, edits, changed, files, path } = await setup();
+  await doc.save();
+  doc.edit(changed("edited"), {});
+  edits[0]!.undo();
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  const dirty: boolean[] = [];
+  doc.onRestore = () => dirty.push(doc.isDirty);
+  await doc.reload();
+  expect(dirty).toEqual([false]);
+  // Redo would bring back a version made from the content before the change on disk.
+  edits[0]!.redo();
+  expect(doc.data.deck.slides[0]!.notes).toBe("from Git");
+  expect(doc.isDirty).toBe(false);
+});
+
+it("returns to the saved version of a renamed document after a later save", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("saved"), {});
+  await doc.save();
+  doc.edit(changed("unsaved"), {});
+  const history = doc.captureHistory();
+  const renamed = await SlideDocument.open(uri("/renamed.ptica"), files.get(path.toString())!, storage, archiveFormat(), { history });
+  files.set("/renamed.ptica", files.get(path.toString())!);
+  await renamed.save();
+  for (const index of [2, 1, 0]) renamed.historyEdit(history, index).undo();
+  expect(renamed.data.deck.slides[0]!.notes).toBe("saved");
+  expect(renamed.isDirty).toBe(true);
+});
+
+it("lets edits on their way reach the document before it reads a changed file, and waits when asked", async () => {
+  const { doc, changed, files, path } = await setup();
+  const prepare = vi.fn(async () => true);
+  // A file that has the saved bytes is not a change.
+  await doc.reload(prepare);
+  expect(prepare).not.toHaveBeenCalled();
+  files.set(path.toString(), saveDocument(changed("from Git"), {}));
+  expect(await doc.reload(async () => false)).toBe(false);
+  expect(doc.data.deck.slides[0]!.notes).not.toBe("from Git");
+  expect(
+    await doc.reload(async () => {
+      doc.edit(changed("typed"), {});
+      return true;
+    }),
+  ).toBe(true);
+  expect(doc.data.deck.slides[0]!.notes).toBe("typed");
+  expect(doc.isDirty).toBe(true);
+});
+
+it("does not save a file larger than the extension opens", async () => {
+  const { files, storage, path } = await setup();
+  const { deck, images } = withImage(3000);
+  const bytes = saveDocument(deck, images);
+  files.set(path.toString(), bytes);
+  const doc = await SlideDocument.open(path, bytes, storage, limitSavedFile(archiveFormat(), 2000));
+  doc.edit(structuredClone(deck), images);
+  await expect(doc.save()).rejects.toThrow("at most 100 MiB");
+  expect(files.get(path.toString())).toBe(bytes);
+  expect(doc.isDirty).toBe(true);
 });

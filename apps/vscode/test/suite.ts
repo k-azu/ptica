@@ -1541,6 +1541,11 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("ptica.importPptx", tablePptx, tableArchive);
     const fitted = loadDocument(await readFile(tableArchive.fsPath)).deck;
     assert.ok(fitted.slides[0]!.elements[0]!.frame.cy > lowTable.frame.cy, "取り込み時の最小行高を保存する");
+    // VS Code's save point follows the save of the row heights, so VS Code does not ask to save the document again.
+    const importedTab = vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.input instanceof vscode.TabInputCustom && tab.input.uri.toString() === tableArchive.toString());
+    assert.equal(importedTab?.isDirty, false, "The imported document is saved in VS Code too");
     await vscode.commands.executeCommand("undo");
     await vscode.commands.executeCommand("workbench.action.files.save");
     assert.equal(
@@ -1571,6 +1576,49 @@ export async function run(): Promise<void> {
     for (let i = 0; i < 100 && decodeProject(doc.getText()).slides[0]!.notes !== "Changed on disk"; i++)
       await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual(decodeProject(doc.getText()), fromDisk, "A change on disk appears while the document has no unsaved edits");
+    assert.equal(doc.isDirty, false);
+    await vscode.workspace.fs.writeFile(uri, disk);
+    for (let i = 0; i < 100 && doc.getText() !== valid; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(doc.getText(), valid);
+    // Notes typed just before a change on disk reach the document first and stay unsaved. Undo back to the saved version
+    // then reads the change.
+    let view: Frame | undefined;
+    for (let i = 0; i < 40 && !view; i++) {
+      for (const context of browser.contexts())
+        for (const page of context.pages())
+          for (const candidate of page.frames())
+            if (
+              !view &&
+              (await candidate
+                .locator("#app.ptica-editor")
+                .count()
+                .catch(() => 0))
+            )
+              view = candidate;
+      if (!view) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(view);
+    if (!(await view.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
+      await view.getByRole("button", { name: "プロパティの表示切替" }).click();
+    await view.getByRole("tab", { name: "ノート", exact: true }).click();
+    const typedReloads = doc.reloads;
+    await view.getByLabel("発表者ノート本文").fill("Typed before the change on disk");
+    const afterTyping = decodeProject(valid);
+    afterTyping.slides[0]!.notes = "Changed on disk after typing";
+    await vscode.workspace.fs.writeFile(uri, saveDocument(afterTyping, loadDocument(disk).images));
+    await doc.reloaded(typedReloads);
+    assert.ok(
+      decodeProject(doc.getText()).slides.some((slide) => slide.notes === "Typed before the change on disk"),
+      "Typing in the view is not lost to a change on disk",
+    );
+    assert.ok(doc.isDirty);
+    for (let i = 0; i < 5 && doc.isDirty; i++) {
+      await vscode.commands.executeCommand("undo");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    for (let i = 0; i < 100 && decodeProject(doc.getText()).slides[0]!.notes !== afterTyping.slides[0]!.notes; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(decodeProject(doc.getText()), afterTyping, "Undo back to the saved version reads the change on disk");
     assert.equal(doc.isDirty, false);
     await vscode.workspace.fs.writeFile(uri, disk);
     for (let i = 0; i < 100 && doc.getText() !== valid; i++) await new Promise((resolve) => setTimeout(resolve, 100));

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DocumentData } from "@ptica/extension-office/document";
 import type { Uri } from "vscode";
-import { assetFile, decodeProjectFile, encodeProject } from "./project.ts";
+import { assetFile, decodeProjectFile, encodeProject, projectImages } from "./project.ts";
 import { type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, sameBytes } from "./slide-document.ts";
 
 /** Files next to a .ptica.json document, by their paths from the folder of the document. */
@@ -36,6 +36,19 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_F
         known.set(asset.id, { folder: folder(uri), path, bytes: data });
       }
       return { deck, images };
+    },
+    // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
+    // so that the file opens again. Existing files are not replaced.
+    async adopt(uri, bytes, saved) {
+      const paths = projectImages(new TextDecoder().decode(bytes));
+      for (const asset of saved.deck.assets) {
+        const data = saved.images[asset.id];
+        if (!data?.length) continue;
+        const path = paths[asset.id] ?? assetFile(asset.id);
+        if (!(await files.exists(uri, path))) await files.write(uri, path, data);
+        else if (path === assetFile(asset.id) && !sameBytes(await files.read(uri, path), data)) continue;
+        known.set(asset.id, { folder: folder(uri), path, bytes: data });
+      }
     },
     async save(uri, data) {
       const paths: Record<string, string> = Object.create(null);

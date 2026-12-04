@@ -189,3 +189,23 @@ it("parses the text of a .ptica.json file once to open it", async () => {
     parse.mockRestore();
   }
 });
+
+it("writes the images of a document moved to another folder, so that its file opens there", async () => {
+  const { doc, files, storage, assets, path, legacy, hashed } = await setup();
+  const history = doc.captureHistory();
+  const target = uri("/other/deck.ptica.json");
+  files.set(target.path, files.get(path.path)!);
+  const moved = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets), { history });
+  expect(moved.isDirty).toBe(false);
+  expect(files.get("/other/assets/legacy.bin")).toBe(legacy);
+  expect(files.get(`/other/${sha(hashed)}`)).toBe(hashed);
+  const reopened = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets));
+  expect([...reopened.data.images.legacy!, ...reopened.data.images.hashed!]).toEqual([1, 2]);
+  // A rename in the same folder writes nothing, and a file of another image under the older name is not replaced.
+  assets.write.mockClear();
+  const other = new Uint8Array([9]);
+  files.set("/slides/assets/legacy.bin", other);
+  await SlideDocument.open(uri("/slides/renamed.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
+  expect(assets.write).not.toHaveBeenCalled();
+  expect(files.get("/slides/assets/legacy.bin")).toBe(other);
+});

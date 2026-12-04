@@ -77,7 +77,21 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     }
     assert.equal(saved.deck.slides[0]!.notes, "Unsaved before the move");
     assert.deepEqual(new Uint8Array(saved.images.photo!), png, `${suffix}: the moved document saves its images`);
+
+    // A document without unsaved edits that moves away from its images writes them next to it, so that it opens again.
+    const clean = vscode.Uri.joinPath(root, `clean-${kind}`, `資料${suffix}`);
+    await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(clean, ".."));
+    const moveClean = new vscode.WorkspaceEdit();
+    moveClean.renameFile(alone, clean);
+    assert.ok(await vscode.workspace.applyEdit(moveClean));
+    assert.equal((await open(clean)).isDirty, false);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("vscode.openWith", clean, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");
+    const reopened = await open(clean);
+    assert.equal(decodeProject(reopened.getText()).slides[0]!.notes, "Unsaved before the move", `${suffix}: the moved file opens again`);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
-  console.log("VS Code: renaming a folder and moving a file away from its images keep unsaved edits, and saving writes the images");
+  console.log(
+    "VS Code: renaming a folder and moving a file away from its images keep unsaved edits, saving writes the images, and a moved file opens again",
+  );
 }

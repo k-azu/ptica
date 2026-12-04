@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
-import { saveDocument } from "@ptica/extension-office/document";
+import { DEFAULT_MAX_DOCUMENT_BYTES, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   customElements,
@@ -32,7 +32,15 @@ import { decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import type { Reply, Request, Snapshot } from "./protocol.ts";
 import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
-import { archiveFormat, type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, SlideDocument, type SlideHistory } from "./slide-document.ts";
+import {
+  archiveFormat,
+  type DocumentFormat,
+  limitSavedFile,
+  MAX_DOCUMENT_FILE_BYTES,
+  SlideDocument,
+  type SlideHistory,
+  sameBytes,
+} from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
@@ -308,8 +316,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       );
     }),
   );
-  const read = async (path: vscode.Uri) => {
-    if ((await vscode.workspace.fs.stat(path)).size > MAX_DOCUMENT_FILE_BYTES) throw new Error("Document files must be at most 100 MiB.");
+  const read = async (path: vscode.Uri, limit = MAX_DOCUMENT_FILE_BYTES) => {
+    if ((await vscode.workspace.fs.stat(path)).size > limit) throw new Error(`Document files must be at most ${limit / 1024 / 1024} MiB.`);
     return vscode.workspace.fs.readFile(path);
   };
   const storage = {
@@ -331,6 +339,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       openCustomDocument: async (uri, openContext) => {
         let transferred = renamedDocuments.get(uri.toString());
         renamedDocuments.delete(uri.toString());
+        const bytes = await read(uri);
+        // A history is handed over only when the renamed file is the one it was captured from.
+        if (transferred && !sameBytes(bytes, transferred.history.disk)) transferred = undefined;
         if (transferred) {
           try {
             await vscode.workspace.fs.stat(transferred.source);
@@ -339,8 +350,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
           }
         }
-        const document = await SlideDocument.open(uri, await read(uri), storage, format(), {
-          backup: openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId)) : undefined,
+        const document = await SlideDocument.open(uri, bytes, storage, format(), {
+          // A backup is a .ptica archive with the images of a .ptica.json document, up to the limit of archives.
+          backup: openContext.backupId ? await read(vscode.Uri.parse(openContext.backupId), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
           history: transferred?.history,
         });
         if (transferred) restoringHistories.set(document, transferred.history);
@@ -352,11 +364,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           model.autoSave?.changed();
         };
         document.onRestore = (data) => {
-          postFileState(model);
-          model.autoSave?.changed();
+          // A version that the session rejects is not reported to the view.
           const baseVersion = model.session.editor.version;
           const operations = model.session.ingest(data.deck);
           model.images = data.images;
+          postFileState(model);
+          model.autoSave?.changed();
           if (!operations.length) {
             broadcast(model);
             return;
@@ -375,19 +388,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         // VS Code does not watch the file of a custom document. Changes on disk, such as from Git, appear while the
         // document has no unsaved edits.
         const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, ".."), "*"));
+        // Another program may write the file in several steps, so the file is read once it has not changed for a moment, and
+        // a file that cannot be read is tried once more before the error is shown.
+        let waiting: ReturnType<typeof setTimeout> | undefined;
+        const readChanged = async (retry: boolean) => {
+          try {
+            // When the file differs from the saved version, edits still in the view reach the document first, so that
+            // they count as unsaved. During IME composition, the file is read later. The view is not asked after the
+            // extension's own saves.
+            const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready"));
+            if (!(await document.reload(settle))) {
+              waiting = setTimeout(() => void readChanged(retry), 1000);
+              return;
+            }
+            postFileState(model);
+          } catch (error) {
+            if (retry) {
+              waiting = setTimeout(() => void readChanged(false), 1000);
+              return;
+            }
+            showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
+          }
+          reloads.set(document, (reloads.get(document) ?? 0) + 1);
+        };
         const reload = (changed: vscode.Uri) => {
           if (changed.toString() !== uri.toString()) return;
-          void document
-            .reload()
-            .catch((error: unknown) => {
-              showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
-            })
-            .finally(() => reloads.set(document, (reloads.get(document) ?? 0) + 1));
+          clearTimeout(waiting);
+          waiting = setTimeout(() => void readChanged(true), 300);
         };
         watcher.onDidChange(reload);
         watcher.onDidCreate(reload);
         document.onChangedOnDisk = () => reload(uri);
         document.onDispose = () => {
+          clearTimeout(waiting);
           watcher.dispose();
           model.autoSave?.dispose();
           if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
@@ -476,7 +509,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     },
   };
   for (const [viewType, format] of [
-    ["ptica.archive", () => archiveFormat()],
+    ["ptica.archive", () => limitSavedFile(archiveFormat())],
     ["ptica.editor", () => projectFormat(projectFiles)],
   ] as const)
     context.subscriptions.push(
@@ -598,7 +631,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       await assertReady(model);
       await model.session.apply(operations, baseVersion);
       broadcast(model);
-      if (!(await model.document.save())) throw new Error("Could not save the imported table row heights.");
+      // Through VS Code, so that its save point follows.
+      if (!(await vscode.workspace.save(target))) throw new Error("Could not save the imported table row heights.");
     }
     if (!result.diagnostics.length) {
       void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
