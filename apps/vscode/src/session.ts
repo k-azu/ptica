@@ -21,6 +21,13 @@ export class DocumentSession {
   readonly editor: Editor;
   readonly tools: DeckTools;
   #writing: Deck | null = null;
+  /**
+   * Decks that the Editor checked, with the Editor's own version of each: the deck the session was created with and
+   * the versions the session wrote. VS Code's undo of a .ptica document passes them back to ingest, which takes in the
+   * Editor's version without checking the whole document again. The Editor's version of the deck it was created with
+   * is its own copy, which shares the unchanged slides with later versions. The host does not change these decks.
+   */
+  readonly #checked = new WeakMap<Deck, Deck>();
   #locked = false;
   readonly #prepared = new WeakMap<
     Proposal,
@@ -39,6 +46,7 @@ export class DocumentSession {
     this.write = write;
     this.sdk = documentSdk();
     this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
+    this.#checked.set(deck, this.editor.deck);
     this.tools = createDeckTools(this.editor, {
       ...(options.acceptAsset ? { acceptAsset: options.acceptAsset } : {}),
       ...(options.proposalId ? { proposalId: options.proposalId } : {}),
@@ -46,14 +54,18 @@ export class DocumentSession {
   }
   /**
    * Bring the Editor to a document changed outside it, such as by VS Code's undo or an edit of the JSON text. The
-   * document is checked once here. The Editor checks the operations that change it, with their extension data and
-   * drawing view, and keeps its checked slides where the document did not change them. Unchanged parts of a restored
-   * version are the same objects as in the Editor, so comparing them takes no time.
+   * document is checked once here, unless the session was created with it or wrote it. The Editor checks the
+   * operations that change it, with their extension data and drawing view, and keeps its checked slides where the
+   * document did not change them. Unchanged parts of a restored version are the same objects as in the Editor, so
+   * comparing them takes no time.
    */
   ingest(deck: Deck): readonly Operation[] {
-    const errors = validateDeck(deck).filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
-    deck = this.editor.extensions.prepare(storeDocument(this.sdk, deck, { validate: false }));
+    const checked = this.#checked.get(deck);
+    if (!checked) {
+      const errors = validateDeck(deck).filter((d) => d.severity === "error");
+      if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
+    }
+    deck = this.editor.extensions.prepare(storeDocument(this.sdk, checked ?? deck, { validate: false }));
     if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
     let operations: readonly Operation[] = [];
     const off = this.editor.subscribe((event) => {
@@ -131,6 +143,7 @@ export class DocumentSession {
     const version = this.editor.version;
     try {
       this.#writing = proposal.preview;
+      this.#checked.set(proposal.preview, proposal.preview);
       if (!(await this.write(proposal.preview))) throw new Error("Could not write the document.");
       if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
       const result = this.editor.accept(proposal);
