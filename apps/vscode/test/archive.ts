@@ -106,6 +106,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
   await checkImportBesideOtherEditor(root);
+  await checkImportOverOpenDocument(root);
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
 }
 
@@ -113,6 +114,26 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
  * Import PPTX saves the row heights of its tables through the same check as the save button. VS Code would also save
  * another editor of the file, such as a hex editor with its own copy, so the save stops while one is open.
  */
+/** An import over a document open in the slide editor would leave the document with its version. */
+async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const imported = createEmptyDeck();
+  imported.slides.push(createSlide("imported-slide"));
+  const pptx = vscode.Uri.joinPath(root, "over-open.pptx");
+  const target = vscode.Uri.joinPath(root, "slides", "over-open.ptica");
+  await vscode.workspace.fs.writeFile(pptx, exportPptx(imported).data);
+  const open = createEmptyDeck();
+  open.slides.push(createSlide("open-slide"));
+  const bytes = saveDocument(open, {});
+  await vscode.workspace.fs.writeFile(target, bytes);
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
+  assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an import over an open document is refused");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the open document stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+}
+
 async function checkImportBesideOtherEditor(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const deck = createEmptyDeck();

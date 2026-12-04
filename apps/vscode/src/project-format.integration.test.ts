@@ -184,6 +184,31 @@ it("keeps the line breaks and the byte order mark of the file, as a text editor 
   expect(new TextDecoder().decode(plain)).not.toContain("\r");
 });
 
+it("reports a text over the limit before it builds its line breaks, and a text longer than a string can be", async () => {
+  const { files, storage, assets, path, text } = await setup();
+  const windows = new TextEncoder().encode(text.replaceAll("\n", "\r\n"));
+  files.set(path.path, windows);
+  // The text fits with line feeds but not with its line breaks.
+  const doc = await SlideDocument.open(path, windows, storage, projectFormat(assets, text.length + 8));
+  doc.edit(structuredClone(doc.data.deck), doc.data.images);
+  const replaceAll = vi.spyOn(String.prototype, "replaceAll");
+  try {
+    await expect(doc.save()).rejects.toThrow("must be at most");
+    expect(replaceAll).not.toHaveBeenCalled();
+  } finally {
+    replaceAll.mockRestore();
+  }
+  const stringify = vi.spyOn(JSON, "stringify").mockImplementationOnce(() => {
+    throw new RangeError("Invalid string length");
+  });
+  try {
+    await expect(doc.save()).rejects.toThrow("must be at most");
+  } finally {
+    stringify.mockRestore();
+  }
+  expect(files.get(path.path)).toBe(windows);
+});
+
 it("reads the file and its images again on revert", async () => {
   const { doc, files, path } = await setup();
   doc.onRestore = vi.fn();

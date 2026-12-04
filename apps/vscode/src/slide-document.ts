@@ -662,11 +662,20 @@ export class SlideDocument implements CustomDocument {
   }
   async backup(destination: Uri, token?: CancellationToken): Promise<CustomDocumentBackup> {
     this.#cancel(token);
-    const data = this.#data;
+    // The version with the file and the changes on disk it was compared with, between saves and reads, so that a backup
+    // taken during a save records the file that the save writes.
+    let data!: DocumentData;
+    let disk!: Uint8Array;
+    let outdated = false;
+    await this.#serialize(async () => {
+      data = this.#data;
+      disk = this.#disk;
+      outdated = this.#outdated.has(data);
+    });
+    this.#cancel(token);
     const payload = (await this.#format.backup?.(this.uri, data).catch(() => undefined)) ?? saveDocument(data.deck, data.images);
-    const disk = this.#disk;
     if (this.#diskHash?.bytes !== disk) this.#diskHash = { bytes: disk, hash: sha256(disk) };
-    const header: BackupHeader = { disk: this.#diskHash.hash, outdated: this.#outdated.has(data) };
+    const header: BackupHeader = { disk: this.#diskHash.hash, outdated };
     const json = new TextEncoder().encode(JSON.stringify(header));
     // VS Code asks to save the document when it closes, instead of writing a backup that would not be restored.
     if (backupLength(json, payload) > MAX_BACKUP_BYTES) throw new Error("The unsaved edits are too large to back up. Save the document.");

@@ -261,7 +261,19 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
       if (path !== assetFile(asset.id)) paths[asset.id] = path;
     }
     // A string in JSON holds no line breaks of its own, so each one in the text is between values.
-    const json = encodeProject(data.deck, paths);
+    let json: string;
+    try {
+      json = encodeProject(data.deck, paths);
+    } catch (error) {
+      // A text longer than JavaScript strings can be is over the limit.
+      if (error instanceof RangeError && /string length/i.test(error.message)) checkFileSize(Number.POSITIVE_INFINITY, maxTextBytes);
+      throw error;
+    }
+    // UTF-8 takes a byte or more for each character, so a text over the limit is reported before its line breaks are
+    // written, which could make it longer than a string can be.
+    let breaks = 0;
+    if (lineBreak !== "\n") for (let index = json.indexOf("\n"); index >= 0; index = json.indexOf("\n", index + 1)) breaks++;
+    checkFileSize(json.length + breaks * (lineBreak.length - 1) + (byteOrderMark ? 1 : 0), maxTextBytes);
     const text = new TextEncoder().encode(
       `${byteOrderMark ? "\uFEFF" : ""}${lineBreak === "\n" ? json : json.replaceAll("\n", lineBreak)}`,
     );

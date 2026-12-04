@@ -21,6 +21,7 @@ import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
 import { loadDocumentSource } from "./document-source.ts";
 import { documentExtensions, needsCustomSnapshot } from "./extensions.ts";
+import { FileChangeReader } from "./file-change-reader.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import type { ImportedImage } from "./image-paths.ts";
 import { readWorkspaceImage } from "./image-source.ts";
@@ -506,23 +507,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 if (model.panels.size) await requestView(model, "flush").catch(() => {});
                 // VS Code checks the new path before it asks the extension, so a file there is one that the rename replaces.
                 const document = model.document;
-                const entry = {
-                  // A save during the rename no longer writes a file at the old path.
-                  history: await document.captureSettledHistory(target),
+                const otherFormat = !target.path.toLowerCase().endsWith(document.extension);
+                // A save during the rename no longer writes a file at the old path. The history waits for the saves
+                // that have started, also for a document renamed to another format.
+                const history = await document.captureSettledHistory(otherFormat ? undefined : target);
+                // A document renamed to another format opens from its file, in another editor.
+                if (otherFormat) {
+                  if (document.isDirty) throw new Error(`${target.path.split("/").pop()} is not a ${document.extension} file.`);
+                  continue;
+                }
+                movedAway.add(document);
+                keepRenamed(target.toString(), {
+                  history,
                   document,
                   source: document.uri,
                   viewType: viewTypeOf(document),
                   confirmed: false,
                   // A renamed folder takes the images with the file.
                   adopt: document.extension === ".ptica.json" && key === source && parentOf(key) !== parentOf(target.toString()),
-                };
-                movedAway.add(document);
-                // A document renamed to another format opens from its file, in another editor.
-                if (!target.path.toLowerCase().endsWith(document.extension)) {
-                  if (document.isDirty) throw new Error(`${target.path.split("/").pop()} is not a ${document.extension} file.`);
-                  continue;
-                }
-                keepRenamed(target.toString(), entry);
+                });
               } catch (error) {
                 // The other documents are still handed over.
                 showError(
@@ -646,46 +649,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const watchers = [vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"))];
         if (documentFormat.extension === ".ptica.json")
           watchers.push(vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(folder, "assets"), "*")));
-        // Another program may write the file in several steps, so the file is read once it has not changed for a moment, and
-        // a file that cannot be read is tried once more before the error is shown.
-        let waiting: ReturnType<typeof setTimeout> | undefined;
-        let disposed = false;
         // Images that changed, which the document reads again when it uses them.
         const changedImages: vscode.Uri[] = [];
         // The error of a failed read is shown once until the file changes again.
         let reported = false;
-        const readChanged = async (retry: boolean) => {
-          if (disposed) return;
-          try {
+        const finished = () => reloads.set(document, (reloads.get(document) ?? 0) + 1);
+        const reader = new FileChangeReader(
+          async () => {
             // When the file differs from the saved version, edits still in the view reach the document first, so that
             // they count as unsaved. During IME composition, the file is read later. The view is not asked after the
             // extension's own saves.
             // A view that does not answer is asked again later.
             const settle = async () => !model.panels.size || Boolean(await requestView(model, "auto_save_ready").catch(() => false));
-            // The document keeps the changes it has checked.
-            if (!(await document.reload(settle, changedImages.splice(0)))) {
-              if (!disposed) waiting = setTimeout(() => void readChanged(retry), 1000);
-              return;
-            }
+            // The document keeps the changes until it has checked them.
+            if (!(await document.reload(settle, changedImages.splice(0)))) return false;
             postFileState(model);
-          } catch (error) {
-            if (disposed) return;
-            if (retry) {
-              waiting = setTimeout(() => void readChanged(false), 1000);
-              return;
-            }
+            finished();
+            return true;
+          },
+          (error) => {
             if (!reported) showError(new Error(`Cannot read the changed file: ${error instanceof Error ? error.message : String(error)}`));
             reported = true;
-          }
-          reloads.set(document, (reloads.get(document) ?? 0) + 1);
-        };
+            finished();
+          },
+        );
         const reload = (changed: vscode.Uri) => {
           // A change to an image also reads a file that could not be read for want of it.
           if (changed.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`)) changedImages.push(changed);
           else if (changed.toString() === uri.toString()) reported = false;
           else return;
-          clearTimeout(waiting);
-          waiting = setTimeout(() => void readChanged(true), 300);
+          reader.changed();
         };
         for (const watcher of watchers) {
           watcher.onDidChange(reload);
@@ -698,8 +691,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           // before the document at the new path opens.
           if (movedAway.has(document))
             for (const entry of renamedDocuments.values()) if (entry.document === document) entry.history = document.captureHistory();
-          disposed = true;
-          clearTimeout(waiting);
+          reader.dispose();
           for (const watcher of watchers) watcher.dispose();
           model.autoSave?.dispose();
           if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
@@ -954,6 +946,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             filters: { "Ptica (embedded images)": ["ptica"] },
           });
     if (!target) return;
+    // The open document would keep its version, and its unsaved edits would meet the imported file.
+    if (documents.has(target.toString()))
+      throw new Error(`${target.path.split("/").pop()} is open in an editor. Close it, or import into another file.`);
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;

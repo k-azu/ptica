@@ -502,6 +502,34 @@ it("reports a save of a backup made before the file changed on disk, as a text e
   expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("unsaved");
 });
 
+it("backs up a save that is writing the file with the file it writes", async () => {
+  const { doc, changed, files, path, storage } = await setup();
+  doc.edit(changed("saved"), {});
+  const write = storage.write.getMockImplementation()!;
+  let finish: (() => void) | undefined;
+  storage.write.mockImplementationOnce(async (key, value) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await write(key, value);
+  });
+  const saving = doc.save();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  const backingUp = doc.backup(uri("/backup"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  finish!();
+  await saving;
+  await backingUp;
+  // VS Code exited before it deleted the backup of the saved document.
+  const restored = await SlideDocument.open(path, files.get(path.toString())!, storage, archiveFormat(), {
+    backup: files.get("/backup")!,
+  });
+  expect(restored.data.deck.slides[0]!.notes).toBe("saved");
+  restored.edit(changed("after"), {});
+  await restored.save();
+  expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("after");
+});
+
 it("opens a backup or a renamed document's history when the file cannot be read", async () => {
   const { doc, changed, files, path, storage } = await setup();
   doc.edit(changed("unsaved"), {});

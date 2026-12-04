@@ -464,6 +464,31 @@ async function checkEditsDuringRename(root: vscode.Uri): Promise<void> {
     "Unsaved after a failed rename",
   );
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // A rename to another format that fails leaves the document at its path too.
+  const plain = vscode.Uri.joinPath(root, "during", "stuck.json");
+  await vscode.commands.executeCommand("vscode.openWith", stuck, "ptica.editor");
+  const reopened = await open(stuck);
+  const blockingOther = vscode.workspace.onWillRenameFiles((event) => {
+    if (event.files.some(({ oldUri }) => oldUri.toString() === stuck.toString()))
+      event.waitUntil(Promise.resolve(vscode.workspace.fs.writeFile(plain, new TextEncoder().encode("{}"))));
+  });
+  try {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(stuck, plain);
+    assert.equal(await vscode.workspace.applyEdit(edit), false, "VS Code does not move the file over the one at the new path");
+  } finally {
+    blockingOther.dispose();
+  }
+  setNotes(reopened, "Unsaved after a failed rename to another format");
+  await pause(300);
+  await vscode.workspace.fs.delete(stuck);
+  assert.equal(await reopened.save(), true, "a save after a failed rename to another format writes the file again");
+  assert.equal(
+    decodeProject(new TextDecoder().decode(await vscode.workspace.fs.readFile(stuck))).slides[0]!.notes,
+    "Unsaved after a failed rename to another format",
+  );
+  await vscode.workspace.fs.delete(plain);
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
   const locked = vscode.Uri.joinPath(root, "during", "locked.ptica.json");
   const moved = vscode.Uri.joinPath(root, "during", "moved.ptica.json");
