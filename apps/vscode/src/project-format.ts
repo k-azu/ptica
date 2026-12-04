@@ -76,9 +76,11 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_PROJECT_TE
   return {
     extension: ".ptica.json",
     maxFileBytes: maxTextBytes,
-    load: (uri, bytes) => {
+    // The line breaks of a file that cannot be read are not kept.
+    load: async (uri, bytes) => {
+      const data = await read(uri, bytes);
       remember(bytes);
-      return read(uri, bytes);
+      return data;
     },
     // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
     // so that the file opens again. Existing files are not replaced. A file under the older name that holds another

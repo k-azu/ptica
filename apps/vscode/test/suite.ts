@@ -35,6 +35,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkFolderRenameWhileBusy, checkMoves } from "./moves.ts";
+import { checkSavePoint } from "./save-point.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
@@ -518,27 +519,29 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
       await vscode.window.showTextDocument(otherEditor.document);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
       if (suffix === ".ptica.json") {
-        // A text editor of the same file holds another copy. VS Code saves it with the slides, so its unsaved changes
-        // stop the save instead of being written over them.
+        // A text editor of the same file holds another copy. VS Code saves it with the slides, also without unsaved
+        // changes, so an open text editor stops the save.
+        const api = await testApi();
+        const deck = decodeProject(api.document(nextPath)!.text);
+        deck.slides[0]!.notes = "Edited while a text editor is open";
+        api.replaceDocument(nextPath, deck);
+        assert.ok(api.document(nextPath)!.dirty);
         const text = await vscode.window.showTextDocument(nextPath, { viewColumn: vscode.ViewColumn.Beside, preview: false });
-        await text.edit((edit) => edit.insert(new vscode.Position(0, 0), " "));
         const before = await vscode.workspace.fs.readFile(nextPath);
         await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
         await new Promise((resolve) => setTimeout(resolve, 1000));
-        assert.deepEqual(
-          await vscode.workspace.fs.readFile(nextPath),
-          before,
-          "The slide save does not write a text editor's unsaved changes",
-        );
-        assert.ok(text.document.isDirty);
-        await vscode.window.showTextDocument(text.document);
-        await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+        assert.deepEqual(await vscode.workspace.fs.readFile(nextPath), before, "The slide save does not write while a text editor is open");
+        assert.ok(api.document(nextPath)?.dirty, "The slides stay unsaved");
+        const textTab = vscode.window.tabGroups.all
+          .flatMap((group) => group.tabs)
+          .find(({ input }) => input instanceof vscode.TabInputText && input.uri.toString() === text.document.uri.toString());
+        assert.ok(textTab && (await vscode.window.tabGroups.close(textTab)));
         // Closing the text editor leaves its group. The next documents open in one group, wide enough to show their save
         // state.
         await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
+        await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.editor");
       }
       await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
-      // The view may stay narrow after the editor beside it closes.
       await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
       const cleanName = `${nextName}-保存済み`;
       await frame.getByRole("button", { name: "文書名を変更" }).click();
@@ -582,6 +585,7 @@ export async function run(): Promise<void> {
       await checkRename(root, browser);
       await checkMoves(root);
       await checkFolderRenameWhileBusy(root, browser);
+      await checkSavePoint(root);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "archive") {
@@ -1889,6 +1893,7 @@ export async function run(): Promise<void> {
     await checkRename(root, browser);
     await checkMoves(root);
     await checkFolderRenameWhileBusy(root, browser);
+    await checkSavePoint(root);
   } finally {
     await browser.close();
   }

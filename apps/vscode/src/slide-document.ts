@@ -130,6 +130,12 @@ export class SlideDocument implements CustomDocument {
   onRestore: (data: DocumentData) => void = () => {};
   /** Called when undo or redo returns to the saved version after the file changed on disk, so that it can be read again. */
   onChangedOnDisk: () => void = () => {};
+  /**
+   * Called after an edit that drops the save point. VS Code keeps the position of its save point when it drops the edits
+   * after the current one, so a later edit at that position would show the document as saved. The extension tells VS
+   * Code that the document stays unsaved until a save or a revert.
+   */
+  onSavePointDropped: () => void = () => {};
   onDispose: () => void = () => {};
 
   /**
@@ -247,9 +253,11 @@ export class SlideDocument implements CustomDocument {
     const beforeIndex = this.#index;
     this.#states.splice(++this.#index, Infinity, next);
     // VS Code drops the edits after the current one, including a save point among them.
-    if (this.#savedIndex !== undefined && this.#savedIndex >= this.#index) this.#savedIndex = undefined;
+    const dropped = this.#savedIndex !== undefined && this.#savedIndex >= this.#index;
+    if (dropped) this.#savedIndex = undefined;
     const nextIndex = this.#index;
     this.onEdit(this.#edit("Edit slides", before, beforeIndex, next, nextIndex));
+    if (dropped) this.onSavePointDropped();
   }
   #edit(label: string, before: DocumentData, beforeIndex: number, next: DocumentData, nextIndex: number): SlideEdit {
     const move = (data: DocumentData, index: number) => {
@@ -286,15 +294,15 @@ export class SlideDocument implements CustomDocument {
   }
   /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   /**
-   * The history and the bytes of the file, taken between saves, so that a save does not write the file between them. A
-   * renamed document uses the bytes to check that the file at its new path is the one renamed.
+   * The history after the saves and reads that have started, taken between them, so that its saved version and bytes
+   * are the ones in the file unless another program changed it.
    */
-  async captureFile(): Promise<{ history: SlideHistory; file: Uint8Array }> {
-    let result: { history: SlideHistory; file: Uint8Array } | undefined;
+  async captureSettledHistory(): Promise<SlideHistory> {
+    let history: SlideHistory | undefined;
     await this.#serialize(async () => {
-      result = { file: await this.#storage.read(this.uri, this.#maxFileBytes), history: this.captureHistory() };
+      history = this.captureHistory();
     });
-    return result!;
+    return history!;
   }
   captureHistory(): SlideHistory {
     return {

@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import * as vscode from "vscode";
+import { decodeProject, encodeProject } from "../src/project.ts";
+import { createJsonDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+
+/**
+ * VS Code keeps the position of its save point when an edit drops the edits after the current one, so a later edit at
+ * that position made VS Code show a document with unsaved edits as saved. A revert that fails keeps the document unsaved
+ * too.
+ */
+export async function checkSavePoint(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const uri = vscode.Uri.joinPath(root, "save-point", "deck.ptica.json");
+  await createJsonDocument(uri);
+  for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  const doc = new ScenarioDocument(api, uri);
+  const tab = () =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+  const waitForTab = async (dirty: boolean) => {
+    for (let i = 0; i < 100 && tab()?.isDirty !== dirty; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    return tab()?.isDirty;
+  };
+  // VS Code takes the edits that the extension reports a moment later, and the tab shows the state before until then.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+  const edit = async (notes: string) => {
+    const deck = decodeProject(doc.getText());
+    deck.slides[0]!.notes = notes;
+    doc.replace(encodeProject(deck));
+    await settle();
+  };
+  await edit("A");
+  await edit("B");
+  assert.ok(await doc.save());
+  await vscode.commands.executeCommand("undo");
+  await vscode.commands.executeCommand("undo");
+  assert.equal(decodeProject(doc.getText()).slides[0]!.notes, "");
+  await edit("C");
+  await edit("D");
+  // D is at the position of the save point that VS Code kept.
+  assert.equal(tab()?.isDirty, true, "VS Code shows a document with unsaved edits as unsaved");
+  assert.ok(doc.isDirty);
+
+  // A file that cannot be read makes the revert fail, and the edits stay unsaved.
+  const saved = await vscode.workspace.fs.readFile(uri);
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode("{"));
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(decodeProject(doc.getText()).slides[0]!.notes, "D");
+  assert.equal(await waitForTab(true), true, "VS Code keeps a document unsaved when its revert fails");
+  await vscode.workspace.fs.writeFile(uri, saved);
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  assert.equal(await waitForTab(false), false);
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  console.log("VS Code: a document stays unsaved at the position of a dropped save point and after a failed revert");
+}

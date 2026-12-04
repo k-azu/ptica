@@ -526,7 +526,7 @@ it("does not hold up a save while it waits for edits on their way, and checks th
   expect(doc.isDirty).toBe(true);
 });
 
-it("takes the history of a renamed document and the bytes of its file after a save that has started", async () => {
+it("takes the history of a renamed document after a save that has started", async () => {
   const { doc, changed, storage, files, path } = await setup();
   doc.edit(changed("saving"), {});
   let finish!: () => void;
@@ -538,12 +538,11 @@ it("takes the history of a renamed document and the bytes of its file after a sa
   });
   const saving = doc.save();
   await vi.waitFor(() => expect(finish).toBeDefined());
-  const capturing = doc.captureFile();
+  const capturing = doc.captureSettledHistory();
   finish();
   await saving;
-  const { history, file } = await capturing;
-  expect(file).toBe(files.get(path.toString()));
-  expect(history.disk).toBe(file);
+  const history = await capturing;
+  expect(history.disk).toBe(files.get(path.toString()));
   expect(history.saved).toBe(doc.data);
 });
 
@@ -556,6 +555,27 @@ it("leaves a document as it is when its file is deleted on disk", async () => {
   doc.edit(changed("after the delete"), {});
   await doc.save();
   expect(loadDocument(files.get(path.toString())!).deck.slides[0]!.notes).toBe("after the delete");
+});
+
+it("reports an edit that drops the save point, which VS Code keeps at its position", async () => {
+  const { doc, changed, edits } = await setup();
+  const dropped = vi.fn();
+  doc.onSavePointDropped = dropped;
+  doc.edit(changed("A"), {});
+  doc.edit(changed("B"), {});
+  await doc.save();
+  edits[1]!.undo();
+  edits[0]!.undo();
+  doc.edit(changed("C"), {});
+  expect(dropped).toHaveBeenCalledTimes(1);
+  // VS Code is at the position of its old save point after this edit, but the document has unsaved edits.
+  doc.edit(changed("D"), {});
+  expect(doc.isDirty).toBe(true);
+  expect(dropped).toHaveBeenCalledTimes(1);
+  // An edit after the save point keeps it.
+  await doc.save();
+  doc.edit(changed("E"), {});
+  expect(dropped).toHaveBeenCalledTimes(1);
 });
 
 it("reads files up to the limit of their format", async () => {
