@@ -15,54 +15,118 @@ export interface ProjectFiles {
 
 const folder = (uri: Uri) => uri.toString().slice(0, uri.toString().lastIndexOf("/"));
 
+// A backup: this line, the length of a JSON header as a 32-bit big-endian number, the header, the text of the document,
+// and the images that are not in files, in the order the header lists them.
+const BACKUP_MAGIC = new TextEncoder().encode("PTICA JSON BACKUP\n");
+
+function packBackup(text: Uint8Array, images: [string, Uint8Array][]): Uint8Array {
+  const header = new TextEncoder().encode(JSON.stringify({ text: text.length, images: images.map(([id, bytes]) => [id, bytes.length]) }));
+  const parts = [BACKUP_MAGIC, new Uint8Array(4), header, text, ...images.map(([, bytes]) => bytes)];
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  new DataView(parts[1]!.buffer).setUint32(0, header.length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function unpackBackup(bytes: Uint8Array): { text: Uint8Array; images: Record<string, Uint8Array> } {
+  if (bytes.length < BACKUP_MAGIC.length + 4 || BACKUP_MAGIC.some((byte, i) => bytes[i] !== byte))
+    throw new Error("This is not a backup of a .ptica.json document.");
+  let offset = BACKUP_MAGIC.length;
+  const headerLength = new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0);
+  offset += 4;
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(offset, offset + headerLength))) as {
+    text: number;
+    images: [string, number][];
+  };
+  offset += headerLength;
+  const take = (length: number) => {
+    if (!Number.isSafeInteger(length) || length < 0 || offset + length > bytes.length) throw new Error("The backup is incomplete.");
+    offset += length;
+    return bytes.subarray(offset - length, offset);
+  };
+  const text = take(header.text);
+  const images: Record<string, Uint8Array> = Object.create(null);
+  for (const [id, length] of header.images) images[id] = take(length);
+  return { text, images };
+}
+
 /**
  * A .ptica.json file: the document as JSON text, with each image in a file under assets/ next to it. Saving writes the
  * images that are not in the folder yet, named by the SHA-256 of their bytes, and then the text. A file with that name and
  * another size, such as one cut short by an interrupted save, is written again. An image keeps the file it was read from
  * or written to while its bytes stay the same, including the files of older documents named by asset ID. The text is
- * limited to the size of document files the extension reads. The images have no limit. A backup is the text, after
- * the images are written in the same way.
+ * limited to the size of document files the extension reads. The images have no limit. A backup holds the text and
+ * the images that are not in files in the folder, and writes nothing there.
  */
 export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
   // The file of each image read or written, by asset ID.
   const known = new Map<string, { folder: string; path: string; bytes: Uint8Array }>();
   return {
     extension: ".ptica.json",
-    async load(uri, bytes) {
-      const { deck, images: paths } = decodeProjectFile(new TextDecoder().decode(bytes));
-      const images: DocumentData["images"] = Object.create(null);
-      for (const asset of deck.assets) {
-        const path = paths[asset.id] ?? assetFile(asset.id);
-        const data = await files.read(uri, path);
-        if (!data.length) throw new Error(`The image file is empty: ${path}`);
-        images[asset.id] = data;
-        known.set(asset.id, { folder: folder(uri), path, bytes: data });
-      }
-      return { deck, images };
-    },
+    load: (uri, bytes) => read(uri, bytes),
     // A renamed document keeps its images. A document moved to another folder writes the ones its file refers to there,
-    // so that the file opens again. Existing files are not replaced.
+    // so that the file opens again. Existing files are not replaced. A file under the older name that holds another
+    // image makes the document name the file of its own image instead, in a file written again.
     async adopt(uri, bytes, saved) {
       const paths = projectImages(new TextDecoder().decode(bytes));
+      let rename = false;
       for (const asset of saved.deck.assets) {
         const data = saved.images[asset.id];
         if (!data?.length) continue;
         const path = paths[asset.id] ?? assetFile(asset.id);
         const size = await files.size(uri, path);
         if (path === assetFile(asset.id) && size !== undefined) {
-          // A file under the older name may hold another image, and it is not replaced.
-          if (size !== data.length || !sameBytes(await files.read(uri, path), data)) continue;
+          if (size !== data.length || !sameBytes(await files.read(uri, path), data)) {
+            rename = true;
+            continue;
+          }
         } else if (size !== data.length) await files.write(uri, path, data);
         known.set(asset.id, { folder: folder(uri), path, bytes: data });
       }
+      return rename ? write(uri, saved) : undefined;
     },
-    save: (uri, data) => write(uri, data, maxTextBytes),
-    // The text, after the images that are not in the folder yet, as a save writes them. The backup of a large document
-    // then holds no image, and restoring it reads them from the folder.
-    backup: (uri, data) => write(uri, data, Number.POSITIVE_INFINITY),
+    save: (uri, data) => write(uri, data),
+    async backup(uri, data) {
+      const paths: Record<string, string> = Object.create(null);
+      const images: [string, Uint8Array][] = [];
+      for (const asset of data.deck.assets) {
+        const bytes = data.images[asset.id];
+        if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
+        const path = await existingFile(uri, asset.id, bytes);
+        if (!path) images.push([asset.id, bytes]);
+        else if (path !== assetFile(asset.id)) paths[asset.id] = path;
+      }
+      return packBackup(new TextEncoder().encode(encodeProject(data.deck, paths)), images);
+    },
+    async restore(uri, bytes) {
+      const backup = unpackBackup(bytes);
+      return read(uri, backup.text, backup.images);
+    },
   };
 
-  async function write(uri: Uri, data: DocumentData, maxBytes: number): Promise<Uint8Array> {
+  /** The document in the text, with the images in the given ones or in the files the text names. */
+  async function read(uri: Uri, bytes: Uint8Array, given: Record<string, Uint8Array> = {}): Promise<DocumentData> {
+    const { deck, images: paths } = decodeProjectFile(new TextDecoder().decode(bytes));
+    const images: DocumentData["images"] = Object.create(null);
+    for (const asset of deck.assets) {
+      if (Object.hasOwn(given, asset.id)) {
+        images[asset.id] = given[asset.id]!;
+        continue;
+      }
+      const path = paths[asset.id] ?? assetFile(asset.id);
+      const data = await files.read(uri, path);
+      if (!data.length) throw new Error(`The image file is empty: ${path}`);
+      images[asset.id] = data;
+      known.set(asset.id, { folder: folder(uri), path, bytes: data });
+    }
+    return { deck, images };
+  }
+
+  async function write(uri: Uri, data: DocumentData): Promise<Uint8Array> {
     const paths: Record<string, string> = Object.create(null);
     const writes: { path: string; bytes: Uint8Array }[] = [];
     for (const asset of data.deck.assets) {
@@ -77,7 +141,7 @@ export function projectFormat(files: ProjectFiles, maxTextBytes = MAX_DOCUMENT_F
       if (path !== assetFile(asset.id)) paths[asset.id] = path;
     }
     const text = new TextEncoder().encode(encodeProject(data.deck, paths));
-    checkFileSize(text.length, maxBytes);
+    checkFileSize(text.length, maxTextBytes);
     for (const { path, bytes } of writes) await files.write(uri, path, bytes);
     for (const asset of data.deck.assets)
       known.set(asset.id, { folder: folder(uri), path: paths[asset.id] ?? assetFile(asset.id), bytes: data.images[asset.id]! });

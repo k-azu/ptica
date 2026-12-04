@@ -62,6 +62,7 @@ interface OpenDocument {
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }
 const documents = new Map<string, OpenDocument>();
+const sameIgnoringCase = (a: vscode.Uri, b: vscode.Uri) => a.toString().toLowerCase() === b.toString().toLowerCase();
 /** The histories of renamed documents, by the new URI, with the bytes of the file when it was renamed. */
 const renamedDocuments = new Map<string, { history: SlideHistory; source: vscode.Uri; file: Uint8Array }>();
 let requestId = 0;
@@ -309,12 +310,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 // answer, such as during IME composition, keeps its last input.
                 if (model.panels.size) await requestView(model, "flush").catch(() => {});
                 await model.document.settled();
-                try {
-                  await vscode.workspace.fs.stat(target);
-                  continue;
-                } catch (error) {
-                  if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-                }
+                // A rename that changes only the case of the name finds the file itself on a file system that ignores case.
+                if (!sameIgnoringCase(target, model.document.uri))
+                  try {
+                    await vscode.workspace.fs.stat(target);
+                    continue;
+                  } catch (error) {
+                    if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
+                  }
                 movedAway.add(model.document);
                 // A rename that fails leaves the document where it was, and a history that no editor opened is dropped.
                 const document = model.document;
@@ -355,6 +358,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   };
   const storage = {
     read,
+    exists: async (path: vscode.Uri) => {
+      try {
+        await vscode.workspace.fs.stat(path);
+        return true;
+      } catch (error) {
+        if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return false;
+        throw error;
+      }
+    },
     write: async (path: vscode.Uri, bytes: Uint8Array) => {
       await vscode.workspace.fs.writeFile(path, bytes);
     },
@@ -365,17 +377,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   // Both formats open as custom documents: the extension keeps each version and its images, and writes the file to
   // save. Editing a .ptica.json document does not rewrite its text.
   const slideProvider = (format: () => DocumentFormat) => {
-    const edits = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<SlideDocument>>();
+    const edits = new vscode.EventEmitter<
+      vscode.CustomDocumentEditEvent<SlideDocument> | vscode.CustomDocumentContentChangeEvent<SlideDocument>
+    >();
     context.subscriptions.push(edits);
     const provider: vscode.CustomEditorProvider<SlideDocument> = {
-      onDidChangeCustomDocument: edits.event,
+      // VS Code takes each event by its kind: an edit with undo and redo, or a change that leaves the document unsaved
+      // until a save or a revert.
+      onDidChangeCustomDocument: edits.event as vscode.Event<vscode.CustomDocumentEditEvent<SlideDocument>>,
       openCustomDocument: async (uri, openContext) => {
         let transferred = renamedDocuments.get(uri.toString());
         renamedDocuments.delete(uri.toString());
         const bytes = await read(uri);
         // A history is handed over only when the file at the new path is the one that was renamed.
         if (transferred && !sameBytes(bytes, transferred.file)) transferred = undefined;
-        if (transferred) {
+        if (transferred && !sameIgnoringCase(transferred.source, uri)) {
           try {
             await vscode.workspace.fs.stat(transferred.source);
             transferred = undefined;
@@ -389,11 +405,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           backup: backup ? await read(vscode.Uri.parse(openContext.backupId!), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
           history: transferred?.history,
           report: (error) =>
-            showError(
-              new Error(
-                `Cannot write the images of ${uri.path.split("/").pop()} into its folder, so the file does not open again until they are there: ${error instanceof Error ? error.message : String(error)}`,
-              ),
-            ),
+            showError(new Error(`${uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`)),
         });
         // A document restored from a backup has one unsaved version after the saved version. VS Code is told of the
         // edit between them, so that undo after a later edit does not return to VS Code's save point.
@@ -494,10 +506,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           await model.ready.get(panel)!.promise;
           const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
           // Mark the save point on VS Code's stack too. This save does not write the file. A history that starts at the
-          // saved version has no edit before its first version. Without a saved version, the first edit cannot be undone.
+          // saved version has no edit before its first version. Without a saved version, the first version is a change
+          // that undo does not reverse.
           const start = history.saved && history.states[0] === history.saved ? 1 : 0;
           for (let index = start; index < history.states.length; index++) {
-            edits.fire({ document, ...document.historyEdit(history, index) });
+            const edit = document.historyEdit(history, index);
+            edits.fire(edit ? { document, ...edit } : { document });
             if (index === savedIndex) {
               restoringSavePoint.add(document);
               try {
@@ -1151,8 +1165,16 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   }
   await assertReady(model);
   const proposal = await model.session.prepareProposal(id, model.measure);
-  Object.assign(model.images, imagesFor(model, proposal.preview!));
-  await model.session.accept(id, model.measure);
+  // The images object of a version is shared with the versions of the document, so it is not changed.
+  const before = model.images;
+  const added = { ...before, ...imagesFor(model, proposal.preview!) };
+  model.images = added;
+  try {
+    await model.session.accept(id, model.measure);
+  } catch (error) {
+    if (model.images === added) model.images = before;
+    throw error;
+  }
   pruneStagedImages(model);
   broadcast(model);
   return true;

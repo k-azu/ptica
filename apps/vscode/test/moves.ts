@@ -19,7 +19,7 @@ import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 /**
  * Renaming a folder keeps the unsaved edits of the open documents in it. Moving a .ptica.json document away from its
- * images keeps them too, and saving writes its images next to it.
+ * images keeps them too, and so does changing only the case of its name. Saving writes its images next to it.
  */
 export async function checkMoves(root: vscode.Uri): Promise<void> {
   const api = await testApi();
@@ -61,20 +61,36 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     );
     assert.ok(inFolder.isDirty);
 
-    const alone = vscode.Uri.joinPath(root, `alone-${kind}`, `資料${suffix}`);
+    const alone = vscode.Uri.joinPath(root, `alone-${kind}`, `Deck${suffix}`);
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(alone, ".."));
     const moveFile = new vscode.WorkspaceEdit();
     moveFile.renameFile(inFolder.uri, alone);
     assert.ok(await vscode.workspace.applyEdit(moveFile));
-    const moved = await open(alone);
+    let moved = await open(alone);
     assert.equal(
       decodeProject(moved.getText()).slides[0]!.notes,
       "Unsaved before the move",
       `${suffix}: moving the file keeps unsaved edits`,
     );
+
+    // On a file system that ignores case, the new name of a rename that changes only the case already finds the file.
+    // A copy of the file under the new name stands in for it here.
+    const recased = vscode.Uri.joinPath(alone, "..", `deck${suffix}`);
+    await vscode.workspace.fs.writeFile(recased, await vscode.workspace.fs.readFile(alone));
+    const changeCase = new vscode.WorkspaceEdit();
+    changeCase.renameFile(alone, recased, { overwrite: true });
+    assert.ok(await vscode.workspace.applyEdit(changeCase));
+    moved = await open(recased);
+    assert.equal(
+      decodeProject(moved.getText()).slides[0]!.notes,
+      "Unsaved before the move",
+      `${suffix}: changing the case of the name keeps unsaved edits`,
+    );
+    assert.ok(moved.isDirty);
+
     assert.ok(await moved.save());
     assert.equal(moved.isDirty, false);
-    const bytes = await vscode.workspace.fs.readFile(alone);
+    const bytes = await vscode.workspace.fs.readFile(moved.uri);
     let saved: DocumentData;
     if (suffix === ".ptica") saved = loadDocument(bytes);
     else {
@@ -82,7 +98,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
       const files = projectImages(text);
       saved = {
         deck: decodeProject(text),
-        images: { photo: await vscode.workspace.fs.readFile(vscode.Uri.joinPath(alone, "..", files.photo!)) },
+        images: { photo: await vscode.workspace.fs.readFile(vscode.Uri.joinPath(moved.uri, "..", files.photo!)) },
       };
     }
     assert.equal(saved.deck.slides[0]!.notes, "Unsaved before the move");
@@ -92,7 +108,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     const clean = vscode.Uri.joinPath(root, `clean-${kind}`, `資料${suffix}`);
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(clean, ".."));
     const moveClean = new vscode.WorkspaceEdit();
-    moveClean.renameFile(alone, clean);
+    moveClean.renameFile(moved.uri, clean);
     assert.ok(await vscode.workspace.applyEdit(moveClean));
     assert.equal((await open(clean)).isDirty, false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

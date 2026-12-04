@@ -18,6 +18,7 @@ async function setup(maxTextBytes?: number) {
   const at = (document: Uri, path: string) => `${document.path.slice(0, document.path.lastIndexOf("/"))}/${path}`;
   const storage = {
     read: vi.fn(async (key: Uri) => files.get(key.path)!),
+    exists: vi.fn(async (key: Uri) => files.has(key.path)),
     write: vi.fn(async (key: Uri, value: Uint8Array) => {
       files.set(key.path, value);
     }),
@@ -30,7 +31,7 @@ async function setup(maxTextBytes?: number) {
     write: vi.fn(async (document: Uri, path: string, bytes: Uint8Array) => {
       files.set(at(document, path), bytes);
     }),
-    size: async (document: Uri, path: string) => files.get(at(document, path))?.length,
+    size: vi.fn(async (document: Uri, path: string) => files.get(at(document, path))?.length),
   };
   // An older document names the file of "legacy" by its asset ID. Newer ones list the files of images by content.
   const deck = createEmptyDeck();
@@ -88,36 +89,58 @@ it("saves as another .ptica.json with all of its images, and only as a .ptica.js
   await expect(doc.saveAs(uri("/other/copy.ptica"))).rejects.toThrow(".ptica.json file");
 });
 
-it("backs up a .ptica.json document as its text after writing its new images, and restores it from the folder", async () => {
-  const { doc, files, storage, assets, path, read } = await setup();
+it("backs up a .ptica.json document with the images that are not in files, without writing into its folder", async () => {
+  const { doc, files, storage, assets, path, read, legacy, hashed } = await setup();
   const deck = structuredClone(doc.data.deck);
   image(deck, "added");
   const added = new Uint8Array([3]);
   doc.edit(deck, { ...doc.data.images, added });
   const backup = await doc.backup(uri("/backup"));
-  // The backup holds no image. The new image is in the folder, and the file is unchanged.
-  const text = new TextDecoder().decode(files.get(new URL(backup.id).pathname));
-  expect(projectImages(text).added).toBe(sha(added));
-  expect(files.get(`/slides/${sha(added)}`)).toBe(added);
+  expect(assets.write).not.toHaveBeenCalled();
+  expect(files.has(`/slides/${sha(added)}`)).toBe(false);
   expect(read()).not.toContain('"added"');
-  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
-    backup: files.get(new URL(backup.id).pathname)!,
-  });
+  // The backup holds only the new image, and the others come from their files.
+  const bytes = files.get(new URL(backup.id).pathname)!;
+  expect(new TextDecoder().decode(bytes)).toContain('"images":[["added",1]]');
+  assets.read.mockClear();
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), { backup: bytes });
   expect(restored.isDirty).toBe(true);
   expect(restored.data.deck.assets.map((a) => a.id)).toEqual(["legacy", "hashed", "added"]);
   expect([...restored.data.images.added!]).toEqual([3]);
+  expect(restored.data.images.legacy).toEqual(legacy);
+  expect(restored.data.images.hashed).toEqual(hashed);
   await restored.save();
+  expect(files.get(`/slides/${sha(added)}`)).toEqual(added);
   expect(decodeProject(read()).assets).toHaveLength(3);
 });
 
-it("backs up a .ptica.json document as an archive with all images when it cannot write them", async () => {
+it("opens the file when the image files of a backup are gone, and reports it", async () => {
+  const { doc, files, storage, assets, path, text } = await setup();
+  doc.edit(structuredClone(doc.data.deck), doc.data.images);
+  const backup = await doc.backup(uri("/backup"));
+  // The images of the backup are gone, and the file on disk no longer names them.
+  files.delete(`/slides/${projectImages(text).hashed}`);
+  const onDisk = decodeProject(text);
+  onDisk.assets = onDisk.assets.filter((asset) => asset.id === "legacy");
+  onDisk.slides[0]!.elements = onDisk.slides[0]!.elements.filter((element) => element.type !== "image" || element.assetId === "legacy");
+  files.set(path.path, new TextEncoder().encode(encodeProject(onDisk)));
+  const report = vi.fn();
+  const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
+    backup: files.get(new URL(backup.id).pathname)!,
+    report,
+  });
+  expect(restored.isDirty).toBe(false);
+  expect(restored.data.deck.assets.map((a) => a.id)).toEqual(["legacy"]);
+  expect(String(report.mock.calls[0]![0])).toContain("The unsaved edits in the backup could not be restored");
+});
+
+it("backs up a .ptica.json document as an archive with all images when it cannot check its files", async () => {
   const { doc, files, storage, assets, path } = await setup();
   const deck = structuredClone(doc.data.deck);
   image(deck, "added");
   doc.edit(deck, { ...doc.data.images, added: new Uint8Array([3]) });
-  assets.write.mockRejectedValueOnce(new Error("read-only folder"));
+  assets.size.mockRejectedValueOnce(new Error("permission denied"));
   const backup = await doc.backup(uri("/backup"));
-  expect(files.has(`/slides/${sha(new Uint8Array([3]))}`)).toBe(false);
   const restored = await SlideDocument.open(path, files.get(path.path)!, storage, projectFormat(assets), {
     backup: files.get(new URL(backup.id).pathname)!,
   });
@@ -213,13 +236,27 @@ it("writes the images of a document moved to another folder, so that its file op
   expect(files.get(`/other/${sha(hashed)}`)).toBe(hashed);
   const reopened = await SlideDocument.open(target, files.get(target.path)!, storage, projectFormat(assets));
   expect([...reopened.data.images.legacy!, ...reopened.data.images.hashed!]).toEqual([1, 2]);
-  // A rename in the same folder writes nothing, and a file of another image under the older name is not replaced.
+  // A rename in the same folder writes no image.
   assets.write.mockClear();
-  const other = new Uint8Array([9]);
-  files.set("/slides/assets/legacy.bin", other);
   await SlideDocument.open(uri("/slides/renamed.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
   expect(assets.write).not.toHaveBeenCalled();
-  expect(files.get("/slides/assets/legacy.bin")).toBe(other);
+  // A file of another image under the older name is not replaced. The moved file names its own image instead.
+  const other = new Uint8Array([9]);
+  files.set("/third/assets/legacy.bin", other);
+  files.set("/third/deck.ptica.json", files.get(path.path)!);
+  const third = await SlideDocument.open(uri("/third/deck.ptica.json"), files.get(path.path)!, storage, projectFormat(assets), { history });
+  expect(files.get("/third/assets/legacy.bin")).toBe(other);
+  expect(projectImages(new TextDecoder().decode(files.get("/third/deck.ptica.json"))).legacy).toBe(sha(legacy));
+  expect(third.isDirty).toBe(false);
+  const reopened3 = await SlideDocument.open(
+    uri("/third/deck.ptica.json"),
+    files.get("/third/deck.ptica.json")!,
+    storage,
+    projectFormat(assets),
+  );
+  expect(reopened3.data.images.legacy).toEqual(legacy);
+  // The renamed document saves without reporting a change on disk.
+  await third.save();
 });
 
 it("writes an image file again when the file with its name was cut short", async () => {
