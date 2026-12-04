@@ -2,7 +2,14 @@ import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
-import { archiveFormat, limitSavedFile, MAX_DOCUMENT_FILE_BYTES, SlideDocument, type SlideEdit } from "./slide-document.ts";
+import {
+  archiveFormat,
+  limitSavedFile,
+  MAX_BACKUP_BYTES,
+  MAX_DOCUMENT_FILE_BYTES,
+  SlideDocument,
+  type SlideEdit,
+} from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => path }) as Uri;
 async function setup() {
@@ -576,6 +583,44 @@ it("reports an edit that drops the save point, which VS Code keeps at its positi
   await doc.save();
   doc.edit(changed("E"), {});
   expect(dropped).toHaveBeenCalledTimes(1);
+});
+
+it("reports each edit after a revert to a dropped save point until a save", async () => {
+  const { doc, changed, edits } = await setup();
+  const dropped = vi.fn();
+  doc.onSavePointDropped = dropped;
+  doc.edit(changed("A"), {});
+  doc.edit(changed("B"), {});
+  await doc.save();
+  edits[1]!.undo();
+  edits[0]!.undo();
+  doc.edit(changed("C"), {});
+  doc.edit(changed("D"), {});
+  await doc.revert();
+  expect(doc.isDirty).toBe(false);
+  dropped.mockClear();
+  // VS Code keeps C and D before its save point. Undo of D changes nothing in the document, and the next edit brings VS
+  // Code back to its save point.
+  edits[3]!.undo();
+  doc.edit(changed("F"), {});
+  expect(doc.isDirty).toBe(true);
+  expect(dropped).toHaveBeenCalledTimes(1);
+  doc.edit(changed("G"), {});
+  expect(dropped).toHaveBeenCalledTimes(2);
+  await doc.save();
+  doc.edit(changed("H"), {});
+  expect(dropped).toHaveBeenCalledTimes(2);
+});
+
+it("does not back up unsaved edits larger than a backup that opens again", async () => {
+  const { doc, changed, storage, files } = await setup();
+  // Only the length of the backup is read before it is written.
+  const large = { length: MAX_BACKUP_BYTES + 1 } as Uint8Array;
+  const format = { ...archiveFormat(), backup: async () => large };
+  const huge = await SlideDocument.open(uri("/huge.ptica"), saveDocument(doc.data.deck, {}), storage, format);
+  huge.edit(changed("unsaved"), {});
+  await expect(huge.backup(uri("/huge-backup"))).rejects.toThrow("too large to back up");
+  expect(files.has("/huge-backup")).toBe(false);
 });
 
 it("reads files up to the limit of their format", async () => {

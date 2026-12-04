@@ -9,8 +9,9 @@ export async function loadDocumentSource(
 ): Promise<DocumentData> {
   const limit = 100 * 1024 * 1024;
   if (bytes.length > limit) throw new Error("Document files must be at most 100 MiB.");
-  if (filename.endsWith(".ptica")) return loadDocument(bytes);
-  if (!filename.endsWith(".ptica.json")) throw new Error("Select a .ptica.json or .ptica file.");
+  const name = filename.toLowerCase();
+  if (name.endsWith(".ptica")) return loadDocument(bytes);
+  if (!name.endsWith(".ptica.json")) throw new Error("Select a .ptica.json or .ptica file.");
   const text = new TextDecoder().decode(bytes);
   const deck = decodeProject(text),
     files = projectImages(text);

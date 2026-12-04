@@ -6,7 +6,7 @@ import { toolError } from "./tool-error.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
-  if (!path.trim() || !/\.ptica(?:\.json)?$/.test(path) || path.includes("\0"))
+  if (!path.trim() || !/\.ptica(?:\.json)?$/i.test(path) || path.includes("\0"))
     throw toolError("invalid-input", "Specify a document path ending in .ptica or .ptica.json.");
   const target = resolve(root, path);
   const inside = (base: string, file: string) => {
@@ -35,7 +35,7 @@ export type DocumentTemplate = "standard" | "empty";
 
 /** Create a .ptica document. Existing .ptica.json documents open and save, but new documents are .ptica files only. */
 export async function createProjectDocument(root: string, path: string, template: DocumentTemplate = "standard"): Promise<string> {
-  if (!path.endsWith(".ptica"))
+  if (!path.toLowerCase().endsWith(".ptica"))
     throw toolError(
       "invalid-input",
       "Specify a new document path ending in .ptica. Existing .ptica.json documents can be opened but not created.",

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
-import { DEFAULT_MAX_DOCUMENT_BYTES, saveDocument } from "@ptica/extension-office/document";
+import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   customElements,
@@ -37,6 +37,7 @@ import {
   checkFileSize,
   type DocumentFormat,
   limitSavedFile,
+  MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
   SlideDocument,
   type SlideHistory,
@@ -96,8 +97,8 @@ async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
   let index = 0;
   while (index < names.length && names[index] === others[index]) index++;
   try {
-    // A root, such as a drive, is not listed.
-    if (index < 2) {
+    // A root, such as a drive, is not listed. The same path is found as it is.
+    if (index < 2 || index === names.length) {
       await vscode.workspace.fs.stat(uri);
       return true;
     }
@@ -113,17 +114,20 @@ async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<boolean> {
 }
 /**
  * The history of a renamed document, until a document opens at the new path. `confirmed` is set once the rename has
- * happened. The history of a rename that did not happen is dropped after a minute.
+ * happened. The history of a rename that did not happen is dropped after a minute. `adopt` is set for a .ptica.json
+ * moved to another folder without its images, which it writes there when it opens.
  */
 interface RenamedDocument {
   history: SlideHistory;
   source: vscode.Uri;
   viewType: string;
   confirmed: boolean;
+  adopt: boolean;
 }
 /** The histories of renamed documents, by the new URI. */
 const renamedDocuments = new Map<string, RenamedDocument>();
 const hasUnsavedVersion = (history: SlideHistory) => history.states[history.index] !== history.saved;
+const parentOf = (uri: string) => uri.slice(0, uri.lastIndexOf("/"));
 let requestId = 0;
 // 提案IDは開いている全文書で1つの連番にする。AIが文書を取り違えても、別の文書の提案を指さない。
 let proposalSequence = 0;
@@ -361,15 +365,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     }, 60_000).unref?.();
   };
   // VS Code opens the document at the new path of a rename only when its tab is shown. Until then, VS Code does not count
-  // its edits as unsaved, does not back them up, and does not ask to save them when it closes. A renamed document with
-  // unsaved edits is therefore opened behind the editor in front of its group, which stays in front.
+  // its edits as unsaved, does not back them up, and does not ask to save them when it closes, and a .ptica.json moved
+  // without its images does not write them next to it. Such a document is therefore opened behind the editor in front of
+  // its group, which stays in front.
   // Each document is opened once. One that cannot open opens when its tab is shown, as VS Code does.
   const opened = new WeakSet<RenamedDocument>();
   const tabUri = ({ input }: vscode.Tab) =>
     input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText ? input.uri.toString() : undefined;
   const openRenamed = async () => {
     for (const [key, entry] of renamedDocuments) {
-      if (!entry.confirmed || !hasUnsavedVersion(entry.history) || documents.has(key) || opened.has(entry)) continue;
+      if (!entry.confirmed || !(hasUnsavedVersion(entry.history) || entry.adopt) || documents.has(key) || opened.has(entry)) continue;
       const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs);
       // VS Code shows the tab at the old path in front while it replaces it, until it closes it.
       if (tabs.some((tab) => tabUri(tab) === entry.source.toString())) continue;
@@ -425,11 +430,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         (async () => {
           for (const { oldUri, newUri } of event.files) {
             const source = oldUri.toString();
-            // A history that waits for its tab moves with a second rename.
+            // A history that waits for its tab moves with a second rename, which leaves no file at the path before it.
             for (const [key, entry] of [...renamedDocuments]) {
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               renamedDocuments.delete(key);
-              keepRenamed(newUri.toString() + key.slice(source.length), { ...entry, confirmed: false });
+              const target = newUri.toString() + key.slice(source.length);
+              keepRenamed(target, {
+                ...entry,
+                source: vscode.Uri.parse(key),
+                confirmed: false,
+                adopt: entry.adopt || (entry.viewType === "ptica.editor" && key === source && parentOf(key) !== parentOf(target)),
+              });
             }
             for (const [key, model] of documents) {
               // A renamed folder moves the open documents in it.
@@ -446,6 +457,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                   source: document.uri,
                   viewType: viewTypeOf(document),
                   confirmed: false,
+                  // A renamed folder takes the images with the file.
+                  adopt: document.extension === ".ptica.json" && key === source && parentOf(key) !== parentOf(target.toString()),
                 };
                 movedAway.add(document);
                 // A rename that fails leaves the document where it was.
@@ -536,7 +549,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const backup = openContext.backupId && !transferred;
         const document = await SlideDocument.open(uri, bytes, storage, documentFormat, {
           // A backup can be a .ptica archive with all images, up to the limit of archives.
-          backup: backup ? () => read(vscode.Uri.parse(openContext.backupId!), DEFAULT_MAX_DOCUMENT_BYTES) : undefined,
+          backup: backup ? () => read(vscode.Uri.parse(openContext.backupId!), MAX_BACKUP_BYTES) : undefined,
           history: transferred?.history,
           report: (error) =>
             showError(new Error(`${uri.path.split("/").pop()}: ${error instanceof Error ? error.message : String(error)}`)),
@@ -966,7 +979,9 @@ function activeModel(): OpenDocument {
   return model;
 }
 async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
-  await vscode.commands.executeCommand("vscode.openWith", uri, uri.path.endsWith(".ptica") ? "ptica.archive" : "ptica.editor");
+  // VS Code opens files with the editors whatever the case of their names.
+  const viewType = uri.path.toLowerCase().endsWith(".ptica") ? "ptica.archive" : "ptica.editor";
+  await vscode.commands.executeCommand("vscode.openWith", uri, viewType);
   const model = documents.get(uri.toString());
   if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
   return model;

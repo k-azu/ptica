@@ -39,6 +39,9 @@ it("opens existing .ptica.json documents but creates only .ptica documents", asy
       body: { code: "invalid-input", error: expect.stringContaining("ending in .ptica") },
     });
     await expect(readFile(join(root, "slides/新規.ptica.json"))).rejects.toThrow();
+    // VS Code opens the files with the slide editors whatever the case of their extensions.
+    expect(await documentPath(root, "slides/Old.PTICA.JSON")).toBe(join(root, "slides/Old.PTICA.JSON"));
+    expect(loadDocument(await readFile(await createProjectDocument(root, "slides/New.PTICA"))).deck.slides).toHaveLength(1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

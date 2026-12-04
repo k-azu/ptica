@@ -360,3 +360,56 @@ it("saves as a file whose extension has other letter cases", async () => {
   await doc.saveAs(uri("/slides/Copy.PTICA.JSON"));
   expect(files.has("/slides/Copy.PTICA.JSON")).toBe(true);
 });
+
+it("saves again once an image file that changed on disk changes back", async () => {
+  const { doc, files, legacy } = await setup();
+  const deck = structuredClone(doc.data.deck);
+  deck.slides[0]!.notes = "Unsaved";
+  doc.edit(deck, doc.data.images);
+  files.set("/slides/assets/legacy.bin", new Uint8Array([1, 1]));
+  await doc.reload(undefined, [uri("/slides/assets/legacy.bin")]);
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  // A checkout back puts the same bytes back.
+  files.set("/slides/assets/legacy.bin", legacy);
+  await doc.reload(undefined, [uri("/slides/assets/legacy.bin")]);
+  await doc.save();
+  expect(doc.isDirty).toBe(false);
+  // The save also checks the file again without a report of the watcher.
+  files.set("/slides/assets/legacy.bin", new Uint8Array([7]));
+  await doc.reload(undefined, [uri("/slides/assets/legacy.bin")]);
+  files.set("/slides/assets/legacy.bin", legacy);
+  doc.edit(structuredClone(doc.data.deck), doc.data.images);
+  await doc.save();
+  expect(doc.isDirty).toBe(false);
+});
+
+it("keeps the image files that a read finds only when the document takes the data", async () => {
+  const { doc, files, assets, edits, legacy } = await setup();
+  const updated = new Uint8Array([1, 1]);
+  files.set("/slides/assets/legacy.bin", updated);
+  // An edit arrives while the read of the changed image file is under way, so the document keeps its version.
+  const edit = structuredClone(doc.data.deck);
+  edit.slides[0]!.notes = "Typed";
+  const read = assets.read.getMockImplementation()!;
+  assets.read.mockImplementationOnce(async (document, path) => {
+    doc.edit(edit, doc.data.images);
+    return read(document, path);
+  });
+  await doc.reload(undefined, [uri("/slides/assets/legacy.bin")]);
+  expect(doc.data.images.legacy).toBe(legacy);
+  expect(doc.isDirty).toBe(true);
+  // The changed file is still reported, and read once the document has no unsaved edits.
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  edits.at(-1)!.undo();
+  expect(doc.isDirty).toBe(false);
+  await doc.reload();
+  expect(doc.data.images.legacy).toEqual(updated);
+});
+
+it("reports a .ptica.json that is not UTF-8 text instead of replacing its bytes", async () => {
+  const { files, storage, assets } = await setup();
+  const path = uri("/slides/utf16.ptica.json");
+  const text = new Uint8Array([0xff, 0xfe, 0x7b, 0x00, 0x7d, 0x00]);
+  files.set(path.path, text);
+  await expect(SlideDocument.open(path, text, storage, projectFormat(assets))).rejects.toThrow("not UTF-8");
+});

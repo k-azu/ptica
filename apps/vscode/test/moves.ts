@@ -125,12 +125,58 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(saved.deck.slides[0]!.notes, "Unsaved before the move");
     assert.deepEqual(new Uint8Array(saved.images.photo!), png, `${suffix}: the moved document saves its images`);
 
+    // A document without unsaved edits in a tab behind another editor keeps its history through a rename and back. Its
+    // document opens when its tab is shown.
+    const viewType = suffix === ".ptica" ? "ptica.archive" : "ptica.editor";
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await vscode.window.showTextDocument(front, { preview: false });
+    const away = vscode.Uri.joinPath(moved.uri, "..", `away${suffix}`);
+    for (const [from, to] of [
+      [moved.uri, away],
+      [away, moved.uri],
+    ] as const) {
+      const there = new vscode.WorkspaceEdit();
+      there.renameFile(from, to);
+      assert.ok(await vscode.workspace.applyEdit(there));
+      await sleep(500);
+    }
+    await vscode.commands.executeCommand("vscode.openWith", moved.uri, viewType);
+    moved = await open(moved.uri);
+    await sleep(500);
+    await vscode.commands.executeCommand("undo");
+    await sleep(500);
+    assert.notEqual(
+      decodeProject(moved.getText()).slides[0]!.notes,
+      "Unsaved before the move",
+      `${suffix}: a rename and back keeps the history of a document behind another editor`,
+    );
+    await vscode.commands.executeCommand("redo");
+    await sleep(500);
+    assert.equal(decodeProject(moved.getText()).slides[0]!.notes, "Unsaved before the move");
+    assert.equal(moved.isDirty, false);
+
     // A document without unsaved edits that moves away from its images writes them next to it, so that it opens again.
+    // A .ptica.json behind another editor opens to write them before its tab is shown.
+    await vscode.window.showTextDocument(front, { preview: false });
     const clean = vscode.Uri.joinPath(root, `clean-${kind}`, `資料${suffix}`);
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(clean, ".."));
     const moveClean = new vscode.WorkspaceEdit();
     moveClean.renameFile(moved.uri, clean);
     assert.ok(await vscode.workspace.applyEdit(moveClean));
+    if (suffix === ".ptica.json") {
+      const image = vscode.Uri.joinPath(
+        clean,
+        "..",
+        projectImages(new TextDecoder().decode(await vscode.workspace.fs.readFile(clean))).photo!,
+      );
+      const written = () =>
+        vscode.workspace.fs.stat(image).then(
+          () => true,
+          () => false,
+        );
+      for (let i = 0; i < 100 && !(await written()); i++) await sleep(50);
+      assert.ok(await written(), `${suffix}: a moved file behind another editor writes its images next to it`);
+    } else await vscode.commands.executeCommand("vscode.openWith", clean, viewType);
     assert.equal((await open(clean)).isDirty, false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.commands.executeCommand("vscode.openWith", clean, suffix === ".ptica" ? "ptica.archive" : "ptica.editor");

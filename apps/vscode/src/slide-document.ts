@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { DEFAULT_MAX_DOCUMENT_BYTES, type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
 import type { Deck } from "@ptica/extension-office/model";
 import type { CancellationToken, CustomDocument, CustomDocumentBackup, Uri } from "vscode";
 
@@ -53,6 +53,11 @@ export interface DocumentFormat {
    * `files` changed on disk. Without them, the sizes of the files are checked too.
    */
   changed?(uri: Uri, data: DocumentData, files?: readonly Uri[]): Promise<boolean>;
+  /**
+   * The document takes data that `load` or `restore` returned. A format that keeps what it read, such as the files of
+   * the images, keeps it from then on, so that data the document drops changes nothing.
+   */
+  accept?(uri: Uri, data: DocumentData): void;
 }
 
 // A ZIP archive starts with a local file header.
@@ -65,6 +70,9 @@ export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
  * characters, which also limited these files when they opened as text documents.
  */
 export const MAX_PROJECT_TEXT_BYTES = 500 * 1024 * 1024;
+
+/** The largest backup the extension writes and reads, as for the .ptica archives of the SDK. */
+export const MAX_BACKUP_BYTES = DEFAULT_MAX_DOCUMENT_BYTES;
 
 /** Reject a document file larger than the given limit. */
 export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
@@ -129,6 +137,11 @@ export class SlideDocument implements CustomDocument {
   readonly #replaced = new WeakMap<DocumentData, DocumentData>();
   /** The file changed on disk while the document had unsaved edits. */
   #changedOnDisk = false;
+  /**
+   * A revert returned to a save point that an edit had dropped. VS Code keeps its stack and the position of its save
+   * point, which no longer match the positions of the document, until a save.
+   */
+  #lostSavePoint = false;
   #queue = Promise.resolve();
   version = 0;
   onEdit: (edit: SlideEdit) => void = () => {};
@@ -138,7 +151,8 @@ export class SlideDocument implements CustomDocument {
   /**
    * Called after an edit that drops the save point. VS Code keeps the position of its save point when it drops the edits
    * after the current one, so a later edit at that position would show the document as saved. The extension tells VS
-   * Code that the document stays unsaved until a save or a revert.
+   * Code that the document stays unsaved until a save or a revert. After a revert to a dropped save point, it is called
+   * after each edit until a save.
    */
   onSavePointDropped: () => void = () => {};
   onDispose: () => void = () => {};
@@ -194,7 +208,13 @@ export class SlideDocument implements CustomDocument {
     } catch (error) {
       if (!restore.backup) throw error;
     }
-    if (!restore.backup) return new SlideDocument(uri, bytes, saved, storage, format, saved!);
+    const accept = (data: DocumentData | undefined) => {
+      if (data) format.accept?.(uri, data);
+    };
+    if (!restore.backup) {
+      accept(saved);
+      return new SlideDocument(uri, bytes, saved, storage, format, saved!);
+    }
     let restored: DocumentData;
     try {
       const backup = typeof restore.backup === "function" ? await restore.backup() : restore.backup;
@@ -204,8 +224,11 @@ export class SlideDocument implements CustomDocument {
       // VS Code passes it again at each open, so the file opens instead.
       if (!saved) throw error;
       report("The unsaved edits in the backup could not be restored", error);
+      accept(saved);
       return new SlideDocument(uri, bytes, saved, storage, format, saved);
     }
+    accept(saved);
+    accept(restored);
     const doc = new SlideDocument(uri, bytes, saved, storage, format, restored);
     // The restored version follows the saved version, as after one edit. The extension reports that edit to VS Code, so
     // that undo returns to the saved version and the save point stays before the restored version. Without a saved
@@ -262,7 +285,7 @@ export class SlideDocument implements CustomDocument {
     if (dropped) this.#savedIndex = undefined;
     const nextIndex = this.#index;
     this.onEdit(this.#edit("Edit slides", before, beforeIndex, next, nextIndex));
-    if (dropped) this.onSavePointDropped();
+    if (dropped || this.#lostSavePoint) this.onSavePointDropped();
   }
   #edit(label: string, before: DocumentData, beforeIndex: number, next: DocumentData, nextIndex: number): SlideEdit {
     const move = (data: DocumentData, index: number) => {
@@ -385,6 +408,7 @@ export class SlideDocument implements CustomDocument {
         throw error;
       }
       this.#savedIndex = this.#index;
+      this.#lostSavePoint = false;
     });
     return true;
   }
@@ -415,6 +439,7 @@ export class SlideDocument implements CustomDocument {
         this.#read(bytes, data, 0, []);
         this.#base = undefined;
         this.#savedIndex = 0;
+        this.#lostSavePoint = true;
         return;
       }
       this.#read(bytes, data, this.#savedIndex);
@@ -499,11 +524,14 @@ export class SlideDocument implements CustomDocument {
       }
     if (index >= 0) this.#states[index] = data;
     this.#changedOnDisk = false;
+    this.#format.accept?.(this.uri, data);
   }
   async backup(destination: Uri, token?: CancellationToken): Promise<CustomDocumentBackup> {
     this.#cancel(token);
     const data = this.#data;
     const bytes = (await this.#format.backup?.(this.uri, data).catch(() => undefined)) ?? saveDocument(data.deck, data.images);
+    // VS Code asks to save the document when it closes, instead of writing a backup that would not be restored.
+    if (bytes.length > MAX_BACKUP_BYTES) throw new Error("The unsaved edits are too large to back up. Save the document.");
     this.#cancel(token);
     await this.#storage.write(destination, bytes);
     return {

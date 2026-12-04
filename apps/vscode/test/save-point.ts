@@ -57,6 +57,16 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   // VS Code shows the document as saved before the extension has read the file.
   for (let i = 0; i < 100 && notes() !== "B"; i++) await settle(20);
   assert.equal(notes(), "B");
+  // VS Code returns to the position of its save point and keeps the edits before it, which no longer change the
+  // document. An undo of one of them and an edit bring VS Code back to that position.
+  await vscode.commands.executeCommand("undo");
+  await settle();
+  assert.equal(notes(), "B");
+  await edit("F");
+  assert.equal(tab()?.isDirty, true, "VS Code shows an edit after a revert to a dropped save point as unsaved");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  for (let i = 0; i < 100 && notes() !== "B"; i++) await settle(20);
+  assert.equal(await waitForTab(false), false);
 
   // A renamed document without unsaved edits opens when its tab is shown, here behind a text editor of another file.
   await edit("E");
