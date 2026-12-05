@@ -41,7 +41,13 @@ export async function saveThroughVsCode(document: SlideDocument): Promise<boolea
     );
   // VS Code reports a failure when another editor of the file saves nothing, such as a diff of an archive without its
   // text. The slides are saved when they have no unsaved edits.
-  return Boolean(await vscode.workspace.save(document.uri)) || !document.isDirty;
+  if ((await vscode.workspace.save(document.uri)) || !document.isDirty) return true;
+  // After a rename that changes only the case of the name on Windows or macOS, VS Code keeps the editor at the old name
+  // but no longer finds it by its URI. The save command saves it while it is the active editor.
+  const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (!(active instanceof vscode.TabInputCustom) || active.uri.toString() !== document.uri.toString()) return false;
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  return !document.isDirty;
 }
 /**
  * Refuse to write a file that its editor would not open, or the file of a document open in the slide editor, which would

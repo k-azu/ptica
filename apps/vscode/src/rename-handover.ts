@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { documents, type OpenDocument, viewTypeOf } from "./open-documents.ts";
 import { showError } from "./show-error.ts";
 import type { SlideDocument, SlideHistory } from "./slide-document.ts";
-import { existsAs } from "./workspace-paths.ts";
+import { existsAs, sameFile } from "./workspace-paths.ts";
 
 // The unsaved edits and the undo history of slide documents through renames of their files or folders. VS Code creates a
 // custom document again at the new path, and opens it only when its tab is shown. The extension takes the history of
@@ -136,8 +136,11 @@ export function registerRenameHandover(flush: (model: OpenDocument) => Promise<u
             // A history that waits for its tab moves with a second rename, which leaves no file at the path before it.
             for (const [key, entry] of [...renamedDocuments]) {
               if (key !== source && !key.startsWith(`${source}/`)) continue;
-              renamedDocuments.delete(key);
               const target = newUri.toString() + key.slice(source.length);
+              // VS Code keeps the tab where the history waits when the rename changes only the case of a path that it
+              // takes for the same file.
+              if (sameFile(vscode.Uri.parse(key), vscode.Uri.parse(target))) continue;
+              renamedDocuments.delete(key);
               // A history renamed to another format stays behind, as an open document renamed to it does.
               const extension = entry.viewType === "ptica.archive" ? ".ptica" : ".ptica.json";
               if (!vscode.Uri.parse(target).path.toLowerCase().endsWith(extension)) {
@@ -160,6 +163,9 @@ export function registerRenameHandover(flush: (model: OpenDocument) => Promise<u
               // A renamed folder moves the open documents in it.
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               const target = vscode.Uri.parse(newUri.toString() + key.slice(source.length));
+              // VS Code keeps the document open at the old path, with its edits, when the rename changes only the case of
+              // a path that it takes for the same file, as on Windows and macOS. Its saves write the renamed file.
+              if (sameFile(model.document.uri, target)) continue;
               try {
                 // Edits still in the view and saves that have started reach the document first. A view that does not
                 // answer, such as during IME composition, keeps its last input.

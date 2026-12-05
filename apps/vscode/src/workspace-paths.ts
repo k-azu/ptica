@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { folderPath, listedFrom } from "./workspace-documents.ts";
+import { folderPath, listedFrom, sameFileInVsCode } from "./workspace-documents.ts";
 
 /**
  * The URI that names the file at the target: the same URI, or one whose names differ only in case where the file system
@@ -43,4 +43,12 @@ export async function existsAs(uri: vscode.Uri, other: vscode.Uri): Promise<bool
     if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") return false;
     throw error;
   }
+}
+/**
+ * Whether VS Code takes the URIs for one file. A rename that changes only the case of such a path keeps its editors at the
+ * old path, with their documents.
+ */
+export function sameFile(uri: vscode.Uri, other: vscode.Uri): boolean {
+  if (uri.toString() === other.toString()) return true;
+  return uri.scheme === "file" && other.scheme === "file" && uri.authority === other.authority && sameFileInVsCode(uri.path, other.path);
 }

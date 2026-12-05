@@ -22,7 +22,7 @@ import { createJsonDocument, ScenarioDocument, testApi } from "./scenario-docume
  * Renaming a folder keeps the unsaved edits of the open documents in it. Moving a .ptica.json document away from its
  * images keeps them too, and so does changing only the case of its name. Saving writes its images next to it.
  */
-export async function checkMoves(root: vscode.Uri): Promise<void> {
+export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<void> {
   const api = await testApi();
   const png = sampleImages.gradient!;
   const open = async (uri: vscode.Uri) => {
@@ -95,14 +95,26 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
       `${suffix}: moving the file keeps unsaved edits`,
     );
 
-    // On a file system that ignores case, the new name of a rename that changes only the case already finds the file.
-    // A copy of the file under the new name stands in for it here. The letter outside ASCII is encoded in the URI.
+    // A rename that changes only the case of the name. The letter outside ASCII is encoded in the URI.
     const recased = vscode.Uri.joinPath(alone, "..", `été${suffix}`);
-    await vscode.workspace.fs.writeFile(recased, await vscode.workspace.fs.readFile(alone));
-    const changeCase = new vscode.WorkspaceEdit();
-    changeCase.renameFile(alone, recased, { overwrite: true });
-    assert.ok(await vscode.workspace.applyEdit(changeCase));
-    moved = await open(recased);
+    const listed = async (name: string) =>
+      (await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(alone, ".."))).some(([entry]) => entry === name);
+    if (process.platform === "linux") {
+      // VS Code takes the paths for two files on Linux. On a file system that ignores case, the new name of the rename
+      // already finds the file, and a copy of the file under the new name stands in for it here.
+      await vscode.workspace.fs.writeFile(recased, await vscode.workspace.fs.readFile(alone));
+      const changeCase = new vscode.WorkspaceEdit();
+      changeCase.renameFile(alone, recased, { overwrite: true });
+      assert.ok(await vscode.workspace.applyEdit(changeCase));
+      moved = await open(recased);
+    } else {
+      // VS Code takes the paths for one file on Windows and macOS. A workspace edit that changes only the case does
+      // nothing there, and a rename in the Explorer keeps the editor at the old name.
+      await renameInExplorer(browser, alone, `été${suffix}`);
+      for (let i = 0; i < 100 && !(await listed(`été${suffix}`)); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.ok(await listed(`été${suffix}`), `${suffix}: the Explorer changes the case of the name`);
+      moved = await open(alone);
+    }
     assert.equal(
       decodeProject(moved.getText()).slides[0]!.notes,
       "Unsaved before the move",
@@ -110,8 +122,14 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     );
     assert.ok(moved.isDirty);
 
-    assert.ok(await moved.save());
-    assert.equal(moved.isDirty, false);
+    if (process.platform === "linux") assert.ok(await moved.save());
+    else {
+      // VS Code no longer finds the editor at the old name by its URI. The save button of the view saves it.
+      await saveInView(browser, "été");
+      for (let i = 0; i < 100 && moved.isDirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(moved.isDirty, false, `${suffix}: the document saves after the case of its name changed`);
+    assert.ok(await listed(`été${suffix}`), `${suffix}: the save keeps the new case of the name`);
     const bytes = await vscode.workspace.fs.readFile(moved.uri);
     let saved: DocumentData;
     if (suffix === ".ptica") saved = loadDocument(bytes);
@@ -207,6 +225,49 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   console.log(
     "VS Code: renaming a folder and moving a file away from its images keep unsaved edits, saving writes the images, and a moved file opens again",
   );
+}
+
+/** Press the save button of the view whose title holds the name, in any case. */
+async function saveInView(browser: Browser, name: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    for (const page of browser.contexts().flatMap((context) => context.pages()))
+      for (const frame of page.frames()) {
+        if (
+          !(await frame
+            .locator(".pg-document-title")
+            .filter({ hasText: name })
+            .count()
+            .catch(() => 0))
+        )
+          continue;
+        const button = frame.getByRole("button", { name: "文書を保存", exact: true }).first();
+        if (!(await button.isVisible().catch(() => false))) continue;
+        await button.click();
+        return;
+      }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(`The save button of the view of ${name} is shown`);
+}
+
+/** Rename a file in the Explorer, as a user does. */
+async function renameInExplorer(browser: Browser, uri: vscode.Uri, name: string): Promise<void> {
+  const page = browser
+    .contexts()
+    .flatMap((context) => context.pages())
+    .find((candidate) => candidate.url().includes("workbench"));
+  assert.ok(page, "the window of VS Code is found");
+  await vscode.commands.executeCommand("revealInExplorer", uri);
+  const item = page.locator(".explorer-folders-view").getByRole("treeitem", { name: uri.path.split("/").pop()!, exact: true });
+  const input = page.locator(".explorer-folders-view .monaco-inputbox input");
+  // The Explorer may not take the key until it has settled.
+  for (let attempt = 0; attempt < 5 && !(await input.isVisible()); attempt++) {
+    await item.click();
+    await page.keyboard.press("F2");
+    await input.waitFor({ timeout: 2000 }).catch(() => {});
+  }
+  await input.fill(name);
+  await input.press("Enter");
 }
 
 /**

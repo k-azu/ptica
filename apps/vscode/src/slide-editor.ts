@@ -22,6 +22,7 @@ import {
 } from "./rename-handover.ts";
 import { showError } from "./show-error.ts";
 import { SlideDocument, type SlideHistory } from "./slide-document.ts";
+import { sameFile } from "./workspace-paths.ts";
 import { otherEditorOpen } from "./write-checks.ts";
 
 // The custom editors of slide documents: VS Code's callbacks to open, save, revert and back up a document, the watching
@@ -295,9 +296,10 @@ function watchFile(model: OpenDocument, extension: string, host: SlideEditorHost
     },
   );
   const changed = (file: vscode.Uri) => {
-    // A change to an image also reads a file that could not be read for want of it.
-    if (images && file.toString().startsWith(`${assets.toString()}/`)) changedImages.push(file);
-    else if (file.toString() === uri.toString()) reported = false;
+    // A change to an image also reads a file that could not be read for want of it. After a rename that changes only the
+    // case of a name on Windows or macOS, the document stays at the old path, and the changes come with the new one.
+    if (images && sameFile(vscode.Uri.joinPath(file, ".."), assets)) changedImages.push(file);
+    else if (sameFile(file, uri)) reported = false;
     else return;
     reader.changed();
   };

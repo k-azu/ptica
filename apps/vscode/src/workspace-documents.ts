@@ -30,6 +30,14 @@ export function listedFrom(path: string, other: string): number | undefined {
   return index < 1 || index === names.length ? undefined : index;
 }
 
+/**
+ * Whether VS Code takes two paths of files for one file. It ignores the case of the paths on Windows and macOS, also on
+ * a file system that does not, and takes them as they are on Linux, also on one that ignores case.
+ */
+export function sameFileInVsCode(path: string, other: string, platform: NodeJS.Platform = process.platform): boolean {
+  return path === other || (platform !== "linux" && path.toLowerCase() === other.toLowerCase());
+}
+
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
   if (!path.trim() || !/\.ptica(?:\.json)?$/i.test(path) || path.includes("\0"))

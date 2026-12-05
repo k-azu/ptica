@@ -610,7 +610,7 @@ export async function run(): Promise<void> {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.setViewportSize({ width: 1600, height: 1000 });
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
-      await checkMoves(root);
+      await checkMoves(root, browser);
       await checkFolderRenameWhileBusy(root, browser);
       await checkSavePoint(root);
       return;
@@ -1918,7 +1918,7 @@ export async function run(): Promise<void> {
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkRename(root, browser);
-    await checkMoves(root);
+    await checkMoves(root, browser);
     await checkFolderRenameWhileBusy(root, browser);
     await checkSavePoint(root);
   } finally {

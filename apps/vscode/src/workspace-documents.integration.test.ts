@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadDocument } from "@ptica/extension-office/document";
 import { expect, it } from "vitest";
-import { createProjectDocument, documentPath, folderPath, listedFrom } from "./workspace-documents.ts";
+import { createProjectDocument, documentPath, folderPath, listedFrom, sameFileInVsCode } from "./workspace-documents.ts";
 
 it("lists the names of folders only for a path that differs from the other one in case alone", () => {
   // A name that differs in more letters is found by the file system, which may ignore case.
@@ -19,6 +19,17 @@ it("lists the names of folders only for a path that differs from the other one i
   expect(listedFrom("/c:/x/B.ptica", "/C:/x/b.ptica")).toBe(3);
   expect(listedFrom("/c:/Deck.ptica", "/C:/deck.ptica")).toBe(2);
   expect(folderPath("/c:/Deck.ptica", 2)).toBe("/c:/");
+});
+
+it("takes paths that differ only in case for one file on Windows and macOS, as VS Code does", () => {
+  // VS Code keeps the editor of a document at its old path when a rename changes only the case there.
+  for (const platform of ["win32", "darwin"] as const) {
+    expect(sameFileInVsCode("/c:/x/Été.ptica", "/C:/x/été.ptica", platform)).toBe(true);
+    expect(sameFileInVsCode("/srv/Slides/a.ptica.json", "/srv/slides/a.ptica.json", platform)).toBe(true);
+    expect(sameFileInVsCode("/srv/a.ptica", "/srv/b.ptica", platform)).toBe(false);
+  }
+  expect(sameFileInVsCode("/srv/Été.ptica", "/srv/été.ptica", "linux")).toBe(false);
+  expect(sameFileInVsCode("/srv/été.ptica", "/srv/été.ptica", "linux")).toBe(true);
 });
 
 it("lists a drive root with its slash, since a drive letter alone is the current folder on that drive", () => {
