@@ -23,8 +23,9 @@ export class ProposalDecisions {
 }
 
 /**
- * Run the accept of a proposal with its images added to the images of the document. The versions of the document share
- * their images objects, so the images go into a new object, and the earlier one comes back when the accept fails.
+ * Run a change of the document, such as the accept of a proposal or an edit from the view, with its images added to the
+ * images of the document. The versions of the document share their images objects, so the images go into a new object,
+ * and the earlier one comes back when the change fails.
  */
 export async function acceptWithImages<Images extends Record<string, Uint8Array>>(
   holder: { images: Images },
