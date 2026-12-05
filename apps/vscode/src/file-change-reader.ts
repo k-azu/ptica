@@ -51,3 +51,18 @@ export class FileChangeReader {
     }
   }
 }
+
+/**
+ * The patterns that watch the file of a document and, for a .ptica.json document, its images folder, with the folder of
+ * the pattern relative to the folder of the document.
+ *
+ * On Windows, a watcher keeps the folder it watches open, and a folder cannot be renamed while a folder below it is open.
+ * VS Code watches a pattern with a path segment recursively and serves it from its own watcher of the workspace folders on
+ * disk, which keeps no other folder open. So a document in a workspace folder has one pattern with the images folder in
+ * it, also a .ptica document, whose watcher ignores that folder. Outside a workspace, the patterns have no path segment,
+ * so that the watchers do not watch the folders below the document, which may be large.
+ */
+export function watchPatterns(inWorkspace: boolean, images: boolean): { folder: "" | "assets"; pattern: string }[] {
+  if (inWorkspace) return [{ folder: "", pattern: "{*,assets/*}" }];
+  return [{ folder: "", pattern: "*" }, ...(images ? [{ folder: "assets" as const, pattern: "*" }] : [])];
+}

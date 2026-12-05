@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FileChangeReader } from "./file-change-reader.ts";
+import { FileChangeReader, watchPatterns } from "./file-change-reader.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -68,4 +68,21 @@ it("reads again later when a read is put off, and once more before it reports a 
   reads[4]!.settle(false);
   await vi.advanceTimersByTimeAsync(5000);
   expect(read).toHaveBeenCalledTimes(5);
+});
+
+it("watches a document in a workspace folder only through patterns that VS Code serves from its watcher of the workspace", () => {
+  // A watcher of a folder below the workspace folder keeps it open, so that its parents cannot be renamed on Windows.
+  // VS Code watches a pattern with a path segment or `**` recursively, from its watcher of the workspace.
+  for (const images of [false, true]) {
+    for (const { folder, pattern } of watchPatterns(true, images)) {
+      expect(folder).toBe("");
+      expect(pattern).toMatch(/\/|\*\*/);
+    }
+  }
+  // Outside a workspace, the watchers do not watch the folders below the document.
+  expect(watchPatterns(false, false)).toEqual([{ folder: "", pattern: "*" }]);
+  expect(watchPatterns(false, true)).toEqual([
+    { folder: "", pattern: "*" },
+    { folder: "assets", pattern: "*" },
+  ]);
 });

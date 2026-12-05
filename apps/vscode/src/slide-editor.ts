@@ -9,7 +9,7 @@ import {
   MAX_DOCUMENT_FILE_BYTES,
   opensWithoutFile,
 } from "./document-format.ts";
-import { FileChangeReader } from "./file-change-reader.ts";
+import { FileChangeReader, watchPatterns } from "./file-change-reader.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
 import { projectFormat } from "./project-format.ts";
 import {
@@ -258,16 +258,18 @@ function slideProvider(
 /**
  * Read the file of a document again when it changes on disk. VS Code does not watch the file of a custom document.
  * Changes on disk, such as from Git, appear while the document has no unsaved edits. The images of a .ptica.json
- * document may arrive after its text. Patterns without a folder keep the watchers from watching the folders below, which
- * may be large outside a workspace.
+ * document may arrive after its text.
  */
 function watchFile(model: OpenDocument, extension: string, host: SlideEditorHost): { changed(file: vscode.Uri): void; dispose(): void } {
   const document = model.document;
   const uri = document.uri;
   const folder = vscode.Uri.joinPath(uri, "..");
-  const watchers = [vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"))];
-  if (extension === ".ptica.json")
-    watchers.push(vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(folder, "assets"), "*")));
+  const assets = vscode.Uri.joinPath(folder, "assets");
+  const images = extension === ".ptica.json";
+  const inWorkspace = uri.scheme === "file" && vscode.workspace.getWorkspaceFolder(uri) !== undefined;
+  const watchers = watchPatterns(inWorkspace, images).map(({ folder: path, pattern }) =>
+    vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(path ? vscode.Uri.joinPath(folder, path) : folder, pattern)),
+  );
   // Images that changed, which the document reads again when it uses them.
   const changedImages: vscode.Uri[] = [];
   // The error of a failed read is shown once until the file changes again.
@@ -294,7 +296,7 @@ function watchFile(model: OpenDocument, extension: string, host: SlideEditorHost
   );
   const changed = (file: vscode.Uri) => {
     // A change to an image also reads a file that could not be read for want of it.
-    if (file.toString().startsWith(`${vscode.Uri.joinPath(folder, "assets").toString()}/`)) changedImages.push(file);
+    if (images && file.toString().startsWith(`${assets.toString()}/`)) changedImages.push(file);
     else if (file.toString() === uri.toString()) reported = false;
     else return;
     reader.changed();
