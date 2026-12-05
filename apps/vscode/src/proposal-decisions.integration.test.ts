@@ -1,7 +1,7 @@
 // 画面の反映・破棄を、実際の文書セッションへ重ねて依頼する。拡張ホストは同じ部品で依頼をまとめる。
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
+import { acceptWithImages, type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import { DocumentSession } from "./session.ts";
 
 function setup() {
@@ -68,4 +68,20 @@ it("使えない提案の反映は理由を利用者向けに返し、破棄済�
   expect(decisionOutcome("conflicted", "reject")).toBe("proceed");
   expect(decisionOutcome("replaced", "accept")).toEqual({ message: expect.stringContaining("replaced this proposal") });
   expect(session.editor.version).toBe(0);
+});
+
+it("adds the images of an accepted proposal in a new object, since the versions of the document share theirs", async () => {
+  const kept = new Uint8Array([1]);
+  const earlier: Record<string, Uint8Array> = Object.assign(Object.create(null), { kept });
+  const model = { images: earlier };
+  // A proposal that uses an image of the document again, whose accept fails, leaves the image in the version.
+  const failed = acceptWithImages(model, { kept, added: new Uint8Array([2]) }, async () => {
+    throw new Error("conflict");
+  });
+  await expect(failed).rejects.toThrow("conflict");
+  expect(model.images).toBe(earlier);
+  expect(Object.keys(earlier)).toEqual(["kept"]);
+  await acceptWithImages(model, { added: new Uint8Array([2]) }, async () => {});
+  expect(Object.keys(model.images).sort()).toEqual(["added", "kept"]);
+  expect(Object.keys(earlier)).toEqual(["kept"]);
 });

@@ -2,7 +2,14 @@ import { resolveOfficeDocument, storeOfficeDocument } from "@ptica/extension-off
 import { type Deck, migrateDeck } from "@ptica/extension-office/model";
 
 export function decodeProject(text: string): Deck {
+  return projectDeck(JSON.parse(text));
+}
+/** The document and the files of its images, from one reading of the text of a .ptica.json file. */
+export function decodeProjectFile(text: string): { deck: Deck; images: Record<string, string> } {
   const input: unknown = JSON.parse(text);
+  return { deck: projectDeck(input), images: imagePaths(input) };
+}
+function projectDeck(input: unknown): Deck {
   if (
     !input ||
     typeof input !== "object" ||
@@ -19,9 +26,12 @@ export function encodeProject(deck: Deck, images: Record<string, string> = {}): 
   return `${JSON.stringify({ format: "ptica-project", version: 1, deck: storeOfficeDocument(deck), ...(Object.keys(images).length ? { images } : {}) }, null, 2)}\n`;
 }
 
-/** 新規画像は内容のハッシュで共有する。旧文書のassetIdによる参照も読み続ける。 */
+/** New images share a file named by the hash of their content. References of older documents by asset ID still load. */
 export function projectImages(text: string): Record<string, string> {
-  const images: unknown = JSON.parse(text).images;
+  return imagePaths(JSON.parse(text));
+}
+function imagePaths(input: unknown): Record<string, string> {
+  const images: unknown = input && typeof input === "object" && "images" in input ? input.images : undefined;
   if (images === undefined) return Object.create(null);
   if (
     !images ||
@@ -34,17 +44,4 @@ export function projectImages(text: string): Record<string, string> {
 }
 export function assetFile(id: string): string {
   return `assets/${encodeURIComponent(id)}.bin`;
-}
-
-/** JSON全体を置換せず、変わった連続区間だけをVSCodeへ送る。UTF-16のサロゲート対は分断しない。 */
-export function projectTextChange(before: string, after: string): { offset: number; length: number; text: string } | undefined {
-  if (before === after) return;
-  let start = 0;
-  const min = Math.min(before.length, after.length);
-  while (start < min && before[start] === after[start]) start++;
-  if (start > 0 && /[\uD800-\uDBFF]/u.test(before[start - 1]!)) start--;
-  let end = 0;
-  while (end < min - start && before[before.length - end - 1] === after[after.length - end - 1]) end++;
-  if (end > 0 && /[\uDC00-\uDFFF]/u.test(before[before.length - end]!)) end--;
-  return { offset: start, length: before.length - end - start, text: after.slice(start, after.length - end) };
 }

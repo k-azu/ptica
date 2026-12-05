@@ -18,8 +18,8 @@
     "workspace"
   ],
   "activationEvents": [
-    "workspaceContains:**/*.ptica.json",
-    "workspaceContains:**/*.ptica"
+    "workspaceContains:**/*.[pP][tT][iI][cC][aA].[jJ][sS][oO][nN]",
+    "workspaceContains:**/*.[pP][tT][iI][cC][aA]"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -63,11 +63,6 @@
         "category": "Ptica"
       },
       {
-        "command": "ptica.importDocument",
-        "title": "Extract Slide Document as JSON",
-        "category": "Ptica"
-      },
-      {
         "command": "ptica.exportDocument",
         "title": "Export Slide Document",
         "category": "Ptica"
@@ -81,7 +76,7 @@
     "customEditors": [
       {
         "viewType": "ptica.editor",
-        "displayName": "Ptica Slide Editor",
+        "displayName": "Ptica Slide Editor (JSON and image files)",
         "selector": [
           {
             "filenamePattern": "*.ptica.json"
@@ -91,7 +86,7 @@
       },
       {
         "viewType": "ptica.archive",
-        "displayName": "Ptica Slide Editor (embedded images)",
+        "displayName": "Ptica Slide Editor",
         "selector": [
           {
             "filenamePattern": "*.ptica"

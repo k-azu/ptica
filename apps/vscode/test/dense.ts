@@ -14,6 +14,7 @@ import * as vscode from "vscode";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { encodeProject } from "../src/project.ts";
+import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 interface Measured {
   initial: number;
@@ -94,7 +95,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
   });
   await call("read_deck");
   const batch = performance.now() - started;
-  const doc = await vscode.workspace.openTextDocument(uri);
+  const doc = new ScenarioDocument(await testApi(), uri);
   assert.ok(doc.getText().includes("あ".repeat(20)), "20回の入力を欠落なくホストへ反映する");
   await frame.page().keyboard.press("Escape");
   if (history) {

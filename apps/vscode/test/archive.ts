@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { loadDocument } from "@ptica/extension-office/document";
-import type { Slide } from "@ptica/extension-office/model";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { createEmptyDeck, createFrame, createSlide, createTable, createTextRun, type Slide } from "@ptica/extension-office/model";
+import { exportPptx } from "@ptica/extension-office/pptx";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
+import { testApi } from "./scenario-document.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
@@ -103,5 +105,151 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
     arguments: { path: "slides/AI作成.ptica" },
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
+  await checkImportBesideOtherEditor(root);
+  await checkImportOverOpenDocument(root);
+  await checkExportOverOpenDocument(root);
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+}
+
+/** An export over another document open in the slide editor would leave that document with its version. */
+async function checkExportOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const other = createEmptyDeck();
+  other.slides.push(createSlide("other-slide"));
+  const target = vscode.Uri.joinPath(root, "slides", "export-target.ptica");
+  const bytes = saveDocument(other, {});
+  await vscode.workspace.fs.writeFile(target, bytes);
+  const source = vscode.Uri.joinPath(root, "slides", "export-source.ptica");
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("source-slide"));
+  await vscode.workspace.fs.writeFile(source, saveDocument(deck, {}));
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive", vscode.ViewColumn.Beside);
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.exportDocument", target);
+  assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an export over another open document is refused");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the other document stays as it is");
+  // A name that differs only in case names the same file where the file system ignores case, and another file elsewhere.
+  const variant = vscode.Uri.joinPath(root, "slides", "Export-Target.ptica");
+  const ignoresCase = await vscode.workspace.fs.stat(variant).then(
+    () => true,
+    () => false,
+  );
+  const beforeVariant = api.errors().length;
+  await vscode.commands.executeCommand("ptica.exportDocument", variant);
+  if (ignoresCase) {
+    assert.match(
+      api.errors().slice(beforeVariant).join("\n"),
+      /is open in an editor/,
+      "an export over an open document under other cases is refused",
+    );
+    assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes);
+  } else {
+    assert.deepEqual(api.errors().slice(beforeVariant), [], "a name that differs in case from an open document is another file");
+    assert.equal(loadDocument(await vscode.workspace.fs.readFile(variant)).deck.slides[0]!.id, "source-slide");
+    await vscode.workspace.fs.delete(variant);
+  }
+  // The editor of .ptica.json documents reads JSON text, so an archive is not exported under that name, nor a PPTX
+  // under the name of a slide document, nor KPI JSON under the name of a .ptica.json document.
+  const json = vscode.Uri.joinPath(root, "slides", "export-target.ptica.json");
+  await vscode.workspace.fs.writeFile(json, new TextEncoder().encode("{}"));
+  await vscode.commands.executeCommand("ptica.exportDocument", json);
+  await vscode.commands.executeCommand("ptica.exportPptx", target);
+  await vscode.commands.executeCommand("ptica.exportWith", "example.kpi.json", json);
+  const refused = api.errors().slice(errors).join("\n");
+  assert.match(refused, /Export to a \.ptica file/, "an archive is not exported to a .ptica.json file");
+  assert.match(refused, /Export to a \.pptx file/, "a PPTX is not exported to a .ptica file");
+  assert.match(refused, /Export to a \.json file that is not a \.ptica\.json document/, "KPI JSON is not exported to a .ptica.json file");
+  assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(json)), "{}");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes);
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+}
+
+/** An import over a document open in the slide editor would leave the document with its version. */
+async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const imported = createEmptyDeck();
+  imported.slides.push(createSlide("imported-slide"));
+  const pptx = vscode.Uri.joinPath(root, "over-open.pptx");
+  const target = vscode.Uri.joinPath(root, "slides", "over-open.ptica");
+  await vscode.workspace.fs.writeFile(pptx, exportPptx(imported).data);
+  const open = createEmptyDeck();
+  open.slides.push(createSlide("open-slide"));
+  const bytes = saveDocument(open, {});
+  await vscode.workspace.fs.writeFile(target, bytes);
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
+  assert.match(api.errors().slice(errors).join("\n"), /is open in an editor/, "an import over an open document is refused");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the open document stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // A renamed document waits in its tab behind another editor to open at the new path with its history, which would
+  // take the place of the imported file.
+  const waiting = vscode.Uri.joinPath(root, "slides", "waiting.ptica");
+  const renamed = vscode.Uri.joinPath(root, "slides", "waiting-renamed.ptica");
+  const waitingBytes = saveDocument(open, {});
+  await vscode.workspace.fs.writeFile(waiting, waitingBytes);
+  await vscode.commands.executeCommand("vscode.openWith", waiting, "ptica.archive");
+  const front = vscode.Uri.joinPath(root, "front-of-waiting.txt");
+  await vscode.workspace.fs.writeFile(front, new TextEncoder().encode("in front"));
+  await vscode.window.showTextDocument(front, { preview: false });
+  const rename = new vscode.WorkspaceEdit();
+  rename.renameFile(waiting, renamed);
+  assert.ok(await vscode.workspace.applyEdit(rename));
+  const tabAt = (uri: vscode.Uri) =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+  for (let i = 0; i < 100 && !tabAt(renamed); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(tabAt(renamed) && !api.document(renamed), "the renamed document waits in its tab");
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, renamed);
+  assert.match(
+    api.errors().slice(errors).join("\n"),
+    /waiting-renamed\.ptica is open in an editor/,
+    "an import into the path of a waiting document is refused",
+  );
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(renamed)), waitingBytes, "the renamed file stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  // The import writes a .ptica archive, which the slide editor does not open under a .ptica.json name.
+  const json = vscode.Uri.joinPath(root, "slides", "imported.ptica.json");
+  await vscode.workspace.fs.writeFile(json, new TextEncoder().encode("{}"));
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, json);
+  assert.match(api.errors().slice(errors).join("\n"), /Import into a \.ptica file/, "an import into a .ptica.json file is refused");
+  assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(json)), "{}", "the .ptica.json file stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+}
+
+/**
+ * Import PPTX saves the row heights of its tables through the same check as the save button. VS Code would also save
+ * another editor of the file, such as a hex editor with its own copy, so the save stops while one is open.
+ */
+async function checkImportBesideOtherEditor(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const deck = createEmptyDeck();
+  const table = createTable("low-table", createFrame(0, 0, 6000000, 20000), 2, 2);
+  table.cells[0]!.text.paragraphs[0]!.inlines = [createTextRun("取り込んだ表の本文", { size: 2400 })];
+  deck.slides.push(createSlide("low-slide", [table]));
+  const pptx = vscode.Uri.joinPath(root, "beside-other.pptx");
+  const target = vscode.Uri.joinPath(root, "slides", "beside-other.ptica");
+  await vscode.workspace.fs.writeFile(pptx, exportPptx(deck).data);
+  await vscode.workspace.fs.writeFile(target, saveDocument(createEmptyDeck(), {}));
+  // The Markdown preview of VS Code stands in for another editor of the file.
+  await vscode.commands.executeCommand("vscode.openWith", target, "vscode.markdown.preview.editor");
+  assert.ok(
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .some(({ input }) => input instanceof vscode.TabInputCustom && input.viewType === "vscode.markdown.preview.editor"),
+  );
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
+  assert.match(
+    api.errors().slice(errors).join("\n"),
+    /also open in another editor/,
+    "the import stops its save while another editor is open",
+  );
+  assert.equal(loadDocument(await vscode.workspace.fs.readFile(target)).deck.slides[0]!.elements[0]!.frame.cy, table.frame.cy);
+  assert.equal(api.document(target)?.dirty, true, "the row heights stay unsaved");
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
