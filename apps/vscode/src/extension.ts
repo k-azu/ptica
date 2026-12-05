@@ -372,7 +372,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
                 .at(-1)!
                 .replace(/\.pptx$/i, "")}.ptica`,
             ),
-            filters: { "Ptica (embedded images)": ["ptica"] },
+            filters: { Ptica: ["ptica"] },
           });
     if (!target) return;
     // An open document would keep its version, and the row heights below would be measured for it.
