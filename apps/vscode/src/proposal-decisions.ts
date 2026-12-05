@@ -23,6 +23,27 @@ export class ProposalDecisions {
 }
 
 /**
+ * Run a change of the document, such as the accept of a proposal or an edit from the view, with its images added to the
+ * images of the document. The versions of the document share their images objects, so the images go into a new object,
+ * and the earlier one comes back when the change fails.
+ */
+export async function acceptWithImages<Images extends Record<string, Uint8Array>>(
+  holder: { images: Images },
+  images: Images,
+  accept: () => Promise<unknown>,
+): Promise<void> {
+  const before = holder.images;
+  const added: Images = Object.assign(Object.create(null), before, images);
+  holder.images = added;
+  try {
+    await accept();
+  } catch (error) {
+    if (holder.images === added) holder.images = before;
+    throw error;
+  }
+}
+
+/**
  * 提案の状態から、利用者の反映・破棄をどう扱うかを決める。すでに同じ結果になっていればdone、
  * 実行できればproceed、できなければ利用者向けの理由（AI向けの文言は使わない）。
  */

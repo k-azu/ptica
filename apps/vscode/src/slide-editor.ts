@@ -1,0 +1,280 @@
+import { DEFAULT_MAX_DOCUMENT_BYTES, type DocumentData, loadDocument } from "@ptica/extension-office/document";
+import * as vscode from "vscode";
+import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
+import { documents, type OpenDocument } from "./open-documents.ts";
+import { showError } from "./show-error.ts";
+import { checkFileSize, MAX_DOCUMENT_FILE_BYTES, parseBackupId, SlideDocument, type Storage, type Unsaved } from "./slide-document.ts";
+
+// The custom editor of .ptica documents: VS Code's callbacks to open, save, revert and back up a document, the watching
+// of its file, and the agreement with VS Code on whether it has unsaved edits.
+
+export const SLIDE_EDITOR = "ptica.archive";
+
+/** What the editor needs from the rest of the extension. */
+export interface SlideEditorHost {
+  createModel(document: SlideDocument): OpenDocument;
+  /** Set up the view of a document in a panel. */
+  resolveEditor(model: OpenDocument, panel: vscode.WebviewPanel): Promise<void>;
+  requestView(model: OpenDocument, method: string): Promise<unknown>;
+  /** Show a version that undo, redo or a read of the file restored in the views. */
+  showVersion(model: OpenDocument, data: DocumentData): void;
+  postFileState(model: OpenDocument): void;
+}
+type SlideChange = vscode.CustomDocumentEditEvent<SlideDocument> | vscode.CustomDocumentContentChangeEvent<SlideDocument>;
+
+// Reads of a changed file that finished, for the integration tests.
+const reloads = new WeakMap<SlideDocument, number>();
+export const reloadCount = (document: SlideDocument) => reloads.get(document) ?? 0;
+
+const fileName = (uri: vscode.Uri) => uri.path.split("/").pop();
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const notFound = (error: unknown) => error instanceof vscode.FileSystemError && error.code === "FileNotFound";
+const read = async (uri: vscode.Uri, limit = MAX_DOCUMENT_FILE_BYTES) => {
+  checkFileSize((await vscode.workspace.fs.stat(uri)).size, limit);
+  return vscode.workspace.fs.readFile(uri);
+};
+const storage: Storage = {
+  read,
+  exists: async (uri) => {
+    try {
+      await vscode.workspace.fs.stat(uri);
+      return true;
+    } catch (error) {
+      if (notFound(error)) return false;
+      throw error;
+    }
+  },
+  write: async (uri, bytes) => {
+    await vscode.workspace.fs.writeFile(uri, bytes);
+  },
+  remove: async (uri) => {
+    await vscode.workspace.fs.delete(uri);
+  },
+};
+
+/**
+ * Save a document through VS Code, which then moves its save point. VS Code reports a failure when another editor of the
+ * file saves nothing, so the document is saved when it has no unsaved edits.
+ */
+export async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
+  return Boolean(await vscode.workspace.save(document.uri)) || !document.isDirty;
+}
+
+/** Register the editor of .ptica documents. */
+export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] {
+  const changes = new vscode.EventEmitter<SlideChange>();
+  const flush = async (model: OpenDocument) => {
+    if (model.panels.size) await host.requestView(model, "flush");
+  };
+
+  // VS Code decides whether a document has unsaved edits from its own undo stack, which the extension does not see, and
+  // the two can disagree. VS Code keeps the position of its save point when an edit drops the edits after it, counts the
+  // edits made during a save as saved, shows a backup as saved after an edit and its undo, and returns to its save point
+  // when a revert or a rename fails. A document that VS Code shows as saved closes without a prompt and gets no backup.
+  // So the extension compares instead of following VS Code's stack: when the document has unsaved edits and its tab shows
+  // none, it reports a change of content, which keeps the document unsaved in VS Code until a save or a revert. It
+  // compares a moment after the last change of the document or of its tab, once VS Code has taken that change in.
+  const checks = new Map<SlideDocument, ReturnType<typeof setTimeout>>();
+  // VS Code shows a document as saved as soon as its revert starts.
+  const reverting = new Set<SlideDocument>();
+  const tabOf = (document: SlideDocument) =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === document.uri.toString());
+  const checkUnsaved = (document: SlideDocument) => {
+    clearTimeout(checks.get(document));
+    checks.set(
+      document,
+      setTimeout(() => {
+        checks.delete(document);
+        const model = documents.get(document.uri.toString());
+        // The tab is found by its URI, where another document may have opened since.
+        if (model?.document !== document || !document.isDirty || reverting.has(document) || tabOf(document)?.isDirty !== false) return;
+        changes.fire({ document });
+        // An autosave that VS Code took for a save of a saved document runs again.
+        model.autoSave?.changed();
+      }, 300),
+    );
+  };
+  // The unsaved edits of documents that a rename moves, by the URI that they open at next.
+  const carried = new Map<string, Unsaved>();
+
+  const provider: vscode.CustomEditorProvider<SlideDocument> = {
+    // VS Code takes each event by its kind: an edit with undo and redo, or a change of content. The API asks an editor to
+    // fire only one kind. VS Code 1.144, which the scenarios run, handles both.
+    onDidChangeCustomDocument: changes.event as vscode.Event<vscode.CustomDocumentEditEvent<SlideDocument>>,
+    openCustomDocument: async (uri, openContext) => {
+      let bytes: Uint8Array | undefined;
+      try {
+        bytes = await read(uri);
+      } catch (error) {
+        // A backup opens without its file when the file is gone, and a save writes the file again.
+        if (!(openContext.backupId && notFound(error))) throw error;
+      }
+      const moved = carried.get(uri.toString());
+      carried.delete(uri.toString());
+      const backup = openContext.backupId ? parseBackupId(openContext.backupId) : undefined;
+      const document = await SlideDocument.open(uri, bytes, storage, {
+        unsaved:
+          moved ??
+          (backup && {
+            ...backup,
+            // A backup holds all images, up to the limit of archives.
+            data: async () => loadDocument(await read(vscode.Uri.parse(backup.file), DEFAULT_MAX_DOCUMENT_BYTES)),
+          }),
+        report: (message) => showError(new Error(`${fileName(uri)}: ${message}`)),
+      });
+      const model = host.createModel(document);
+      document.onEdit = (edit) => {
+        changes.fire({ document, ...edit });
+        host.postFileState(model);
+        model.autoSave?.changed();
+        checkUnsaved(document);
+      };
+      document.onRestore = (data) => {
+        host.showVersion(model, data);
+        // After the content, so that the view shows the restored version first.
+        host.postFileState(model);
+        model.autoSave?.changed();
+        checkUnsaved(document);
+      };
+      const watch = watchFile(model, host);
+      document.onChangedOnDisk = watch.changed;
+      document.onDispose = () => {
+        watch.dispose();
+        clearTimeout(checks.get(document));
+        checks.delete(document);
+        model.autoSave?.dispose();
+        if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
+      };
+      documents.set(uri.toString(), model);
+      return document;
+    },
+    resolveCustomEditor: async (document, panel) => {
+      await host.resolveEditor(documents.get(document.uri.toString())!, panel);
+      // VS Code does not know of the unsaved edits that a renamed document opens with.
+      checkUnsaved(document);
+    },
+    saveCustomDocument: async (document, token) => {
+      const model = documents.get(document.uri.toString())!;
+      await flush(model);
+      await document.save(token);
+      host.postFileState(model);
+    },
+    saveCustomDocumentAs: async (document, target, token) => {
+      await flush(documents.get(document.uri.toString())!);
+      await document.saveAs(target, token);
+    },
+    revertCustomDocument: async (document) => {
+      reverting.add(document);
+      try {
+        await document.revert();
+      } catch (error) {
+        // VS Code shows the document as saved whether the revert worked or not, so the reason is shown here.
+        showError(new Error(`Cannot revert ${fileName(document.uri)}: ${reason(error)}`));
+        throw error;
+      } finally {
+        reverting.delete(document);
+        checkUnsaved(document);
+      }
+      const model = documents.get(document.uri.toString());
+      if (model) host.postFileState(model);
+    },
+    backupCustomDocument: async (document, backupContext, token) => {
+      await flush(documents.get(document.uri.toString())!);
+      return document.backup(backupContext.destination, token);
+    },
+  };
+
+  return [
+    changes,
+    vscode.window.registerCustomEditorProvider(SLIDE_EDITOR, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+      supportsMultipleEditorsPerDocument: false,
+    }),
+    vscode.window.tabGroups.onDidChangeTabs(({ opened, changed }) => {
+      for (const { input } of [...opened, ...changed]) {
+        const model = input instanceof vscode.TabInputCustom ? documents.get(input.uri.toString()) : undefined;
+        if (model) checkUnsaved(model.document);
+      }
+    }),
+    // VS Code opens a renamed document again at its new path, from its file, and drops the undo stack and the unsaved
+    // edits of the document. So the documents that a rename of a file or of a folder moves are saved first.
+    vscode.workspace.onWillRenameFiles((event) => {
+      event.waitUntil(
+        (async () => {
+          for (const { oldUri, newUri } of event.files) {
+            const source = oldUri.toString();
+            for (const [key, model] of [...documents]) {
+              if (key !== source && !key.startsWith(`${source}/`)) continue;
+              const document = model.document;
+              try {
+                // A view that does not answer, such as during IME composition, keeps its last input.
+                await flush(model).catch(() => {});
+                // VS Code returns to its save point by itself before it moves the file.
+                if (document.isDirty) await document.save();
+                host.postFileState(model);
+              } catch (error) {
+                showError(
+                  new Error(`Cannot save ${fileName(document.uri)} before the rename, so its edits stay unsaved: ${reason(error)}`),
+                );
+              }
+              // Edits that could not be saved open with the document at its new path.
+              const target = newUri.toString() + key.slice(source.length);
+              if (document.isDirty) carried.set(target, document.unsaved());
+              else carried.delete(target);
+            }
+          }
+        })(),
+      );
+    }),
+  ];
+}
+
+/**
+ * Read the file of a document again when it changes on disk. VS Code does not watch the file of a custom document.
+ * Changes on disk, such as from Git, appear while the document has no unsaved edits.
+ */
+function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): void; dispose(): void } {
+  const document = model.document;
+  const uri = document.uri;
+  const inWorkspace = uri.scheme === "file" && vscode.workspace.getWorkspaceFolder(uri) !== undefined;
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.joinPath(uri, ".."), watchPattern(inWorkspace)),
+  );
+  // The error of a failed read is shown once until the file changes again.
+  let reported = false;
+  const finished = () => reloads.set(document, (reloads.get(document) ?? 0) + 1);
+  const reader = new FileChangeReader(
+    async () => {
+      // When the file differs from the saved version, edits still in the view reach the document first, so that they
+      // count as unsaved. During IME composition, and when the view does not answer, the file is read later.
+      const settle = async () => !model.panels.size || Boolean(await host.requestView(model, "auto_save_ready").catch(() => false));
+      if (!(await document.reload(settle))) return false;
+      host.postFileState(model);
+      finished();
+      return true;
+    },
+    (error) => {
+      if (!reported) showError(new Error(`Cannot read the changed file ${fileName(uri)}: ${reason(error)}`));
+      reported = true;
+      finished();
+    },
+  );
+  const changed = () => {
+    reported = false;
+    reader.changed();
+  };
+  const onFile = (file: vscode.Uri) => {
+    if (file.toString() === uri.toString()) changed();
+  };
+  watcher.onDidChange(onFile);
+  watcher.onDidCreate(onFile);
+  return {
+    changed,
+    dispose: () => {
+      reader.dispose();
+      watcher.dispose();
+    },
+  };
+}

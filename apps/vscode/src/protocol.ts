@@ -9,7 +9,6 @@ export interface Snapshot {
   extensions?: { id: string; version: number }[];
   title?: string;
   dirty?: boolean;
-  restoring?: boolean;
   deck: Deck;
   /** 新規・変更された画像だけ。受信側は文書セッション内で保持する。 */
   images: Record<string, number[]>;

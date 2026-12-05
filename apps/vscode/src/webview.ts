@@ -206,7 +206,7 @@ function install(state: Snapshot): void {
         void chain.then(() => call("save")).catch(showError);
       });
   }
-  root.inert = renaming || Boolean(state.restoring);
+  root.inert = renaming;
   if (standardUi)
     standardUi.setFileState({
       ...(state.title === undefined ? {} : { title: state.title }),
@@ -469,12 +469,11 @@ window.addEventListener("message", (event) => {
     | Request
     | { kind: "state"; state: Snapshot }
     | { kind: "patch"; patch: DocumentPatch }
-    | { kind: "file_state"; title: string; dirty: boolean; restoring: boolean }
+    | { kind: "file_state"; title: string; dirty: boolean }
     | { kind: "focus_canvas" }
     | { kind: "release_image"; id: string }
     | { kind: "proposal"; id: string; label: string; version: number; proposal: ProposalPreview; images: Record<string, number[]> };
   if (message.kind === "file_state") {
-    root.inert = renaming || message.restoring;
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。

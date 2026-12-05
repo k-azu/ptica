@@ -6,34 +6,14 @@ import { unzipSync } from "fflate";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
-import { decodeProject, projectImages } from "../src/project.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("ptica");
-  for (const [layout, format] of [
-    ["standard", "ptica"],
-    ["canvas", "ptica"],
-    ["standard", "ptica.json"],
-  ] as const) {
+  for (const layout of ["standard", "canvas"] as const) {
     await config.update("editorLayout", layout, vscode.ConfigurationTarget.Workspace);
-    const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.${format}`);
+    const uri = vscode.Uri.joinPath(root, `slides/拡張-${layout}.ptica`);
     await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
-    const readSaved = async () => {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      if (format === "ptica") return loadDocument(bytes);
-      const text = Buffer.from(bytes).toString();
-      const deck = decodeProject(text);
-      const files = projectImages(text);
-      const images = Object.fromEntries(
-        await Promise.all(
-          deck.assets.map(async (asset) => [
-            asset.id,
-            await vscode.workspace.fs.readFile(vscode.Uri.joinPath(uri, "..", files[asset.id]!)),
-          ]),
-        ),
-      );
-      return { deck, images };
-    };
+    const readSaved = async () => loadDocument(await vscode.workspace.fs.readFile(uri));
     const call = (name: string, args: Record<string, unknown> = {}) =>
       bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
     const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
@@ -168,7 +148,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     assert.ok(firstGraph);
     assert.equal(firstGraph.fallback, undefined, "Adding a chart does not wait for an image of it.");
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] [data-vega-ready="true"]`).waitFor();
-    // Moving a chart reaches the document, and one undo moves it back. In a .ptica.json document, the move once waited for
+    // Moving a chart reaches the document, and one undo moves it back. The move once waited for
     // an image of the chart and did not reach the text within a minute.
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).first().click({ force: true });
     await frame.page().keyboard.press("ArrowRight");
