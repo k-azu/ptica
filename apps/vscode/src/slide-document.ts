@@ -81,7 +81,7 @@ export class SlideDocument implements CustomDocument {
   readonly #storage: Storage;
   readonly #maxBytes: number;
   #current: Version;
-  /** The version in the file, or undefined for a backup whose file is gone or does not open. */
+  /** The version in the file, or undefined for unsaved edits whose file is gone, cannot be read or does not open. */
   #saved: Version | undefined;
   /** The bytes of the file as the document last read or wrote them. */
   #disk: Uint8Array;
@@ -101,42 +101,41 @@ export class SlideDocument implements CustomDocument {
   onDispose: () => void = () => {};
 
   /**
-   * Open the file with the given bytes. Unsaved edits give the current version, and open also when the file is gone,
-   * with `bytes` undefined, or does not open. A save then writes the file again.
+   * Open the document from its file. Unsaved edits give the current version, and open also when the file is gone, cannot
+   * be read or does not open. A save then writes the file again, or reports why it cannot.
    */
   static async open(
     uri: Uri,
-    bytes: Uint8Array | undefined,
     storage: Storage,
     options: { unsaved?: Unsaved | undefined; maxBytes?: number; report?: (message: string) => void } = {},
   ): Promise<SlideDocument> {
     const { unsaved, maxBytes = MAX_DOCUMENT_FILE_BYTES } = options;
-    const create = (saved: Version | undefined, current: Version) =>
-      new SlideDocument(uri, storage, bytes ?? new Uint8Array(), saved, current, maxBytes);
-    if (!unsaved) {
-      if (!bytes) throw new Error("The file does not exist.");
-      const saved = { data: loadDocument(bytes), read: 0 };
-      return create(saved, saved);
-    }
+    let bytes: Uint8Array | undefined;
     let saved: Version | undefined;
     let failure: unknown;
     try {
-      if (bytes) saved = { data: loadDocument(bytes), read: 0 };
+      bytes = await storage.read(uri);
+      saved = { data: loadDocument(bytes), read: 0 };
     } catch (error) {
       failure = error;
+    }
+    const create = (current: Version) => new SlideDocument(uri, storage, bytes ?? new Uint8Array(), saved, current, maxBytes);
+    if (!unsaved) {
+      if (!saved) throw failure;
+      return create(saved);
     }
     let restored: DocumentData;
     try {
       restored = await unsaved.data();
     } catch (error) {
       // VS Code passes a backup that cannot be read again at each open, so the file opens instead.
-      if (!saved) throw failure ?? error;
+      if (!saved) throw failure;
       options.report?.(`The unsaved edits could not be restored: ${error instanceof Error ? error.message : String(error)}`);
-      return create(saved, saved);
+      return create(saved);
     }
     // The file changed after the edits were kept, such as by a pull while VS Code was closed, so a save reports the change.
     const outdated = unsaved.outdated || Boolean(bytes && unsaved.disk && sha256(bytes) !== unsaved.disk);
-    return create(saved, { data: restored, read: outdated ? -1 : 0 });
+    return create({ data: restored, read: outdated ? -1 : 0 });
   }
   private constructor(uri: Uri, storage: Storage, bytes: Uint8Array, saved: Version | undefined, current: Version, maxBytes: number) {
     this.uri = uri;

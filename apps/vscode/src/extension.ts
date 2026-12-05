@@ -175,13 +175,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       settingAI = false;
     }
   };
+  let bridgeFailure: string | undefined;
   const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
-    // The slide editor works without AI integration.
+    // The slide editor works without AI integration. Each editor that opens tries again, and shows a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
       await ensureBridge().catch((error: unknown) => {
-        void vscode.window.showWarningMessage(
-          `Ptica AI integration is not available: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        if (message === bridgeFailure) return;
+        bridgeFailure = message;
+        void vscode.window.showWarningMessage(`Ptica AI integration is not available: ${message}`);
       });
     model.panels.add(panel);
     if (!model.autoSave) {

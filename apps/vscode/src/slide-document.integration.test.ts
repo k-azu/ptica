@@ -21,7 +21,11 @@ async function setup() {
   const bytes = saveDocument(deck, {});
   const files = new Map([[path.toString(), bytes]]);
   const storage = {
-    read: vi.fn(async (key: Uri) => files.get(key.toString())!),
+    read: vi.fn(async (key: Uri) => {
+      const found = files.get(key.toString());
+      if (!found) throw new Error(`File not found: ${key.toString()}`);
+      return found;
+    }),
     exists: vi.fn(async (key: Uri) => files.has(key.toString())),
     write: vi.fn(async (key: Uri, value: Uint8Array) => {
       files.set(key.toString(), value);
@@ -30,7 +34,7 @@ async function setup() {
       files.delete(key.toString());
     }),
   };
-  const doc = await SlideDocument.open(path, bytes, storage);
+  const doc = await SlideDocument.open(path, storage);
   const edits: SlideEdit[] = [];
   doc.onEdit = (edit) => edits.push(edit);
   const changed = (notes: string) => ({ ...doc.data.deck, slides: doc.data.deck.slides.map((s) => ({ ...s, notes })) });
@@ -308,7 +312,7 @@ it("restores an unsaved document from its backup without writing the file", asyn
   const destination = uri("/backup");
   const backup = await doc.backup(destination);
   expect(files.get(path.toString())).toBe(bytes);
-  const restored = await SlideDocument.open(path, bytes, storage, { unsaved: fromBackup(backup.id) });
+  const restored = await SlideDocument.open(path, storage, { unsaved: fromBackup(backup.id) });
   expect(restored.isDirty).toBe(true);
   expect(notes(restored)).toBe("unsaved");
   // VS Code shows a backup as saved after an edit and its undo, where the document still has the edits of the backup.
@@ -325,12 +329,12 @@ it("restores an unsaved document from its backup without writing the file", asyn
 });
 
 it("reports a change on disk when the file changed after the backup was written", async () => {
-  const { doc, changed, writeOutside, files, storage, path, fromBackup, onDisk } = await setup();
+  const { doc, changed, writeOutside, storage, path, fromBackup, onDisk } = await setup();
   doc.edit(changed("unsaved"), {});
   const backup = await doc.backup(uri("/backup"));
   // Such as by a pull while VS Code was closed.
   writeOutside("from Git");
-  const restored = await SlideDocument.open(path, files.get(path.toString()), storage, { unsaved: fromBackup(backup.id) });
+  const restored = await SlideDocument.open(path, storage, { unsaved: fromBackup(backup.id) });
   expect(notes(restored)).toBe("unsaved");
   await expect(restored.save()).rejects.toThrow("after these edits began");
   expect(onDisk()).toBe("from Git");
@@ -358,7 +362,7 @@ it("opens a backup whose file is gone or does not open, and writes the file agai
   doc.edit(changed("unsaved"), {});
   const backup = await doc.backup(uri("/backup"));
   files.delete(path.toString());
-  const withoutFile = await SlideDocument.open(path, undefined, storage, { unsaved: fromBackup(backup.id) });
+  const withoutFile = await SlideDocument.open(path, storage, { unsaved: fromBackup(backup.id) });
   expect(notes(withoutFile)).toBe("unsaved");
   expect(withoutFile.isDirty).toBe(true);
   await withoutFile.save();
@@ -367,19 +371,40 @@ it("opens a backup whose file is gone or does not open, and writes the file agai
 
   const broken = new Uint8Array([0]);
   files.set(path.toString(), broken);
-  const overBroken = await SlideDocument.open(path, broken, storage, { unsaved: fromBackup(backup.id) });
+  const overBroken = await SlideDocument.open(path, storage, { unsaved: fromBackup(backup.id) });
   expect(notes(overBroken)).toBe("unsaved");
   // The file is not the one that the edits were made on, so a save does not write over it.
   await expect(overBroken.save()).rejects.toThrow("after these edits began");
   await overBroken.saveAs(uri("/rescued.ptica"));
   expect(onDisk(uri("/rescued.ptica"))).toBe("unsaved");
-  // Without a backup, a file that is gone or does not open fails to open.
-  await expect(SlideDocument.open(path, undefined, storage)).rejects.toThrow("does not exist");
-  await expect(SlideDocument.open(path, broken, storage)).rejects.toThrow();
+  // Without unsaved edits, a file that does not open or is gone fails to open.
+  await expect(SlideDocument.open(path, storage)).rejects.toThrow();
+  files.delete(path.toString());
+  await expect(SlideDocument.open(path, storage)).rejects.toThrow("File not found");
+});
+
+it("opens unsaved edits over a file that cannot be read, and reports the reason on a save", async () => {
+  // Such as a file over the size limit or without permission, which once kept the edits of a backup out of reach.
+  const { doc, changed, files, storage, path, bytes, fromBackup, onDisk } = await setup();
+  doc.edit(changed("unsaved"), {});
+  const backup = await doc.backup(uri("/backup"));
+  const unreadable = async (key: Uri) => {
+    if (key === path) throw new Error("Document files must be at most 100 MiB.");
+    return files.get(key.toString())!;
+  };
+  storage.read.mockImplementation(unreadable);
+  const restored = await SlideDocument.open(path, storage, { unsaved: fromBackup(backup.id) });
+  expect(notes(restored)).toBe("unsaved");
+  expect(restored.isDirty).toBe(true);
+  await expect(restored.save()).rejects.toThrow("at most 100 MiB");
+  expect(files.get(path.toString())).toBe(bytes);
+  await restored.saveAs(uri("/rescued.ptica"));
+  expect(onDisk(uri("/rescued.ptica"))).toBe("unsaved");
+  await expect(SlideDocument.open(path, storage)).rejects.toThrow("at most 100 MiB");
 });
 
 it("opens the file and reports when the backup cannot be read", async () => {
-  const { storage, path, bytes } = await setup();
+  const { storage, path, files } = await setup();
   const report = vi.fn();
   const unsaved: Unsaved = {
     data: async () => {
@@ -387,10 +412,12 @@ it("opens the file and reports when the backup cannot be read", async () => {
     },
   };
   // VS Code passes the backup again at each open, so a failure to open would keep the document closed.
-  const opened = await SlideDocument.open(path, bytes, storage, { unsaved, report });
+  const opened = await SlideDocument.open(path, storage, { unsaved, report });
   expect(opened.isDirty).toBe(false);
   expect(report).toHaveBeenCalledWith(expect.stringContaining("backup is gone"));
-  await expect(SlideDocument.open(path, undefined, storage, { unsaved, report })).rejects.toThrow("backup is gone");
+  // Without the file either, the open fails with the reason of the file.
+  files.delete(path.toString());
+  await expect(SlideDocument.open(path, storage, { unsaved, report })).rejects.toThrow("File not found");
 });
 
 it("reads the ID of a backup, and takes the URI that earlier versions used as the ID", () => {
@@ -408,7 +435,7 @@ it("carries the edits that could not be saved before a rename to the document th
   doc.edit(changed("unsaved"), {});
   const target = uri("/renamed.ptica");
   files.set(target.toString(), files.get(path.toString())!);
-  const moved = await SlideDocument.open(target, files.get(target.toString()), storage, { unsaved: doc.unsaved() });
+  const moved = await SlideDocument.open(target, storage, { unsaved: doc.unsaved() });
   expect(notes(moved)).toBe("unsaved");
   expect(moved.isDirty).toBe(true);
   await moved.save();
@@ -418,7 +445,7 @@ it("carries the edits that could not be saved before a rename to the document th
   doc.edit(changed("conflicting"), {});
   writeOutside("from Git");
   await expect(doc.save()).rejects.toThrow("changed externally");
-  const conflicting = await SlideDocument.open(path, files.get(path.toString()), storage, { unsaved: doc.unsaved() });
+  const conflicting = await SlideDocument.open(path, storage, { unsaved: doc.unsaved() });
   expect(notes(conflicting)).toBe("conflicting");
   await expect(conflicting.save()).rejects.toThrow("after these edits began");
   expect(onDisk()).toBe("from Git");
@@ -429,7 +456,7 @@ it("limits the size of the files it reads and writes", async () => {
   expect(() => checkFileSize(MAX_DOCUMENT_FILE_BYTES + 1)).toThrow("at most 100 MiB");
   expect(() => checkFileSize(11, 10)).toThrow("at most 10 bytes");
   const { storage, path, bytes, files } = await setup();
-  const doc = await SlideDocument.open(path, bytes, storage, { maxBytes: bytes.length + 100 });
+  const doc = await SlideDocument.open(path, storage, { maxBytes: bytes.length + 100 });
   // Random text does not compress.
   const deck = { ...doc.data.deck, slides: doc.data.deck.slides.map((s) => ({ ...s, notes: randomBytes(1000).toString("hex") })) };
   doc.edit(deck, {});

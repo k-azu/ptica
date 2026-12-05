@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { chmod } from "node:fs/promises";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
@@ -8,7 +9,8 @@ import { ScenarioDocument, testApi } from "./scenario-document.ts";
 /**
  * VS Code opens a renamed document again from its file, without its undo stack and its unsaved edits. So a rename of a
  * document, or of a folder that holds it, saves the document first. Edits that cannot be saved, here because the file
- * changed on disk, stay unsaved in the document at the new path.
+ * changed on disk, stay unsaved in the document at the new path. When the rename fails too, they stay with the document
+ * at its path, and do not show in a file that appears at the new path later.
  */
 export async function checkMoves(root: vscode.Uri): Promise<void> {
   const api = await testApi();
@@ -109,6 +111,45 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   await settle();
   assert.equal(carried.isDirty, false);
   assert.equal(tabDirty(conflict), false);
+
+  // A rename into a folder that cannot be written fails after its save failed. A user that may write anywhere, and
+  // Windows, where the mode of a folder does not stop a write, do not show this.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    edit(carried, "Unsaved when the rename fails");
+    const again = structuredClone((await onDisk(conflict)).deck);
+    again.slides[0]!.notes = "Changed on disk again";
+    const beforeChange = carried.reloads;
+    await vscode.workspace.fs.writeFile(conflict, saveDocument(again, { photo: png }));
+    await carried.reloaded(beforeChange);
+    const locked = vscode.Uri.joinPath(root, "locked");
+    await vscode.workspace.fs.createDirectory(locked);
+    await chmod(locked.fsPath, 0o555);
+    const later = vscode.Uri.joinPath(locked, "later.ptica");
+    const failing = new vscode.WorkspaceEdit();
+    failing.renameFile(conflict, later);
+    const renamed = await Promise.resolve(vscode.workspace.applyEdit(failing)).catch(() => false);
+    await chmod(locked.fsPath, 0o755);
+    assert.equal(renamed, false, "the rename into a folder that cannot be written fails");
+    assert.equal(notes(carried), "Unsaved when the rename fails", "the edits stay with the document at its path");
+    assert.ok(carried.isDirty);
+    for (let i = 0; i < 100 && !tabDirty(conflict); i++) await settle(20);
+    assert.equal(tabDirty(conflict), true, "VS Code shows the document as unsaved after its rename failed");
+    const own = structuredClone(again);
+    own.slides[0]!.notes = "Its own content";
+    await vscode.workspace.fs.writeFile(later, saveDocument(own, { photo: png }));
+    await vscode.commands.executeCommand("vscode.openWith", later, "ptica.archive");
+    const opened = await open(later);
+    assert.equal(notes(opened), "Its own content", "a file that appears at the new path later opens with its own content");
+    await settle();
+    assert.equal(opened.isDirty, false);
+    assert.equal(tabDirty(later), false);
+    await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    for (let i = 0; i < 100 && notes(carried) !== "Changed on disk again"; i++) await settle(20);
+    assert.equal(notes(carried), "Changed on disk again");
+    await settle();
+    assert.equal(tabDirty(conflict), false);
+  }
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a rename saves the documents it moves, and edits that cannot be saved stay unsaved at the new path");
 }

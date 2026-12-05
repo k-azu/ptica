@@ -17,7 +17,7 @@ export interface OpenDocument {
   ready: Map<vscode.WebviewPanel, { promise: Promise<void>; resolve(): void }>;
   transfers: WeakMap<vscode.WebviewPanel, ImageTransfer>;
   requests: Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>;
-  /** 処理中の反映・破棄。同じ提案への重なった依頼（ボタンの連続クリックなど）をまとめる。 */
+  /** The accepts and rejects in progress. Overlapping requests for one proposal, such as repeated clicks, share one. */
   decisions: ProposalDecisions;
   measure: (proposal: Proposal) => Promise<Operation[]>;
 }

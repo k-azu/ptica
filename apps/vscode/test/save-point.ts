@@ -16,7 +16,10 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   const tab = () =>
     vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)
-      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+      .find(
+        ({ input }) =>
+          input instanceof vscode.TabInputCustom && input.viewType === "ptica.archive" && input.uri.toString() === uri.toString(),
+      );
   const waitForTab = async (dirty: boolean) => {
     for (let i = 0; i < 100 && tab()?.isDirty !== dirty; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     return tab()?.isDirty;
@@ -82,6 +85,27 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   assert.ok(await doc.save());
   assert.equal(await waitForTab(false), false);
   assert.equal(doc.isDirty, false);
+
+  // Another custom editor can show the same file in a tab of its own, here the Markdown preview in the first group. The
+  // extension once took the state of that tab for the state of the slides, which then stayed unsaved after an undo.
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await vscode.commands.executeCommand("vscode.openWith", uri, "vscode.markdown.preview.editor", vscode.ViewColumn.One);
+  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", vscode.ViewColumn.Two);
+  for (let i = 0; i < 100 && !api.document(uri); i++) await settle(100);
+  const preview = () =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find(({ input }) => input instanceof vscode.TabInputCustom && input.viewType === "vscode.markdown.preview.editor");
+  assert.ok(preview() && tab(), "the file is open in the preview and in the slide editor");
+  await edit("G");
+  assert.equal(tab()?.isDirty, true);
+  await vscode.commands.executeCommand("undo");
+  await settle();
+  assert.equal(doc.isDirty, false);
+  assert.equal(tab()?.isDirty, false, "the slides show as saved after an undo while another editor has the file");
+  assert.ok(await vscode.window.tabGroups.close(preview()!));
+  await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
+  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
 
   // Closing a document without saving reverts it, and VS Code closes its editor without waiting. A file that is gone
   // then shows no error for the closed document.

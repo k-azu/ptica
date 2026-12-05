@@ -72,15 +72,20 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
   // edits made during a save as saved, shows a backup as saved after an edit and its undo, and returns to its save point
   // when a revert or a rename fails. A document that VS Code shows as saved closes without a prompt and gets no backup.
   // So the extension compares instead of following VS Code's stack: when the document has unsaved edits and its tab shows
-  // none, it reports a change of content, which keeps the document unsaved in VS Code until a save or a revert. It
-  // compares a moment after the last change of the document or of its tab, once VS Code has taken that change in.
+  // none, it reports a change of content, which keeps the document unsaved in VS Code until a save or a revert. Each time
+  // VS Code comes to show a document as saved, its tab changes, so the extension compares a moment after a change of the
+  // tab. It does not compare after an edit, where a VS Code that is slow to take the edit in would still show the tab as
+  // saved.
   const checks = new Map<SlideDocument, ReturnType<typeof setTimeout>>();
   // VS Code shows a document as saved as soon as its revert starts.
   const reverting = new Set<SlideDocument>();
+  // Another custom editor, such as a hex editor, can show the same file in a tab of its own.
+  const isSlideTab = (input: unknown): input is vscode.TabInputCustom =>
+    input instanceof vscode.TabInputCustom && input.viewType === SLIDE_EDITOR;
   const tabOf = (document: SlideDocument) =>
     vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)
-      .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === document.uri.toString());
+      .find(({ input }) => isSlideTab(input) && input.uri.toString() === document.uri.toString());
   const checkUnsaved = (document: SlideDocument) => {
     clearTimeout(checks.get(document));
     checks.set(
@@ -96,25 +101,25 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       }, 300),
     );
   };
-  // The unsaved edits of documents that a rename moves, by the URI that they open at next.
-  const carried = new Map<string, Unsaved>();
+  // The unsaved edits of documents whose save before a rename failed, by the URI that the rename gives them. They open
+  // with the document at that URI once the file has moved there.
+  const carried = new Map<string, { unsaved: Unsaved; source: SlideDocument }>();
+  // A rename that failed leaves the file of its document in place, and the edits stay with that document. A rename
+  // that changes only the case of a path counts as done, since the old path still finds the file where paths ignore
+  // case. So does a file that cannot be checked, which keeps the edits.
+  const renameFailed = async (target: string, source: SlideDocument) =>
+    target.toLowerCase() !== source.uri.toString().toLowerCase() && (await storage.exists(source.uri).catch(() => false));
 
   const provider: vscode.CustomEditorProvider<SlideDocument> = {
     // VS Code takes each event by its kind: an edit with undo and redo, or a change of content. The API asks an editor to
     // fire only one kind. VS Code 1.144, which the scenarios run, handles both.
     onDidChangeCustomDocument: changes.event as vscode.Event<vscode.CustomDocumentEditEvent<SlideDocument>>,
     openCustomDocument: async (uri, openContext) => {
-      let bytes: Uint8Array | undefined;
-      try {
-        bytes = await read(uri);
-      } catch (error) {
-        // A backup opens without its file when the file is gone, and a save writes the file again.
-        if (!(openContext.backupId && notFound(error))) throw error;
-      }
-      const moved = carried.get(uri.toString());
+      const entry = carried.get(uri.toString());
       carried.delete(uri.toString());
+      const moved = entry && !(await renameFailed(uri.toString(), entry.source)) ? entry.unsaved : undefined;
       const backup = openContext.backupId ? parseBackupId(openContext.backupId) : undefined;
-      const document = await SlideDocument.open(uri, bytes, storage, {
+      const document = await SlideDocument.open(uri, storage, {
         unsaved:
           moved ??
           (backup && {
@@ -129,14 +134,12 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         changes.fire({ document, ...edit });
         host.postFileState(model);
         model.autoSave?.changed();
-        checkUnsaved(document);
       };
       document.onRestore = (data) => {
         host.showVersion(model, data);
         // After the content, so that the view shows the restored version first.
         host.postFileState(model);
         model.autoSave?.changed();
-        checkUnsaved(document);
       };
       const watch = watchFile(model, host);
       document.onChangedOnDisk = watch.changed;
@@ -146,6 +149,12 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         checks.delete(document);
         model.autoSave?.dispose();
         if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
+        // The edits kept for a rename that failed go with the document. After a rename, they wait for the new path.
+        for (const [target, entry] of carried)
+          if (entry.source === document)
+            void renameFailed(target, document).then((failed) => {
+              if (failed && carried.get(target) === entry) carried.delete(target);
+            });
       };
       documents.set(uri.toString(), model);
       return document;
@@ -194,7 +203,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     }),
     vscode.window.tabGroups.onDidChangeTabs(({ opened, changed }) => {
       for (const { input } of [...opened, ...changed]) {
-        const model = input instanceof vscode.TabInputCustom ? documents.get(input.uri.toString()) : undefined;
+        const model = isSlideTab(input) ? documents.get(input.uri.toString()) : undefined;
         if (model) checkUnsaved(model.document);
       }
     }),
@@ -220,9 +229,9 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
                 );
               }
               // Edits that could not be saved open with the document at its new path.
-              const target = newUri.toString() + key.slice(source.length);
-              if (document.isDirty) carried.set(target, document.unsaved());
-              else carried.delete(target);
+              for (const [target, entry] of carried) if (entry.source === document) carried.delete(target);
+              if (document.isDirty)
+                carried.set(newUri.toString() + key.slice(source.length), { unsaved: document.unsaved(), source: document });
             }
           }
         })(),
