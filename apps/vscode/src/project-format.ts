@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import type { DocumentData } from "@ptica/extension-office/document";
 import type { Uri } from "vscode";
+import { checkFileSize, type DocumentFormat, MAX_PROJECT_TEXT_BYTES, sameBytes } from "./document-format.ts";
 import { assetFile, decodeProjectFile, encodeProject, projectImages } from "./project.ts";
-import { checkFileSize, type DocumentFormat, MAX_PROJECT_TEXT_BYTES, sameBytes } from "./slide-document.ts";
 
 /** Files next to a .ptica.json document, by their paths from the folder of the document. */
 export interface ProjectFiles {

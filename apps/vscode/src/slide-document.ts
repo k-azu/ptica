@@ -1,226 +1,36 @@
-import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
-import { DEFAULT_MAX_DOCUMENT_BYTES, type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
 import type { Deck } from "@ptica/extension-office/model";
 import type { CancellationToken, CustomDocument, CustomDocumentBackup, Uri } from "vscode";
+import { type BackupHeader, checkBackupSize, decodeBackup, encodeBackup, isArchive, sha256 } from "./document-backup.ts";
+import { type DocumentFormat, MAX_DOCUMENT_FILE_BYTES, type Storage, sameBytes } from "./document-format.ts";
+import { historyStart, type SlideEdit, type SlideHistory, VersionStack } from "./version-stack.ts";
 
-export interface SlideEdit {
-  label: string;
-  undo(): void;
-  redo(): void;
-}
-/** The versions of a document up to the current one, which a renamed document takes over in the same process. */
-export interface SlideHistory {
-  states: DocumentData[];
-  index: number;
-  /** The version in the file, unless the file could not be read when the document was restored from a backup. */
-  saved: DocumentData | undefined;
-  disk: Uint8Array;
-  /** The versions made from other content of the file than `disk`, whose saves report a change on disk. */
-  outdated?: DocumentData[];
-}
-export interface Storage {
-  /** Read a file, and reject one larger than the given size. */
-  read(uri: Uri, maxBytes?: number): Promise<Uint8Array>;
-  exists(uri: Uri): Promise<boolean>;
-  write(uri: Uri, bytes: Uint8Array): Promise<void>;
-  remove(uri: Uri): Promise<void>;
-}
-
-/** How a slide document reads and writes its file. */
-export interface DocumentFormat {
-  /** The end of the names of files in the format, such as ".ptica". */
-  readonly extension: string;
-  /** The largest file of the format that the extension reads, 100 MiB when not given. */
-  readonly maxFileBytes?: number;
-  /** Read a document from the bytes of its file. */
-  load(uri: Uri, bytes: Uint8Array): Promise<DocumentData>;
-  /**
-   * Take over the saved version of a document that was renamed or moved, whose file has the given bytes, without reading
-   * the file. A format that keeps images next to the file writes the ones the new folder does not have. When the file
-   * must name other image files, such as when the folder has another image under the name it uses, the result is the
-   * new content of the file. `moved` is set when the file moved to another folder without its images. Otherwise a file
-   * of an image with other bytes changed on disk.
-   */
-  adopt?(uri: Uri, bytes: Uint8Array, saved: DocumentData, moved: boolean): Promise<Uint8Array | undefined>;
-  /** The bytes of the file that saves the data at the URI. The format may first write other files, such as images. */
-  save(uri: Uri, data: DocumentData): Promise<Uint8Array>;
-  /**
-   * A backup of the data, which `restore` reads for the document at the URI. A format that keeps images in files may
-   * leave out the images that are in those files. Without it, or when it fails, a backup is a .ptica archive with all
-   * images.
-   */
-  backup?(uri: Uri, data: DocumentData): Promise<Uint8Array>;
-  /**
-   * The data of a backup. `outdated` is set when files that the data uses changed since the backup was written, so that
-   * a save reports them. `file` holds the bytes of the file, also when they do not open, whose text style a save keeps.
-   */
-  restore?(uri: Uri, bytes: Uint8Array, file: Uint8Array): Promise<{ data: DocumentData; outdated: boolean }>;
-  /**
-   * Whether other files that the data uses, such as images, hold other bytes than when they were read or written.
-   * `files` changed on disk. Without them, the sizes of the files are checked too.
-   */
-  changed?(uri: Uri, data: DocumentData, files?: readonly Uri[]): Promise<boolean>;
-  /**
-   * The document takes data that `load` or `restore` returned. A format that keeps what it read, such as the files of
-   * the images, keeps it from then on, so that data the document drops changes nothing.
-   */
-  accept?(uri: Uri, data: DocumentData): void;
-}
-
-// A ZIP archive starts with a local file header.
-const isArchive = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
-
-// A backup: this line, the length of a JSON header as a 32-bit big-endian number, the header, and the backup of the
-// format. The header holds the SHA-256 of the file the unsaved edits were made on, and whether they were made on other
-// content than the file's. Backups of earlier builds have no header.
-const BACKUP_MAGIC = new TextEncoder().encode("PTICA BACKUP\n");
-interface BackupHeader {
-  disk: string;
-  outdated: boolean;
-}
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const backupLength = (json: Uint8Array, payload: Uint8Array) => BACKUP_MAGIC.length + 4 + json.length + payload.length;
-function packBackup(json: Uint8Array, payload: Uint8Array): Uint8Array {
-  const bytes = new Uint8Array(backupLength(json, payload));
-  bytes.set(BACKUP_MAGIC);
-  new DataView(bytes.buffer).setUint32(BACKUP_MAGIC.length, json.length);
-  bytes.set(json, BACKUP_MAGIC.length + 4);
-  bytes.set(payload, BACKUP_MAGIC.length + 4 + json.length);
-  return bytes;
-}
-function unpackBackup(bytes: Uint8Array): { header?: BackupHeader; payload: Uint8Array } {
-  if (bytes.length < BACKUP_MAGIC.length + 4 || !BACKUP_MAGIC.every((byte, index) => bytes[index] === byte)) return { payload: bytes };
-  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(BACKUP_MAGIC.length);
-  const start = BACKUP_MAGIC.length + 4;
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(start, start + length))) as BackupHeader;
-  if (typeof header.disk !== "string" || typeof header.outdated !== "boolean") throw new Error("Invalid backup header.");
-  return { header, payload: bytes.subarray(start + length) };
-}
-
-/** The largest .ptica file the extension reads and saves. */
-export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
-/**
- * The largest .ptica.json text the extension reads and saves. JavaScript holds a string of at most about 512 Mi
- * characters, which also limited these files when they opened as text documents.
- */
-export const MAX_PROJECT_TEXT_BYTES = 500 * 1024 * 1024;
-
-/** The largest backup the extension writes and reads, as for the .ptica archives of the SDK. */
-export const MAX_BACKUP_BYTES = DEFAULT_MAX_DOCUMENT_BYTES;
-const BACKUP_TOO_LARGE = "The unsaved edits are too large to back up. Save the document.";
-
-/** A document file over the size limit of its format. */
-export class FileSizeError extends Error {}
-/** Reject a document file larger than the given limit. */
-export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
-  const mib = 1024 * 1024;
-  const limit = maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`;
-  if (bytes > maxBytes) throw new FileSizeError(`Document files must be at most ${limit}.`);
-}
-/** VS Code passes no text of a file over 50 MB to extensions. */
-export const MAX_SYNCED_TEXT_BYTES = 50 * 1024 * 1024;
-/**
- * Whether a text tab of the file of a document holds a copy of the file, which a save through VS Code would write over
- * the document. VS Code has no text of a binary .ptica file unless it is asked to open it anyway, and extensions see such
- * text only up to 50 MB, so a tab of a larger .ptica counts without it.
- */
-export function textTabCounts(document: { extension: string; fileSize: number }, synced: boolean): boolean {
-  return document.extension !== ".ptica" || synced || document.fileSize > MAX_SYNCED_TEXT_BYTES;
-}
-/**
- * Whether a document opens without its file after a read of the file failed. The history of a renamed document holds
- * the bytes of its file. A backup opens when the file is gone, which a save writes again, or over the size limit, which
- * Save As can keep. Another failure, such as a file that another program holds, is reported, so that VS Code can open the
- * backup again, instead of opening a document that cannot be saved in place.
- */
-export function opensWithoutFile(error: unknown, open: { history: boolean; backup: boolean; missing: boolean }): boolean {
-  return open.history || (open.backup && (open.missing || error instanceof FileSizeError));
-}
-
-// A .ptica.json file of 800 slides has about 60 MB of text. Comparing it byte by byte in JavaScript takes most of a second.
-export const sameBytes = (a: Uint8Array, b: Uint8Array) =>
-  a.length === b.length && Buffer.from(a.buffer, a.byteOffset, a.length).equals(Buffer.from(b.buffer, b.byteOffset, b.length));
-
-/** A .ptica file, a ZIP archive that holds the document and its images. */
-export function archiveFormat(maxBytes?: number): DocumentFormat {
-  return {
-    extension: ".ptica",
-    load: async (_uri, bytes) => loadDocument(bytes, maxBytes),
-    save: async (_uri, data) => saveDocument(data.deck, data.images, maxBytes === undefined ? {} : { maxBytes }),
-  };
-}
-
-/** A .ptica archive of the data that the extension can open, for exports and imports. */
-export function encodeArchive(data: DocumentData, maxBytes = MAX_DOCUMENT_FILE_BYTES): Uint8Array {
-  const bytes = saveDocument(data.deck, data.images);
-  checkFileSize(bytes.length, maxBytes);
-  return bytes;
-}
+export type { SlideEdit, SlideHistory } from "./version-stack.ts";
 
 /**
- * A format that saves only files the extension can open again. An archive can be up to 1 GiB, but the extension reads
- * document files up to 100 MiB.
- */
-export function limitSavedFile(format: DocumentFormat, maxBytes = MAX_DOCUMENT_FILE_BYTES): DocumentFormat {
-  return {
-    ...format,
-    maxFileBytes: maxBytes,
-    save: async (uri, data) => {
-      const bytes = await format.save(uri, data);
-      checkFileSize(bytes.length, maxBytes);
-      return bytes;
-    },
-  };
-}
-
-/**
- * A slide document opened in a custom editor. Each version is an immutable document with its images, and the file is
- * written only to save.
+ * A slide document opened in a custom editor. It reads and writes its file through its format, and writes the file only
+ * to save. Its versions follow the positions of VS Code's undo stack in a `VersionStack`.
  *
- * VS Code keeps the undo stack and calls back the edits this document reports. The positions of the versions follow
- * that stack: an edit moves from one position to the next, and a save marks the position of the save point. An edit
- * moves only while the version it knows is still at the position it moves to. Reading the file again replaces the saved
- * version at its positions, so undo of earlier edits keeps its meaning, and drops the versions that redo would return to.
+ * The document keeps the bytes of the file as it last read or wrote them. A save that finds other bytes in the file
+ * reports a change on disk instead of writing over it. Saves, reverts, reads of a change on disk and backups run one
+ * after another, so that one does not read a file that another is writing.
  */
 export class SlideDocument implements CustomDocument {
   readonly uri: Uri;
   readonly #storage: Storage;
   readonly #format: DocumentFormat;
-  #data: DocumentData;
-  #saved: DocumentData | undefined;
+  readonly #stack: VersionStack;
+  /** The bytes of the file as the document last read or wrote them. */
   #disk: Uint8Array;
-  /** The version at each position. */
-  #states: DocumentData[];
-  /** The version at position -1: the saved version of a renamed document, before the first edit it took over. */
-  #base: DocumentData | undefined;
-  #index = 0;
-  /** The position of the save point on VS Code's stack, or undefined when a later edit replaced it. */
-  #savedIndex: number | undefined = 0;
-  /** Versions replaced when the file was read again, by the version that replaced them. */
-  readonly #replaced = new WeakMap<DocumentData, DocumentData>();
   /** The file changed on disk while the document had unsaved edits. */
   #changedOnDisk = false;
-  /**
-   * A revert returned to a save point that an edit had dropped. VS Code keeps its stack and the position of its save
-   * point, which no longer match the positions of the document, until a save.
-   */
-  #lostSavePoint = false;
-  // An edit dropped the save point, which VS Code keeps after the edits before it.
-  #savePointDropped = false;
   // The new path of a rename of the file. A save does not write a file at the old path while the file is at the new one.
   #movingTo: Uri | undefined;
   // Files that changed on disk, such as images, until the format has checked them.
   #changedFiles: Uri[] = [];
-  /**
-   * Versions made from other content of the file than the one on disk, such as the versions that redo returns to after
-   * the document read a change on disk. A save of one reports the change on disk instead of writing over it.
-   */
-  #outdated = new WeakSet<DocumentData>();
   /** The SHA-256 of the bytes on disk, for backups. */
   #diskHash: { bytes: Uint8Array; hash: string } | undefined;
   #queue = Promise.resolve();
-  version = 0;
   onEdit: (edit: SlideEdit) => void = () => {};
   onRestore: (data: DocumentData) => void = () => {};
   /** Called when undo or redo returns to the saved version after the file changed on disk, so that it can be read again. */
@@ -272,14 +82,7 @@ export class SlideDocument implements CustomDocument {
       const doc = new SlideDocument(uri, disk, history.saved, storage, format, history.states[history.index]!);
       // The file may have changed on disk while the document had unsaved edits.
       doc.#changedOnDisk = disk === history.disk && !sameBytes(bytes, disk);
-      doc.#states = history.states.slice(0, history.index + 1);
-      doc.#index = history.index;
-      // The extension replays the history from the saved version and saves at its position.
-      const savedIndex = history.saved ? history.states.indexOf(history.saved) : -1;
-      // The saved version comes before the first version only when the history does not hold it, as after a backup.
-      doc.#base = savedIndex < 0 ? history.saved : undefined;
-      doc.#savedIndex = savedIndex >= 0 || history.saved ? savedIndex : undefined;
-      for (const state of history.outdated ?? []) doc.#outdated.add(state);
+      doc.#stack.startFromHistory(history);
       return doc;
     }
     let saved: DocumentData | undefined;
@@ -299,7 +102,7 @@ export class SlideDocument implements CustomDocument {
     let header: BackupHeader | undefined;
     let outdated = false;
     try {
-      const backup = unpackBackup(typeof restore.backup === "function" ? await restore.backup() : restore.backup);
+      const backup = decodeBackup(typeof restore.backup === "function" ? await restore.backup() : restore.backup);
       header = backup.header;
       const payload = backup.payload;
       if (format.restore && !isArchive(payload)) ({ data: restored, outdated } = await format.restore(uri, payload, bytes));
@@ -316,12 +119,7 @@ export class SlideDocument implements CustomDocument {
     accept(restored);
     const doc = new SlideDocument(uri, bytes, saved, storage, format, restored);
     // The file changed after the backup, such as by a pull while VS Code was closed. A file that is gone is written again.
-    if (outdated || (header && (header.outdated || (bytes.length > 0 && sha256(bytes) !== header.disk)))) doc.#outdated.add(restored);
-    // The restored version follows the saved version, as after one edit. The extension reports that edit to VS Code, so
-    // that undo returns to the saved version and the save point stays before the restored version. Without a saved
-    // version, it reports a change that undo does not reverse.
-    doc.#base = saved;
-    doc.#savedIndex = saved ? -1 : undefined;
+    doc.#stack.startFromBackup(outdated || Boolean(header && (header.outdated || (bytes.length > 0 && sha256(bytes) !== header.disk))));
     return doc;
   }
   private constructor(
@@ -336,19 +134,26 @@ export class SlideDocument implements CustomDocument {
     this.#storage = storage;
     this.#format = format;
     this.#disk = bytes;
-    this.#saved = saved;
-    this.#data = data;
-    this.#states = [data];
+    this.#stack = new VersionStack(data, saved, {
+      apply: (version) => this.onRestore(version),
+      moved: () => {
+        if (this.#changedOnDisk && !this.isDirty) this.onChangedOnDisk();
+      },
+    });
   }
   get data(): DocumentData {
-    return this.#data;
+    return this.#stack.current;
+  }
+  /** Counts the changes of the current version. */
+  get version(): number {
+    return this.#stack.version;
   }
   /** The end of the names of the files the document is saved in. */
   get extension(): string {
     return this.#format.extension;
   }
   get isDirty(): boolean {
-    return this.#data !== this.#saved;
+    return this.#stack.isDirty;
   }
   /** The file changed on disk since the version the document read, such as before a rename handed over its history. */
   get changedOnDisk(): boolean {
@@ -360,7 +165,6 @@ export class SlideDocument implements CustomDocument {
   }
 
   edit(deck: Deck, images: DocumentData["images"]): void {
-    const before = this.#data;
     // Without a prototype, as the document package keeps images, so that an asset ID such as `constructor` finds no
     // member of objects.
     const kept: DocumentData["images"] = Object.create(null);
@@ -369,54 +173,9 @@ export class SlideDocument implements CustomDocument {
       if (!bytes?.length) throw new Error(`Image data not found: ${asset.id}`);
       kept[asset.id] = bytes;
     }
-    const next = { deck, images: kept };
-    this.#data = next;
-    this.version++;
-    if (this.#outdated.has(before)) this.#outdated.add(next);
-    const beforeIndex = this.#index;
-    this.#states.splice(++this.#index, Infinity, next);
-    // VS Code drops the edits after the current one, including a save point among them.
-    const dropped = this.#savedIndex !== undefined && this.#savedIndex >= this.#index;
-    if (dropped) {
-      this.#savedIndex = undefined;
-      this.#savePointDropped = true;
-    }
-    const nextIndex = this.#index;
-    this.onEdit(this.#edit("Edit slides", before, beforeIndex, next, nextIndex));
-    if (dropped || this.#lostSavePoint) this.onSavePointDropped();
-  }
-  #edit(label: string, before: DocumentData, beforeIndex: number, next: DocumentData, nextIndex: number): SlideEdit {
-    const move = (data: DocumentData, index: number) => {
-      // After the file was read again or reverted, the version may be gone from its position.
-      const version = this.#current(data);
-      if (this.#at(index) !== version) return;
-      this.#restore(version, index);
-      if (this.#changedOnDisk && !this.isDirty) this.onChangedOnDisk();
-    };
-    return { label, undo: () => move(before, beforeIndex), redo: () => move(next, nextIndex) };
-  }
-  #at(index: number): DocumentData | undefined {
-    return index < 0 ? this.#base : this.#states[index];
-  }
-  #current(data: DocumentData): DocumentData {
-    let current = data;
-    for (let next = this.#replaced.get(current); next; next = this.#replaced.get(current)) current = next;
-    return current;
-  }
-  #restore(data: DocumentData, index: number): void {
-    const beforeIndex = this.#index;
-    this.#index = index;
-    const before = this.#data;
-    this.#data = data;
-    this.version++;
-    try {
-      this.onRestore(data);
-    } catch (error) {
-      this.#data = before;
-      this.#index = beforeIndex;
-      this.version--;
-      throw error;
-    }
+    const { edit, savePointDropped } = this.#stack.edit({ deck, images: kept });
+    this.onEdit(edit);
+    if (savePointDropped) this.onSavePointDropped();
   }
   /**
    * The history after the saves and reads that have started, taken between them, so that its saved version and bytes
@@ -445,33 +204,18 @@ export class SlideDocument implements CustomDocument {
   }
   /** VS Code creates the document again when its file is renamed, so the content and history are handed over. */
   captureHistory(): SlideHistory {
-    const states = this.#index < 0 ? [this.#data] : this.#states.slice(0, this.#index + 1);
-    return {
-      states,
-      index: Math.max(0, this.#index),
-      saved: this.#saved,
-      disk: this.#disk,
-      outdated: states.filter((state) => this.#outdated.has(state)),
-    };
+    return { ...this.#stack.capture(), disk: this.#disk };
   }
-  /**
-   * The first position of a history that the extension reports to VS Code. VS Code starts before the first edit it is
-   * told of, so a history that holds its saved version starts after its first version. A history that does not, such as
-   * of a document restored from a backup, starts with the change from the saved version to its first version.
-   */
   static historyStart(history: SlideHistory): number {
-    return history.saved && history.states.includes(history.saved) ? 1 : 0;
+    return historyStart(history);
   }
-  /**
-   * The edit that reaches the version at an index of the history the document was opened with. The first edit starts at
-   * the saved version, when the history does not hold it.
-   */
+  /** The edit that reaches the version at an index of the history the document was opened with. */
   historyEdit(history: SlideHistory, index: number): SlideEdit | undefined {
-    const before = index === 0 ? history.saved : history.states[index - 1]!;
-    // The file could not be read when the document opened, so there is no version before the first one. Undo cannot
-    // return to it, and the document stays unsaved until a save.
-    if (!before) return undefined;
-    return this.#edit(index === 0 ? "Restore unsaved edits" : "Edit slides", before, index - 1, history.states[index]!, index);
+    return this.#stack.historyEdit(history, index);
+  }
+  /** VS Code returned to its save point without the document, as when a revert fails or before it moves the file. */
+  keepEditsAtSavePoint(): void {
+    this.#stack.keepAtSavePoint();
   }
   get #maxFileBytes(): number {
     return this.#format.maxFileBytes ?? MAX_DOCUMENT_FILE_BYTES;
@@ -493,14 +237,14 @@ export class SlideDocument implements CustomDocument {
         throw new Error("The file was renamed. Its unsaved edits move with it.");
       if (existed && !sameBytes(await this.#storage.read(this.uri, this.#maxFileBytes), this.#disk))
         throw new Error("The file changed externally. Save your changes under a new name or reload.");
-      const before = { disk: this.#disk, saved: this.#saved };
+      const before = { disk: this.#disk, saved: this.#stack.saved };
       let written = false;
       try {
         // VS Code moves its save point to the current edit when the save finishes, so edits made while the file is
         // written are written too before the save finishes.
-        for (let data = this.#data; ; data = this.#data) {
+        for (let data = this.#stack.current; ; data = this.#stack.current) {
           // A version made from other content of the file would undo the change on disk.
-          if (this.#outdated.has(data))
+          if (this.#stack.isOutdated(data))
             throw new Error("The file changed externally after these edits began. Save your changes under a new name or reload.");
           // A save would write the version in memory to new files, and the document would no longer use the changed ones.
           // Each pass checks its version, since undo during a write can return to one that uses them.
@@ -511,9 +255,9 @@ export class SlideDocument implements CustomDocument {
           await this.#storage.write(this.uri, bytes);
           written = true;
           this.#disk = bytes;
-          this.#saved = data;
+          this.#stack.saved = data;
           this.#changedOnDisk = false;
-          if (data === this.#data) break;
+          if (data === this.#stack.current) break;
         }
       } catch (error) {
         // A failure, such as a document over the size limit, leaves the file as it was, where VS Code keeps its save
@@ -522,7 +266,7 @@ export class SlideDocument implements CustomDocument {
         // returns to the save point.
         if (written) {
           this.#disk = before.disk;
-          this.#saved = before.saved;
+          this.#stack.saved = before.saved;
           // A file that was not there before the save is removed again.
           await (existed ? this.#storage.write(this.uri, before.disk) : this.#storage.remove(this.uri)).catch(() => {
             this.#changedOnDisk = true;
@@ -530,9 +274,7 @@ export class SlideDocument implements CustomDocument {
         }
         throw error;
       }
-      this.#savedIndex = this.#index;
-      this.#lostSavePoint = false;
-      this.#savePointDropped = false;
+      this.#stack.markSaved();
     });
     return true;
   }
@@ -545,7 +287,7 @@ export class SlideDocument implements CustomDocument {
     }
     await this.#serialize(async () => {
       this.#cancel(token);
-      const bytes = await this.#format.save(destination, this.#data);
+      const bytes = await this.#format.save(destination, this.#stack.current);
       this.#cancel(token);
       await this.#storage.write(destination, bytes);
     });
@@ -557,50 +299,8 @@ export class SlideDocument implements CustomDocument {
       const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
       const data = await this.#format.load(this.uri, bytes);
       if (version !== this.version) throw new Error("The document changed during reload. Retry.");
-      if (this.#savedIndex === undefined || this.#savedIndex >= this.#states.length) {
-        // The save point was dropped, so the earlier edits have no position. They no longer change the document,
-        // including an edit from the saved version before the first version. VS Code reverts to its save point and
-        // keeps the edits before it, which then leave it at its save point while the document has unsaved edits. A
-        // document that was never saved has no edits before VS Code's save point.
-        const lost = this.#savedIndex !== undefined || this.#savePointDropped;
-        this.#read(bytes, data, 0, []);
-        this.#base = undefined;
-        this.#savedIndex = 0;
-        this.#lostSavePoint = lost;
-        this.#savePointDropped = false;
-        return;
-      }
-      this.#read(bytes, data, this.#savedIndex);
+      this.#read(bytes, data, "revert");
     });
-  }
-  /**
-   * VS Code returned to its save point and dropped the edits after it without the document, as when a revert fails or
-   * before it moves the file. The current version keeps its content at the position of the save point, so that undo and
-   * redo follow VS Code's stack, and stays unsaved until a save. A save point that an edit dropped has no position, and
-   * the version takes the first one, as after a revert to it.
-   */
-  keepEditsAtSavePoint(): void {
-    const data = this.#data;
-    const kept: DocumentData = { deck: data.deck, images: data.images };
-    if (this.#outdated.has(data)) this.#outdated.add(kept);
-    let index = this.#savedIndex;
-    if (index === undefined || index >= this.#states.length) {
-      this.#lostSavePoint = index !== undefined || this.#savePointDropped;
-      this.#savePointDropped = false;
-      this.#states = [];
-      this.#base = undefined;
-      index = this.#savedIndex = 0;
-    } else {
-      // The edit to the saved version takes the kept one.
-      const old = this.#at(index);
-      if (old) this.#replaced.set(old, kept);
-      this.#states.length = Math.max(index + 1, 0);
-    }
-    if (index < 0) this.#base = kept;
-    else this.#states[index] = kept;
-    this.#index = index;
-    this.#data = kept;
-    this.version++;
   }
   /**
    * Read the file again after it changed on disk, such as by Git, when the document has no unsaved edits. VS Code does
@@ -627,7 +327,7 @@ export class SlideDocument implements CustomDocument {
         if (!(await this.#storage.exists(this.uri))) return;
         // The files that changed are checked again by the next read when this one fails before the format checked them.
         const checking = [...this.#changedFiles];
-        const others = (await this.#format.changed?.(this.uri, this.#saved ?? this.#data, checking)) ?? false;
+        const others = (await this.#format.changed?.(this.uri, this.#stack.saved ?? this.#stack.current, checking)) ?? false;
         this.#changedFiles = this.#changedFiles.filter((file) => !checking.includes(file));
         const bytes = await this.#storage.read(this.uri, this.#maxFileBytes);
         if (sameBytes(bytes, this.#disk) && !others) {
@@ -648,26 +348,17 @@ export class SlideDocument implements CustomDocument {
           this.#changedOnDisk = true;
           return;
         }
-        this.#read(bytes, data, this.#index, this.#states, true);
+        this.#read(bytes, data, "reload");
       });
       if (!ask) return true;
       if (!(await prepare())) return false;
       prepared = true;
     }
   }
-  /**
-   * Make a version read from the file the saved and current version at a position. The saved version is replaced at its
-   * other positions too. A version that the session rejects changes nothing.
-   *
-   * A revert drops the positions after it, as VS Code drops its edits after the save point. A read of a change on disk
-   * keeps them, since VS Code keeps its edits, so that redo brings back the unsaved edits. When the read content differs
-   * from the saved version, the versions at the other positions were made from another content of the file, so they are
-   * marked as outdated, and a save of one that undo or redo returns to reports the change on disk.
-   */
-  #read(bytes: Uint8Array, data: DocumentData, index: number, states = this.#states, keepLater = false): void {
-    const replaced = [this.#saved, this.#at(index)];
-    const saved = this.#saved,
-      disk = this.#disk;
+  /** Make a version read from the file the saved and current version, as `VersionStack.read` places it. */
+  #read(bytes: Uint8Array, data: DocumentData, how: "revert" | "reload"): void {
+    const saved = this.#stack.saved;
+    const disk = this.#disk;
     const changed =
       !saved ||
       !sameBytes(bytes, disk) ||
@@ -676,34 +367,12 @@ export class SlideDocument implements CustomDocument {
         return old !== undefined && old !== image && !sameBytes(old, image);
       });
     // The file state that the restore reports is already the new one.
-    this.#saved = data;
     this.#disk = bytes;
     try {
-      this.#restore(data, index);
+      this.#stack.read(data, how, changed);
     } catch (error) {
-      this.#saved = saved;
       this.#disk = disk;
       throw error;
-    }
-    this.#states = states;
-    if (!keepLater) {
-      this.#states.length = Math.min(this.#states.length, index + 1);
-      // A save point after the position is gone too, as after an edit.
-      if (this.#savedIndex !== undefined && this.#savedIndex > index) {
-        this.#savedIndex = undefined;
-        this.#savePointDropped = true;
-      }
-    }
-    for (const old of replaced)
-      if (old && old !== data) {
-        this.#replaced.set(old, data);
-        for (let i = 0; i < this.#states.length; i++) if (this.#states[i] === old) this.#states[i] = data;
-        if (this.#base === old) this.#base = data;
-      }
-    if (index >= 0) this.#states[index] = data;
-    if (changed) {
-      for (const state of this.#states) if (state !== data) this.#outdated.add(state);
-      if (this.#base && this.#base !== data) this.#outdated.add(this.#base);
     }
     this.#changedOnDisk = false;
     this.#format.accept?.(this.uri, data);
@@ -716,21 +385,16 @@ export class SlideDocument implements CustomDocument {
     let disk!: Uint8Array;
     let outdated = false;
     await this.#serialize(async () => {
-      data = this.#data;
+      data = this.#stack.current;
       disk = this.#disk;
-      outdated = this.#outdated.has(data);
+      outdated = this.#stack.isOutdated(data);
     });
     this.#cancel(token);
     // A backup holds all images, so one whose images are over the limit is refused before it copies them.
-    const imageBytes = data.deck.assets.reduce((sum, asset) => sum + (data.images[asset.id]?.length ?? 0), 0);
-    if (imageBytes > MAX_BACKUP_BYTES) throw new Error(BACKUP_TOO_LARGE);
+    checkBackupSize(data.deck.assets.reduce((sum, asset) => sum + (data.images[asset.id]?.length ?? 0), 0));
     const payload = (await this.#format.backup?.(this.uri, data).catch(() => undefined)) ?? saveDocument(data.deck, data.images);
     if (this.#diskHash?.bytes !== disk) this.#diskHash = { bytes: disk, hash: sha256(disk) };
-    const header: BackupHeader = { disk: this.#diskHash.hash, outdated };
-    const json = new TextEncoder().encode(JSON.stringify(header));
-    // VS Code asks to save the document when it closes, instead of writing a backup that would not be restored.
-    if (backupLength(json, payload) > MAX_BACKUP_BYTES) throw new Error(BACKUP_TOO_LARGE);
-    const bytes = packBackup(json, payload);
+    const bytes = encodeBackup({ disk: this.#diskHash.hash, outdated }, payload);
     this.#cancel(token);
     await this.#storage.write(destination, bytes);
     return {

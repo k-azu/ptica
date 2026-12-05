@@ -3,20 +3,19 @@ import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
+import { MAX_BACKUP_BYTES } from "./document-backup.ts";
 import {
   archiveFormat,
   checkFileSize,
   encodeArchive,
   FileSizeError,
   limitSavedFile,
-  MAX_BACKUP_BYTES,
   MAX_DOCUMENT_FILE_BYTES,
   MAX_SYNCED_TEXT_BYTES,
   opensWithoutFile,
-  SlideDocument,
-  type SlideEdit,
   textTabCounts,
-} from "./slide-document.ts";
+} from "./document-format.ts";
+import { SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => path }) as Uri;
 async function setup() {

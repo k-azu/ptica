@@ -19,6 +19,17 @@ import { createDeckTools } from "@ptica/llm-tools";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
+import { MAX_BACKUP_BYTES } from "./document-backup.ts";
+import {
+  archiveFormat,
+  checkFileSize,
+  type DocumentFormat,
+  encodeArchive,
+  limitSavedFile,
+  MAX_DOCUMENT_FILE_BYTES,
+  opensWithoutFile,
+  textTabCounts,
+} from "./document-format.ts";
 import { loadDocumentSource } from "./document-source.ts";
 import { documentExtensions, needsCustomSnapshot } from "./extensions.ts";
 import { FileChangeReader } from "./file-change-reader.ts";
@@ -32,19 +43,7 @@ import { acceptWithImages, decisionOutcome, ProposalDecisions } from "./proposal
 import type { Reply, Request, Snapshot } from "./protocol.ts";
 import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
-import {
-  archiveFormat,
-  checkFileSize,
-  type DocumentFormat,
-  encodeArchive,
-  limitSavedFile,
-  MAX_BACKUP_BYTES,
-  MAX_DOCUMENT_FILE_BYTES,
-  opensWithoutFile,
-  SlideDocument,
-  type SlideHistory,
-  textTabCounts,
-} from "./slide-document.ts";
+import { SlideDocument, type SlideHistory } from "./slide-document.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { textMeasurement } from "./view-data.ts";
 import { createProjectDocument, documentPath, folderPath, listedFrom } from "./workspace-documents.ts";

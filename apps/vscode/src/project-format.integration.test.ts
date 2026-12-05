@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { createEmptyDeck, createFrame, createImage, createSlide, type Deck } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { Uri } from "vscode";
+import { MAX_DOCUMENT_FILE_BYTES, MAX_PROJECT_TEXT_BYTES } from "./document-format.ts";
 import { decodeProject, encodeProject, projectImages } from "./project.ts";
 import { projectFormat } from "./project-format.ts";
-import { MAX_DOCUMENT_FILE_BYTES, MAX_PROJECT_TEXT_BYTES, SlideDocument, type SlideEdit } from "./slide-document.ts";
+import { SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const uri = (path: string) => ({ path, toString: () => `file://${path}` }) as Uri;
 const sha = (bytes: Uint8Array) => `assets/${createHash("sha256").update(bytes).digest("hex")}.bin`;
