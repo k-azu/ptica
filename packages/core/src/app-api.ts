@@ -1,5 +1,8 @@
-// The core's API for applications: the document, the edits that a user can make, and reading a document.
-// @ptica/core and the model entries of extensions (such as @ptica/extension-office/model) re-export all of it.
+// The core's API for applications. @ptica/core and the model entries of extensions (such as
+// @ptica/extension-office/model) re-export all of it. It holds three kinds of names:
+// - the document, its operations and their checks;
+// - edits: each function returns the operations of one edit that a user can make;
+// - reading a document.
 // Helpers for interaction, layout, rendering and importing stay in @ptica/core/engine, which only the packages
 // released with the core use. Add a name here when an application needs it to make an edit or read a document.
 
@@ -14,7 +17,6 @@ export {
 } from "./apply.ts";
 export { elementAssetIds } from "./asset-references.ts";
 export { resolveColor } from "./color.ts";
-// Edits: each function returns the operations of one edit that a user can make.
 export * from "./commands.ts";
 export { connectorPathPoints } from "./connector-path.ts";
 export {
@@ -29,7 +31,6 @@ export {
 export { customFallbackImage } from "./custom-fallback.ts";
 export * from "./deck.ts";
 export * from "./drawing-operations.ts";
-// The document, its operations and their checks.
 export * from "./drawing-view.ts";
 export * from "./editor.ts";
 export * from "./element-clipboard.ts";
@@ -80,7 +81,6 @@ export * from "./migrate.ts";
 export * from "./object-commands.ts";
 export { pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
 export { PRESET_NAMES } from "./preset-geometry.ts";
-// Reading a document.
 export * from "./quality.ts";
 export * from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";

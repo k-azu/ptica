@@ -37,6 +37,10 @@
       "./schema/deck.v6.schema.json": "./schema/deck.v6.schema.json",
       "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
       "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+      "./app-api": {
+        "types": "./dist/app-api.d.ts",
+        "default": "./dist/app-api.js"
+      },
       "./basic": {
         "types": "./dist/basic.d.ts",
         "default": "./dist/basic.js"

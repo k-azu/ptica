@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
 
@@ -38,3 +38,11 @@ it("offers the core's application API through @ptica/core and the Office model",
       entry,
     ).toEqual([]);
 }, 120_000);
+
+it("publishes every entry point that a package exports from its source", () => {
+  for (const dir of globSync("packages/*/package.json")) {
+    const manifest = JSON.parse(readFileSync(dir, "utf8"));
+    if (!manifest.publishConfig?.exports) continue;
+    expect(Object.keys(manifest.publishConfig.exports).sort(), manifest.name).toEqual(Object.keys(manifest.exports).sort());
+  }
+});

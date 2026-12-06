@@ -154,7 +154,15 @@ describe("依存の方針の検出", () => {
   });
 
   it("reports internal entry points imported by apps, example packages and examples", () => {
-    const packages = [...base, pkg("@ptica/extension-a"), pkg("@ptica/example-a"), { ...pkg("vscode"), dir: "apps/vscode" }];
+    const core = pkg("@ptica/core", { runtime: ["@ptica/drawingml"] }, { "./engine": "src/index.ts" });
+    const packages = [base[0]!, core, pkg("@ptica/extension-a"), pkg("@ptica/example-a"), { ...pkg("vscode"), dir: "apps/vscode" }];
+    const relative = (file: string, resolved: string): ImportEdge => ({
+      file,
+      role: "test",
+      specifier: "../x.ts",
+      resolved,
+      target: "@ptica/core",
+    });
     const edges = [
       edge("packages/extension-a/src/index.ts", "@ptica/core/engine"),
       edge("packages/core/src/x.unit.test.ts", "@ptica/core/engine", "test"),
@@ -162,11 +170,14 @@ describe("依存の方針の検出", () => {
       edge("packages/example-a/src/index.ts", "@ptica/core/engine"),
       edge("packages/extension-a/examples/deck.ts", "@ptica/core/engine", "example"),
       edge("apps/vscode/src/host.ts", "@ptica/core"),
+      relative("apps/vscode/test/suite.ts", "packages/core/src/index.ts"),
+      relative("apps/vscode/test/other.ts", "packages/core/src/basic.ts"),
     ];
     expect(internalEntryImports(packages, edges, ["@ptica/core/engine"])).toEqual([
       "apps/vscode/src/webview.ts: imports the internal entry point @ptica/core/engine",
       "packages/example-a/src/index.ts: imports the internal entry point @ptica/core/engine",
       "packages/extension-a/examples/deck.ts: imports the internal entry point @ptica/core/engine",
+      "apps/vscode/test/suite.ts: imports the internal entry point @ptica/core/engine",
     ]);
   });
 
