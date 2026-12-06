@@ -2,13 +2,19 @@
 
 import { getFontChoices } from "@ptica/canvas";
 import type { Deck, ImageAsset } from "@ptica/extension-office/model";
+import {
+  callHostTool,
+  type HostDocument,
+  type HostWorkspace,
+  hostToolDefinitions,
+  textMeasurement,
+  toolError,
+  toolErrorBody,
+} from "@ptica/host-tools";
 import { base64 } from "../../apps/vscode/src/base64.ts";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
-import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "../../apps/vscode/src/host-tools.ts";
 import { inspectView, layoutView, measureView, renderView } from "../../apps/vscode/src/mcp-view.ts";
 import { DocumentSession } from "../../apps/vscode/src/session.ts";
-import { toolError, toolErrorBody } from "../../apps/vscode/src/tool-error.ts";
-import { textMeasurement } from "../../apps/vscode/src/view-data.ts";
 import { visualIssues } from "./visual.ts";
 
 const root = "file:///workspace";

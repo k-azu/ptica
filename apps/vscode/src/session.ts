@@ -10,10 +10,10 @@ import {
   textLength,
   validateDeck,
 } from "@ptica/extension-office/model";
+import { ToolError, toolError, toolResultError } from "@ptica/host-tools";
 import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { createSdkEditor, documentSdk, storeDocument } from "./extensions.ts";
-import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 
 /** VSCodeの文書を正本とし、Coreの版と提案を同じセッションで維持する。Editor は保存用の文書を正本にする。 */
 export class DocumentSession {

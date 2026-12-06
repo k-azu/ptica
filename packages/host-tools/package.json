@@ -1,0 +1,28 @@
+{
+  "name": "@ptica/host-tools",
+  "version": "0.0.0",
+  "description": "Tools that a host offers to AI over MCP for the slide documents it has open",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/llm-tools": "workspace:*",
+    "typebox": "1.4.3"
+  }
+}

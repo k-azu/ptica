@@ -2,9 +2,9 @@ import { resolve } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
+import { toolErrorBody } from "@ptica/host-tools";
 import { bridgeRequest } from "./bridge.ts";
 import { errorContent, toolContent } from "./mcp-content.ts";
-import { toolErrorBody } from "./tool-error.ts";
 
 const index = process.argv.indexOf("--workspace");
 const root = resolve(index >= 0 ? (process.argv[index + 1] ?? ".") : process.cwd());

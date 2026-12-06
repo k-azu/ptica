@@ -38,6 +38,9 @@ importers:
       '@ptica/extension-vega-lite':
         specifier: workspace:*
         version: link:packages/extension-vega-lite
+      '@ptica/host-tools':
+        specifier: workspace:*
+        version: link:packages/host-tools
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:packages/llm-tools
@@ -183,6 +186,9 @@ importers:
       '@ptica/extension-vega-lite':
         specifier: workspace:*
         version: link:../../packages/extension-vega-lite
+      '@ptica/host-tools':
+        specifier: workspace:*
+        version: link:../../packages/host-tools
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../../packages/llm-tools
@@ -526,6 +532,21 @@ importers:
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
+
+  packages/host-tools:
+    dependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ptica/extension-office':
+        specifier: workspace:*
+        version: link:../extension-office
+      '@ptica/llm-tools':
+        specifier: workspace:*
+        version: link:../llm-tools
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
 
   packages/interaction:
     dependencies:

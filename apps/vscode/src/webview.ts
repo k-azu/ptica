@@ -5,6 +5,7 @@ import { resolveOfficeDrawing } from "@ptica/extension-office";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ExtensionRegistry, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { disposeRenderedSlide, prepareCustomAssets, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
+import type { ProposalPreview } from "@ptica/host-tools";
 import type { LayoutCommand } from "@ptica/llm-tools";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
@@ -14,7 +15,6 @@ import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 import type { DocumentPatch, Reply, Request, Snapshot } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
-import type { ProposalPreview } from "./view-data.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();

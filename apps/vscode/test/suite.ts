@@ -20,12 +20,12 @@ import {
   points,
 } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
+import { ToolError } from "@ptica/host-tools";
 import { chromium, type Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { ToolError } from "../src/tool-error.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
 import { checkConnectors } from "./connectors.ts";

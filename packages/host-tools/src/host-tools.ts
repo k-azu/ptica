@@ -1,6 +1,8 @@
-// MCPで公開するツールの定義と呼び出し。VSCodeの拡張ホストと評価の頭なしページが同じ層を使い、
-// 評価が配布するIF（定義・入力検査・提案の対象・誤りの形）そのものを測る。
-// 文書の一覧・描画・計測・画像の取り込みはホストがHostWorkspace・HostDocumentとして実装する。vscode・Node.jsのAPIは使わない。
+// The definitions and calls of the tools that a host offers to AI over MCP. The VS Code extension and the headless page
+// of the evaluation use this same layer, so the evaluation measures the interface that ships: the definitions, the
+// checks of input, the targets of proposals and the shape of errors.
+// The host implements listing, rendering, measuring and importing images as HostWorkspace and HostDocument. This layer
+// uses no API of VS Code, of Node.js or of the DOM.
 import type { Deck, Editor, Operation, Proposal, SlideIssue } from "@ptica/extension-office/model";
 import { type DeckTools, type LayoutCommand, withEditSuggestions } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
@@ -9,6 +11,10 @@ import { imageProposalFrame, imageProposalInput, ProposeImageInput, proposeImage
 import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
 import { layoutDeck, viewDeck } from "./view-data.ts";
+
+// Node.js and browsers both have the Web Crypto API. The package compiles without the DOM types, so only the method
+// that it uses is declared.
+declare const crypto: { randomUUID(): string };
 
 export const MAX_BATCH_SLIDES = 30;
 

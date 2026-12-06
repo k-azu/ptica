@@ -200,6 +200,22 @@
     "toolDefinitions",
     "withEditSuggestions"
   ],
+  "@ptica/host-tools": [
+    "HostDocument",
+    "HostWorkspace",
+    "ImportedImage",
+    "MAX_BATCH_SLIDES",
+    "McpToolDefinition",
+    "ProposalPreview",
+    "ToolError",
+    "ToolErrorBody",
+    "callHostTool",
+    "hostToolDefinitions",
+    "textMeasurement",
+    "toolError",
+    "toolErrorBody",
+    "toolResultError"
+  ],
   "@ptica/interaction": [
     "DragOptions",
     "DragSession",

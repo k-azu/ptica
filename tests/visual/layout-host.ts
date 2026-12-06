@@ -1,9 +1,7 @@
+import { callHostTool, type HostDocument, type HostWorkspace, textMeasurement, toolErrorBody } from "@ptica/host-tools";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
-import { callHostTool, type HostDocument, type HostWorkspace } from "../../apps/vscode/src/host-tools.ts";
 import { inspectView, layoutView, measureView } from "../../apps/vscode/src/mcp-view.ts";
 import { DocumentSession } from "../../apps/vscode/src/session.ts";
-import { toolErrorBody } from "../../apps/vscode/src/tool-error.ts";
-import { textMeasurement } from "../../apps/vscode/src/view-data.ts";
 import type { Deck, ExtensionRegistry } from "../../packages/extension-office/src/model.ts";
 
 const uri = "file:///workspace/deck.ptica";

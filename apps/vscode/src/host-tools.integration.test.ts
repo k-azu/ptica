@@ -1,13 +1,12 @@
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
+import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions, ToolError } from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { documentExtensions } from "./extensions.ts";
-import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
-import { ToolError } from "./tool-error.ts";
 
 const DOCUMENT = "file:///workspace/deck.ptica";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。

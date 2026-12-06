@@ -135,6 +135,7 @@
     "@ptica/document": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
+    "@ptica/host-tools": "workspace:*",
     "@ptica/ooxml": "workspace:*",
     "@ptica/renderer": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",

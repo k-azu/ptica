@@ -16,13 +16,21 @@ import {
 } from "@ptica/extension-office/model";
 import { ExporterRegistry, exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION } from "@ptica/extension-vega-lite";
+import {
+  callHostTool,
+  type HostDocument,
+  type HostWorkspace,
+  hostToolDefinitions,
+  type ImportedImage,
+  ToolError,
+  textMeasurement,
+  toolError,
+} from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
 import { documentExtensions, needsCustomSnapshot } from "./extensions.ts";
-import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
-import type { ImportedImage } from "./image-paths.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
@@ -33,8 +41,6 @@ import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, encodeArchive, type SlideDocument } from "./slide-document.ts";
 import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
-import { ToolError, toolError } from "./tool-error.ts";
-import { textMeasurement } from "./view-data.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
