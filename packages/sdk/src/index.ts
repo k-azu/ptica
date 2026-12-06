@@ -1,7 +1,7 @@
-import { customElements, type Deck, Editor, type EditorOptions, ExtensionRegistry, validateDeck } from "@ptica/core";
+import { customElements, type Deck, type Diagnostic, Editor, type EditorOptions, ExtensionRegistry, validateDeck } from "@ptica/core";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import type { EditorDrawing } from "@ptica/core/engine";
-import type { ExportOptions, ImportOptions } from "@ptica/ooxml";
+import type { ExportOptions, ImportDiagnostic, ImportOptions } from "@ptica/ooxml";
 import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
 import { CustomRendererRegistry, type RenderOptions, renderSlide } from "@ptica/renderer";
 import { prepareCustomAssetSelection } from "@ptica/renderer/adapter";
@@ -16,22 +16,66 @@ import { storeDrawingOperations } from "./drawing-operations.ts";
  *   that renders slides adds:
  *   createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
  * - ./ui exports the parts of the standard UI and the plugins of the canvas, if the extension has any.
+ *
+ * View is the drawing form that the extension's drawing resolves documents to. Extensions without a drawing leave it.
  */
-export interface SlideExtension {
+export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   id: string;
   model?: ExtensionRegistry;
   renderers?: CustomRendererRegistry;
   diagramTextIds?: RenderOptions["diagramTextIds"];
   import?: Pick<PptxImportProfile, "readers" | "fallbackReaders" | "diagramBindingReader"> & Pick<ImportOptions, "elementReaders">;
   export?: Pick<PptxExportProfile, "writers" | "groupWriter"> & Pick<ExportOptions, "elementWriters" | "groupFrameWriters">;
-  /** 表示・入出力時の解決済みの表現と、基本値＋拡張データの保存表現を対応付ける。 */
-  drawing?: Pick<EditorDrawing, "resolve" | "store" | "profile" | "validate" | "diagnosticReuse">;
+  /**
+   * Maps the stored form of documents, basic values with the data of extensions, to the drawing form, the values that
+   * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK.
+   */
+  drawing?: Pick<EditorDrawing, "store" | "profile" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }
 
-/** createSlideSdk の結果。ホストはこれを1つ受け取り、Editorの生成・描画・PPTX入出力をここから取る。 */
-export type SlideSdk = ReturnType<typeof createSlideSdk>;
+type EditorSettings = Omit<EditorOptions, "extensions" | "drawing">;
 
-export function createSlideSdk(...plugins: SlideExtension[]) {
+/**
+ * The result of createSlideSdk. A host takes one and gets from it the editors, rendering and PPTX import and export.
+ *
+ * Documents have two forms. The stored form, Deck, holds basic values with the data of the extensions: hosts save it
+ * and editors edit it. The drawing form, View, holds the values that the extensions resolve, such as the fills and
+ * geometries of Office: rendering and measuring use it. createSlideSdk takes View from the registered extensions, so
+ * an SDK with the Office extension gives the Office document type, and an SDK without drawing extensions gives Deck.
+ * A host that takes an SDK of any extensions uses SlideSdk without a type argument.
+ */
+export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
+  readonly extensions: ExtensionRegistry;
+  readonly customRenderers: CustomRendererRegistry;
+  /** Give a host that shows documents in the drawing form, such as a canvas, the checks and rendering of the SDK. */
+  renderOptions(options: RenderOptions): RenderOptions;
+  /**
+   * Convert a document in either form to the stored form, and check it and its drawing view. Pass validate: false
+   * when the result goes straight into an Editor created with editorOptions: the Editor checks both itself, and
+   * checking a large document twice took about half of the time to open it.
+   */
+  storeDocument(deck: View | Deck, options?: { validate?: boolean }): Deck;
+  /** Resolve a document in the stored form to the drawing form of the registered extensions. */
+  drawingDocument(deck: Deck): View;
+  /** The Editor options with the registered extensions and drawing, for hosts that create a subclass of Editor. */
+  editorOptions(options?: EditorSettings): EditorOptions;
+  createEditor(deck: Deck, options?: EditorSettings): Editor;
+  renderSlide(deck: Deck, slideId: string, options?: RenderOptions): HTMLElement;
+  importPptx(
+    bytes: Uint8Array,
+    options?: ImportOptions,
+  ): { deck: Deck; images: Record<string, Uint8Array>; diagnostics: ImportDiagnostic[] };
+  exportPptx(
+    deck: Deck,
+    images?: Record<string, Uint8Array>,
+    options?: ExportOptions,
+    render?: RenderOptions,
+  ): Promise<{ data: Uint8Array; diagnostics: Diagnostic[] }>;
+}
+
+// Only View is inferred, from the drawings of the extensions, so that each extension is checked as a SlideExtension and
+// a misspelled key is an error. Without drawings View is the stored form.
+export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: SlideExtension<View>[]): SlideSdk<View> {
   if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("Duplicate SDK extension IDs.");
   const models = ExtensionRegistry.combine(...plugins.flatMap((p) => (p.model ? [p.model] : [])));
   const renderers = CustomRendererRegistry.combine(...plugins.flatMap((p) => (p.renderers ? [p.renderers] : [])));
@@ -104,20 +148,14 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
       },
     };
   }
-  function editorOptions(options: Omit<EditorOptions, "extensions" | "drawing"> = {}): EditorOptions {
+  function editorOptions(options: EditorSettings = {}): EditorOptions {
     return { ...options, extensions: models, ...(drawing && { drawing }) };
   }
   return {
     extensions: models,
     customRenderers: renderers,
-    /** Canvas など描画用の文書を表示するホストに、SDK と同じ検証・描画の設定を渡す。 */
     renderOptions,
-    /**
-     * Convert a document in either form to the stored form, and check it and its drawing view. Pass validate: false
-     * when the result goes straight into an Editor created with editorOptions: the Editor checks both itself, and
-     * checking a large document twice took about half of the time to open it.
-     */
-    storeDocument(view: DrawingDeck, options: { validate?: boolean } = {}): Deck {
+    storeDocument(view, options = {}) {
       const document = store(view);
       if (options.validate === false) return document as Deck;
       const errors = [...validateDeck(document), ...validateView(resolve(document))];
@@ -125,22 +163,23 @@ export function createSlideSdk(...plugins: SlideExtension[]) {
       if (error) throw new Error(error.message);
       return document as Deck;
     },
-    /** Editor の部分クラスを使うホスト向けに、登録した拡張と描画の対応を含む Editor の設定を返す。 */
+    // Without drawings the stored form is the drawing form; the drawings resolve to View.
+    drawingDocument: (deck) => resolve(deck) as View,
     editorOptions,
-    createEditor(deck: Deck, options: Omit<EditorOptions, "extensions" | "drawing"> = {}) {
+    createEditor(deck, options = {}) {
       return new Editor(deck, editorOptions(options));
     },
-    renderSlide(deck: Deck, slideId: string, options: RenderOptions = {}) {
+    renderSlide(deck, slideId, options = {}) {
       const view = resolve(deck),
         slide = view.slides.find((s) => s.id === slideId);
       if (!slide) throw new Error(`Slide not found: ${slideId}`);
       return renderSlide(view, slide, renderOptions(options));
     },
-    importPptx(bytes: Uint8Array, options: ImportOptions = {}) {
+    importPptx(bytes, options = {}) {
       const result = readPptx(bytes, { ...options, elementReaders: [...elementReaders, ...(options.elementReaders ?? [])] }, importProfile);
       return { ...result, deck: result.deck as Deck };
     },
-    async exportPptx(deck: Deck, images: Record<string, Uint8Array> = {}, options: ExportOptions = {}, render: RenderOptions = {}) {
+    async exportPptx(deck, images = {}, options = {}, render = {}) {
       const invalid = validateDeck(deck).find((d) => d.severity === "error");
       if (invalid) throw new Error(invalid.message);
       const view = resolve(deck);
