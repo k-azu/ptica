@@ -535,7 +535,8 @@
     "createVegaLite",
     "createVegaLiteExtensions",
     "sampleVegaLiteSpec",
-    "validateVegaLite"
+    "validateVegaLite",
+    "vegaLiteExtension"
   ],
   "@ptica/core/basic": [
     "AlignEdge",
@@ -1831,7 +1832,6 @@
     "textPositionFromDom"
   ],
   "@ptica/editor-ui/office": ["chartUi", "officeShapesUi", "officeUi", "smartArtUi"],
-  "@ptica/extension-smartart/pptx": ["smartArtPlugin"],
   "@ptica/extension-office/pptx": [
     "DEFAULT_IMPORT_LIMITS",
     "DeckValidationError",
@@ -1898,6 +1898,7 @@
     "RefreshOptions",
     "RenderOptions",
     "SlideView",
+    "createOfficeRenderers",
     "createPrintDocument",
     "createSlideView",
     "cssColor",
@@ -2228,13 +2229,11 @@
     "validateTemplateSet"
   ],
   "@ptica/extension-office/canvas": ["officeCanvasOptions"],
-  "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderers", "renderChart", "valueAxis"],
-  "@ptica/extension-chart/pptx": ["chartPlugin", "nativeChartWriter"],
-  "@ptica/extension-bar-chart/renderer": ["barChartRenderer"],
+  "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderers", "createChartRenderers", "renderChart", "valueAxis"],
+  "@ptica/extension-chart/pptx": ["chartReader", "nativeChartWriter"],
+  "@ptica/extension-bar-chart/renderer": ["barChartRenderer", "createBarChartRenderers"],
   "@ptica/extension-bar-chart/ui": ["barChartUi"],
-  "@ptica/extension-bar-chart/host": ["barChartPlugin"],
   "@ptica/extension-vega-lite/ui": ["vegaLiteUi"],
-  "@ptica/extension-vega-lite/host": ["vegaLiteExtension"],
   "@ptica/extension-vega-lite/renderer": ["createVegaLiteRenderers", "themeConfig", "vegaLiteRenderer"],
   "SlideCanvas": [
     "busy",

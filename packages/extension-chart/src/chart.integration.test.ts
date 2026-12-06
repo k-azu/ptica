@@ -7,7 +7,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
   const { moveBy } = await import("@ptica/extension-office/model");
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const editor = new Editor(deck, { extensions: new ExtensionRegistry(chartExtension) });
+  const editor = new Editor(deck, { extensions: chartExtension.model });
   expect(
     editor.transact({
       operations: addChart(deck, "s", "c", createFrame(0, 0, 4000000, 3000000), chartFromTsv("項目\t甲\t乙\n1\t10\t20", "scatter")),
@@ -40,7 +40,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
 it("系列データの編集・複数の変更のUndo/Redoと不正な円グラフの拒否", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const e = new Editor(deck, { extensions: new ExtensionRegistry(chartExtension) }),
+  const e = new Editor(deck, { extensions: chartExtension.model }),
     before = e.deck;
   for (let i = 0; i < 24; i++) {
     const kind = ["bar", "line", "pie"][i % 3] as "bar" | "line" | "pie";
@@ -70,7 +70,7 @@ it("画像への接続・経路の変更をUndoで元の省略状態へ戻す", 
       createShape("shape", "rect", createFrame(4000000, 2000000, 1000000, 1000000)),
     ]),
   );
-  const e = new Editor(d, { extensions: new ExtensionRegistry(chartExtension) });
+  const e = new Editor(d, { extensions: chartExtension.model });
   expect(e.transact({ operations: addConnector(e.deck, "c", "image", "shape", "elbow") }).ok).toBe(true);
   const before = e.deck;
   expect(e.transact({ operations: moveBy(e.deck, ["image"], 200000, 0) }).ok).toBe(true);
@@ -90,10 +90,8 @@ it("旧版を名乗るグラフとXMLで表現できない文字を拒否する"
   const chart = d.slides[0]!.elements[0]!;
   if (!isChartElement(chart)) throw new Error("グラフがありません");
   chart.data.title = "\ud800";
-  expect(new ExtensionRegistry(chartExtension).diagnostics(d).some((d) => d.code === "extension-data")).toBe(true);
-  await expect(Editor.create(d, { extensions: new ExtensionRegistry(chartExtension), yieldControl: async () => {} })).rejects.toThrow(
-    /extension-data/,
-  );
+  expect(chartExtension.model.diagnostics(d).some((d) => d.code === "extension-data")).toBe(true);
+  await expect(Editor.create(d, { extensions: chartExtension.model, yieldControl: async () => {} })).rejects.toThrow(/extension-data/);
 });
 
 it("色の指定がない系列は、アクセント色を一巡するごとにOfficeの既定の配色と同じ明度の変換を加える", async () => {
@@ -136,7 +134,7 @@ it("グラフの値どうしの条件を検証する", async () => {
     expect(chartDataErrors(wrong), JSON.stringify(wrong)).toHaveLength(1);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const e = new Editor(deck, { extensions: new ExtensionRegistry(chartExtension) });
+  const e = new Editor(deck, { extensions: chartExtension.model });
   expect(
     e.transact({ operations: addChart(e.deck, "s", "c", createFrame(0, 0, 100, 100), { ...base, kind: "pie", grouping: "stacked" }) }).ok,
   ).toBe(false);

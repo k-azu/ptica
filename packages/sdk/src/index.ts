@@ -8,6 +8,15 @@ import { prepareCustomAssetSelection } from "@ptica/renderer/adapter";
 
 import { storeDrawingOperations } from "./drawing-operations.ts";
 
+/**
+ * An extension for createSlideSdk. Extension packages lay out their entry points the same way:
+ * - the main entry exports the extension without renderers (for example officeExtension), which hosts without a DOM
+ *   use as it is;
+ * - ./renderer exports a create…Renderers() function for the custom elements that the extension adds, which a host
+ *   that renders slides adds:
+ *   createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
+ * - ./ui exports the parts of the standard UI and the plugins of the canvas, if the extension has any.
+ */
 export interface SlideExtension {
   id: string;
   model?: ExtensionRegistry;

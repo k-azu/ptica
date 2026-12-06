@@ -24,7 +24,7 @@ function setup(withChart = true) {
       createImage("screenshot", "screen", createFrame(0, 1000000, 3000000, 1800000)),
     ]),
   );
-  const editor = new Editor(deck, { extensions: new ExtensionRegistry(withChart ? chartExtension : {}) });
+  const editor = new Editor(deck, { extensions: withChart ? chartExtension.model : new ExtensionRegistry() });
   expect(editor.transact({ operations: applyTablePreset(editor.deck, "table", "banded") }).ok).toBe(true);
   const tools = createDeckTools(editor, { measureText: () => ({ width: 1000000, height: 300000 }) });
   const call = (name: string, input: unknown) => {

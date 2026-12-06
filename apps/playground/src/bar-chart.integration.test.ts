@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
-import { BAR_CHART_ID } from "@ptica/extension-bar-chart";
-import { barChartPlugin } from "@ptica/extension-bar-chart/host";
+import { BAR_CHART_ID, barChartExtension } from "@ptica/extension-bar-chart";
+import { createBarChartRenderers } from "@ptica/extension-bar-chart/renderer";
 import { barChartUi } from "@ptica/extension-bar-chart/ui";
 import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { importPptx } from "@ptica/extension-office/pptx";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";
 import { playgroundExtensions } from "./extensions.ts";
@@ -15,7 +16,13 @@ it("Playgroundの書式パネルで棒グラフを編集し、ダウンロード
   Object.defineProperty(document, "fonts", { configurable: true, value: Object.assign(new EventTarget(), { ready: Promise.resolve() }) });
   expect(playgroundExtensions().sdk.extensions.definition(BAR_CHART_ID)).toBeUndefined();
   // 棒グラフのモデル・描画・PPTXの書き手は、SDKへ拡張として登録するだけで画面とダウンロードに反映する。
-  const options = { sdk: createSlideSdk(officeExtension, barChartPlugin), uiExtensions: [barChartUi] };
+  const options = {
+    sdk: createSlideSdk(
+      { ...officeExtension, renderers: createOfficeRenderers() },
+      { ...barChartExtension, renderers: createBarChartRenderers() },
+    ),
+    uiExtensions: [barChartUi],
+  };
   const chart = options.sdk.extensions.createElement(
     BAR_CHART_ID,
     "chart",
@@ -73,7 +80,10 @@ it.each([
   const root = document.createElement("div");
   const pg = createPlayground(root, {
     deck,
-    sdk: createSlideSdk(officeExtension, barChartPlugin),
+    sdk: createSlideSdk(
+      { ...officeExtension, renderers: createOfficeRenderers() },
+      { ...barChartExtension, renderers: createBarChartRenderers() },
+    ),
     uiExtensions: [barChartUi],
     ...(ids && { toolbarInsertions: ids }),
   });

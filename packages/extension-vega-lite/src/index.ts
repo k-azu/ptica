@@ -186,3 +186,9 @@ export const sampleVegaLiteSpec: VegaLiteData["spec"] = {
   transform: [{ filter: "datum.value >= minimum" }],
   encoding: { x: { field: "category", type: "nominal", title: "分類" }, y: { field: "value", type: "quantitative", title: "値" } },
 };
+
+/**
+ * The Vega-Lite extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
+ * @ptica/extension-vega-lite/renderer: { ...vegaLiteExtension, renderers: createVegaLiteRenderers() }.
+ */
+export const vegaLiteExtension = { id: VEGA_LITE_ID, model: createVegaLiteExtensions() };

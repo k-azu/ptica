@@ -73,7 +73,7 @@ function fixture() {
 }
 
 it("項目の再配置では、図形と同じ本文矩形を楕円の内接文字領域へ解決する", () => {
-  const editor = new Editor(fixture(), { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(fixture(), { extensions: smartArtExtension.model });
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, "diagram", "added", 1, "追加") }).ok).toBe(true);
   const group = editor.deck.slides[0]!.elements[0] as GroupElement;
   expect(group.children[1]!.frame).toMatchObject({ x: 73223, y: 146447, cx: 353553, cy: 707107 });
@@ -85,7 +85,7 @@ it("項目の再配置では、図形と同じ本文矩形を楕円の内接文�
 
 it("SmartArtの項目を増減・並べ替え、自動配置し、本文と書式を保つ", () => {
   const source = fixture(),
-    editor = new Editor(source, { extensions: new ExtensionRegistry(smartArtExtension) });
+    editor = new Editor(source, { extensions: smartArtExtension.model });
   expect(validateDeck(editor.deck)).toEqual([]);
   const before = editor.deck;
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, "diagram", "new", 1, "追加\n本文") }).ok).toBe(true);
@@ -114,7 +114,7 @@ it("自動配置で明示した回転・反転を解除しない", () => {
   source.children[0]!.frame.rot = 5400000;
   source.children[0]!.frame.flipH = true;
   source.children[1]!.frame.flipV = true;
-  const editor = new Editor(deck, { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(deck, { extensions: smartArtExtension.model });
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, source.id, "new", 1, "追加") }).ok).toBe(true);
   const group = editor.deck.slides[0]!.elements[0] as GroupElement;
   expect(group.children[0]!.frame).toMatchObject({ rot: 5400000, flipH: true, cx: 500000 });
@@ -122,7 +122,7 @@ it("自動配置で明示した回転・反転を解除しない", () => {
 });
 
 it("SmartArtの編集と移動・本文変更を混ぜ、全操作のUndo/Redoで同じグラフへ戻す", () => {
-  const editor = new Editor(fixture(), { extensions: new ExtensionRegistry(smartArtExtension) }),
+  const editor = new Editor(fixture(), { extensions: smartArtExtension.model }),
     before = editor.deck;
   let seed = 42;
   for (let i = 0; i < 40; i++) {
@@ -150,7 +150,7 @@ it("SmartArtの編集と移動・本文変更を混ぜ、全操作のUndo/Redo�
 });
 
 it("複製したSmartArtは複製先の子を参照し、上限と不正な参照を拒否する", () => {
-  const editor = new Editor(fixture(), { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(fixture(), { extensions: smartArtExtension.model });
   expect(editor.transact({ operations: duplicateElements(editor.deck, ["diagram"]) }).ok).toBe(true);
   const copy = editor.deck.slides[0]!.elements[1] as GroupElement;
   expect(readSmartArt(copy)!.nodes[0]!.shapeId).toBe(copy.children[0]!.id);

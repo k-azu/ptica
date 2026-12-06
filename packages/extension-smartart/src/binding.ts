@@ -67,4 +67,4 @@ function validateGroup(group: GroupElement): string[] {
 
   return invalid ? ["The SmartArt data points, shapes, and text do not match the layout definition."] : [];
 }
-export const smartArtExtension: ExtensionOptions = { groups: [{ id: SMART_ART_ID, version: 1, validate: validateGroup }] };
+export const smartArtModel: ExtensionOptions = { groups: [{ id: SMART_ART_ID, version: 1, validate: validateGroup }] };

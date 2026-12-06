@@ -11,6 +11,15 @@ import { prepareCustomAssetSelection as prepareSelection } from "@ptica/renderer
 import type { Deck, Slide } from "./model.ts";
 import { validateDeck } from "./model.ts";
 
+/** The renderers of the elements that the Office extension adds, for officeExtension in a host that renders slides. */
+export function createOfficeRenderers(): CustomRendererRegistry {
+  return CustomRendererRegistry.combine(chartRenderers);
+}
+/**
+ * The options with which the functions of this entry and officeCanvasOptions draw Office documents without an SDK.
+ * They add the chart renderers when the given ones have none, so these functions draw charts on their own. An SDK
+ * takes its renderers only from its extensions: give officeExtension the result of createOfficeRenderers.
+ */
 export function officeOptions(options: RenderOptions): RenderOptions {
   const custom = options.customRenderers;
   return {

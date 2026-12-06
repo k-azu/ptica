@@ -13,7 +13,7 @@ import {
 import { type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
 import { cssColor, cssFontFamily } from "@ptica/renderer/adapter";
 import { bubbleTexture } from "./bubble-shading.ts";
-import { CHART_ID, type ChartElement, isChartElement } from "./index.ts";
+import { CHART_ID, type ChartElement, isChartElement } from "./model.ts";
 
 /**
  * グラフの割り付けの値（pt。グラフの枠の上端・左端から）。座標はグラフの枠と同じ大きさのptで、文字はptで固定し、
@@ -969,3 +969,7 @@ const chartRenderer: CustomRenderer = {
   },
 };
 export const chartRenderers = new CustomRendererRegistry([chartRenderer]);
+/** The renderer of charts, for chartExtension in a host that renders slides. */
+export function createChartRenderers(): CustomRendererRegistry {
+  return new CustomRendererRegistry([chartRenderer]);
+}

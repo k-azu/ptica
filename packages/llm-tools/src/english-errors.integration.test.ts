@@ -12,7 +12,7 @@ const measure = (_deck: unknown, body: TextBody, width: number) => {
 };
 
 function setup() {
-  const editor = new Editor(createEmptyDeck(), { extensions: new ExtensionRegistry(chartExtension) });
+  const editor = new Editor(createEmptyDeck(), { extensions: chartExtension.model });
   const tools = createDeckTools(editor, { measureText: measure });
   const propose = (baseVersion: number, edits: unknown[]) => tools.execute("propose_edits", { baseVersion, label: "edit", edits });
   return { editor, tools, propose };

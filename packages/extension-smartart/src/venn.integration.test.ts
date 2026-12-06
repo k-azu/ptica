@@ -26,7 +26,7 @@ const HEAVY_TEST_TIMEOUT = 15_000;
 it("挿入と項目増減・並べ替え・本文・移動を混ぜ、Undo/Redoで文書全体を復元する", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const editor = new Editor(deck, { extensions: new ExtensionRegistry(smartArtExtension) }),
+  const editor = new Editor(deck, { extensions: smartArtExtension.model }),
     before = editor.deck;
   expect(
     editor.transact({

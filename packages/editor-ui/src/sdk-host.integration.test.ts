@@ -11,6 +11,7 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/extension-office/model";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { disposeRenderedSlide } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { afterEach, expect, it, vi } from "vitest";
@@ -36,7 +37,7 @@ function starDeck() {
 }
 
 it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
-  const sdk = createSlideSdk(officeExtension);
+  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
   const { ui, root } = mount({ deck: starDeck(), sdk });
   const button = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
   button.click();
@@ -54,7 +55,7 @@ it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ�
 });
 
 it("Office の星形を基本ホストで開いて移動し、保存後に Office ホストで元の輪郭と新しい位置を読める", async () => {
-  const { ui: office } = mount({ deck: starDeck(), sdk: createSlideSdk(officeExtension) });
+  const { ui: office } = mount({ deck: starDeck(), sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) });
   const { ui: basic } = mount({ deck: createEmptyDeck() });
   await basic.open(office.save());
   const shape = basic.canvas.editor.deck.slides[0]!.elements[0]!;
@@ -109,6 +110,7 @@ it("checks the drawing view once when it opens a document, and still rejects an 
   };
   const sdk = createSlideSdk({
     ...officeExtension,
+    renderers: createOfficeRenderers(),
     drawing: { ...officeExtension.drawing, validate, diagnosticReuse: { ...reuse, validate, model } },
   });
   const { ui } = mount({ deck: starDeck(), sdk });

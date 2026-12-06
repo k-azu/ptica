@@ -14,6 +14,7 @@ import {
   pageNumberElement,
   type ShapeElement,
 } from "@ptica/extension-office/model";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
@@ -37,7 +38,10 @@ function setup(drawingProfile: "basic" | "office" = "basic") {
   );
   const root = document.createElement("div");
   document.body.append(root);
-  ui = new StandardEditor(root, { deck, ...(drawingProfile === "office" && { sdk: createSlideSdk(officeExtension) }) });
+  ui = new StandardEditor(root, {
+    deck,
+    ...(drawingProfile === "office" && { sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) }),
+  });
   return root;
 }
 const field = <T extends HTMLElement = HTMLInputElement>(root: ParentNode, label: string) =>

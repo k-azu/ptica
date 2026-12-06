@@ -9,13 +9,13 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/core";
-import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
-import { vegaLiteExtension } from "@ptica/extension-vega-lite/host";
+import { sampleVegaLiteSpec, vegaLiteExtension } from "@ptica/extension-vega-lite";
+import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { TextEditing } from "@ptica/text-editor";
 
-const sdk = createSlideSdk(vegaLiteExtension);
+const sdk = createSlideSdk({ ...vegaLiteExtension, renderers: createVegaLiteRenderers() });
 const deck = createEmptyDeck();
 const frame = createFrame(127000, 127000, 2600000, 650000);
 deck.slides.push(

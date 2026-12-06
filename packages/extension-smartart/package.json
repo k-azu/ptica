@@ -5,8 +5,7 @@
   "type": "module",
   "license": "MIT",
   "exports": {
-    ".": "./src/index.ts",
-    "./pptx": "./src/pptx.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@ptica/core": "workspace:*",
@@ -22,10 +21,6 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      },
-      "./pptx": {
-        "types": "./dist/pptx.d.ts",
-        "default": "./dist/pptx.js"
       }
     }
   },

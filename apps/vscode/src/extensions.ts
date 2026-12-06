@@ -1,23 +1,27 @@
-import { createKpiExtensions } from "@ptica/example-kpi";
-import { createTextCardExtensions } from "@ptica/example-text-card";
+import { kpiExtension } from "@ptica/example-kpi";
+import { textCardExtension } from "@ptica/example-text-card";
 import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import type { CustomElement, Deck, EditorOptions, ExtensionRegistry } from "@ptica/extension-office/model";
 import type { CustomRendererRegistry } from "@ptica/extension-office/renderer";
-import { createVegaLiteExtensions, VEGA_LITE_ID } from "@ptica/extension-vega-lite";
+import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
 
+const extensions = [officeExtension, kpiExtension, vegaLiteExtension, textCardExtension];
+
 /**
- * 拡張ホストと画面で同じ構成の SDK を使う。正本は保存用の文書（基本値＋拡張データ）で、両者の間では保存用の操作を送る。
- * 拡張ホストは描画しないので、描画の登録は画面だけが renderers で足す。
+ * The extension host and the view use SDKs with the same extensions. The stored document (basic values with the data of
+ * the extensions) is the source of truth, and the two exchange operations on it. Only the view renders, so only the view
+ * passes renderers, by the ID of their extension.
  */
-export function documentSdk(renderers?: CustomRendererRegistry): SlideSdk {
+export function documentSdk(renderers: Readonly<Record<string, CustomRendererRegistry>> = {}): SlideSdk {
+  const unknown = Object.keys(renderers).filter((id) => !extensions.some((extension) => extension.id === id));
+  if (unknown.length) throw new Error(`Renderers for unregistered extensions: ${unknown.join(", ")}`);
   return createSlideSdk(
-    officeExtension,
-    { id: "example.kpi", model: createKpiExtensions() },
-    { id: VEGA_LITE_ID, model: createVegaLiteExtensions() },
-    { id: "example.textCard", model: createTextCardExtensions() },
-    ...(renderers ? [{ id: "vscode.renderers", renderers }] : []),
+    ...extensions.map((extension) => {
+      const registry = renderers[extension.id];
+      return registry ? { ...extension, renderers: registry } : extension;
+    }),
   );
 }
 export function documentExtensions(): ExtensionRegistry {

@@ -148,3 +148,9 @@ export const kpiJsonExporter: DocumentExporter = {
     diagnostics: [],
   }),
 };
+
+/**
+ * The KPI card extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
+ * @ptica/example-kpi/renderer: { ...kpiExtension, renderers: createKpiRenderers() }.
+ */
+export const kpiExtension = { id: KPI_ID, model: createKpiExtensions() };
