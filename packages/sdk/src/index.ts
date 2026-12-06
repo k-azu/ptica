@@ -16,8 +16,10 @@ import { storeDrawingOperations } from "./drawing-operations.ts";
  *   that renders slides adds:
  *   createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
  * - ./ui exports the parts of the standard UI and the plugins of the canvas, if the extension has any.
+ *
+ * View is the drawing form that the extension's drawing resolves documents to. Extensions without a drawing leave it.
  */
-export interface SlideExtension {
+export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   id: string;
   model?: ExtensionRegistry;
   renderers?: CustomRendererRegistry;
@@ -28,16 +30,10 @@ export interface SlideExtension {
    * Maps the stored form of documents, basic values with the data of extensions, to the drawing form, the values that
    * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK.
    */
-  drawing?: Pick<EditorDrawing, "resolve" | "store" | "profile" | "validate" | "diagnosticReuse">;
+  drawing?: Pick<EditorDrawing, "store" | "profile" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }
 
 type EditorSettings = Omit<EditorOptions, "extensions" | "drawing">;
-type DrawingOf<E> = E extends { drawing?: infer D } ? (NonNullable<D> extends { resolve(deck: never): infer V } ? V : never) : never;
-/**
- * The drawing form of a document for the given extensions: the type that their drawing resolves to, or the stored form
- * when none of them has a drawing.
- */
-export type DrawingForm<E extends readonly SlideExtension[]> = [DrawingOf<E[number]>] extends [never] ? Deck : DrawingOf<E[number]>;
 
 /**
  * The result of createSlideSdk. A host takes one and gets from it the editors, rendering and PPTX import and export.
@@ -77,7 +73,9 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   ): Promise<{ data: Uint8Array; diagnostics: Diagnostic[] }>;
 }
 
-export function createSlideSdk<E extends SlideExtension[]>(...plugins: E): SlideSdk<DrawingForm<E>> {
+// Only View is inferred, from the drawings of the extensions, so that each extension is checked as a SlideExtension and
+// a misspelled key is an error. Without drawings View is the stored form.
+export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: SlideExtension<View>[]): SlideSdk<View> {
   if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("Duplicate SDK extension IDs.");
   const models = ExtensionRegistry.combine(...plugins.flatMap((p) => (p.model ? [p.model] : [])));
   const renderers = CustomRendererRegistry.combine(...plugins.flatMap((p) => (p.renderers ? [p.renderers] : [])));
@@ -165,8 +163,8 @@ export function createSlideSdk<E extends SlideExtension[]>(...plugins: E): Slide
       if (error) throw new Error(error.message);
       return document as Deck;
     },
-    // Without drawings the stored form is the drawing form; the drawings resolve to the type that DrawingForm takes.
-    drawingDocument: (deck) => resolve(deck) as DrawingForm<E>,
+    // Without drawings the stored form is the drawing form; the drawings resolve to View.
+    drawingDocument: (deck) => resolve(deck) as View,
     editorOptions,
     createEditor(deck, options = {}) {
       return new Editor(deck, editorOptions(options));

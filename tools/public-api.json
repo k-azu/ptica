@@ -293,7 +293,7 @@
     "validateOperations",
     "validateTemplateSet"
   ],
-  "@ptica/sdk": ["DrawingForm", "SlideExtension", "SlideSdk", "createSlideSdk"],
+  "@ptica/sdk": ["SlideExtension", "SlideSdk", "createSlideSdk"],
   "@ptica/drawingml": [
     "Angle",
     "Color",

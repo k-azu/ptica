@@ -1,6 +1,8 @@
 import { createEmptyDeck, createFrame, createShape, createSlide, type Editor, type Deck as StoredDeck } from "@ptica/core";
+import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import type { Deck as OfficeDeck } from "@ptica/extension-office/model";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
 import { expect, expectTypeOf, it } from "vitest";
@@ -23,9 +25,18 @@ it("gives the drawing form of the registered extensions and the stored form of e
   const hosts: SlideSdk[] = [basic, office];
   expect(hosts).toHaveLength(2);
 
-  const view = office.drawingDocument(createEmptyDeck());
+  expectTypeOf(office.createEditor).toBeCallableWith(createEmptyDeck());
   // @ts-expect-error The drawing form is not the stored form: store it first.
-  expect(() => office.createEditor(view)).not.toThrow();
+  expectTypeOf(office.createEditor).toBeCallableWith(office.drawingDocument(createEmptyDeck()));
+});
+
+it("checks each extension as a SlideExtension", () => {
+  // @ts-expect-error A misspelled key is a type error. At run time it is ignored, and the SDK has no renderers.
+  const misspelled = createSlideSdk({ ...officeExtension, renderer: createOfficeRenderers() });
+  expect(misspelled.customRenderers.get(CHART_ID)).toBeUndefined();
+  expectTypeOf(
+    createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }).drawingDocument,
+  ).returns.toEqualTypeOf<OfficeDeck>();
 });
 
 it("resolves the stored form to the drawing form and stores it back", () => {

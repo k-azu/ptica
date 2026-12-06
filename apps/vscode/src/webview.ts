@@ -2,7 +2,7 @@ import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
-import type { Deck, Editor, EditorOptions, ExtensionRegistry, ImageAsset, Operation } from "@ptica/extension-office/model";
+import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { disposeRenderedSlide, prepareCustomAssets, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
 import type { LayoutCommand } from "@ptica/llm-tools";
@@ -560,6 +560,13 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     reviewHeader.append(button);
   }
   const width = Math.max(200, Math.min(640, (document.documentElement.clientWidth - 112) / 2));
+  // Each deck is resolved once for all of its slides.
+  const views = new Map<Deck, ReturnType<typeof drawing>>();
+  const drawn = (deck: Deck) => {
+    const view = views.get(deck) ?? drawing(deck);
+    views.set(deck, view);
+    return view;
+  };
   const render = (deck: Deck, slideId: string, title: string) => {
     const column = document.createElement("figure");
     const caption = document.createElement("figcaption");
@@ -575,17 +582,18 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
       column.append(empty);
       return column;
     }
-    const view = renderSlide(drawing(deck), drawing(deck).slides.find((s) => s.id === slideId)!, {
+    const view = drawn(deck);
+    const rendered = renderSlide(view, view.slides.find((s) => s.id === slideId)!, {
       document,
       customRenderers,
       width,
       resolveAssetUrl: assetUrl,
     });
     for (const elementId of proposal.changes.elements)
-      for (const node of view.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add("pg-review-changed");
+      for (const node of rendered.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add("pg-review-changed");
     const frame = document.createElement("div");
     frame.className = "pg-review-slide";
-    frame.append(view);
+    frame.append(rendered);
     column.append(frame);
     return column;
   };
