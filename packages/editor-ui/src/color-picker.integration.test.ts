@@ -1,3 +1,4 @@
+import { solidLine } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 import {
   createEmptyDeck,
@@ -10,7 +11,6 @@ import {
   createTextRun,
   type Fill,
   type ShapeElement,
-  solidLine,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
 import { ColorPicker } from "./color-picker.ts";

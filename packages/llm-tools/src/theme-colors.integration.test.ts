@@ -1,3 +1,4 @@
+import { resolveColor, themePalette } from "@ptica/core/engine";
 import {
   createDeck,
   createEmptyDeck,
@@ -8,9 +9,7 @@ import {
   createTextBox,
   createTextRun,
   Editor,
-  resolveColor,
   type ShapeElement,
-  themePalette,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { createDeckTools } from "./index.ts";

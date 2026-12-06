@@ -1,4 +1,5 @@
-import { createEmptyDeck, createSlide, Editor, isElementVisible, pageNumberElement, setPageNumbering } from "@ptica/extension-office/model";
+import { isElementVisible } from "@ptica/core/engine";
+import { createEmptyDeck, createSlide, Editor, pageNumberElement, setPageNumbering } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";

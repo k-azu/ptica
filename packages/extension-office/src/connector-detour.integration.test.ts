@@ -34,7 +34,8 @@ it("幅0の折れ線を外側へ引き出しても端点を固定し、Undo/Redo
 });
 
 it("途中の辺に迂回を追加し、その辺の編集・端点移動・接続追従をUndo/Redoできる", async () => {
-  const { insertConnectorDetour, shapeAdjustmentHandles, moveLineEnd, moveBy } = await import("./model.ts");
+  const { insertConnectorDetour, moveLineEnd } = await import("@ptica/core/engine");
+  const { shapeAdjustmentHandles, moveBy } = await import("./model.ts");
   const deck = createEmptyDeck();
   const original = createShape("c", "bentConnector3", createFrame(1000000, 1000000, 4000000, 3000000));
   deck.slides.push(createSlide("s", [original, createShape("target", "rect", createFrame(5000000, 3500000, 1000000, 1000000))]));
@@ -70,7 +71,8 @@ it("v5文書は形を保持して移行し、v5へ新しい経路を紛れ込ま
   expect(() => migrateDeck({ ...editor.deck, schemaVersion: 5 })).toThrow(/Legacy/);
 });
 it("迂回の追加と各辺の編集を混ぜたランダム操作列を完全にUndo/Redoする", async () => {
-  const { insertConnectorDetour, shapeAdjustmentHandles } = await import("./model.ts");
+  const { insertConnectorDetour } = await import("@ptica/core/engine");
+  const { shapeAdjustmentHandles } = await import("./model.ts");
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("c", "bentConnector3", createFrame(1000000, 1000000, 0, 3000001))]));
   const editor = new Editor(deck),

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { bulletNumbers } from "@ptica/core/engine";
 import { loadDocument, saveDocument, saveSlideTemplate } from "@ptica/extension-office/document";
-import { bulletNumbers, getTextBody, points } from "@ptica/extension-office/model";
+import { getTextBody, points } from "@ptica/extension-office/model";
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { XMLParser } from "fast-xml-parser";
 import { expect, it } from "vitest";

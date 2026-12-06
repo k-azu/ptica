@@ -1,3 +1,4 @@
+import { extendFontCatalog, standardFontCatalog } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 import {
   createEmptyDeck,
@@ -8,9 +9,7 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  extendFontCatalog,
   type ShapeElement,
-  standardFontCatalog,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";

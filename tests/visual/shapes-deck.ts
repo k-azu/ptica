@@ -1,3 +1,4 @@
+import { isLineGeometry } from "../../packages/core/src/index.ts";
 // 標準図形と濃淡の PowerPoint desktop 比較用資料。
 
 import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-gallery.ts";
@@ -11,7 +12,6 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  isLineGeometry,
   points,
 } from "../../packages/extension-office/src/model.ts";
 export const deck = createEmptyDeck();

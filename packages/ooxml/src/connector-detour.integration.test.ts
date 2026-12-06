@@ -1,3 +1,4 @@
+import { insertConnectorDetour, insertConnectorSegmentDetour, resetConnectorRoute } from "@ptica/core/engine";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   addConnector,
@@ -7,11 +8,8 @@ import {
   createShape,
   createSlide,
   Editor,
-  insertConnectorDetour,
-  insertConnectorSegmentDetour,
   lineEndpoints,
   moveShapeAdjustment,
-  resetConnectorRoute,
   type ShapeElement,
   shapeAdjustmentHandles,
   validateDeck,

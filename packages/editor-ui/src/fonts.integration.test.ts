@@ -1,12 +1,6 @@
 import { getFontChoices, queryLocalFontFamilies } from "@ptica/canvas";
-import {
-  createEmptyDeck,
-  createParagraph,
-  createTextBody,
-  createTextStyle,
-  extendFontCatalog,
-  standardFontCatalog,
-} from "@ptica/extension-office/model";
+import { extendFontCatalog, standardFontCatalog } from "@ptica/core/engine";
+import { createEmptyDeck, createParagraph, createTextBody, createTextStyle } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { fontPicker } from "./font-picker.ts";

@@ -9,7 +9,11 @@ import {
   createTextRun,
   setPlainText,
 } from "@ptica/core";
+import { insertText as insertOfficeText } from "@ptica/extension-office/model";
 import { createSlideSdk } from "@ptica/sdk";
+
+// The Office model re-exports the application API of the core through another subpath of the packed core.
+assert.equal(typeof insertOfficeText, "function");
 
 const sdk = createSlideSdk();
 function textBox(id, y, text) {

@@ -1,13 +1,12 @@
+import { customAssetOperations, pasteElements } from "@ptica/core/engine";
 import {
   type CustomElement,
   createDeck,
   createFrame,
   createSlide,
-  customAssetOperations,
   customFallbackImage,
   Editor,
   migrateDeck,
-  pasteElements,
 } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";

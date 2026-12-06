@@ -1,7 +1,8 @@
 import { Editor as Engine, validateDeck as validate, validateOperations as validateOps } from "@ptica/core/engine";
 import { validation } from "./validation.ts";
 
-export * from "@ptica/core/engine";
+// The core's application API. The names below give it the Office document types.
+export * from "@ptica/core/app-api";
 export {
   CustomGeometry,
   Deck,

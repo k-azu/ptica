@@ -1,4 +1,5 @@
-import { applyColorEdit, type ColorEdit, type Deck, type Fill, resolveColor } from "@ptica/extension-office/model";
+import { applyColorEdit, type ColorEdit, resolveColor } from "@ptica/core/engine";
+import type { Deck, Fill } from "@ptica/extension-office/model";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { CENTER_FOCUS, convertFill, type FillKindChoice } from "./fill-kinds.ts";
 import { insertStop, moveStop, reverseStops, type StopEdit, stopCss, stopsCss, widestGapCenter } from "./gradient-stops.ts";

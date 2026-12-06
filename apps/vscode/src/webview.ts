@@ -1,5 +1,5 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
-import { Editor as BasicEditor } from "@ptica/core/engine";
+import { Editor as BasicEditor } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { resolveOfficeDrawing } from "@ptica/extension-office";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
@@ -319,7 +319,8 @@ function createEditor(deck: Deck, options: EditorOptions): Editor {
       return true;
     }
   }
-  const editor = new MirrorEditor(deck, {
+  // The editor holds the stored form of the document: basic values with the data of the extensions.
+  const editor = new MirrorEditor(deck as unknown as ConstructorParameters<typeof BasicEditor>[0], {
     ...options,
     historyLimit: 0,
     deriveOperations: (next, changes, previous) => (receiving ? [] : (options.deriveOperations?.(next, changes, previous) ?? [])),

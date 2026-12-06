@@ -8,18 +8,9 @@ import { Deck as BasicDeck, type SlideElement as BasicSlideElement, type Frame, 
 import { createTable as table } from "./table.ts";
 import { validateDeck as validateDocument, validateOperations as validateDocumentOperations } from "./validate.ts";
 
-export { type Changes, locateElement, OperationError } from "./apply.ts";
-export { align, distribute, moveBy, setPlainText } from "./commands.ts";
-export { addConnector } from "./connectors.ts";
-export type { EditorCreateOptions, EditorOptions, TransactionResult } from "./editor.ts";
-export { groupElements, ungroupElements } from "./element-clipboard.ts";
-export { customElements } from "./element-traits.ts";
-export { type CustomElementDefinition, type ExtensionOptions, ExtensionRegistry, type GroupExtensionDefinition } from "./extensions.ts";
-export { createFrame, createParagraph, createTextBody, createTextRun, createTextStyle, points } from "./factory.ts";
-export type { Rect } from "./geometry.ts";
-export { cropImageEdge, fitImage, panImageCrop, resizeImage } from "./image.ts";
-export { addStandardMaster, createMasterLayout, upsertMasterLayout, upsertSlideMaster } from "./masters.ts";
-export { duplicateElements, reorderElements, resizeShape, rotateElement } from "./object-commands.ts";
+// The names below narrow the document to the basic elements. The rest of the application API is shared with the
+// model entries of extensions.
+export * from "./app-api.ts";
 export { Operation } from "./operations.ts";
 export {
   BASIC_GEOMETRIES,
@@ -34,11 +25,6 @@ export {
   SlideElement,
   TextBody,
 } from "./schema.ts";
-export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
-export { sameJson } from "./snapshot.ts";
-export { deleteTableAxis, insertTableAxis, resizeTableAxis, resizeTableAxisById, setTableCellProps } from "./table.ts";
-export { setParagraphStyle, setTextStyle } from "./text-format.ts";
-export type { Diagnostic } from "./validate.ts";
 
 type Element = Static<typeof BasicSlideElement>;
 type Shape = Extract<Element, { type: "shape" }>;

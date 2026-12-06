@@ -1,5 +1,6 @@
+import { DEFAULT_THEME } from "@ptica/core/engine";
 // @vitest-environment happy-dom
-import { createParagraph, createTextRun, createTextStyle, DEFAULT_THEME } from "@ptica/extension-office/model";
+import { createParagraph, createTextRun, createTextStyle } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
 

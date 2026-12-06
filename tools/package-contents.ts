@@ -37,7 +37,9 @@ function verifyContents(packs: Packed[]): void {
 function verifyConsumer(cwd: string, packs: Packed[]): void {
   const overrides = Object.fromEntries(packs.map((p) => [`${p.name}@${p.version}`, `file:./${basename(p.filename)}`]));
   const dependencies = Object.fromEntries(
-    packs.filter((p) => ["@ptica/core", "@ptica/sdk"].includes(p.name)).map((p) => [p.name, `file:./${basename(p.filename)}`]),
+    packs
+      .filter((p) => ["@ptica/core", "@ptica/sdk", "@ptica/extension-office"].includes(p.name))
+      .map((p) => [p.name, `file:./${basename(p.filename)}`]),
   );
   const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "ptica-consumer-test", private: true, packageManager, dependencies }));

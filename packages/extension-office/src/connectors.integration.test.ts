@@ -1,3 +1,4 @@
+import { duplicateSlide, isLineGeometry, lineConnectionSites, moveLineEnd, PRESET_NAMES } from "@ptica/core/engine";
 import { expect, it } from "vitest";
 import {
   addConnector,
@@ -6,15 +7,10 @@ import {
   createLine,
   createShape,
   createSlide,
-  duplicateSlide,
   Editor,
-  isLineGeometry,
-  lineConnectionSites,
   lineEndpoints,
   moveBy,
-  moveLineEnd,
   moveShapeAdjustment,
-  PRESET_NAMES,
   type ShapeElement,
   shapeAdjustmentHandles,
   validateDeck,

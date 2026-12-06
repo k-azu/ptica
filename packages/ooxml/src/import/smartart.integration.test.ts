@@ -1,4 +1,5 @@
-import { createEmptyDeck, createSlide, Editor, insertText, validateDeck } from "@ptica/extension-office/model";
+import { insertText } from "@ptica/core/engine";
+import { createEmptyDeck, createSlide, Editor, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";

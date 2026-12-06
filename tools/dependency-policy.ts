@@ -1,4 +1,5 @@
-// Compare workspace imports and TypeScript references with the dependencies declared by each package.
+// Compare workspace imports and TypeScript references with the dependencies declared by each package, and keep the
+// apps and examples off internal entry points.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
@@ -94,7 +95,10 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
   const names = packages.map((pkg) => pkg.name).sort((a, b) => b.length - a.length);
   const edges: ImportEdge[] = [];
   for (const pkg of packages) {
-    const files = globSync([`${pkg.dir}/src/**/*.{ts,tsx,mts}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`], { cwd: root })
+    // An app may also keep entry files, such as a development server, next to its package.json.
+    const patterns = [`${pkg.dir}/src/**/*.{ts,tsx,mts}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`];
+    if (isApp(pkg)) patterns.push(`${pkg.dir}/*.{ts,mts}`);
+    const files = globSync(patterns, { cwd: root })
       .map((file) => file.replaceAll("\\", "/"))
       .filter((file) => !file.includes("/node_modules/") && !file.endsWith(".d.ts"))
       .sort();
@@ -230,4 +234,27 @@ export function dependencyViolations(
   };
   for (const pkg of packages) visit(pkg.name, []);
   return failures;
+}
+
+/**
+ * Imports of internal entry points (such as @ptica/core/engine) from code that stands for a host: the apps, the
+ * example packages and the examples of every package. Only the packages released with an internal entry may use it.
+ * A relative import of the entry's file counts as well.
+ */
+export function internalEntryImports(packages: WorkspacePackage[], edges: ImportEdge[], internal: readonly string[]): string[] {
+  const files = new Map(
+    internal.flatMap((specifier) => {
+      const owner = packages.find((pkg) => specifier.startsWith(`${pkg.name}/`));
+      const file = owner?.exports.get(`.${specifier.slice(owner.name.length)}`);
+      return file ? [[file, specifier] as const] : [];
+    }),
+  );
+  return edges.flatMap((edge) => {
+    const specifier = internal.includes(edge.specifier) ? edge.specifier : edge.resolved && files.get(edge.resolved);
+    if (!specifier) return [];
+    const pkg = packages.find((other) => edge.file.startsWith(`${other.dir}/`));
+    if (!pkg) return [];
+    const host = isApp(pkg) || pkg.name.startsWith("@ptica/example-") || edge.role === "example";
+    return host ? [`${edge.file}: imports the internal entry point ${specifier}`] : [];
+  });
 }

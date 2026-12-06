@@ -1,6 +1,6 @@
+import { applyOperation } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 import {
-  applyOperation,
   createEmptyDeck,
   createFrame,
   createImage,

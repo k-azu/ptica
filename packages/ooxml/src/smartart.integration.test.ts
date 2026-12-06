@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
+import { duplicateSlide } from "@ptica/core/engine";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import {
-  duplicateSlide,
-  Editor,
-  ExtensionRegistry,
-  type GroupElement,
-  getTextBody,
-  setPlainText,
-  validateDeck,
-} from "@ptica/extension-office/model";
+import { Editor, ExtensionRegistry, type GroupElement, getTextBody, setPlainText, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode, readSmartArt, smartArtExtension } from "@ptica/extension-smartart";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";

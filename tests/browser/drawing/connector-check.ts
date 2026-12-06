@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { lineConnectionSites } from "../../../packages/core/src/index.ts";
 import {
   connectorPathPoints,
   createEmptyDeck,
@@ -8,7 +9,6 @@ import {
   createLine,
   createShape,
   createSlide,
-  lineConnectionSites,
   lineEndpoints,
   points,
   type ShapeElement,

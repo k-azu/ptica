@@ -1,5 +1,6 @@
 import { PNG } from "pngjs";
-import { type Deck, type SlideElement, visualBounds } from "../../packages/extension-office/src/model.ts";
+import { visualBounds } from "../../packages/core/src/index.ts";
+import type { Deck, SlideElement } from "../../packages/extension-office/src/model.ts";
 import { assertSameSize, comparePixels } from "./compare.ts";
 
 export interface ImageRegion {

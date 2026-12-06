@@ -1,3 +1,4 @@
+import { moveLineEnd } from "@ptica/core/engine";
 import {
   addConnector,
   createEmptyDeck,
@@ -15,7 +16,6 @@ import {
   type Deck,
   degrees,
   Editor,
-  moveLineEnd,
 } from "@ptica/extension-office/model";
 import { DeckValidationError, type ExportOptions, exportPptx, exportPptxParts } from "@ptica/extension-office/pptx";
 import { XMLParser, XMLValidator } from "fast-xml-parser";

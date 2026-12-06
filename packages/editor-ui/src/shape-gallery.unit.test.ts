@@ -1,5 +1,5 @@
+import { PRESET_NAMES } from "@ptica/core/engine";
 // @vitest-environment happy-dom
-import { PRESET_NAMES } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { SHAPE_CATALOG, shapeGallery } from "./shape-gallery.ts";
 

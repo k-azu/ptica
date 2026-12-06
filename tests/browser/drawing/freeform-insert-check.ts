@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
+import { shapeOutline } from "../../../packages/core/src/index.ts";
 import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
-import {
-  createEmptyDeck,
-  createSlide,
-  type ShapeElement,
-  shapeOutline,
-  validateDeck,
-} from "../../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, createSlide, type ShapeElement, validateDeck } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

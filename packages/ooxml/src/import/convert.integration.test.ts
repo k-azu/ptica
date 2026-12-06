@@ -1,3 +1,4 @@
+import { resolvedTextBody } from "@ptica/core/engine";
 import { type ChartElement, createChart, isChartElement } from "@ptica/extension-chart";
 import {
   createEmptyDeck,
@@ -9,7 +10,6 @@ import {
   createTextBox,
   createTextRun,
   Editor,
-  resolvedTextBody,
   type ShapeElement,
   validateDeck,
 } from "@ptica/extension-office/model";

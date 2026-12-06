@@ -1,5 +1,6 @@
+import { reflowSlide } from "@ptica/core/engine";
 // 画像の切り抜き範囲（元画像のpx）と配置枠（pt）を一度に指定し、縦横比を保って配置できることを確かめる。
-import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points, reflowSlide } from "@ptica/extension-office/model";
+import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { createDeckTools, withEditSuggestions } from "./index.ts";
 

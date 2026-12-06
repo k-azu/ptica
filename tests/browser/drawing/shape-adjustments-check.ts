@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { shapeAdjustmentValues } from "../../../packages/core/src/index.ts";
 import { officeCanvasOptions } from "../../../packages/extension-office/src/canvas.ts";
 import {
   createEmptyDeck,
@@ -8,7 +9,6 @@ import {
   createSlide,
   points,
   type ShapeElement,
-  shapeAdjustmentValues,
 } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";

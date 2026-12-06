@@ -1,13 +1,13 @@
 // SDKの Editor は「基本値＋拡張データ」の保存用の文書を正本にし、描画用の文書で計算した操作を保存用へ戻す。
 // その変換を、描画属性・枠・文字・表・グループ・原本を混ぜたランダムな操作列で確かめる。
 import type { Deck as StoredDeck } from "@ptica/core";
+import { applyOperation, insertText } from "@ptica/core/engine";
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { officeExtension } from "./index.ts";
 import {
   addStandardMaster,
-  applyOperation,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -23,7 +23,6 @@ import {
   type Fill,
   getTextBody,
   insertTableAxis,
-  insertText,
   moveBy,
   type Operation,
   type SlideElement,

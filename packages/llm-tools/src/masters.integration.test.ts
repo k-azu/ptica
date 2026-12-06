@@ -1,3 +1,4 @@
+import { resolveColor } from "@ptica/core/engine";
 import {
   addStandardMaster,
   createDeck,
@@ -5,7 +6,6 @@ import {
   createSlide,
   Editor,
   masterPlaceholder,
-  resolveColor,
   slideTheme,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";

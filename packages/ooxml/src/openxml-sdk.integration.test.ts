@@ -4,10 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { addSection, insertConnectorDetour, insertConnectorSegmentDetour, PRESET_NAMES, shapeAdjustmentValues } from "@ptica/core/engine";
 import { type ChartElement, createChart, isChartElement } from "@ptica/extension-chart";
 import {
   addConnector,
-  addSection,
   createEmptyDeck,
   createFrame,
   createShape,
@@ -16,12 +16,8 @@ import {
   createTextBox,
   Editor,
   getTextBody,
-  insertConnectorDetour,
-  insertConnectorSegmentDetour,
-  PRESET_NAMES,
   setHeaderFooter,
   setPageNumbering,
-  shapeAdjustmentValues,
 } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";

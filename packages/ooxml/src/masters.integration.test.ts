@@ -1,3 +1,4 @@
+import { importMasters, masterGraphics } from "@ptica/core/engine";
 import {
   addSlide,
   addStandardMaster,
@@ -7,8 +8,6 @@ import {
   createSlide,
   createTextRun,
   Editor,
-  importMasters,
-  masterGraphics,
   masterPlaceholder,
   setDefaultMasterLayout,
   setPlainText,

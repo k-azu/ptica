@@ -1,3 +1,4 @@
+import { deleteText, insertText } from "@ptica/core/engine";
 // 変わったところだけ描き直した表示（createSlideView）が、最初から描いた表示と完全に一致することを、
 // ランダムな編集の列で確かめる。あわせて、変わっていない要素の DOM を作り直さないことを確かめる。
 import {
@@ -12,9 +13,7 @@ import {
   createTextBox,
   createTextRun,
   type Deck,
-  deleteText,
   Editor,
-  insertText,
   locateElement,
   moveBy,
   type Operation,
