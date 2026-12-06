@@ -147,7 +147,7 @@ export class DocumentSession {
     await this.commit(await this.prepareProposal(id, prepare));
     this.tools.settle(id, "accepted");
   }
-  /** 提案が使えない理由（承認済み・破棄・置換・更新で失効）を、LLM が判別できる文面で返す。 */
+  /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
   proposalError(id: string): ToolError {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
@@ -248,7 +248,8 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
   ];
 }
 
-/** 同じ構造のページは属性だけを更新し、Undo/Redoで表や本文を丸ごと作り直さない。構造変更は従来の置換へ戻す。 */
+/** Updates only the properties of a slide whose structure is unchanged, so that undo and redo do not rebuild tables or text
+ * wholesale. A change of structure falls back to replacing the slide. */
 function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
   const { elements: a, metadata: am, ...ap } = before,
     { elements: b, metadata: bm, ...bp } = after;
@@ -275,7 +276,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
         const target = { elementId: el.id, textSlot };
         if (!sameJson(previous.paragraphs, body.paragraphs)) {
           operations.push({ type: "replaceText", ...target, from: 0, to: textLength(previous), paragraphs: body.paragraphs });
-          // replaceTextは先頭段落の属性を保持するため、保存された値を別操作で復元する。
+          // replaceText keeps the properties of the first paragraph, so a separate operation restores the stored ones.
           const { inlines: _, ...paragraph } = body.paragraphs[0]!;
           operations.push({
             type: "setParagraphProps",

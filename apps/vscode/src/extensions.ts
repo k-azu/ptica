@@ -1,9 +1,8 @@
-import type { Deck as StoredDeck } from "@ptica/core";
 import { createKpiExtensions } from "@ptica/example-kpi";
 import { createTextCardExtensions } from "@ptica/example-text-card";
 import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
-import type { CustomElement, Deck, Editor, EditorOptions, ExtensionRegistry } from "@ptica/extension-office/model";
+import type { CustomElement, Deck, EditorOptions, ExtensionRegistry } from "@ptica/extension-office/model";
 import type { CustomRendererRegistry } from "@ptica/extension-office/renderer";
 import { createVegaLiteExtensions, VEGA_LITE_ID } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
@@ -33,13 +32,6 @@ export function storeDocument(sdk: SlideSdk, deck: Deck, options?: Parameters<Sl
 /** SDK の構成を含む Editor の設定。Editor の部分クラスを作るときに渡す。 */
 export function editorOptions(sdk: SlideSdk, options: EditorOptions = {}): EditorOptions {
   return sdk.editorOptions(options as Parameters<SlideSdk["editorOptions"]>[0]) as unknown as EditorOptions;
-}
-export function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions = {}): Editor {
-  return sdk.createEditor(
-    // The Editor checks the document and its drawing view, so storing does not check them again.
-    storeDocument(sdk, deck, { validate: false }) as unknown as StoredDeck,
-    options as Parameters<SlideSdk["createEditor"]>[1],
-  ) as unknown as Editor;
 }
 
 export function needsCustomSnapshot(element: CustomElement, registry: ExtensionRegistry): boolean {
