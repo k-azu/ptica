@@ -1,5 +1,6 @@
-// propose_editsの画像の内容に書かれたワークスペースのpathを、取り込んだ画像のassetIdへ置き換える。
-// 取り込み・配置・旧画像の削除・重なり順の変更を、途中の状態を承認させずに一つの編集案にまとめるため。
+// Replaces the workspace paths in the image contents of propose_edits with the assetIds of the imported images. The
+// import, the placement, the deletion of an old image and a change of stacking order then form one proposal, so that the
+// user never approves an intermediate state.
 import type { ImageAsset } from "@ptica/extension-office/model";
 
 export interface ImportedImage {
@@ -10,7 +11,7 @@ export interface ImportedImage {
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): value is RecordValue => value !== null && typeof value === "object" && !Array.isArray(value);
 
-// 拡張のinputとmetadataは利用側のJSON。画像を置けるコマンドのフィールドだけをたどる。
+// The input and metadata of extensions are the caller's JSON. Only the fields of commands that can place images are followed.
 function mapImagePaths(edits: unknown[], image: (node: RecordValue, path: string) => unknown): unknown[] {
   const content = (node: unknown) => {
     if (!record(node) || node.type !== "image" || typeof node.path !== "string") return node;
@@ -35,7 +36,7 @@ function mapImagePaths(edits: unknown[], image: (node: RecordValue, path: string
   });
 }
 
-/** 編集案に含まれる画像のpath（重複なし、出現順）。 */
+/** The image paths in a proposal, without duplicates, in order of appearance. */
 export function imagePaths(edits: unknown[]): string[] {
   const found = new Set<string>();
   mapImagePaths(edits, (node, path) => {
@@ -45,7 +46,7 @@ export function imagePaths(edits: unknown[]): string[] {
   return [...found];
 }
 
-/** pathをassetIdへ置き換え、取り込んだ画像の登録を編集案の先頭に置く。 */
+/** Replaces paths with assetIds and puts the registration of the imported images at the start of the proposal. */
 export function withImportedImages(edits: unknown[], assets: ReadonlyMap<string, ImportedImage>, assetCount: number): unknown[] {
   const replaced = mapImagePaths(edits, ({ path: _, ...node }, path) => {
     const { raster, vector } = assets.get(path)!;
@@ -57,8 +58,9 @@ export function withImportedImages(edits: unknown[], assets: ReadonlyMap<string,
 
 const shift = (index: number, offset: number) => (index >= offset ? index - offset : undefined);
 /**
- * ホストが先頭に足した編集（offset件）の分だけ、誤りの位置（index・文言のedits[N]・diagnosticsのpath）を
- * AIが送った編集の番号へ戻す。ホストが足した編集自体の誤りは番号を返さず、hostEditの名前で示す。
+ * Maps the positions in an error (index, edits[N] in the message and the paths of diagnostics) back to the edits that the
+ * AI sent, by the offset edits that the host added at the start. An error in an edit that the host added gets no number;
+ * it names that edit as hostEdit.
  */
 export function originalEditPositions<T extends Record<string, unknown>>(
   body: T,
@@ -81,7 +83,7 @@ export function originalEditPositions<T extends Record<string, unknown>>(
     out.diagnostics = body.diagnostics.map((d: unknown) => {
       if (!record(d) || !Array.isArray(d.path) || d.path[0] !== "edits" || typeof d.path[1] !== "number") return d;
       const index = shift(d.path[1], offset);
-      // AIが送っていない編集の中の位置は示さない。
+      // Positions inside edits that the AI did not send are not shown.
       return index === undefined ? { ...d, path: [] } : { ...d, path: ["edits", index, ...d.path.slice(2)] };
     });
   return out as T;

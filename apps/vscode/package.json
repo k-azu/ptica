@@ -146,8 +146,7 @@
     "@ptica/extension-chart": "workspace:*",
     "@ptica/extension-smartart": "workspace:*",
     "@ptica/extension-office": "workspace:*",
-    "@ptica/sdk": "workspace:*",
-    "typebox": "1.4.3"
+    "@ptica/sdk": "workspace:*"
   },
   "devDependencies": {
     "@types/vscode": "1.100.0",
