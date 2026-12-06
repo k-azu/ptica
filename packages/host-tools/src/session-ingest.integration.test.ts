@@ -1,3 +1,4 @@
+import { officeExtension } from "@ptica/extension-office";
 // VS Code's undo and redo of a .ptica document pass back the decks the session was created with and wrote.
 import {
   createEmptyDeck,
@@ -11,8 +12,11 @@ import {
   type Operation,
   sameJson,
 } from "@ptica/extension-office/model";
+import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";
 import { DocumentSession } from "./session.ts";
+
+const sdk = createSlideSdk(officeExtension);
 
 // Counts the checks of whole documents. The model is otherwise unchanged.
 const checks = vi.hoisted(() => ({ count: 0 }));
@@ -45,7 +49,7 @@ it("takes back the opened and written versions without checking or reading the w
     },
   });
   const written: Deck[] = [];
-  const session = new DocumentSession(watched, async (deck) => {
+  const session = new DocumentSession(sdk, watched, async (deck) => {
     written.push(deck);
     return true;
   });

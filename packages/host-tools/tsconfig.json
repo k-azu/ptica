@@ -15,6 +15,9 @@
     },
     {
       "path": "../llm-tools"
+    },
+    {
+      "path": "../sdk"
     }
   ]
 }

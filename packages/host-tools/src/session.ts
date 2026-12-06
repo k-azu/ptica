@@ -1,3 +1,5 @@
+import type { Deck as StoredDeck } from "@ptica/core";
+import type { EditorOptions } from "@ptica/extension-office/model";
 import {
   type Deck,
   type Editor,
@@ -10,12 +12,26 @@ import {
   textLength,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { ToolError, toolError, toolResultError } from "@ptica/host-tools";
 import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
-import { createSdkEditor, documentSdk, storeDocument } from "./extensions.ts";
+import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 
-/** VSCodeの文書を正本とし、Coreの版と提案を同じセッションで維持する。Editor は保存用の文書を正本にする。 */
+// The session handles documents in the Office types, and the SDK in its basic types. The values are the same at run
+// time, so the casts between the two are kept here.
+function storeDocument(sdk: SlideSdk, deck: Deck, options?: Parameters<SlideSdk["storeDocument"]>[1]): Deck {
+  return sdk.storeDocument(deck as unknown as Parameters<SlideSdk["storeDocument"]>[0], options) as unknown as Deck;
+}
+function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions): Editor {
+  // The Editor checks the document and its drawing view, so storing does not check them again.
+  const stored = storeDocument(sdk, deck, { validate: false }) as unknown as StoredDeck;
+  return sdk.createEditor(stored, options as Parameters<SlideSdk["createEditor"]>[1]) as unknown as Editor;
+}
+
+/**
+ * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
+ * document is the original: the session writes each accepted change through the host and takes in each change made
+ * outside it. The Editor holds the stored form of the document, without an undo history, since the host keeps that.
+ */
 export class DocumentSession {
   readonly sdk: SlideSdk;
   readonly editor: Editor;
@@ -23,7 +39,7 @@ export class DocumentSession {
   #writing: Deck | null = null;
   /**
    * Decks that the Editor checked, with the Editor's own version of each: the deck the session was created with and
-   * the versions the session wrote. VS Code's undo of a .ptica document passes them back to ingest, which takes in the
+   * the versions the session wrote. The host's undo of a document passes them back to ingest, which takes in the
    * Editor's version without checking the whole document again. The Editor's version of the deck it was created with
    * is its own copy, which shares the unchanged slides with later versions. The host does not change these decks.
    */
@@ -35,16 +51,18 @@ export class DocumentSession {
   >();
   readonly write: (deck: Deck) => Promise<boolean>;
   /**
-   * acceptAsset は、提案に含めてよい画像（ホストが読み込み済みのもの）を判定する。省略時は画像を登録できない。
-   * proposalId は、複数の文書を開くホストが文書をまたいで一意な提案IDを振るときに渡す。
+   * `sdk` gives the extensions of the document. `acceptAsset` tells which images a proposal may add, those that the
+   * host has read; without it, a proposal adds none. A host with several documents passes `proposalId` to give
+   * proposals IDs that are unique across the documents.
    */
   constructor(
+    sdk: SlideSdk,
     deck: Deck,
     write: (deck: Deck) => Promise<boolean>,
     options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
   ) {
     this.write = write;
-    this.sdk = documentSdk();
+    this.sdk = sdk;
     this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
     this.tools = createDeckTools(this.editor, {
@@ -53,7 +71,7 @@ export class DocumentSession {
     });
   }
   /**
-   * Bring the Editor to a document changed outside it, such as by VS Code's undo or an edit of the JSON text. The
+   * Bring the Editor to a document changed outside it, such as by the host's undo or a read of the file. The
    * document is checked once here, unless the session was created with it or wrote it. The Editor checks the
    * operations that change it, with their extension data and drawing view, and keeps its checked slides where the
    * document did not change them. Unchanged parts of a restored version are the same objects as in the Editor, so
@@ -129,7 +147,7 @@ export class DocumentSession {
     await this.commit(await this.prepareProposal(id, prepare));
     this.tools.settle(id, "accepted");
   }
-  /** 提案が使えない理由（承認済み・破棄・置換・更新で失効）を、LLM が判別できる文面で返す。 */
+  /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
   proposalError(id: string): ToolError {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
@@ -155,7 +173,7 @@ export class DocumentSession {
   }
 }
 /**
- * Turn a document changed outside the Editor, by an edit of the JSON text or by VS Code's undo and redo, into operations.
+ * Turn a document changed outside the Editor, such as by the host's undo and redo, into operations.
  * Slides with a changed structure are replaced, which conflicts with other edits to them. The caller checks the
  * document, and the Editor checks the operations.
  */
@@ -230,7 +248,8 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
   ];
 }
 
-/** 同じ構造のページは属性だけを更新し、Undo/Redoで表や本文を丸ごと作り直さない。構造変更は従来の置換へ戻す。 */
+/** Updates only the properties of a slide whose structure is unchanged, so that undo and redo do not rebuild tables or text
+ * wholesale. A change of structure falls back to replacing the slide. */
 function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
   const { elements: a, metadata: am, ...ap } = before,
     { elements: b, metadata: bm, ...bp } = after;
@@ -257,7 +276,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
         const target = { elementId: el.id, textSlot };
         if (!sameJson(previous.paragraphs, body.paragraphs)) {
           operations.push({ type: "replaceText", ...target, from: 0, to: textLength(previous), paragraphs: body.paragraphs });
-          // replaceTextは先頭段落の属性を保持するため、保存された値を別操作で復元する。
+          // replaceText keeps the properties of the first paragraph, so a separate operation restores the stored ones.
           const { inlines: _, ...paragraph } = body.paragraphs[0]!;
           operations.push({
             type: "setParagraphProps",

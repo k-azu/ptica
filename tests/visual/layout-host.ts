@@ -1,7 +1,7 @@
-import { callHostTool, type HostDocument, type HostWorkspace, textMeasurement, toolErrorBody } from "@ptica/host-tools";
+import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace, textMeasurement, toolErrorBody } from "@ptica/host-tools";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
+import { documentSdk } from "../../apps/vscode/src/extensions.ts";
 import { inspectView, layoutView, measureView } from "../../apps/vscode/src/mcp-view.ts";
-import { DocumentSession } from "../../apps/vscode/src/session.ts";
 import type { Deck, ExtensionRegistry } from "../../packages/extension-office/src/model.ts";
 
 const uri = "file:///workspace/deck.ptica";
@@ -14,7 +14,7 @@ let workspace: HostWorkspace;
 const layoutHost = {
   async init(deck: Deck) {
     await document.fonts.ready;
-    const session = new DocumentSession(deck, async () => true);
+    const session = new DocumentSession(documentSdk(), deck, async () => true);
     const host: HostDocument = {
       editor: session.editor,
       tools: session.tools,

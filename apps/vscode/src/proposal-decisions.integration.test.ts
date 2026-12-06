@@ -1,14 +1,15 @@
 // 画面の反映・破棄を、実際の文書セッションへ重ねて依頼する。拡張ホストは同じ部品で依頼をまとめる。
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { DocumentSession } from "@ptica/host-tools";
 import { expect, it } from "vitest";
+import { documentSdk } from "./extensions.ts";
 import { acceptWithImages, type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
-import { DocumentSession } from "./session.ts";
 
 function setup() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   let writes = 0;
-  const session = new DocumentSession(deck, async () => {
+  const session = new DocumentSession(documentSdk(), deck, async () => {
     writes++;
     // 書き込みに時間がかかる間に、次の依頼が届く状況を作る。
     await new Promise((resolve) => setTimeout(resolve, 20));

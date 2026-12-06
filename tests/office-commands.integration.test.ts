@@ -1,13 +1,14 @@
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
+import { DocumentSession } from "@ptica/host-tools";
 import { expect, it } from "vitest";
 import { playgroundExtensions } from "../apps/playground/src/extensions.ts";
-import { DocumentSession } from "../apps/vscode/src/session.ts";
+import { documentSdk } from "../apps/vscode/src/extensions.ts";
 
 it("両ホストでOfficeの図形と塗りのコマンドを使うと解決済みの描画が一致する", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 1000000, 1000000))]));
   const playground = playgroundExtensions();
-  const session = new DocumentSession(deck, async () => true);
+  const session = new DocumentSession(documentSdk(), deck, async () => true);
   const fill = {
     kind: "gradient",
     angle: 0,

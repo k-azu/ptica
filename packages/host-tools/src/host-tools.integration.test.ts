@@ -1,23 +1,27 @@
+import { officeExtension } from "@ptica/extension-office";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
-import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
-import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions, ToolError } from "@ptica/host-tools";
+import { createEmptyDeck, createSlide, Editor, type ExtensionRegistry } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
+import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
-import { documentExtensions } from "./extensions.ts";
+import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
+import { ToolError } from "./tool-error.ts";
+
+const sdk = createSlideSdk(officeExtension);
 
 const DOCUMENT = "file:///workspace/deck.ptica";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。
-const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
+const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: sdk.extensions as unknown as ExtensionRegistry }));
 
 function setup(options: { proposed?: () => Promise<void>; proposalId?: () => string; uri?: string } = {}) {
   const uri = options.uri ?? DOCUMENT;
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"));
   const staged = new Set<string>();
-  const session = new DocumentSession(deck, async () => true, {
+  const session = new DocumentSession(sdk, deck, async () => true, {
     acceptAsset: (asset) => staged.has(asset.id),
     ...(options.proposalId ? { proposalId: options.proposalId } : {}),
   });

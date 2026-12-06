@@ -18,6 +18,7 @@ import { ExporterRegistry, exportPptx, importPptx } from "@ptica/extension-offic
 import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION } from "@ptica/extension-vega-lite";
 import {
   callHostTool,
+  DocumentSession,
   type HostDocument,
   type HostWorkspace,
   hostToolDefinitions,
@@ -30,13 +31,12 @@ import { createDeckTools } from "@ptica/llm-tools";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
-import { documentExtensions, needsCustomSnapshot } from "./extensions.ts";
+import { documentExtensions, documentSdk, needsCustomSnapshot } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
 import { acceptWithImages, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import type { Reply, Request, Snapshot } from "./protocol.ts";
-import { DocumentSession } from "./session.ts";
 import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, encodeArchive, type SlideDocument } from "./slide-document.ts";
@@ -509,6 +509,7 @@ async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
 function createModel(document: SlideDocument): OpenDocument {
   let model: OpenDocument;
   const session = new DocumentSession(
+    documentSdk(),
     document.data.deck,
     async (deck) => {
       document.edit(deck, model.images);
