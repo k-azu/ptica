@@ -1,15 +1,14 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { DEFAULT_IMPORT_LIMITS, exportPptx, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
-import { barChartPlugin } from "./host.ts";
 import { BAR_CHART_ID, barChartExtension, barChartReader, barChartWriter } from "./index.ts";
 
-const extensions = new ExtensionRegistry(barChartExtension);
+const extensions = barChartExtension.model;
 const read = (data: Uint8Array) => importPptx(data, { graphicFrameReaders: [barChartReader] });
 const write = (deck: ReturnType<typeof createEmptyDeck>) => exportPptx(deck, { extensions, graphicFrameWriters: [barChartWriter] }).data;
 function chartPptx(kind: "bar" | "line" = "bar") {
@@ -136,9 +135,9 @@ it("他のグラフは標準処理に渡し、拡張の出力からはブック�
 
 it("SDKの登録順にかかわらず専用の棒グラフを優先し、折れ線はOfficeの変換器へ渡す", async () => {
   for (const sdk of [
-    createSlideSdk(barChartPlugin),
-    createSlideSdk(officeExtension, barChartPlugin),
-    createSlideSdk(barChartPlugin, officeExtension),
+    createSlideSdk(barChartExtension),
+    createSlideSdk(officeExtension, barChartExtension),
+    createSlideSdk(barChartExtension, officeExtension),
   ]) {
     const bar = sdk.importPptx(chartPptx()).deck;
     expect(bar.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: BAR_CHART_ID });

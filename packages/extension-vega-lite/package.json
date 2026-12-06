@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./ui": "./src/ui.ts",
-    "./host": "./src/host.ts",
     "./renderer": "./src/renderer.ts"
   },
   "dependencies": {
@@ -28,10 +27,6 @@
   },
   "publishConfig": {
     "exports": {
-      "./host": {
-        "types": "./dist/host.d.ts",
-        "default": "./dist/host.js"
-      },
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"

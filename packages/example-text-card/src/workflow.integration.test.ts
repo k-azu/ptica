@@ -8,7 +8,8 @@ import { createDeckTools } from "@ptica/llm-tools";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, expect, it } from "vitest";
 import { createTextCard, createTextCardExtensions } from "./index.ts";
-import { createTextCardRenderers, textCardPlugin } from "./ui.ts";
+import { createTextCardRenderers } from "./renderer.ts";
+import { textCardPlugin } from "./ui.ts";
 
 const mounted: SlideCanvas[] = [];
 afterEach(() => {

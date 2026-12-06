@@ -11,6 +11,10 @@ import { prepareCustomAssetSelection as prepareSelection } from "@ptica/renderer
 import type { Deck, Slide } from "./model.ts";
 import { validateDeck } from "./model.ts";
 
+/** The renderers of the elements that the Office extension adds, for officeExtension in a host that renders slides. */
+export function createOfficeRenderers(): CustomRendererRegistry {
+  return CustomRendererRegistry.combine(chartRenderers);
+}
 export function officeOptions(options: RenderOptions): RenderOptions {
   const custom = options.customRenderers;
   return {

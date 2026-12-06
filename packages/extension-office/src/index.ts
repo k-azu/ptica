@@ -1,10 +1,10 @@
 import { ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/engine";
+import { smartArtTextIds } from "@ptica/extension-smartart";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 import { geometryOptions, geometryProperties, officeFill, resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { validateDeck } from "./model.ts";
 import { officeExport, officeImport } from "./pptx-profile.ts";
-import { officeOptions } from "./renderer.ts";
 import { Fill } from "./schema.ts";
 import { validation } from "./validation.ts";
 
@@ -49,12 +49,14 @@ function officeModel(form: "stored" | "drawing") {
 }
 /** 解決済みのOffice文書を直接編集するホスト用。 */
 export const officeDrawingModel = officeModel("drawing");
-const render = officeOptions({});
+/**
+ * The Office extension for createSlideSdk, without rendering: Node.js hosts use it as it is. A host that renders slides
+ * adds the renderers of @ptica/extension-office/renderer: { ...officeExtension, renderers: createOfficeRenderers() }.
+ */
 export const officeExtension = {
   id: "ptica.office",
   model: officeModel("stored"),
-  renderers: render.customRenderers!,
-  diagramTextIds: render.diagramTextIds!,
+  diagramTextIds: smartArtTextIds,
   import: officeImport,
   export: officeExport,
   drawing: {

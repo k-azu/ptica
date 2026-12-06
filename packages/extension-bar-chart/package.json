@@ -7,8 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./renderer": "./src/renderer.ts",
-    "./ui": "./src/ui.ts",
-    "./host": "./src/host.ts"
+    "./ui": "./src/ui.ts"
   },
   "dependencies": {
     "@ptica/core": "workspace:*",
@@ -49,10 +48,6 @@
       "./ui": {
         "types": "./dist/ui.d.ts",
         "default": "./dist/ui.js"
-      },
-      "./host": {
-        "types": "./dist/host.d.ts",
-        "default": "./dist/host.js"
       }
     }
   }

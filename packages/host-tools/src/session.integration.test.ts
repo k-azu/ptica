@@ -1,6 +1,6 @@
 import { coreValidation } from "@ptica/core/validation";
-import { createKpi, createKpiExtensions } from "@ptica/example-kpi";
-import { createTextCard, createTextCardExtensions } from "@ptica/example-text-card";
+import { createKpi, kpiExtension } from "@ptica/example-kpi";
+import { createTextCard, textCardExtension } from "@ptica/example-text-card";
 import { CHART_ID, chartFromTsv } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import {
@@ -21,11 +21,7 @@ import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";
 import { DocumentSession } from "./session.ts";
 
-const sdk = createSlideSdk(
-  officeExtension,
-  { id: "example.kpi", model: createKpiExtensions() },
-  { id: "example.textCard", model: createTextCardExtensions() },
-);
+const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);
 
 function sample() {
   const deck = createEmptyDeck();

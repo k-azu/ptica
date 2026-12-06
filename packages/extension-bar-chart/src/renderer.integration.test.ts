@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, ExtensionRegistry } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { CustomRendererRegistry, disposeRenderedSlide, renderSlide } from "@ptica/extension-office/renderer";
 import { expect, it } from "vitest";
 import { BAR_CHART_ID, barChartExtension } from "./index.ts";
@@ -10,7 +10,7 @@ import { barChartRenderer } from "./renderer.ts";
 it("マスターのテーマ色を使い、同じデータの組み込み棒グラフと同じSVGを描く", () => {
   const deck = createEmptyDeck();
   const frame = createFrame(0, 0, 3600000, 2400000);
-  const el = new ExtensionRegistry(barChartExtension).createElement(
+  const el = barChartExtension.model.createElement(
     BAR_CHART_ID,
     "custom",
     {

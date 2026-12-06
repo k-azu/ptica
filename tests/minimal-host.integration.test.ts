@@ -10,7 +10,8 @@ import { build } from "esbuild";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createTextCardExtensions, TEXT_CARD_ID } from "../packages/example-text-card/src/index.ts";
-import { createTextCardRenderers, textCardPlugin } from "../packages/example-text-card/src/ui.ts";
+import { createTextCardRenderers } from "../packages/example-text-card/src/renderer.ts";
+import { textCardPlugin } from "../packages/example-text-card/src/ui.ts";
 import { workspacePackages } from "../tools/dependency-policy.ts";
 
 // happy-dom の環境では import.meta.url が file: ではないので、Vitest の作業ディレクトリ（リポジトリ）を使う。
@@ -79,7 +80,8 @@ it("SDKとCanvasだけのホストは、参考実装と未登録の拡張をバ�
         import { SlideCanvas } from "@ptica/canvas";
         import { createSlideSdk } from "@ptica/sdk";
         import { createTextCardExtensions } from "./packages/example-text-card/src/index.ts";
-        import { createTextCardRenderers, textCardPlugin } from "./packages/example-text-card/src/ui.ts";
+        import { createTextCardRenderers } from "./packages/example-text-card/src/renderer.ts";
+        import { textCardPlugin } from "./packages/example-text-card/src/ui.ts";
         export { SlideCanvas, createSlideSdk, createTextCardExtensions, createTextCardRenderers, textCardPlugin };
       `,
     },

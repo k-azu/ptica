@@ -1,11 +1,12 @@
-import { type ExtensionOptions, locateElement } from "@ptica/core";
+import { type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core";
 import Type from "typebox";
 import { BAR_CHART_ID, BarChartData, barChartData, inputSchema, value } from "./model.ts";
-import { editValues } from "./pptx.ts";
+import { barChartReader, barChartWriter, editValues } from "./pptx.ts";
 
 export { BAR_CHART_ID, BarChartData } from "./model.ts";
 export { barChartReader, barChartWriter } from "./pptx.ts";
-export const barChartExtension: ExtensionOptions = {
+
+const barChartModel: ExtensionOptions = {
   elements: [
     {
       id: BAR_CHART_ID,
@@ -47,4 +48,15 @@ export const barChartExtension: ExtensionOptions = {
       },
     },
   ],
+};
+
+/**
+ * The bar chart extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
+ * @ptica/extension-bar-chart/renderer: { ...barChartExtension, renderers: createBarChartRenderers() }.
+ */
+export const barChartExtension = {
+  id: BAR_CHART_ID,
+  model: new ExtensionRegistry(barChartModel),
+  import: { readers: [barChartReader] },
+  export: { writers: [barChartWriter] },
 };

@@ -1,5 +1,5 @@
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
@@ -15,7 +15,7 @@ const input = {
   ],
 };
 function fixture() {
-  const extensions = new ExtensionRegistry(barChartExtension);
+  const extensions = barChartExtension.model;
   const el = extensions.createElement(BAR_CHART_ID, "sales", input, frame);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [el]));
