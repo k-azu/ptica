@@ -1,4 +1,5 @@
-// propose_imageの公開定義・入力検査・既定の配置。ファイルを読まないので、拡張ホストと評価の頭なしページで共有する。
+// The published definition, input check and default placement of propose_image. It reads no files, so every host shares
+// it, including the headless page of the evaluation.
 import { createFrame, type Deck, type ImageAsset, points } from "@ptica/extension-office/model";
 import { type Static, Type } from "typebox";
 import { checkInput, publicSchema } from "./tool-input.ts";
@@ -38,7 +39,7 @@ const imageFields = {
     ),
   ),
 };
-/** 文書を除いた画像挿入の指定。 */
+/** The request to insert an image, without the document. */
 const ImageProposal = Type.Object(imageFields, { additionalProperties: false });
 export type ImageProposalInput = Static<typeof ImageProposal>;
 

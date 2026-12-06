@@ -13,6 +13,7 @@ const PACKAGES = [
   "ooxml",
   "renderer",
   "llm-tools",
+  "host-tools",
   "interaction",
   "text-editor",
   "canvas",

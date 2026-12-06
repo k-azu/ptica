@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { loadDocument } from "@ptica/extension-office/document";
 import type { Deck, Slide } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
+import { ToolError } from "@ptica/host-tools";
 import { strFromU8, unzipSync } from "fflate";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { ToolError } from "../src/tool-error.ts";
 import { parseDeck, testApi } from "./scenario-document.ts";
 
 export async function checkImages(root: vscode.Uri, browser: Browser): Promise<void> {

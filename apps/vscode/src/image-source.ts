@@ -1,6 +1,6 @@
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
-import { toolError } from "./tool-error.ts";
+import { toolError } from "@ptica/host-tools";
 
 /** パスだけでなく実体も検査し、外部リンクや特殊ファイルを読み込まない。 */
 export async function readWorkspaceImage(root: string, path: string): Promise<Uint8Array> {

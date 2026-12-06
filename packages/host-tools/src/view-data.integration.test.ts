@@ -12,7 +12,6 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { base64 } from "./base64.ts";
 import { layoutDeck, textMeasurement, viewDeck } from "./view-data.ts";
 
 it("Webviewで新規配置と再配置の文字を測るときは対象マスターのフォントを使う", () => {
@@ -79,12 +78,6 @@ it("追加・削除の提案は既存の表を再計測せず、追加ページ�
   const table = createSlide("new", [createGroup("g", [createTable("new-table", createFrame(0, 0, 1000000, 1000000))])]);
   const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "insertSlide", index: 1, slide: table }] });
   expect(textMeasurement(proposal)?.preview?.slides.map((s) => s.id)).toEqual(["new"]);
-});
-
-it("大きな画像と空のデータをBase64で欠損なく変換する", () => {
-  const data = Uint8Array.from({ length: 2 * 1024 * 1024 + 3 }, (_, i) => i % 256);
-  expect(base64(data)).toBe(Buffer.from(data).toString("base64"));
-  expect(base64(new Uint8Array())).toBe("");
 });
 
 it("自動調整する文字の変更と親グループの変更だけを計測対象に含める", () => {

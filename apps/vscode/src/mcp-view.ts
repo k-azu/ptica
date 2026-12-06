@@ -3,9 +3,9 @@
 import { resolveOfficeDrawing } from "@ptica/extension-office";
 import { type Deck, type ExtensionRegistry, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
 import { deriveTextLayout, measureTextBody, renderSlidePng } from "@ptica/extension-office/renderer";
+import type { ProposalPreview } from "@ptica/host-tools";
 import { expandLayout, type LayoutCommand } from "@ptica/llm-tools";
 import { prepareLayoutImages } from "./mcp-image.ts";
-import type { ProposalPreview } from "./view-data.ts";
 
 /** 保存用の文書を描画用へ解決し、スライドに効くテーマで文字を測って検査する。 */
 export async function inspectView(stored: Deck, slideId: string) {

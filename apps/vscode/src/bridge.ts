@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { ToolError, type ToolErrorBody, toolError, toolErrorBody } from "./tool-error.ts";
+import { ToolError, type ToolErrorBody, toolError, toolErrorBody } from "@ptica/host-tools";
 
 export interface BridgeHandler {
   definitions(): unknown;

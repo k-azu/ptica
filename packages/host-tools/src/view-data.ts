@@ -4,13 +4,13 @@ import type { LayoutCommand } from "@ptica/llm-tools";
 
 export type ProposalPreview = Pick<Proposal, "preview" | "changes">;
 
-/** Webviewへ既存本文を省いて渡す場合も、対象スライドのフォントと配色を保持する。 */
+/** Keeps the fonts and colors of the target slide even when the view receives the deck without its existing content. */
 export function layoutDeck(deck: Deck, command: LayoutCommand): Deck {
   const slide = "slideId" in command ? deck.slides.find((s) => s.id === command.slideId) : undefined;
   return { ...deck, theme: slide ? slideTheme(deck, slide) : deck.theme, slides: slide && command.type !== "addContent" ? [slide] : [] };
 }
 
-/** 描画対象と、そのグループ内を含む参照画像だけを送る。 */
+/** Sends only the slides to draw and the images that they use, including those inside groups. */
 export function viewDeck(deck: Deck, slides: Slide[]): Deck {
   const assets = new Set<string>();
   const visit = (elements: SlideElement[]): void => {

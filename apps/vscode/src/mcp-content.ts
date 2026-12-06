@@ -1,5 +1,5 @@
 // ツールの結果をMCPの応答へ変換する。配布するstdioサーバーと評価のMCPサーバーが同じ変換を使う。
-import type { ToolErrorBody } from "./tool-error.ts";
+import type { ToolErrorBody } from "@ptica/host-tools";
 
 type RenderedSlide = { slideId: string; mimeType: string; data: string; issues?: unknown[] };
 type RenderResult = (RenderedSlide | { slides: RenderedSlide[] }) & {

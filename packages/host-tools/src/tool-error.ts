@@ -1,11 +1,12 @@
-// MCPのツールがAIへ返す誤りの本文。llm-toolsと同じく {error, code, ...} のJSONにし、
-// 拡張ホスト・橋渡し・stdioのどこを通っても文字列へ包み直さない（AIがcodeで次の行動を決められるようにする）。
+// The body of the errors that the MCP tools return to the AI. Like those of llm-tools, it is JSON of the form
+// {error, code, ...}, and no layer between the host and the AI wraps it in a string again, so that the AI can choose its
+// next step by code.
 
 export type ToolErrorBody = { error: string; code?: string } & Record<string, unknown>;
 
 export class ToolError extends Error {
   readonly body: ToolErrorBody;
-  /** messageは画面に出す文言。省略時は本文のerror。 */
+  /** message is the text to show. It defaults to the error of the body. */
   constructor(body: ToolErrorBody, message = body.error) {
     super(message);
     this.name = "ToolError";
@@ -15,7 +16,7 @@ export class ToolError extends Error {
 
 export const toolError = (code: string, error: string, details: Record<string, unknown> = {}) => new ToolError({ error, code, ...details });
 
-/** llm-toolsのToolResult.contentを誤りにする。JSONでなければ本文をそのまま文言にする。 */
+/** Turns the content of an llm-tools ToolResult into an error. Content that is not JSON becomes the message as it is. */
 export function toolResultError(content: string): ToolError {
   try {
     const body = JSON.parse(content) as unknown;
@@ -25,7 +26,7 @@ export function toolResultError(content: string): ToolError {
   return new ToolError({ error: content });
 }
 
-/** 例外をAIへ返す本文にする。構造を持つ誤りはそのまま、その他は文言だけを返す。 */
+/** Turns an exception into the body returned to the AI: a structured error as it is, any other error as its message. */
 export function toolErrorBody(error: unknown): ToolErrorBody {
   if (error instanceof ToolError) return error.body;
   return { error: error instanceof Error ? error.message : String(error) };

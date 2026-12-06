@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ToolError, toolError } from "@ptica/host-tools";
 import { expect, it } from "vitest";
 import { bridgeRequest, startBridge } from "./bridge.ts";
-import { ToolError, toolError } from "./tool-error.ts";
 
 it("接続用トークンで保護し、同じ文書管理処理を呼び出す", async () => {
   const root = await mkdtemp(join(tmpdir(), "ptica-bridge-"));

@@ -61,6 +61,7 @@
     "@ptica/sdk": "workspace:*",
     "@ptica/text-editor": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
+    "@ptica/host-tools": "workspace:*",
     "@ptica/extension-vega-lite": "workspace:*"
   },
   "license": "MIT"

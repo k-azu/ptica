@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { CHART_ID } from "@ptica/extension-chart";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { ToolError } from "@ptica/host-tools";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
-import { ToolError } from "../src/tool-error.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 
 export async function checkDocuments(root: vscode.Uri): Promise<void> {

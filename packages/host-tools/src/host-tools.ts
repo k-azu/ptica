@@ -1,6 +1,8 @@
-// MCPで公開するツールの定義と呼び出し。VSCodeの拡張ホストと評価の頭なしページが同じ層を使い、
-// 評価が配布するIF（定義・入力検査・提案の対象・誤りの形）そのものを測る。
-// 文書の一覧・描画・計測・画像の取り込みはホストがHostWorkspace・HostDocumentとして実装する。vscode・Node.jsのAPIは使わない。
+// The definitions and calls of the tools that a host offers to AI over MCP. The VS Code extension and the headless page
+// of the evaluation use this same layer, so the evaluation measures the interface that ships: the definitions, the
+// checks of input, the targets of proposals and the shape of errors.
+// The host implements listing, rendering, measuring and importing images as HostWorkspace and HostDocument. This layer
+// uses no API of VS Code, of Node.js or of the DOM.
 import type { Deck, Editor, Operation, Proposal, SlideIssue } from "@ptica/extension-office/model";
 import { type DeckTools, type LayoutCommand, withEditSuggestions } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
@@ -8,39 +10,40 @@ import { type ImportedImage, imagePaths, originalEditPositions, withImportedImag
 import { imageProposalFrame, imageProposalInput, ProposeImageInput, proposeImageTool } from "./image-proposal.ts";
 import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
+import { uniqueId } from "./unique-id.ts";
 import { layoutDeck, viewDeck } from "./view-data.ts";
 
 export const MAX_BATCH_SLIDES = 30;
 
-/** 開いている1文書。ホストは呼び出しの前に画面の入力を確定し、文書の同期を確かめてから返す。 */
+/** One open document. Before returning it, the host commits pending input on screen and makes sure the document is in sync. */
 export interface HostDocument {
   readonly editor: Editor;
   readonly tools: DeckTools;
-  /** 現在の版へ載せ直した未承認の提案（計測前）。使えなければ理由をToolErrorで投げる。 */
+  /** The pending proposal rebased onto the current version, before measurement. Throws a ToolError with the reason when it cannot be used. */
   proposal(id: string): Proposal;
-  /** 現在の版へ載せ直し、文字量に合わせて計測した提案。 */
+  /** The pending proposal rebased onto the current version and measured against its text. */
   prepareProposal(id: string): Promise<Proposal>;
   inspect(deck: Deck, slideId: string, version: number): Promise<{ issues: SlideIssue[] } & Record<string, unknown>>;
   render(deck: Deck, slideId: string, version: number, width: number): Promise<{ mimeType: string; data: string }>;
   listFonts(families: string[] | undefined): Promise<unknown>;
-  /** 配置の命令を計測して展開する。取り込んだ画像は承認まで保持し、破棄に使うIDを返す。 */
+  /** Measures and expands a layout command. Keeps imported images until approval and returns the IDs used to discard them. */
   layout(deck: Deck, command: LayoutCommand): Promise<{ operations: Operation[]; staged: string[] }>;
-  /** ワークスペースの画像を読み、承認まで文書の外に置く。 */
+  /** Reads a workspace image and keeps it outside the document until approval. */
   stageImage(path: string, baseVersion: number): Promise<ImportedImage>;
   releaseImage(id: string): void;
-  /** 提案ができたことを利用者の画面へ知らせる。 */
+  /** Tells the user on screen that a proposal is ready. */
   proposed(proposalId: string): Promise<void>;
 }
 
 export interface HostWorkspace {
-  /** 文書を指定しない操作の説明（get_edit_schema）に使う、作成できる拡張を登録した道具。 */
+  /** Tools with the creatable extensions registered, which describe operations without a document (get_edit_schema). */
   readonly reference: DeckTools;
   listDocuments(): Promise<unknown>;
   createDocument(input: { path: string; workspace?: string; template: "standard" | "empty" }): Promise<unknown>;
   openDocument(document: string): Promise<unknown>;
-  /** 開いている文書。開いていなければ document-not-open の誤りにする。 */
+  /** The open document. Throws a document-not-open error when it is not open. */
   document(uri: string): Promise<HostDocument>;
-  /** 提案IDを持つ文書のURI。どの文書にもなければundefined。提案IDは文書をまたいで一意に振る。 */
+  /** The URI of the document that holds the proposal ID, or undefined. Proposal IDs are unique across documents. */
   proposalDocument(id: string): string | undefined;
 }
 
@@ -68,7 +71,7 @@ const viewDescription = (render: boolean) =>
     render ? "render" : "inspect"
   } all slides (up to ${MAX_BATCH_SLIDES}) at the same version. Supply version to reject a stale request.`;
 
-/** ホストが実装するツール。inputは公開する定義と実行時の検査の両方に使い、messageは入力が不正なときの文言。 */
+/** A tool that the host implements. input is both the published definition and the check at run time; message is the text for invalid input. */
 const HOST_TOOLS = {
   propose_image: {
     description: proposeImageTool.description,
@@ -153,14 +156,14 @@ export function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefin
 
 const invalid = (message: string) => toolError("invalid-input", message);
 
-/** ツールを呼ぶ。誤りはToolError（{error, code, ...}）で投げる。 */
+/** Calls a tool. Errors are thrown as ToolError ({error, code, ...}). */
 export async function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
   if (name === "get_edit_schema") {
     const result = workspace.reference.execute(name, args);
     if (result.isError) throw toolResultError(result.content);
     return JSON.parse(result.content);
   }
-  // ホストのツールは公開した定義と同じスキーマで検査する。llm-toolsの操作の引数はllm-toolsが検査する。
+  // The host's tools are checked against the schema that they publish. llm-tools checks the arguments of its own operations.
   if (isHostTool(name)) checkInput(HOST_TOOLS[name].input, args ?? {}, HOST_TOOLS[name].message);
   if (name === "list_documents") return workspace.listDocuments();
   if (name === "create_document") {
@@ -185,7 +188,7 @@ export async function callHostTool(workspace: HostWorkspace, name: string, args:
   }
 }
 
-/** 別の文書の提案IDを渡したときは、提案がないとだけ返さず、その提案のある文書を示す。 */
+/** When the proposal ID belongs to another document, names that document instead of only reporting a missing proposal. */
 function otherDocumentProposal(workspace: HostWorkspace, document: string, proposalId: unknown, error: unknown): unknown {
   if (typeof proposalId !== "string" || !(error instanceof ToolError) || error.body.code !== "proposal-unknown") return error;
   const owner = workspace.proposalDocument(proposalId);
@@ -202,8 +205,8 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   const params = slideViewInput(input as SlideViewParams);
   const { editor, tools } = host;
   let deck = editor.deck;
-  // 部分修正と同時なら置き換え先の提案を、ユーザーが先に承認していれば承認した直後の文書を対象にする。
-  // 承認とAIの確認が前後しても、提案IDで同じ内容を確かめられる。
+  // With a partial revision, the target is the replacing proposal; when the user approved first, it is the document right
+  // after the approval. Whichever comes first, the AI checks the same content by proposal ID.
   const target = params.proposalId === undefined ? undefined : tools.proposalTarget(params.proposalId);
   if (target && "isError" in target) throw toolResultError(target.content);
   const proposalId = target?.proposalId;
@@ -212,7 +215,7 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
     throw toolError(
       "stale-version",
       target?.status === "accepted"
-        ? // 承認済みの提案は承認時点の版で照合する。read_deckの版（現在の版）と違うことを示す。
+        ? // An approved proposal is matched at the version of its approval. This tells the AI that it differs from the version of read_deck (the current one).
           `Proposal ${target.proposalId} was accepted at version ${version}. Omit version or specify ${version} to inspect it. The live document is at version ${editor.version}.`
         : `Expected version ${params.version}, found ${version}. Read the latest version with read_deck.`,
       { version, ...(target?.status === "accepted" ? { latestVersion: editor.version } : {}) },
@@ -238,11 +241,11 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
         version,
       },
     );
-  // 全スライドを同じ版の文書から描画する。途中で文書が変わっても、結果の版は揃える。
+  // Renders every slide from the document of one version, so the results share a version even if the document changes meanwhile.
   const results: Record<string, unknown>[] = [];
   for (const slideId of ids) {
     const view = viewDeck(deck, [deck.slides.find((s) => s.id === slideId)!]);
-    // 描画には同じ版の検査結果を添える。検査が通っても見た目が崩れる・その逆を一度に確かめられる。
+    // The rendering comes with the check results of the same version, so that one call shows a broken look that passes the check, and the reverse.
     const inspected = await host.inspect(view, slideId, version);
     const issues = withEditSuggestions(deck, slideId, inspected.issues);
     results.push(
@@ -263,10 +266,10 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   return { ...meta, slides: results.map(({ version: _, ...rest }) => rest) };
 }
 
-/** render_slide・inspect_slideの入力（スキーマで検査済み）。slideIdは1枚（従来の形の結果）、slideIdsまたは省略は複数枚。 */
+/** The input of render_slide and inspect_slide, already checked by the schema. slideId asks for one slide (the original form of result); slideIds, or neither, for several. */
 type SlideViewParams = { slideId?: string; slideIds?: string[]; proposalId?: string; version?: number; width?: number };
 function slideViewInput(params: SlideViewParams) {
-  // どちらか一方だけという条件はスキーマで表すと定義が読みにくくなるので、ここで検査する。
+  // "At most one of the two" would make the schema hard to read, so it is checked here.
   if (params.slideId !== undefined && params.slideIds !== undefined) throw invalid("Specify either slideId or slideIds.");
   return {
     single: params.slideId !== undefined,
@@ -277,7 +280,7 @@ function slideViewInput(params: SlideViewParams) {
   };
 }
 
-/** 提案中の未承認の文書。置き換え・失効していればその理由の誤りにする。 */
+/** The document of a pending proposal. Throws an error with the reason when the proposal was replaced or expired. */
 function proposalDeck(host: HostDocument, proposalId: string | undefined): Deck {
   if (proposalId === undefined) return host.editor.deck;
   const preview = host.proposal(proposalId).preview;
@@ -294,8 +297,8 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
   };
   let importedImage: { assetId: string; elementId: string } | undefined;
   let value: { proposalId: string } & Record<string, unknown>;
-  // pathの画像を取り込むと登録の編集を先頭に足し、propose_imageは編集の列をすべて組み立てる。
-  // 誤りの位置はAIが送った編集の番号へ戻し、ホストが足した編集の誤りはその名前で示す。
+  // Importing an image by path adds its registration edit at the start, and propose_image builds all of its edits. Error
+  // positions are mapped back to the edits that the AI sent, and an error in an edit that the host added names that edit.
   let hostEdits: { count: number; name?: (index: number) => string } = { count: 0 };
   try {
     if (name === "propose_image") {
@@ -305,7 +308,7 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
       const deck = proposalDeck(host, params.proposalId);
       if (!deck.slides.some((slide) => slide.id === params.slideId))
         throw toolError("not-found", "Target slide not found.", { slideId: params.slideId });
-      const elementId = params.id ?? `picture-${crypto.randomUUID()}`;
+      const elementId = params.id ?? `picture-${uniqueId()}`;
       const { raster: asset, vector } = await host.stageImage(params.path, params.baseVersion);
       staged.push(asset.id);
       if (vector) staged.push(vector.id);
@@ -346,12 +349,12 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
               },
         ],
       };
-      // AIは編集の列を送っていないので、組み立てた編集の誤りは番号ではなく登録・配置として示す。
+      // The AI sent no edits, so an error in the built edits is reported as the registration or the placement, not by number.
       const assetEdits = vector ? 2 : 1;
       hostEdits = { count: assetEdits + 1, name: (index) => (index < assetEdits ? "Register image" : "Place image") };
       name = "propose_edits";
     }
-    // 画像の内容のpathはここで取り込み、取り込み・配置・削除を一つの編集案にする（途中の状態を承認させない）。
+    // Image paths are imported here, and the import, placement and deletion form one proposal (no intermediate state to approve).
     if (name === "propose_edits" && input && typeof input === "object" && Array.isArray((input as { edits?: unknown }).edits)) {
       const request = input as { baseVersion: number; proposalId?: string; edits: unknown[] };
       const paths = imagePaths(request.edits);
@@ -375,7 +378,7 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
       async (deck, command) => {
         const layout = await host.layout(layoutDeck(deck, command), command);
         staged.push(...layout.staged);
-        // 新規配置では既存本文を転送せず、再配置では対象ページだけを送る。挿入位置はホストで解決する。
+        // A new placement sends no existing content, and a re-placement sends only the target slide. The host resolves the insertion position.
         return layout.operations.map((op) =>
           op.type === "insertSlide" && command.type === "composeSlide"
             ? { ...op, index: command.index ?? deck.slides.length }
@@ -395,7 +398,7 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
     release();
     throw error;
   }
-  // 提案はできているので、画面への通知に失敗しても取り込んだ画像は破棄しない。
+  // The proposal exists, so the imported images are kept even if notifying the screen fails.
   if (name === "propose_edits" || name === "propose_extension") await host.proposed(value.proposalId);
   return importedImage ? { ...value, ...importedImage } : value;
 }

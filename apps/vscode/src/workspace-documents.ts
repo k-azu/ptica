@@ -2,7 +2,7 @@ import { mkdir, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { saveDocument } from "@ptica/extension-office/document";
 import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
-import { toolError } from "./tool-error.ts";
+import { toolError } from "@ptica/host-tools";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
