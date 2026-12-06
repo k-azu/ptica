@@ -1,14 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { resolvedTextBody } from "../../packages/core/src/index.ts";
 import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
-import {
-  createParagraph,
-  createTextRun,
-  Editor,
-  resolvedTextBody,
-  type SlideElement,
-  validateDeck,
-} from "../../packages/extension-office/src/model.ts";
+import { createParagraph, createTextRun, Editor, type SlideElement, validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { groupTextCase } from "./group-text-case.ts";
 

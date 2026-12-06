@@ -231,3 +231,17 @@ export function dependencyViolations(
   for (const pkg of packages) visit(pkg.name, []);
   return failures;
 }
+
+/**
+ * Imports of internal entry points (such as @ptica/core/engine) from code that stands for a host: the apps, the
+ * example packages and the examples of every package. Only the packages released with an internal entry may use it.
+ */
+export function internalEntryImports(packages: WorkspacePackage[], edges: ImportEdge[], internal: readonly string[]): string[] {
+  return edges.flatMap((edge) => {
+    if (!internal.includes(edge.specifier)) return [];
+    const pkg = packages.find((other) => edge.file.startsWith(`${other.dir}/`));
+    if (!pkg) return [];
+    const host = isApp(pkg) || pkg.name.startsWith("@ptica/example-") || edge.role === "example";
+    return host ? [`${edge.file}: imports the internal entry point ${edge.specifier}`] : [];
+  });
+}

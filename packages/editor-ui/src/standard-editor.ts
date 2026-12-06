@@ -1,5 +1,5 @@
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
-import { duplicateSlides, type Editor, moveSlides, type Slide, slideMoveTargets } from "@ptica/extension-office/model";
+import type { Editor, Slide } from "@ptica/extension-office/model";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
@@ -20,20 +20,18 @@ import {
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import { Editor as BasicEditor } from "@ptica/core/engine";
+import {
+  Editor as BasicEditor,
+  duplicateSlides,
+  type FontCheckOptions,
+  moveSlides,
+  resolvePosition,
+  slideMoveTargets,
+  styleAt,
+} from "@ptica/core/engine";
 import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
 import type { DocumentData } from "@ptica/extension-office/document";
-import type { FontCheckOptions } from "@ptica/extension-office/model";
-import {
-  addSlide,
-  type Deck,
-  duplicateElements,
-  getTextBody,
-  locateElement,
-  type Operation,
-  resolvePosition,
-  styleAt,
-} from "@ptica/extension-office/model";
+import { addSlide, type Deck, duplicateElements, getTextBody, locateElement, type Operation } from "@ptica/extension-office/model";
 import { ColorPicker } from "./color-picker.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { bulletNumbers } from "../../../packages/core/src/index.ts";
 import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
-  bulletNumbers,
   createEmptyDeck,
   createFrame,
   createParagraph,

@@ -1,28 +1,24 @@
 import {
+  addSection,
   allSlidesHidden,
   canResetSlideLayouts,
+  deleteSection,
   duplicateSlides,
+  moveSection,
   moveSlides,
+  removeSection,
+  renameSection,
   resetSlideLayouts,
   slideMoveTargets,
   toggleSlidesHidden,
-} from "@ptica/extension-office/model";
+} from "@ptica/core/engine";
 import { editSectionName } from "./sections.ts";
 
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
 import type { MenuItem, SlideCanvas } from "@ptica/canvas";
-import {
-  addSection,
-  addSlide,
-  type Deck,
-  deleteSection,
-  moveSection,
-  type Operation,
-  removeSection,
-  renameSection,
-} from "@ptica/extension-office/model";
+import { addSlide, type Deck, type Operation } from "@ptica/extension-office/model";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import type { EditorShell } from "./editor-shell.ts";
 import { SlideReorder } from "./slide-reorder.ts";

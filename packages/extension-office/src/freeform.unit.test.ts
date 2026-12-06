@@ -1,5 +1,6 @@
+import { shapeOutline } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { createEmptyDeck, createFreeform, createSlide, shapeOutline, validateDeck } from "./model.ts";
+import { createEmptyDeck, createFreeform, createSlide, validateDeck } from "./model.ts";
 
 it("指定した制御点を持つパスを、図形の枠へ正規化して作る", () => {
   const shape = createFreeform("curve", [

@@ -1,4 +1,5 @@
-import { addSection, createEmptyDeck, createSlide, Editor, moveSection, setPageNumbering } from "@ptica/extension-office/model";
+import { addSection, moveSection } from "@ptica/core/engine";
+import { createEmptyDeck, createSlide, Editor, setPageNumbering } from "@ptica/extension-office/model";
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { expect, it } from "vitest";
 

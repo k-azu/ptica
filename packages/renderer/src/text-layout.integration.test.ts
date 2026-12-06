@@ -1,5 +1,5 @@
+import { applyOperation } from "@ptica/core/engine";
 import {
-  applyOperation,
   createEmptyDeck,
   createFrame,
   createParagraph,

@@ -1,7 +1,7 @@
 // The input of the host's tools. One TypeBox schema serves both as the published definition (JSON Schema) and as the
 // check at run time. A handwritten check could disagree with the definition: it would reject input that the AI sent as
 // defined, or accept input that the definition does not allow.
-import { schemaErrors } from "@ptica/core/engine";
+import { schemaErrors } from "@ptica/extension-office/model";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { toolError } from "./tool-error.ts";

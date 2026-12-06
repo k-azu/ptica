@@ -1,16 +1,7 @@
+import { applyOperation, moveSlides, slideDropOrder } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 
-import {
-  addSlide,
-  applyOperation,
-  createDeck,
-  createEmptyDeck,
-  createSlide,
-  Editor,
-  moveSlides,
-  setPlainText,
-  slideDropOrder,
-} from "@ptica/extension-office/model";
+import { addSlide, createDeck, createEmptyDeck, createSlide, Editor, setPlainText } from "@ptica/extension-office/model";
 import { createProposalSession, type ProposalSession } from "@ptica/llm-tools";
 import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";

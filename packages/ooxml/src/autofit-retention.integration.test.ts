@@ -1,6 +1,6 @@
+import { autoFitTextBox, resolvedTextBody } from "@ptica/core/engine";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
-  autoFitTextBox,
   createEmptyDeck,
   createFrame,
   createParagraph,
@@ -9,7 +9,6 @@ import {
   createTextBox,
   createTextRun,
   Editor,
-  resolvedTextBody,
   type ShapeElement,
   setPlainText,
 } from "@ptica/extension-office/model";

@@ -1,7 +1,8 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
+import { importMasters } from "@ptica/core/engine";
 import { loadDocument } from "@ptica/document";
 import type { DocumentData } from "@ptica/extension-office/document";
-import { type Deck, importMasters, type Operation, type SlideMaster } from "@ptica/extension-office/model";
+import type { Deck, Operation, SlideMaster } from "@ptica/extension-office/model";
 
 interface Options {
   deck(): Deck;

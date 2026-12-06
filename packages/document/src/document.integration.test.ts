@@ -1,3 +1,4 @@
+import { importMasters } from "@ptica/core/engine";
 import {
   addSlide,
   addStandardMaster,
@@ -7,7 +8,6 @@ import {
   createSlide,
   type Deck,
   Editor,
-  importMasters,
   setDefaultMasterLayout,
 } from "@ptica/extension-office/model";
 import { strToU8, unzipSync, zipSync } from "fflate";

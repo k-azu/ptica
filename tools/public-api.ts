@@ -25,16 +25,21 @@ const PACKAGES = [
   "extension-vega-lite",
 ];
 /**
- * サブパスの入口ごとの利用者。どれも互換性を約束する公開APIで、tools/public-api.json に載る。
- * - app: SDK・Canvas・標準UIを組み込むアプリの作者（文書の作成・編集・描画・入出力）
- * - extension: 拡張の作者（モデル・描画・PPTXの読み書きの拡張点と、Officeの部品の再利用）
- * package.json の exports にサブパスを足したら、ここで利用者を決める（決めないと試験が失敗する）。
- * パッケージ外から使わせない処理は exports に載せない。
+ * Who each subpath entry point is for. tools/public-api.json records the names of every entry.
+ * - app: authors of applications that embed the SDK, the canvas or the standard UI (creating, editing, rendering,
+ *   importing and exporting documents). Compatibility is promised.
+ * - extension: authors of extensions (the extension points of the model, rendering and PPTX, and the Office parts
+ *   that extensions reuse). Compatibility is promised.
+ * - internal: the packages released together with the entry. Applications, examples and example packages must not
+ *   import it, and its names may change in any release.
+ * When package.json exports gain a subpath, choose its audience here (a test fails until you do).
+ * Do not put code that no other package needs into exports.
  */
-export const SUBPATH_AUDIENCE: Record<string, "app" | "extension"> = {
+export type Audience = "app" | "extension" | "internal";
+export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/core/basic": "app",
   "@ptica/core/drawing": "extension",
-  "@ptica/core/engine": "extension",
+  "@ptica/core/engine": "internal",
   "@ptica/core/operations": "extension",
   "@ptica/core/schema": "extension",
   "@ptica/core/validation": "extension",

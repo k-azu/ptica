@@ -1,7 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { visualBounds } from "../../packages/core/src/index.ts";
 import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
-import { Editor, validateDeck, visualBounds } from "../../packages/extension-office/src/model.ts";
+import { Editor, validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { layoutCase } from "./layout-case.ts";
 

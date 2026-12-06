@@ -1,5 +1,6 @@
+import { addSection } from "@ptica/core/engine";
 // @vitest-environment happy-dom
-import { addSection, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 

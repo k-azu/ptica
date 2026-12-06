@@ -7,9 +7,11 @@ import {
   type ImportEdge,
   importEdges,
   importSpecifiers,
+  internalEntryImports,
   type WorkspacePackage,
   workspacePackages,
 } from "../../tools/dependency-policy.ts";
+import { SUBPATH_AUDIENCE } from "../../tools/public-api.ts";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -151,6 +153,23 @@ describe("依存の方針の検出", () => {
     );
   });
 
+  it("reports internal entry points imported by apps, example packages and examples", () => {
+    const packages = [...base, pkg("@ptica/extension-a"), pkg("@ptica/example-a"), { ...pkg("vscode"), dir: "apps/vscode" }];
+    const edges = [
+      edge("packages/extension-a/src/index.ts", "@ptica/core/engine"),
+      edge("packages/core/src/x.unit.test.ts", "@ptica/core/engine", "test"),
+      edge("apps/vscode/src/webview.ts", "@ptica/core/engine"),
+      edge("packages/example-a/src/index.ts", "@ptica/core/engine"),
+      edge("packages/extension-a/examples/deck.ts", "@ptica/core/engine", "example"),
+      edge("apps/vscode/src/host.ts", "@ptica/core"),
+    ];
+    expect(internalEntryImports(packages, edges, ["@ptica/core/engine"])).toEqual([
+      "apps/vscode/src/webview.ts: imports the internal entry point @ptica/core/engine",
+      "packages/example-a/src/index.ts: imports the internal entry point @ptica/core/engine",
+      "packages/extension-a/examples/deck.ts: imports the internal entry point @ptica/core/engine",
+    ]);
+  });
+
   it("import・export・動的importの指定子を読む", () => {
     const text = [
       'import { a } from "@ptica/core";',
@@ -178,4 +197,11 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(edges.length).toBeGreaterThan(0);
   // 試験・作例が上の層を使うときも、devDependencies に宣言して依存の向きを見えるようにする。
   expect(dependencyViolations(packages, edges)).toEqual([]);
+});
+
+it("keeps apps, example packages and examples off internal entry points", () => {
+  const internal = Object.keys(SUBPATH_AUDIENCE).filter((path) => SUBPATH_AUDIENCE[path] === "internal");
+  expect(internal).toContain("@ptica/core/engine");
+  const packages = workspacePackages(root);
+  expect(internalEntryImports(packages, importEdges(root, packages), internal)).toEqual([]);
 });

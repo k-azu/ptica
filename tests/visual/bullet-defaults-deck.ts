@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { changeListLevel } from "../../packages/core/src/index.ts";
 import {
-  changeListLevel,
   createEmptyDeck,
   createFrame,
   createParagraph,

@@ -1,6 +1,6 @@
+import { applyTablePreset } from "@ptica/core/engine";
 import { chartExtension } from "@ptica/extension-chart";
 import {
-  applyTablePreset,
   createEmptyDeck,
   createFrame,
   createImage,

@@ -1,12 +1,5 @@
-import {
-  createEmptyDeck,
-  createSlide,
-  Editor,
-  resolvedTextBody,
-  setPlainText,
-  type TableElement,
-  validateDeck,
-} from "@ptica/extension-office/model";
+import { resolvedTextBody } from "@ptica/core/engine";
+import { createEmptyDeck, createSlide, Editor, setPlainText, type TableElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";

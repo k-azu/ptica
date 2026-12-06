@@ -1,5 +1,6 @@
 // 枠・切り取り・反転・回転・結合表をWindows PowerPoint desktopで比較する。
 import { PNG } from "pngjs";
+import { imagePlacement } from "../../packages/core/src/index.ts";
 import {
   createFrame,
   createImage,
@@ -8,7 +9,6 @@ import {
   Editor,
   fitImage,
   type ImageElement,
-  imagePlacement,
   panImageCrop,
   resizeImage,
 } from "../../packages/extension-office/src/model.ts";

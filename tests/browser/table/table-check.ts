@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
-import { type TableElement, tableCellFrame } from "../../../packages/extension-office/src/model.ts";
+import { tableCellFrame } from "../../../packages/core/src/index.ts";
+import type { TableElement } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
 import { clickEditorButton, setEditorProperty } from "../../playwright/editor-controls.ts";

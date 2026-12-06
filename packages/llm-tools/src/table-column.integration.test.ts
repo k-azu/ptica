@@ -1,5 +1,5 @@
+import { applyTablePreset } from "@ptica/core/engine";
 import {
-  applyTablePreset,
   createEmptyDeck,
   createFrame,
   createSlide,
