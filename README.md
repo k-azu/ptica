@@ -5,7 +5,7 @@ Ptica is a TypeScript SDK in development for building slide editors. It represen
 ## Goals
 
 - **Let people and AI assistants edit the same deck.** If an assistant suggests a new title while someone edits the body, accepting the suggestion should preserve both edits. Undoing it should restore only the previous title. If the edits conflict, the editor should surface the conflict for review.
-- **Make the editor easy to embed.** A service should be able to edit a deck without a browser. A web app should be able to add a canvas and supply its own controls. The host application decides where to store documents and whether to connect an AI assistant.
+- **Make the editor easy to embed.** A web app should be able to add a canvas and supply its own controls. A service should be able to apply edits, accept or reject proposals, and read and write `.ptica` and PPTX files without a browser. Measuring text, which fits the height of a text box to its text, and rendering slides need a browser. A service without one gives text boxes a fixed height. The host application decides where to store documents and whether to connect an AI assistant.
 - **Let applications define their own slide elements.** A reporting app could define a metric card whose label and value can be edited separately, while the card moves and resizes as a single element. The extension specifies how to render and export the card.
 - **Keep presentations editable after export.** In a PPTX file, text should remain text, shapes should remain shapes, and supported charts should retain their data so the recipient can keep working in PowerPoint.
 
