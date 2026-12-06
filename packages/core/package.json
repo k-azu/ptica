@@ -16,6 +16,7 @@
     "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
     "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
     "./basic": "./src/basic.ts",
+    "./app-api": "./src/app-api.ts",
     "./engine": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./operations": "./src/operations.ts",
