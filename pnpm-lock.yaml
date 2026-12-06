@@ -541,9 +541,25 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../llm-tools
+      '@ptica/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       typebox:
         specifier: 1.4.3
         version: 1.4.3
+    devDependencies:
+      '@ptica/example-kpi':
+        specifier: workspace:*
+        version: link:../example-kpi
+      '@ptica/example-text-card':
+        specifier: workspace:*
+        version: link:../example-text-card
+      '@ptica/extension-chart':
+        specifier: workspace:*
+        version: link:../extension-chart
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   packages/interaction:
     dependencies:

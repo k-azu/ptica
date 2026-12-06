@@ -1,3 +1,5 @@
+import type { Deck as StoredDeck } from "@ptica/core";
+import type { EditorOptions } from "@ptica/extension-office/model";
 import {
   type Deck,
   type Editor,
@@ -10,12 +12,26 @@ import {
   textLength,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { ToolError, toolError, toolResultError } from "@ptica/host-tools";
 import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
-import { createSdkEditor, documentSdk, storeDocument } from "./extensions.ts";
+import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 
-/** VSCodeの文書を正本とし、Coreの版と提案を同じセッションで維持する。Editor は保存用の文書を正本にする。 */
+// The session handles documents in the Office types, and the SDK in its basic types. The values are the same at run
+// time, so the casts between the two are kept here.
+function storeDocument(sdk: SlideSdk, deck: Deck, options?: Parameters<SlideSdk["storeDocument"]>[1]): Deck {
+  return sdk.storeDocument(deck as unknown as Parameters<SlideSdk["storeDocument"]>[0], options) as unknown as Deck;
+}
+function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions): Editor {
+  // The Editor checks the document and its drawing view, so storing does not check them again.
+  const stored = storeDocument(sdk, deck, { validate: false }) as unknown as StoredDeck;
+  return sdk.createEditor(stored, options as Parameters<SlideSdk["createEditor"]>[1]) as unknown as Editor;
+}
+
+/**
+ * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
+ * document is the original: the session writes each accepted change through the host and takes in each change made
+ * outside it. The Editor holds the stored form of the document, without an undo history, since the host keeps that.
+ */
 export class DocumentSession {
   readonly sdk: SlideSdk;
   readonly editor: Editor;
@@ -23,7 +39,7 @@ export class DocumentSession {
   #writing: Deck | null = null;
   /**
    * Decks that the Editor checked, with the Editor's own version of each: the deck the session was created with and
-   * the versions the session wrote. VS Code's undo of a .ptica document passes them back to ingest, which takes in the
+   * the versions the session wrote. The host's undo of a document passes them back to ingest, which takes in the
    * Editor's version without checking the whole document again. The Editor's version of the deck it was created with
    * is its own copy, which shares the unchanged slides with later versions. The host does not change these decks.
    */
@@ -35,16 +51,18 @@ export class DocumentSession {
   >();
   readonly write: (deck: Deck) => Promise<boolean>;
   /**
-   * acceptAsset は、提案に含めてよい画像（ホストが読み込み済みのもの）を判定する。省略時は画像を登録できない。
-   * proposalId は、複数の文書を開くホストが文書をまたいで一意な提案IDを振るときに渡す。
+   * `sdk` gives the extensions of the document. `acceptAsset` tells which images a proposal may add, those that the
+   * host has read; without it, a proposal adds none. A host with several documents passes `proposalId` to give
+   * proposals IDs that are unique across the documents.
    */
   constructor(
+    sdk: SlideSdk,
     deck: Deck,
     write: (deck: Deck) => Promise<boolean>,
     options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
   ) {
     this.write = write;
-    this.sdk = documentSdk();
+    this.sdk = sdk;
     this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
     this.tools = createDeckTools(this.editor, {
@@ -53,7 +71,7 @@ export class DocumentSession {
     });
   }
   /**
-   * Bring the Editor to a document changed outside it, such as by VS Code's undo or an edit of the JSON text. The
+   * Bring the Editor to a document changed outside it, such as by the host's undo or a read of the file. The
    * document is checked once here, unless the session was created with it or wrote it. The Editor checks the
    * operations that change it, with their extension data and drawing view, and keeps its checked slides where the
    * document did not change them. Unchanged parts of a restored version are the same objects as in the Editor, so
@@ -155,7 +173,7 @@ export class DocumentSession {
   }
 }
 /**
- * Turn a document changed outside the Editor, by an edit of the JSON text or by VS Code's undo and redo, into operations.
+ * Turn a document changed outside the Editor, such as by the host's undo and redo, into operations.
  * Slides with a changed structure are replaced, which conflicts with other edits to them. The caller checks the
  * document, and the Editor checks the operations.
  */

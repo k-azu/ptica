@@ -201,6 +201,7 @@
     "withEditSuggestions"
   ],
   "@ptica/host-tools": [
+    "DocumentSession",
     "HostDocument",
     "HostWorkspace",
     "ImportedImage",

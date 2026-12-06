@@ -4,6 +4,7 @@ import { getFontChoices } from "@ptica/canvas";
 import type { Deck, ImageAsset } from "@ptica/extension-office/model";
 import {
   callHostTool,
+  DocumentSession,
   type HostDocument,
   type HostWorkspace,
   hostToolDefinitions,
@@ -13,8 +14,8 @@ import {
 } from "@ptica/host-tools";
 import { base64 } from "../../apps/vscode/src/base64.ts";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
+import { documentSdk } from "../../apps/vscode/src/extensions.ts";
 import { inspectView, layoutView, measureView, renderView } from "../../apps/vscode/src/mcp-view.ts";
-import { DocumentSession } from "../../apps/vscode/src/session.ts";
 import { visualIssues } from "./visual.ts";
 
 const root = "file:///workspace";
@@ -22,7 +23,7 @@ type Fixture = { target: string; documents: { path: string; deck: Deck }[] };
 const { sdk } = vscodeEditorUi();
 function openDeck(deck: Deck, proposalId: () => string) {
   const assets = new Map<string, string>();
-  const session = new DocumentSession(deck, async () => true, { proposalId, acceptAsset: (asset) => assets.has(asset.id) });
+  const session = new DocumentSession(documentSdk(), deck, async () => true, { proposalId, acceptAsset: (asset) => assets.has(asset.id) });
   const measure = async (proposal: Awaited<ReturnType<DocumentSession["prepareProposal"]>>) => {
     const input = textMeasurement(proposal);
     return input ? measureView(input) : [];

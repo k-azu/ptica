@@ -24,6 +24,13 @@
     "@ptica/core": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
-    "typebox": "1.4.3"
+    "typebox": "1.4.3",
+    "@ptica/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/example-kpi": "workspace:*",
+    "@ptica/example-text-card": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "ajv": "8.20.0"
   }
 }

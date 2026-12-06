@@ -1,9 +1,9 @@
 import type { Operation, Proposal } from "@ptica/extension-office/model";
+import type { DocumentSession } from "@ptica/host-tools";
 import type * as vscode from "vscode";
 import type { DocumentAutoSave } from "./auto-save.ts";
 import type { ImageTransfer } from "./image-transfer.ts";
 import type { ProposalDecisions } from "./proposal-decisions.ts";
-import type { DocumentSession } from "./session.ts";
 import type { SlideDocument } from "./slide-document.ts";
 
 /** A slide document open in the slide editor, with its session and views. */

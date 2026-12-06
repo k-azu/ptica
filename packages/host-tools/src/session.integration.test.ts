@@ -1,7 +1,8 @@
 import { coreValidation } from "@ptica/core/validation";
-import { createKpi } from "@ptica/example-kpi";
-import { createTextCard } from "@ptica/example-text-card";
+import { createKpi, createKpiExtensions } from "@ptica/example-kpi";
+import { createTextCard, createTextCardExtensions } from "@ptica/example-text-card";
 import { CHART_ID, chartFromTsv } from "@ptica/extension-chart";
+import { officeExtension } from "@ptica/extension-office";
 import {
   addStandardMaster,
   addTextBox,
@@ -16,9 +17,15 @@ import {
   setPlainText,
 } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
+import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";
-import { needsCustomSnapshot } from "./extensions.ts";
 import { DocumentSession } from "./session.ts";
+
+const sdk = createSlideSdk(
+  officeExtension,
+  { id: "example.kpi", model: createKpiExtensions() },
+  { id: "example.textCard", model: createTextCardExtensions() },
+);
 
 function sample() {
   const deck = createEmptyDeck();
@@ -28,7 +35,7 @@ function sample() {
 it("ホストへの確定・外部編集・Undo相当の復元で版を巻き戻さない", async () => {
   const initial = sample();
   let text = JSON.stringify(initial);
-  const session = new DocumentSession(initial, async (deck) => {
+  const session = new DocumentSession(sdk, initial, async (deck) => {
     text = JSON.stringify(deck);
     session.ingest(JSON.parse(text));
     return true;
@@ -46,7 +53,7 @@ it("ホストへの確定・外部編集・Undo相当の復元で版を巻き戻
 
 it("位置のUndoは属性の差分だけを返し、本文と他ページの参照を保持する", async () => {
   const initial = sample();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
   const before = session.editor.deck;
   const frame = before.slides[0]!.elements[0]!.frame;
@@ -63,7 +70,7 @@ it("位置のUndoは属性の差分だけを返し、本文と他ページの参
 });
 it("AIの提案は承認前に文書を変えず、並行変更で競合する", async () => {
   const initial = sample();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
   session.execute("read_deck", {});
   const proposal = JSON.parse(
@@ -78,10 +85,10 @@ it("AIの提案は承認前に文書を変えず、並行変更で競合する",
 });
 it("書き込み失敗・計測中の変更では提案を確定しない", async () => {
   const initial = sample();
-  const failed = new DocumentSession(initial, async () => false);
+  const failed = new DocumentSession(sdk, initial, async () => false);
   await expect(failed.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000, 1000)), 0)).rejects.toThrow();
   expect(failed.editor.version).toBe(0);
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const p = JSON.parse(
     session.execute("propose_edits", {
       baseVersion: 0,
@@ -101,7 +108,7 @@ it("書き込み失敗・計測中の変更では提案を確定しない", asyn
 });
 it("表の計測をプレビューと確定に共通で適用し、承認前は文書を変えない", async () => {
   const initial = sample();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const p = JSON.parse(
     session.execute("propose_edits", {
       baseVersion: 0,
@@ -125,7 +132,7 @@ it("表の計測をプレビューと確定に共通で適用し、承認前は�
 });
 
 it("計測は同時要求で共有し、文書・計測関数の変更と失敗では再実行する", async () => {
-  const session = new DocumentSession(sample(), async () => true);
+  const session = new DocumentSession(sdk, sample(), async () => true);
   const p = JSON.parse(
     session.execute("propose_edits", {
       baseVersion: 0,
@@ -155,7 +162,7 @@ it("計測は同時要求で共有し、文書・計測関数の変更と失敗�
 });
 
 it("計測済みでも後の競合を無視せず、承認に失敗した提案は再試行できる", async () => {
-  const session = new DocumentSession(sample(), vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true));
+  const session = new DocumentSession(sdk, sample(), vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true));
   const p = JSON.parse(
     session.execute("propose_edits", {
       baseVersion: 0,
@@ -183,7 +190,7 @@ it("計測済みでも後の競合を無視せず、承認に失敗した提案�
 it("外部更新では変更したページだけを置換し、未変更ページを保持する", () => {
   const deck = sample();
   for (let i = 0; i < 39; i++) deck.slides.push(createSlide(`s${i}`));
-  const session = new DocumentSession(deck, async () => true);
+  const session = new DocumentSession(sdk, deck, async () => true);
   const stable = session.editor.deck.slides[2];
   const events: import("@ptica/extension-office/model").ChangeEvent[] = [];
   session.editor.subscribe((event) => events.push(event));
@@ -205,7 +212,7 @@ it("外部更新では変更したページだけを置換し、未変更ペー�
 });
 
 it("ページ番号の設定・番号枠の解除・外部Undoを差分同期する", async () => {
-  const session = new DocumentSession(sample(), async () => true);
+  const session = new DocumentSession(sdk, sample(), async () => true);
   const original = session.editor.deck;
   await session.apply(setPageNumbering(original, { enabled: true, start: 0, hideFirst: true }), 0);
   const numbered = session.editor.deck;
@@ -222,7 +229,7 @@ it("ページ番号の設定・番号枠の解除・外部Undoを差分同期す
 });
 
 it("番号の有効・無効の外部Undoは文書設定の差分だけを同期する", async () => {
-  const session = new DocumentSession(sample(), async () => true);
+  const session = new DocumentSession(sdk, sample(), async () => true);
   await session.apply(setPageNumbering(session.editor.deck, { enabled: true }), 0);
   const enabled = session.editor.deck;
   await session.apply(setPageNumbering(enabled, { enabled: false }), 1);
@@ -232,7 +239,7 @@ it("番号の有効・無効の外部Undoは文書設定の差分だけを同期
 });
 
 it("既定レイアウトの外部Undo/Redoを差分と文書置換の両方で同期する", async () => {
-  const session = new DocumentSession(sample(), async () => true);
+  const session = new DocumentSession(sdk, sample(), async () => true);
   await session.apply(addStandardMaster(session.editor.deck, "standard"), session.editor.version);
   const before = session.editor.deck,
     id = before.masterLayouts![1]!.id;
@@ -255,7 +262,7 @@ it("独自データの外部更新とUndo相当の復元は専用Operationを通
   initial.slides[0]!.elements.push(
     createKpi("kpi", createFrame(0, 0, 1000000, 1000000), { title: "売上", value: 1, unit: "円", color: "FFFFFF" }),
   );
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const next = structuredClone(initial);
   const card = next.slides[0]!.elements[0]!;
   if (card.type !== "custom") throw new Error("KPIがありません");
@@ -269,7 +276,7 @@ it("独自データの外部更新とUndo相当の復元は専用Operationを通
 it.each([false, true])("禁則設定の外部変更と保存を反映する（文書全体の置換: %s）", async (replace) => {
   const initial = sample();
   const write = vi.fn(async (_deck: import("@ptica/extension-office/model").Deck) => true);
-  const session = new DocumentSession(initial, write);
+  const session = new DocumentSession(sdk, initial, write);
   for (const value of [true, false, undefined]) {
     const external = structuredClone(session.editor.deck);
     if (value === undefined) delete external.strictFirstAndLastChars;
@@ -287,7 +294,7 @@ it.each([false, true])("禁則設定の外部変更と保存を反映する（�
 it("名前付き本文のホスト履歴復元は本文操作を使い、別領域の提案を保つ", () => {
   const initial = sample();
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const original = session.editor.deck;
   const proposal = session.editor.propose({ baseVersion: 0, operations: setPlainText(original, "card", "AIの見出し", undefined, "title") });
   const next = structuredClone(original);
@@ -312,7 +319,7 @@ it("名前付き本文のホスト履歴復元は本文操作を使い、別領�
 
 it("表示を開かず拡張の棒グラフの値を確定し、ネイティブPPTXを出力できる", async () => {
   const deck = sample();
-  const session = new DocumentSession(deck, async () => true);
+  const session = new DocumentSession(sdk, deck, async () => true);
   const data = (value: number) => chartFromTsv(`項目\t件数\n前期\t${value}`, "bar", "集計");
   const element = session.editor.extensions.createElement(CHART_ID, "b", data(2), createFrame(0, 0, 3000000, 2000000));
   await session.apply([{ type: "insertElement", slideId: "s", parentId: null, index: 0, element }], 0);
@@ -328,8 +335,6 @@ it("表示を開かず拡張の棒グラフの値を確定し、ネイティブP
     ],
     1,
   );
-  expect(needsCustomSnapshot(element, session.editor.extensions)).toBe(false);
-  expect(needsCustomSnapshot({ ...element, dataVersion: 2 }, session.editor.extensions)).toBe(true);
   const result = exportPptx(session.editor.deck, { extensions: session.editor.extensions });
   expect(importPptx(result.data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
@@ -342,7 +347,7 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
   const initial = createEmptyDeck();
   initial.slides.push(createSlide("s", []));
   const staged = new Set(["image-1"]);
-  const session = new DocumentSession(initial, async () => true, {
+  const session = new DocumentSession(sdk, initial, async () => true, {
     acceptAsset: (asset) => staged.has(asset.id) && asset.uri === `asset:${asset.id}`,
   });
   const propose = (asset: object) =>
@@ -360,7 +365,7 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
   expect(propose({ id: "fake", uri: "screens/dashboard.png" }).code).toBe("asset-not-imported");
   expect(propose({ id: "image-1", uri: "data:image/png;base64,AAAA" }).code).toBe("asset-not-imported");
   // 判定を渡さないホストでは、画像を登録できない。
-  const plain = new DocumentSession(initial, async () => true);
+  const plain = new DocumentSession(sdk, initial, async () => true);
   plain.execute("read_deck", {});
   const result = JSON.parse(
     plain.execute("propose_edits", {
@@ -382,7 +387,7 @@ it("takes in a restored version with one check of the whole document", async () 
   // VS Code's undo restores a version that shares its unchanged parts with the Editor. With large chart data, checking
   // the whole document four times and writing both versions out as text to compare them took about 0.4 s for each undo.
   const initial = sample();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
   const before = session.editor.deck;
   const frame = before.slides[0]!.elements[0]!.frame;
@@ -405,7 +410,7 @@ it("takes in a restored version with one check of the whole document", async () 
 it("rejects an edit whose drawing view is invalid", async () => {
   // The Editor checks the drawing view of the changed slides, in place of a check of the whole document.
   const initial = sample();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
   const before = session.editor.deck;
   const next = structuredClone(before);
@@ -427,7 +432,7 @@ const withKpi = () => {
 it.each([false, true])("takes in metadata changed outside the Editor (whole document replaced: %s)", (replace) => {
   // A VS Code undo or an edit of the JSON text can change the metadata of the document and of its elements.
   const initial = withKpi();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const changed = structuredClone(initial);
   changed.metadata = { "com.example.app": { revision: 1 } };
   changed.slides[0]!.metadata = { "com.example.app": { page: 1 } };
@@ -452,7 +457,7 @@ it.each([false, true])("takes in metadata changed outside the Editor (whole docu
 it("takes in a frame constraint of a custom element changed outside the Editor", () => {
   // setElementProps cannot set the frame constraint, so the slide is replaced.
   const initial = withKpi();
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const changed = structuredClone(initial);
   Object.assign(changed.slides[0]!.elements[0]!, { frameConstraint: "axisAligned" });
   expect(session.ingest(changed).map((op) => op.type)).toEqual(["deleteSlide", "insertSlide"]);
@@ -465,7 +470,7 @@ it("takes in vertical text removed from a text slot outside the Editor", () => {
   // setTextBodyProps keeps a property that is left out, so a removed one is sent as null.
   const initial = sample();
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const original = session.editor.deck;
   const vertical = structuredClone(original);
   const card = vertical.slides[0]!.elements[0]!;
@@ -480,7 +485,7 @@ it("takes in vertical text removed from a text slot outside the Editor", () => {
 it("keeps a pending proposal on another property of a text slot changed outside the Editor", () => {
   const initial = sample();
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
-  const session = new DocumentSession(initial, async () => true);
+  const session = new DocumentSession(sdk, initial, async () => true);
   const original = session.editor.deck;
   const proposal = session.editor.propose({
     baseVersion: session.editor.version,
