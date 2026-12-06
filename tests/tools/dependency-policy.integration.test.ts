@@ -112,6 +112,13 @@ describe("依存の方針の検出", () => {
     }
   });
 
+  it("treats the example packages as extensions", () => {
+    const packages = [...base, pkg("@ptica/example-kpi"), pkg("@ptica/sdk", { runtime: ["@ptica/example-kpi"] })];
+    const found = dependencyViolations(packages, [edge("packages/sdk/src/index.ts", "@ptica/example-kpi")]);
+    expect(found).toContain("@ptica/sdk: do not depend on the extension @ptica/example-kpi");
+    expect(found).toContain("packages/sdk/src/index.ts: do not import the extension @ptica/example-kpi");
+  });
+
   it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
     const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"], references: ["@ptica/core", "@ptica/drawingml"] })];
     const edges = [

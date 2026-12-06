@@ -150,7 +150,8 @@ const EXTENSION_FREE = [
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/core": ["@ptica/drawingml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
-const isExtension = (name: string) => /^@ptica\/extension-/.test(name);
+// The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
+const isExtension = (name: string) => /^@ptica\/(?:extension|example)-/.test(name);
 
 /** roles で import と宣言を照合するファイルの種類を選ぶ。試験・作例は devDependencies も宣言として数える。 */
 export function dependencyViolations(
