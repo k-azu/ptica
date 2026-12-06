@@ -102,6 +102,16 @@ describe("依存の方針の検出", () => {
     expect(found).toContain("packages/canvas/src/index.ts: do not import the extension @ptica/extension-a");
   });
 
+  it("fails when the SDK or a package it assembles depends on an extension", () => {
+    for (const name of ["@ptica/ooxml", "@ptica/renderer", "@ptica/llm-tools", "@ptica/sdk"]) {
+      const dir = `packages/${name.slice("@ptica/".length)}/src/index.ts`;
+      const packages = [...base, pkg("@ptica/extension-a"), pkg(name, { runtime: ["@ptica/extension-a"] })];
+      const found = dependencyViolations(packages, [edge(dir, "@ptica/extension-a")]);
+      expect(found).toContain(`${name}: do not depend on the extension @ptica/extension-a`);
+      expect(found).toContain(`${dir}: do not import the extension @ptica/extension-a`);
+    }
+  });
+
   it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
     const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"], references: ["@ptica/core", "@ptica/drawingml"] })];
     const edges = [
