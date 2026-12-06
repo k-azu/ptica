@@ -1,16 +1,15 @@
 // @vitest-environment happy-dom
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/core";
-import { chartFromTsv, createChart } from "@ptica/extension-chart";
-import { chartPlugin } from "@ptica/extension-chart/pptx";
+import { chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
+import { createChartRenderers } from "@ptica/extension-chart/renderer";
 import { officeExtension } from "@ptica/extension-office";
-import { createVennDiagram, insertSmartArtNode, readSmartArt } from "@ptica/extension-smartart";
-import { smartArtPlugin } from "@ptica/extension-smartart/pptx";
+import { createVennDiagram, insertSmartArtNode, readSmartArt, smartArtExtension } from "@ptica/extension-smartart";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 
 it("SmartArtだけを登録したSDKでベン図を出力し、取り込み後に追加した項目を再保存できる", async () => {
-  const sdk = createSlideSdk(smartArtPlugin);
+  const sdk = createSlideSdk(smartArtExtension);
   const deck = createEmptyDeck();
   const venn = createVennDiagram("venn", createFrame(0, 0, 4000000, 4000000), ["甲", "乙"]);
   deck.slides.push(createSlide("s", [venn]));
@@ -38,7 +37,7 @@ it("SmartArtだけを登録したSDKでベン図を出力し、取り込み後�
 });
 
 it("グラフだけを登録したSDKで描画し、再取り込み後に編集した系列をネイティブグラフに保存できる", async () => {
-  const sdk = createSlideSdk(chartPlugin);
+  const sdk = createSlideSdk({ ...chartExtension, renderers: createChartRenderers() });
   const deck = createEmptyDeck();
   const chart = createChart("c", createFrame(0, 0, 4000000, 3000000), chartFromTsv("項目\t件数\n甲\t2", "bar", "集計"));
   deck.slides.push(createSlide("s", [chart]));
@@ -63,7 +62,7 @@ it("グラフだけを登録したSDKで描画し、再取り込み後に編集�
 });
 
 it("グラフとSmartArtを併用したSDKはOffice構成と同じPPTXを出力し、双方の編集データを復元する", async () => {
-  const figures = createSlideSdk(chartPlugin, smartArtPlugin);
+  const figures = createSlideSdk(chartExtension, smartArtExtension);
   const office = createSlideSdk(officeExtension);
   const deck = createEmptyDeck();
   const frame = createFrame(0, 0, 4000000, 3000000);
@@ -75,7 +74,7 @@ it("グラフとSmartArtを併用したSDKはOffice構成と同じPPTXを出力�
   const back = figures.importPptx(result.data);
   expect(back.diagnostics).toEqual([]);
   expect(back.deck.slides[0]!.elements).toMatchObject([
-    { type: "group", binding: { extension: smartArtPlugin.id, data: { nodes: [{}, {}] } } },
-    { type: "custom", extension: chartPlugin.id, data: { series: [{ name: "件数", values: [2] }] } },
+    { type: "group", binding: { extension: smartArtExtension.id, data: { nodes: [{}, {}] } } },
+    { type: "custom", extension: chartExtension.id, data: { series: [{ name: "件数", values: [2] }] } },
   ]);
 });

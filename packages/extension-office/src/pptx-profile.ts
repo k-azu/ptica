@@ -1,17 +1,17 @@
-import { chartPlugin } from "@ptica/extension-chart/pptx";
-import { smartArtPlugin } from "@ptica/extension-smartart/pptx";
+import { chartExtension } from "@ptica/extension-chart";
+import { smartArtExtension } from "@ptica/extension-smartart";
 import type { PptxExportProfile, PptxImportProfile } from "@ptica/ooxml/adapter";
 import { ExtensionRegistry, validateDeck } from "./model.ts";
 
 export const officeImport: PptxImportProfile = {
   validateDocument: validateDeck,
-  ...chartPlugin.import,
-  ...smartArtPlugin.import,
+  ...chartExtension.import,
+  ...smartArtExtension.import,
 };
 
 export const officeExport: PptxExportProfile = {
   validateDocument: validateDeck,
-  extensions: ExtensionRegistry.combine(chartPlugin.model, smartArtPlugin.model),
-  ...chartPlugin.export,
-  ...smartArtPlugin.export,
+  extensions: ExtensionRegistry.combine(chartExtension.model, smartArtExtension.model),
+  ...chartExtension.export,
+  ...smartArtExtension.export,
 };

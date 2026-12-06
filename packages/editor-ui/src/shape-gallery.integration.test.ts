@@ -2,6 +2,7 @@
 
 import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createSlide, ExtensionRegistry, type ShapeElement } from "@ptica/extension-office/model";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";
 import { officeUi } from "./office-ui.ts";
@@ -16,7 +17,11 @@ it("ギャラリーで選ぶだけで図形を挿入し、Undo/Redoで戻せる"
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   document.body.append(root);
-  const ui = new StandardEditor(root, { deck, sdk: createSlideSdk(officeExtension), uiExtensions: officeUi });
+  const ui = new StandardEditor(root, {
+    deck,
+    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    uiExtensions: officeUi,
+  });
   try {
     const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="図形"]')!;
     expect([...menu.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["SmartArtのベン図を挿入", "自由曲線を描く"]);
@@ -46,7 +51,11 @@ it.each(["ツールバー", "右クリック"])("%sから初めて開く図形�
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   document.body.append(root);
-  const ui = new StandardEditor(root, { deck, sdk: createSlideSdk(officeExtension), uiExtensions: officeUi });
+  const ui = new StandardEditor(root, {
+    deck,
+    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    uiExtensions: officeUi,
+  });
   try {
     const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="図形"]')!;
     expect([...menu.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["SmartArtのベン図を挿入", "自由曲線を描く"]);
@@ -108,10 +117,13 @@ it("Office描画にホストの拡張を足してもグラフとSmartArtを使�
   const ui = new StandardEditor(root, {
     deck,
     uiExtensions: officeUi,
-    sdk: createSlideSdk(officeExtension, {
-      id: "example.test",
-      model: new ExtensionRegistry({ groups: [{ id: "example.test", version: 1, validate: () => [] }] }),
-    }),
+    sdk: createSlideSdk(
+      { ...officeExtension, renderers: createOfficeRenderers() },
+      {
+        id: "example.test",
+        model: new ExtensionRegistry({ groups: [{ id: "example.test", version: 1, validate: () => [] }] }),
+      },
+    ),
   });
   try {
     expect(ui.canvas.editor.extensions.groupDefinition("example.test")).toBeDefined();
@@ -128,7 +140,7 @@ it("Office向けUIを登録しない標準UIは、Office描画の文書でも基
   deck.slides.push(createSlide("s"));
   document.body.append(root);
   // モデルはOffice拡張を含んでも、画面にはUI拡張として登録したものだけが出る。
-  const ui = new StandardEditor(root, { deck, sdk: createSlideSdk(officeExtension) });
+  const ui = new StandardEditor(root, { deck, sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) });
   try {
     const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="図形"]')!;
     expect([...menu.querySelectorAll("button")]).toHaveLength(0);

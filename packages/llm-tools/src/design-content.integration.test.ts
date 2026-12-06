@@ -105,7 +105,7 @@ it("原本の要素は寸法の省略・IDの重複・文字以外の入力枠�
 it("表・グラフ・図形はrect（pt）で追加し、EMUのframeと位置の省略を拒否する", () => {
   const deck = createEmptyDeck();
   deck.slides.push({ id: "s", background: { kind: "solid", color: { kind: "theme", value: "lt1" } }, elements: [], notes: "" });
-  const editor = new Editor(deck, { extensions: new ExtensionRegistry(chartExtension) });
+  const editor = new Editor(deck, { extensions: chartExtension.model });
   const tools = createDeckTools(editor);
   const rect = { x: 48, y: 120, width: 624, height: 160 };
   accept(tools, editor, [

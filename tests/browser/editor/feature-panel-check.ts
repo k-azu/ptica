@@ -27,7 +27,7 @@ test("feature-panel-check", async ({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(serverURL("playground"));
   await page.waitForFunction(() => !!window.playground);
-  const art = new Editor(smartArtDeck(), { extensions: new ExtensionRegistry(smartArtExtension) });
+  const art = new Editor(smartArtDeck(), { extensions: smartArtExtension.model });
   for (let i = 1; i < 3; i++) {
     const result = art.transact({ operations: insertSmartArtNode(art.deck, "diagram", `item${i}`, i, "計画と実行・継続的な改善") });
     assert.ok(result.ok, JSON.stringify(result));

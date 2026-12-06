@@ -62,7 +62,6 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-office/renderer": "app",
   "@ptica/extension-chart/pptx": "app",
   "@ptica/extension-chart/renderer": "app",
-  "@ptica/extension-smartart/pptx": "app",
   "@ptica/extension-bar-chart/renderer": "app",
   "@ptica/extension-bar-chart/ui": "app",
   "@ptica/extension-vega-lite/renderer": "app",

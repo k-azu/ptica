@@ -3,6 +3,7 @@
 import { type ChartElement, createChart } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { afterEach, expect, it } from "vitest";
 import { officeUi } from "./office-ui.ts";
@@ -42,9 +43,16 @@ it("系列別のラベルを編集し、全体の設定へ戻せる", async () =
   );
   const root = document.createElement("div");
   document.body.append(root);
-  ui = new StandardEditor(root, { deck, sdk: createSlideSdk(officeExtension), uiExtensions: officeUi });
+  ui = new StandardEditor(root, {
+    deck,
+    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    uiExtensions: officeUi,
+  });
   ui.canvas.select(["c"]);
   await frame();
+  // A host that renders adds the Office renderers; without them the chart shows as an unsupported element.
+  expect(root.querySelector('.cx-element[data-element-id="c"] svg')).not.toBeNull();
+  expect(root.textContent).not.toContain("未対応の要素");
   const chart = () => (ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data;
   expect(root.querySelector('[aria-label="甲の値を表示"]')!.closest("[hidden]")).not.toBeNull();
   await change(root, "甲のラベル設定", "custom");
@@ -78,7 +86,11 @@ it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し
   );
   const root = document.createElement("div");
   document.body.append(root);
-  ui = new StandardEditor(root, { deck, sdk: createSlideSdk(officeExtension), uiExtensions: officeUi });
+  ui = new StandardEditor(root, {
+    deck,
+    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    uiExtensions: officeUi,
+  });
   ui.canvas.select(["c"]);
   await frame();
   const chart = () => (ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data;

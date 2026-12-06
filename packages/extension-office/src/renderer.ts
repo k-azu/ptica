@@ -15,6 +15,11 @@ import { validateDeck } from "./model.ts";
 export function createOfficeRenderers(): CustomRendererRegistry {
   return CustomRendererRegistry.combine(chartRenderers);
 }
+/**
+ * The options with which the functions of this entry and officeCanvasOptions draw Office documents without an SDK.
+ * They add the chart renderers when the given ones have none, so these functions draw charts on their own. An SDK
+ * takes its renderers only from its extensions: give officeExtension the result of createOfficeRenderers.
+ */
 export function officeOptions(options: RenderOptions): RenderOptions {
   const custom = options.customRenderers;
   return {

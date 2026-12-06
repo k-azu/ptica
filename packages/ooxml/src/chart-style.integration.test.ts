@@ -74,7 +74,7 @@ it("未知の機能・属性・条件を含むc14分岐は対応済みと扱わ�
 });
 
 it("スタイル編集・値の変更・移動を混ぜ、Undo/Redo後もネイティブ番号とデータを保持する", () => {
-  const editor = new Editor(fixture({ legacy: 18, modern: 118 }), { extensions: new ExtensionRegistry(chartExtension) }),
+  const editor = new Editor(fixture({ legacy: 18, modern: 118 }), { extensions: chartExtension.model }),
     before = editor.deck;
   let seed = 19;
   for (let i = 0; i < 25; i++) {
@@ -92,5 +92,5 @@ it("スタイル編集・値の変更・移動を混ぜ、Undo/Redo後もネイ�
   expect(editor.deck).toEqual(after);
   expect(chart(importPptx(exportPptx(after).data).deck)).toEqual(chart(after));
   for (const style of [{ legacy: 0 }, { legacy: 49 }, { legacy: 2, modern: 100 }, { legacy: 2, modern: 149 }, { legacy: 1.5 }])
-    expect(new ExtensionRegistry(chartExtension).diagnostics(fixture(style)).length).toBeGreaterThan(0);
+    expect(chartExtension.model.diagnostics(fixture(style)).length).toBeGreaterThan(0);
 });

@@ -19,7 +19,7 @@ it.each(["#1", "#12"])("PowerPointが保存時に付けたレイアウトIDの�
   expect(back.diagnostics).toEqual([]);
   const group = back.deck.slides[0]!.elements[0] as GroupElement;
   expect(readSmartArt(group)?.layoutId).toBe(base + suffix);
-  const editor = new Editor(back.deck, { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(back.deck, { extensions: smartArtExtension.model });
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, group.id, "added", 1, "追加") }).ok).toBe(true);
   const again = importPptx(exportPptx(editor.deck).data);
   const restored = again.deck.slides[0]!.elements[0] as GroupElement;
@@ -44,7 +44,7 @@ it.each(["horzAlign", "vertAlign"])("compositeの%sが中央以外なら、保�
 });
 
 it("SmartArtをネイティブなグラフ・配置・色・スタイル・表示の部品として決定的に出力する", () => {
-  const editor = new Editor(smartArtDeck(), { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(smartArtDeck(), { extensions: smartArtExtension.model });
   expect(validateDeck(editor.deck)).toEqual([]);
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, "diagram", "sales", 1, "営業") }).ok).toBe(true);
   const source = structuredClone(editor.deck);
@@ -79,7 +79,7 @@ it("SmartArtをネイティブなグラフ・配置・色・スタイル・表�
 it("1項目にまとめたベン図を再取り込みして増やしても表示点のIDを重複させない", () => {
   const original = smartArtDeck({ collapseSingleNode: true });
   const back = importPptx(exportPptx(original).data),
-    editor = new Editor(back.deck, { extensions: new ExtensionRegistry(smartArtExtension) });
+    editor = new Editor(back.deck, { extensions: smartArtExtension.model });
   const group = editor.deck.slides[0]!.elements[0] as GroupElement;
   expect(readSmartArt(group)!.nodes[0]!.textPresentationId).not.toBe(readSmartArt(group)!.nodes[0]!.shapePresentationId);
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, group.id, "added", 1, "追加") }).ok).toBe(true);
@@ -92,7 +92,7 @@ it("1項目にまとめたベン図を再取り込みして増やしても表示
 
 it("再取り込み後も項目の本文・順序・数を編集でき、表示だけのグループにならない", () => {
   const back = importPptx(exportPptx(smartArtDeck()).data),
-    editor = new Editor(back.deck, { extensions: new ExtensionRegistry(smartArtExtension) });
+    editor = new Editor(back.deck, { extensions: smartArtExtension.model });
   const group = editor.deck.slides[0]!.elements[0] as GroupElement;
   expect(editor.transact({ operations: insertSmartArtNode(editor.deck, group.id, "added", 1, "新規") }).ok).toBe(true);
   let current = editor.deck.slides[0]!.elements[0] as GroupElement;
@@ -137,7 +137,7 @@ it("ベン図に対応付けられない装飾があっても、全図形を通�
 });
 
 it("複製したスライドのSmartArtに別々のパーツを割り当て、表示パーツの関係を各スライドから解決できる", () => {
-  const editor = new Editor(smartArtDeck(), { extensions: new ExtensionRegistry(smartArtExtension) });
+  const editor = new Editor(smartArtDeck(), { extensions: smartArtExtension.model });
   expect(editor.transact({ operations: duplicateSlide(editor.deck, "s") }).ok).toBe(true);
   const exported = exportPptx(editor.deck);
   const files = unzipSync(exported.data);

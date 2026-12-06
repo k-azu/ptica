@@ -1832,7 +1832,6 @@
     "textPositionFromDom"
   ],
   "@ptica/editor-ui/office": ["chartUi", "officeShapesUi", "officeUi", "smartArtUi"],
-  "@ptica/extension-smartart/pptx": ["smartArtPlugin"],
   "@ptica/extension-office/pptx": [
     "DEFAULT_IMPORT_LIMITS",
     "DeckValidationError",
@@ -2230,8 +2229,8 @@
     "validateTemplateSet"
   ],
   "@ptica/extension-office/canvas": ["officeCanvasOptions"],
-  "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderers", "renderChart", "valueAxis"],
-  "@ptica/extension-chart/pptx": ["chartPlugin", "nativeChartWriter"],
+  "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderers", "createChartRenderers", "renderChart", "valueAxis"],
+  "@ptica/extension-chart/pptx": ["chartReader", "nativeChartWriter"],
   "@ptica/extension-bar-chart/renderer": ["barChartRenderer", "createBarChartRenderers"],
   "@ptica/extension-bar-chart/ui": ["barChartUi"],
   "@ptica/extension-vega-lite/ui": ["vegaLiteUi"],

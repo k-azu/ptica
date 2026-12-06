@@ -31,17 +31,19 @@ function setup(withChart = true) {
     ]),
   );
   const editor = new Editor(deck, {
-    extensions: new ExtensionRegistry({
-      ...(withChart ? chartExtension : {}),
-      commands: [
-        {
-          name: "example.noop",
-          description: "文書を変更しない検証用コマンド",
-          schema: Type.Object({ label: Type.String() }),
-          execute: () => [],
-        },
-      ],
-    }),
+    extensions: ExtensionRegistry.combine(
+      ...(withChart ? [chartExtension.model] : []),
+      new ExtensionRegistry({
+        commands: [
+          {
+            name: "example.noop",
+            description: "文書を変更しない検証用コマンド",
+            schema: Type.Object({ label: Type.String() }),
+            execute: () => [],
+          },
+        ],
+      }),
+    ),
   });
   expect(editor.transact({ operations: applyTablePreset(editor.deck, "table", "banded") }).ok).toBe(true);
   const tools = createDeckTools(editor, { measureText: () => ({ width: 1000000, height: 300000 }) });

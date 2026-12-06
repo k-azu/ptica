@@ -43,7 +43,7 @@ it("新規のベン図を1〜7項目でネイティブ出力し、再読込後�
     expect(readSmartArt(imported)!.layout).toEqual(readSmartArt(group)!.layout);
     expect(imported.children.map((el) => el.frame)).toEqual(group.children.map((el) => el.frame));
     if (count < 7) {
-      const editor = new Editor(back.deck, { extensions: new ExtensionRegistry(smartArtExtension) });
+      const editor = new Editor(back.deck, { extensions: smartArtExtension.model });
       expect(editor.transact({ operations: insertSmartArtNode(editor.deck, imported.id, "new", count, "追加") }).ok).toBe(true);
       const again = importPptx(exportPptx(editor.deck).data);
       expect(again.diagnostics).toEqual([]);

@@ -15,6 +15,8 @@ const extensions = [officeExtension, kpiExtension, vegaLiteExtension, textCardEx
  * passes renderers, by the ID of their extension.
  */
 export function documentSdk(renderers: Readonly<Record<string, CustomRendererRegistry>> = {}): SlideSdk {
+  const unknown = Object.keys(renderers).filter((id) => !extensions.some((extension) => extension.id === id));
+  if (unknown.length) throw new Error(`Renderers for unregistered extensions: ${unknown.join(", ")}`);
   return createSlideSdk(
     ...extensions.map((extension) => {
       const registry = renderers[extension.id];
