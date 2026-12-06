@@ -2,13 +2,12 @@ import { mkdir, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { saveDocument } from "@ptica/extension-office/document";
 import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
-import { encodeProject } from "./project.ts";
 import { toolError } from "./tool-error.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
-  if (!path.trim() || !/\.ptica(?:\.json)?$/.test(path) || path.includes("\0"))
-    throw toolError("invalid-input", "Specify a document path ending in .ptica or .ptica.json.");
+  if (!path.trim() || !/\.ptica$/i.test(path) || path.includes("\0"))
+    throw toolError("invalid-input", "Specify a document path ending in .ptica.");
   const target = resolve(root, path);
   const inside = (base: string, file: string) => {
     const rel = relative(base, file);
@@ -50,7 +49,7 @@ export async function createProjectDocument(root: string, path: string, template
     throw error;
   });
   try {
-    await file.writeFile(target.endsWith(".ptica") ? saveDocument(deck, {}) : encodeProject(deck));
+    await file.writeFile(saveDocument(deck, {}));
   } finally {
     await file.close();
   }

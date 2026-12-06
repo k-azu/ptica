@@ -18,7 +18,6 @@ import {
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { expect, it, vi } from "vitest";
 import { needsCustomSnapshot } from "./extensions.ts";
-import { assetFile, decodeProject, encodeProject } from "./project.ts";
 import { DocumentSession } from "./session.ts";
 
 function sample() {
@@ -28,15 +27,15 @@ function sample() {
 }
 it("ホストへの確定・外部編集・Undo相当の復元で版を巻き戻さない", async () => {
   const initial = sample();
-  let text = encodeProject(initial);
+  let text = JSON.stringify(initial);
   const session = new DocumentSession(initial, async (deck) => {
-    text = encodeProject(deck);
-    session.ingest(decodeProject(text));
+    text = JSON.stringify(deck);
+    session.ingest(JSON.parse(text));
     return true;
   });
   await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
   expect(session.editor.version).toBe(1);
-  expect(decodeProject(text)).toEqual(session.editor.deck);
+  expect(JSON.parse(text)).toEqual(session.editor.deck);
   const changed = session.editor.deck;
   session.ingest(initial);
   expect(session.editor.version).toBe(2);
@@ -100,14 +99,6 @@ it("書き込み失敗・計測中の変更では提案を確定しない", asyn
   ).rejects.toThrow("during measurement");
   expect(session.editor.deck.slides[0]!.elements).toEqual([]);
 });
-it("JSON文書の往復と未知の形式・不正な文書を検証する", () => {
-  expect(decodeProject(encodeProject(sample()))).toEqual(sample());
-  expect(() => decodeProject('{"format":"ptica-project","version":99,"deck":{}}')).toThrow();
-  expect(() => decodeProject('{"format":"ptica-project","version":1,"deck":{"schemaVersion":2}}')).toThrow();
-  expect(assetFile("../x")).toBe("assets/..%2Fx.bin");
-  expect(assetFile("..")).toBe("assets/...bin");
-});
-
 it("表の計測をプレビューと確定に共通で適用し、承認前は文書を変えない", async () => {
   const initial = sample();
   const session = new DocumentSession(initial, async () => true);

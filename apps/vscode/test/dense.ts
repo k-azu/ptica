@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -13,7 +14,7 @@ import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { encodeProject } from "../src/project.ts";
+import { ScenarioDocument, testApi } from "./scenario-document.ts";
 
 interface Measured {
   initial: number;
@@ -38,8 +39,8 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
         }),
       ),
     );
-  const uri = vscode.Uri.joinPath(root, `slides/${name}-input.ptica.json`);
-  await vscode.workspace.fs.writeFile(uri, Buffer.from(encodeProject(deck)));
+  const uri = vscode.Uri.joinPath(root, `slides/${name}-input.ptica`);
+  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
   const call = (name: string) => bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString() } });
   const start = performance.now();
   await call("open_document");
@@ -94,7 +95,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
   });
   await call("read_deck");
   const batch = performance.now() - started;
-  const doc = await vscode.workspace.openTextDocument(uri);
+  const doc = new ScenarioDocument(await testApi(), uri);
   assert.ok(doc.getText().includes("あ".repeat(20)), "20回の入力を欠落なくホストへ反映する");
   await frame.page().keyboard.press("Escape");
   if (history) {

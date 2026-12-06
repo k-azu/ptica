@@ -9,7 +9,7 @@ import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinition
 import { DocumentSession } from "./session.ts";
 import { ToolError } from "./tool-error.ts";
 
-const DOCUMENT = "file:///workspace/deck.ptica.json";
+const DOCUMENT = "file:///workspace/deck.ptica";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。
 const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
 
@@ -259,7 +259,7 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
 it("文書をまたいで一意な提案IDを使い、別の文書の提案IDには対象の文書を示す", async () => {
   let sequence = 0;
   const proposalId = () => `p${++sequence}`;
-  const OTHER = "file:///workspace/other.ptica.json";
+  const OTHER = "file:///workspace/other.ptica";
   const a = setup({ proposalId });
   const b = setup({ proposalId, uri: OTHER });
   const workspace: HostWorkspace = {

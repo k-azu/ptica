@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { loadDocument } from "@ptica/extension-office/document";
-import type { Slide } from "@ptica/extension-office/model";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { createEmptyDeck, createSlide, type Slide } from "@ptica/extension-office/model";
+import { exportPptx } from "@ptica/extension-office/pptx";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
+import { testApi } from "./scenario-document.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
@@ -103,5 +105,26 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
     arguments: { path: "slides/AI作成.ptica" },
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
+  await checkImportOverOpenDocument(root);
   console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+}
+
+/** An import over a document open in the slide editor would leave the document with its version. */
+async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
+  const api = await testApi();
+  const imported = createEmptyDeck();
+  imported.slides.push(createSlide("imported-slide"));
+  const pptx = vscode.Uri.joinPath(root, "over-open.pptx");
+  const target = vscode.Uri.joinPath(root, "slides", "over-open.ptica");
+  await vscode.workspace.fs.writeFile(pptx, exportPptx(imported).data);
+  const open = createEmptyDeck();
+  open.slides.push(createSlide("open-slide"));
+  const bytes = saveDocument(open, {});
+  await vscode.workspace.fs.writeFile(target, bytes);
+  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  const errors = api.errors().length;
+  await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
+  assert.match(api.errors().slice(errors).join("\n"), /is open in the slide editor/, "an import over an open document is refused");
+  assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(target)), bytes, "the file of the open document stays as it is");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
