@@ -133,13 +133,25 @@ export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> 
 }
 
 const UI_ONLY = "@ptica/editor-ui";
-// canvas などのDOM上の編集部品は、どの拡張を組み合わせるかをホストへ任せる。
-const EXTENSION_FREE = ["@ptica/canvas", "@ptica/interaction", "@ptica/text-editor", "@ptica/document"];
+// Packages that hosts combine with extensions of their choice. They work through the extension points and leave the
+// choice of extensions to the host: the editing parts on the DOM, the document archive, the PPTX reader and writer,
+// the renderer, the AI tools and the SDK that assembles them. Their tests may still use extensions.
+const EXTENSION_FREE = [
+  "@ptica/canvas",
+  "@ptica/interaction",
+  "@ptica/text-editor",
+  "@ptica/document",
+  "@ptica/ooxml",
+  "@ptica/renderer",
+  "@ptica/llm-tools",
+  "@ptica/sdk",
+];
 // 最下層。core は drawingml だけに依存し、drawingml はワークスペースのどこにも依存しない。
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/core": ["@ptica/drawingml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
-const isExtension = (name: string) => /^@ptica\/extension-/.test(name);
+// The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
+const isExtension = (name: string) => /^@ptica\/(?:extension|example)-/.test(name);
 
 /** roles で import と宣言を照合するファイルの種類を選ぶ。試験・作例は devDependencies も宣言として数える。 */
 export function dependencyViolations(
