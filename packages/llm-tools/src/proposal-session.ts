@@ -15,11 +15,11 @@ export interface ProposalView {
   setStatus?(text: string, error?: boolean): void;
 }
 
-export interface ProposalSession {
+export interface ProposalSession<D extends Deck = Deck> {
   /** 使っているEditorのtool。Editorを作り直すとtoolも作り直し、未承認の提案は破棄する。 */
   readonly tools: DeckTools;
   /** Editorを作り、toolをつなぐ。文書を入れ替えるときもここを通す。 */
-  readonly createEditor: (deck: Deck, options?: EditorOptions) => Editor;
+  readonly createEditor: (deck: D, options?: EditorOptions) => Editor;
   /** 画面をつなぐ。提案ができたら差分を表示する。 */
   attach(view: ProposalView): void;
   preview(id: string | null): void;
@@ -27,16 +27,17 @@ export interface ProposalSession {
   reject(id: string): void;
 }
 
-export interface ProposalSessionOptions extends Omit<DeckToolsOptions, "measureText" | "onProposal" | "onProposalClosed"> {
-  /** ホストのEditorを使うときに指定する。 */
-  createEditor?: (deck: Deck, options: EditorOptions) => Editor;
+export interface ProposalSessionOptions<D extends Deck = Deck>
+  extends Omit<DeckToolsOptions, "measureText" | "onProposal" | "onProposalClosed"> {
+  /** The host's Editor, if it uses its own. It receives the documents given to the session's createEditor. */
+  createEditor?: (deck: D, options: EditorOptions) => Editor;
 }
 
 /**
  * 画面ありの例: `createDocumentEditor(deck, { document, createEditor: session.createEditor })`でEditorを作り、
  * Canvasの生成後に`session.attach(canvas)`を呼ぶ。画面なしなら`session.createEditor(deck)`だけでよい。
  */
-export function createProposalSession(options: ProposalSessionOptions = {}): ProposalSession {
+export function createProposalSession<D extends Deck = Deck>(options: ProposalSessionOptions<D> = {}): ProposalSession<D> {
   const { createEditor: createHostEditor, ...toolOptions } = options;
   let view: ProposalView | undefined;
   let tools: DeckTools | undefined;

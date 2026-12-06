@@ -1,7 +1,6 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
-import { Editor as BasicEditor } from "@ptica/core";
+import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
-import { resolveOfficeDrawing } from "@ptica/extension-office";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ExtensionRegistry, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { disposeRenderedSlide, prepareCustomAssets, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
@@ -10,7 +9,6 @@ import type { LayoutCommand } from "@ptica/llm-tools";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
-import { editorOptions, storeDocument } from "./extensions.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 import type { DocumentPatch, Reply, Request, Snapshot } from "./protocol.ts";
@@ -20,17 +18,18 @@ declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
-const extensions = sdk.extensions as unknown as ExtensionRegistry;
+const extensions = sdk.extensions;
 const customRenderers = sdk.customRenderers;
-/** 拡張ホストから届く文書は保存用。描画・検査はOfficeの描画用へ解決してから行う。 */
-const drawing = (deck: Deck) => resolveOfficeDrawing(deck);
+// The canvas and the proposals hold the stored form with the Office types. Storing returns it as it is, with the type of
+// the stored form, and the SDK resolves that to the drawing form of the registered extensions.
+const drawing = (deck: Deck) => sdk.drawingDocument(sdk.storeDocument(deck, { validate: false }));
 /** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
 function documentEditor(deck: Deck): Editor {
   // The Editor checks the document and its drawing view, so storing does not check them again.
-  return createDocumentEditor(storeDocument(sdk, deck, { validate: false }), {
+  return createDocumentEditor(sdk.storeDocument(deck, { validate: false }), {
     document,
     extensions,
-    createEditor: (stored, options) => createEditor(stored, editorOptions(sdk, options)),
+    createEditor: (stored, options) => createEditor(stored, sdk.editorOptions(options)),
   });
 }
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -289,7 +288,7 @@ function renderProposalList(): void {
   section.append(heading, list);
   standardUi.aside.prepend(section);
 }
-function createEditor(deck: Deck, options: EditorOptions): Editor {
+function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
   type Batch = { operations: Operation[]; images: Record<string, number[]>; count: number; typing: string | undefined };
   let waiting: Batch | undefined;
@@ -320,7 +319,7 @@ function createEditor(deck: Deck, options: EditorOptions): Editor {
     }
   }
   // The editor holds the stored form of the document: basic values with the data of the extensions.
-  const editor = new MirrorEditor(deck as unknown as ConstructorParameters<typeof BasicEditor>[0], {
+  const editor = new MirrorEditor(deck, {
     ...options,
     historyLimit: 0,
     deriveOperations: (next, changes, previous) => (receiving ? [] : (options.deriveOperations?.(next, changes, previous) ?? [])),

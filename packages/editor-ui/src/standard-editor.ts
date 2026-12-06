@@ -71,7 +71,7 @@ export interface StandardEditorOptions extends Omit<SlideCanvasOptions, "editor"
    * Editorを包むホスト（提案の接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
    * options は sdk の拡張と描画の対応を含むので、そのまま Editor（または部分クラス）へ渡す。
    */
-  createEditor?: NonNullable<DocumentEditorOptions["createEditor"]>;
+  createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>["createEditor"]>;
   /** 保存・読み込みをホストに委ねる場合の接続先。 */
   files?: StandardEditorFileActions;
   /** 選択した要素の上に、塗り・線・文字の主要な書式を変えるバブルを出す。既定は true。 */
@@ -931,7 +931,8 @@ export class StandardEditor {
     }
     try {
       const { data, diagnostics } = await this._sdk.exportPptx(
-        this.canvas.editor.deck as unknown as Parameters<SlideSdk["exportPptx"]>[0],
+        // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
+        this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
         this.canvas.images,
         this._options.fonts ? { fonts: this._options.fonts } : {},
         { document: this._doc },

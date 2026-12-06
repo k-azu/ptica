@@ -1,4 +1,3 @@
-import type { Deck as StoredDeck } from "@ptica/core";
 import type { EditorOptions } from "@ptica/extension-office/model";
 import {
   type Deck,
@@ -16,15 +15,9 @@ import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-too
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 
-// The session handles documents in the Office types, and the SDK in its basic types. The values are the same at run
-// time, so the casts between the two are kept here.
-function storeDocument(sdk: SlideSdk, deck: Deck, options?: Parameters<SlideSdk["storeDocument"]>[1]): Deck {
-  return sdk.storeDocument(deck as unknown as Parameters<SlideSdk["storeDocument"]>[0], options) as unknown as Deck;
-}
 function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions): Editor {
   // The Editor checks the document and its drawing view, so storing does not check them again.
-  const stored = storeDocument(sdk, deck, { validate: false }) as unknown as StoredDeck;
-  return sdk.createEditor(stored, options as Parameters<SlideSdk["createEditor"]>[1]) as unknown as Editor;
+  return sdk.createEditor(sdk.storeDocument(deck, { validate: false }), options);
 }
 
 /**
@@ -83,7 +76,7 @@ export class DocumentSession {
       const errors = validateDeck(deck).filter((d) => d.severity === "error");
       if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
     }
-    deck = this.editor.extensions.prepare(storeDocument(this.sdk, checked ?? deck, { validate: false }));
+    deck = this.editor.extensions.prepare(this.sdk.storeDocument(checked ?? deck, { validate: false }));
     if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
     let operations: readonly Operation[] = [];
     const off = this.editor.subscribe((event) => {

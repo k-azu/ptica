@@ -1,3 +1,4 @@
+import type { Deck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { officeUi } from "@ptica/editor-ui/office";
 import { officeExtension } from "@ptica/extension-office";
@@ -7,7 +8,7 @@ import { createSlideSdk } from "@ptica/sdk";
 
 export type PlaygroundOptions = StandardEditorOptions;
 /** 標準UIに、LLMの提案をアプリ側でつないだもの。SDKの利用者と同じ公開APIだけで組み立てる。 */
-export type Playground = StandardEditor & { readonly proposals: ProposalSession };
+export type Playground = StandardEditor & { readonly proposals: ProposalSession<Deck> };
 
 export function createPlayground(root: HTMLElement, options: PlaygroundOptions): Playground {
   // 提案のtoolは、StandardEditor が SDK の構成で作る Editor へつなぐ。
