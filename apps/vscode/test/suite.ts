@@ -34,6 +34,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
+import { checkReviewFocus } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 
@@ -1167,6 +1168,8 @@ export async function run(): Promise<void> {
     await review.waitFor({ state: "visible" });
     assert.equal(await frame.locator("#app").isVisible(), false);
     await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review.png") });
+    await checkReviewFocus(frame, doc);
+    console.log("VS Code: the review zooms into a slide, switches its sides and keeps them across document updates");
     await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
     for (let i = 0; i < 50 && !parseDeck(doc.getText()).slides[0]!.elements.length; i++)
       await new Promise((resolve) => setTimeout(resolve, 100));

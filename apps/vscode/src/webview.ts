@@ -13,6 +13,16 @@ import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 import type { DocumentPatch, Reply, Request, Snapshot } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
+import {
+  CHANGED_CLASS,
+  ReviewFocus,
+  type ReviewFocusState,
+  type ReviewFocusView,
+  type ReviewSide,
+  SIDE_LABELS,
+  type Size,
+  scaleSlide,
+} from "./review-focus.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
@@ -40,6 +50,19 @@ let chain: Promise<void> = Promise.resolve();
 let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined, queued: Snapshot | undefined;
 let renaming = false;
 let reviewing: string | undefined;
+/** The width in CSS pixels at which the canvas and the review show a slide at 100%. */
+const SLIDE_WIDTH = 960;
+/** Whether the review outlines the changed elements. The choice lasts while the view is open. */
+let outlineChanges = true;
+/** The open review, which keeps its state across redraws of the same proposal and releases what it drew. */
+let review: ReviewView | undefined;
+interface ReviewView {
+  /** The scroll position of the list, and the slide shown large, if any. */
+  keep(): { listScroll: number; focus: ReviewFocusState | undefined };
+  /** Handles a key of the review. Returns whether the key was used. */
+  keydown(event: KeyboardEvent): boolean;
+  dispose(): void;
+}
 let proposals: { id: string; label: string }[] = [];
 let localChanges = 0;
 let receivePatch: ((operations: readonly Operation[]) => void) | undefined;
@@ -100,6 +123,12 @@ root.addEventListener("keydown", (event) => {
     event.stopPropagation();
   }
 });
+// The review replaces the editor in the view, so its keys work wherever the focus is. VS Code does not receive them.
+document.addEventListener("keydown", (event) => {
+  if (!review || event.defaultPrevented || !review.keydown(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+});
 function call(method: string, args?: unknown): Promise<unknown> {
   const id = ++sequence;
   return new Promise((resolve, reject) => {
@@ -147,7 +176,7 @@ function install(state: Snapshot): void {
       ...editorUi,
       deck: state.deck,
       images: receivedImages,
-      width: 960,
+      width: SLIDE_WIDTH,
       title: state.title ?? "プレゼンテーション",
       fitToViewport: true,
       createEditor,
@@ -233,6 +262,8 @@ function install(state: Snapshot): void {
   clearError();
 }
 function closeReview(): void {
+  review?.dispose();
+  review = undefined;
   for (const node of document.querySelectorAll<HTMLElement>("#proposal .cx-slide")) disposeRenderedSlide(node);
   document.getElementById("proposal")?.remove();
   reviewing = undefined;
@@ -503,17 +534,33 @@ window.addEventListener("message", (event) => {
     showReview(message.id, message.label, message.proposal);
   }
 });
-/** 変更前と変更後を並べ、変わった要素に枠を付ける。追加・削除したスライドも示す。 */
+/** Shows or hides the outlines around the changed elements in the review. */
+function setOutlines(shown: boolean): void {
+  outlineChanges = shown;
+  const panel = document.getElementById("proposal");
+  if (!panel) return;
+  panel.dataset.outlines = shown ? "shown" : "hidden";
+  panel.querySelector(".pg-review-outlines")?.setAttribute("aria-pressed", String(shown));
+}
+/**
+ * Shows each slide that a proposal changes, added and removed ones included, before and after the change, with
+ * outlines around the changed elements. Selecting a slide shows it large in the focus view.
+ */
 function showReview(id: string, label: string, proposal: ProposalPreview): void {
   if (!ui) return;
   const previous = document.getElementById("proposal");
-  const scroll = previous?.dataset.id === id ? document.scrollingElement?.scrollTop : undefined;
+  // Drawing the same proposal again after a document update keeps the scroll position and the slide shown large.
+  const kept = previous?.dataset.id === id ? review?.keep() : undefined;
+  const hadFocus = !!previous?.contains(document.activeElement);
+  review?.dispose();
+  review = undefined;
   for (const node of previous?.querySelectorAll<HTMLElement>(".cx-slide") ?? []) disposeRenderedSlide(node);
   previous?.remove();
   reviewing = id;
   const panel = document.createElement("section");
   panel.id = "proposal";
   panel.dataset.id = id;
+  panel.dataset.outlines = outlineChanges ? "shown" : "hidden";
   panel.className = "pg-review";
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "AIの提案を確認");
@@ -545,6 +592,13 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
       : `${targets.length}枚のスライドに変更があります${added || removed ? `（追加${added}枚・削除${removed}枚）` : ""}。枠で囲んだ要素が変わります。`
     : "文書の更新と競合しています。AIに読み直しを依頼するか、提案を破棄してください。";
   reviewHeader.append(detail);
+  const outlines = document.createElement("button");
+  outlines.className = "pg-review-outlines";
+  outlines.textContent = "変更箇所の枠";
+  outlines.title = "変更箇所の枠の表示を切り替え (H)";
+  outlines.setAttribute("aria-pressed", String(outlineChanges));
+  outlines.onclick = () => setOutlines(!outlineChanges);
+  reviewHeader.append(outlines);
   const buttons: [string, (button: HTMLButtonElement) => void, string?][] = [
     ["提案を反映", (button) => decide("accept", id, button), "pg-primary"],
     ["提案を破棄", (button) => decide("reject", id, button)],
@@ -559,7 +613,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     button.disabled = text === "提案を反映" && !after;
     reviewHeader.append(button);
   }
-  const width = Math.max(200, Math.min(640, (document.documentElement.clientWidth - 112) / 2));
+  const sides: ReviewSide[] = after ? ["before", "after"] : ["before"];
   // Each deck is resolved once for all of its slides.
   const views = new Map<Deck, ReturnType<typeof drawing>>();
   const drawn = (deck: Deck) => {
@@ -567,56 +621,129 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     views.set(deck, view);
     return view;
   };
-  const render = (deck: Deck, slideId: string, title: string) => {
-    const column = document.createElement("figure");
-    const caption = document.createElement("figcaption");
-    caption.textContent = title;
-    column.append(caption);
-    const slide = deck.slides.find((s) => s.id === slideId);
-    if (!slide) {
-      const empty = document.createElement("div");
-      empty.className = "pg-review-empty";
-      empty.style.width = `${width}px`;
-      empty.style.aspectRatio = `${deck.slideSize.cx} / ${deck.slideSize.cy}`;
-      empty.textContent = title === "変更前" ? "（新しいスライド）" : "（削除されます）";
-      column.append(empty);
-      return column;
-    }
+  /** Draws a side of a slide at 100% with outlines around the changed elements, or says why the side has no slide. */
+  const draw = (slideId: string, side: ReviewSide): ReviewFocusView => {
+    const deck = side === "before" ? before : after!;
+    const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
+    if (!deck.slides.some((s) => s.id === slideId)) return { content: side === "before" ? "（新しいスライド）" : "（削除されます）", size };
     const view = drawn(deck);
     const rendered = renderSlide(view, view.slides.find((s) => s.id === slideId)!, {
       document,
       customRenderers,
-      width,
+      width: SLIDE_WIDTH,
       resolveAssetUrl: assetUrl,
     });
     for (const elementId of proposal.changes.elements)
-      for (const node of rendered.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add("pg-review-changed");
-    const frame = document.createElement("div");
-    frame.className = "pg-review-slide";
-    frame.append(rendered);
-    column.append(frame);
-    return column;
+      for (const node of rendered.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add(CHANGED_CLASS);
+    return { content: rendered, size };
   };
-  for (const slideId of targets) {
-    const row = document.createElement("div");
-    row.className = "pg-review-row";
+  const slides = targets.map((slideId) => {
     const index = (after?.slides ?? before.slides).findIndex((s) => s.id === slideId);
-    const caption = document.createElement("h3");
-    caption.textContent = !beforeIds.has(slideId)
+    const caption = !beforeIds.has(slideId)
       ? `スライド ${index + 1}（追加）`
       : !afterIds.has(slideId)
         ? `スライド ${before.slides.findIndex((s) => s.id === slideId) + 1}（削除）`
         : `スライド ${index + 1}`;
+    return { id: slideId, caption };
+  });
+  const frames: { frame: HTMLElement; slide: HTMLElement | null; size: Size }[] = [];
+  // The two sides share the width of the view, and each stays within its height.
+  const layoutList = () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    const width = Math.max(200, Math.min((clientWidth - 112) / 2, ((clientHeight - 160) * before.slideSize.cx) / before.slideSize.cy));
+    for (const { frame, slide, size } of frames) scaleSlide(frame, slide, size, width / SLIDE_WIDTH);
+  };
+  let focus: ReviewFocus | undefined;
+  let listScroll = 0;
+  const openFocus = (state: ReviewFocusState) => {
+    focus?.dispose();
+    panel.dataset.mode = "focus";
+    focus = new ReviewFocus(panel, { slides, sides, render: draw, release: disposeRenderedSlide, close: closeFocus }, state);
+  };
+  const closeFocus = () => {
+    if (!focus) return;
+    const { slideId, side } = focus.state;
+    focus.dispose();
+    focus = undefined;
+    delete panel.dataset.mode;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = listScroll;
+    // Return the keyboard to the slide that was shown large.
+    panel.querySelector<HTMLElement>(`[data-review-slide="${CSS.escape(slideId)}"][data-review-side="${side}"]`)?.focus();
+  };
+  for (const slide of slides) {
+    const row = document.createElement("div");
+    row.className = "pg-review-row";
+    const caption = document.createElement("h3");
+    caption.textContent = slide.caption;
     const pair = document.createElement("div");
     pair.className = "pg-review-pair";
-    pair.append(render(before, slideId, "変更前"));
-    if (after) pair.append(render(after, slideId, "変更後"));
+    for (const side of sides) {
+      const figure = document.createElement("figure");
+      const figcaption = document.createElement("figcaption");
+      figcaption.textContent = SIDE_LABELS[side];
+      const view = draw(slide.id, side);
+      const frame = document.createElement("div");
+      frame.dataset.reviewSlide = slide.id;
+      frame.dataset.reviewSide = side;
+      frame.tabIndex = 0;
+      frame.setAttribute("role", "button");
+      frame.setAttribute("aria-label", `${slide.caption}の${SIDE_LABELS[side]}を拡大表示`);
+      frame.title = "クリックで拡大表示";
+      let rendered: HTMLElement | null = null;
+      if (typeof view.content === "string") {
+        frame.className = "pg-review-empty";
+        frame.textContent = view.content;
+      } else {
+        frame.className = "pg-review-slide";
+        rendered = view.content;
+        frame.append(rendered);
+      }
+      frames.push({ frame, slide: rendered, size: view.size });
+      // A side without the slide opens the other side, which has it.
+      const shown: ReviewSide = rendered || sides.length < 2 ? side : side === "before" ? "after" : "before";
+      const open = () => {
+        listScroll = document.scrollingElement?.scrollTop ?? 0;
+        openFocus({ slideId: slide.id, side: shown, zoom: "fit", scrollLeft: 0, scrollTop: 0 });
+        focus?.focus();
+      };
+      frame.onclick = open;
+      frame.onkeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        open();
+      };
+      figure.append(figcaption, frame);
+      pair.append(figure);
+    }
     row.append(caption, pair);
     panel.append(row);
   }
+  window.addEventListener("resize", layoutList);
+  review = {
+    keep: () => ({ listScroll: focus ? listScroll : (document.scrollingElement?.scrollTop ?? 0), focus: focus?.state }),
+    keydown: (event) => {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+      if ((event.key === "h" || event.key === "H") && !(event.target as Element | null)?.closest?.("input, textarea, select")) {
+        setOutlines(!outlineChanges);
+        return true;
+      }
+      return focus?.keydown(event) ?? false;
+    },
+    dispose: () => {
+      window.removeEventListener("resize", layoutList);
+      focus?.dispose();
+      focus = undefined;
+    },
+  };
   root.hidden = true;
-  if (scroll !== undefined && document.scrollingElement) document.scrollingElement.scrollTop = scroll;
-  else reviewHeader.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  layoutList();
+  const keptFocus = kept?.focus;
+  if (keptFocus && slides.some((s) => s.id === keptFocus.slideId)) {
+    listScroll = kept.listScroll;
+    openFocus(keptFocus);
+    if (hadFocus) focus?.focus();
+  } else if (kept && document.scrollingElement) document.scrollingElement.scrollTop = kept.listScroll;
+  else reviewHeader.querySelector<HTMLButtonElement>("button[data-proposal]:not(:disabled)")?.focus();
 }
 // 外部更新でIMEを切らず、確定後にホストの結果を表示する。
 setInterval(() => {

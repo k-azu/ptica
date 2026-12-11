@@ -462,6 +462,7 @@
     "CanvasPluginInstance",
     "CanvasPluginUpdate",
     "CanvasProposal",
+    "CanvasZoom",
     "ClipboardContent",
     "ContextMenu",
     "DocumentEditorOptions",
