@@ -1,5 +1,9 @@
 type Point = { x: number; y: number };
-/** ChromiumのトラックパッドのピンチはCtrl+wheelとして届く。タッチ端末は2本指の距離で扱う。 */
+/**
+ * Turns zoom gestures on an element into zoom factors around a point in client coordinates. Chromium delivers a
+ * trackpad pinch as Ctrl+wheel; on touch screens, the distance between two fingers sets the factor. `begin` runs when
+ * a gesture starts and cancels it by returning false. Gestures on interactive custom elements are left to them.
+ */
 export class CanvasZoom {
   readonly #surface: HTMLElement;
   readonly #change: (factor: number, point: Point) => void;
