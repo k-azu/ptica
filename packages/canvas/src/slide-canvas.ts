@@ -141,16 +141,6 @@ export interface ViewGuides {
 }
 
 /**
- * Canvasの外にある周辺UIへの接続。Canvasだけで使うときは空で、未接続の操作はメニューに出さない。
- * 周辺UIの状態はCanvasに持たせず、必要な通知と呼び出しだけをここで受け渡す。
- */
-export interface CanvasChrome {
-  focusSlideList?(): void;
-  /** 周辺UIがキー操作を処理したらtrueを返す。 */
-  handleKey?(event: KeyboardEvent, key: string, mod: boolean): boolean;
-}
-
-/**
  * What changed when the canvas notifies its subscribers.
  * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
  *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
@@ -206,7 +196,6 @@ export class SlideCanvas {
   }
 
   private _plugins: CanvasPlugins | undefined;
-  private _chrome: CanvasChrome = {};
   private _root: HTMLElement;
   private _options: SlideCanvasOptions;
   private _editor: Editor;
@@ -330,7 +319,6 @@ export class SlideCanvas {
       element: this._canvas,
       options,
       translate: this._translate,
-      chrome: () => this._chrome,
       notify: (change) => this._notify(change),
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       render: (orderOnly) => this._render(orderOnly),
@@ -1003,11 +991,6 @@ export class SlideCanvas {
       this._notify({ kind: "proposal", id: this._preview.id });
     }
     this._render();
-  }
-
-  /** 周辺UIをつなぐ。Canvasの生成後に1回呼ぶ。 */
-  connectChrome(chrome: CanvasChrome): void {
-    this._chrome = chrome;
   }
 
   /** 画面に配置する要素。Canvasのrootの外へ動かして周辺UIと並べられる。 */
@@ -2140,58 +2123,66 @@ export class SlideCanvas {
   };
 
   private _onKeyDown = (e: KeyboardEvent): void => {
-    if (this._disposed) return;
-    const owner = (e.target as Element | null)?.closest?.("[data-slide-editor]");
-    if (owner !== this._root) return;
-    if ((e.target as Element | null)?.closest?.(".pg-presentation")) return;
+    if ((e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._root) return;
+    if (!this.handleStateKey(e)) this.handleShortcut(e);
+  };
+
+  /**
+   * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, the format
+   * brush or a proposal preview; Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
+   * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
+   * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
+   */
+  handleStateKey(e: KeyboardEvent): boolean {
+    if (this._disposed) return false;
     if (this._customInteractionId && (e.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) {
       if (e.key === "Escape") {
         this.stopCustomInteraction();
         e.preventDefault();
       }
       e.stopPropagation();
-      return;
+      return true;
     }
     // 子の文字編集などで処理済みのキーをホストへ転送すると、VSCodeの操作も二重に実行される。
     if (e.defaultPrevented) {
       e.stopPropagation();
-      return;
+      return true;
     }
     // スライドの上の Alt は吸着を外すドラッグの修飾キーなので、ホストへ伝えない。VSCode は Alt 単独の押し離しで
     // メニューバーへフォーカスを移し、Webview 内のマウス操作ではそれを取り消せない。文字の編集中は伝える。
     if (e.key === "Alt" && this._surface.contains(e.target as Node) && !(e.target as Element).closest?.('[contenteditable="true"]')) {
       e.stopPropagation();
-      if (!this._pointer.handleDrag && !this._pointer.drag) return;
+      if (!this._pointer.handleDrag && !this._pointer.drag) return true;
     }
     if (this._pointer.handleDrag || this._pointer.drag || this._pointer.marquee) {
       if (e.key === "Escape") this._pointer.onPointerCancel();
       else this._pointer.onDragModifier(e);
       e.preventDefault();
       e.stopPropagation();
-      return;
+      return true;
     }
     if (e.key === "Escape" && this._cropId) {
       this._cropId = null;
       this._render();
       e.preventDefault();
       e.stopPropagation();
-      return;
+      return true;
     }
     if (e.key === "Escape" && this._vertexId) {
       e.preventDefault();
       e.stopPropagation();
       this.setEditingVertices(null);
-      return;
+      return true;
     }
     if (e.key === "Tab" && this._cells && !(e.target as Element | null)?.closest?.("input, textarea, select, button, summary")) {
       this._onCellKeyDown(e);
-      return;
+      return true;
     }
     if (e.key === "Escape" && this._formatBrush) {
       this.setFormatBrush(null);
       e.preventDefault();
       e.stopPropagation();
-      return;
+      return true;
     }
     if (!(e.target as Element | null)?.closest?.("input, textarea, select") && (e.ctrlKey || e.metaKey) && !e.altKey) {
       const letter = e.key.toLowerCase();
@@ -2208,10 +2199,10 @@ export class SlideCanvas {
       if (handled) {
         e.preventDefault();
         e.stopPropagation();
-        return;
+        return true;
       }
     }
-    if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return true;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (this._previewId !== null) {
@@ -2219,11 +2210,24 @@ export class SlideCanvas {
       if (key === "Escape") this.showProposal(null);
       else if (key === "PageDown" && !mod && !e.altKey) this.selectSlide(this._slideIndex + 1);
       else if (key === "PageUp" && !mod && !e.altKey) this.selectSlide(this._slideIndex - 1);
-      else return;
+      else return true;
       e.preventDefault();
       e.stopPropagation();
-      return;
+      return true;
     }
+    return false;
+  }
+
+  /**
+   * Handle an editing shortcut: undo and redo, delete, nudge, select all, duplicate, bold, italic and underline, the
+   * menu key, and typing to start editing the selected text box. The canvas does this for keys pressed in its own area
+   * after handleStateKey. A host calls it for keys pressed in its own UI where they keep this meaning.
+   * Returns true when it handled the key.
+   */
+  handleShortcut(e: KeyboardEvent): boolean {
+    if (this._disposed) return false;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const adjustment = (e.target as Element | null)?.closest?.<HTMLElement>('[data-handle^="adjust:"]');
     if (adjustment && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
       e.preventDefault();
@@ -2249,23 +2253,21 @@ export class SlideCanvas {
         );
       }, "図形の形状変更");
       this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true });
-      return;
+      return true;
     }
-    if (this._chrome.handleKey?.(e, key, mod)) return;
-    if (key === "ContextMenu" || (key === "F10" && e.shiftKey)) {
-      if (this._editing?.busy) return;
-      if (!this._surface.contains(e.target as Node)) return;
+    if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && this._surface.contains(e.target as Node)) {
+      if (this._editing?.busy) return true;
       e.preventDefault();
       e.stopPropagation();
       const bounds = this._canvas.getBoundingClientRect();
       this._openObjectMenu(bounds.left + 32, bounds.top + 32);
-      return;
+      return true;
     }
-    if (handleCanvasShortcut(this, e, key, mod)) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  };
+    if (!handleCanvasShortcut(this, e, key, mod)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
 
   // -------------------------------------------------------------------------
 
