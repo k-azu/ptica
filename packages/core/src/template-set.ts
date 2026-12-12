@@ -30,7 +30,7 @@ export function validateTemplateSet(input: unknown, model: ModelValidation = cor
 }
 
 export function assertTemplateSet(input: unknown, model: ModelValidation = coreValidation): asserts input is TemplateSet {
-  const errors = validateTemplateSet(input).filter((d) => d.severity === "error");
+  const errors = validateTemplateSet(input, model).filter((d) => d.severity === "error");
   if (errors.length) throw new OperationError("invalid-template-set", errors.map((d) => d.message).join(" / "));
 }
 
