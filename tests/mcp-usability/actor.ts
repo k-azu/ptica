@@ -9,7 +9,7 @@ import { CHART_ID } from "@ptica/extension-chart";
 import { requestedNote, requests, type Task } from "./tasks.ts";
 
 export type Actor = "reference" | "claude" | "codex";
-const instructions =
+export const instructions =
   "Use the Ptica MCP tools to carry out the request. Leave your final proposal for the user to approve. End with just the single proposal ID you recommend.";
 // CLI prompts are passed as arguments. Codex also reads piped input until EOF before starting a turn.
 export async function runCli(command: string, args: string[], directory: string, signal: AbortSignal) {
@@ -23,6 +23,17 @@ export async function runCli(command: string, args: string[], directory: string,
   return result;
 }
 
+/** What the CLI reports about a turn: the models that served it, keyed by their resolved IDs, and its usage and cost. */
+export type ActorUsage = { models: unknown; usage: unknown; costUsd: unknown; turns: unknown };
+export type ActorTurn = { answer: string; usage: ActorUsage | null };
+
+/** The CLI's own version line, recorded with each report. */
+export async function actorVersion(actor: Actor) {
+  if (actor === "reference") return null;
+  const { stdout } = await runCli(actor, ["--version"], process.cwd(), AbortSignal.timeout(30_000));
+  return stdout.trim();
+}
+
 export async function runActor(
   actor: Actor,
   model: string,
@@ -31,13 +42,13 @@ export async function runActor(
   server: { command: string; args: string[] },
   signal: AbortSignal,
   context: { approved?: string; draft?: string } = {},
-) {
+): Promise<ActorTurn> {
   const request = context.approved
     ? `I approved ${context.approved} renaming the heading to “Support outlook”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
     : context.draft
       ? `${requests[task]} The draft is ${context.draft}.`
       : requests[task];
-  if (actor === "reference") return reference(task, server, signal, context);
+  if (actor === "reference") return { answer: await reference(task, server, signal, context), usage: null };
   const prompt = `${instructions}\n\n${request}`;
   if (actor === "claude") {
     const config = JSON.stringify({ mcpServers: { ptica: server } });
@@ -67,7 +78,15 @@ export async function runActor(
     );
     const output = JSON.parse(stdout);
     if (output.is_error || typeof output.result !== "string") throw new Error("Claude did not complete the trial.");
-    return output.result as string;
+    return {
+      answer: output.result as string,
+      usage: {
+        models: output.modelUsage ?? null,
+        usage: output.usage ?? null,
+        costUsd: output.total_cost_usd ?? null,
+        turns: output.num_turns ?? null,
+      },
+    };
   }
   const args = [
     "-a",
@@ -108,7 +127,7 @@ export async function runActor(
     prompt,
   ];
   await runCli("codex", args, directory, signal);
-  return readFile(join(directory, "answer.txt"), "utf8");
+  return { answer: await readFile(join(directory, "answer.txt"), "utf8"), usage: null };
 }
 async function reference(
   task: Task,
@@ -246,6 +265,10 @@ async function reference(
       return (await propose([{ type: "updateContent", elementId: "heading", bold: true }])).proposalId;
     }
     const append = () => [{ type: "setSlideProps", slideId: "support", props: { notes: `${view.slide.notes} ${requestedNote}` } }];
+    // A rejected request comes first, as from an actor that corrects its input. Rereading after it leaves the race for the
+    // next valid proposal.
+    await propose([{ type: "setSlideProps", slideId: "support", props: { notes: 42 } }], true);
+    view = await read();
     await propose(append(), true);
     view = await read();
     return (await propose(append())).proposalId as string;

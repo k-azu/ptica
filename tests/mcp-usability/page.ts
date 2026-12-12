@@ -92,6 +92,18 @@ function trial(fixture: Fixture) {
     },
     proposalDocument: owner,
   };
+  /** The support notes that a proposal would leave, from a dry run on a copy of the document, or null when it fails. */
+  async function proposedNotes(args: object) {
+    const copy = openDeck(structuredClone(session.editor.deck), () => "dry-run");
+    const scratch: HostWorkspace = { ...workspace, reference: copy.session.tools, document: async () => copy.host };
+    try {
+      await callHostTool(scratch, "propose_edits", { ...args, baseVersion: copy.session.editor.version });
+    } catch {
+      return null;
+    }
+    const preview = copy.session.tools.pending()[0]?.proposal.preview;
+    return preview ? (preview.slides.find((s) => s.id === "support")?.notes ?? "") : null;
+  }
   return {
     pending: () => session.tools.pending().map((p) => p.id),
     targets: (id: string) => owner(id) === uri,
@@ -122,8 +134,9 @@ function trial(fixture: Fixture) {
         return { ok: false as const, error: toolErrorBody(error) };
       }
     },
-    // Introduce the race only on a request for this document at its current version.
-    humanEdit(args: unknown, note: string) {
+    // Introduce the race only on a request that would propose new notes for this document at its current version. A
+    // rejected request does not use it up, and the human edit then conflicts with the request it preempts.
+    async humanEdit(args: unknown, note: string) {
       if (
         !args ||
         typeof args !== "object" ||
@@ -133,6 +146,9 @@ function trial(fixture: Fixture) {
         args.baseVersion !== session.editor.version
       )
         return false;
+      const notes = session.editor.deck.slides.find((s) => s.id === "support")?.notes ?? "";
+      const proposed = await proposedNotes(args);
+      if (proposed === null || proposed === notes) return false;
       const result = session.editor.transact({
         origin: "human",
         operations: [{ type: "setSlideProps", slideId: "support", props: { notes: `${session.editor.deck.slides[0]!.notes} ${note}` } }],

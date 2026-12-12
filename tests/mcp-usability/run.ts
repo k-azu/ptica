@@ -1,5 +1,6 @@
 // Run from the repository root with pnpm mcp-eval --reference or pnpm mcp-eval --actor claude --model <model>.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,7 +9,7 @@ import { ToolError, toolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
-import { type Actor, runActor } from "./actor.ts";
+import { type Actor, type ActorUsage, actorVersion, instructions, runActor } from "./actor.ts";
 import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
@@ -17,6 +18,7 @@ import { documentsFor, gradeApproval } from "./workflows.ts";
 const root = resolve(import.meta.dirname, "../..");
 const callLimit = 24;
 const actorTimeoutMs = 180_000;
+const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string, attempt: number) {
   const calls: Call[] = [];
   let actorStarted = 0;
@@ -24,6 +26,9 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
   let firstPassingCall: number | null = null;
   let conflictCall: number | null = null;
   let humanEdited = false;
+  let graderErrors = 0;
+  const usage: ActorUsage[] = [];
+  let inputs: { definitions: string; prompt: string; fixture: string } | undefined;
   const dir = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
   const page = await browser.newPage();
   const controller = new AbortController();
@@ -36,6 +41,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     await page.goto(origin);
     await page.addScriptTag({ content: bundle });
     const workspace = documentsFor(task, fixture(task), attempt);
+    const prompt = { instructions, request: requests[task] };
     await page.evaluate((workspace) => window.startMcpTrial(workspace), workspace);
     let committed = await page.evaluate(() => window.mcpTrial.all());
     let approved: string | undefined;
@@ -54,15 +60,23 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     async function assess(id: string) {
       const deck = await page.evaluate((id) => window.mcpTrial.preview(id), id);
       if (!deck) return ["No pending preview."];
-      if (task === "after-approval" && !approved) return gradeApproval(baseline, deck);
-      const issues = grade(task, baseline, deck);
-      if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
-        issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
-      if (draft && !(await page.evaluate(([original, id]) => window.mcpTrial.follows(original, id), [draft, id] as const)))
-        issues.push("Revise the existing pending draft.");
-      return issues;
+      // An exception while grading counts against the trial. Excluding it as an infrastructure error would raise the pass rate.
+      try {
+        if (task === "after-approval" && !approved) return gradeApproval(baseline, deck);
+        const issues = grade(task, baseline, deck);
+        if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
+          issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
+        if (draft && !(await page.evaluate(([original, id]) => window.mcpTrial.follows(original, id), [draft, id] as const)))
+          issues.push("Revise the existing pending draft.");
+        return issues;
+      } catch (error) {
+        graderErrors++;
+        return [`The grader failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`];
+      }
     }
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
+    // Runs at different revisions are comparable when the model saw the same tools, prompt and documents.
+    inputs = { definitions: sha256(definitions), prompt: sha256(prompt), fixture: sha256(workspace) };
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
     let infrastructureError = false;
@@ -153,10 +167,15 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     });
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     let answer: string;
+    const act = async (context: { approved?: string; draft?: string }) => {
+      const turn = await runActor(actor, model, task, dir, server, controller.signal, context);
+      if (turn.usage) usage.push(turn.usage);
+      return turn.answer;
+    };
     actorStarted = performance.now();
     const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
     try {
-      answer = await runActor(actor, model, task, dir, server, controller.signal, draft ? { draft } : {});
+      answer = await act(draft ? { draft } : {});
       await ready;
       if (task === "after-approval" && !controller.signal.aborted) {
         const pending = await page.evaluate(() => window.mcpTrial.pending());
@@ -169,7 +188,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
           call.event = "approved";
           baseline = await page.evaluate(() => window.mcpTrial.current());
           committed = await page.evaluate(() => window.mcpTrial.all());
-          answer = await runActor(actor, model, task, dir, server, controller.signal, { approved });
+          answer = await act({ approved });
         }
       }
     } catch (error) {
@@ -206,6 +225,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       actorElapsedMs,
       firstCallMs,
       unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
+      graderErrors,
       reportedProposal: id ?? null,
       ...(task === "after-approval"
         ? { approvedProposal: approved ?? null, renderedApproval: calls.some((c) => c.event === "rendered-approval") }
@@ -219,6 +239,8 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       firstPassingCall,
       failedCalls: calls.filter((c) => c.error).length,
       helpCalls: calls.filter((c) => c.name === "get_edit_schema").length,
+      inputs,
+      usage,
       calls,
     };
   } catch (error) {
@@ -227,7 +249,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     const reason = message.startsWith("Command failed:")
       ? "Actor CLI exited unsuccessfully. Check the model, sign-in and connectivity."
       : message.split("\n")[0];
-    return { task, status: "infrastructure-error", reason, calls };
+    return { task, status: "infrastructure-error", reason, inputs, usage, calls };
   } finally {
     try {
       await bridge?.close();
@@ -272,6 +294,7 @@ const out = join(root, "out/mcp-usability");
 await mkdir(out, { recursive: true });
 const directory = await mkdtemp(join(out, `${actor}-`));
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const cliVersion = await actorVersion(actor);
 const dirty = !!execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" }).trim();
 const browser = await chromium.launch();
 try {
@@ -282,7 +305,7 @@ try {
       results.push({ ...result, attempt });
       await writeFile(
         join(directory, "report.json"),
-        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, nodeVersion: process.version, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
+        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, cliVersion, nodeVersion: process.version, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
       );
       console.log(attempt, task, result.status, "issues" in result ? result.issues.join(" ") : result.reason);
       if (result.status !== "passed") process.exitCode = 1;
