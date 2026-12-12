@@ -170,3 +170,39 @@ it("読み込めない大きさの文書は保存の時点で失敗する", () =
   expect(() => loadDocument(saved, limit - 1)).toThrow("limit");
   expect(DEFAULT_MAX_DOCUMENT_BYTES).toBe(1024 * 1024 * 1024);
 });
+
+describe("a saved document reopens", () => {
+  /** A deck with `count` images, the first with the given ID, and the image data for them. */
+  function withImages(first: string, count: number) {
+    const d = createEmptyDeck();
+    d.slides.push(createSlide("s", [createImage("picture", first, createFrame(0, 0, 100, 50))]));
+    const data: Record<string, Uint8Array> = Object.create(null);
+    for (let i = 0; i < count; i++) {
+      const id = i ? `${first}${i}` : first;
+      d.assets.push({ id, kind: "image", uri: `asset:${id}`, mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+      data[id] = images.image;
+    }
+    return { deck: d, images: data };
+  }
+
+  it.each([".", ".."])("rejects the image ID %j when saving, since reading rejects it as a file name", (id) => {
+    const { deck: d, images: data } = withImages(id, 1);
+    // Depending on the schema version, validation can reject such an ID before the archive check does.
+    expect(() => saveDocument(d, data)).toThrow(
+      new RegExp(`The image ID "${id.replaceAll(".", "\\.")}" cannot be used|must match pattern`),
+    );
+  });
+
+  it("allows IDs with dots that are valid file names", () => {
+    const { deck: d, images: data } = withImages(".hidden", 1);
+    expect(loadDocument(saveDocument(d, data)).deck.assets.map((a) => a.id)).toEqual([".hidden"]);
+  });
+
+  it("saves and reopens the most files the archive can hold, and rejects one more when saving", () => {
+    // document.json and 9,999 images make 10,000 entries.
+    const most = withImages("img", 9999);
+    expect(loadDocument(saveDocument(most.deck, most.images)).deck.assets).toHaveLength(9999);
+    const tooMany = withImages("img", 10000);
+    expect(() => saveDocument(tooMany.deck, tooMany.images)).toThrow("10001 files");
+  });
+});

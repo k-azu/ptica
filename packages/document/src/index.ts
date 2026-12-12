@@ -1,7 +1,7 @@
 import { assertTemplateSet, migrateDeck, subsetSections, surfaceAssetIds, validateDeck } from "@ptica/core/engine";
 import type { Deck, TemplateSet } from "@ptica/core/schema";
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
-import { DocumentArchive } from "./archive.ts";
+import { DocumentArchive, MAX_ARCHIVE_FILES, partName } from "./archive.ts";
 
 export interface DocumentData {
   deck: Deck;
@@ -35,6 +35,16 @@ export function saveDocument(deck: Deck, images: Readonly<Record<string, Uint8Ar
 }
 
 const mib = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
+/** The archive entry of an image. Saving fails here for an ID that reading would reject as an entry name. */
+function checkedAssetPath(id: string): string {
+  const path = `assets/${id}`;
+  try {
+    return partName(path);
+  } catch {
+    throw new Error(`Cannot save this document. The image ID "${id}" cannot be used as a file name for reopening.`);
+  }
+}
+
 /** 読み込めないファイルを書かないように、上限を超える文書は保存の前に失敗させる。 */
 function checkDocumentSize(bytes: number, maxBytes: number): void {
   if (bytes > maxBytes)
@@ -61,8 +71,13 @@ function saveArchive(
   for (const asset of deck.assets) {
     const bytes = images[asset.id];
     if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
-    put(`assets/${asset.id}`, bytes, 0);
+    put(checkedAssetPath(asset.id), bytes, 0);
   }
+  const count = Object.keys(files).length;
+  if (count > MAX_ARCHIVE_FILES)
+    throw new Error(
+      `Cannot save this document (${count} files). It exceeds the limit of ${MAX_ARCHIVE_FILES} files for reopening. Remove images.`,
+    );
   checkDocumentSize(
     Object.values(files).reduce((sum, file) => sum + (file as [Uint8Array, unknown])[0].length, 0),
     maxBytes,
