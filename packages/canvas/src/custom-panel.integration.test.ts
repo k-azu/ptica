@@ -276,6 +276,68 @@ it("leaves room below the slide for host UI that covers the canvas", () => {
   expect(() => canvas.setViewportInsets({ bottom: -1 })).toThrow("A viewport inset must be");
 });
 
+it("handles keys only in its own area, and a host can apply them to its own UI", () => {
+  const { canvas } = mount({});
+  const button = document.createElement("button");
+  document.body.append(button);
+  canvas.select(["a"]);
+  canvas.execute(setElementFrame(canvas.editor.deck, "a", { x: 100 }), "Move");
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    button.dispatchEvent(event);
+    return event;
+  };
+  // Outside its area the canvas leaves keys to the host.
+  expect(press("z", { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(canvas.editor.canUndo).toBe(true);
+  // The host applies the editing shortcuts to its button.
+  expect(canvas.handleShortcut(press("z", { ctrlKey: true }))).toBe(true);
+  expect(canvas.editor.canUndo).toBe(false);
+  // State keys end a mode wherever the host forwards them, and a field takes its keys.
+  canvas.setFormatBrush("sticky");
+  expect(canvas.handleStateKey(press("Escape"))).toBe(true);
+  expect(canvas.formatBrush).toBeNull();
+  const field = document.createElement("input");
+  document.body.append(field);
+  const typed = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true });
+  field.dispatchEvent(typed);
+  expect(canvas.handleStateKey(typed)).toBe(true);
+  expect(canvas.selection).toEqual(["a"]);
+});
+
+it("leaves a clipboard event to the part of the page that has the focus", () => {
+  const { root, canvas } = mount({});
+  canvas.select(["a"]);
+  const copy = (target: Element) => {
+    const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const surface = root.querySelector<HTMLElement>(".pg-canvas")!;
+  surface.focus();
+  expect(copy(surface).defaultPrevented).toBe(true);
+  // The DOM selection may stay in the canvas when another part of the page takes the focus.
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.focus();
+  expect(copy(surface).defaultPrevented).toBe(false);
+});
+
+it("pastes slides from a paste event that a host's slide list received", () => {
+  const { canvas } = mount({});
+  canvas.clipboard.copySlides();
+  const text = canvas.clipboard.slideClipboard!;
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  const paste = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data });
+  expect(canvas.clipboard.pasteSlidesFrom(paste)).toBe(true);
+  expect(paste.defaultPrevented).toBe(true);
+  expect(canvas.editor.deck.slides).toHaveLength(2);
+  const none = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+  expect(canvas.clipboard.pasteSlidesFrom(none)).toBe(false);
+  expect(none.defaultPrevented).toBe(false);
+});
+
 it("標準の検索パネルを出さないとCtrl+Fをホストへ渡す", () => {
   const { root } = mount({ findPanel: false });
   expect(root.querySelector(".pg-find")).toBeNull();

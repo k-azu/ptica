@@ -257,11 +257,21 @@ export class SlideListPanel {
         ? [
             { label: "スライドをコピー", disabled: !ids.length, run: () => this.canvas.clipboard.copySlides() },
             { label: "画像としてコピー", disabled: ids.length !== 1, run: () => this.canvas.clipboard.copyImage("slide") },
-            { label: "スライドを切り取り", disabled: !ids.length, run: () => this.canvas.clipboard.copySlides(true) },
+            {
+              label: "スライドを切り取り",
+              disabled: !ids.length,
+              run: () => {
+                this.canvas.clipboard.copySlides(true);
+                this.focus();
+              },
+            },
             {
               label: "スライドを貼り付け",
               disabled: !this.canvas.clipboard.slideClipboard,
-              run: () => this.canvas.clipboard.pasteSlides(this.canvas.clipboard.slideClipboard!),
+              run: () => {
+                this.canvas.clipboard.pasteSlides(this.canvas.clipboard.slideClipboard!);
+                this.focus();
+              },
             },
           ]
         : []),

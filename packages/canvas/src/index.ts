@@ -10,7 +10,6 @@ export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-f
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export {
   type CanvasChange,
-  type CanvasChrome,
   type CanvasDrawingContext,
   type CanvasProposal,
   type CanvasViewportInsets,
