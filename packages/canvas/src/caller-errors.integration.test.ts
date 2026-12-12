@@ -31,9 +31,9 @@ function mount(options: Omit<SlideCanvasOptions, "editor"> = {}) {
 }
 
 it("reports invalid plugins in English", () => {
-  const plugin = { id: "a b", create: () => ({}) };
+  const plugin = { id: "a b", create: () => ({ dispose() {} }) };
   expect(() => mount({ plugins: [plugin] })).toThrow("The plugin ID is invalid or used twice: a b");
-  expect(() => mount({ plugins: [{ id: "a", priority: Number.NaN, create: () => ({}) }] })).toThrow(
+  expect(() => mount({ plugins: [{ id: "a", priority: Number.NaN, create: () => ({ dispose() {} }) }] })).toThrow(
     "The plugin priority must be a finite number: a",
   );
 });
