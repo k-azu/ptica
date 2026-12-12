@@ -43,6 +43,7 @@ import {
 } from "./graphic-frames.ts";
 import { a, bool, codePoints, nodes, number, p, placeholder, shapeTree } from "./helpers.ts";
 import { PptxPackage } from "./index.ts";
+import { type ImportLabels, importLabels } from "./labels.ts";
 import type { ImportLimits } from "./limits.ts";
 import { imageHeader } from "./media.ts";
 import { readNotes } from "./notes.ts";
@@ -80,9 +81,11 @@ function readHeaderFooter(deck: Deck): Deck["headerFooter"] {
 export interface ImportOptions {
   elementReaders?: readonly PptxElementReader[];
   limits?: Partial<ImportLimits>;
-  /** 保存済みの描画をグループ化した後で、元の図解のデータと子を対応付ける。 */
+  /** After the saved drawing of a diagram is grouped, matches the original diagram data to the children. */
   diagramBindingReader?: PptxDiagramBindingReader;
   graphicFrameReaders?: readonly PptxGraphicFrameReader[];
+  /** Replaces the Japanese text that import writes into the document for unsupported content and missing names. */
+  labels?: Partial<ImportLabels>;
 }
 export interface ImportResult {
   deck: Deck;
@@ -100,6 +103,7 @@ export interface PptxImportProfile {
 }
 /** PPTXを解決済みの編集用文書へ変換する。I/O・画像の画素復号は利用側が行う。 */
 export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: PptxImportProfile): ImportResult {
+  const labels = importLabels(options.labels);
   const elementsByName = new ElementReaders(options.elementReaders ?? []);
   const readers = new GraphicFrameReaders(options.graphicFrameReaders ?? [], [
     profile.fallbackReaders ?? [],
@@ -109,7 +113,14 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
   const pkg = new PptxPackage(bytes, options.limits, true);
   let deck = createEmptyDeck();
   const presentation = pkg.xml(pkg.presentationPart);
-  deck.theme = new Styles(pkg, pkg.presentationPart, { ...presentation, name: "sld", children: [] }).theme;
+  deck.theme = new Styles(
+    pkg,
+    pkg.presentationPart,
+    { ...presentation, name: "sld", children: [] },
+    undefined,
+    undefined,
+    labels.themeName,
+  ).theme;
   const numberingExtension = nodes(p(presentation, "extLst"))
     .flatMap((ext) => nodes(ext))
     .find((n) => n.namespace === PAGE_NUMBER_NS && n.name === "pageNumbering");
@@ -148,7 +159,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     if ((layoutPart && layouts.has(layoutPart)) || (masterPart && masters.has(masterPart))) continue;
     pkg.diagnostics.location = { part: entry.part, ...(!definition ? { slideNumber: slideIndex + 1 } : {}) };
     const root = definition ? { ...pkg.xml(entry.part), name: "sld", children: [] } : pkg.readSlide(entry.part);
-    const styles = new Styles(pkg, entry.part, root, layoutPart, masterPart);
+    const styles = new Styles(pkg, entry.part, root, layoutPart, masterPart, labels.themeName);
     // 非表示スライドも番号を数える。
     if (!definition) styles.slideNumber = startNumber + slideIndex;
     const slide = createSlide(`slide-${slideIndex + 1}`);
@@ -378,6 +389,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           },
           ...partRelations(pkg, part, opened),
           color: (parent) => styles.color(parent),
+          labels,
           geometry: () => copyJson(geometryOf(node.name === "cxnSp").properties),
           text: () => copyJson(resolvedText().text ?? undefined),
           image: (rel) => styles.image(part, rel),
@@ -407,7 +419,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           cy = n(ext?.attributes.cy, original.cy);
         if (cx <= 0 || cy <= 0) {
           warn("unsupported-group", "A group whose child extents are zero cannot be converted.", "missing");
-          return fallback(id, name, frame, "未対応のグループ");
+          return fallback(id, name, frame, labels.unsupportedGroup);
         }
         const sx = frame.cx / cx,
           sy = frame.cy / cy;
@@ -426,7 +438,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       function image(): SlideElement | undefined {
         const blip = a(p(node, "blipFill"), "blip");
         const assetId = styles.image(part, blip?.attributes[expandedName(NS.relationships, "embed")]);
-        if (!assetId) return fallback(id, name, frame, "画像を読み込めません");
+        if (!assetId) return fallback(id, name, frame, labels.unreadableImage);
         const image = createImage(id, assetId, frame, { ...base, line, ...(shadow ? { shadow } : {}) });
         const vectorAssetId = vectorImage(part, blip, assetId);
         if (vectorAssetId) image.vectorAssetId = vectorAssetId;
@@ -477,6 +489,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             styles,
             warn,
             fallback,
+            labels,
             consumeText,
             consumeCharacters,
             consumeCells(count) {
@@ -491,10 +504,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           const cached = smartArtDrawing(pkg, part, data);
           if (!cached) {
             warn("unsupported-smartart", "Showing the SmartArt as a frame because its saved drawing cannot be resolved.", "missing");
-            return fallback(id, name, frame, "未対応のSmartArt");
+            return fallback(id, name, frame, labels.unsupportedSmartArt);
           }
           const childTransform = { x: frame.x, y: frame.y, sx: transform.sx, sy: transform.sy };
-          const normalized = { ...cached.tree, children: smartArtShapes(cached.tree) };
+          const normalized = { ...cached.tree, children: smartArtShapes(cached.tree, labels.smartArtText) };
           styles.registerSource(normalized, cached.part);
           const shapes = a(p(normalized, "grpSpPr"), "xfrm") ? [{ ...normalized, name: "grpSp" }] : nodes(normalized);
           const bindings = new Map<string, { shapeId?: string; textId?: string }>();
@@ -525,7 +538,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             return { type: "group", ...groupBase, children, ...(binding ? { binding } : {}) };
           }
           warn("unsupported-smartart", "The saved SmartArt drawing has no shapes that can be shown.", "missing");
-          return fallback(id, name, frame, "未対応のSmartArt");
+          return fallback(id, name, frame, labels.unsupportedSmartArt);
         }
         return unsupported();
       }
@@ -653,12 +666,12 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           shape.role = "none";
           deck.pageNumbering ??= { enabled: true, start: startNumber };
         }
-        if (unsupported && !text && fill.kind === "none" && line.kind === "none") return fallback(id, name, frame, "未対応の図形");
+        if (unsupported && !text && fill.kind === "none" && line.kind === "none") return fallback(id, name, frame, labels.unsupportedShape);
         return shape;
       }
       function unsupported(): SlideElement {
         warn("unsupported-element", `Showing an unsupported element as a frame: ${node.name}`, "missing");
-        return fallback(id, name, frame, "未対応の要素");
+        return fallback(id, name, frame, labels.unsupportedElement);
       }
     };
     // マスター・レイアウトは最初に使うスライドの処理の中で変換する。そのスライドの番号を原本に焼き込まない。
@@ -688,7 +701,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       restoreConnectorRoutes(elements, drawingIds, connectorLinks, warn);
       const common = {
-        name: codePoints(p(xml, "cSld")?.attributes.name, 120) || (isMaster ? "マスター" : "レイアウト"),
+        name: codePoints(p(xml, "cSld")?.attributes.name, 120) || (isMaster ? labels.masterName : labels.layoutName),
         background: styles.background(xml, isMaster ? [xml] : [styles.master, xml]),
         elements,
       };

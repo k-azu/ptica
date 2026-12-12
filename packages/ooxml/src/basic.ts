@@ -27,6 +27,7 @@ export type {
   PptxPartRelations,
   PptxReadPart,
 } from "./import/graphic-frames.ts";
+export type { ImportLabels } from "./import/labels.ts";
 export { DEFAULT_IMPORT_LIMITS, type ImportLimits } from "./import/limits.ts";
 export type { XmlNode as PptxXmlNode } from "./import/xml.ts";
 export type { PptxElementWriteContext, PptxElementWriter } from "./slide.ts";

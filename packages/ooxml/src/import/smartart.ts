@@ -1,5 +1,6 @@
 import { child, nodes } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
+import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";
 
 export const DIAGRAM_NS = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
@@ -41,9 +42,10 @@ function normalize(node: XmlNode): XmlNode {
 }
 
 /** 保存された文字矩形を独立した編集可能な図形にする。省略した余白をtxXfrmへ追加せず、明示した余白は保持する。 */
-export function smartArtShapes(tree: XmlNode): XmlNode[] {
+/** textName names the text boxes made from the text of SmartArt shapes. */
+export function smartArtShapes(tree: XmlNode, textName = DEFAULT_IMPORT_LABELS.smartArtText): XmlNode[] {
   return nodes(tree).flatMap((shape) => {
-    if (shape.name === "grpSp") return [{ ...shape, children: smartArtShapes(shape) }];
+    if (shape.name === "grpSp") return [{ ...shape, children: smartArtShapes(shape, textName) }];
     const body = child(shape, NS.presentation, "txBody");
     const textTransform = child(shape, NS.presentation, "txXfrm");
     if (shape.name !== "sp" || !body || !textTransform) return [shape];
@@ -58,7 +60,7 @@ export function smartArtShapes(tree: XmlNode): XmlNode[] {
       attributes: { ...shape.attributes, pticaSmartArtText: "1" },
       children: [
         node("nvSpPr", NS.presentation, [
-          node("cNvPr", NS.presentation, [], { name: "SmartArtの本文" }),
+          node("cNvPr", NS.presentation, [], { name: textName }),
           node("cNvSpPr", NS.presentation, [], { txBox: "1" }),
         ]),
         node("spPr", NS.presentation, [
