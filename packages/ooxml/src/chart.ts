@@ -12,8 +12,9 @@ import {
 import { strToU8, type Zippable } from "fflate";
 import { colorXml } from "./color.ts";
 import type { PptxGraphicData, PptxGraphicFrameContext, PptxGraphicPart } from "./graphic-frames.ts";
+import { DEFAULT_GENERATED_LANGUAGE } from "./language.ts";
 import { zipParts } from "./package.ts";
-import { escapeText, NS, XML_DECL } from "./xml.ts";
+import { attrs, escapeText, NS, XML_DECL } from "./xml.ts";
 
 const C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -23,7 +24,7 @@ const fill = (c: Color) => `<a:solidFill>${color(c)}</a:solidFill>`;
 
 export { CHART_STYLE };
 
-function chartPart(chart: ChartData, workbook?: Uint8Array): PptxGraphicPart {
+function chartPart(chart: ChartData, lang: string, workbook?: Uint8Array): PptxGraphicPart {
   return {
     directory: "charts",
     nameHint: "chart",
@@ -39,6 +40,7 @@ function chartPart(chart: ChartData, workbook?: Uint8Array): PptxGraphicPart {
           contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           data: workbook ?? chartWorkbook(chart),
         }),
+        lang,
       ),
   };
 }
@@ -51,15 +53,15 @@ export function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameCon
       ? "Bubble data and settings are exported to PPTX, but the browser does not support absolute size, scale or 3-D display."
       : "PowerPoint recalculates chart label and axis placement, so it may differ from the browser.",
   );
-  const id = context.relate(`${NS.r}/chart`, chartPart(chart, workbook));
+  const id = context.relate(`${NS.r}/chart`, chartPart(chart, context.lang, workbook));
   return { uri: C, xml: `<c:chart xmlns:c="${C}" r:id="${id}"/>` };
 }
 
 const textColor = `<a:solidFill>${colorXml(CHART_STYLE.textColor, true)}</a:solidFill>`;
 const gridLine = `<c:spPr><a:ln w="${CHART_STYLE.gridWidth}" cap="flat"><a:solidFill>${colorXml(CHART_STYLE.gridColor, true)}</a:solidFill><a:round/></a:ln></c:spPr>`;
 const fonts = '<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/>';
-const textProperties = (size: number) =>
-  `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:endParaRPr lang="ja-JP"/></a:p></c:txPr>`;
+const textProperties = (size: number, lang: string) =>
+  `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:endParaRPr${attrs({ lang })}/></a:p></c:txPr>`;
 const cache = (values: (number | string)[], numeric = false) =>
   `${numeric ? "<c:formatCode>General</c:formatCode>" : ""}<c:ptCount val="${values.length}"/>${values.map((v, i) => `<c:pt idx="${i}"><c:v>${escapeText(String(v))}</c:v></c:pt>`).join("")}`;
 type Series = ChartData["series"][number];
@@ -95,7 +97,7 @@ const LABEL_POSITION = {
 const numFmt = (code: string, linked: boolean) => `<c:numFmt formatCode="${escapeText(code)}" sourceLinked="${linked ? 1 : 0}"/>`;
 
 /** データラベル。位置は既定でも明示し、PowerPointの種類ごとの既定値に頼らない。 */
-function labelsXml(chart: ChartData, kind: SeriesKind, series?: Series): string {
+function labelsXml(chart: ChartData, kind: SeriesKind, lang: string, series?: Series): string {
   const labels = series ? series.dataLabels : chart.dataLabels;
   if (series?.dataLabels === null) return '<c:dLbls><c:delete val="1"/></c:dLbls>';
   if (!labels) return "";
@@ -106,7 +108,7 @@ function labelsXml(chart: ChartData, kind: SeriesKind, series?: Series): string 
   const flag = (name: string, on: boolean) => `<c:${name} val="${on ? 1 : 0}"/>`;
   return (
     `<c:dLbls>${labels.numberFormat ? numFmt(labels.numberFormat, false) : ""}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>` +
-    `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.textSize}" b="0">${color}${fonts}</a:defRPr></a:pPr><a:endParaRPr lang="ja-JP"/></a:p></c:txPr>` +
+    `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.textSize}" b="0">${color}${fonts}</a:defRPr></a:pPr><a:endParaRPr${attrs({ lang })}/></a:p></c:txPr>` +
     (position ? `<c:dLblPos val="${LABEL_POSITION[position]}"/>` : "") +
     flag("showLegendKey", !!labels.legendKey) +
     flag("showVal", labels.value) +
@@ -119,14 +121,14 @@ function labelsXml(chart: ChartData, kind: SeriesKind, series?: Series): string 
 }
 
 /** 1つの系列。要素の順序は種類ごとの CT_*Ser に従う。 */
-function seriesXml(chart: ChartData, s: Series, i: number, kind: SeriesKind): string {
+function seriesXml(chart: ChartData, s: Series, i: number, kind: SeriesKind, lang: string): string {
   const count = chart.categories.length + 1;
   const head = `<c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>Sheet1!$${column(i)}$1</c:f><c:strCache>${cache([s.name])}</c:strCache></c:strRef></c:tx>`;
   const categories = `<c:strRef><c:f>Sheet1!$A$2:$A$${count}</c:f><c:strCache>${cache(chart.categories)}</c:strCache></c:strRef>`;
   const values = `<c:numRef><c:f>Sheet1!$${column(i)}$2:$${column(i)}$${count}</c:f><c:numCache>${cache(s.values, true)}</c:numCache></c:numRef>`;
   const cat = `<c:cat>${categories}</c:cat>`,
     val = `<c:val>${values}</c:val>`;
-  const labels = labelsXml(chart, kind, s);
+  const labels = labelsXml(chart, kind, lang, s);
   switch (kind) {
     case "bar":
       // 負の値の棒は、指定がないとPowerPointが白抜きで描く。系列の色で塗る。
@@ -180,13 +182,14 @@ function seriesGroups(chart: ChartData) {
   return groups.filter((g) => g.series.length);
 }
 
-export function chartXml(chart: ChartData, workbookRelId = "rId1"): string {
+/** lang is the language of the chart's text: the document's language, from PptxGraphicFrameContext.lang. */
+export function chartXml(chart: ChartData, workbookRelId = "rId1", lang = DEFAULT_GENERATED_LANGUAGE): string {
   const groups = seriesGroups(chart);
   const horizontal = chart.direction === "horizontal";
   const percent = chart.grouping === "percentStacked";
   const groupXml = groups
     .map(({ kind, secondary, series }) => {
-      const ser = series.map(({ s, i }) => seriesXml(chart, s, i, kind)).join("") + labelsXml(chart, kind);
+      const ser = series.map(({ s, i }) => seriesXml(chart, s, i, kind, lang)).join("") + labelsXml(chart, kind, lang);
       const axes = secondary ? '<c:axId val="3"/><c:axId val="4"/>' : '<c:axId val="1"/><c:axId val="2"/>';
       // 重ね方はグラフの種類と同じ種類の系列に使う。複合グラフの他の種類は並べる。
       const grouping = kind === chart.kind && chart.grouping !== "clustered" ? chart.grouping : undefined;
@@ -219,7 +222,7 @@ export function chartXml(chart: ChartData, workbookRelId = "rId1"): string {
   // 縦に置く軸のラベルは、PowerPointの既定と同じく左へ90度回す。
   const axisTitle = (axis: Axis, position: string) =>
     axis?.title
-      ? `<c:title><c:tx><c:rich><a:bodyPr${position === "l" || position === "r" ? ' rot="-5400000" vert="horz"' : ""}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.textSize}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:r><a:rPr lang="ja-JP" sz="${CHART_STYLE.textSize}" b="0"/><a:t>${escapeText(axis.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+      ? `<c:title><c:tx><c:rich><a:bodyPr${position === "l" || position === "r" ? ' rot="-5400000" vert="horz"' : ""}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.textSize}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:r><a:rPr${attrs({ lang })} sz="${CHART_STYLE.textSize}" b="0"/><a:t>${escapeText(axis.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
       : "";
   const categoryAxis = (id: number, cross: number, position: string, deleted: boolean, axis?: Axis) =>
     `<c:catAx><c:axId val="${id}"/>${scaling(undefined)}<c:delete val="${deleted || axis?.hidden ? 1 : 0}"/><c:axPos val="${position}"/>${gridlines(!!axis?.gridlines)}${axisTitle(axis, position)}${numFmt("General", true)}${common}${gridLine}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>`;
@@ -254,7 +257,7 @@ export function chartXml(chart: ChartData, workbookRelId = "rId1"): string {
         });
   }
   const title = chart.title
-    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.titleSize}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:r><a:rPr lang="ja-JP" sz="${CHART_STYLE.titleSize}" b="0"/><a:t>${escapeText(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.titleSize}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:r><a:rPr${attrs({ lang })} sz="${CHART_STYLE.titleSize}" b="0"/><a:t>${escapeText(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : "";
   const legend = chart.legend ?? (round ? "right" : "bottom");
   const legendXml =
@@ -267,7 +270,7 @@ export function chartXml(chart: ChartData, workbookRelId = "rId1"): string {
     : style.modern === undefined
       ? `<c:style val="${style.legacy}"/>`
       : `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><mc:Choice Requires="c14"><c14:style val="${style.modern}"/></mc:Choice><mc:Fallback><c:style val="${style.legacy}"/></mc:Fallback></mc:AlternateContent>`;
-  return `${XML_DECL}<c:chartSpace xmlns:c="${C}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:lang val="ja-JP"/>${styleXml}<c:chart>${title}<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/><c:plotArea><c:layout/>${groupXml}${axisXml}</c:plotArea>${legendXml}<c:plotVisOnly val="1"/></c:chart>${textProperties(CHART_STYLE.textSize)}<c:externalData r:id="${workbookRelId}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+  return `${XML_DECL}<c:chartSpace xmlns:c="${C}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:lang${attrs({ val: lang })}/>${styleXml}<c:chart>${title}<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/><c:plotArea><c:layout/>${groupXml}${axisXml}</c:plotArea>${legendXml}<c:plotVisOnly val="1"/></c:chart>${textProperties(CHART_STYLE.textSize, lang)}<c:externalData r:id="${workbookRelId}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 }
 
 /** グラフのキャッシュと同じ値を編集用ワークブックへ保存する。 */

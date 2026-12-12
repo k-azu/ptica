@@ -97,50 +97,50 @@ function box(size: { cx: number; cy: number }, x: number, y: number, cx: number,
   return { x: Math.round(x * sx), y: Math.round(y * sy), cx: Math.round(cx * sx), cy: Math.round(cy * sy) };
 }
 
-function placeholderShape(id: number, name: string, ph: string, b: Box): string {
+function placeholderShape(id: number, name: string, ph: string, b: Box, lang: string): string {
   return (
     `<p:sp><p:nvSpPr><p:cNvPr${attrs({ id, name })}/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
     `<p:spPr><a:xfrm><a:off${attrs({ x: b.x, y: b.y })}/><a:ext${attrs({ cx: b.cx, cy: b.cy })}/></a:xfrm></p:spPr>` +
-    '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></p:txBody></p:sp>'
+    `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${attrs({ lang })}/></a:p></p:txBody></p:sp>`
   );
 }
 
 /** 原本のフッターと日付の枠。位置はPowerPointの16:9の既定。 */
-export function footerPlaceholders(kinds: readonly FooterKind[], size: { cx: number; cy: number }): string {
+export function footerPlaceholders(kinds: readonly FooterKind[], size: { cx: number; cy: number }, lang: string): string {
   return kinds
     .map((kind) =>
       kind === "date"
-        ? placeholderShape(10, "Date Placeholder", FOOTER_PLACEHOLDERS.date, box(size, 838200, 6356350, 2743200, 365125))
-        : placeholderShape(11, "Footer Placeholder", FOOTER_PLACEHOLDERS.footer, box(size, 4038600, 6356350, 4114800, 365125)),
+        ? placeholderShape(10, "Date Placeholder", FOOTER_PLACEHOLDERS.date, box(size, 838200, 6356350, 2743200, 365125), lang)
+        : placeholderShape(11, "Footer Placeholder", FOOTER_PLACEHOLDERS.footer, box(size, 4038600, 6356350, 4114800, 365125), lang),
     )
     .join("");
 }
 
 /** レイアウトのプレースホルダー（図形の XML）。 */
-export function layoutPlaceholders(kind: LayoutKind, size: { cx: number; cy: number }): string {
+export function layoutPlaceholders(kind: LayoutKind, size: { cx: number; cy: number }, lang: string): string {
   switch (kind) {
     case "blank":
       return "";
     case "title":
       return (
-        placeholderShape(2, "Title 1", '<p:ph type="ctrTitle"/>', box(size, 1524000, 1122363, 9144000, 2387600)) +
-        placeholderShape(3, "Subtitle 2", '<p:ph type="subTitle" idx="1"/>', box(size, 1524000, 3602038, 9144000, 1655762))
+        placeholderShape(2, "Title 1", '<p:ph type="ctrTitle"/>', box(size, 1524000, 1122363, 9144000, 2387600), lang) +
+        placeholderShape(3, "Subtitle 2", '<p:ph type="subTitle" idx="1"/>', box(size, 1524000, 3602038, 9144000, 1655762), lang)
       );
     case "obj":
       return (
-        placeholderShape(2, "Title 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563)) +
-        placeholderShape(3, "Content Placeholder 2", '<p:ph type="body" idx="1"/>', box(size, 838200, 1825625, 10515600, 4351338))
+        placeholderShape(2, "Title 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563), lang) +
+        placeholderShape(3, "Content Placeholder 2", '<p:ph type="body" idx="1"/>', box(size, 838200, 1825625, 10515600, 4351338), lang)
       );
     case "titleOnly":
-      return placeholderShape(2, "Title 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563));
+      return placeholderShape(2, "Title 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563), lang);
   }
 }
 
 /** マスターのタイトルと本文のプレースホルダー。レイアウトのプレースホルダーは種類で照合してこれを継承する。 */
-export function masterPlaceholders(size: { cx: number; cy: number }): string {
+export function masterPlaceholders(size: { cx: number; cy: number }, lang: string): string {
   return (
-    placeholderShape(2, "Title Placeholder 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563)) +
-    placeholderShape(3, "Text Placeholder 2", '<p:ph type="body" idx="1"/>', box(size, 838200, 1825625, 10515600, 4351338))
+    placeholderShape(2, "Title Placeholder 1", '<p:ph type="title"/>', box(size, 838200, 365125, 10515600, 1325563), lang) +
+    placeholderShape(3, "Text Placeholder 2", '<p:ph type="body" idx="1"/>', box(size, 838200, 1825625, 10515600, 4351338), lang)
   );
 }
 
@@ -148,11 +148,12 @@ export function layoutXml(
   kind: LayoutKind,
   size: { cx: number; cy: number },
   spTreeRoot: string,
-  footers: readonly FooterKind[] = [],
+  footers: readonly FooterKind[],
+  lang: string,
 ): string {
   return (
     `${XML_DECL}<p:sldLayout ${PML_NS}${attrs({ type: kind, preserve: "1" })}>` +
-    `<p:cSld${attrs({ name: LAYOUT_NAME[kind] })}><p:spTree>${spTreeRoot}${layoutPlaceholders(kind, size)}${footerPlaceholders(footers, size)}</p:spTree></p:cSld>` +
+    `<p:cSld${attrs({ name: LAYOUT_NAME[kind] })}><p:spTree>${spTreeRoot}${layoutPlaceholders(kind, size, lang)}${footerPlaceholders(footers, size, lang)}</p:spTree></p:cSld>` +
     "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>" +
     "</p:sldLayout>"
   );
