@@ -105,6 +105,37 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
   await move.waitFor({ state: "detached" });
 });
 
+test("moves over and deletes a grapheme cluster as one character", async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto(serverURL("playground"));
+  await clickEditorButton(page, "スライドを追加");
+  await clickEditorButton(page, "テキストを挿入");
+  const text = () =>
+    page.evaluate(() => {
+      const pg = window.playground;
+      const shape = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements[0] as ShapeElement;
+      return shape.text!.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
+    });
+  // An emoji ZWJ sequence, a flag, an ideographic variation sequence and a kana with a combining mark.
+  for (const cluster of ["\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", "\u{1F1EF}\u{1F1F5}", "\u845B\u{E0100}", "\u304B\u309A"]) {
+    await page.keyboard.insertText(`a${cluster}b`);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Backspace");
+    assert.equal(await text(), "ab", `Backspace deletes ${JSON.stringify(cluster)} whole`);
+    await page.keyboard.insertText(cluster);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Delete");
+    assert.equal(await text(), "ab", `Delete deletes ${JSON.stringify(cluster)} whole`);
+    await page.keyboard.insertText(cluster);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.insertText("c");
+    assert.equal(await text(), "acb", `Shift+ArrowRight selects ${JSON.stringify(cluster)} whole`);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+  }
+});
+
 test("text-entry-check", async ({ context }) => {
   const url = serverURL("playground");
 
