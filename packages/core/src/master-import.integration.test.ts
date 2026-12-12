@@ -87,9 +87,9 @@ it("選択したマスターと全レイアウトだけを独立コピーし、�
   expect(group.children[2]).toMatchObject({ connections: { start: { elementId: group.children[1]!.id, side: "right" } } });
   expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
   const after = editor.deck;
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(target);
-  expect(editor.redo().ok).toBe(true);
+  expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
   expect(editor.transact({ operations: importMasters(editor.deck, original, ["standard", "other"]).operations }).ok).toBe(true);
   expect(editor.deck.masters).toHaveLength(4);

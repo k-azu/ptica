@@ -2,11 +2,11 @@
 // 同じエラーになることを、IDの重なり・セクション・独自要素を含むランダムな変更で確かめる。
 import { describe, expect, it } from "vitest";
 import { applyOperation } from "./apply.ts";
+import type { CustomElement, Deck, Slide } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "./factory.ts";
 import { addStandardMaster } from "./masters.ts";
 import type { Operation } from "./operations.ts";
-import type { CustomElement, Deck, Slide } from "./schema.ts";
 import { addSection } from "./sections.ts";
 import { createTable } from "./table.ts";
 import { type Diagnostic, validateDeck, validateSlideChanges } from "./validate.ts";

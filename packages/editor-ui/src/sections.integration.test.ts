@@ -47,7 +47,7 @@ it("旧管理ボタンを廃止し、右クリックしたページから次の�
   ]);
   expect(root.querySelectorAll(".pg-section-header")).toHaveLength(4);
   expect(button(root, "セクション: 補足").textContent).toBe("補足（1）");
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
   context(slide(root, "s2"));
   expect(button(root, "このスライドからセクションを追加").disabled).toBe(true);
@@ -70,11 +70,11 @@ it("名前クリックは配下を選択し、矢印だけが折りたたむ。�
   expect(ui.canvas.editor.deck.slides).toHaveLength(6);
   expect(ui.canvas.editor.deck.sections).toHaveLength(2);
   expect(slide(root, "s2").hidden).toBe(false);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   context(header(root, "b"));
   button(root, "セクションとスライドを削除").click();
   expect(ui.canvas.editor.deck.slides.map((s) => s.id)).toEqual(["s0", "s1", "s4", "s5"]);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck.slides).toHaveLength(6);
 });
 
@@ -115,7 +115,7 @@ it("空セクションも文書順に表示し、折りたたんだセクショ�
   expect(ui.canvas.editor.deck.sections!.map((s) => s.id)).toEqual(["b", "b-before", "empty", "c"]);
   expect(slide(root, "s2").hidden).toBe(true);
   expect(root.querySelector("[data-drop], [data-dragging]")).toBeNull();
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
   drag(header(root, "empty"), "dragstart", 110);
   drag(header(root, "c"), "dragover", 380);

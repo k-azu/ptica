@@ -1038,9 +1038,9 @@ it("既定レイアウトの変更・追加を混ぜた操作列をUndo/Redoで�
       expect(editor.transact({ operations }).ok).toBe(true);
     }
     const after = editor.deck;
-    while (editor.canUndo) expect(editor.undo().ok).toBe(true);
+    while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(before);
-    while (editor.canRedo) expect(editor.redo().ok).toBe(true);
+    while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck).toEqual(after);
   }
 });
@@ -1202,9 +1202,9 @@ it("メタデータと本文・表構造・削除復元のランダム操作列�
       expect(editor.transact({ operations }).ok).toBe(true);
     }
     const final = editor.deck;
-    while (editor.canUndo) expect(editor.undo().ok).toBe(true);
+    while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(initial);
-    while (editor.canRedo) expect(editor.redo().ok).toBe(true);
+    while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck).toEqual(final);
   }
 });

@@ -96,7 +96,7 @@ it("MCPでも未使用マスターを配下ごと削除し、承認前は文書�
   expect(preview.masterLayouts).toHaveLength(6);
   expect(e.deck).toEqual(before);
   expect(tools.accept(id).ok).toBe(true);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
 });
 
@@ -136,7 +136,7 @@ it("原本・枠・セクションを1つの提案で作り、未承認原本を
   const read = JSON.parse(tools.execute("read_deck", {}).content);
   expect(read.designs.masters[0].theme.colors.accent1).toBe("123456");
   expect(e.deck.theme).toEqual(deck.theme);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(deck);
 });
 
@@ -165,7 +165,7 @@ it("LLMも文書の既定で追加し、明示指定と白紙を選べる", () =
   ]);
   expect(e.deck.slides).toEqual([]);
   expect(tools.accept(id).ok).toBe(true);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(createEmptyDeck());
 });
 

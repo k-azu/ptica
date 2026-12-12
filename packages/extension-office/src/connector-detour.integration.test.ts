@@ -53,9 +53,9 @@ it("途中の辺に迂回を追加し、その辺の編集・端点移動・接�
   expect(lineEndpoints(get())).toEqual({ start: lineEndpoints(original).start, end: { x: 5500000, y: 4500000 } });
   expect(connectorPathPoints(get())).toHaveLength(8);
   const after = editor.deck;
-  while (editor.canUndo) expect(editor.undo().ok).toBe(true);
+  while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(deck);
-  while (editor.canRedo) expect(editor.redo().ok).toBe(true);
+  while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
 });
 it("v5文書は形を保持して移行し、v5へ新しい経路を紛れ込ませない", async () => {

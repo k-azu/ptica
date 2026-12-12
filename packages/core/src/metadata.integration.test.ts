@@ -68,12 +68,12 @@ it.each(targets)("$kind の設定・置換・削除とUndo/Redoを行う", (targ
   expect(editor.transact({ operations: [{ type: "setMetadata", target, metadata: { other: false } }] }).ok).toBe(true);
   expect(editor.transact({ operations: [set(target, null)] }).ok).toBe(true);
   expect(editor.deck).toEqual(before);
-  expect(editor.undo().ok).toBe(true);
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
-  expect(editor.redo().ok).toBe(true);
+  expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
 });
 
@@ -237,7 +237,7 @@ it("セクションのメタデータとページ移動を同時に行っても�
   const operations: Operation[] = [set({ kind: "section", sectionId: "sec" }), { type: "moveSlide", slideId: "s2", index: 0 }];
   expect(editor.transact({ operations }).ok).toBe(true);
   expect(editor.deck.sections![0]).toMatchObject({ metadata, slideIds: ["s2", "s"] });
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
 });
 

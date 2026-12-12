@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Deck } from "./drawing-view.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,7 +11,6 @@ import {
   createTextRun,
 } from "./factory.ts";
 import { checkFonts, documentFonts, extendFontCatalog, type FontCatalog, findCatalogFont, standardFontCatalog } from "./font-catalog.ts";
-import type { Deck } from "./schema.ts";
 import { freezeSnapshot } from "./snapshot.ts";
 
 const named = (value: string) => ({ kind: "name" as const, value });

@@ -55,9 +55,9 @@ describe("ページ番号", () => {
     run(e, setPageNumbering(e.deck, { enabled: true }));
     expect(pageNumberElement(e.deck.slides[1]!)!.frame.x).toBe(123456);
     const final = e.deck;
-    while (e.canUndo) expect(e.undo().ok).toBe(true);
+    while (e.canUndo) expect(e.undo()?.ok).toBe(true);
     expect(e.deck).toEqual(original);
-    while (e.canRedo) expect(e.redo().ok).toBe(true);
+    while (e.canRedo) expect(e.redo()?.ok).toBe(true);
     expect(e.deck).toEqual(final);
   });
 
@@ -68,7 +68,7 @@ describe("ページ番号", () => {
     run(e, [{ type: "moveSlide", slideId: "body", index: 0 }]);
     expect(values(e.deck)).toEqual(["0", "1", "2"]);
     expect(e.deck.slides[0]!.elements[0]).toBe(before.slides[1]!.elements[0]);
-    expect(e.undo().ok).toBe(true);
+    expect(e.undo()?.ok).toBe(true);
     expect(e.deck).toEqual(before);
     run(e, addSlide(e.deck, "added", 1));
     expect(values(e.deck)).toEqual(["0", "1", "2", "3"]);
@@ -76,7 +76,7 @@ describe("ページ番号", () => {
     expect(values(e.deck)).toEqual(["0", "1", "2", "3", "4"]);
     run(e, [{ type: "deleteSlide", slideId: "cover" }]);
     expect(values(e.deck)).toEqual(["0", "1", "2", "3"]);
-    expect(e.undo().ok).toBe(true);
+    expect(e.undo()?.ok).toBe(true);
     expect(values(e.deck)).toEqual(["0", "1", "2", "3", "4"]);
   });
 
@@ -87,7 +87,7 @@ describe("ページ番号", () => {
       slot = pageNumberElement(before.slides[0]!)!;
     expect(e.transact({ operations: setPlainText(e.deck, slot.id, "勝手な番号") }).ok).toBe(false);
     run(e, [{ type: "formatText", elementId: slot.id, from: 0, to: 1, style: { bold: true } }]);
-    expect(e.undo().ok).toBe(true);
+    expect(e.undo()?.ok).toBe(true);
     expect(e.deck).toEqual(before);
     run(e, [{ type: "setElementProps", elementId: slot.id, props: { pageNumber: null } }]);
     run(e, setPlainText(e.deck, slot.id, "静的な文字"));

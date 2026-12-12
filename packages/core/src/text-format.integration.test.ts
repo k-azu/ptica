@@ -100,9 +100,9 @@ it("箇条書きの選択段落だけを移動し、本文・ぶら下げ・書�
   expect(ps.map((p) => p.level)).toEqual([1, 0, 0]);
   expect(ps[0]).toEqual({ ...getTextBody(deck, "t").paragraphs[0], level: 1, marginLeft: points(60) });
   const changed = e.deck;
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(deck);
-  expect(e.redo().ok).toBe(true);
+  expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(changed);
   expect(e.transact({ operations: changeListLevel(e.deck, target, -1) }).ok).toBe(true);
   expect(e.deck).toEqual(deck);
@@ -150,9 +150,9 @@ it("レイアウトの階層別書式へ追従し、文字の強調や個別サ�
     [1400, false],
   ]);
   const after = e.deck;
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  expect(e.redo().ok).toBe(true);
+  expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
 });
 

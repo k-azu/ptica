@@ -172,7 +172,7 @@ describe("独自要素を含む配置", () => {
     expect(editor.deck).toEqual(before);
     expect(tools.accept(body.proposalId!)).toEqual({ ok: true });
     expect(editor.deck.masters![0]!.elements.at(-1)).toMatchObject({ id: "x", type: "custom", extension: "test:note" });
-    expect(editor.undo().ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(before);
   });
 });

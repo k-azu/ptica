@@ -383,7 +383,7 @@ it.each([0, 1])("L字の辺%iのドラッグと初期化で両端を保ち、初
   expect(lineEndpoints(changed)).toEqual(lineEndpoints(original));
   expect(editor.transact({ operations: resetConnectorRoute(changed) }).ok).toBe(true);
   expect(editor.deck.slides[0]!.elements[0]).toEqual(original);
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(preview);
 });
 

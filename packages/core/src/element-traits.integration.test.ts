@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyOperation } from "./apply.ts";
+import type { CustomElement, Deck } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { documentIds, elementIds, elementTextBodies, mapElementTextBodies, ownedIds, supportsTransform } from "./element-traits.ts";
 import {
@@ -15,7 +16,6 @@ import {
 } from "./factory.ts";
 import { addStandardMaster } from "./masters.ts";
 import type { Operation } from "./operations.ts";
-import type { CustomElement, Deck } from "./schema.ts";
 import { addSection } from "./sections.ts";
 import { createTable } from "./table.ts";
 import { validateDeck } from "./validate.ts";

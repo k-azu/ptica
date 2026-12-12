@@ -4,12 +4,12 @@ import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { locateElement } from "./apply.ts";
 import { addConnector, lineConnectionSites, lineEndpoints } from "./connectors.ts";
+import type { CustomElement, Deck, ShapeElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { isConnectionTarget, supportsFlowLayout } from "./element-traits.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "./factory.ts";
 import { reflowSlide } from "./flow-layout.ts";
-import type { CustomElement, Deck, ShapeElement } from "./schema.ts";
 import { validateDeck } from "./validate.ts";
 
 const card = (id: string, x: number): CustomElement => ({

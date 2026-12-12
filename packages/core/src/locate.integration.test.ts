@@ -2,10 +2,10 @@
 // 入れ子のグループとランダムな編集の列で確かめる。
 import { describe, expect, it } from "vitest";
 import { applyOperation, type ElementLocation, locateElement } from "./apply.ts";
+import type { Deck, SlideElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "./factory.ts";
 import type { Operation } from "./operations.ts";
-import type { Deck, SlideElement } from "./schema.ts";
 
 /** 比較用の素朴な探索。索引を使わずに文書順で最初の要素を返す。 */
 function naive(deck: Deck, id: string): ElementLocation | undefined {

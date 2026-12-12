@@ -4,9 +4,9 @@ import { applyOperation, locateElement } from "./apply.ts";
 import { insertConnectorSegmentDetour } from "./connector-edit.ts";
 import { connectorPathPoints } from "./connector-path.ts";
 import { addConnector, connectionOperations, lineConnectionSites, lineEndpoints, moveLineEnd } from "./connectors.ts";
+import type { Deck, ShapeElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "./factory.ts";
-import type { Deck, ShapeElement } from "./schema.ts";
 
 function setup(): Deck {
   const deck = createEmptyDeck();
