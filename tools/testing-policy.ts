@@ -44,6 +44,10 @@ export const suites = {
       },
       { evidence: "Released editor objects against heap retention assertions", args: ["core-retention-check"], guardSeconds: 180 },
       { evidence: "Scripted references exercise the MCP usability tasks and their graders in Chromium", args: ["mcp-eval", "--reference"] },
+      {
+        evidence: "Scripted references satisfy the Japanese requests and their graders",
+        args: ["mcp-eval", "--reference", "--language", "ja"],
+      },
     ],
   },
   host: {
@@ -77,7 +81,10 @@ export const suites = {
   "mcp-usability": {
     environment: "Live model",
     checks: [
-      { evidence: "A real model selects, edits, verifies and continues work on synthetic slide documents through MCP", args: ["mcp-eval"] },
+      {
+        evidence: "A real model selects, edits, verifies and continues work on synthetic slide documents through MCP, three times per task",
+        args: ["mcp-eval", "--repeat", "3"],
+      },
     ],
   },
   imports: {

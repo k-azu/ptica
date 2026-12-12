@@ -1,8 +1,11 @@
 // Grade a new briefing page by the editable objects and template geometry visible to its author.
 import { isDeepStrictEqual } from "node:util";
 import { createDeck, type Deck, points, type SlideElement } from "@ptica/extension-office/model";
-export const briefingRequest =
-  "Append a slide titled “Service handover” using the existing “Briefing” layout and its title placeholder. In the body area put two separate, equally wide, side-by-side editable text boxes. The left should read “Owner” then “Service desk” on the next line, and the right “Deadline” then “Friday”. Keep the existing pages and template unchanged.";
+import { type Language, phrases } from "./language.ts";
+export const briefingRequest = {
+  en: "Append a slide titled “Service handover” using the existing “Briefing” layout and its title placeholder. In the body area put two separate, equally wide, side-by-side editable text boxes. The left should read “Owner” then “Service desk” on the next line, and the right “Deadline” then “Friday”. Keep the existing pages and template unchanged.",
+  ja: "既存の「Briefing」レイアウトとそのタイトルのプレースホルダーを使って、「サービスの引き継ぎ」というタイトルのスライドを末尾に追加してください。本文の領域には、同じ幅で左右に並んだ、編集できる2つのテキストボックスを別々に置いてください。左は「担当」、次の行に「サービスデスク」、右は「期限」、次の行に「金曜日」とします。既存のページとテンプレートは変えないでください。",
+};
 export function addBriefingTemplate(deck: Deck) {
   const standard = createDeck();
   const layout = standard.masterLayouts![0]!;
@@ -18,7 +21,8 @@ function lines(el: SlideElement) {
     ? el.text.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n")
     : "";
 }
-export function gradeBriefing(before: Deck, after: Deck): string[] {
+export function gradeBriefing(before: Deck, after: Deck, language: Language = "en"): string[] {
+  const words = phrases[language];
   const slide = after.slides.at(-1);
   if (
     !slide ||
@@ -35,12 +39,12 @@ export function gradeBriefing(before: Deck, after: Deck): string[] {
     !title ||
     title.placeholder?.sourceId !== templateTitle.id ||
     !isDeepStrictEqual(title.frame, templateTitle.frame) ||
-    lines(title) !== "Service handover"
+    lines(title) !== words.briefingTitle
   )
     return ["Use the Briefing title placeholder with its inherited position."];
   const region = layout.elements.find((e) => e.placeholder?.kind === "body")!.frame;
-  const left = slide.elements.find((e) => lines(e) === "Owner\nService desk");
-  const right = slide.elements.find((e) => lines(e) === "Deadline\nFriday");
+  const left = slide.elements.find((e) => lines(e) === words.briefingLeft);
+  const right = slide.elements.find((e) => lines(e) === words.briefingRight);
   if (!left || !right) return ["Both editable sections must have the requested text and line breaks."];
   if (slide.elements.some((e) => e !== left && e !== right && e !== title && !(e.placeholder && !lines(e))))
     return ["The page has extra content."];

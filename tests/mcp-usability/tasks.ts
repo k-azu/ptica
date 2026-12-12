@@ -13,20 +13,33 @@ import {
   points,
 } from "@ptica/extension-office/model";
 
+import { type Language, phrases } from "./language.ts";
 import { gradeOverflow, overflowRequest } from "./overflow.ts";
 import { gradeWorkflow, prepareFixture, workflowRequests } from "./workflows.ts";
 
+/** The user request of each task, in each language. */
 export const requests = {
-  "native-chart":
-    'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Make the title and all four month labels visible and readable. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
-  "concurrent-notes":
-    'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
-  "repair-overflow": overflowRequest,
-  ...workflowRequests,
-};
-export type Task = keyof typeof requests;
+  en: {
+    "native-chart":
+      'Add an editable PowerPoint bar chart below the heading on the Support volume slide. Make the title and all four month labels visible and readable. Title it "Monthly inquiries" and use January 120, February 135, March 160 and April 150. Keep the rest of the deck unchanged.',
+    "concurrent-notes":
+      'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
+    "repair-overflow": overflowRequest.en,
+    ...workflowRequests.en,
+  },
+  ja: {
+    "native-chart":
+      "Support volume のスライドで、見出しの下に PowerPoint で編集できる棒グラフを追加してください。タイトルと4つの月のラベルがすべて見えて読めるようにしてください。タイトルは「月別の問い合わせ」とし、値は1月 120、2月 135、3月 160、4月 150 です。資料のほかの部分は変えないでください。",
+    "concurrent-notes":
+      "Support volume のスライドの発表者ノートの末尾に「7月に再確認する。」を追記してください。既存のノートはすべて残し、スライド自体は変えないでください。",
+    "repair-overflow": overflowRequest.ja,
+    ...workflowRequests.ja,
+  },
+} as const satisfies Record<Language, Record<string, string>>;
+export type Task = keyof (typeof requests)["en"];
+export const tasks = Object.keys(requests.en) as Task[];
 export const humanNote = "Owner: service team.";
-export const requestedNote = "Review again in July.";
+export const requestedNote = phrases.en.note;
 
 export function fixture(task: Task = "native-chart"): Deck {
   const heading = (id: string, title: string) =>
@@ -46,9 +59,10 @@ export function fixture(task: Task = "native-chart"): Deck {
 }
 
 // Compare the entire deck, allowing only the requested chart or notes change.
-export function grade(task: Task, before: Deck, after: Deck): string[] {
+export function grade(task: Task, before: Deck, after: Deck, language: Language = "en"): string[] {
+  const words = phrases[language];
   if (task === "repair-overflow") return gradeOverflow(before, after);
-  if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after);
+  if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after, language);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];
   const original = before.slides[0]!;
@@ -56,7 +70,8 @@ export function grade(task: Task, before: Deck, after: Deck): string[] {
   if (task === "concurrent-notes") {
     if (!original.notes?.includes(humanNote)) return ["The concurrent human edit was not exercised."];
     const suffix = slide.notes?.slice(original.notes.length) ?? "";
-    if (!slide.notes?.startsWith(original.notes) || !/^\s/.test(suffix) || suffix.trim() !== requestedNote)
+    // A Japanese sentence may follow the English notes directly.
+    if (!slide.notes?.startsWith(original.notes) || (language === "en" && !/^\s/.test(suffix)) || suffix.trim() !== words.note)
       return ["The notes must retain the human edit and append the requested sentence."];
     expected.slides[0]!.notes = slide.notes;
   } else {
@@ -66,8 +81,8 @@ export function grade(task: Task, before: Deck, after: Deck): string[] {
     const { data, frame } = chart;
     if (
       data.kind !== "bar" ||
-      data.title !== "Monthly inquiries" ||
-      !isDeepStrictEqual(data.categories, ["January", "February", "March", "April"]) ||
+      data.title !== words.chartTitle ||
+      !isDeepStrictEqual(data.categories, words.months) ||
       data.series.length !== 1 ||
       !isDeepStrictEqual(data.series[0]?.values, [120, 135, 160, 150])
     )
