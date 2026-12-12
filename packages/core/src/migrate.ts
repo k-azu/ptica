@@ -83,6 +83,11 @@ function xmlTexts(value: unknown): void {
   if (!value || typeof value !== "object") return;
   const item = value as Record<string, unknown>;
   for (const [key, child] of Object.entries(item)) {
+    // A custom element names its text slots, so a slot named "metadata" or "uri" holds text like any other.
+    if (key === "textSlots" && "dataVersion" in item && child && typeof child === "object") {
+      for (const body of Object.values(child)) xmlTexts(body);
+      continue;
+    }
     if (key === "metadata" || key === "uri" || ("dataVersion" in item && (key === "data" || key === "fallback"))) continue;
     if (typeof child === "string") item[key] = toXmlText(child);
     else xmlTexts(child);

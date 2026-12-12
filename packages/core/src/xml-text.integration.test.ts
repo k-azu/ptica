@@ -61,6 +61,32 @@ describe("v9 strings", () => {
     expect(text.type === "shape" && text.text?.paragraphs[0]?.inlines[0]).toMatchObject({ style: { lang: "e\uFFFD" } });
   });
 
+  it("migrates every text slot of a custom element, whatever its name, and keeps image URIs", () => {
+    const deck = v8Deck();
+    const slot = () => createTextBody([createParagraph([createTextRun("a\uD800b")])]);
+    deck.slides[0]!.elements.push({
+      type: "custom",
+      id: "card",
+      name: "Card",
+      role: "none",
+      description: "",
+      frame: createFrame(0, 0, 1000, 1000),
+      extension: "test:slots",
+      dataVersion: 1,
+      data: { note: "keep\u0001" },
+      references: { assets: {}, elements: {} },
+      textSlots: { title: slot(), uri: slot(), metadata: slot() },
+    });
+    deck.assets.push({ id: "img", kind: "image", mimeType: "image/png", uri: "asset:a\u0001", pixelWidth: 1, pixelHeight: 1 });
+    const migrated = migrateDeck(deck);
+    const card = migrated.slides[0]!.elements[1]!;
+    if (card.type !== "custom") throw new Error("The card stays a custom element.");
+    for (const name of ["title", "uri", "metadata"])
+      expect(card.textSlots?.[name]?.paragraphs[0]?.inlines[0], name).toMatchObject({ text: "a\uFFFDb" });
+    expect(card.data).toEqual({ note: "keep\u0001" });
+    expect(migrated.assets.find((a) => a.id === "img")?.uri).toBe("asset:a\u0001");
+  });
+
   it.each([".", ".."])("rejects a v8 document with the image ID %j, which cannot name a file", (id) => {
     const deck = v8Deck();
     deck.assets.push({ id, kind: "image", mimeType: "image/png", uri: "asset:x", pixelWidth: 1, pixelHeight: 1 });
