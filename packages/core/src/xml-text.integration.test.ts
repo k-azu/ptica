@@ -35,14 +35,30 @@ describe("v9 strings", () => {
     expect(deck.schemaVersion).toBe(SCHEMA_VERSION);
     const slide = deck.slides[0]!;
     const box = slide.elements[0]!;
-    expect(box.name).toBe("Box");
+    expect(box.name).toBe("Box\uFFFD");
     expect(box.description).toBe("Alt\uFFFD text");
     expect(box.type === "shape" && box.text?.paragraphs[0]?.inlines[0]).toMatchObject({ text: "Hi\uFFFD" });
-    expect(slide.notes).toBe("onetwo\tthree\nfour\r\n");
-    expect(deck.sections?.[0]?.name).toBe("Part 1");
-    expect(deck.theme.name).toBe("Brand");
+    expect(slide.notes).toBe("one\uFFFDtwo\tthree\nfour\r\n");
+    expect(deck.sections?.[0]?.name).toBe("Part\uFFFD 1");
+    expect(deck.theme.name).toBe("Brand\uFFFD");
     // Metadata is not written to PPTX as text, so the host's data stays as it was.
     expect(box.metadata).toEqual({ host: { note: "keep\u0001" } });
+  });
+
+  // v8 accepted these strings: they meet their length limits, and v8 had no character pattern.
+  it("opens a v8 document whose required strings consist of excluded characters", () => {
+    const deck = v8Deck();
+    deck.sections = [{ id: "sec", name: "\u0001", slideIds: ["s"] }];
+    deck.theme.fonts.major.latin = "\u0001";
+    const box = deck.slides[0]!.elements[0]!;
+    if (box.type !== "shape" || !box.text) throw new Error("The fixture has a text box.");
+    const run = createTextRun("Hi");
+    box.text.paragraphs[0]!.inlines[0] = { ...run, style: { ...run.style, lang: "e\u0001" } };
+    const migrated = migrateDeck(deck);
+    expect(migrated.sections?.[0]?.name).toBe("\uFFFD");
+    expect(migrated.theme.fonts.major.latin).toBe("\uFFFD");
+    const text = migrated.slides[0]!.elements[0]!;
+    expect(text.type === "shape" && text.text?.paragraphs[0]?.inlines[0]).toMatchObject({ style: { lang: "e\uFFFD" } });
   });
 
   it.each([".", ".."])("rejects a v8 document with the image ID %j, which cannot name a file", (id) => {

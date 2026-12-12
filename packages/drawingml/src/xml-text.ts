@@ -12,16 +12,18 @@ export function xmlText(options: Omit<TStringOptions, "pattern"> = {}) {
   return Type.String({ ...options, pattern: XML_TEXT_PATTERN });
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to remove.
-const INVALID_XML_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
-/** U+FFFD, which a UTF-8 encoder writes for a lone surrogate. */
+/** The characters that XML 1.0 cannot represent, and lone surrogates. */
+const INVALID_XML_CHARACTERS =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to replace.
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/** U+FFFD, which a UTF-8 encoder also writes for a lone surrogate. */
 const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
- * Remove the characters that XML 1.0 cannot represent and replace each lone surrogate with U+FFFD, as a UTF-8
- * encoder would. Converts text from documents written before the schema excluded them.
+ * Replace each character that XML 1.0 cannot represent, and each lone surrogate, with U+FFFD. Converts text from
+ * documents written before the schema excluded them. Each replaced character and U+FFFD are one code unit and one code
+ * point, so the text keeps its length and still meets the length limits it met before.
  */
 export function toXmlText(text: string): string {
-  return text.replace(INVALID_XML_CHARACTERS, "").replace(LONE_SURROGATE, REPLACEMENT_CHARACTER);
+  return text.replace(INVALID_XML_CHARACTERS, REPLACEMENT_CHARACTER);
 }

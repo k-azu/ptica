@@ -75,8 +75,9 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
 }
 
 /**
- * Since v9, the strings of a document exclude the characters XML 1.0 cannot represent and lone surrogates, so remove
- * them from older documents. Extension data, metadata and image URIs are not written to PPTX as text and keep theirs.
+ * Since v9, the strings of a document exclude the characters XML 1.0 cannot represent and lone surrogates, so replace
+ * them with U+FFFD in older documents. Removing them could leave a required name empty. Extension data, metadata and
+ * image URIs are not written to PPTX as text and keep theirs.
  */
 function xmlTexts(value: unknown): void {
   if (!value || typeof value !== "object") return;

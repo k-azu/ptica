@@ -75,7 +75,8 @@ function run(bytes: Uint8Array): Outcome {
       slides: result.deck.slides.length,
       elements: result.deck.slides.reduce((n, s) => n + count(s.elements), 0),
       diagnostics: Object.fromEntries(Object.entries(diagnostics).sort(([a], [b]) => a.localeCompare(b))),
-      content: hash(json),
+      // Every import writes the same schema version, so a schema change that keeps the content keeps the digest.
+      content: hash(JSON.stringify({ ...result.deck, schemaVersion: undefined })),
     };
   } catch (error) {
     if (error instanceof PptxImportError) return { result: error.code };
