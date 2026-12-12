@@ -43,37 +43,39 @@ export class CanvasMenu {
       run: () => this._c.editStructure(run, label),
     });
     const items: (MenuItem | null)[] = [
-      { label: "元に戻す", disabled: !this._c.editor.canUndo, run: () => this._c.undo() },
-      { label: "やり直し", disabled: !this._c.editor.canRedo, run: () => this._c.redo() },
+      { id: "undo", label: "元に戻す", disabled: !this._c.editor.canUndo, run: () => this._c.undo() },
+      { id: "redo", label: "やり直し", disabled: !this._c.editor.canRedo, run: () => this._c.redo() },
       null,
-      { label: "要素を切り取り", disabled: !ids.length, run: () => this._c.clipboard.copySelection(true) },
-      { label: "要素をコピー", disabled: !ids.length, run: () => this._c.clipboard.copySelection() },
-      { label: "画像としてコピー", disabled: !ids.length, run: () => this._c.clipboard.copyImage("selection") },
+      { id: "cut", label: "要素を切り取り", disabled: !ids.length, run: () => this._c.clipboard.copySelection(true) },
+      { id: "copy", label: "要素をコピー", disabled: !ids.length, run: () => this._c.clipboard.copySelection() },
+      { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._c.clipboard.copyImage("selection") },
       {
+        id: "paste",
         label: "要素を貼り付け",
         disabled: !this._c.clipboard.elementClipboard || !slide,
         run: () => this._c.clipboard.pasteElements(this._c.clipboard.elementClipboard!),
       },
-      action("要素を複製", () => duplicateElements(this._c.editor.deck, ids), !ids.length),
-      action("要素を削除", () => ids.map((elementId) => ({ type: "deleteElement", elementId })), !ids.length),
-      { label: "すべて選択", disabled: !slide?.elements.length, run: () => this._c.select(slide!.elements.map((el) => el.id)) },
+      { id: "duplicate", ...action("要素を複製", () => duplicateElements(this._c.editor.deck, ids), !ids.length) },
+      { id: "delete", ...action("要素を削除", () => ids.map((elementId) => ({ type: "deleteElement", elementId })), !ids.length) },
+      {
+        id: "select-all",
+        label: "すべて選択",
+        disabled: !slide?.elements.length,
+        run: () => this._c.select(slide!.elements.map((el) => el.id)),
+      },
     ];
-    const chrome = this._h.chrome();
     if (!ids.length)
       return [
         ...items,
         null,
-        { label: "テキストを挿入", run: () => this._c.insertBasic("text") },
-        ...(chrome.openShapeGallery ? [{ label: "図形を挿入", run: () => chrome.openShapeGallery?.() }] : []),
-        { label: "画像を挿入", run: () => this._c.chooseImage() },
-        { label: "表を挿入", run: () => this._c.insertTable() },
-        ...(chrome.openSlideSettings
-          ? [{ label: "スライドの設定（レイアウト・背景・配色・ページ番号）", run: () => chrome.openSlideSettings?.() }]
-          : []),
+        { id: "insert-text", label: "テキストを挿入", run: () => this._c.insertBasic("text") },
+        { id: "insert-image", label: "画像を挿入", run: () => this._c.chooseImage() },
+        { id: "insert-table", label: "表を挿入", run: () => this._c.insertTable() },
       ];
     items.push(
       null,
       {
+        id: "order",
         label: "重なり順",
         children: [
           action("最前面へ", () => reorderElements(this._c.editor.deck, ids, "front")),
@@ -83,6 +85,7 @@ export class CanvasMenu {
         ],
       },
       {
+        id: "align",
         label: "整列",
         children: [
           ...(
@@ -101,23 +104,38 @@ export class CanvasMenu {
           action("上下に等間隔", () => distribute(this._c.editor.deck, ids, "vertical"), ids.length < 3),
         ],
       },
-      action("グループ化", () => groupElements(this._c.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
-      action("グループ解除", () => ungroupElements(this._c.editor.deck, ids), !elements.every((el) => el.type === "group")),
+      {
+        id: "group",
+        ...action("グループ化", () => groupElements(this._c.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
+      },
+      {
+        id: "ungroup",
+        ...action("グループ解除", () => ungroupElements(this._c.editor.deck, ids), !elements.every((el) => el.type === "group")),
+      },
     );
     if (elements.length === 2 && elements.every(isConnectionTarget))
       items.push(
-        action("図形を矢印で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
-        action("自動折れ線で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto")),
+        {
+          id: "connect",
+          ...action("図形を矢印で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
+        },
+        {
+          id: "connect-auto",
+          ...action("自動折れ線で接続", () =>
+            addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto"),
+          ),
+        },
       );
     if (single?.type === "shape" && single.pageNumber)
-      items.push(
-        ...(chrome.openSlideSettings ? [{ label: "ページ番号の設定", run: () => chrome.openSlideSettings?.("page-numbering") }] : []),
-        action("通常の文字に変換", () => [{ type: "setElementProps", elementId: single.id, props: { pageNumber: null } }]),
-      );
+      items.push({
+        id: "page-number-to-text",
+        ...action("通常の文字に変換", () => [{ type: "setElementProps", elementId: single.id, props: { pageNumber: null } }]),
+      });
     if (single?.type === "shape" && single.text && !single.pageNumber)
-      items.push({ label: "テキストを編集", run: () => this._c.startEditing(single.id) });
+      items.push({ id: "edit-text", label: "テキストを編集", run: () => this._c.startEditing(single.id) });
     if (single?.type === "image")
       items.push({
+        id: "image",
         label: "画像",
         children: [
           { label: "画像を差し替え", run: () => this._c.chooseImage(single.id) },
@@ -181,9 +199,8 @@ export class CanvasMenu {
             action(`${label}を削除`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index, "delete"), count <= 1),
           );
       }
-      items.push({ label: "表・セル", children });
+      items.push({ id: "table", label: "表・セル", children });
     }
-    if (chrome.openFormatPanel) items.push({ label: "書式を設定", run: () => chrome.openFormatPanel?.() });
     return items;
   }
 

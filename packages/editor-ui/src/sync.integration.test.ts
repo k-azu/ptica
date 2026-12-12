@@ -130,9 +130,10 @@ describe("ホスト文書の同期", () => {
     const received = JSON.parse(JSON.stringify(ui.canvas.editor.deck));
     received.slides[1].elements[0].frame.x = 200000;
     const visited: string[] = [];
-    ui.canvas.subscribe(() => visited.push(slide.dataset.slideId!));
+    ui.canvas.subscribe((change) => visited.push(`${change.kind}:${slide.dataset.slideId}`));
     ui.replaceDocument(received, { asset: new Uint8Array([1, 2, 3]) }, { preserveView: true });
-    expect(visited).toEqual(["second"]);
+    // Subscribers never see the first page or the old document drawn in between.
+    expect(visited).toEqual(["replace:second", "view:second"]);
     expect(ui.canvas.slideIndex).toBe(1);
     expect(ui.canvas.selection).toEqual(["shape"]);
     expect(slide.querySelector("img")).toBe(image);

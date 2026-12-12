@@ -220,6 +220,62 @@ it("既定の右クリックメニューを変更・無効化できる", () => {
   expect(disabled.root.querySelector('[role="menuitem"]')).toBeNull();
 });
 
+it("lets a host place its menu items next to default items by id", () => {
+  const { root } = mount({
+    contextMenu: (items) => {
+      const index = items.findIndex((item) => item?.id === "insert-text");
+      return [...items.slice(0, index + 1), { id: "insert-chart", label: "Insert chart" }, ...items.slice(index + 1)];
+    },
+  });
+  const labels = openMenu(root);
+  const at = labels.indexOf("テキストを挿入");
+  expect(labels.slice(at, at + 3)).toEqual(["テキストを挿入", "Insert chart", "画像を挿入"]);
+});
+
+it("tells subscribers about zoom, replaced documents, proposals and find matches", () => {
+  const { canvas } = mount({});
+  const changes: CanvasChange[] = [];
+  canvas.subscribe((change) => changes.push(change));
+  canvas.setZoom(2);
+  expect(changes.at(-1)).toEqual({ kind: "layout" });
+  expect(canvas.zoom).toBe(2);
+  changes.length = 0;
+  const deck = sample();
+  deck.slides[0]!.notes = "speaker note";
+  canvas.setDocument(createDocumentEditor(deck, { document }), {}, { preserveView: true });
+  expect(changes).toEqual([
+    { kind: "replace", preserveView: true, imagesChanged: false },
+    { kind: "view", orderOnly: false, dragging: false },
+  ]);
+  changes.length = 0;
+  const proposal = canvas.editor.propose({
+    baseVersion: canvas.editor.version,
+    operations: [{ type: "setElementProps", elementId: "a", props: { name: "Proposal" } }],
+  });
+  canvas.showProposal({ id: "p", label: "Proposal", proposal });
+  expect(changes[0]).toEqual({ kind: "proposal", id: "p" });
+  expect(changes.at(-1)).toEqual({ kind: "view", orderOnly: false, dragging: false });
+  canvas.showProposal(null);
+  changes.length = 0;
+  canvas.find.search("speaker", {});
+  expect(changes.filter((change) => change.kind === "find-match")).toEqual([{ kind: "find-match", notes: true }]);
+});
+
+it("leaves room below the slide for host UI that covers the canvas", () => {
+  const { root, canvas } = mount({});
+  const space = root.querySelector<HTMLElement>(".pg-stage")!.firstElementChild as HTMLElement;
+  const before = Number.parseFloat(space.style.marginBottom);
+  const changes: CanvasChange[] = [];
+  canvas.subscribe((change) => changes.push(change));
+  canvas.setViewportInsets({ bottom: 120 });
+  expect(Number.parseFloat(space.style.marginBottom)).toBe(before + 120);
+  expect(changes).toEqual([{ kind: "layout" }]);
+  // A redraw keeps the inset.
+  canvas.refresh();
+  expect(Number.parseFloat(space.style.marginBottom)).toBe(before + 120);
+  expect(() => canvas.setViewportInsets({ bottom: -1 })).toThrow("A viewport inset must be");
+});
+
 it("標準の検索パネルを出さないとCtrl+Fをホストへ渡す", () => {
   const { root } = mount({ findPanel: false });
   expect(root.querySelector(".pg-find")).toBeNull();
