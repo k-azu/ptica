@@ -53,6 +53,7 @@ export interface TextEditingOptions {
 
 /** IME の変換に伴う入力。ブラウザに任せ、確定時にまとめて反映する。 */
 const COMPOSITION_INPUT = new Set(["insertCompositionText", "deleteCompositionText", "insertFromComposition"]);
+const GRAPHEMES = new Intl.Segmenter("und", { granularity: "grapheme" });
 
 export class TextEditing {
   readonly elementId: string;
@@ -448,17 +449,19 @@ export class TextEditing {
     if (e.defaultPrevented) e.stopPropagation();
   };
 
-  /** pos から dir の向きに1文字分の範囲（サロゲートペアは2つで1文字）。 */
+  /**
+   * The range of one user-perceived character from pos in the direction dir: a grapheme cluster, so that an emoji sequence,
+   * a flag, a character with its variation selector (such as an IVS) or a base with combining marks moves and deletes whole.
+   */
   #charRange(pos: number, dir: -1 | 1): [number, number] {
     const text = this.#plainText();
     if (dir < 0) {
       if (pos <= 0) return [0, 0];
-      const step = /[\uDC00-\uDFFF]/.test(text[pos - 1] ?? "") && pos >= 2 ? 2 : 1;
-      return [pos - step, pos];
+      return [GRAPHEMES.segment(text).containing(pos - 1)?.index ?? pos - 1, pos];
     }
     if (pos >= text.length) return [pos, pos];
-    const step = /[\uD800-\uDBFF]/.test(text[pos] ?? "") && pos + 1 < text.length ? 2 : 1;
-    return [pos, pos + step];
+    const cluster = GRAPHEMES.segment(text).containing(pos);
+    return [pos, cluster ? cluster.index + cluster.segment.length : pos + 1];
   }
 
   #moveCaret(dir: -1 | 1, extend: boolean): void {
@@ -607,8 +610,8 @@ export class TextEditing {
     const from = Math.min(this.selection.anchor, this.selection.focus);
     const to = Math.max(this.selection.anchor, this.selection.focus);
     if (from !== to) return [from, to];
-    if (e.inputType === "deleteContentBackward") return [Math.max(from - 1, 0), from];
-    if (e.inputType === "deleteContentForward") return [from, from + 1];
+    if (e.inputType === "deleteContentBackward") return this.#charRange(from, -1);
+    if (e.inputType === "deleteContentForward") return this.#charRange(from, 1);
     return [from, to];
   }
 
