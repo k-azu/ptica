@@ -552,6 +552,36 @@ describe("keys handled on the document positions", () => {
     expect(getTextBody(editor.deck, "t").vertical).toBe(vertical);
   });
 
+  it.each([
+    ["an emoji ZWJ sequence", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"],
+    ["a flag", "\u{1F1EF}\u{1F1F5}"],
+    ["an ideographic variation sequence", "\u845B\u{E0100}"],
+    ["a kana with a combining mark", "\u304B\u309A"],
+    ["a keycap", "1\uFE0F\u20E3"],
+    ["an emoji with a skin tone", "\u{1F44D}\u{1F3FD}"],
+  ])("moves over and deletes %s as one character", (_, cluster) => {
+    input("insertText", `${cluster}${cluster}`);
+    const end = 3 + cluster.length * 2;
+    expect(session.selection).toEqual({ anchor: end, focus: end });
+    key("ArrowLeft");
+    expect(session.selection).toEqual({ anchor: end - cluster.length, focus: end - cluster.length });
+    key("ArrowRight", { shiftKey: true });
+    expect(session.selection).toEqual({ anchor: end - cluster.length, focus: end });
+    key("ArrowLeft");
+    key("Backspace");
+    expect(text()).toBe(`あいう${cluster}`);
+    key("Delete");
+    expect(text()).toBe("あいう");
+    // Without a target range from the browser, an input event also deletes the whole cluster.
+    input("insertText", cluster);
+    input("deleteContentBackward");
+    expect(text()).toBe("あいう");
+    input("insertText", cluster);
+    session.selection = { anchor: 3, focus: 3 };
+    input("deleteContentForward");
+    expect(text()).toBe("あいう");
+  });
+
   it("moves and extends the caret with arrow keys, and deletes one character (a surrogate pair at once)", () => {
     input("insertText", "𩸽。");
     expect(text()).toBe("あいう𩸽。");
