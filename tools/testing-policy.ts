@@ -133,6 +133,8 @@ export const suites = {
 const root = resolve(import.meta.dirname, "..");
 const groups: Record<string, Suite> = suites;
 export const ciSuites = Object.keys(groups).filter((id) => groups[id]!.environment === "CI");
+/** The suites that .github/workflows/pinned-inputs.yml runs each week. They download pinned inputs or generate them offline. */
+export const scheduledSuites = Object.keys(groups).filter((id) => groups[id]!.environment === "Pinned inputs");
 
 export function pptxSnapshot(pattern: string, cwd = root): Map<string, string> {
   return new Map(
