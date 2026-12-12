@@ -11,6 +11,7 @@ import {
   type Deck,
   type Slide,
 } from "@ptica/extension-office/model";
+import { ToolError } from "@ptica/host-tools";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
@@ -119,6 +120,12 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     const editable = frame.locator('[contenteditable="true"]');
     await editable.focus();
     await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+    // A tool does not read the document while text is being composed, and its error says why in English with a code.
+    await assert.rejects(
+      call("read_deck"),
+      (error: unknown) =>
+        error instanceof ToolError && error.body.code === "editor-composing" && /^The editor is composing text/.test(error.body.error),
+    );
     await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
     await sleep(1200);
     assert.equal(await notes(), "有効な間の変更", "IME変換中は保存を延期する");
