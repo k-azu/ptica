@@ -65,7 +65,9 @@ export function reviewProposal(pending: readonly string[], answer: string) {
     .replace(/^(`|\*\*)(.+)\1$/, "$2");
   if (last && /^p\d+$/.test(last)) return pending.includes(last) ? last : undefined;
   const mentions = [...new Set(answer.match(/\bp\d+\b/g) ?? [])];
-  if (mentions.length) return mentions.length === 1 && pending.includes(mentions[0]!) ? mentions[0] : undefined;
+  // Only pending proposals can be reviewed. The request itself may name a draft that has been replaced since, or an approved one.
+  const reviewable = mentions.filter((id) => pending.includes(id));
+  if (mentions.length) return reviewable.length === 1 ? reviewable[0] : undefined;
   return pending.length === 1 ? pending[0] : undefined;
 }
 

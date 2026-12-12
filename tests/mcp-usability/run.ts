@@ -180,6 +180,7 @@ async function trial(
     });
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     let answer: string;
+    const answers: string[] = [];
     const act = async (context: { approved?: string; draft?: string }) => {
       if (context.approved) {
         prompts.push({ instructions, request: actorRequest(task, context, condition.language) });
@@ -187,6 +188,7 @@ async function trial(
       }
       const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
       if (turn.usage) usage.push(turn.usage);
+      answers.push(turn.answer);
       return turn.answer;
     };
     actorStarted = performance.now();
@@ -248,6 +250,7 @@ async function trial(
         ? { approvedProposal: approved ?? null, renderedApproval: calls.some((c) => c.event === "rendered-approval") }
         : {}),
       reviewProposal: reviewId ?? null,
+      answers,
       editItems: calls.reduce((total, c) => total + (c.editItems ?? 0), 0),
       revisionCalls: calls.filter((c) => c.revision).length,
       helpBytes: calls.reduce((total, c) => total + (c.helpBytes ?? 0), 0),
