@@ -144,3 +144,36 @@ it("reports a writer's failure as a DeckValidationError with the element, inside
   expect((error as Error).message).toContain("The writer cannot convert this data.");
   expect((error as Error).cause).toBeInstanceOf(TypeError);
 });
+
+it("reports a converter's failure as a DeckValidationError with the element, inside a group too", () => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createGroup("g", [bars("inner", "a\t1"), createShape("box", "rect", createFrame(0, 0, 10, 10))])])];
+  const registry = new ExtensionRegistry({
+    elements: [
+      {
+        id: extension,
+        version: 1,
+        schema: JsonValue,
+        toNative() {
+          throw new RangeError("The converter cannot convert this data.");
+        },
+      },
+    ],
+  });
+  let error: unknown;
+  try {
+    exportPptx(deck, { extensions: registry });
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(DeckValidationError);
+  expect((error as DeckValidationError).diagnostics).toEqual([
+    {
+      severity: "error",
+      code: "element-export-failed",
+      message: "Could not export the element inner (example:bars): The converter cannot convert this data.",
+      path: ["elements", "inner"],
+    },
+  ]);
+  expect((error as Error).cause).toBeInstanceOf(RangeError);
+});

@@ -186,7 +186,12 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
             path: ["elements", element.id],
           })),
       );
-    const converted = (options.extensions ?? new ExtensionRegistry()).prepareForExport(deck, (el) => writers.has(el), validate);
+    const converted = (options.extensions ?? new ExtensionRegistry()).prepareForExport(
+      deck,
+      (el) => writers.has(el),
+      validate,
+      writingElement,
+    );
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }
