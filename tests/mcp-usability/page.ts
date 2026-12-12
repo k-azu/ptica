@@ -1,7 +1,7 @@
 // In-memory workspace for the evaluation browser. Use the editor host's MCP definitions, dispatch and rendering.
 
 import { getFontChoices } from "@ptica/canvas";
-import type { Deck, ImageAsset } from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type ImageAsset } from "@ptica/extension-office/model";
 import {
   callHostTool,
   DocumentSession,
@@ -13,16 +13,30 @@ import {
   toolErrorBody,
 } from "@ptica/host-tools";
 import { base64 } from "../../apps/vscode/src/base64.ts";
+import { templateDeck } from "../../apps/vscode/src/document-template.ts";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
+import { imageMetadata, prepareImage } from "../../apps/vscode/src/mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "../../apps/vscode/src/mcp-view.ts";
 import { visualIssues } from "./visual.ts";
+import type { Workspace } from "./workspace.ts";
 
 const root = "file:///workspace";
-type Fixture = { target: string; documents: { path: string; deck: Deck }[] };
 const { sdk } = vscodeEditorUi();
-function openDeck(deck: Deck, proposalId: () => string) {
+/** A relative path inside the workspace in normal form, or undefined for a path outside it. Resolves as the VS Code host does. */
+function workspacePath(path: string) {
+  if (path.startsWith("/") || path.includes("\0")) return undefined;
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") parts.push(part);
+    else if (parts.pop() === undefined) return undefined;
+  }
+  return parts.length ? parts.join("/") : undefined;
+}
+function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<string, Uint8Array> = new Map()) {
   const assets = new Map<string, string>();
+  let imageSequence = 0;
   const session = new DocumentSession(documentSdk(), deck, async () => true, { proposalId, acceptAsset: (asset) => assets.has(asset.id) });
   const measure = async (proposal: Awaited<ReturnType<DocumentSession["prepareProposal"]>>) => {
     const input = textMeasurement(proposal);
@@ -51,8 +65,30 @@ function openDeck(deck: Deck, proposalId: () => string) {
       for (const [id, bytes] of Object.entries(images)) assets.set(id, base64(Uint8Array.from(bytes)));
       return { operations, staged: Object.keys(images) };
     },
-    stageImage: async () => {
-      throw toolError("not-found", "This fixture has no image files.");
+    // Read a workspace file and decode it as the VS Code host does, keeping it outside the document until approval.
+    async stageImage(path, baseVersion) {
+      const relative = workspacePath(path);
+      if (relative === undefined) throw toolError("invalid-image", "Specify an image inside the workspace.");
+      const bytes = files.get(relative);
+      if (!bytes) throw toolError("invalid-image", `Image file not found: ${path}`);
+      let image: Awaited<ReturnType<typeof prepareImage>>;
+      try {
+        image = await prepareImage(new File([bytes as Uint8Array<ArrayBuffer>], relative.split("/").at(-1)!), document);
+      } catch (error) {
+        throw toolError("invalid-image", error instanceof Error ? error.message : String(error));
+      }
+      if (baseVersion !== session.editor.version)
+        throw toolError("stale-base", "The document changed while reading images. Read it again with read_deck.", {
+          version: session.editor.version,
+        });
+      const stage = (info: Parameters<typeof imageMetadata>[0], data: Uint8Array): ImageAsset => {
+        const id = `image-${++imageSequence}`;
+        assets.set(id, base64(data));
+        return { id, kind: "image", uri: `asset:${id}`, ...imageMetadata(info) };
+      };
+      // An SVG keeps the file as its vector asset and a PNG rendering as its raster. Other formats keep the file.
+      if (!image.vector) return { raster: stage(image, bytes) };
+      return { raster: stage(image, image.bytes), vector: stage(image.vector, bytes) };
     },
     releaseImage: (id) => {
       assets.delete(id);
@@ -61,34 +97,65 @@ function openDeck(deck: Deck, proposalId: () => string) {
   };
   return { host, session, prepare, accept: (id: string) => session.accept(id, measure) };
 }
-function trial(fixture: Fixture) {
+function trial(fixture: Workspace) {
   let sequence = 0;
-  const docs = new Map(fixture.documents.map(({ path, deck }) => [`${root}/${path}`, { path, ...openDeck(deck, () => `p${++sequence}`) }]));
+  const proposalId = () => `p${++sequence}`;
+  const files = new Map((fixture.images ?? []).map(({ path, data }) => [path, Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+  type Doc = { path: string; open: boolean } & ReturnType<typeof openDeck>;
+  const docs = new Map<string, Doc>(
+    fixture.documents.map(({ path, deck, closed }) => [`${root}/${path}`, { path, open: !closed, ...openDeck(deck, proposalId, files) }]),
+  );
   const uri = `${root}/${fixture.target}`;
-  function documentAt(value: string) {
+  // The target that the actor is asked to create is its template until it exists.
+  const template = fixture.create ? templateDeck(fixture.create) : undefined;
+  if (!docs.has(uri) && !template) throw new Error("The workspace lacks its target document.");
+  function known(value: string) {
     const doc = docs.get(value);
     if (!doc) throw toolError("document-not-open", "Use a document URI from list_documents.");
     return doc;
   }
-  const target = documentAt(uri);
-  const session = target.session;
+  function documentAt(value: string) {
+    const doc = known(value);
+    if (!doc.open) throw toolError("document-not-open", "Open the target document in the VS Code slide editor.");
+    return doc;
+  }
+  /** The target document, which exists from the start unless the request asks for it to be created. */
+  function target() {
+    const doc = docs.get(uri);
+    if (!doc) throw new Error("The target document has not been created.");
+    return doc;
+  }
   const owner = (id: string) => Array.from(docs).find(([, d]) => d.session.tools.proposalStatus(id).status !== "unknown")?.[0];
   const workspace: HostWorkspace = {
-    reference: session.tools,
+    reference: (docs.get(uri) ?? openDeck(template ?? createEmptyDeck(), () => "reference")).session.tools,
     listDocuments: async () => ({
       workspaces: [{ name: "workspace", workspace: root }],
+      // A closed document has no editor, so the host reports no version for it.
       documents: Array.from(docs, ([document, d]) => ({
         document,
         path: d.path,
-        open: true,
-        dirty: false,
-        version: d.session.editor.version,
+        open: d.open,
+        ...(d.open ? { dirty: false, version: d.session.editor.version } : {}),
       })),
     }),
-    openDocument: async (document) => ({ document, version: documentAt(document).session.editor.version, dirty: false }),
+    async openDocument(document) {
+      const doc = known(document);
+      doc.open = true;
+      return { document, version: doc.session.editor.version, dirty: false };
+    },
     document: async (document) => documentAt(document).host,
-    createDocument: async () => {
-      throw toolError("unsupported", "This trial edits existing documents.");
+    async createDocument(input) {
+      if (input.workspace !== undefined && input.workspace !== root)
+        throw toolError("invalid-input", "Specify a workspace from list_documents.");
+      if (!input.path.trim() || !/\.ptica$/i.test(input.path) || input.path.includes("\0"))
+        throw toolError("invalid-input", "Specify a document path ending in .ptica.");
+      const path = workspacePath(input.path);
+      if (path === undefined) throw toolError("invalid-input", "Specify a document within the workspace.");
+      const document = `${root}/${path}`;
+      if (docs.has(document)) throw toolError("document-exists", "A document exists at this path. Use another path or call open_document.");
+      const doc: Doc = { path, open: true, ...openDeck(templateDeck(input.template), proposalId, files) };
+      docs.set(document, doc);
+      return { document, version: doc.session.editor.version };
     },
     proposalDocument: owner,
   };
@@ -96,6 +163,7 @@ function trial(fixture: Fixture) {
   async function proposedNotes(args: object) {
     // A revision appends its edits to the pending proposal, so its dry run starts from that proposal's preview.
     const { proposalId, ...request } = args as { proposalId?: unknown };
+    const { session } = target();
     let deck = session.editor.deck;
     if (proposalId !== undefined) {
       const pending = session.tools.pending().find((p) => p.id === proposalId)?.proposal.preview;
@@ -113,16 +181,25 @@ function trial(fixture: Fixture) {
     return preview ? (preview.slides.find((s) => s.id === "support")?.notes ?? "") : null;
   }
   return {
-    pending: () => session.tools.pending().map((p) => p.id),
+    pending: () =>
+      docs
+        .get(uri)
+        ?.session.tools.pending()
+        .map((p) => p.id) ?? [],
     targets: (id: string) => owner(id) === uri,
-    accept: (id: string) => target.accept(id),
-    all: () => Array.from(docs.values(), (d) => d.session.editor.deck),
-    version: () => session.editor.version,
+    accept: (id: string) => target().accept(id),
+    /** The committed content of each document by path. Creating the target from its template changes nothing. */
+    all: () => {
+      const decks: Record<string, Deck> = Object.fromEntries(Array.from(docs.values(), (d) => [d.path, d.session.editor.deck]));
+      if (template && !(fixture.target in decks)) decks[fixture.target] = template;
+      return decks;
+    },
+    version: () => target().session.editor.version,
     visualIssues,
     async seed(edits: unknown[]) {
       const result = await callHostTool(workspace, "propose_edits", {
         document: uri,
-        baseVersion: session.editor.version,
+        baseVersion: target().session.editor.version,
         label: "Support summary draft",
         edits,
       });
@@ -131,7 +208,7 @@ function trial(fixture: Fixture) {
       return result.proposalId;
     },
     follows: (original: string, id: string) => {
-      const result = session.tools.proposalTarget(original);
+      const result = target().session.tools.proposalTarget(original);
       return original !== id && "proposalId" in result && result.proposalId === id;
     },
     definitions: () => hostToolDefinitions(workspace.reference),
@@ -145,6 +222,7 @@ function trial(fixture: Fixture) {
     // Introduce the race only on a request that would propose new notes for this document at its current version. A
     // rejected request does not use it up, and the human edit then conflicts with the request it preempts.
     async humanEdit(args: unknown, note: string) {
+      const { session } = target();
       if (
         !args ||
         typeof args !== "object" ||
@@ -164,17 +242,18 @@ function trial(fixture: Fixture) {
       if (!result.ok) throw new Error("Could not apply the concurrent edit.");
       return true;
     },
-    current: () => session.editor.deck,
+    current: () => docs.get(uri)?.session.editor.deck ?? template!,
     async preview(id: string) {
-      if (session.tools.proposalStatus(id).status !== "pending") return null;
-      return (await target.prepare(id)).preview ?? null;
+      const doc = docs.get(uri);
+      if (doc?.session.tools.proposalStatus(id).status !== "pending") return null;
+      return (await doc.prepare(id)).preview ?? null;
     },
   };
 }
 declare global {
   interface Window {
     mcpTrial: ReturnType<typeof trial>;
-    startMcpTrial: (deck: Fixture) => void;
+    startMcpTrial: (workspace: Workspace) => void;
   }
 }
 window.startMcpTrial = (deck) => {

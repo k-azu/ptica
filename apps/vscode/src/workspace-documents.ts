@@ -1,8 +1,8 @@
 import { mkdir, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { saveDocument } from "@ptica/extension-office/document";
-import { addSlide, createDeck, createEmptyDeck, Editor } from "@ptica/extension-office/model";
 import { toolError } from "@ptica/host-tools";
+import { type DocumentTemplate, templateDeck } from "./document-template.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
@@ -30,18 +30,10 @@ export async function documentPath(root: string, path: string): Promise<string> 
   return target;
 }
 
-/** standardは標準マスター・6レイアウトと白紙の1枚、emptyはテーマだけでマスター・レイアウト・スライドを持たない。 */
-export type DocumentTemplate = "standard" | "empty";
-
 export async function createProjectDocument(root: string, path: string, template: DocumentTemplate = "standard"): Promise<string> {
   const target = await documentPath(root, path);
   await mkdir(dirname(target), { recursive: true });
-  let deck = createEmptyDeck();
-  if (template === "standard") {
-    const editor = new Editor(createDeck());
-    editor.transact({ operations: addSlide(editor.deck, "slide-1") });
-    deck = editor.deck;
-  }
+  const deck = templateDeck(template);
   // 存在確認と書込を分離すると、同時作成で既存文書を上書きしてしまう。
   const file = await open(target, "wx").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "EEXIST")

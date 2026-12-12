@@ -14,6 +14,7 @@ export const phrases = {
     briefingLeft: "Owner\nService desk",
     briefingRight: "Deadline\nFriday",
     heading: "Support outlook",
+    reviewHeading: "Support review",
   },
   ja: {
     chartTitle: "月別の問い合わせ",
@@ -25,6 +26,7 @@ export const phrases = {
     briefingLeft: "担当\nサービスデスク",
     briefingRight: "期限\n金曜日",
     heading: "サポートの見通し",
+    reviewHeading: "サポートの振り返り",
   },
 } as const satisfies Record<Language, Record<string, string | readonly string[]>>;
 export type Phrases = (typeof phrases)[Language];

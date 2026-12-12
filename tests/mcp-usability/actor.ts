@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CHART_ID } from "@ptica/extension-chart";
+import { createdPath, imagePath } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
 import { requests, type Task } from "./tasks.ts";
 
@@ -176,8 +177,19 @@ async function reference(
         throw new Error(`Unexpected reference response from ${name}: ${JSON.stringify(result.content).slice(0, 400)}`);
       return JSON.parse(result.content[0].text);
     }
-    const documents = (await call("list_documents", {})).documents as { document: string }[];
+    const documents = (await call("list_documents", {})).documents as { document: string; open: boolean }[];
     let document = documents[0]!.document;
+    if (task === "create-with-image") {
+      const created = await call("create_document", { path: createdPath });
+      const deck = await call("read_deck", { document: created.document });
+      return (
+        await call("propose_image", { document: created.document, baseVersion: deck.version, slideId: deck.slides[0].id, path: imagePath })
+      ).proposalId;
+    }
+    if (task === "closed-document") {
+      document = documents.find((d) => !d.open)!.document;
+      await call("open_document", { document });
+    }
     if (task === "select-document") {
       for (const candidate of documents) {
         const cover = await call("read_deck", { document: candidate.document, elementId: "heading", includeModel: true });
@@ -203,6 +215,9 @@ async function reference(
         })
       ).proposalId;
     }
+    if (task === "closed-document")
+      return (await propose([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: words.reviewHeading }]))
+        .proposalId;
     if (task === "inventory-table")
       return (
         await propose([
