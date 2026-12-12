@@ -15,6 +15,7 @@ import {
   createDocumentEditor,
   type DocumentEditorOptions,
   imageMatchesAsset,
+  type MenuItem,
   readImageFile,
   SlideCanvas,
   type SlideCanvasOptions,
@@ -227,36 +228,51 @@ export class StandardEditor {
   /** スライド一覧の周辺UIの操作を、Canvasへ渡す接続にまとめる。 */
   private _canvasChrome(): CanvasChrome {
     return {
-      openShapeGallery: () => {
-        const menu = this._shapeMenu.closest<HTMLDetailsElement>("details");
-        if (!menu) return;
-        this._initializeShapeGallery();
-        menu.open = true;
-        menu.querySelector<HTMLInputElement>("input")?.focus();
-      },
-      openFormatPanel: () => this._shell?.showTab("design"),
-      openSlideSettings: (section) => this.showSlideSettings(section),
-      showProposals: () => this._shell?.showTab("ai"),
-      // 連続操作はキャンバスへ反映しながら続けるので、その描き直しではパネルを閉じない。
-      closePopups: () => {
-        if (!propertyEditing(this._root)) this._colorPicker?.close();
-      },
-      cancelInteractions: () => {
-        this._slideImport?.close();
-        this._list?.cancelInteractions();
-      },
-      documentReplaced: (change) => this._list?.reset(change),
-      zoomChanged: (zoom) => this._showCustomZoom(zoom),
       focusSlideList: () => this._list?.focus(),
       handleKey: (event, key, mod) => this._list?.handleKey(event, key, mod) ?? false,
-      rendered: () => this._positionBubble(),
-      layoutChanged: () => this._positionBubble(),
-      bottomInset: () => (this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0)),
-      showNotes: () => this._format.revealNotes(),
     };
   }
 
-  private _showCustomZoom(zoom: number): void {
+  /** Add the items that open the panels of the standard editor to the canvas menu, next to the related default items. */
+  private _withMenuItems(items: (MenuItem | null)[]): (MenuItem | null)[] {
+    const result = [...items];
+    const insert = (id: string, after: boolean, item: MenuItem) => {
+      const index = result.findIndex((entry) => entry?.id === id);
+      if (index >= 0) result.splice(index + (after ? 1 : 0), 0, item);
+    };
+    if (!this.canvas.selection.length) {
+      insert("insert-text", true, { id: "insert-shape", label: "図形を挿入", run: () => this._openShapeGallery() });
+      result.push({
+        id: "slide-settings",
+        label: "スライドの設定（レイアウト・背景・配色・ページ番号）",
+        run: () => this.showSlideSettings(),
+      });
+    } else {
+      insert("page-number-to-text", false, {
+        id: "page-number-settings",
+        label: "ページ番号の設定",
+        run: () => this.showSlideSettings("page-numbering"),
+      });
+      result.push({ id: "format", label: "書式を設定", run: () => this._shell?.showTab("design") });
+    }
+    return result;
+  }
+
+  private _openShapeGallery(): void {
+    const menu = this._shapeMenu.closest<HTMLDetailsElement>("details");
+    if (!menu) return;
+    this._initializeShapeGallery();
+    menu.open = true;
+    menu.querySelector<HTMLInputElement>("input")?.focus();
+  }
+
+  /** The dock covers the bottom of the canvas surface. */
+  private _applyViewportInsets(): void {
+    this.canvas.setViewportInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
+  }
+
+  private _showCustomZoom(): void {
+    const zoom = this.canvas.zoom;
     if (!this._zoomSelect) return;
     if (this.canvas.fit) {
       this._zoomSelect.value = "fit";
@@ -347,14 +363,22 @@ export class StandardEditor {
       customRenderers: this._sdk.customRenderers,
       editor: this._createDocumentEditor(options.deck),
       images: createImageStore(options.images),
+      contextMenu:
+        options.contextMenu === false
+          ? false
+          : (items) => {
+              const own = this._withMenuItems(items);
+              return typeof options.contextMenu === "function" ? options.contextMenu(own) : own;
+            },
     });
     this.canvas.connectChrome(this._canvasChrome());
     this.canvas.subscribe((change) => this._canvasChanged(change));
     this._hostFiles = options.files;
     root.classList.remove("pg-canvas-host");
     const stage = this.canvas.layout.surface;
-    const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this.canvas.refresh());
+    const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
     this._shell = shell;
+    this._applyViewportInsets();
     this._savedDeck = this.canvas.editor.deck;
     this._title = new DocumentTitle(
       this._doc,
@@ -949,12 +973,38 @@ export class StandardEditor {
   }
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
   private _canvasChanged(change: CanvasChange): void {
-    if (change.kind === "text-selection") this._format?.renderPanels();
-    if (change.kind !== "view") return;
-    const deck = this.canvas.shownDeck();
-    this._updateFrame(deck, deck.slides[this.canvas.slideIndex]);
-    this._list?.update(deck, !change.orderOnly);
-    if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+    switch (change.kind) {
+      case "view": {
+        // A continuous change from the color picker is drawn while the picker stays open.
+        if (!propertyEditing(this._root)) this._colorPicker?.close();
+        const deck = this.canvas.shownDeck();
+        this._updateFrame(deck, deck.slides[this.canvas.slideIndex]);
+        this._list?.update(deck, !change.orderOnly);
+        if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+        this._positionBubble();
+        return;
+      }
+      case "text-selection":
+        this._format?.renderPanels();
+        return;
+      case "layout":
+        this._showCustomZoom();
+        this._positionBubble();
+        return;
+      case "replace":
+        this._slideImport?.close();
+        this._list?.cancelInteractions();
+        this._list?.reset(change);
+        return;
+      case "proposal":
+        this._shell?.showTab("ai");
+        return;
+      case "find-match":
+        if (change.notes) this._format?.revealNotes();
+        return;
+      case "state":
+        return;
+    }
   }
 
   private _updateFrame(deck: Deck, slide: Slide | undefined): void {

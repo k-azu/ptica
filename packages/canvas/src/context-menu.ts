@@ -1,4 +1,9 @@
 export interface MenuItem {
+  /**
+   * Identifies a top-level item of the default canvas menu, such as "insert-text" or "group", so that a contextMenu
+   * option can place its own items next to it. Host items may set their own.
+   */
+  id?: string;
   label: string;
   disabled?: boolean;
   shortcut?: string;

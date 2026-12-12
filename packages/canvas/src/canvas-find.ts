@@ -134,12 +134,13 @@ export class CanvasFind {
     if (slide !== this._c.slideIndex) this._c.selectSlide(slide);
     if (match.notes) {
       this._c.select([]);
-      this._h.chrome().showNotes?.();
+      this._h.notify({ kind: "find-match", notes: true });
       this._c.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
       return;
     }
     this._c.select([this._c.topLevelId(match.elementId)]);
     this._drawMatch(match);
+    this._h.notify({ kind: "find-match", notes: false });
   }
 
   /** 検索の窓に入力を続けられるよう、文字の編集を始めず、一致の範囲に印を重ねる。 */

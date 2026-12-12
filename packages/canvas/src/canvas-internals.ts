@@ -1,5 +1,5 @@
 import type { Operation, TableCell, TableElement } from "@ptica/core/engine";
-import type { CanvasChrome, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
+import type { CanvasChange, CanvasChrome, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** Canvasの内部モジュールだけが使う接続。パッケージの外へ公開しない。 */
 export interface CanvasInternals {
@@ -11,6 +11,8 @@ export interface CanvasInternals {
   readonly options: SlideCanvasOptions;
   readonly translate: (text: string) => string;
   chrome(): CanvasChrome;
+  /** Tell the canvas subscribers about a change. */
+  notify(change: CanvasChange): void;
   commit(operations: Operation[], label: string, mergeKey?: string): boolean;
   render(orderOnly?: boolean): void;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
