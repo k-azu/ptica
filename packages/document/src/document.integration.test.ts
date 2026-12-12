@@ -187,7 +187,10 @@ describe("a saved document reopens", () => {
 
   it.each([".", ".."])("rejects the image ID %j when saving, since reading rejects it as a file name", (id) => {
     const { deck: d, images: data } = withImages(id, 1);
-    expect(() => saveDocument(d, data)).toThrow(`The image ID "${id}" cannot be used`);
+    // Depending on the schema version, validation can reject such an ID before the archive check does.
+    expect(() => saveDocument(d, data)).toThrow(
+      new RegExp(`The image ID "${id.replaceAll(".", "\\.")}" cannot be used|must match pattern`),
+    );
   });
 
   it("allows IDs with dots that are valid file names", () => {
