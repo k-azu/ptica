@@ -11,7 +11,7 @@ import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
-import type { DocumentPatch, Reply, Request, Snapshot } from "./protocol.ts";
+import { type DocumentPatch, type Reply, type Request, replyError, type Snapshot, viewError } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
 import {
   CHANGED_CLASS,
@@ -462,7 +462,8 @@ async function handle(request: Request): Promise<unknown> {
     return { fonts: await getFontChoices(document, (request.args as { families?: string[] } | undefined)?.families) };
   if (request.method === "flush") {
     await chain;
-    if (ui?.busy) throw new Error("IME変換を確定してから保存してください");
+    if (ui?.busy)
+      throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
     return true;
   }
   if (request.method === "auto_save_ready") {
@@ -520,7 +521,7 @@ window.addEventListener("message", (event) => {
   else if (message.kind === "request")
     void handle(message).then(
       (value) => vscode.postMessage({ kind: "reply", id: message.id, value }),
-      (error) => vscode.postMessage({ kind: "reply", id: message.id, error: String(error) }),
+      (error) => vscode.postMessage({ kind: "reply", id: message.id, ...replyError(error) }),
     );
   else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);

@@ -242,7 +242,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         if (message.kind === "reply") {
           const p = model.requests.get(message.id);
           model.requests.delete(message.id);
-          if (message.error) p?.reject(new Error(message.error));
+          if (message.error !== undefined) p?.reject(message.code ? toolError(message.code, message.error) : new Error(message.error));
           else p?.resolve(message.value);
           return;
         }
