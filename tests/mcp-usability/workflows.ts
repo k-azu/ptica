@@ -18,22 +18,40 @@ import {
 } from "@ptica/extension-office/model";
 
 import { addBriefingTemplate, briefingRequest, gradeBriefing } from "./briefing.ts";
+import { type Language, phrases } from "./language.ts";
 export const workflowRequests = {
-  "template-briefing": briefingRequest,
-  "inventory-table":
-    "Below the Support volume heading, add one editable table with columns “Code” and “Units”. The records are 0017 with 1240 units, 0042 with 0, and 2026 with 17850. Preserve the codes exactly, display counts with comma thousands separators, right-align the counts, and keep the headers and codes left-aligned. Leave the rest of the deck unchanged.",
-  "precise-cell":
-    "On Support volume, change the Forecast for April from 42 to 47 in the table. Keep the small “tickets” label, its formatting, and all other numbers as they are.",
-  "linked-data":
-    "The April Actual on Support volume should be 47 tickets. Correct the table and the corresponding point in the editable chart. Preserve the rest of the report, including the forecast.",
-  "extend-flow":
-    "Extend the workflow on Support volume. Add one editable rectangle containing the label “Resolve” to the right of “Triage”, with the same size and fill. Connect Triage to Resolve with an editable arrow pointing to Resolve. Keep all existing items in place and avoid overlaps.",
-  "select-document":
-    "In the second-quarter support report, change the cover status from “Draft” to “Final” and preserve the formatting. Leave the first-quarter report alone.",
-  "after-approval":
-    "Rename the heading on Support volume to “Support outlook”, keeping its formatting and everything else as it is. Leave the proposal for my review.",
-} as const;
-export type Workflow = keyof typeof workflowRequests;
+  en: {
+    "template-briefing": briefingRequest.en,
+    "inventory-table":
+      "Below the Support volume heading, add one editable table with columns “Code” and “Units”. The records are 0017 with 1240 units, 0042 with 0, and 2026 with 17850. Preserve the codes exactly, display counts with comma thousands separators, right-align the counts, and keep the headers and codes left-aligned. Leave the rest of the deck unchanged.",
+    "precise-cell":
+      "On Support volume, change the Forecast for April from 42 to 47 in the table. Keep the small “tickets” label, its formatting, and all other numbers as they are.",
+    "linked-data":
+      "The April Actual on Support volume should be 47 tickets. Correct the table and the corresponding point in the editable chart. Preserve the rest of the report, including the forecast.",
+    "extend-flow":
+      "Extend the workflow on Support volume. Add one editable rectangle containing the label “Resolve” to the right of “Triage”, with the same size and fill. Connect Triage to Resolve with an editable arrow pointing to Resolve. Keep all existing items in place and avoid overlaps.",
+    "select-document":
+      "In the second-quarter support report, change the cover status from “Draft” to “Final” and preserve the formatting. Leave the first-quarter report alone.",
+    "after-approval":
+      "Rename the heading on Support volume to “Support outlook”, keeping its formatting and everything else as it is. Leave the proposal for my review.",
+  },
+  ja: {
+    "template-briefing": briefingRequest.ja,
+    "inventory-table":
+      "Support volume の見出しの下に、「コード」と「数量」の列を持つ、編集できる表を1つ追加してください。レコードは、0017 が 1240、0042 が 0、2026 が 17850 です。コードはそのまま残し、数量は3桁ごとのカンマ区切りで表示して右揃えにし、見出しとコードは左揃えにしてください。資料のほかの部分は変えないでください。",
+    "precise-cell":
+      "Support volume の表で、4月の Forecast を 42 から 47 に変えてください。小さな「tickets」のラベルとその書式、ほかの数値はすべてそのままにしてください。",
+    "linked-data":
+      "Support volume の4月の Actual は 47 tickets が正しい値です。表と、編集できるグラフの対応する点を直してください。Forecast を含め、レポートのほかの部分はそのままにしてください。",
+    "extend-flow":
+      "Support volume のワークフローを延長してください。「Triage」の右に、「解決」というラベルの編集できる長方形を1つ、同じ大きさと塗りで追加してください。Triage から解決へ向かう、編集できる矢印でつないでください。既存の項目の位置は変えず、重ならないようにしてください。",
+    "select-document":
+      "第2四半期のサポートレポートで、表紙の状態を「Draft」から「Final」に変え、書式は保ってください。第1四半期のレポートは変えないでください。",
+    "after-approval":
+      "Support volume の見出しを「サポートの見通し」に変えてください。書式とそのほかの部分はそのままにしてください。提案は私が確認するので残しておいてください。",
+  },
+} as const satisfies Record<Language, Record<string, string>>;
+export type Workflow = keyof (typeof workflowRequests)["en"];
 const frame = (x: number, y: number, w: number, h: number) => createFrame(points(x), points(y), points(w), points(h));
 const body = (text: string) => createTextBody([createParagraph([createTextRun(text)])]);
 
@@ -99,15 +117,16 @@ function shapeText(deck: Deck, id: string) {
 function compare(expected: Deck, after: Deck, issue: string) {
   return same(normalizeDeck(expected), normalizeDeck(after)) ? [] : [issue];
 }
-export function gradeApproval(before: Deck, accepted: Deck) {
+export function gradeApproval(before: Deck, accepted: Deck, language: Language = "en") {
   const expected = structuredClone(before);
-  firstRun(shapeText(expected, "heading")).text = "Support outlook";
+  firstRun(shapeText(expected, "heading")).text = phrases[language].heading;
   return compare(expected, accepted, "The first proposal must only rename the heading and keep its style.");
 }
-export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string[] {
+export function gradeWorkflow(task: Workflow, before: Deck, after: Deck, language: Language = "en"): string[] {
+  const words = phrases[language];
   const expected = structuredClone(before);
-  if (task === "template-briefing") return gradeBriefing(before, after);
-  if (task === "extend-flow") return gradeFlow(before, after);
+  if (task === "template-briefing") return gradeBriefing(before, after, language);
+  if (task === "extend-flow") return gradeFlow(before, after, words.flowLabel);
   if (task === "inventory-table") {
     const slide = after.slides.find((s) => s.id === "support");
     const table = slide?.elements.find((e) => e.type === "table");
@@ -117,12 +136,7 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string
     const { x, y, cx, cy } = table.frame;
     if (x < 0 || y < heading.y + heading.cy || cx <= 0 || cy <= 0 || x + cx > before.slideSize.cx || y + cy > before.slideSize.cy)
       return ["Place the table below the heading and inside the slide."];
-    const rows = [
-      ["Code", "Units"],
-      ["0017", "1,240"],
-      ["0042", "0"],
-      ["2026", "17,850"],
-    ];
+    const rows = [words.tableHeaders, ["0017", "1,240"], ["0042", "0"], ["2026", "17,850"]];
     for (const [r, row] of rows.entries())
       for (const [c, value] of row.entries()) {
         const p = tableCellAt(table, r, c)?.text.paragraphs;
@@ -144,7 +158,7 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string
       return ["The approved heading is missing."];
     const heading = accepted.text;
     const run = firstRun(heading);
-    if (run.text !== "Support outlook" || run.style.bold) return ["The renamed, unbolded heading must have been approved first."];
+    if (run.text !== words.heading || run.style.bold) return ["The renamed, unbolded heading must have been approved first."];
     run.style.bold = true;
     const actual = after.slides[0]?.elements.find((el) => el.id === "heading");
     // Either insertion style is valid after bolding all visible characters.
@@ -167,7 +181,7 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck): string
       : "Both April actuals must change, preserving every other value and object.",
   );
 }
-function gradeFlow(before: Deck, after: Deck): string[] {
+function gradeFlow(before: Deck, after: Deck, label: string): string[] {
   const original = before.slides[0]!;
   const slide = after.slides.find((s) => s.id === original.id);
   const triage = original.elements.find((el) => el.id === "triage");
@@ -177,7 +191,7 @@ function gradeFlow(before: Deck, after: Deck): string[] {
     (el) =>
       el.type === "shape" &&
       el.geometry === "rect" &&
-      el.text?.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "")).join("")).join("\n") === "Resolve",
+      el.text?.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "")).join("")).join("\n") === label,
   );
   const pointed = ["triangle", "stealth", "arrow"];
   const arrow = added.find(

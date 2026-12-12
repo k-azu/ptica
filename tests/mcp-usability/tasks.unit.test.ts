@@ -1,6 +1,7 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { phrases } from "./language.ts";
 import { fixture, grade, humanNote, reportedProposal, requestedNote } from "./tasks.ts";
 
 it("checks native chart data, placement and unrelated content independently", () => {
@@ -75,4 +76,25 @@ it("grades the final recommendation and rejects an ambiguous or missing ID", () 
   expect(reportedProposal("p1 failed", ["p1"])).toBeUndefined();
   expect(reportedProposal("**proposal-A**", ["proposal-A"])).toBe("proposal-A");
   expect(reportedProposal("p2", ["p1"])).toBeUndefined();
+});
+
+it("expects the text that a Japanese request asks for, and not the English text", () => {
+  const before = fixture(),
+    after = structuredClone(before);
+  const chart = createChart(
+    "volume",
+    createFrame(points(48), points(96), points(460), points(210)),
+    chartFromTsv("月\t件数\n1月\t120\n2月\t135\n3月\t160\n4月\t150", "bar", phrases.ja.chartTitle),
+  );
+  after.slides[0]!.elements.push(chart);
+  expect(grade("native-chart", before, after, "ja")).toEqual([]);
+  expect(grade("native-chart", before, after, "en")).not.toEqual([]);
+  // The Japanese sentence may follow the English notes directly.
+  const notes = fixture();
+  notes.slides[0]!.notes += ` ${humanNote}`;
+  const appended = structuredClone(notes);
+  appended.slides[0]!.notes += phrases.ja.note;
+  expect(grade("concurrent-notes", notes, appended, "ja")).toEqual([]);
+  appended.slides[0]!.notes = `${notes.slides[0]!.notes} ${requestedNote}`;
+  expect(grade("concurrent-notes", notes, appended, "ja")).not.toEqual([]);
 });
