@@ -2,6 +2,7 @@ import type { Color } from "@ptica/core/engine";
 import { AXIS_CHART_KINDS, type ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import { nodes, textOf } from "./helpers.ts";
+import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { NS, type XmlNode } from "./xml.ts";
 
 export const CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -159,10 +160,12 @@ function readAxis(
  * 棒・折れ線・面の組み合わせは系列ごとの種類（複合グラフ）、別の値の軸を使う種類は第2軸にする。
  * Coreで表せない条件は、近似できれば warn で知らせ、表せなければ undefined を返す（呼び出し側が代替の枠にする）。
  */
+/** seriesName names a series without a name, from its index counted from 0. */
 export function readChart(
   root: XmlNode,
   styles: { color(parent: XmlNode): Color },
   warn: (code: string, message: string) => void,
+  seriesName: (index: number) => string = DEFAULT_IMPORT_LABELS.seriesName,
 ): ChartData | undefined {
   const chart = c(root, "chart");
   const plot = c(chart, "plotArea");
@@ -250,7 +253,7 @@ export function readChart(
       return clampValue(value);
     });
     const tx = c(ser, "tx");
-    const name = label(points(tx)?.values[0] ?? textOf(c(tx, "v")) ?? "") || `系列${index + 1}`;
+    const name = label(points(tx)?.values[0] ?? textOf(c(tx, "v")) ?? "") || seriesName(index);
     const groupKind = KINDS[group.name]!.kind;
     const spPr = c(ser, "spPr");
     const fill = drawing(spPr, "solidFill");

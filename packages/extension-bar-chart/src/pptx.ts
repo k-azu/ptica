@@ -60,7 +60,7 @@ export const barChartReader: PptxGraphicFrameReader = {
     if (series.length !== 1) return undefined;
     const ser = series[0]!;
     const warnings: { code: string; message: string }[] = [];
-    const chart = readChartData(root, ctx, (code, message) => warnings.push({ code, message }));
+    const chart = readChartData(root, ctx, (code, message) => warnings.push({ code, message }), ctx.labels.seriesName);
     if (chart?.kind !== "bar" || chart.series.length !== 1) return undefined;
     const first = chart.series[0]!;
     if (

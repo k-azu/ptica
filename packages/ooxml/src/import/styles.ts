@@ -12,6 +12,7 @@ import {
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
+import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { expandedName, NS, requiredAttribute, type XmlNode } from "./xml.ts";
 
 export function related(pkg: PptxPackage, part: string, kind: string): string | undefined {
@@ -55,7 +56,15 @@ export class Styles {
   private readonly masterByType = new Map<string, XmlNode>();
   readonly pkg: PptxPackage;
   readonly part: string;
-  constructor(pkg: PptxPackage, part: string, slide: XmlNode, layoutPart?: string, masterPart?: string) {
+  /** themeName names a theme without a name. */
+  constructor(
+    pkg: PptxPackage,
+    part: string,
+    slide: XmlNode,
+    layoutPart?: string,
+    masterPart?: string,
+    themeName = DEFAULT_IMPORT_LABELS.themeName,
+  ) {
     this.pkg = pkg;
     this.part = part;
     this.layoutPart = layoutPart ?? related(pkg, part, "slideLayout");
@@ -81,7 +90,7 @@ export class Styles {
       const rgb = c?.name === "sysClr" ? (c.attributes.lastClr ?? systemColor(c.attributes.val)) : c?.attributes.val;
       if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) this.theme.colors[n.name as ThemeColorName] = rgb.toUpperCase();
     }
-    this.theme.name = this.themeRoot?.attributes.name ?? "インポート";
+    this.theme.name = this.themeRoot?.attributes.name ?? themeName;
     for (const [key, tag] of [
       ["major", "majorFont"],
       ["minor", "minorFont"],

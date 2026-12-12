@@ -2,6 +2,7 @@ import type { Color, Frame, JsonValue, SlideElement, TextBody } from "@ptica/cor
 import { type ImportDiagnostic, PptxImportError } from "./diagnostics.ts";
 import { a } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
+import type { ImportLabels } from "./labels.ts";
 import type { Styles } from "./styles.ts";
 import { readTable } from "./table.ts";
 import type { XmlNode } from "./xml.ts";
@@ -16,6 +17,8 @@ export interface PptxReadPart extends PptxPartRelations {
 }
 export interface PptxGraphicFrameReadContext extends PptxPartRelations {
   readonly frame: Readonly<Frame>;
+  /** The text to write into the document for missing names, such as ImportLabels.seriesName for a chart series. */
+  readonly labels: Readonly<ImportLabels>;
   /** 描画中の原本の色マップでDrawingMLの色を解決する。 */
   color(parent: XmlNode): Color;
   warn(code: string, message: string, action?: ImportDiagnostic["action"]): void;
@@ -76,6 +79,7 @@ interface FrameSource {
   styles: Styles;
   warn: PptxGraphicFrameReadContext["warn"];
   fallback(id: string, name: string, frame: Frame, text: string): SlideElement;
+  labels: Readonly<ImportLabels>;
   consumeCells(count: number): void;
   consumeText(text: TextBody): void;
   consumeCharacters(count: number, part: string): void;
@@ -138,7 +142,7 @@ const tableReader: ReadFrame = (data, source) => {
     "Showing tables with more than 100 rows or columns, or with unsupported dimensions or transforms, as frames.",
     "missing",
   );
-  return source.fallback(base.id, base.name, base.frame, "未対応の表");
+  return source.fallback(base.id, base.name, base.frame, source.labels.unsupportedTable);
 };
 
 export class GraphicFrameReaders {
@@ -158,6 +162,7 @@ export class GraphicFrameReaders {
               frame: { ...source.base.frame },
               ...partRelations(source.pkg, source.part, opened),
               color: (parent) => source.styles.color(parent),
+              labels: source.labels,
               warn: source.warn,
             });
             if (result === undefined) return standard?.(graphic, source);
