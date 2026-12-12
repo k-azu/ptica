@@ -1,6 +1,7 @@
 // 単位・色・フォントを CSS の値に変換する。
-import type { Color, Fill, FontRef, ImageAsset, Theme } from "@ptica/core/engine";
-import { fontFamilyNames, resolveColor } from "@ptica/core/engine";
+import type { Color, Fill, FontRef, ImageAsset, Theme } from "@ptica/core/app-api";
+import { resolveColor } from "@ptica/core/app-api";
+import { fontFamilyNames } from "@ptica/core/engine";
 import { gradientDirection, gradientFillTile, hasGradientTile } from "./gradient-fill.ts";
 import { gradientStops } from "./gradient-stops.ts";
 import { imageFillTile } from "./image-fill.ts";

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readSmartArt, VENN_LAYOUT_ID } from "@ptica/extension-smartart";
+import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
 import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
-import { createEmptyDeck, type GroupElement, getTextBody, validateDeck } from "../../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, type GroupElement, validateDeck } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { clickEditorButton, revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

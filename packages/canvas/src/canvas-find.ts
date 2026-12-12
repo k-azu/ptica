@@ -1,4 +1,4 @@
-import { extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/engine";
+import { extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
 import { domFromTextPosition } from "@ptica/renderer/adapter";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import { FindPanel } from "./find-panel.ts";

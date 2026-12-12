@@ -1,10 +1,8 @@
-// The core's API for applications. @ptica/core and the model entries of extensions (such as
-// @ptica/extension-office/model) re-export all of it. It holds three kinds of names:
-// - the document, its operations and their checks;
-// - edits: each function returns the operations of one edit that a user can make;
-// - reading a document.
-// Helpers for interaction, layout, rendering and importing stay in @ptica/core/engine, which only the packages
-// released with the core use. Add a name here when an application needs it to make an edit or read a document.
+// The core's API for extensions: everything an application uses, plus what an extension needs to define elements, commands
+// and hooks and to read documents directly. @ptica/core and the model entries of extensions (such as
+// @ptica/extension-office/model) re-export the part that applications use, with the names listed in basic.ts.
+// The types of individual operations are in @ptica/core/operations. Helpers for interaction, layout, rendering,
+// importing and rebasing proposals stay in @ptica/core/engine, which only the packages released with the core use.
 
 export {
   type ApplyResult,
@@ -30,7 +28,7 @@ export {
 } from "./connectors.ts";
 export { customFallbackImage } from "./custom-fallback.ts";
 export * from "./deck.ts";
-export * from "./drawing-operations.ts";
+export type { Operation } from "./drawing-operations.ts";
 export * from "./drawing-view.ts";
 export * from "./editor.ts";
 export * from "./element-clipboard.ts";
@@ -82,10 +80,12 @@ export * from "./object-commands.ts";
 export { pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
 export { PRESET_NAMES } from "./preset-geometry.ts";
 export * from "./quality.ts";
-export * from "./rebase.ts";
+export type { Conflict } from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
+export type { PaintEdit, TableBorderTarget, TextFormat } from "./selection-format.ts";
 export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
+export type { SnapGuide } from "./snapping.ts";
 export { sameJson } from "./snapshot.ts";
 export {
   changeTableAxis,

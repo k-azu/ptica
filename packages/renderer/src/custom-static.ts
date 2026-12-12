@@ -1,14 +1,14 @@
 import {
   customElements,
   customFallbackImage,
-  customRenderSource,
   type Deck,
   type Diagnostic,
   type ImageAsset,
   locateElement,
   slideTheme,
   validateDeck,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { customRenderSource } from "@ptica/core/engine";
 import { type RenderOptions, reportCustomWarning } from "./render.ts";
 
 export interface PreparedCustomDocument {

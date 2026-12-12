@@ -593,5 +593,16 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   } finally {
     await printPage.close();
   }
+  // During IME composition in an empty placeholder, the prompt hides so that it does not overlap the composed text.
+  const prompt = page.locator('.pg-canvas [data-element-id="empty-title"] > .cx-placeholder-prompt');
+  await page.evaluate(() => window.playground.canvas.startEditing("empty-title"));
+  const input = page.locator('.pg-canvas [data-element-id="empty-title"] [contenteditable="true"]');
+  await input.waitFor();
+  await prompt.waitFor({ state: "visible" });
+  await input.dispatchEvent("compositionstart", { data: "" });
+  await prompt.waitFor({ state: "hidden" });
+  await input.dispatchEvent("compositionend", { data: "" });
+  await prompt.waitFor({ state: "visible" });
+  await input.press("Escape");
   assert.deepEqual(errors, []);
 });

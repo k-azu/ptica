@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ExtensionRegistry } from "@ptica/core";
+import { ExtensionRegistry } from "@ptica/core/app-api";
 import { CustomRendererRegistry } from "@ptica/extension-office/renderer";
 import { describe, expect, it } from "vitest";
 import { type WorkspacePackage, workspacePackages } from "../tools/dependency-policy.ts";

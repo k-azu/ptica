@@ -13,7 +13,6 @@ import {
   applyMasterLayout,
   applyOperation,
   applyTablePreset,
-  attachedFrame,
   type Conflict,
   changeTableAxis,
   checkFonts,
@@ -26,22 +25,18 @@ import {
   deleteMasterLayout,
   deleteSection,
   deleteSlideMaster,
-  deriveTextBoxLayout,
   distribute,
   distributeTableAxis,
   duplicateSlide,
   type Editor,
   type ExtensionRegistry,
-  emptyChanges,
   type FontCheckOptions,
   type Frame,
   findText,
   fitImage,
   groupElements,
   type ImageAsset,
-  imageSource,
   locateElement,
-  mergeChanges,
   mergeTableCells,
   moveBy,
   moveSection,
@@ -73,12 +68,12 @@ import {
   type TextBody,
   type TextExtent,
   TextRangeError,
-  tableCellsInRange,
   ungroupElements,
   upsertMasterLayout,
   upsertSlideMaster,
   validateOperations,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeChanges, tableCellsInRange } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
 import { type Static, type TSchema, Type } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
@@ -821,7 +816,7 @@ function validateEdit(edit: unknown, index: number, model: ModelValidation): Dia
 /** 画像の一部を囲み、説明文へつなぐ。囲みは画像に結び付け（attachedTo）、線は囲みと説明文に接続する。 */
 function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage" }>, options: DeckToolsOptions): Operation[] {
   const found = locateElement(deck, edit.imageId);
-  if (!found || found.element.type !== "image" || found.parentId !== null) {
+  if (found?.element.type !== "image" || found.parentId !== null) {
     // 登録画像のID（assetId）との取り違えが多いので、スライド上の画像要素のIDを示す。
     const candidates = deck.slides.flatMap((slide) =>
       slide.elements.filter((e) => e.type === "image" && (e.assetId === edit.imageId || !found)).map((e) => `${e.id} (${slide.id})`),

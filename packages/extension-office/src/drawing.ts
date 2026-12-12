@@ -11,7 +11,7 @@ import {
   PresetGeometry,
   type ShapeElement,
   type SlideElement,
-} from "./model.ts";
+} from "./app-api.ts";
 
 const supported = new Set<string>(BASIC_GEOMETRIES);
 const gradientId = "ptica.office.gradient";

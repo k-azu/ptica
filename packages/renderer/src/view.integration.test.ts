@@ -1,4 +1,5 @@
 import { deleteText, insertText } from "@ptica/core/engine";
+import { locateElement, textLength } from "@ptica/extension-office/app-api";
 // 変わったところだけ描き直した表示（createSlideView）が、最初から描いた表示と完全に一致することを、
 // ランダムな編集の列で確かめる。あわせて、変わっていない要素の DOM を作り直さないことを確かめる。
 import {
@@ -14,11 +15,9 @@ import {
   createTextRun,
   type Deck,
   Editor,
-  locateElement,
   moveBy,
   type Operation,
   type ShapeElement,
-  textLength,
 } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";

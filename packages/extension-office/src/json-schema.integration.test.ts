@@ -3,6 +3,7 @@ import { SCHEMA_VERSION } from "@ptica/core/schema";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
+import { jsonSchemaOf } from "./app-api.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -18,7 +19,6 @@ import {
   createTextRun,
   type Deck,
   deckJsonSchema,
-  jsonSchemaOf,
   templateSetJsonSchema,
   validateDeck,
 } from "./model.ts";

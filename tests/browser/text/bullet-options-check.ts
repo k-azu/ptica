@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createParagraph, createTextRun, getTextBody, points } from "../../../packages/extension-office/src/model.ts";
+import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
+import { createParagraph, createTextRun, points } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { bulletDeck } from "../../../packages/ooxml/examples/bullet-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";

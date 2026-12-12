@@ -1,3 +1,4 @@
+import { type SettableElementProps, sameJson, textLength } from "@ptica/extension-office/app-api";
 import type { EditorOptions } from "@ptica/extension-office/model";
 import {
   type Deck,
@@ -5,10 +6,7 @@ import {
   type ImageAsset,
   type Operation,
   type Proposal,
-  type SettableElementProps,
   type Slide,
-  sameJson,
-  textLength,
   validateDeck,
 } from "@ptica/extension-office/model";
 import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
