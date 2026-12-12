@@ -1,5 +1,7 @@
 // The trial page starts the concurrent-notes race on the first valid request that would change the support notes.
 import { beforeAll, expect, it } from "vitest";
+import { templateDeck } from "../../apps/vscode/src/document-template.ts";
+import { closedPath, createdPath, documentWorkspace } from "./documents.ts";
 import { fixture, humanNote, requestedNote } from "./tasks.ts";
 
 const target = "deck.ptica";
@@ -50,4 +52,46 @@ it("keeps the race for a later request when a revision names no pending proposal
   const trial = start();
   expect(await trial.humanEdit(setNotes(`${notes(trial)} ${requestedNote}`, "p9"), humanNote)).toBe(false);
   expect(trial.version()).toBe(0);
+});
+
+it("keeps a closed document from being read until open_document opens it", async () => {
+  window.startMcpTrial(documentWorkspace("closed-document", fixture("closed-document")));
+  const trial = window.mcpTrial;
+  const closed = `file:///workspace/${closedPath}`;
+  const listed = await trial.call("list_documents", {});
+  expect(listed).toMatchObject({
+    ok: true,
+    value: {
+      documents: [
+        { open: true, version: 0 },
+        { document: closed, open: false },
+      ],
+    },
+  });
+  expect((listed as { value: { documents: object[] } }).value.documents[1]).not.toHaveProperty("version");
+  expect(await trial.call("read_deck", { document: closed })).toMatchObject({ ok: false, error: { code: "document-not-open" } });
+  expect(await trial.call("open_document", { document: closed })).toMatchObject({ ok: true, value: { document: closed, version: 0 } });
+  expect(await trial.call("read_deck", { document: closed })).toMatchObject({ ok: true });
+});
+
+it("creates the requested document from its template, and only at a new path inside the workspace", async () => {
+  window.startMcpTrial(documentWorkspace("create-with-image", fixture("create-with-image")));
+  const trial = window.mcpTrial;
+  const committed = trial.all();
+  expect(trial.current()).toEqual(templateDeck("standard"));
+  expect(trial.pending()).toEqual([]);
+  expect(await trial.call("create_document", { path: "../team.ptica" })).toMatchObject({ ok: false, error: { code: "invalid-input" } });
+  expect(await trial.call("create_document", { path: "slides/support.ptica" })).toMatchObject({
+    ok: false,
+    error: { code: "document-exists" },
+  });
+  const created = await trial.call("create_document", { path: `./${createdPath}` });
+  expect(created).toEqual({ ok: true, value: { document: `file:///workspace/${createdPath}`, version: 0 } });
+  // Creating the requested document from the requested template commits nothing else.
+  expect(trial.all()).toEqual(committed);
+  expect(await trial.call("create_document", { path: createdPath })).toMatchObject({ ok: false, error: { code: "document-exists" } });
+  const image = (path: string) =>
+    trial.call("propose_image", { document: `file:///workspace/${createdPath}`, baseVersion: 0, slideId: "slide-1", path });
+  expect(await image("images/missing.png")).toMatchObject({ ok: false, error: { code: "invalid-image" } });
+  expect(await image("../team.png")).toMatchObject({ ok: false, error: { code: "invalid-image" } });
 });

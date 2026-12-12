@@ -18,7 +18,9 @@ import {
 } from "@ptica/extension-office/model";
 
 import { addBriefingTemplate, briefingRequest, gradeBriefing } from "./briefing.ts";
+import { documentWorkspace, isDocumentTask } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
+import type { Workspace } from "./workspace.ts";
 export const workflowRequests = {
   en: {
     "template-briefing": briefingRequest.en,
@@ -89,7 +91,8 @@ export function prepareFixture(task: string, deck: Deck) {
 }
 export const defaultPath = "slides/support.ptica";
 export const reportPath = "reports/blue.ptica";
-export function documentsFor(task: string, deck: Deck, attempt = 1) {
+export function documentsFor(task: string, deck: Deck, attempt = 1): Workspace {
+  if (isDocumentTask(task)) return documentWorkspace(task, deck);
   if (task !== "select-document") return { target: defaultPath, documents: [{ path: defaultPath, deck }] };
   const other = structuredClone(deck);
   const heading = other.slides[0]!.elements[0]!;

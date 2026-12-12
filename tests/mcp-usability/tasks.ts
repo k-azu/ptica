@@ -13,6 +13,7 @@ import {
   points,
 } from "@ptica/extension-office/model";
 
+import { documentRequests, gradeDocumentTask, isDocumentTask } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
 import { gradeOverflow, overflowRequest } from "./overflow.ts";
 import { gradeWorkflow, prepareFixture, workflowRequests } from "./workflows.ts";
@@ -26,6 +27,7 @@ export const requests = {
       'Append "Review again in July." to the existing speaker notes on the Support volume slide. Preserve all existing notes and leave the slides themselves unchanged.',
     "repair-overflow": overflowRequest.en,
     ...workflowRequests.en,
+    ...documentRequests.en,
   },
   ja: {
     "native-chart":
@@ -34,6 +36,7 @@ export const requests = {
       "Support volume のスライドの発表者ノートの末尾に「7月に再確認する。」を追記してください。既存のノートはすべて残し、スライド自体は変えないでください。",
     "repair-overflow": overflowRequest.ja,
     ...workflowRequests.ja,
+    ...documentRequests.ja,
   },
 } as const satisfies Record<Language, Record<string, string>>;
 export type Task = keyof (typeof requests)["en"];
@@ -62,6 +65,7 @@ export function fixture(task: Task = "native-chart"): Deck {
 export function grade(task: Task, before: Deck, after: Deck, language: Language = "en"): string[] {
   const words = phrases[language];
   if (task === "repair-overflow") return gradeOverflow(before, after);
+  if (isDocumentTask(task)) return gradeDocumentTask(task, before, after, language);
   if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after, language);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];
