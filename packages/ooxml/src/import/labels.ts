@@ -45,10 +45,21 @@ export const DEFAULT_IMPORT_LABELS: Readonly<ImportLabels> = Object.freeze({
 
 /** Names in the document are at most 120 characters, the limit of master and layout names. */
 const MAX_LABEL_LENGTH = 120;
+/**
+ * A label goes into one text run or a name, so it is one line that XML can hold: no control characters other than tab,
+ * no U+FFFE or U+FFFF, and no lone surrogates.
+ */
+const INVALID_LABEL_CHARACTERS =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters a label cannot contain.
+  /[\u0000-\u0008\u000A-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 function checkedLabel(key: string, value: unknown): string {
-  if (typeof value !== "string" || !value.trim() || value.length > MAX_LABEL_LENGTH)
-    throw new PptxImportError("invalid-options", `The import label ${key} must be text of 1 to ${MAX_LABEL_LENGTH} characters.`);
+  // The schema counts characters by code point, so an emoji counts once.
+  if (typeof value !== "string" || !value.trim() || [...value].length > MAX_LABEL_LENGTH || INVALID_LABEL_CHARACTERS.test(value))
+    throw new PptxImportError(
+      "invalid-options",
+      `The import label ${key} must be one line of 1 to ${MAX_LABEL_LENGTH} characters without control characters.`,
+    );
   return value;
 }
 

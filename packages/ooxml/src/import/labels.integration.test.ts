@@ -84,15 +84,29 @@ it("writes the host's labels into the document", () => {
   });
 });
 
-it.each<[string, Partial<ImportLabels>]>([
-  ["an empty name", { masterName: "" }],
-  ["a name longer than 120 characters", { layoutName: "x".repeat(121) }],
-  ["an empty series name", { seriesName: () => "" }],
-])("refuses %s, which would make the document invalid", (_, labels) => {
-  expect(() => importPptx(source(), { labels })).toThrow(PptxImportError);
+it.each<[string, Partial<ImportLabels>, string]>([
+  ["an empty name", { masterName: "" }, "masterName"],
+  ["a name longer than 120 characters", { layoutName: "x".repeat(121) }, "layoutName"],
+  ["an empty series name", { seriesName: () => "" }, "seriesName"],
+  ["a frame text with a line break", { unsupportedElement: "Two\nlines" }, "unsupportedElement"],
+  ["a control character", { unreadableImage: "Image\u0001" }, "unreadableImage"],
+  ["a lone surrogate", { themeName: "Theme\uD800" }, "themeName"],
+])("refuses %s with the label's key, before the document would be invalid", (_, labels, key) => {
+  let error: unknown;
   try {
     importPptx(source(), { labels });
-  } catch (error) {
-    expect((error as PptxImportError).code).toBe("invalid-options");
+  } catch (e) {
+    error = e;
   }
+  expect(error).toBeInstanceOf(PptxImportError);
+  expect((error as PptxImportError).code).toBe("invalid-options");
+  expect((error as Error).message).toContain(key);
+});
+
+it("counts a label's length by code point, as the schema does", () => {
+  const label = "😀".repeat(120);
+  expect(written(importPptx(source(), { labels: { unsupportedElement: label, masterName: label } }).deck)).toMatchObject({
+    frames: { Ink: label },
+    master: label,
+  });
 });
