@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
+import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
-  connectorPathPoints,
   createEmptyDeck,
   createFrame,
   createFreeform,
@@ -11,7 +11,6 @@ import {
   createShape,
   createSlide,
   type Deck,
-  lineEndpoints,
   points,
   type ShapeElement,
   type Slide,

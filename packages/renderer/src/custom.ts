@@ -1,4 +1,4 @@
-import type { CustomElement, Deck, JsonValue, Rect } from "@ptica/core/engine";
+import type { CustomElement, Deck, JsonValue, Rect } from "@ptica/core/app-api";
 
 export interface CustomRenderContext {
   document: Document;

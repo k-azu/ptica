@@ -1,4 +1,4 @@
-import type { CustomElement, Fill, JsonValue, Line, ShapeElement, TextBody } from "@ptica/core/engine";
+import type { CustomElement, Fill, JsonValue, Line, ShapeElement, TextBody } from "@ptica/core/app-api";
 import { PptxImportError } from "./diagnostics.ts";
 import { copyXml, type PptxGraphicFrameReadContext } from "./graphic-frames.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";

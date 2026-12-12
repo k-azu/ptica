@@ -156,6 +156,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     if ((await read()).slide.elements.filter((el) => el.type === "image").length >= 2) break;
   }
   const pasted = (await read()).slide;
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
   assert.equal(pasted.elements.filter((el) => el.type === "image").length, 2, await frame.locator("#app").innerText());
   await vscode.commands.executeCommand("undo");
   assert.deepEqual((await read()).slide, accepted);

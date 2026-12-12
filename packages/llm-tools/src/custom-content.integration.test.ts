@@ -1,13 +1,7 @@
 // LLMが独自要素を含むスライドを、1回の提案と1回の承認で作れることを確かめる。
-import {
-  addStandardMaster,
-  type CustomElement,
-  createEmptyDeck,
-  createSlide,
-  Editor,
-  ExtensionRegistry,
-  locateElement,
-} from "@ptica/extension-office/model";
+
+import { Editor, ExtensionRegistry, locateElement } from "@ptica/extension-office/app-api";
+import { addStandardMaster, type CustomElement, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { createDeckTools } from "./index.ts";

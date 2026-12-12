@@ -1,13 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
+import { customElements, customFallbackImage, Editor } from "@ptica/extension-office/app-api";
 import { type DocumentData, loadDocument, storeOfficeDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
-  customElements,
-  customFallbackImage,
   type Deck,
-  Editor,
   type ImageAsset,
   type Operation,
   OperationError,

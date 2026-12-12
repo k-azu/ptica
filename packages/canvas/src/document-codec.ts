@@ -1,4 +1,4 @@
-import type { Deck } from "@ptica/core/engine";
+import type { Deck } from "@ptica/core/app-api";
 import type { Deck as StoredDeck } from "@ptica/core/schema";
 import { type ImageStore, loadDocument, type SaveDocumentOptions, saveDocument } from "@ptica/document";
 

@@ -1,6 +1,7 @@
 // Tasks that start outside an open document: editing a closed file, and creating a document with a workspace image.
 import { isDeepStrictEqual as same } from "node:util";
-import { type Deck, normalizeDeck } from "@ptica/extension-office/model";
+import { normalizeDeck } from "@ptica/extension-office/app-api";
+import type { Deck } from "@ptica/extension-office/model";
 import { type Language, phrases } from "./language.ts";
 import { syntheticPng } from "./png.ts";
 import type { Workspace } from "./workspace.ts";
