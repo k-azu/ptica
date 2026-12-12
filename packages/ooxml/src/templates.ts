@@ -141,12 +141,12 @@ export function appPropsXml(slideCount: number): string {
   );
 }
 
-export function notesSlideXml(notes: string): string {
+export function notesSlideXml(notes: string, lang: string): string {
   const paragraphs = notes
     .split(/\r\n|\r|\n/)
     .map(
       (line) =>
-        `<a:p><a:r><a:rPr lang="ja-JP" sz="1200"/><a:t xml:space="preserve">${escapeText(line)}</a:t></a:r><a:endParaRPr lang="ja-JP" sz="1200"/></a:p>`,
+        `<a:p><a:r><a:rPr${attrs({ lang })} sz="1200"/><a:t xml:space="preserve">${escapeText(line)}</a:t></a:r><a:endParaRPr${attrs({ lang })} sz="1200"/></a:p>`,
     )
     .join("");
   const body = `<p:sp><p:nvSpPr><p:cNvPr id="2" name="発表者ノート"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4114800"/><a:ext cx="5486400" cy="4114800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;

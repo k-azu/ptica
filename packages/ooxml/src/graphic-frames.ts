@@ -18,6 +18,8 @@ export interface PptxGraphicFrameContext {
   relate(type: string, part: PptxGraphicPart): string;
   /** 出力時に失われる情報や描画との差を、この要素の診断に追加する。 */
   warn(code: string, message: string): void;
+  /** The language, as a BCP 47 tag, of text that the writer generates without a style of its own, such as chart text: the most common language of the document's text, or ja-JP without text. */
+  readonly lang: string;
 }
 export interface PptxGraphicData {
   uri: string;
@@ -59,10 +61,12 @@ function addGraphicPart(pkg: PackageBuilder, part: PptxGraphicPart, allocateName
 export class GraphicFrameWriters {
   readonly #writers = new Map<string, PptxGraphicFrameWriter>();
   readonly #pkg: PackageBuilder;
+  readonly #lang: string;
   #partNumbers = new Map<string, number>();
 
-  constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[]) {
+  constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[], lang: string) {
     this.#pkg = pkg;
+    this.#lang = lang;
     for (const writer of writers) {
       if (this.#writers.has(writer.extension)) throw new Error(`Duplicate PPTX element writer: ${writer.extension}`);
       this.#writers.set(writer.extension, writer);
@@ -97,6 +101,7 @@ export class GraphicFrameWriters {
           addGraphicPart(this.#pkg, part, (p) => this.allocatePartName(p)),
         ),
       warn: (code, message) => diagnostics.push({ severity: "warning", code, message, path: ["elements", element.id] }),
+      lang: this.#lang,
     };
   }
 }

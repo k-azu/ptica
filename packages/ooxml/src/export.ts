@@ -17,6 +17,7 @@ import {
 import { strToU8, type Zippable } from "fflate";
 import { DeckValidationError, writingElement } from "./errors.ts";
 import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, type PptxGroupFrameWriter } from "./graphic-frames.ts";
+import { documentLanguage } from "./language.ts";
 import { customSlidePlaceholders, designLayoutXml, designMasterXml, designPlaceholders, inheritDesign } from "./masters.ts";
 import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
 import {
@@ -154,11 +155,13 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   if (drawingErrors?.length) throw new DeckValidationError(drawingErrors);
   const metadataWarnings = metadataDiagnostics(deck);
   const pkg = new PackageBuilder();
+  const lang = documentLanguage(deck);
   const registered = options.graphicFrameWriters ?? [];
-  const writers = new GraphicFrameWriters(pkg, [
-    ...(profile.writers ?? []).filter((standard) => !registered.some((writer) => writer.extension === standard.extension)),
-    ...registered,
-  ]);
+  const writers = new GraphicFrameWriters(
+    pkg,
+    [...(profile.writers ?? []).filter((standard) => !registered.some((writer) => writer.extension === standard.extension)), ...registered],
+    lang,
+  );
   const elementWriters = new ElementWriters(options.elementWriters ?? []);
   const groupWriters = new Map<string, PptxGroupFrameWriter>();
   for (const writer of options.groupFrameWriters ?? []) {
@@ -380,7 +383,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     const xml = slideXml(slide, ctx);
     if (slide.notes !== "") {
       ctx.rels.push({ id: `rId${ctx.rels.length + 1}`, type: REL.notesSlide, target: `../notesSlides/notesSlide${i + 1}.xml` });
-      pkg.addPart(`ppt/notesSlides/notesSlide${i + 1}.xml`, CONTENT_TYPE.notesSlide, notesSlideXml(slide.notes), [
+      pkg.addPart(`ppt/notesSlides/notesSlide${i + 1}.xml`, CONTENT_TYPE.notesSlide, notesSlideXml(slide.notes, lang), [
         { id: "rId1", type: REL.slide, target: `../slides/slide${i + 1}.xml` },
         { id: "rId2", type: REL.notesMaster, target: "../notesMasters/notesMaster1.xml" },
       ]);
@@ -407,7 +410,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const footers = footerKinds(deck.slides.filter((slide) => !slide.masterLayoutId));
   const master = slideMasterXml(
     layouts.length,
-    (layouts.length > 1 ? masterPlaceholders(deck.slideSize) : "") + footerPlaceholders(footers, deck.slideSize),
+    (layouts.length > 1 ? masterPlaceholders(deck.slideSize, lang) : "") + footerPlaceholders(footers, deck.slideSize, lang),
     firstLayoutId,
   );
   if (fallbackMaster)
@@ -419,7 +422,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     pkg.addPart(
       `ppt/slideLayouts/slideLayout${i + 1}.xml`,
       CONTENT_TYPE.slideLayout,
-      layoutXml(kind, deck.slideSize, SP_TREE_ROOT, footers),
+      layoutXml(kind, deck.slideSize, SP_TREE_ROOT, footers, lang),
       [{ id: "rId1", type: REL.slideMaster, target: "../slideMasters/slideMaster1.xml" }],
     );
   }
