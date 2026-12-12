@@ -1,5 +1,5 @@
 import { type Deck, type Section, sameJson } from "@ptica/core/engine";
-import { nodes, p } from "./import/helpers.ts";
+import { codePoints, nodes, p } from "./import/helpers.ts";
 import type { PptxPackage } from "./import/index.ts";
 import type { XmlNode } from "./import/xml.ts";
 import { pageNumberFieldId } from "./page-numbering.ts";
@@ -20,7 +20,7 @@ export function readSections(pkg: PptxPackage, root: XmlNode, deck: Deck): Secti
     .filter((n) => n.namespace === SECTION_NS && n.name === "section")
     .map((section, i) => ({
       id: `section-${i + 1}`,
-      name: section.attributes.name?.slice(0, 120) || "セクション",
+      name: codePoints(section.attributes.name, 120) || "セクション",
       slideIds: nodes(nodes(section).find((n) => n.namespace === SECTION_NS && n.name === "sldIdLst"))
         .map((n) => ids.get(n.attributes.id ?? ""))
         .filter((id): id is string => !!id),

@@ -41,7 +41,7 @@ import {
   partRelations,
   readDiagramBinding,
 } from "./graphic-frames.ts";
-import { a, bool, nodes, number, p, placeholder, shapeTree } from "./helpers.ts";
+import { a, bool, codePoints, nodes, number, p, placeholder, shapeTree } from "./helpers.ts";
 import { PptxPackage } from "./index.ts";
 import { type ImportLabels, importLabels } from "./labels.ts";
 import type { ImportLimits } from "./limits.ts";
@@ -68,10 +68,7 @@ function readHeaderFooter(deck: Deck): Deck["headerFooter"] {
   const first = (kind: "footer" | "date") =>
     deck.slides.map((slide) => headerFooterElement(slide, kind)).find((slot) => slot?.text?.paragraphs.some((p) => p.inlines.length));
   const text = (slot: ReturnType<typeof first>, limit: number) =>
-    (slot?.text?.paragraphs[0]?.inlines ?? [])
-      .map((inline) => (inline.type === "text" ? inline.text : " "))
-      .join("")
-      .slice(0, limit);
+    codePoints((slot?.text?.paragraphs[0]?.inlines ?? []).map((inline) => (inline.type === "text" ? inline.text : " ")).join(""), limit);
   const footer = first("footer"),
     date = first("date");
   if (!footer && !date) return undefined;
@@ -704,7 +701,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       restoreConnectorRoutes(elements, drawingIds, connectorLinks, warn);
       const common = {
-        name: p(xml, "cSld")?.attributes.name?.slice(0, 120) || (isMaster ? labels.masterName : labels.layoutName),
+        name: codePoints(p(xml, "cSld")?.attributes.name, 120) || (isMaster ? labels.masterName : labels.layoutName),
         background: styles.background(xml, isMaster ? [xml] : [styles.master, xml]),
         elements,
       };

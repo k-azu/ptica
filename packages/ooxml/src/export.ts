@@ -198,21 +198,6 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   }
   const validation = custom.length ? [...validate(deck), ...(profile.validateDrawing?.(deck) ?? [])] : initialValidation;
   const errors = validation.filter((d) => d.severity === "error");
-  for (const [i, slide] of deck.slides.entries())
-    if (
-      [...slide.notes].some((char) => {
-        const code = char.codePointAt(0)!;
-        return (
-          (code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 65534 || code === 65535 || (code >= 55296 && code <= 57343)
-        );
-      })
-    )
-      errors.push({
-        severity: "error",
-        code: "notes-invalid-character",
-        message: "The notes contain characters that XML cannot represent.",
-        path: ["slides", i, "notes"],
-      });
   if (errors.length) throw new DeckValidationError(errors);
   deck = resolvePageNumbers(deck);
   const diagnostics: Diagnostic[] = [
