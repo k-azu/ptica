@@ -18,7 +18,7 @@ import {
 } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DocumentSession } from "./session.ts";
 
 const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);
@@ -508,4 +508,111 @@ it("keeps a pending proposal on another property of a text slot changed outside 
   expect(session.ingest(next)).toEqual([{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { anchor: "bottom" } }]);
   expect(session.editor.deck).toEqual(next);
   expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
+});
+
+/** A promise with its resolve function, like Promise.withResolvers, which the ES2023 library does not declare. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe("decisions while a proposal is being accepted", () => {
+  const table = (id: string) => ({
+    type: "addTable",
+    slideId: "s",
+    id,
+    rect: { x: 0, y: 0, width: 236, height: 158 },
+    rows: 2,
+    columns: 2,
+  });
+  /** A session whose host write and measurement wait until the test lets them finish. */
+  function pausedSession() {
+    let writes = 0;
+    const write = deferred<boolean>();
+    const session = new DocumentSession(sdk, sample(), async () => {
+      writes++;
+      return write.promise;
+    });
+    const { proposalId } = JSON.parse(session.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }).content);
+    return { session, proposalId: proposalId as string, writes: () => writes, finishWrite: () => write.resolve(true) };
+  }
+  const revise = (session: DocumentSession, proposalId: string) =>
+    JSON.parse(session.execute("propose_edits", { baseVersion: 0, proposalId, label: "Table v2", edits: [table("t2")] }).content);
+  const ids = (session: DocumentSession) => session.editor.deck.slides[0]!.elements.map((element) => element.id);
+
+  it("refuses a revision during measurement and writes the proposal the user accepted", async () => {
+    const { session, proposalId, finishWrite } = pausedSession();
+    const measured = deferred<[]>();
+    const started = deferred<void>();
+    const accepting = session.accept(proposalId, async () => {
+      started.resolve();
+      return measured.promise;
+    });
+    await started.promise;
+    expect(revise(session, proposalId).code).toBe("proposal-busy");
+    expect(() => session.tools.reject(proposalId)).toThrow("being applied");
+    expect(session.tools.proposalStatus(proposalId).status).toBe("pending");
+    measured.resolve([]);
+    finishWrite();
+    await accepting;
+    expect(ids(session)).toEqual(["t"]);
+    expect(session.tools.proposalStatus(proposalId).status).toBe("accepted");
+  });
+
+  it("refuses a discard while the host writes", async () => {
+    const { session, proposalId, writes, finishWrite } = pausedSession();
+    const accepting = session.accept(proposalId);
+    await vi.waitFor(() => expect(writes()).toBe(1));
+    expect(() => session.tools.reject(proposalId)).toThrow("being applied");
+    expect(() => session.tools.settle(proposalId, "rejected")).toThrow("being applied");
+    finishWrite();
+    await accepting;
+    expect(session.tools.proposalStatus(proposalId).status).toBe("accepted");
+    expect(ids(session)).toEqual(["t"]);
+  });
+
+  it("refuses a revision whose measurement ends after the host started writing", async () => {
+    const { session, proposalId, writes, finishWrite } = pausedSession();
+    const layout = deferred<[]>();
+    const revising = session.tools.executeAsync(
+      "propose_edits",
+      { baseVersion: 0, proposalId, label: "Fit", edits: [{ type: "fitText", slideId: "s" }] },
+      async () => layout.promise,
+    );
+    const accepting = session.accept(proposalId);
+    await vi.waitFor(() => expect(writes()).toBe(1));
+    layout.resolve([]);
+    expect(JSON.parse((await revising).content).code).toBe("proposal-busy");
+    finishWrite();
+    await accepting;
+    expect(writes()).toBe(1);
+    expect(ids(session)).toEqual(["t"]);
+    expect(session.tools.proposalStatus(proposalId).status).toBe("accepted");
+    expect(session.tools.pending()).toEqual([]);
+  });
+
+  it("refuses a second accept of the same proposal without releasing the first", async () => {
+    const { session, proposalId, writes, finishWrite } = pausedSession();
+    const accepting = session.accept(proposalId);
+    await vi.waitFor(() => expect(writes()).toBe(1));
+    await expect(session.accept(proposalId)).rejects.toThrow("being applied");
+    expect(() => session.tools.reject(proposalId)).toThrow("being applied");
+    expect(revise(session, proposalId).code).toBe("proposal-busy");
+    finishWrite();
+    await accepting;
+    expect(writes()).toBe(1);
+    expect(ids(session)).toEqual(["t"]);
+    expect(session.tools.proposalStatus(proposalId).status).toBe("accepted");
+  });
+
+  it("allows decisions again after an accept fails", async () => {
+    const session = new DocumentSession(sdk, sample(), async () => false);
+    const { proposalId } = JSON.parse(session.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }).content);
+    await expect(session.accept(proposalId)).rejects.toThrow("Could not write");
+    expect(revise(session, proposalId).proposalId).toBeDefined();
+    expect(session.tools.proposalStatus(proposalId).status).toBe("replaced");
+  });
 });

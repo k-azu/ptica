@@ -161,6 +161,12 @@ export interface DeckTools {
   /** 提案を承認して確定する。確定までに文書が変わっていれば、載せ直してから確定する。 */
   accept(id: string): { ok: true } | { ok: false; errors: Diagnostic[] };
   reject(id: string): void;
+  /**
+   * Mark a pending proposal as being applied by the host until the returned function runs. Meanwhile a revision of it
+   * fails with proposal-busy, and reject, settle with "rejected" and another hold throw, so the proposal the host writes
+   * is the one the user accepted. Only the returned function of the hold that succeeded releases it.
+   */
+  hold(id: string): () => void;
   /** ホストが提案を自分で確定・破棄したときに、状態を記録して一覧から外す。 */
   settle(id: string, status: "accepted" | "rejected"): void;
   /** 提案の状態。終わった提案は直近の一定数だけ理由を覚える。 */
@@ -208,6 +214,13 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   const limit = options.snapshotLimit ?? 20;
   const proposals = new Map<string, PendingProposal>();
   const closed = new Map<string, ClosedStatus>();
+  /** Proposals that the host is applying (see hold). */
+  const applying = new Set<string>();
+  const assertNotApplying = (id: string) => {
+    if (applying.has(id)) throw new Error(`Proposal ${id} is being applied. Decide again after it finishes.`);
+  };
+  const busy = (id: string) =>
+    fail(`The user is applying proposal ${id}. Check its status with read_deck before revising it.`, { code: "proposal-busy" });
   // 承認した直後の文書。承認後も提案IDで「その提案が反映された状態」を確かめられるようにする。
   const acceptedDecks = new Map<string, Deck>();
   let nextId = 1;
@@ -443,6 +456,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       proposalId?: string;
     };
     if (proposalId !== undefined && !proposals.has(proposalId)) return proposalError(proposalId);
+    if (proposalId !== undefined && applying.has(proposalId)) return busy(proposalId);
     if (proposalId !== undefined && baseVersion !== editor.version)
       return fail(
         `Use the latest version ${editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
@@ -530,6 +544,8 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
 
     if (proposalId !== undefined && proposals.get(proposalId)?.proposal !== source)
       return fail("The original proposal was discarded or superseded during revision. Create a new proposal.");
+    // The user may have started accepting the proposal while its layout was measured.
+    if (proposalId !== undefined && applying.has(proposalId)) return busy(proposalId);
     if (options.measureText) {
       try {
         operations.push(
@@ -702,10 +718,21 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       return { ok: true };
     },
     reject(id) {
+      assertNotApplying(id);
       close(id, { status: "rejected" });
     },
+    hold(id) {
+      assertNotApplying(id);
+      applying.add(id);
+      let held = true;
+      return () => {
+        if (held) applying.delete(id);
+        held = false;
+      };
+    },
     settle(id, status) {
-      // ホストが確定した直後に呼ぶ前提で、そのときの文書を承認後の状態として覚える。
+      if (status === "rejected") assertNotApplying(id);
+      // Called right after the host commits, so the current document is the accepted state.
       close(id, status === "accepted" ? { status, version: editor.version } : { status });
     },
     proposalStatus,
