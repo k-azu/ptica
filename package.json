@@ -57,6 +57,7 @@
     "@ptica/drawingml": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/canvas": "workspace:*",
+    "@ptica/editor-ui": "workspace:*",
     "@ptica/core": "workspace:*",
     "@ptica/sdk": "workspace:*",
     "@ptica/text-editor": "workspace:*",
