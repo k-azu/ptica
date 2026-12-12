@@ -1,4 +1,5 @@
 import { officeExtension } from "@ptica/extension-office";
+import { sameJson } from "@ptica/extension-office/app-api";
 // VS Code's undo and redo of a .ptica document pass back the decks the session was created with and wrote.
 import {
   createEmptyDeck,
@@ -10,7 +11,6 @@ import {
   createTextRun,
   type Deck,
   type Operation,
-  sameJson,
 } from "@ptica/extension-office/model";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";

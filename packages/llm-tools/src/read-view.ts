@@ -1,7 +1,8 @@
 // LLM が文書の全体をつかむための、要約した読み取りビュー。細部は read_deck に slideId を渡して読む。
 
-import type { ExtensionRegistry, JsonValue } from "@ptica/core/engine";
-import { type Deck, extractText, type SlideElement, slideThemeOwner, type Theme, textLength, themePalette } from "@ptica/core/engine";
+import type { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
+import { type Deck, extractText, type SlideElement, type Theme, textLength, themePalette } from "@ptica/core/app-api";
+import { slideThemeOwner } from "@ptica/core/engine";
 import { pt } from "./read-points.ts";
 
 const TEXT_PREVIEW = 200;

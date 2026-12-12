@@ -1,5 +1,5 @@
 import { type Deck as BasicDeck, Editor as BasicEditor } from "@ptica/core";
-import type { Deck, Editor, EditorOptions, ExtensionRegistry } from "@ptica/core/engine";
+import type { Deck, Editor, EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import { deriveTextLayout } from "@ptica/renderer/adapter";
 
 export interface DocumentEditorOptions<D extends Deck = Deck> {

@@ -1,9 +1,8 @@
+import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
   createSlide,
-  Editor,
-  ExtensionRegistry,
   type GroupElement,
   moveBy,
   setPlainText,

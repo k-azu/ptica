@@ -1,6 +1,6 @@
 // 印刷用の文書。ブラウザの印刷（PDFに保存）と、ホストのChromiumなどの印刷機能で同じHTMLを使う。
 // 文字の組版はブラウザに任せ、画面と同じ描画をスタイルごと固定して並べる。
-import type { Deck } from "@ptica/core/engine";
+import type { Deck } from "@ptica/core/app-api";
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareStaticRender } from "./export.ts";
 import { freezeExportStyles } from "./export-style.ts";

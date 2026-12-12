@@ -1,4 +1,4 @@
-import { type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core";
+import { type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
 import Type from "typebox";
 import { BAR_CHART_ID, BarChartData, barChartData, barChartErrors, inputSchema, value } from "./model.ts";
 import { barChartReader, barChartWriter, editValues } from "./pptx.ts";

@@ -1,6 +1,4 @@
 import {
-  connectorPathProps,
-  copyJson,
   createEmptyDeck,
   createFrame,
   createImage,
@@ -12,19 +10,23 @@ import {
   type Deck,
   type Fill,
   type Frame,
-  headerFooterElement,
-  isLineGeometry,
-  isPresetGeometry,
   type Line,
   type MasterLayout,
   type OuterShadow,
   type Placeholder,
   type PresetGeometry,
-  resolvePageNumbers,
   type SlideElement,
   type SlideMaster,
   type TextBody,
   validateDeck,
+} from "@ptica/core/app-api";
+import {
+  connectorPathProps,
+  copyJson,
+  headerFooterElement,
+  isLineGeometry,
+  isPresetGeometry,
+  resolvePageNumbers,
 } from "@ptica/core/engine";
 import { isElbowPreset } from "../connector-preset.ts";
 import { readCustomGeometry } from "../custom-geometry.ts";

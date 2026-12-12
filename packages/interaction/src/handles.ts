@@ -1,5 +1,6 @@
+import type { CustomElement } from "@ptica/core/app-api";
 import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement } from "@ptica/core/drawing";
-import { type CustomElement, connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
+import { connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
 /** ハンドルを要素のローカル座標に置き、回転・反転も描画と揃える。 */

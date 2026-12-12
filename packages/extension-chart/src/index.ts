@@ -1,4 +1,4 @@
-import { ExtensionRegistry } from "@ptica/core";
+import { ExtensionRegistry } from "@ptica/core/app-api";
 import { CHART_ID, chartModel } from "./model.ts";
 import { chartReader, nativeChartWriter } from "./pptx.ts";
 

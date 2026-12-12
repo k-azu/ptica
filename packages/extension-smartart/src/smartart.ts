@@ -1,5 +1,6 @@
-import type { Deck, GroupElement, Operation, ShapeElement } from "@ptica/core/engine";
-import { createParagraph, createTextRun, locateElement, OperationError, shapeTextRect } from "@ptica/core/engine";
+import type { Deck, GroupElement, Operation, ShapeElement } from "@ptica/core/app-api";
+import { createParagraph, createTextRun, locateElement, OperationError } from "@ptica/core/app-api";
+import { shapeTextRect } from "@ptica/core/engine";
 import { Value } from "typebox/value";
 import { bindSmartArt, readSmartArt, type SmartArt } from "./binding.ts";
 import { smartArtCompositeFrames } from "./smartart-layout.ts";

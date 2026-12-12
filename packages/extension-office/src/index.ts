@@ -1,9 +1,9 @@
-import { ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/engine";
+import { ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/app-api";
 import { smartArtTextIds } from "@ptica/extension-smartart";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
+import { validateDeck } from "./app-api.ts";
 import { geometryOptions, geometryProperties, officeFill, resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
-import { validateDeck } from "./model.ts";
 import { officeExport, officeImport } from "./pptx-profile.ts";
 import { Fill } from "./schema.ts";
 import { validation } from "./validation.ts";

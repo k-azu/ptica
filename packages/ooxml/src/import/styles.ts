@@ -8,7 +8,7 @@ import {
   type PatternPreset,
   type Theme,
   type ThemeColorName,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";

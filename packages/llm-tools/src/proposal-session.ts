@@ -1,7 +1,7 @@
 // 提案の流れをアプリの画面へつなぐ。画面なしでも使える。Canvasの型には依存しない。
 
-import type { Deck, Editor, EditorOptions, Proposal, TextBody, TextExtent } from "@ptica/core/engine";
-import { Editor as BasicEditor } from "@ptica/core/engine";
+import type { Deck, Editor, EditorOptions, Proposal, TextBody, TextExtent } from "@ptica/core/app-api";
+import { Editor as BasicEditor } from "@ptica/core/app-api";
 import { createDeckTools, type DeckTools, type DeckToolsOptions } from "./tools.ts";
 
 /** 提案を表示する画面。SlideCanvasはそのまま渡せる。 */

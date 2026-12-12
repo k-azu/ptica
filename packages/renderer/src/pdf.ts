@@ -1,4 +1,4 @@
-import type { Deck } from "@ptica/core/engine";
+import type { Deck } from "@ptica/core/app-api";
 import { prepareStaticRender, renderPreparedSlideCanvas } from "./export.ts";
 import { collectPdfContent } from "./pdf-text.ts";
 import { type PdfPage, writePdf } from "./pdf-writer.ts";

@@ -8,12 +8,12 @@ import {
   type FontCheckOptions,
   type GroupElement,
   type ImageAsset,
-  resolvePageNumbers,
   type ShapeElement,
   type SlideElement,
   type TextBody,
   validateDeck,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
 import { DeckValidationError, writingElement } from "./errors.ts";
 import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, type PptxGroupFrameWriter } from "./graphic-frames.ts";

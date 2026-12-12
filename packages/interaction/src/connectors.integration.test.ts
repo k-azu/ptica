@@ -1,6 +1,7 @@
 import { isLineGeometry, PRESET_NAMES } from "@ptica/core/engine";
+import { lineEndpoints } from "@ptica/extension-office/app-api";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
-import { createEmptyDeck, createFrame, createLine, createShape, createSlide, Editor, lineEndpoints } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createLine, createShape, createSlide, Editor } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { createHandles, DragSession } from "./index.ts";

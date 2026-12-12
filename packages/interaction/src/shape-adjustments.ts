@@ -1,4 +1,4 @@
-import type { Operation, ShapeElement } from "@ptica/core/engine";
+import type { Operation, ShapeElement } from "@ptica/core/app-api";
 
 export interface ShapeHandle {
   index: number;

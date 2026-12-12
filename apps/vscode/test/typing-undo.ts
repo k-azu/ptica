@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getTextBody } from "@ptica/extension-office/app-api";
 import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
@@ -8,7 +9,6 @@ import {
   createSlide,
   createTextBody,
   createTextRun,
-  getTextBody,
 } from "@ptica/extension-office/model";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";

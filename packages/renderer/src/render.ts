@@ -1,25 +1,27 @@
-import type { Deck, ImageElement, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster } from "@ptica/core/drawing";
 // スライドを DOM / SVG で描く。描くだけで、編集の操作は持たない。
 import {
   type Color,
-  connectorLocalPoints,
   customFallbackImage,
-  dateFieldText,
   type ImageAsset,
-  isElementVisible,
-  isLineGeometry,
   type JsonValue,
   type Line,
-  localBounds,
-  masterGraphics,
-  presetOutline,
   resolveColor,
   sameJson,
-  shapeOutline,
-  shapeTextRect,
   slideMasterLayout,
   slideTheme,
   type TextBody,
+} from "@ptica/core/app-api";
+import type { Deck, ImageElement, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster } from "@ptica/core/drawing";
+import {
+  connectorLocalPoints,
+  dateFieldText,
+  isElementVisible,
+  isLineGeometry,
+  localBounds,
+  masterGraphics,
+  presetOutline,
+  shapeOutline,
+  shapeTextRect,
   tableCellFrame,
 } from "@ptica/core/engine";
 import { alignParagraphs } from "./alignment.ts";

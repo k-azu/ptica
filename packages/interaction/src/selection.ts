@@ -1,4 +1,4 @@
-import type { TableElement, TableRange } from "@ptica/core/engine";
+import type { TableElement, TableRange } from "@ptica/core/app-api";
 
 export class ElementSelection {
   #ids: string[] = [];

@@ -1,6 +1,6 @@
 import * as archive from "@ptica/document";
+import { type Deck, type TemplateSet, validateDeck } from "./app-api.ts";
 import { resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
-import { type Deck, type TemplateSet, validateDeck } from "./model.ts";
 
 export { createImageStore, DEFAULT_MAX_DOCUMENT_BYTES, type ImageStore, type SaveDocumentOptions } from "@ptica/document";
 export interface DocumentData {

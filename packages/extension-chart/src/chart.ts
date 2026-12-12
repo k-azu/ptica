@@ -1,4 +1,4 @@
-import { resolveColor, type Theme } from "@ptica/core/engine";
+import { resolveColor, type Theme } from "@ptica/core/app-api";
 import {
   CHART_STYLE,
   type ChartData,

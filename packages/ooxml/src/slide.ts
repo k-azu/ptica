@@ -8,28 +8,24 @@ import {
   type FontRef,
   type Frame,
   type GroupElement,
-  groupFrame,
   type ImageElement,
   type Inline,
-  isLineGeometry,
   type Line,
   type LineEnd,
   type OuterShadow,
   type Paragraph,
-  presetConnection,
   type ShapeElement,
   type Slide,
   type SlideElement,
   type Spacing,
   sameJson,
-  shapeAdjustmentValues,
-  shapeGeometry,
   type TableBorder,
   type TableElement,
   type TextBody,
   type TextStyle,
   tableCellAt,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { groupFrame, isLineGeometry, presetConnection, shapeAdjustmentValues, shapeGeometry } from "@ptica/core/engine";
 import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";

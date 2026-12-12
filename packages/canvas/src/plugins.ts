@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "@ptica/core/engine";
+import type { ChangeEvent } from "@ptica/core/app-api";
 import type { SlideCanvas } from "./slide-canvas.ts";
 
 export type CanvasPluginUpdate = { kind: "view" } | { kind: "document"; event: ChangeEvent } | { kind: "replace"; preserveView: boolean };

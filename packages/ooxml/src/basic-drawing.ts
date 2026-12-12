@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@ptica/core";
-import { BASIC_GEOMETRIES, type Deck, type Fill, type PresetGeometry, type SlideElement } from "@ptica/core/engine";
+import { BASIC_GEOMETRIES, type Deck, type Fill, type PresetGeometry, type SlideElement } from "@ptica/core/app-api";
 import { basicGradient } from "@ptica/drawingml/paint";
 
 const geometries: ReadonlySet<PresetGeometry> = new Set(BASIC_GEOMETRIES);

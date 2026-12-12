@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
 import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
@@ -8,7 +9,6 @@ import {
   createTable,
   createTextBody,
   createTextBox,
-  getTextBody,
   points,
 } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, exportPptxParts, importPptx } from "../../../packages/extension-office/src/pptx.ts";

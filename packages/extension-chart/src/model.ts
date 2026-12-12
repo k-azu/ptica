@@ -1,4 +1,5 @@
-import { type CustomElement, type ExtensionOptions, type Frame, type Operation, OperationError } from "@ptica/core";
+import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
+import type { ExtensionOptions } from "@ptica/core/app-api";
 import { ChartData, chartDataErrors, chartFromTsv as parseTsv } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 

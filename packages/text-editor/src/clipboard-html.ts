@@ -1,4 +1,4 @@
-import { createParagraph, createTextStyle, type Paragraph, points, resolveColor, type TextStyle, type Theme } from "@ptica/core/engine";
+import { createParagraph, createTextStyle, type Paragraph, points, resolveColor, type TextStyle, type Theme } from "@ptica/core/app-api";
 
 const MAX_HTML = 4 * 1024 * 1024;
 const ignored = "script,style,iframe,object,embed,template,head,meta,link,noscript,svg,math";

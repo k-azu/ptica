@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
+import { Editor, getTextBody } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor, getTextBody, setPlainText } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, setPlainText } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { createDeckTools } from "@ptica/llm-tools";
 import { strFromU8, unzipSync } from "fflate";

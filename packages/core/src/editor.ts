@@ -277,17 +277,21 @@ export class Editor {
     this.#onListenerError = options.onListenerError ?? reportListenerError;
   }
 
-  /** 初期化を分割する。入力は完了まで変更せず、既存Editorとの切替は成功後に行う。 */
-  static async create<D extends Deck, T extends Editor>(
-    this: { new (deck: D, options?: EditorOptions): T; validation: ModelValidation },
+  /**
+   * Prepares the document in steps that yield to the host, then creates the editor. The input is not changed until the
+   * end, so the host switches from its current editor only after this succeeds. The options take their type from the
+   * constructor: a subclass that accepts fewer options, such as the Editor of @ptica/core, accepts the same ones here.
+   */
+  static async create<D extends Deck, T extends Editor, O extends EditorOptions = EditorOptions>(
+    this: { new (deck: D, options?: O): T; validation: ModelValidation },
     deck: D,
-    options: EditorCreateOptions,
+    options: NoInfer<O> & Pick<EditorCreateOptions, "yieldControl">,
   ): Promise<T> {
     const { yieldControl, ...editorOptions } = options;
     const prepared = (await prepareEditorDeck(deck, yieldControl, this.validation)) as D;
     // 内部で検証・コピー・正規化・凍結を終えた値だけを、一度限り採用する。
     Editor.#prepared.add(prepared);
-    return new this(prepared, editorOptions);
+    return new this(prepared, editorOptions as unknown as O);
   }
 
   /** 登録Commandの実行もフックと同じ再入禁止・不変入力の境界で行う。 */

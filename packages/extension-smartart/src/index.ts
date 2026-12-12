@@ -1,4 +1,4 @@
-import { ExtensionRegistry } from "@ptica/core";
+import { ExtensionRegistry } from "@ptica/core/app-api";
 import { SMART_ART_ID, smartArtModel, smartArtTextIds } from "./binding.ts";
 import { diagramBindingReader } from "./read-smartart.ts";
 import { groupWriter } from "./write-smartart.ts";

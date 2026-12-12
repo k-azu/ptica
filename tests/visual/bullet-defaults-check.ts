@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PNG } from "pngjs";
-import { getTextBody } from "../../packages/extension-office/src/model.ts";
+import { getTextBody } from "../../packages/extension-office/src/app-api.ts";
 import { checkArgs, measurementFonts, test } from "../playwright/fixtures.ts";
 import { preparePage } from "./browser.ts";
 import { caseSource, cases, deck, requiredFonts } from "./bullet-defaults-deck.ts";

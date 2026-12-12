@@ -1,5 +1,5 @@
-import { customElements, type Deck, type Diagnostic, Editor, type EditorOptions, ExtensionRegistry, validateDeck } from "@ptica/core";
-import type { EditorDrawing } from "@ptica/core/app-api";
+import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, validateDeck } from "@ptica/core";
+import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import type { ExportOptions, ImportDiagnostic, ImportOptions } from "@ptica/ooxml";
 import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
@@ -32,8 +32,6 @@ export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
    */
   drawing?: Pick<EditorDrawing, "store" | "profile" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }
-
-type EditorSettings = Omit<EditorOptions, "extensions" | "drawing">;
 
 /**
  * The result of createSlideSdk. A host takes one and gets from it the editors, rendering and PPTX import and export.

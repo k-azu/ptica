@@ -1,12 +1,11 @@
 import { expect, it } from "vitest";
+import { connectorPathPoints, lineEndpoints } from "./app-api.ts";
 import {
-  connectorPathPoints,
   createEmptyDeck,
   createFrame,
   createShape,
   createSlide,
   Editor,
-  lineEndpoints,
   moveShapeAdjustment,
   SCHEMA_VERSION,
   type ShapeElement,

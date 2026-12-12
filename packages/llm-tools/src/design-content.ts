@@ -12,7 +12,7 @@ import {
   type SlideMaster,
   upsertMasterLayout,
   upsertSlideMaster,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
 import { type AddContent, Content, expandLayout, type SvgPreparer, UpdateContent } from "./layout.ts";
 import { updateContent } from "./update-content.ts";

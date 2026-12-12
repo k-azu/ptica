@@ -1,7 +1,8 @@
 // MCPのために拡張ホストが編集画面へ依頼する検査・描画・配置・計測。
 // VSCodeのwebviewと評価の頭なしページが同じ関数を使い、評価が製品と同じ計測・描画の結果を測る。
 import { resolveOfficeDrawing } from "@ptica/extension-office";
-import { type Deck, type ExtensionRegistry, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
+import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { type Deck, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
 import { deriveTextLayout, measureTextBody, renderSlidePng } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
 import { expandLayout, type LayoutCommand } from "@ptica/llm-tools";

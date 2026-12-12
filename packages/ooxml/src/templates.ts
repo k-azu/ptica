@@ -1,5 +1,5 @@
 // スライド以外の固定的なパーツ（テーマ、マスター、レイアウト、プロパティ）。
-import type { Deck, Theme } from "@ptica/core/engine";
+import type { Deck, Theme } from "@ptica/core/app-api";
 import { PAGE_NUMBER_EXT, PAGE_NUMBER_NS } from "./page-numbering.ts";
 import { sectionsXml } from "./sections.ts";
 import { attrs, escapeText, NS, PML_NS, XML_DECL } from "./xml.ts";
