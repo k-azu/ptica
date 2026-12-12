@@ -1,5 +1,5 @@
+import type { Deck } from "@ptica/core/app-api";
 import type { Deck as BasicDeck } from "@ptica/core/basic";
-import type { Deck } from "@ptica/core/engine";
 import { basicDrawing } from "./basic-drawing.ts";
 
 const basicExport = { validateDrawing: (deck: Deck) => basicDrawing(deck).diagnostics };

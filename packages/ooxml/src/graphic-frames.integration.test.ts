@@ -1,4 +1,5 @@
 import { chartFromTsv } from "@ptica/extension-chart";
+import { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import {
   type CustomElement,
   createDeck,
@@ -7,7 +8,6 @@ import {
   createGroup,
   createShape,
   createSlide,
-  ExtensionRegistry,
   JsonValue,
 } from "@ptica/extension-office/model";
 import { chartGraphicFrame, DeckValidationError, exportPptx, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";

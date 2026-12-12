@@ -1,9 +1,7 @@
-import { applyOperation } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 import {
   createEmptyDeck,
   createFrame,
-  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -11,7 +9,6 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  Editor,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
@@ -312,7 +309,7 @@ it("位置の記号を左右にドラッグして数値を変える", async () =
 });
 
 it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共通で加える", async () => {
-  const { ExtensionRegistry, JsonValue } = await import("@ptica/extension-office/model");
+  const { ExtensionRegistry, JsonValue } = await import("@ptica/extension-office/app-api");
   const deck = createEmptyDeck();
   deck.slides = [
     createSlide("s", [

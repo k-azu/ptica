@@ -1,7 +1,9 @@
 import { officeExtension } from "@ptica/extension-office";
+import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { Editor } from "@ptica/extension-office/app-api";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
-import { createEmptyDeck, createSlide, Editor, type ExtensionRegistry } from "@ptica/extension-office/model";
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";

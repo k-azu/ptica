@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
-import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateElement } from "@ptica/extension-office/model";
+import { locateElement } from "@ptica/extension-office/app-api";
+import { createDeck, createFrame, createSlide, Editor, type JsonValue } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID } from "./index.ts";

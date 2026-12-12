@@ -1,4 +1,5 @@
-import { type FontCatalog, type FontCatalogEntry, findCatalogFont, fontFamilyNames, standardFontCatalog } from "@ptica/core/engine";
+import { type FontCatalog, type FontCatalogEntry, standardFontCatalog } from "@ptica/core/app-api";
+import { findCatalogFont, fontFamilyNames } from "@ptica/core/engine";
 export interface FontChoice {
   family: string;
   /** 対応フォントの一覧にあるか。一覧に無い文書の現在値は false。 */

@@ -50,9 +50,21 @@ export const validation: ModelValidation = {
 };
 const names = ["Slide", "Fill", "PresetGeometry", "ShapeElement", "ImageElement", "TableCell", "TableElement"] as const;
 const shapes = {
-  ...Object.fromEntries(names.map((key) => ["Basic" + key, Core[key]])),
+  BasicSlide: Core.Slide,
+  BasicFill: Core.Fill,
+  BasicPresetGeometry: Core.PresetGeometry,
+  BasicShapeElement: Core.ShapeElement,
+  BasicImageElement: Core.ImageElement,
+  BasicTableCell: Core.TableCell,
+  BasicTableElement: Core.TableElement,
   ...commonSchemaNames,
-  ...Object.fromEntries(names.map((key) => [key, S[key]])),
+  Slide: S.Slide,
+  Fill: S.Fill,
+  PresetGeometry: S.PresetGeometry,
+  ShapeElement: S.ShapeElement,
+  ImageElement: S.ImageElement,
+  TableCell: S.TableCell,
+  TableElement: S.TableElement,
   CustomGeometry: S.CustomGeometry,
 };
 export const jsonSchemaOf = createSchemaWriter(
