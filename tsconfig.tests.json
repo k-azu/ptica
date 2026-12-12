@@ -18,7 +18,6 @@
     "packages/core/src/basic.integration.test.ts",
     "packages/core/src/element-traits.integration.test.ts",
     "packages/core/src/extensions.integration.test.ts",
-    "packages/core/src/header-footer.integration.test.ts",
     "packages/core/src/locate.integration.test.ts",
     "packages/core/src/page-numbering.integration.test.ts",
     "packages/core/src/slide-structure-validation.integration.test.ts",
