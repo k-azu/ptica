@@ -31,6 +31,13 @@ it("pairs each task's attempts and counts the changes in both directions", () =>
   expect(formatComparison(comparison)).toContain("total\t5\t1\t1\t1\t2\t1\t-");
 });
 
+it("compares only the main solution of a reference run, not its variants", () => {
+  const before = run({ chart: ["passed"] });
+  const after = run({ chart: ["passed"] });
+  after.results.push({ task: "chart", attempt: 1, status: "failed", variant: "covers-heading" });
+  expect(compareReports(before, after).total).toMatchObject({ pairs: 1, bothPassed: 1, regressions: 0 });
+});
+
 it("reports runs without a measured pair as not comparable rather than in agreement", () => {
   const comparison = compareReports(run({ chart: ["passed"] }), run({ notes: ["passed"] }));
   expect(comparison.total).toMatchObject({ pairs: 0, unpaired: 2 });
