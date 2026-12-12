@@ -1,6 +1,5 @@
 import { chartToTsv } from "@ptica/drawingml/chart";
 import { addChart, chartExtension, chartFromTsv, isChartElement } from "@ptica/extension-chart";
-import { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide, Editor, validateDeck } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 

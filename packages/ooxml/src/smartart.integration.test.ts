@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { duplicateSlide } from "@ptica/core/engine";
-import { Editor, ExtensionRegistry, getTextBody } from "@ptica/extension-office/app-api";
+import { Editor, getTextBody } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type GroupElement, setPlainText, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";

@@ -1,4 +1,4 @@
-import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide, type GroupElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";

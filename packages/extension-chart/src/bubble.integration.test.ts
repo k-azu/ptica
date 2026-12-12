@@ -1,5 +1,4 @@
 import { type ChartElement, chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
-import { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide, Editor, moveBy } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 

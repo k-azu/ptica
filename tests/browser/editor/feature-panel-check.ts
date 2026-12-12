@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { changeChartKind } from "@ptica/drawingml/chart";
 import { isChartElement } from "@ptica/extension-chart";
 import { insertSmartArtNode, smartArtExtension } from "@ptica/extension-smartart";
-import { Editor, ExtensionRegistry } from "../../../packages/extension-office/src/app-api.ts";
+import { Editor } from "../../../packages/extension-office/src/app-api.ts";
 import {
   createEmptyDeck,
   createFrame,

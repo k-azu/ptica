@@ -1,4 +1,4 @@
-import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { Editor } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
