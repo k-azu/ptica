@@ -497,6 +497,15 @@ it("keeps a pending proposal on another property of a text slot changed outside 
   expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
 });
 
+/** A promise with its resolve function, like Promise.withResolvers, which the ES2023 library does not declare. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 describe("decisions while a proposal is being accepted", () => {
   const table = (id: string) => ({
     type: "addTable",
@@ -509,7 +518,7 @@ describe("decisions while a proposal is being accepted", () => {
   /** A session whose host write and measurement wait until the test lets them finish. */
   function pausedSession() {
     let writes = 0;
-    const write = Promise.withResolvers<boolean>();
+    const write = deferred<boolean>();
     const session = new DocumentSession(sdk, sample(), async () => {
       writes++;
       return write.promise;
@@ -523,8 +532,8 @@ describe("decisions while a proposal is being accepted", () => {
 
   it("refuses a revision during measurement and writes the proposal the user accepted", async () => {
     const { session, proposalId, finishWrite } = pausedSession();
-    const measured = Promise.withResolvers<[]>();
-    const started = Promise.withResolvers<void>();
+    const measured = deferred<[]>();
+    const started = deferred<void>();
     const accepting = session.accept(proposalId, async () => {
       started.resolve();
       return measured.promise;
