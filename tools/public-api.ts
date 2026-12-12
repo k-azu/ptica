@@ -2,8 +2,9 @@
 // Run `pnpm gen-public-api` after an intended API change and review tools/public-api.json.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
+import { importSpecifiers } from "./dependency-policy.ts";
 
 const PACKAGES = [
   "core",
@@ -77,6 +78,93 @@ export function subpathEntries(): [string, string][] {
       .filter(([path, file]) => path !== "." && typeof file === "string" && file.endsWith(".ts"))
       .map(([path, file]): [string, string] => [`@ptica/${name}/${path.slice(2)}`, join(dir, file as string)]);
   });
+}
+
+/**
+ * The dist declaration files of app and extension entries that still import @ptica/core/engine, by package. Most of the
+ * names they import are exported under the same name by @ptica/core/app-api, but switching them waits for a decision
+ * (PaintEdit, SnapGuide, TableBorderTarget and TextFormat are on no public entry). Remove a file once its declarations
+ * import only public entries. The test fails on a new file and on a file that no longer needs its exception.
+ */
+export const INTERNAL_DECLARATION_EXCEPTIONS: Record<string, string[]> = {
+  canvas: [
+    "canvas-find",
+    "canvas-internals",
+    "clipboard",
+    "document-codec",
+    "document-editor",
+    "fonts",
+    "image-file",
+    "plugins",
+    "slide-canvas",
+  ],
+  "editor-ui": ["color-picker", "standard-editor"],
+  "extension-chart": ["chart"],
+  "extension-office": ["index", "model"],
+  "extension-smartart": ["binding", "smartart", "smartart-layout"],
+  interaction: ["drag", "handles", "selection", "shape-adjustments"],
+  "llm-tools": ["definitions", "design-content", "fit-text", "layout", "proposal-session", "read-view", "tools", "update-layout"],
+  ooxml: [
+    "basic",
+    "basic-drawing",
+    "export",
+    "exporters",
+    "graphic-frames",
+    "import/chart",
+    "import/convert",
+    "import/diagnostics",
+    "import/element-readers",
+    "import/graphic-frames",
+    "import/styles",
+    "slide",
+    "templates",
+  ],
+  renderer: [
+    "custom",
+    "custom-static",
+    "export",
+    "gradient-fill",
+    "pdf",
+    "print",
+    "render",
+    "style",
+    "table-measure",
+    "text-layout",
+    "text-measure",
+  ],
+  "text-editor": ["clipboard-html", "text-editing"],
+};
+
+/**
+ * Where the declarations of app and extension entries import an internal entry, as "file: specifier" lines. It reads the
+ * declaration files that `tsc -b` writes to each package's dist directory, which is what an installed package exposes, and
+ * follows their relative imports. Each package's own entries are checked separately, so imports of other packages' public
+ * entries are not followed.
+ */
+export function internalDeclarationReferences(): string[] {
+  const internal = new Set(Object.entries(SUBPATH_AUDIENCE).flatMap(([path, audience]) => (audience === "internal" ? [path] : [])));
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    if (!existsSync(file)) throw new Error(`Missing declaration file ${file}. Run pnpm build.`);
+    for (const specifier of importSpecifiers(readFileSync(file, "utf8"))) {
+      // Declarations keep the extension of the source import (.ts or .js) for a relative path.
+      if (specifier.startsWith(".")) visit(posix.join(posix.dirname(file), specifier.replace(/(?<!\.d)\.(?:ts|js)$/, ".d.ts")));
+      else if (internal.has(specifier)) found.add(`${file}: ${specifier}`);
+    }
+  };
+  for (const name of PACKAGES) {
+    const dir = `packages/${name}`;
+    const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
+    for (const [path, target] of Object.entries(manifest.publishConfig?.exports ?? {})) {
+      const types = (target as { types?: string }).types;
+      if (!types || internal.has(`@ptica/${name}${path.slice(1)}`)) continue;
+      visit(posix.join(dir, types));
+    }
+  }
+  return [...found].sort();
 }
 
 const CLASSES = {
