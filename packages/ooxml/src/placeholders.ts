@@ -97,10 +97,14 @@ function box(size: { cx: number; cy: number }, x: number, y: number, cx: number,
   return { x: Math.round(x * sx), y: Math.round(y * sy), cx: Math.round(cx * sx), cy: Math.round(cy * sy) };
 }
 
+/**
+ * A placeholder of the generated master or layout. Like PowerPoint, it names rect geometry: import reads a placeholder
+ * without geometry in its inheritance chain as a text box, and the master exported from the imported document has it.
+ */
 function placeholderShape(id: number, name: string, ph: string, b: Box, lang: string): string {
   return (
     `<p:sp><p:nvSpPr><p:cNvPr${attrs({ id, name })}/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-    `<p:spPr><a:xfrm><a:off${attrs({ x: b.x, y: b.y })}/><a:ext${attrs({ cx: b.cx, cy: b.cy })}/></a:xfrm></p:spPr>` +
+    `<p:spPr><a:xfrm><a:off${attrs({ x: b.x, y: b.y })}/><a:ext${attrs({ cx: b.cx, cy: b.cy })}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
     `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${attrs({ lang })}/></a:p></p:txBody></p:sp>`
   );
 }
