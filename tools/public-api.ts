@@ -195,7 +195,7 @@ function exportsOf(file: string, seen = new Set<string>()): string[] {
     else if (path!.startsWith("@ptica/")) {
       const [, name, ...subpath] = path!.split("/"),
         dir = join("packages", name!);
-      const entry = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).exports[subpath.length ? "./" + subpath.join("/") : "."];
+      const entry = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).exports[subpath.length ? `./${subpath.join("/")}` : "."];
       if (typeof entry === "string") names.push(...exportsOf(join(dir, entry), seen));
     }
   }

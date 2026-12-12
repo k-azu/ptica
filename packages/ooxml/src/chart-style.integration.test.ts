@@ -1,6 +1,6 @@
 import { type ChartElement, chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry, moveBy, validateDeck } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor, moveBy, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";

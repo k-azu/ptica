@@ -3,7 +3,6 @@ import {
   createFrame,
   createSlide,
   Editor,
-  ExtensionRegistry,
   type GroupElement,
   moveBy,
   setPlainText,

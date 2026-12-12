@@ -821,7 +821,7 @@ function validateEdit(edit: unknown, index: number, model: ModelValidation): Dia
 /** 画像の一部を囲み、説明文へつなぐ。囲みは画像に結び付け（attachedTo）、線は囲みと説明文に接続する。 */
 function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage" }>, options: DeckToolsOptions): Operation[] {
   const found = locateElement(deck, edit.imageId);
-  if (!found || found.element.type !== "image" || found.parentId !== null) {
+  if (found?.element.type !== "image" || found.parentId !== null) {
     // 登録画像のID（assetId）との取り違えが多いので、スライド上の画像要素のIDを示す。
     const candidates = deck.slides.flatMap((slide) =>
       slide.elements.filter((e) => e.type === "image" && (e.assetId === edit.imageId || !found)).map((e) => `${e.id} (${slide.id})`),

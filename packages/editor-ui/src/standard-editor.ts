@@ -47,7 +47,9 @@ export type StandardEditorFileActions = {
   /** PowerPointの資料を取り込んで新しい文書にする。ホストが指定したときだけメニューに出す。 */
   importPptx?(): void;
   /** 拡張子を除く名前を渡す。失敗は例外で返し、正規化した名前を返せる。 */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   rename?(name: string): Promise<string | void>;
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   save(): void | Promise<unknown>;
   open(): void;
   exportPptx(): void;

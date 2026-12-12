@@ -189,7 +189,7 @@ test("行末の折り返し空白を本文のはみ出しに数えず、折り�
         wrap: false,
         paragraphs: body.paragraphs.map((p) => ({
           ...p,
-          inlines: p.inlines.map((i) => (i.type === "text" ? { ...i, text: i.text + "   " } : i)),
+          inlines: p.inlines.map((i) => (i.type === "text" ? { ...i, text: `${i.text}   ` } : i)),
         })),
       };
       return { width, wrapped, unwrapped, tail: measure(deck, tail, width) };

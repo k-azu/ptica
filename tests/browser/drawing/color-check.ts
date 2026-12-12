@@ -76,6 +76,7 @@ test("color-check", async ({ context }) => {
   await page.locator(".pg-color-none").click();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   assert.deepEqual(await cellFill(), { kind: "none" });
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
   assert.equal(await (await panelField(page, "セル背景")).locator("..").locator(".pg-color-code").innerText(), "塗りなし");
   await (await panelField(page, "セル背景")).click();
   assert.ok(
