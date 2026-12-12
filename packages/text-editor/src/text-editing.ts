@@ -8,33 +8,35 @@
 // - During composition and right after the commit, the host does not draw the DOM again (busy). Drawing it would break
 //   the state of the IME
 import {
-  applyStylePatch,
   type ChangeEvent,
   changeListLevel,
   type Editor,
   extractText,
-  fragmentLength,
   getTextBody,
   insertLineBreak,
-  isVerticalText,
   locateElement,
-  mapTextPosition,
   type Operation,
   OperationError,
   type Paragraph,
-  paragraphLength,
   replaceTextRange,
-  resolvePosition,
   setParagraphStyle,
   setTextStyle,
   slideTheme,
-  styleAt,
   type TextStyle,
   type TextStylePatch,
   type TransactionInput,
   type TransactionResult,
   textLength,
   validateOperations,
+} from "@ptica/core/app-api";
+import {
+  applyStylePatch,
+  fragmentLength,
+  isVerticalText,
+  mapTextPosition,
+  paragraphLength,
+  resolvePosition,
+  styleAt,
 } from "@ptica/core/engine";
 import { domFromTextPosition, isAvoidedPosition, refreshTextLayout, textPositionFromDom } from "@ptica/renderer/adapter";
 import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";

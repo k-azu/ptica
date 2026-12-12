@@ -1,16 +1,8 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
-import {
-  type CustomElement,
-  createDeck,
-  createFrame,
-  createSlide,
-  Editor,
-  ExtensionRegistry,
-  JsonValue,
-  locateElement,
-} from "@ptica/extension-office/model";
+import { Editor, ExtensionRegistry, locateElement } from "@ptica/extension-office/app-api";
+import { type CustomElement, createDeck, createFrame, createSlide, JsonValue } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it } from "vitest";
 

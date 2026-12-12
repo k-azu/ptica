@@ -1,4 +1,5 @@
-import { type Deck, isVerticalText, minimumTextHeight, type TableElement, type TextBody } from "@ptica/core/engine";
+import type { Deck, TableElement, TextBody } from "@ptica/core/app-api";
+import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
 import type { FontMetricsProvider } from "./metrics.ts";
 import { createUnits } from "./style.ts";
 import { renderTextBody } from "./text.ts";

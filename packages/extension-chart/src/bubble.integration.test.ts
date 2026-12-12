@@ -1,5 +1,6 @@
 import { type ChartElement, chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry, moveBy } from "@ptica/extension-office/model";
+import { ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { createEmptyDeck, createFrame, createSlide, Editor, moveBy } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 
 it("バブルのデータと設定を変える操作を移動と混ぜてUndo/Redoする", () => {

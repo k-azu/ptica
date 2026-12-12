@@ -1,5 +1,6 @@
+import { elementAssetIds } from "@ptica/extension-office/app-api";
 import type { Deck, Proposal, Slide, SlideElement } from "@ptica/extension-office/model";
-import { elementAssetIds, slideTheme } from "@ptica/extension-office/model";
+import { slideTheme } from "@ptica/extension-office/model";
 import type { LayoutCommand } from "@ptica/llm-tools";
 
 export type ProposalPreview = Pick<Proposal, "preview" | "changes">;

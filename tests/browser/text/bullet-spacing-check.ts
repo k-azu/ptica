@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { bulletNumbers } from "../../../packages/core/src/index.ts";
+import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
 import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
@@ -10,7 +11,6 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  getTextBody,
   points,
 } from "../../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";

@@ -1,4 +1,4 @@
-import type { Diagnostic } from "@ptica/core/engine";
+import type { Diagnostic } from "@ptica/core/app-api";
 
 export interface ImportSource {
   part: string;

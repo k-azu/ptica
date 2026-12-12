@@ -7,13 +7,12 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  ExtensionRegistry,
   type Frame,
-  locateElement,
   points,
   type Rect,
   setPlainText,
 } from "@ptica/core";
+import { ExtensionRegistry, locateElement } from "@ptica/core/app-api";
 import Type from "typebox";
 
 export const TEXT_CARD_ID = "example:text-card";

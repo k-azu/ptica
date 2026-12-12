@@ -1,4 +1,5 @@
-import { createDeck, createFrame, createSlide, customFallbackImage } from "@ptica/extension-office/model";
+import { customFallbackImage } from "@ptica/extension-office/app-api";
+import { createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { prepareCustomAssets } from "@ptica/extension-office/renderer";
 import { Window } from "happy-dom";
 import { View } from "vega";

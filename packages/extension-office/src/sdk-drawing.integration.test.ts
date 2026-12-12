@@ -4,6 +4,7 @@ import type { Deck as StoredDeck } from "@ptica/core";
 import { applyOperation, insertText } from "@ptica/core/engine";
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
+import { getTextBody, textLength } from "./app-api.ts";
 import { resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { officeExtension } from "./index.ts";
 import {
@@ -21,13 +22,11 @@ import {
   type Deck,
   deleteTableAxis,
   type Fill,
-  getTextBody,
   insertTableAxis,
   moveBy,
   type Operation,
   type SlideElement,
   setTableCellProps,
-  textLength,
   upsertSlideMaster,
 } from "./model.ts";
 import { validation } from "./validation.ts";

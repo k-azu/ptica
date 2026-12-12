@@ -13,18 +13,15 @@ import {
   type FlowLayout,
   Id,
   type ImageAsset,
-  imagePlacement,
   JsonValue,
   Line,
   type Operation,
   OperationError,
   points,
-  reflowSlide,
-  resolveFlowLayout,
   type SlideElement,
-  shapeTextRect,
   type TextMeasurer,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { imagePlacement, reflowSlide, resolveFlowLayout, shapeTextRect } from "@ptica/core/engine";
 import { ShapeElement, type TextBody } from "@ptica/core/schema";
 import { type Static, Type } from "typebox";
 import Value from "typebox/value";

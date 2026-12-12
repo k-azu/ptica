@@ -1,15 +1,7 @@
 import { PRESET_NAMES, presetOutline, resolveColor, shapeAdjustmentValues } from "@ptica/core/engine";
+import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import {
-  connectorPathPoints,
-  createEmptyDeck,
-  createFrame,
-  createShape,
-  createSlide,
-  lineEndpoints,
-  type ShapeElement,
-  validateDeck,
-} from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createShape, createSlide, type ShapeElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { expect, it } from "vitest";
 

@@ -7,14 +7,12 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  customElements,
-  ExtensionRegistry,
   type Frame,
   type JsonValue,
-  locateElement,
   type Operation,
   points,
 } from "@ptica/core";
+import { customElements, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
 import type { DocumentExporter } from "@ptica/ooxml";
 import { strToU8 } from "fflate";
 import Type, { type Static } from "typebox";

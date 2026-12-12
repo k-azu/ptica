@@ -1,4 +1,5 @@
-import { createEmptyDeck, Editor, getTextBody, inspectSlide, locateElement, points } from "@ptica/extension-office/model";
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
+import { createEmptyDeck, Editor, inspectSlide, points } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
 import { createDeckTools, toolDefinitions, withEditSuggestions } from "./index.ts";
 

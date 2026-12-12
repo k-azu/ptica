@@ -1,12 +1,5 @@
-import {
-  type Deck,
-  expandTextFrames,
-  locateElement,
-  type Operation,
-  OperationError,
-  type SlideIssue,
-  type TextMeasurer,
-} from "@ptica/core/engine";
+import { type Deck, locateElement, type Operation, OperationError, type SlideIssue, type TextMeasurer } from "@ptica/core/app-api";
+import { expandTextFrames } from "@ptica/core/engine";
 import { type Static, Type } from "typebox";
 import type { Command } from "./definitions.ts";
 import { pt } from "./read-points.ts";

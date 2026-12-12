@@ -10,6 +10,7 @@
     "./document": "./src/document.ts",
     "./renderer": "./src/renderer.ts",
     "./model": "./src/model.ts",
+    "./app-api": "./src/app-api.ts",
     "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
     "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
     "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
@@ -52,6 +53,10 @@
       "./model": {
         "types": "./dist/model.d.ts",
         "default": "./dist/model.js"
+      },
+      "./app-api": {
+        "types": "./dist/app-api.d.ts",
+        "default": "./dist/app-api.js"
       },
       "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
       "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",

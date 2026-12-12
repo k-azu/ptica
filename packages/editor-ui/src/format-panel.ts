@@ -14,6 +14,7 @@ import {
   setTheme,
   slideThemeOwner,
 } from "@ptica/core/engine";
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import {
   addConnector,
   align,
@@ -21,10 +22,8 @@ import {
   type Fill,
   fitImage,
   fitTableRows,
-  getTextBody,
   groupElements,
   type Line,
-  locateElement,
   type Operation,
   type PresetGeometry,
   reorderElements,

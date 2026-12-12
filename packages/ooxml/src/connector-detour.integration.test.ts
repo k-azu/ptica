@@ -1,14 +1,13 @@
 import { insertConnectorDetour, insertConnectorSegmentDetour, resetConnectorRoute } from "@ptica/core/engine";
+import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   addConnector,
-  connectorPathPoints,
   createEmptyDeck,
   createFrame,
   createShape,
   createSlide,
   Editor,
-  lineEndpoints,
   moveShapeAdjustment,
   type ShapeElement,
   shapeAdjustmentHandles,

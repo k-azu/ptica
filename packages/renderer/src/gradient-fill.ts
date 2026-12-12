@@ -1,4 +1,4 @@
-import { type Fill, resolveColor, type Theme } from "@ptica/core/engine";
+import { type Fill, resolveColor, type Theme } from "@ptica/core/app-api";
 import { gradientStops } from "./gradient-stops.ts";
 import { pathGradientMarkup } from "./path-gradient.ts";
 import { pathGradientGeometry } from "./pattern.ts";

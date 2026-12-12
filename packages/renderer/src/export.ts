@@ -3,14 +3,12 @@ import {
   createEmptyDeck,
   createSlide,
   type Deck,
-  isElementVisible,
-  masterGraphics,
   moveBy,
   pasteElements,
   type SlideElement,
   slideTheme,
-  visualBounds,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { isElementVisible, masterGraphics, visualBounds } from "@ptica/core/engine";
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareCustomAssetSelection } from "./custom-static.ts";
 import { freezeExportStyles } from "./export-style.ts";
