@@ -456,6 +456,7 @@
     "serializeClipboardHtml"
   ],
   "@ptica/canvas": [
+    "CanvasChange",
     "CanvasChrome",
     "CanvasClipboardApi",
     "CanvasDocumentCodec",

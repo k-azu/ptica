@@ -154,6 +154,9 @@ export class FormatPanel {
     this._shell = host.shell;
     this._doc = host.canvas.layout.surface.ownerDocument;
     this.element = this._el("div", "pg-properties");
+    this.canvas.subscribe((change) => {
+      if (change.kind === "view" && !change.orderOnly && this._propertyEvent) this._propertyFocus?.focus({ preventScroll: true });
+    });
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "選択要素の書式");
     this._inspectorParts = host.options.inspector ?? {};
@@ -211,6 +214,8 @@ export class FormatPanel {
   private _propertyTimer: ReturnType<typeof setTimeout> | undefined;
   private _issueScanTimer: ReturnType<typeof setTimeout> | undefined;
   private _propertyEvent = false;
+  /** The field that had the focus when its change began. Drawing the canvas again must not take the focus from it. */
+  private _propertyFocus: HTMLElement | undefined;
   private _propertyFrame: number | undefined;
   private _writingNotes = false;
   private _propertyContext = "";
@@ -260,6 +265,12 @@ export class FormatPanel {
         // 変更の処理の中で自分で描き直す欄（data-renders-panel）は、ここで描き直しを重ねない。
         if ((event.target as Element | null)?.closest?.("[data-pending-apply], [data-renders-panel]")) return;
         this._propertyEvent = true;
+        const focused = this._doc.activeElement;
+        this._propertyFocus =
+          focused instanceof this._doc.defaultView!.HTMLElement &&
+          (this.element.contains(focused) || this._host.bubble()?.contains(focused))
+            ? focused
+            : undefined;
         if (this._propertyFrame !== undefined) this._doc.defaultView!.cancelAnimationFrame(this._propertyFrame);
         this._propertyFrame = this._doc.defaultView!.requestAnimationFrame(() => {
           this._propertyFrame = undefined;
@@ -273,6 +284,7 @@ export class FormatPanel {
           const input = active instanceof this._doc.defaultView!.HTMLInputElement ? active : null;
           const selection = input ? [input.selectionStart, input.selectionEnd] : undefined;
           this._propertyEvent = false;
+          this._propertyFocus = undefined;
           this.renderPanels();
           const next = label
             ? [...container.querySelectorAll<HTMLElement>("[aria-label]")].find((n) => n.getAttribute("aria-label") === label)
@@ -1263,11 +1275,5 @@ export class FormatPanel {
       },
       this._options.fonts,
     );
-  }
-  capturePropertyFocus(): HTMLElement | undefined {
-    return this._propertyEvent &&
-      (this.element?.contains(this._doc.activeElement) || this._host.bubble()?.contains(this._doc.activeElement))
-      ? (this._doc.activeElement as HTMLElement)
-      : undefined;
   }
 }

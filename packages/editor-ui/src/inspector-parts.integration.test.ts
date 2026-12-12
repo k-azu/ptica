@@ -267,6 +267,22 @@ it("複数選択では共通の書式をタブで出し、揃っていない値�
   expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.type === "group")).toBe(true);
 });
 
+it("keeps the focus in a field whose change draws the edited text again", async () => {
+  const root = editor();
+  ui!.canvas.select(["a"]);
+  ui!.canvas.startEditing("a");
+  const spacing = root.querySelector<HTMLInputElement>('.pg-properties [aria-label="行間"]')!;
+  spacing.focus();
+  spacing.value = "150";
+  spacing.dispatchEvent(new Event("input", { bubbles: true }));
+  spacing.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(shape("a").text!.paragraphs[0]!.lineSpacing).toEqual({ kind: "percent", value: 150000 });
+  // Drawing the edited text again focuses it. The field that made the change keeps the focus.
+  expect(ui!.canvas.textEditing).not.toBeNull();
+  expect(document.activeElement).toBe(spacing);
+  await frame();
+});
+
 it("表の構造の操作は書式バブルに置き、バブルを出さないホストでは書式パネルに置く", () => {
   const root = editor();
   ui!.canvas.select(["table"]);

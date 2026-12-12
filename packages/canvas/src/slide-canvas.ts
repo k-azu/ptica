@@ -1,4 +1,4 @@
-import { isElementVisible, type Slide, sameJson, slideTheme } from "@ptica/core/engine";
+import { isElementVisible, sameJson, slideTheme } from "@ptica/core/engine";
 import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
 import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
@@ -168,13 +168,18 @@ export interface CanvasChrome {
   /** 編集領域の下に空けておく高さ（px）。 */
   bottomInset?(): number;
   showNotes?(): void;
-  /** 書式パネルを描き直す。未接続なら購読者へ通知だけする。 */
-  renderProperties?(immediate: boolean): void;
-  updateSlideList?(deck: Deck, content: boolean): void;
-  updateFrame?(deck: Deck, slide: Slide | undefined): void;
-  /** 描き直しで失わないよう、周辺UIのフォーカス中の入力欄を返す。 */
-  capturePropertyFocus?(): HTMLElement | undefined;
 }
+
+/**
+ * What changed when the canvas notifies its subscribers.
+ * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
+ *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
+ *   that a drag of elements, handles or table cells is in progress: a panel that rebuilds its fields can wait for the
+ *   change that ends it.
+ * - text-selection: the selection in the text being edited changed.
+ * - state: other state that a host may show changed, such as the format brush.
+ */
+export type CanvasChange = { kind: "view"; orderOnly: boolean; dragging: boolean } | { kind: "text-selection" } | { kind: "state" };
 
 /** Canvasに表示する提案。承認と破棄は提案の持ち主が行う。 */
 export interface CanvasProposal {
@@ -250,7 +255,7 @@ export class SlideCanvas {
   }
   /** テキストを編集している図形。編集中は、その図形のテキストが contenteditable になる。 */
   private _editing: TextEditing | null = null;
-  private _listeners = new Set<() => void>();
+  private _listeners = new Set<(change: CanvasChange) => void>();
 
   private _contextMenu: ContextMenu;
   private _canvasZoom: CanvasZoom;
@@ -578,9 +583,8 @@ export class SlideCanvas {
   focus(): void {
     this._canvas.focus({ preventScroll: true });
   }
-  private _renderProperties(immediate = false): void {
-    if (this._chrome.renderProperties) this._chrome.renderProperties(immediate);
-    else for (const listener of this._listeners) listener();
+  private _notify(change: CanvasChange): void {
+    for (const listener of this._listeners) listener(change);
   }
 
   private _onContextMenu = (event: MouseEvent): void => {
@@ -944,10 +948,7 @@ export class SlideCanvas {
         this.stopEditing();
         this._canvas.focus({ preventScroll: true });
       },
-      onSelectionChange: () => {
-        this._renderProperties();
-        for (const listener of this._listeners) listener();
-      },
+      onSelectionChange: () => this._notify({ kind: "text-selection" }),
     });
     this._selection = [id];
     if (cellId) this._cells = { tableId: id, anchor: cellId, focus: cellId };
@@ -971,8 +972,8 @@ export class SlideCanvas {
     this._render();
   }
 
-  /** 画面の状態（提案・プレビュー・文書）が変わったときに呼ぶ。 */
-  subscribe(listener: () => void): () => void {
+  /** Calls listener when what the canvas shows changes: the document, the slide, the selection, a proposal or a preview. */
+  subscribe(listener: (change: CanvasChange) => void): () => void {
     this._listeners.add(listener);
     return () => this._listeners.delete(listener);
   }
@@ -1022,6 +1023,11 @@ export class SlideCanvas {
   }
 
   /** ドラッグ・範囲選択など、ポインターの操作の途中か。 */
+  /** A drag of elements, handles or table cells is in progress. Panels show the values after it ends. */
+  private _dragging(): boolean {
+    return !!(this._pointer.drag || this._pointer.handleDrag || this._pointer.cellDrag);
+  }
+
   get interacting(): boolean {
     return !!(this._drawing || this._pointer.drag || this._pointer.handleDrag || this._pointer.marquee || this._pointer.cellDrag);
   }
@@ -1758,7 +1764,7 @@ export class SlideCanvas {
   setFormatBrush(brush: "once" | "sticky" | null): void {
     this._formatBrush = brush;
     this._canvas.toggleAttribute("data-format-brush", brush !== null);
-    for (const listener of this._listeners) listener();
+    this._notify({ kind: "state" });
   }
 
   private _formatTarget(): TextTarget | undefined {
@@ -1814,7 +1820,6 @@ export class SlideCanvas {
     this._chrome.closePopups?.();
     this._contextMenu.close(false);
     orderOnly = orderOnly && this._previewId === null;
-    const propertyFocus = this._chrome.capturePropertyFocus?.();
     // IME の変換中と確定の直後は描き直さない（onSettled で描き直す）。
     if (this._editing?.busy) return;
     if (!this._pointer.marquee) this._pointer.marqueeBox?.remove();
@@ -1833,10 +1838,8 @@ export class SlideCanvas {
       if (previous && !this._selectedSlides.size && slide) this._selectedSlides.add(slide.id);
       if (!deck.slides.some((s) => s.id === this._slideAnchor)) this._slideAnchor = slide?.id;
     }
-    this._chrome.updateFrame?.(deck, slide);
     if (orderOnly) {
-      this._chrome.updateSlideList?.(deck, false);
-      for (const listener of this._listeners) listener();
+      this._notify({ kind: "view", orderOnly: true, dragging: this._dragging() });
       return;
     }
     // SmartArtの項目など、書式パネルから選んだグループ内の要素も保持する。
@@ -1876,10 +1879,6 @@ export class SlideCanvas {
         this._cells = { tableId: table.id, anchor: anchor.id, focus: focus.id };
       }
     }
-
-    this._chrome.updateSlideList?.(deck, true);
-    // ドラッグ中はプロパティ入力欄を再構築せず、確定後の値を表示する。
-    if (!this._pointer.cellDrag && !this._pointer.drag && !this._pointer.handleDrag) this._renderProperties();
 
     // Typing redraws the edited text box. Keep the unchanged selection frames and handles, because laying out
     // both in the same pass relays out every element on the slide.
@@ -2009,10 +2008,9 @@ export class SlideCanvas {
       this._editingText = undefined;
     }
 
-    propertyFocus?.focus({ preventScroll: true });
     const previewing = this._previewId !== null;
     this._canvas.toggleAttribute("data-preview", previewing);
-    for (const listener of this._listeners) listener();
+    this._notify({ kind: "view", orderOnly: false, dragging: this._dragging() });
     if (this._editing) {
       this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
       return;
