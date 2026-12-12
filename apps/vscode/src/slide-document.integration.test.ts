@@ -36,7 +36,9 @@ async function setup() {
   };
   const doc = await SlideDocument.open(path, storage);
   const edits: SlideEdit[] = [];
-  doc.onEdit = (edit) => edits.push(edit);
+  /** The edits that joined the last one in `edits`, which VS Code is not told of again. */
+  const merged: SlideEdit[] = [];
+  doc.onEdit = (edit, joined) => (joined ? merged : edits).push(edit);
   const changed = (notes: string) => ({ ...doc.data.deck, slides: doc.data.deck.slides.map((s) => ({ ...s, notes })) });
   /** The file as another program writes it. */
   const writeOutside = (notes: string) => files.set(path.toString(), saveDocument(changed(notes), {}));
@@ -46,7 +48,7 @@ async function setup() {
     const { file, ...kept } = parseBackupId(id);
     return { ...kept, data: async () => loadDocument(files.get(file)!) };
   };
-  return { doc, files, storage, edits, changed, writeOutside, onDisk, fromBackup, bytes, path };
+  return { doc, files, storage, edits, merged, changed, writeOutside, onDisk, fromBackup, bytes, path };
 }
 const notes = (doc: SlideDocument) => doc.data.deck.slides[0]!.notes;
 
@@ -90,6 +92,72 @@ it("returns to the version of each edit whatever the order VS Code calls the edi
   edits[3]!.redo();
   await doc.save();
   expect(onDisk()).toBe("fourth");
+  expect(doc.isDirty).toBe(false);
+});
+
+it("makes one step of consecutive edits with the same merge key, until anything else happens", async () => {
+  // The view sends typing in as many calls as its timing gives, and one undo removes all of it.
+  const { doc, edits, merged, changed } = await setup();
+  doc.edit(changed("a"), {}, "typing:t");
+  doc.edit(changed("ab"), {}, "typing:t");
+  doc.edit(changed("abc"), {}, "typing:t");
+  expect(edits).toHaveLength(1);
+  expect(merged).toEqual([edits[0], edits[0]]);
+  edits[0]!.undo();
+  expect(notes(doc)).toBe("");
+  expect(doc.isDirty).toBe(false);
+  edits[0]!.redo();
+  expect(notes(doc)).toBe("abc");
+  // Undo and redo, another key, an edit without a key such as from a tool, and a read of the file each end the run.
+  doc.edit(changed("abcd"), {}, "typing:t");
+  doc.edit(changed("abc"), {}, "delete:t");
+  doc.edit(changed("tool"), {});
+  doc.edit(changed("toolx"), {}, "typing:t");
+  expect(edits).toHaveLength(5);
+  await doc.revert();
+  expect(notes(doc)).toBe("");
+  doc.edit(changed("y"), {}, "typing:t");
+  expect(edits).toHaveLength(6);
+  expect(merged).toHaveLength(2);
+  edits[4]!.undo();
+  expect(notes(doc)).toBe("tool");
+  edits[4]!.redo();
+  expect(notes(doc)).toBe("toolx");
+});
+
+it("ends a run of merged edits at a save, where VS Code moves its save point", async () => {
+  // An edit that joined one from before the save would count as saved in VS Code.
+  const { doc, edits, changed, storage, files, onDisk } = await setup();
+  doc.edit(changed("a"), {}, "typing:t");
+  doc.edit(changed("ab"), {}, "typing:t");
+  await doc.save();
+  doc.edit(changed("abc"), {}, "typing:t");
+  doc.edit(changed("abcd"), {}, "typing:t");
+  expect(edits).toHaveLength(2);
+  edits[1]!.undo();
+  expect(notes(doc)).toBe("ab");
+  expect(doc.isDirty).toBe(false);
+  edits[1]!.redo();
+  // Edits during a save, and those after it, make steps of their own too.
+  let finish!: () => void;
+  storage.write.mockImplementationOnce(async (key, value) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    files.set(key.toString(), value);
+  });
+  const saving = doc.save();
+  await vi.waitFor(() => expect(storage.write).toHaveBeenCalledTimes(2));
+  doc.edit(changed("abcde"), {}, "typing:t");
+  finish();
+  await saving;
+  doc.edit(changed("abcdef"), {}, "typing:t");
+  expect(edits).toHaveLength(4);
+  expect(onDisk()).toBe("abcd");
+  edits[3]!.undo();
+  expect(notes(doc)).toBe("abcde");
+  edits[2]!.undo();
+  expect(notes(doc)).toBe("abcd");
   expect(doc.isDirty).toBe(false);
 });
 

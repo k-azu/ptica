@@ -511,8 +511,8 @@ function createModel(document: SlideDocument): OpenDocument {
   const session = new DocumentSession(
     documentSdk(),
     document.data.deck,
-    async (deck) => {
-      document.edit(deck, model.images);
+    async (deck, { mergeKey }) => {
+      document.edit(deck, model.images, mergeKey);
       return true;
     },
     { acceptAsset: (asset) => isStagedImage(model, asset), proposalId: nextProposalId },
@@ -755,7 +755,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
   }
   if (method === "state") return snapshot(model, panel ?? viewPanel(model), true);
   if (method === "transact") {
-    const input = args as { baseVersion: number; operations: Operation[]; images: Record<string, number[]> };
+    const input = args as { baseVersion: number; operations: Operation[]; images: Record<string, number[]>; mergeKey?: unknown };
     if (input.baseVersion !== model.session.editor.version) throw new Error("The document changed.");
     const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
     if (!proposal.preview) throw new Error("Invalid operation.");
@@ -764,7 +764,9 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
       if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
       if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
     }
-    await acceptWithImages(model, images, () => model.session.apply(input.operations, input.baseVersion));
+    // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
+    const mergeKey = typeof input.mergeKey === "string" && input.mergeKey ? { mergeKey: input.mergeKey } : {};
+    await acceptWithImages(model, images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
     return { version: model.session.editor.version };
   }
   if (method === "undo" || method === "redo") {

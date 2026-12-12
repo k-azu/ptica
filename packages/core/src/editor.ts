@@ -49,6 +49,12 @@ export interface ChangeEvent {
   kind: "transact" | "undo" | "redo";
   origin: string;
   changes: Changes;
+  /**
+   * The mergeKey of the transaction, when it had one. A host that keeps its own undo history, such as an editor that
+   * mirrors the document in another process, merges consecutive changes with the same key into one step, as the
+   * Editor's own history does.
+   */
+  mergeKey?: string;
 }
 
 export interface ProposalInput {
@@ -355,7 +361,7 @@ export class Editor {
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck))
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
-    const result = this.#commit(applied, "transact", input.origin ?? "user");
+    const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
     if (!result.ok) return result;
     const entry: HistoryEntry = {
       forward: result.forward,
@@ -656,6 +662,7 @@ export class Editor {
     applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] },
     kind: ChangeEvent["kind"],
     origin: string,
+    mergeKey?: string,
   ):
     | { ok: true; forward: Operation[]; inverse: Operation[]; event: ChangeEvent; public: TransactionResult }
     | { ok: false; errors: Diagnostic[] } {
@@ -678,6 +685,7 @@ export class Editor {
       origin,
       changes: applied.changes,
       operations: applied.committed.map((c) => c.op),
+      ...(mergeKey ? { mergeKey } : {}),
     });
     return {
       ok: true,
