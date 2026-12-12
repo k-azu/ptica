@@ -1,16 +1,15 @@
 // 独自要素へつないだコネクタのPPTX出力。変換後の要素が元のIDを引き継げば接続を保ち、
 // 引き継がなければ線の位置を保ったまま接続を外し、出力を失敗させずに診断で知らせる。
+
+import { type CustomElementDefinition, Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
 import {
   addConnector,
   type CustomElement,
-  type CustomElementDefinition,
   createEmptyDeck,
   createFrame,
   createGroup,
   createShape,
   createSlide,
-  Editor,
-  ExtensionRegistry,
   JsonValue,
 } from "@ptica/extension-office/model";
 import { exportPptxParts } from "@ptica/extension-office/pptx";

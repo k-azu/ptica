@@ -1,13 +1,6 @@
 import { customAssetOperations, pasteElements } from "@ptica/core/engine";
-import {
-  type CustomElement,
-  createDeck,
-  createFrame,
-  createSlide,
-  customFallbackImage,
-  Editor,
-  migrateDeck,
-} from "@ptica/extension-office/model";
+import { customFallbackImage } from "@ptica/extension-office/app-api";
+import { type CustomElement, createDeck, createFrame, createSlide, Editor, migrateDeck } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { type CustomRenderer, CustomRendererRegistry, createSlideView, prepareCustomAssets } from "./index.ts";

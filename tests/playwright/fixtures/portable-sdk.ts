@@ -54,7 +54,7 @@ export function start() {
   const slide = sdk.renderSlide(editor.deck, "s");
   document.body.append(slide);
   const text = slide.querySelector<HTMLElement>('[data-element-id="title"] .cx-text');
-  if (!text || text.textContent?.replaceAll("\u200b", "") !== "本") throw new Error("確定した本文が画面にありません");
+  if (text?.textContent?.replaceAll("\u200b", "") !== "本") throw new Error("確定した本文が画面にありません");
   session.attach(text);
 }
 

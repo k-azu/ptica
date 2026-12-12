@@ -38,7 +38,8 @@
     "@ptica/core": "workspace:*",
     "fflate": "0.8.3",
     "saxes": "6.0.0",
-    "@ptica/drawingml": "workspace:*"
+    "@ptica/drawingml": "workspace:*",
+    "@ptica/zip": "workspace:*"
   },
   "devDependencies": {
     "fast-xml-parser": "5.11.2",

@@ -1,6 +1,7 @@
 // Synthetic workspaces and outcome checks for document selection, precision edits, authoring and approval.
 import { isDeepStrictEqual as same } from "node:util";
 import { chartFromTsv, createChart, isChartElement } from "@ptica/extension-chart";
+import { normalizeDeck } from "@ptica/extension-office/app-api";
 import {
   addConnector,
   createFrame,
@@ -11,7 +12,6 @@ import {
   createTextBox,
   createTextRun,
   type Deck,
-  normalizeDeck,
   points,
   type TextBody,
   tableCellAt,

@@ -1,4 +1,4 @@
-import type { Color } from "@ptica/core/engine";
+import type { Color } from "@ptica/core/app-api";
 import { AXIS_CHART_KINDS, type ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import { nodes, textOf } from "./helpers.ts";

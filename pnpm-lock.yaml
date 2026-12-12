@@ -251,6 +251,9 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../core
+      '@ptica/zip':
+        specifier: workspace:*
+        version: link:../zip
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -601,6 +604,9 @@ importers:
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
+      '@ptica/zip':
+        specifier: workspace:*
+        version: link:../zip
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -703,6 +709,12 @@ importers:
       vega-view-transforms:
         specifier: 5.2.2
         version: 5.2.2
+
+  packages/zip:
+    dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
 packages:
 

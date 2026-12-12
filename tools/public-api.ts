@@ -7,6 +7,7 @@ import { dirname, join, posix } from "node:path";
 import { importSpecifiers } from "./dependency-policy.ts";
 
 const PACKAGES = [
+  "zip",
   "core",
   "sdk",
   "drawingml",
@@ -58,6 +59,7 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/editor-ui/office": "app",
   "@ptica/extension-office/canvas": "app",
   "@ptica/extension-office/document": "app",
+  "@ptica/extension-office/app-api": "extension",
   "@ptica/extension-office/model": "app",
   "@ptica/extension-office/pptx": "app",
   "@ptica/extension-office/renderer": "app",
@@ -68,6 +70,21 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-vega-lite/renderer": "app",
   "@ptica/extension-vega-lite/ui": "app",
 };
+
+/**
+ * Who a package's main entry is for, when it is not for applications. The audiences mean the same as above.
+ * @ptica/zip holds the ZIP checks that @ptica/document and @ptica/ooxml share.
+ */
+export const MAIN_ENTRY_AUDIENCE: Record<string, Audience> = {
+  "@ptica/zip": "internal",
+};
+
+/** The internal entry points: subpaths and main entries. */
+export function internalEntries(): string[] {
+  return Object.entries({ ...SUBPATH_AUDIENCE, ...MAIN_ENTRY_AUDIENCE }).flatMap(([path, audience]) =>
+    audience === "internal" ? [path] : [],
+  );
+}
 
 /** package.json の exports のうち、コードのサブパス（"." と、CSS・JSON Schema以外）と、その入口のファイル。 */
 export function subpathEntries(): [string, string][] {
@@ -81,68 +98,13 @@ export function subpathEntries(): [string, string][] {
 }
 
 /**
- * The dist declaration files of app and extension entries that still import @ptica/core/engine, by package. Most of the
- * names they import are exported under the same name by @ptica/core/app-api, but switching them waits for a decision
- * (PaintEdit, SnapGuide, TableBorderTarget and TextFormat are on no public entry). Remove a file once its declarations
- * import only public entries. The test fails on a new file and on a file that no longer needs its exception.
- */
-export const INTERNAL_DECLARATION_EXCEPTIONS: Record<string, string[]> = {
-  canvas: [
-    "canvas-find",
-    "canvas-internals",
-    "clipboard",
-    "document-codec",
-    "document-editor",
-    "fonts",
-    "image-file",
-    "plugins",
-    "slide-canvas",
-  ],
-  "editor-ui": ["color-picker", "standard-editor"],
-  "extension-chart": ["chart"],
-  "extension-office": ["index", "model"],
-  "extension-smartart": ["binding", "smartart", "smartart-layout"],
-  interaction: ["drag", "handles", "selection", "shape-adjustments"],
-  "llm-tools": ["definitions", "design-content", "fit-text", "layout", "proposal-session", "read-view", "tools", "update-layout"],
-  ooxml: [
-    "basic",
-    "basic-drawing",
-    "export",
-    "exporters",
-    "graphic-frames",
-    "import/chart",
-    "import/convert",
-    "import/diagnostics",
-    "import/element-readers",
-    "import/graphic-frames",
-    "import/styles",
-    "slide",
-    "templates",
-  ],
-  renderer: [
-    "custom",
-    "custom-static",
-    "export",
-    "gradient-fill",
-    "pdf",
-    "print",
-    "render",
-    "style",
-    "table-measure",
-    "text-layout",
-    "text-measure",
-  ],
-  "text-editor": ["clipboard-html", "text-editing"],
-};
-
-/**
  * Where the declarations of app and extension entries import an internal entry, as "file: specifier" lines. It reads the
  * declaration files that `tsc -b` writes to each package's dist directory, which is what an installed package exposes, and
  * follows their relative imports. Each package's own entries are checked separately, so imports of other packages' public
  * entries are not followed.
  */
 export function internalDeclarationReferences(): string[] {
-  const internal = new Set(Object.entries(SUBPATH_AUDIENCE).flatMap(([path, audience]) => (audience === "internal" ? [path] : [])));
+  const internal = new Set(internalEntries());
   const found = new Set<string>();
   const seen = new Set<string>();
   const visit = (file: string): void => {
@@ -195,7 +157,7 @@ function exportsOf(file: string, seen = new Set<string>()): string[] {
     else if (path!.startsWith("@ptica/")) {
       const [, name, ...subpath] = path!.split("/"),
         dir = join("packages", name!);
-      const entry = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).exports[subpath.length ? "./" + subpath.join("/") : "."];
+      const entry = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).exports[subpath.length ? `./${subpath.join("/")}` : "."];
       if (typeof entry === "string") names.push(...exportsOf(join(dir, entry), seen));
     }
   }

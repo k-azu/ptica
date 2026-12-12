@@ -11,7 +11,7 @@ import {
   type WorkspacePackage,
   workspacePackages,
 } from "../../tools/dependency-policy.ts";
-import { SUBPATH_AUDIENCE } from "../../tools/public-api.ts";
+import { internalEntries } from "../../tools/public-api.ts";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -153,6 +153,26 @@ describe("依存の方針の検出", () => {
     );
   });
 
+  it("reports internal main entries like internal subpaths", () => {
+    const zip = pkg("@ptica/zip", {}, { ".": "src/index.ts" });
+    const packages = [zip, pkg("@ptica/document", { runtime: ["@ptica/zip"] }), { ...pkg("vscode"), dir: "apps/vscode" }];
+    const edges = [
+      edge("packages/document/src/archive.ts", "@ptica/zip"),
+      edge("apps/vscode/src/open.ts", "@ptica/zip"),
+      {
+        file: "apps/vscode/test/zip.ts",
+        role: "test" as const,
+        specifier: "../x.ts",
+        resolved: "packages/zip/src/index.ts",
+        target: "@ptica/zip",
+      },
+    ];
+    expect(internalEntryImports(packages, edges, ["@ptica/zip"])).toEqual([
+      "apps/vscode/src/open.ts: imports the internal entry point @ptica/zip",
+      "apps/vscode/test/zip.ts: imports the internal entry point @ptica/zip",
+    ]);
+  });
+
   it("reports internal entry points imported by apps, example packages and examples", () => {
     const core = pkg("@ptica/core", { runtime: ["@ptica/drawingml"] }, { "./engine": "src/index.ts" });
     const packages = [base[0]!, core, pkg("@ptica/extension-a"), pkg("@ptica/example-a"), { ...pkg("vscode"), dir: "apps/vscode" }];
@@ -211,8 +231,8 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
 });
 
 it("keeps apps, example packages and examples off internal entry points", () => {
-  const internal = Object.keys(SUBPATH_AUDIENCE).filter((path) => SUBPATH_AUDIENCE[path] === "internal");
-  expect(internal).toContain("@ptica/core/engine");
+  const internal = internalEntries();
+  expect(internal).toEqual(expect.arrayContaining(["@ptica/core/engine", "@ptica/zip"]));
   const packages = workspacePackages(root);
   expect(internalEntryImports(packages, importEdges(root, packages), internal)).toEqual([]);
 });

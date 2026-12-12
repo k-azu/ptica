@@ -1,4 +1,5 @@
-import { isElementVisible, sameJson, slideTheme } from "@ptica/core/engine";
+import { sameJson, slideTheme } from "@ptica/core/app-api";
+import { isElementVisible } from "@ptica/core/engine";
 import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
 import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
@@ -28,23 +29,17 @@ import {
   type ImageAsset,
   type ImageElement,
   inspectSlide,
-  isLineGeometry,
   locateElement,
-  mapTextColor,
   moveBy,
-  nextSlideSelection,
   type Operation,
   OperationError,
   type Paragraph,
   type Proposal,
   points,
-  resolvePosition,
   type ShapeElement,
   type SlideElement,
   setParagraphStyle,
-  setTableBorders,
   setTextStyle,
-  shapeTextRect,
   type TableBorder,
   type TableBorderTarget,
   type TableCell,
@@ -54,10 +49,18 @@ import {
   type TextFormat,
   type TextStylePatch,
   type TextTarget,
-  textFormat,
   textLength as textLengthOf,
   validateDeck,
   validateOperations,
+} from "@ptica/core/app-api";
+import {
+  isLineGeometry,
+  mapTextColor,
+  nextSlideSelection,
+  resolvePosition,
+  setTableBorders,
+  shapeTextRect,
+  textFormat,
   visualBounds,
   wholeTableRange,
 } from "@ptica/core/engine";
@@ -2195,16 +2198,15 @@ export class SlideCanvas {
     }
     if (!(e.target as Element | null)?.closest?.("input, textarea, select") && (e.ctrlKey || e.metaKey) && !e.altKey) {
       const letter = e.key.toLowerCase();
-      const handled =
-        this._options.findPanel !== false && !e.shiftKey && letter === "f"
-          ? (this._finder.open(false), true)
-          : this._options.findPanel !== false && !e.shiftKey && letter === "h"
-            ? (this._finder.open(true), true)
-            : e.shiftKey && letter === "c"
-              ? this.copyFormat()
-              : e.shiftKey && letter === "v" && this._copiedFormat
-                ? (this.pasteFormat(), true)
-                : false;
+      let handled = false;
+      if (this._options.findPanel !== false && !e.shiftKey && (letter === "f" || letter === "h")) {
+        this._finder.open(letter === "h");
+        handled = true;
+      } else if (e.shiftKey && letter === "c") handled = this.copyFormat();
+      else if (e.shiftKey && letter === "v" && this._copiedFormat) {
+        this.pasteFormat();
+        handled = true;
+      }
       if (handled) {
         e.preventDefault();
         e.stopPropagation();

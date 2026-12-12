@@ -1,11 +1,11 @@
-import type { ExtensionRegistry } from "@ptica/core/engine";
+import type { ExtensionRegistry } from "@ptica/core/app-api";
 // LLM に渡す tool の定義。入力の JSON Schema は Core のスキーマから作るので、文書の型と食い違わない。
 //
 // 形は Anthropic の Messages API の tool（name・description・input_schema）に合わせている。
 // 他の API では input_schema を parameters などに読み替えて使う。
 // 図形のグループは入れ子になれる（再帰的なスキーマ）ので、strict モードの tool には使えない。
 // 入力は createDeckTools の実行時に検証し、誤りは LLM が直せる形で返す。
-import { HeaderFooter, Id, jsonSchemaOf, Theme } from "@ptica/core/engine";
+import { HeaderFooter, Id, jsonSchemaOf, Theme } from "@ptica/core/app-api";
 import { Operation } from "@ptica/core/operations";
 import { ConnectorRouting, LineEnd, MasterLayout, ShapeElement, SlideMaster } from "@ptica/core/schema";
 import { type Static, type TSchema, Type } from "typebox";
