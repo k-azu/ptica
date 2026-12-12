@@ -165,6 +165,10 @@ it("grades the reviewable proposal independently of final-line formatting", () =
   expect(reviewProposal(["p1", "p2"], "Review p2.")).toBe("p2");
   expect(reviewProposal(["p1", "p2"], "p1 or p2")).toBeUndefined();
   expect(reviewProposal(["p1", "p2"], "This supersedes p1.\n`p2`")).toBe("p2");
+  // The requests name the approved proposal or the draft, and the answers often repeat it.
+  expect(reviewProposal(["p2"], "p1 の承認を確認し、見出しを太字にする p2 を提案しました。")).toBe("p2");
+  expect(reviewProposal(["p2"], "I replaced draft p1 with p2, which fits the box.")).toBe("p2");
+  expect(reviewProposal(["p2"], "I recommend p1.")).toBeUndefined();
 });
 
 it("rejects a look-alike title, overlapping sections and damage to an earlier slide", () => {
