@@ -31,7 +31,7 @@
     "browser-check": "node tests/playwright/run.ts",
     "mcp-eval": "node tests/mcp-usability/run.ts",
     "test:import-scale": "node tests/import-pptx/conversion-check.ts",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings .",
     "test:integration": "vitest run --project integration --project integration-sdk --project integration-generation",
     "doctor": "node tools/doctor.ts",
     "test:unit": "vitest run --project unit --maxWorkers 50%",

@@ -57,7 +57,6 @@ export function createSchemaWriter(
     const byShape = new Map<string, string>();
     const keys = new Set<string>();
     for (const [name, definition] of Object.entries(shapes)) {
-      // biome-ignore lint/performance/noDynamicNamespaceImportAccess: スキーマの名前の一覧から定義を引くため
       const shape = hoistCyclicDefs(toJson(definition), defs);
       byShape.set(canonical(shape), name);
       keys.add(shapeKeys(shape as Record<string, Json>));
@@ -90,7 +89,6 @@ export function createSchemaWriter(
       if (name) {
         if (!(name in defs)) {
           defs[name] = {}; // 自己参照に備えて先に登録する
-          // biome-ignore lint/performance/noDynamicNamespaceImportAccess: スキーマの名前の一覧から定義を引くため
           defs[name] = replace(hoistCyclicDefs(toJson(shapes[name]!), defs), true);
         }
         return { $ref: `#/$defs/${name}` };

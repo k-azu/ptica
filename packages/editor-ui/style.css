@@ -8,52 +8,6 @@ body {
     14px system-ui,
     sans-serif;
 }
-.pg-template-library {
-  width: min(840px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  overflow: auto;
-  padding: 24px;
-  border: 1px solid var(--pg-border);
-  border-radius: 12px;
-  background: var(--pg-bg);
-  color: var(--pg-text);
-}
-.pg-template-library::backdrop {
-  background: #0006;
-}
-.pg-template-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
-}
-.pg-template-library :is(input:not([type="checkbox"]), select) {
-  max-width: 100%;
-  min-width: 0;
-  padding: 8px;
-  color: var(--pg-text);
-  background: var(--pg-field);
-  border: 1px solid var(--pg-border);
-  border-radius: 6px;
-}
-.pg-template-library > select {
-  width: 100%;
-}
-.pg-template-gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-  margin: 16px 0;
-}
-.ptica-editor .pg-template-gallery > button {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--pg-border);
-  overflow: hidden;
-}
-.pg-template-library [role="alert"] {
-  color: var(--vscode-errorForeground, #b42318);
-}
 .ptica-editor,
 .pg-review {
   --pg-bg: var(--vscode-editor-background, #fff);
@@ -131,6 +85,113 @@ body {
   outline: 2px solid var(--pg-accent);
   outline-offset: 2px;
 }
+.pg-find-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pg-muted, #666);
+}
+.pg-find-row button {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 2px 6px;
+}
+
+/* 発表の画面は編集画面の配色と関係なく常に暗い。編集画面の外に置くので --pg-* は使えない。 */
+.pg-presentation {
+  color-scheme: dark;
+  font: 13px / 1.5 var(--vscode-font-family, system-ui, sans-serif);
+}
+.pg-presentation button {
+  padding: 4px 10px;
+  border: 1px solid #55555a;
+  border-radius: 6px;
+  background: #2a2a2e;
+  color: #eee;
+  font: inherit;
+  cursor: pointer;
+}
+.pg-presentation button:hover {
+  background: #3a3a40;
+}
+.pg-presentation-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eee;
+}
+.pg-presentation-bar {
+  position: absolute;
+  bottom: 8px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgb(30 30 34 / 0.9);
+  transition: opacity 0.2s;
+}
+.pg-menu-group > button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px 10px;
+  text-align: left;
+}
+.pg-menu-panel > button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px 10px;
+  text-align: left;
+}
+.ptica-editor .pg-apply,
+.pg-properties > button {
+  background: var(--pg-field);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.pg-template-library {
+  width: min(840px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+  color: var(--pg-text);
+}
+.pg-template-library::backdrop {
+  background: #0006;
+}
+.pg-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.pg-template-library :is(input:not([type="checkbox"]), select) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px;
+  color: var(--pg-text);
+  background: var(--pg-field);
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+}
+.pg-template-library > select {
+  width: 100%;
+}
+.pg-template-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.ptica-editor .pg-template-gallery > button {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pg-border);
+  overflow: hidden;
+}
+.pg-template-library [role="alert"] {
+  color: var(--vscode-errorForeground, #b42318);
+}
 .ptica-editor svg {
   flex-shrink: 0;
 }
@@ -198,10 +259,6 @@ body {
 .ptica-editor .pg-document-title > button:disabled {
   opacity: 1;
 }
-.ptica-editor .pg-document-title > input {
-  background: var(--pg-field);
-  border-color: var(--pg-border);
-}
 .pg-title-indicator {
   position: absolute;
   right: 10px;
@@ -215,9 +272,6 @@ body {
 .pg-title-indicator > svg {
   width: 13px;
   height: 13px;
-}
-.pg-title-indicator[data-pending] > svg {
-  visibility: hidden;
 }
 .pg-title-indicator[data-pending]::after {
   content: "…";
@@ -263,18 +317,6 @@ body {
   font-size: 10px;
   color: var(--pg-muted);
   padding: 4px 10px;
-}
-.pg-menu-group > button {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 9px 10px;
-  text-align: left;
-}
-.pg-dock > .pg-menu .pg-menu-panel {
-  top: auto;
-  bottom: calc(100% + 9px);
-  left: auto;
-  right: 0;
 }
 .pg-history {
   display: flex;
@@ -334,12 +376,6 @@ body {
   background: var(--pg-bg);
   box-shadow: 0 8px 30px #0002;
   z-index: 60;
-}
-.pg-menu-panel > button {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 9px 10px;
-  text-align: left;
 }
 .pg-menu-panel > select {
   width: 100%;
@@ -591,6 +627,12 @@ body {
   top: auto;
   bottom: calc(100% + 14px);
 }
+.pg-dock > .pg-menu .pg-menu-panel {
+  top: auto;
+  bottom: calc(100% + 9px);
+  left: auto;
+  right: 0;
+}
 .pg-toolbar .pg-menu-panel :is(button, summary) {
   flex-direction: row;
   font-size: 12px;
@@ -696,12 +738,6 @@ body {
 .pg-fields label.pg-unit-field {
   grid-column: 1 / -1;
 }
-.pg-fields label > textarea {
-  width: 100%;
-  font-size: 11px;
-  line-height: 1.6;
-  resize: vertical;
-}
 .pg-fields label.pg-check {
   flex-direction: row-reverse;
   justify-content: flex-end;
@@ -743,14 +779,6 @@ body {
 }
 .pg-number-control:focus-within {
   outline: 1px solid var(--pg-accent);
-}
-.ptica-editor .pg-number-control input {
-  flex: 1;
-  width: 0;
-  height: 100%;
-  background: transparent;
-  appearance: textfield;
-  outline: none;
 }
 .pg-number-control input::-webkit-inner-spin-button,
 .pg-number-control input::-webkit-outer-spin-button {
@@ -951,29 +979,11 @@ input[data-color-alpha]::-moz-color-swatch {
   border: 0;
   background: transparent;
 }
-.ptica-editor .pg-apply,
-.pg-properties > button {
-  background: var(--pg-field);
-  font-size: 11px;
-  margin-top: 2px;
-}
 .pg-notes {
   display: flex;
   flex-direction: column;
   padding: 0;
   overflow: hidden;
-}
-.ptica-editor .pg-notes > textarea {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  line-height: 1.8;
-  resize: none;
 }
 .ptica-editor .pg-notes > textarea:focus-visible {
   outline-offset: -2px;
@@ -991,6 +1001,16 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 10px;
   border: 0;
 }
+.pg-master-slots label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pg-master-nav form label {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
 .pg-menu-panel .pg-fields label {
   grid-column: 1 / -1;
 }
@@ -1005,6 +1025,24 @@ input[data-color-alpha]::-moz-color-swatch {
   width: 100%;
   min-height: 100px;
   resize: vertical;
+}
+.pg-fields label > textarea {
+  width: 100%;
+  font-size: 11px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.ptica-editor .pg-notes > textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.8;
+  resize: none;
 }
 .pg-row {
   display: flex;
@@ -1108,31 +1146,6 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-status[data-error] {
   color: #d74455;
-}
-#error:not(:empty) {
-  position: fixed;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 85%;
-  padding: 10px 16px;
-  background: #a12835;
-  color: #fff;
-  border-radius: 8px;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-#error button {
-  flex: none;
-  padding: 2px 10px;
-  border: 1px solid rgb(255 255 255 / 60%);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
 }
 .pg-review {
   min-height: 100vh;
@@ -1332,30 +1345,6 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 8px 0;
   border-bottom: 1px solid var(--pg-border);
 }
-.pg-ai-proposals li span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
-.ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
-  display: none;
-}
-.ptica-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
-  grid-area: auto;
-  position: absolute;
-  top: calc(62px + var(--pg-slide-nav-inset));
-  bottom: 36px;
-  left: calc(8px + var(--pg-slide-nav-inset));
-  width: min(196px, calc(100% - 16px - var(--pg-slide-nav-inset)));
-  border: 1px solid var(--pg-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 30px #0002;
-  z-index: 40;
-}
-.pg-menu[open] > summary {
-  background: var(--pg-selected);
-  color: var(--pg-accent);
-}
 @media (max-width: 1100px) {
   .pg-document-title {
     --pg-title-max: 110px;
@@ -1536,11 +1525,6 @@ input[data-color-alpha]::-moz-color-swatch {
   min-width: 0;
   color: var(--pg-text);
 }
-.pg-shape-grid button svg {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
 
 .ptica-editor .pg-color-swatches button {
   min-width: 0;
@@ -1605,6 +1589,22 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor[data-design-mode] > .pg-header button[aria-label="文書を保存"],
 .ptica-editor[data-design-mode] .pg-slide-markers {
   display: none;
+}
+.ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
+.ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
+  display: none;
+}
+.ptica-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
+  grid-area: auto;
+  position: absolute;
+  top: calc(62px + var(--pg-slide-nav-inset));
+  bottom: 36px;
+  left: calc(8px + var(--pg-slide-nav-inset));
+  width: min(196px, calc(100% - 16px - var(--pg-slide-nav-inset)));
+  border: 1px solid var(--pg-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px #0002;
+  z-index: 40;
 }
 
 .pg-master-editor {
@@ -1717,16 +1717,20 @@ input[data-color-alpha]::-moz-color-swatch {
   display: grid;
   gap: 6px;
 }
-.pg-master-nav form label {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
 .pg-master-nav input {
   width: 100%;
 }
-.pg-master-import .pg-template-gallery label > input {
-  align-self: center;
+.ptica-editor .pg-document-title > input {
+  background: var(--pg-field);
+  border-color: var(--pg-border);
+}
+.ptica-editor .pg-number-control input {
+  flex: 1;
+  width: 0;
+  height: 100%;
+  background: transparent;
+  appearance: textfield;
+  outline: none;
 }
 .pg-master-scope {
   margin: 0;
@@ -1779,17 +1783,16 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 8px;
   font-weight: 600;
 }
+.pg-menu[open] > summary {
+  background: var(--pg-selected);
+  color: var(--pg-accent);
+}
 .pg-master-actions {
   padding: 6px 0;
 }
 .pg-master-slots {
   border-right: 1px solid var(--pg-border);
   padding-right: 8px;
-}
-.pg-master-slots label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 .pg-master-theme {
   margin: 8px 12px 0;
@@ -1962,6 +1965,14 @@ input[data-color-alpha]::-moz-color-swatch {
   width: 13px;
   height: 13px;
 }
+.pg-shape-grid button svg {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pg-title-indicator[data-pending] > svg {
+  visibility: hidden;
+}
 .ptica-editor .pg-field-inline input {
   padding-left: 24px;
 }
@@ -2126,6 +2137,9 @@ input[data-color-alpha]::-moz-color-swatch {
   opacity: 0;
   cursor: pointer;
 }
+.pg-master-import .pg-template-gallery label > input {
+  align-self: center;
+}
 .pg-bubble-color-bar {
   position: absolute;
   left: 7px;
@@ -2255,6 +2269,10 @@ input[data-color-alpha]::-moz-color-swatch {
   transform: rotate(var(--pg-gradient-angle));
   transform-origin: 0 50%;
 }
+.pg-ai-proposals li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
 .pg-gradient-focus-field {
   grid-column: 1 / -1;
   display: flex;
@@ -2276,11 +2294,6 @@ input[data-color-alpha]::-moz-color-swatch {
   border: 1px solid var(--pg-border);
   border-radius: 3px;
   background: var(--pg-field);
-}
-.ptica-editor .pg-gradient-focus button[aria-pressed="true"],
-.ptica-editor .pg-gradient-focus button[aria-pressed="true"]:hover {
-  border-color: var(--pg-accent);
-  background: var(--pg-accent);
 }
 .pg-fields .pg-details {
   grid-column: 1 / -1;
@@ -2719,19 +2732,8 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-find-row input[type="text"]::placeholder {
   color: var(--pg-muted, #666);
 }
-.pg-find-row label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--pg-muted, #666);
-}
 .pg-find-row input[type="checkbox"] {
   accent-color: var(--pg-accent, #2563eb);
-}
-.pg-find-row button {
-  flex-shrink: 0;
-  min-width: 0;
-  padding: 2px 6px;
 }
 .pg-find-count {
   flex-shrink: 0;
@@ -2820,37 +2822,10 @@ input[data-color-alpha]::-moz-color-swatch {
   content: "✓" / "";
   margin-left: auto;
 }
-
-/* 発表の画面は編集画面の配色と関係なく常に暗い。編集画面の外に置くので --pg-* は使えない。 */
-.pg-presentation {
-  color-scheme: dark;
-  font: 13px / 1.5 var(--vscode-font-family, system-ui, sans-serif);
-}
-.pg-presentation button {
-  padding: 4px 10px;
-  border: 1px solid #55555a;
-  border-radius: 6px;
-  background: #2a2a2e;
-  color: #eee;
-  font: inherit;
-  cursor: pointer;
-}
-.pg-presentation button:hover {
-  background: #3a3a40;
-}
-.pg-presentation-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #eee;
-}
-.pg-presentation-bar {
-  position: absolute;
-  bottom: 8px;
-  padding: 6px;
-  border-radius: 10px;
-  background: rgb(30 30 34 / 0.9);
-  transition: opacity 0.2s;
+.ptica-editor .pg-gradient-focus button[aria-pressed="true"],
+.ptica-editor .pg-gradient-focus button[aria-pressed="true"]:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-accent);
 }
 
 /* VSCodeの暗い配色では、チェックボックス・選択欄の一覧・スクロールバーなどOS標準の部品も暗くする。 */
@@ -2894,4 +2869,29 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
 .ptica-editor .pg-border-targets button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+#error:not(:empty) {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 85%;
+  padding: 10px 16px;
+  background: #a12835;
+  color: #fff;
+  border-radius: 8px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#error button {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid rgb(255 255 255 / 60%);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
