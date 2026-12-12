@@ -53,6 +53,9 @@ const isValid = (deck: Deck) =>
   validation.checks.deck!(deck) &&
   ![...validateDeck(deck), ...officeExport.extensions!.diagnostics(deck)].some((d) => d.severity === "error");
 
+// String.prototype.isWellFormed is ES2024, after the library these tests are checked against.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 /** Problems in the XML parts of the exported document: characters XML forbids, and lone surrogates. */
 function xmlProblems(deck: Deck): string[] {
   const problems: string[] = [];
@@ -64,7 +67,7 @@ function xmlProblems(deck: Deck): string[] {
   }
   for (const [part, data] of parts) {
     if (typeof data !== "string") continue;
-    if (!data.isWellFormed()) problems.push(`${part}: lone surrogate`);
+    if (LONE_SURROGATE.test(data)) problems.push(`${part}: lone surrogate`);
     const parser = new SaxesParser({ xmlns: true });
     let error: string | undefined;
     parser.on("error", (e) => {
