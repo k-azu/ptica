@@ -238,6 +238,20 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
   if ((replacesCells(p) || replacesCells(c.op)) && "elementId" in p && "elementId" in c.op && p.elementId === c.op.elementId)
     return conflict("concurrent-edit", "Edits to the same table overlap. Read the latest version again.");
 
+  // Replacing the child list of a group writes every descendant at once, so it conflicts with any change to the group
+  // or to an element that is or was inside it. Otherwise a stale list would bring back deleted children and undo edits.
+  if (replacesChildren(p)) {
+    const inside = groupContents(p.elementId, contents, p.props.children);
+    if (affectedIds(c.op, c.inverse).some((id) => inside.has(id)))
+      return conflict("concurrent-edit", `The group or its contents were changed concurrently: ${p.elementId}`);
+  }
+  if (replacesChildren(c.op)) {
+    const previous = c.inverse.flatMap((inverse) => (replacesChildren(inverse) ? inverse.props.children : []));
+    const inside = groupContents(c.op.elementId, contents, [...c.op.props.children, ...previous]);
+    if (affectedIds(p).some((id) => inside.has(id)))
+      return conflict("concurrent-edit", `The contents of the group were replaced concurrently: ${c.op.elementId}`);
+  }
+
   // 1. 削除された対象を参照していないか
   const deleted = deletedIds(c);
   for (const id of referencedIds(p)) {
@@ -250,7 +264,14 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
       ? [{ kind: "slide", target: inverse.slideId, prop: "layout" }]
       : [],
   );
-  const touch = conflictingTouch(touches(p, contents), [...touches(c.op), ...layoutTouches]);
+  // A committed setElementProps can change more properties than it names, such as clearing a connector path when the
+  // routing changes. Its inverse lists every property it changed.
+  const impliedTouches = c.inverse.flatMap((inverse) =>
+    inverse.type === "setElementProps"
+      ? Object.keys(inverse.props).map((prop) => ({ kind: "element", target: inverse.elementId, prop }))
+      : [],
+  );
+  const touch = conflictingTouch(touches(p, contents), [...touches(c.op), ...layoutTouches, ...impliedTouches]);
   if (touch?.kind === "deleted") return conflict("concurrent-edit", `The target to delete was changed concurrently: ${touch.target}`);
   if (touch) return conflict("concurrent-edit", `Changed concurrently: ${describeTouch(touch)}`);
 
@@ -290,6 +311,38 @@ function containedIds(deck: Deck): Map<string, string[]> {
   };
   for (const slide of deck.slides) map.set(slide.id, slide.elements.flatMap(visit));
   return map;
+}
+
+type SetElementProps = Extract<Operation, { type: "setElementProps" }>;
+
+/** A setElementProps that replaces the whole child list of a group. */
+function replacesChildren(op: Operation): op is SetElementProps & { props: { children: SlideElement[] } } {
+  return op.type === "setElementProps" && op.props.children !== undefined;
+}
+
+/** The group, its current descendants and every element in the given child lists (for example, the list it replaced). */
+function groupContents(groupId: string, contents: Map<string, string[]>, children: readonly SlideElement[]): Set<string> {
+  return new Set([groupId, ...(contents.get(groupId) ?? []), ...children.flatMap(elementIds)]);
+}
+
+/**
+ * The elements, slides and groups an operation changes or puts something into. With the inverse of a committed
+ * operation, it also includes the groups that deleted or moved elements came from.
+ */
+function affectedIds(op: Operation, inverse: readonly Operation[] = []): string[] {
+  // Text, cell and metadata targets start with the element ID followed by "/". IDs cannot contain "/".
+  const ids = touches(op).map((touch) => touch.target.split("/")[0]!);
+  for (const placed of [op, ...inverse])
+    if ((placed.type === "insertElement" || placed.type === "moveElement") && placed.parentId) ids.push(placed.parentId);
+  return ids;
+}
+
+/** Properties that applying setElementProps can change without naming them (see the element case in apply.ts). */
+function impliedProps(props: SetElementProps["props"]): string[] {
+  const implied: string[] = [];
+  if (props.geometry !== undefined || props.routing !== undefined) implied.push("connectorPath");
+  if (props.geometry !== undefined || props.adjustments !== undefined) implied.push("geometryExtension");
+  return implied;
 }
 
 function deletedIds(c: CommittedOperation): Set<string> {
@@ -407,7 +460,11 @@ function touches(op: Operation, contents?: Map<string, string[]>): Touch[] {
     case "setSlideProps":
       return props("slide", op.slideId, op.props);
     case "setElementProps":
-      return [...props("element", op.elementId, op.props), ...("text" in op.props ? [{ kind: "textWhole", target: op.elementId }] : [])];
+      return [
+        ...props("element", op.elementId, op.props),
+        ...impliedProps(op.props).map((prop) => ({ kind: "element", target: op.elementId, prop })),
+        ...("text" in op.props ? [{ kind: "textWhole", target: op.elementId }] : []),
+      ];
     case "deleteElement":
       return deleted(op.elementId);
     case "insertElement":

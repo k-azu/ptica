@@ -10,6 +10,7 @@ import {
   headerFooterElement,
   type Operation,
   setHeaderFooter,
+  setPlainText,
   setSlideHeaderFooter,
   validateDeck,
 } from "./index.ts";
@@ -79,11 +80,13 @@ describe("フッターと日付", () => {
     expect(e.deck).toEqual(before);
   });
 
-  it("自動の日付の文字は編集できない", () => {
+  it("rejects a valid edit of the text of an automatic date", () => {
     const e = editorWith(1);
     commit(e, setHeaderFooter(e.deck, settings("", "2026/11/5")));
     const id = headerFooterElement(e.deck.slides[0]!, "date")!.id;
-    expect(e.transact({ operations: [{ type: "replaceText", elementId: id, from: 0, to: 1, content: [] }] }).ok).toBe(false);
+    // A schema-valid edit, so that the result comes from the date guard and not from input validation.
+    const result = e.transact({ operations: setPlainText(e.deck, id, "Changed") });
+    expect(result.ok ? [] : result.errors.map((d) => d.code)).toEqual(["date-field-text"]);
   });
 
   it("レイアウトの枠の位置と書式を引き継ぎ、レイアウトを当てただけでは枠を足さない", async () => {
