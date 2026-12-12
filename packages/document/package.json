@@ -21,7 +21,8 @@
   ],
   "dependencies": {
     "@ptica/core": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "@ptica/zip": "workspace:*"
   },
   "devDependencies": {
     "@ptica/extension-chart": "workspace:*",

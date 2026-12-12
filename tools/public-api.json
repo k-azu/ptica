@@ -1,4 +1,5 @@
 {
+  "@ptica/zip": ["ZipErrorCode", "ZipLimits", "ZipReader", "ZipReaderOptions"],
   "@ptica/core": [
     "AlignEdge",
     "Angle",
