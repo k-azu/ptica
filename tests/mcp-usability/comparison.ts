@@ -37,13 +37,15 @@ export type Comparison = {
 export function signTest(b: number, c: number): number | null {
   const n = b + c;
   if (!n) return null;
-  let tail = 0;
-  let term = 0.5 ** n;
+  // Sum the terms in log space. 0.5 ** n alone rounds to zero from 1,075 pairs on.
+  let logTerm = -n * Math.LN2;
+  let logTail = Number.NEGATIVE_INFINITY;
   for (let k = 0; k <= Math.min(b, c); k++) {
-    tail += term;
-    term = (term * (n - k)) / (k + 1);
+    const high = Math.max(logTail, logTerm);
+    logTail = high + Math.log(Math.exp(logTail - high) + Math.exp(logTerm - high));
+    logTerm += Math.log(n - k) - Math.log(k + 1);
   }
-  return Math.min(1, 2 * tail);
+  return Math.min(1, 2 * Math.exp(logTail));
 }
 
 const measured = (r: Result | undefined) => r !== undefined && r.status !== "infrastructure-error";
@@ -100,9 +102,11 @@ export function formatComparison(comparison: Comparison): string {
     );
   lines.push(
     "",
-    comparison.pValue === null
-      ? "No discordant pairs: the runs agree on every paired attempt."
-      : `Exact sign test on the discordant pairs (${comparison.total.regressions} regressions, ${comparison.total.improvements} improvements): p = ${comparison.pValue.toPrecision(3)}`,
+    comparison.total.pairs === 0
+      ? "No measured pairs: the runs share no attempt with a result in both, so they cannot be compared."
+      : comparison.pValue === null
+        ? "No discordant pairs: the runs agree on every paired attempt."
+        : `Exact sign test on the discordant pairs (${comparison.total.regressions} regressions, ${comparison.total.improvements} improvements): p = ${comparison.pValue.toPrecision(3)}`,
   );
   return lines.join("\n");
 }
