@@ -1552,8 +1552,9 @@ input[data-color-alpha]::-moz-color-swatch {
   border-radius: 4px;
 }
 
+/* The renderer sets display inline, so hide the prompt with visibility. It is positioned absolutely and takes no space. */
 .cx-element:has([data-composing="true"]) > .cx-placeholder-prompt {
-  display: none !important;
+  visibility: hidden;
 }
 
 .ptica-editor .pg-thumb[hidden] {

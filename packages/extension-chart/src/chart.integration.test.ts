@@ -1,6 +1,6 @@
 import { chartToTsv } from "@ptica/drawingml/chart";
 import { addChart, chartExtension, chartFromTsv, isChartElement } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry, validateDeck } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor, validateDeck } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 
 it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", async () => {

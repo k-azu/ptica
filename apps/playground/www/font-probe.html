@@ -59,7 +59,7 @@
         "<tr><th>フォント</th><th>表示</th><th>Canvas 上</th><th>Canvas 下</th><th>行の高さ(normal)</th><th>usWin 上/下</th><th>sTypo 上/下+行間</th><th>hhea 上/下+行間</th><th>一致</th></tr>" +
         rows.map((r) => {
           const ref = REFERENCE[r.name];
-          const pair = (k, gap) => ref ? `<td class="${r.matches.includes(k) ? "match" : ""}">${f(ref[k].ascent)} / ${f(ref[k].descent)}${gap ? " + " + f(ref[k].lineGap) : ""}</td>` : "<td>-</td>";
+          const pair = (k, gap) => ref ? `<td class="${r.matches.includes(k) ? "match" : ""}">${f(ref[k].ascent)} / ${f(ref[k].descent)}${gap ? ` + ${f(ref[k].lineGap)}` : ""}</td>` : "<td>-</td>";
           return `<tr><td>${r.name}</td><td class="${r.available ? "" : "missing"}">${r.available ? "あり" : "なし"}</td>` +
             `<td>${f(r.ascent)}</td><td>${f(r.descent)}</td><td>${f(r.normalLineHeight)}</td>` +
             pair("win") + pair("typo", true) + pair("hhea", true) + `<td>${ref ? r.matches.join(", ") || "なし" : "参照なし"}</td></tr>`;

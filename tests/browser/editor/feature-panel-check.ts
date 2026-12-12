@@ -14,7 +14,6 @@ import {
   createTextRun,
   type Deck,
   Editor,
-  ExtensionRegistry,
 } from "../../../packages/extension-office/src/model.ts";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";

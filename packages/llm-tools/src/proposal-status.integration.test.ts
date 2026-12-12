@@ -143,7 +143,9 @@ it("propose_editsの広告はよく使う小さな操作の型だけを載せ、
   const definitions = toolDefinitions();
   expect(JSON.stringify(definitions).length).toBeLessThan(20000);
   const variants = (
-    definitions.find((d) => d.name === "propose_edits")!.input_schema.properties as { edits: { items: { anyOf: Record<string, any>[] } } }
+    definitions.find((d) => d.name === "propose_edits")!.input_schema.properties as {
+      edits: { items: { anyOf: { properties: { type: { const?: string; enum?: string[] } } }[] } };
+    }
   ).edits.items.anyOf;
   const listed = JSON.parse(createDeckTools(new Editor(createEmptyDeck())).execute("get_edit_schema", {}).content).edits.map(
     (e: { type: string }) => e.type,
@@ -186,7 +188,9 @@ it("接続は辺を位置関係から選び、辺・カギ線・線端・書式�
     }).content,
   );
   const deck = tools.pending().find((p) => p.id === proposed.proposalId)!.proposal.preview!;
-  const el = (id: string) => deck.slides[0]!.elements.find((e) => e.id === id) as never as Record<string, any>;
+  /** The parts of a connector or of its label that the test reads. */
+  type Read = Record<string, unknown> & { connectorPath: { points: unknown[] }; text: { paragraphs: { inlines: { text: string }[] }[] } };
+  const el = (id: string) => deck.slides[0]!.elements.find((e) => e.id === id) as never as Read;
   // 縦に離れていれば下辺→上辺、横に並べば右辺→左辺を自動で選ぶ。
   expect(el("down").connections).toMatchObject({ start: { side: "bottom" }, end: { side: "top" } });
   expect(el("down").routing).toBe("elbow");

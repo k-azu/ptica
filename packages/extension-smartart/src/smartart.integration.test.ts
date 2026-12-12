@@ -10,7 +10,6 @@ import {
   createTextRun,
   duplicateElements,
   Editor,
-  ExtensionRegistry,
   type GroupElement,
   moveBy,
   setPlainText,

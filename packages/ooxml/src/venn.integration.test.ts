@@ -1,13 +1,5 @@
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import {
-  createEmptyDeck,
-  createFrame,
-  createSlide,
-  Editor,
-  ExtensionRegistry,
-  type GroupElement,
-  validateDeck,
-} from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor, type GroupElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { createVennDiagram, insertSmartArtNode, readSmartArt, smartArtExtension, VENN_LAYOUT_ID } from "@ptica/extension-smartart";
 import { strFromU8, unzipSync } from "fflate";

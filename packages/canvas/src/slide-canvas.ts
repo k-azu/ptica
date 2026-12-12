@@ -2191,16 +2191,15 @@ export class SlideCanvas {
     }
     if (!(e.target as Element | null)?.closest?.("input, textarea, select") && (e.ctrlKey || e.metaKey) && !e.altKey) {
       const letter = e.key.toLowerCase();
-      const handled =
-        this._options.findPanel !== false && !e.shiftKey && letter === "f"
-          ? (this._finder.open(false), true)
-          : this._options.findPanel !== false && !e.shiftKey && letter === "h"
-            ? (this._finder.open(true), true)
-            : e.shiftKey && letter === "c"
-              ? this.copyFormat()
-              : e.shiftKey && letter === "v" && this._copiedFormat
-                ? (this.pasteFormat(), true)
-                : false;
+      let handled = false;
+      if (this._options.findPanel !== false && !e.shiftKey && (letter === "f" || letter === "h")) {
+        this._finder.open(letter === "h");
+        handled = true;
+      } else if (e.shiftKey && letter === "c") handled = this.copyFormat();
+      else if (e.shiftKey && letter === "v" && this._copiedFormat) {
+        this.pasteFormat();
+        handled = true;
+      }
       if (handled) {
         e.preventDefault();
         e.stopPropagation();

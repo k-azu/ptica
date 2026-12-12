@@ -284,6 +284,8 @@ export class Editor {
     options: EditorCreateOptions,
   ): Promise<T> {
     const { yieldControl, ...editorOptions } = options;
+    // A subclass, such as the Office model's editor, replaces the validation, so read it from the class called.
+    // biome-ignore lint/complexity/noThisInStatic: the subclass's static validation must apply.
     const prepared = (await prepareEditorDeck(deck, yieldControl, this.validation)) as D;
     // 内部で検証・コピー・正規化・凍結を終えた値だけを、一度限り採用する。
     Editor.#prepared.add(prepared);
