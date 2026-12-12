@@ -1,14 +1,15 @@
 import Type, { type Static } from "typebox";
 import { strictObject as object } from "./strict.ts";
+import { xmlText } from "./xml-text.ts";
 
 /** SmartArtの補助定義。名前空間を含めて保持し、ネイティブ出力時に現在のグラフと書式を重ねる。 */
 export const SmartArtXml = Type.Cyclic(
   {
     SmartArtXml: object({
-      name: Type.String(),
-      namespace: Type.String(),
-      attributes: Type.Record(Type.String(), Type.String()),
-      children: Type.Array(Type.Union([Type.String(), Type.Ref("SmartArtXml")])),
+      name: xmlText(),
+      namespace: xmlText(),
+      attributes: Type.Record(Type.String(), xmlText()),
+      children: Type.Array(Type.Union([xmlText(), Type.Ref("SmartArtXml")])),
     }),
   },
   "SmartArtXml",

@@ -31,3 +31,8 @@ export function placeholder(node: XmlNode): XmlNode | undefined {
   return p(p(nv, "nvPr"), "ph");
 }
 export const shapeTree = (root: XmlNode | undefined) => p(p(root, "cSld"), "spTree");
+
+/** The first `max` code points of the text, as schema length limits count them, so a surrogate pair stays whole. */
+export function codePoints(text: string | undefined, max: number): string {
+  return text === undefined ? "" : Array.from(text).slice(0, max).join("");
+}

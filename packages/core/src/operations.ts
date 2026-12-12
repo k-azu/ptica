@@ -1,6 +1,6 @@
 // 編集操作（Operation）の定義。人間のUIもLLMも、この操作でドキュメントを変更する。
 
-import { strictObject as object } from "@ptica/drawingml";
+import { strictObject as object, xmlText } from "@ptica/drawingml";
 import Type, { type Static } from "typebox";
 import {
   Autofit,
@@ -52,9 +52,9 @@ export const SettableElementProps = object({
   placeholder: Type.Optional(Type.Union([Placeholder, Type.Null()])),
   binding: Type.Optional(Type.Union([GroupBinding, Type.Null()])),
   children: Type.Optional(Type.Array(SlideElement, { minItems: 1 })),
-  name: Type.Optional(Type.String({ maxLength: 256 })),
+  name: Type.Optional(xmlText({ maxLength: 256 })),
   role: Type.Optional(Role),
-  description: Type.Optional(Type.String({ maxLength: 4096 })),
+  description: Type.Optional(xmlText({ maxLength: 4096 })),
   // すべての要素（グループでは回転と反転の軸も決める）
   frame: Type.Optional(Frame),
   line: Type.Optional(Line),
@@ -127,7 +127,7 @@ export const SetSlideProps = object({
       hideMasterGraphics: Type.Union([Type.Boolean(), Type.Null()]),
       hidden: Type.Union([Type.Boolean(), Type.Null()]),
       background: Fill,
-      notes: Type.String(),
+      notes: xmlText(),
       layout: Type.Union([FlowLayout, Type.Null()]),
     }),
     {

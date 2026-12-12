@@ -1,5 +1,5 @@
 import * as basic from "@ptica/core";
-import storedSchema from "@ptica/core/schema/deck.v8.schema.json" with { type: "json" };
+import storedSchema from "@ptica/core/schema/deck.v9.schema.json" with { type: "json" };
 import Ajv2020 from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
 import { type Fill, type Operation, createShape as officeShape } from "./index.ts";

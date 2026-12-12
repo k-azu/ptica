@@ -124,7 +124,7 @@ export class CanvasImages {
           id,
           asset.id,
           createFrame(Math.round((deck.slideSize.cx - width) / 2), Math.round((deck.slideSize.cy - height) / 2), width, height),
-          { name: file.name.slice(0, 256), ...vector },
+          { name: Array.from(file.name).slice(0, 256).join(""), ...vector },
         ),
       });
     }

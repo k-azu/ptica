@@ -1,5 +1,6 @@
 import Type, { type Static } from "typebox";
 import { strictObject as object } from "./strict.ts";
+import { xmlText } from "./xml-text.ts";
 
 /** 割合。Thousandths of a percent (100000 = 100%)。 */
 export const percent = (minimum: number, maximum: number) =>
@@ -63,10 +64,10 @@ export const Color = Type.Union([
   object({ kind: Type.Literal("theme"), value: ThemeColorName, alpha, transforms }),
 ]);
 
-const ThemeFonts = object({ latin: Type.String({ minLength: 1 }), eastAsian: Type.String({ minLength: 1 }) });
+const ThemeFonts = object({ latin: xmlText({ minLength: 1 }), eastAsian: xmlText({ minLength: 1 }) });
 
 export const Theme = object({
-  name: Type.String(),
+  name: xmlText(),
   colors: object({
     dk1: Rgb,
     lt1: Rgb,
