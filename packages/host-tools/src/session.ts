@@ -136,9 +136,18 @@ export class DocumentSession {
     }
     return proposal;
   }
+  /**
+   * Write the proposal through the host and commit it. From the start until the end, a revision or a discard of the
+   * proposal is refused, so a change during measurement or writing cannot leave its status and the document apart.
+   */
   async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<void> {
-    await this.commit(await this.prepareProposal(id, prepare));
-    this.tools.settle(id, "accepted");
+    const release = this.tools.hold(id);
+    try {
+      await this.commit(await this.prepareProposal(id, prepare));
+      this.tools.settle(id, "accepted");
+    } finally {
+      release();
+    }
   }
   /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
   proposalError(id: string): ToolError {
