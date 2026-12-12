@@ -56,7 +56,7 @@ export function attachmentOperations(before: Deck, deck: Deck, slideIds: readonl
       }
       if (el.type !== "shape" || !el.attachedTo) continue;
       const image = siblings.get(el.attachedTo.elementId);
-      if (!image || image.type !== "image") {
+      if (image?.type !== "image") {
         // 画像が消えたり別の階層へ移ったら、図形はその場に残して結び付けだけを外す。
         if (!locateElement(before, el.attachedTo.elementId) && !locateElement(deck, el.attachedTo.elementId))
           throw new OperationError("invalid-attachment", "Attached image not found.");

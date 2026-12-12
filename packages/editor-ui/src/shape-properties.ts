@@ -11,13 +11,13 @@ import {
   setSelectionFill,
   setSelectionLine,
 } from "@ptica/core/engine";
+import { lineEndpoints } from "@ptica/extension-office/app-api";
 import {
   type Color,
   type Deck,
   type Fill,
   type Frame,
   type Line,
-  lineEndpoints,
   type Operation,
   type ShapeElement,
   type SlideElement,

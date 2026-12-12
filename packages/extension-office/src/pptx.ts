@@ -1,6 +1,6 @@
 import { type ExportOptions, type ImportOptions, readPptx, writeParts, writePptx } from "@ptica/ooxml/adapter";
+import type { Deck } from "./app-api.ts";
 import { resolveOfficeDrawing } from "./drawing.ts";
-import type { Deck } from "./model.ts";
 import { officeExport, officeImport } from "./pptx-profile.ts";
 
 export { nativeChartWriter } from "@ptica/extension-chart/pptx";

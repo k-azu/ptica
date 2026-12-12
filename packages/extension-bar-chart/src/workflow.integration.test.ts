@@ -1,5 +1,6 @@
+import { Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";

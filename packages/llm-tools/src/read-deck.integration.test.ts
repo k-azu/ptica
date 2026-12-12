@@ -1,6 +1,8 @@
 // read_deckの読み取りの大きさに関わる振る舞い。読み取りは会話に残って毎ターン送り直すので、
 // 同じ情報を重ねて返さず、既定値を省き、編集する要素だけを1回で読めるようにする。
-import { type CustomElement, createEmptyDeck, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
+
+import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { type CustomElement, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { expect, it, vi } from "vitest";
 import { toolDefinitions } from "./definitions.ts";

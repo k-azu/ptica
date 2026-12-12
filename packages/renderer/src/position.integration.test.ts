@@ -1,3 +1,4 @@
+import { textLength } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -7,7 +8,6 @@ import {
   createTextBox,
   createTextRun,
   type ShapeElement,
-  textLength,
 } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";

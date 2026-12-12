@@ -1,13 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import {
-  INTERNAL_DECLARATION_EXCEPTIONS,
-  internalDeclarationReferences,
-  publicApi,
-  SUBPATH_AUDIENCE,
-  subpathEntries,
-} from "../../tools/public-api.ts";
+import { internalDeclarationReferences, publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
 
 it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
   const api = publicApi();
@@ -34,16 +28,24 @@ it("公開する全てのサブパスに利用者を決めている", () => {
   expect(Object.keys(SUBPATH_AUDIENCE).filter((path) => !paths.includes(path))).toEqual([]);
 });
 
-it("offers the core's application API through @ptica/core and the Office model", () => {
+it("offers the same application API through @ptica/core and the Office model, and more to extensions", () => {
   const api = publicApi();
-  const shared = api["@ptica/core/app-api"]!;
-  expect(shared).toContain("insertText");
-  expect(shared).not.toContain("snapMove");
-  for (const entry of ["@ptica/core", "@ptica/extension-office/model"])
-    expect(
-      shared.filter((name) => !api[entry]!.includes(name)),
-      entry,
-    ).toEqual([]);
+  const core = api["@ptica/core"]!;
+  const office = api["@ptica/extension-office/model"]!;
+  const officeEdits = office.filter((name) => !core.includes(name));
+  expect(core.filter((name) => !office.includes(name))).toEqual([]);
+  expect(officeEdits).toContain("setShapeAdjustments");
+  expect(officeEdits.filter((name) => !api["@ptica/extension-office/app-api"]!.includes(name))).toEqual([]);
+  // Applications create, read, check and edit documents. Extension points, low-level helpers and the types of
+  // individual operations are for extensions, and rebasing proposals stays inside the editor.
+  expect(core).toEqual(expect.arrayContaining(["Editor", "Operation", "insertText", "validateDeck", "Rect"]));
+  for (const name of ["ExtensionRegistry", "EditorDrawing", "locateElement", "checkFonts", "resolveColor", "InsertElement", "rebase"])
+    expect(core, name).not.toContain(name);
+  expect(api["@ptica/core/operations"]).toContain("InsertElement");
+  const extension = api["@ptica/core/app-api"]!;
+  expect(core.filter((name) => !extension.includes(name))).toEqual([]);
+  expect(extension).toEqual(expect.arrayContaining(["ExtensionRegistry", "locateElement", "checkFonts", "resolveColor"]));
+  for (const name of ["snapMove", "rebase", "InsertElement"]) expect(extension, name).not.toContain(name);
 }, 120_000);
 
 it("publishes every entry point that a package exports from its source", () => {
@@ -58,10 +60,5 @@ it("publishes every entry point that a package exports from its source", () => {
 // second, but in a fresh worktree it takes about 20 seconds, so give it room.
 it("keeps internal entry points out of the declarations of app and extension entries", () => {
   execFileSync("pnpm", ["exec", "tsc", "-b"], { stdio: "pipe" });
-  const allowed = Object.entries(INTERNAL_DECLARATION_EXCEPTIONS).flatMap(([name, files]) =>
-    files.map((file) => `packages/${name}/dist/${file}.d.ts: @ptica/core/engine`),
-  );
-  const found = internalDeclarationReferences();
-  expect(found.filter((line) => !allowed.includes(line))).toEqual([]);
-  expect(allowed.filter((line) => !found.includes(line))).toEqual([]);
+  expect(internalDeclarationReferences()).toEqual([]);
 }, 180_000);

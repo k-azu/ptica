@@ -1,4 +1,5 @@
-import { applyColorEdit, type Color, type PaintEdit, resolveColor, type Theme, themePalette, withColorAlpha } from "@ptica/core/engine";
+import { type Color, type PaintEdit, resolveColor, type Theme, themePalette } from "@ptica/core/app-api";
+import { applyColorEdit, withColorAlpha } from "@ptica/core/engine";
 
 import { PropertyEditSession } from "./property-edit.ts";
 

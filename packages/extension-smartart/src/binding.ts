@@ -1,4 +1,4 @@
-import type { ExtensionOptions, GroupBinding, GroupElement } from "@ptica/core/engine";
+import type { ExtensionOptions, GroupBinding, GroupElement } from "@ptica/core/app-api";
 import { validCompositeLayout } from "@ptica/drawingml/diagram";
 import type { DiagramData } from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";

@@ -1,5 +1,6 @@
+import { Editor, locateElement } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { type CustomElement, createDeck, createFrame, createSlide, Editor, locateElement } from "@ptica/extension-office/model";
+import { type CustomElement, createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, validateVegaLite } from "./index.ts";

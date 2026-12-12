@@ -8,8 +8,8 @@ import {
   renderSlide as renderBasic,
 } from "@ptica/renderer";
 import { prepareCustomAssetSelection as prepareSelection } from "@ptica/renderer/adapter";
-import type { Deck, Slide } from "./model.ts";
-import { validateDeck } from "./model.ts";
+import type { Deck, Slide } from "./app-api.ts";
+import { validateDeck } from "./app-api.ts";
 
 /** The renderers of the elements that the Office extension adds, for officeExtension in a host that renders slides. */
 export function createOfficeRenderers(): CustomRendererRegistry {
