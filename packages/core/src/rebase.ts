@@ -4,9 +4,9 @@
 // 提案は承認制なので、競合はユーザーに見せて判断してもらう。
 
 import { applyOperation, OperationError } from "./apply.ts";
-import { elementAssetIds } from "./asset-references.ts";
+import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, SlideElement } from "./drawing-view.ts";
+import type { Deck, Paragraph, SlideElement } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
 import { fragmentLength } from "./text.ts";
@@ -243,6 +243,17 @@ function transformPair(p: Operation, c: CommittedOperation, index: number, conte
   for (const id of referencedIds(p)) {
     if (deleted.has(id)) return conflict("target-deleted", `The target was deleted: ${id}`);
   }
+  // Deleting an asset conflicts with a concurrent edit that started using it.
+  if (p.type === "deleteAsset" && assetReferences(c.op).includes(p.assetId))
+    return conflict("concurrent-edit", `The asset to delete was used concurrently: ${p.assetId}`);
+  // Putting an element into a group names the group's slide, so it conflicts with moving the group, or a group that
+  // contains it, to another slide.
+  if ((p.type === "insertElement" || p.type === "moveElement") && p.parentId && c.op.type === "moveElement") {
+    const moved = c.op.elementId;
+    const from = c.inverse.find((inverse) => inverse.type === "moveElement")?.slideId;
+    if (from !== c.op.slideId && (p.parentId === moved || contents.get(moved)?.includes(p.parentId)))
+      return conflict("concurrent-edit", `The group was moved to another slide concurrently: ${p.parentId}`);
+  }
 
   // 2. 同じ対象の同じ属性を変えていないか
   const layoutTouches = c.inverse.flatMap((inverse) =>
@@ -318,12 +329,12 @@ function referencedIds(op: Operation): string[] {
             ? [op.target.sectionId]
             : [op.target.elementId];
     case "insertSlide":
-      return [];
+      return assetReferences(op);
     case "deleteSlide":
     case "moveSlide":
       return [op.slideId];
     case "setSlideProps": {
-      const ids = [op.slideId];
+      const ids = [op.slideId, ...assetReferences(op)];
       if (op.props.layout)
         mapFlowLayout(op.props.layout, (id) => {
           ids.push(id);
@@ -332,17 +343,11 @@ function referencedIds(op: Operation): string[] {
       return ids;
     }
     case "insertElement":
-      return [op.slideId, ...(op.parentId ? [op.parentId] : []), ...elementAssetIds(op.element)];
+      return [op.slideId, ...(op.parentId ? [op.parentId] : []), ...assetReferences(op)];
     case "moveElement":
       return [op.elementId, op.slideId, ...(op.parentId ? [op.parentId] : [])];
     case "setElementProps":
-      return [
-        op.elementId,
-        ...(op.props.assetId ? [op.props.assetId] : []),
-        ...[...(op.props.text?.paragraphs ?? []), ...(op.props.cells ?? []).flatMap((c) => c.text.paragraphs)].flatMap((p) =>
-          p.bullet.kind === "image" ? [p.bullet.assetId] : [],
-        ),
-      ];
+      return [op.elementId, ...assetReferences(op)];
     case "insertTableAxis":
     case "deleteTableAxis":
     case "setTableAxisSize":
@@ -352,16 +357,49 @@ function referencedIds(op: Operation): string[] {
     case "setTextBodyProps":
       return [op.elementId];
     case "setCustomFallback":
-      return [op.elementId, ...(op.assetId ? [op.assetId] : [])];
     case "setParagraphProps":
-      return [op.elementId, ...(op.props.bullet?.kind === "image" ? [op.props.bullet.assetId] : [])];
     case "replaceText":
-      return [op.elementId, ...op.paragraphs.flatMap((p) => (p.bullet.kind === "image" ? [p.bullet.assetId] : []))];
+      return [op.elementId, ...assetReferences(op)];
     case "setDeckProps":
+      return assetReferences(op);
     case "insertAsset":
       return [];
     case "deleteAsset":
       return [op.assetId];
+  }
+}
+
+/** The assets an operation makes the document refer to, including image fills, image bullets and SVG images. */
+function assetReferences(op: Operation): string[] {
+  const bullets = (paragraphs: readonly Paragraph[]) => paragraphs.flatMap((p) => (p.bullet.kind === "image" ? [p.bullet.assetId] : []));
+  switch (op.type) {
+    case "insertSlide":
+      return surfaceAssetIds(op.slide);
+    case "insertElement":
+      return elementAssetIds(op.element);
+    case "setElementProps": {
+      const { assetId, vectorAssetId, fill, text, cells, children } = op.props;
+      return [
+        ...(assetId ? [assetId] : []),
+        ...(vectorAssetId ? [vectorAssetId] : []),
+        ...(fill ? fillAssetIds(fill) : []),
+        ...bullets(text?.paragraphs ?? []),
+        ...(cells ?? []).flatMap((cell) => [...fillAssetIds(cell.fill), ...bullets(cell.text.paragraphs)]),
+        ...(children ?? []).flatMap(elementAssetIds),
+      ];
+    }
+    case "setSlideProps":
+      return op.props.background ? fillAssetIds(op.props.background) : [];
+    case "setDeckProps":
+      return [...(op.props.masters ?? []), ...(op.props.masterLayouts ?? [])].flatMap(surfaceAssetIds);
+    case "setCustomFallback":
+      return op.assetId ? [op.assetId] : [];
+    case "setParagraphProps":
+      return op.props.bullet?.kind === "image" ? [op.props.bullet.assetId] : [];
+    case "replaceText":
+      return bullets(op.paragraphs);
+    default:
+      return [];
   }
 }
 
