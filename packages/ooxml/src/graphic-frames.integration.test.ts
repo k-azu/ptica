@@ -10,7 +10,7 @@ import {
   ExtensionRegistry,
   JsonValue,
 } from "@ptica/extension-office/model";
-import { chartGraphicFrame, exportPptx, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
+import { chartGraphicFrame, DeckValidationError, exportPptx, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { openPptxPackage } from "./import/index.ts";
@@ -113,4 +113,34 @@ it("出力登録の重複を拒否し、版の異なる要素は登録済みの�
   const result = exportPptx(deck, { graphicFrameWriters, extensions });
   expect(importPptx(result.data).deck.slides[0]!.elements[0]?.type).toBe("shape");
   expect(result.diagnostics.map((d) => d.code)).toContain("custom-data-not-exported");
+});
+
+it("reports a writer's failure as a DeckValidationError with the element, inside a group too", () => {
+  const failing: PptxGraphicFrameWriter = {
+    extension,
+    dataVersion: 1,
+    write() {
+      throw new TypeError("The writer cannot convert this data.");
+    },
+  };
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createGroup("g", [bars("inner", "a\t1"), createShape("box", "rect", createFrame(0, 0, 10, 10))])])];
+  const registry = new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] });
+  let error: unknown;
+  try {
+    exportPptx(deck, { extensions: registry, graphicFrameWriters: [failing] });
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(DeckValidationError);
+  expect((error as DeckValidationError).diagnostics).toEqual([
+    {
+      severity: "error",
+      code: "element-export-failed",
+      message: "Could not export the element inner (example:bars): The writer cannot convert this data.",
+      path: ["elements", "inner"],
+    },
+  ]);
+  expect((error as Error).message).toContain("The writer cannot convert this data.");
+  expect((error as Error).cause).toBeInstanceOf(TypeError);
 });

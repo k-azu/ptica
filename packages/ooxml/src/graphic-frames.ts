@@ -1,5 +1,6 @@
 import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/engine";
 
+import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData, Relationship } from "./package.ts";
 
 /** パーツの名前と関係IDは出力側が割り当てる。子の関係を使うXMLは割り当て後に組み立てる。 */
@@ -75,7 +76,7 @@ export class GraphicFrameWriters {
   write(element: CustomElement, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicData {
     const writer = this.#writers.get(element.extension);
     if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`No PPTX converter for the custom element: ${element.id}`);
-    return writer.write(element, this.context(element, addRel, diagnostics));
+    return writingElement(element, () => writer.write(element, this.context(element, addRel, diagnostics)));
   }
   allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))

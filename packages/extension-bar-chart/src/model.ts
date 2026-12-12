@@ -36,6 +36,19 @@ export function barChartData(element: CustomElement): BarChartData {
     throw new Error("Invalid bar chart data or version.");
   return element.data;
 }
+/**
+ * Problems that keep the chart from being exported. The original workbook holds the category and series names, and
+ * export writes back only changed values, so those names must stay as they are in the workbook.
+ */
+export function barChartErrors(data: BarChartData): string[] {
+  const source = data.source;
+  if (!source) return [];
+  return source.seriesName !== data.seriesName ||
+    source.points.length !== data.points.length ||
+    source.points.some((p, i) => p.label !== data.points[i]!.label)
+    ? ["Keep the category and series names of a bar chart with an original workbook. Only the values can change."]
+    : [];
+}
 export function toNativeChart(data: BarChartData): NativeChart {
   return {
     kind: "bar",

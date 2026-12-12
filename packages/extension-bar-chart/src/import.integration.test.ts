@@ -147,3 +147,19 @@ it("SDKの登録順にかかわらず専用の棒グラフを優先し、折れ�
       expect(sdk.importPptx(chartPptx("line")).deck.slides[0]!.elements[0]).toMatchObject({ extension: "ptica.chart" });
   }
 });
+
+it("rejects renaming a category of a chart with an original workbook, since export could not write it", () => {
+  const deck = read(withWorkbook()).deck;
+  const el = deck.slides[0]!.elements[0]!;
+  if (el.type !== "custom") throw new Error("Expected a bar chart.");
+  const editor = new Editor(deck, { extensions });
+  const before = editor.deck;
+  const data = structuredClone(el.data) as { points: { label: string }[] };
+  data.points[0]!.label = "Renamed";
+  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data }] }).ok).toBe(false);
+  expect(editor.deck).toBe(before);
+  // Changing only the values still exports.
+  const operations = extensions.command("barChart.setValues", deck, { elementId: el.id, values: [2, 8] });
+  expect(editor.transact({ operations }).ok).toBe(true);
+  expect(() => write(editor.deck)).not.toThrow();
+});

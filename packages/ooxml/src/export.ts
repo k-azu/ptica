@@ -15,6 +15,7 @@ import {
   validateDeck,
 } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
+import { DeckValidationError, writingElement } from "./errors.ts";
 import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, type PptxGroupFrameWriter } from "./graphic-frames.ts";
 import { customSlidePlaceholders, designLayoutXml, designMasterXml, designPlaceholders, inheritDesign } from "./masters.ts";
 import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
@@ -44,6 +45,8 @@ import {
   viewPropsXml,
 } from "./templates.ts";
 
+export { DeckValidationError };
+
 export interface ExportOptions {
   elementWriters?: readonly PptxElementWriter[];
   extensions?: ExtensionRegistry;
@@ -61,15 +64,6 @@ export interface ExportResult<T> {
   data: T;
   /** 出力はできたが注意が必要な点（未対応の機能など）。 */
   diagnostics: Diagnostic[];
-}
-
-export class DeckValidationError extends Error {
-  readonly diagnostics: Diagnostic[];
-  constructor(diagnostics: Diagnostic[]) {
-    super(`The document has ${diagnostics.length} errors: ${diagnostics.map((d) => d.code).join(", ")}`);
-    this.name = "DeckValidationError";
-    this.diagnostics = diagnostics;
-  }
 }
 
 const MEDIA_EXT = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/svg+xml": "svg" } as const;
@@ -269,34 +263,38 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     const writer = groupWriters.get(binding.extension);
     if (writer)
       return writer.dataVersion === binding.dataVersion
-        ? writer.write(
-            group,
-            writers.context(group, (type, target) => ctx.addRel(type, target), diagnostics),
+        ? writingElement(group, () =>
+            writer.write(
+              group,
+              writers.context(group, (type, target) => ctx.addRel(type, target), diagnostics),
+            ),
           )
         : undefined;
     if (standardGroup?.extension === binding.extension && standardGroup.dataVersion === binding.dataVersion)
-      return standardGroup.write(group, (parts, render) => {
-        const targets = parts.map((part) => {
-          const path = writers.allocatePartName({ ...part, extension: "xml" });
-          return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
-        });
-        const drawing = new SlideContext(mediaTarget, diagnostics, ["elements", group.id]);
-        drawing.rels.length = 0;
-        const result = render(
-          (key) => {
-            const target = targets.find((t) => t.part.key === key);
-            if (!target) throw new Error(`Unregistered drawing part: ${key}`);
-            return target.id;
-          },
-          {
-            shape: (el, path) => shapeXml(el, drawing, path),
-            text: (body, path) => textBodyXml(body, drawing, path),
-          },
-        );
-        for (const { part, path } of targets)
-          pkg.addPart(`ppt/${path}`, part.contentType, result.parts[part.key], part.usesDrawing ? drawing.rels : []);
-        return result.graphic;
-      });
+      return writingElement(group, () =>
+        standardGroup.write(group, (parts, render) => {
+          const targets = parts.map((part) => {
+            const path = writers.allocatePartName({ ...part, extension: "xml" });
+            return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
+          });
+          const drawing = new SlideContext(mediaTarget, diagnostics, ["elements", group.id]);
+          drawing.rels.length = 0;
+          const result = render(
+            (key) => {
+              const target = targets.find((t) => t.part.key === key);
+              if (!target) throw new Error(`Unregistered drawing part: ${key}`);
+              return target.id;
+            },
+            {
+              shape: (el, path) => shapeXml(el, drawing, path),
+              text: (body, path) => textBodyXml(body, drawing, path),
+            },
+          );
+          for (const { part, path } of targets)
+            pkg.addPart(`ppt/${path}`, part.contentType, result.parts[part.key], part.usesDrawing ? drawing.rels : []);
+          return result.graphic;
+        }),
+      );
     return undefined;
   };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);

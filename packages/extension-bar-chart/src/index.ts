@@ -1,6 +1,6 @@
 import { type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core";
 import Type from "typebox";
-import { BAR_CHART_ID, BarChartData, barChartData, inputSchema, value } from "./model.ts";
+import { BAR_CHART_ID, BarChartData, barChartData, barChartErrors, inputSchema, value } from "./model.ts";
 import { barChartReader, barChartWriter, editValues } from "./pptx.ts";
 
 export { BAR_CHART_ID, BarChartData } from "./model.ts";
@@ -12,6 +12,8 @@ const barChartModel: ExtensionOptions = {
       id: BAR_CHART_ID,
       version: 1,
       schema: BarChartData,
+      // Export writes the values back into the original workbook, so its preconditions are part of validation.
+      validate: (data) => barChartErrors(data as BarChartData),
       create: {
         description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
         schema: inputSchema,
