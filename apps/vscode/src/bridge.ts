@@ -88,7 +88,9 @@ export async function bridgeRequest(root: string, path: "/tools" | "/call", body
   const result = (await response.json()) as Partial<ToolErrorBody>;
   if (!response.ok || result.error !== undefined)
     throw new ToolError(
-      typeof result.error === "string" ? (result as ToolErrorBody) : { error: "Cannot connect to the extension.", code: "not-connected" },
+      typeof result.error === "string"
+        ? (result as { error: string })
+        : { error: "Cannot connect to the extension.", code: "not-connected" },
     );
   return result;
 }

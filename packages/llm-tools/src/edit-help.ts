@@ -12,7 +12,7 @@ import {
 import { Operation } from "@ptica/core/operations";
 import type { ModelValidation } from "@ptica/core/validation";
 import type { TSchema } from "typebox";
-import { COMMANDS, type Command } from "./definitions.ts";
+import { COMMANDS, type Command, HOST_ONLY_EDITS } from "./definitions.ts";
 import { annotationExample, nativeChartCreation, nativeChartExample } from "./edit-examples.ts";
 import { cellAlignment, editPurpose, hasEditAction, sideBySideLayout } from "./edit-intent.ts";
 import { rankEdits } from "./edit-search.ts";
@@ -252,6 +252,8 @@ const summaries: Partial<Record<keyof typeof examples, string>> = {
   insertAsset: "Register a host-imported image asset. Use addContent of type image to import and place an image.",
   deleteAsset: "Remove an asset from the deck.",
 };
+// The catalog and searches leave out operations only hosts add. A request for one by its exact name still describes it.
+const listed = entries.filter((entry) => !HOST_ONLY_EDITS.includes(entry.type));
 const description = ({ type, schema }: (typeof entries)[number]) =>
   "description" in schema && typeof schema.description === "string" ? schema.description : summaries[type as keyof typeof examples];
 
@@ -277,7 +279,7 @@ function editMatch(example: EditExample, summary?: string): EditMatch {
 function ranked(query: string): EditMatch[] {
   return rankEdits(
     query,
-    entries.map((entry) => ({ type: entry.type, kind: entry.kind, description: searchDescription(entry) })),
+    listed.map((entry) => ({ type: entry.type, kind: entry.kind, description: searchDescription(entry) })),
   ).map((type) => editMatch(examples[type as keyof typeof examples]));
 }
 
@@ -439,7 +441,7 @@ export function searchEditHelp(query: string, extensions: ExtensionRegistry, sen
   }
   const purpose = purposeHelp(query, extensions);
   if (purpose) return purpose;
-  const matches = entries
+  const matches = listed
     .filter((entry) => normalize(entry.type).includes(text) || normalize(searchDescription(entry)).includes(text))
     .slice(0, 5)
     .map((entry) => editMatch(examples[entry.type as keyof typeof examples]));
@@ -508,7 +510,7 @@ export function editHelp({ type, extension, command }: EditHelpInput, extensions
         operation:
           "Low-level operations and the model definitions in upsertSlideMaster and upsertMasterLayout use EMU for lengths and hundredths of a point for font size.",
       },
-      edits: entries.map((entry) => ({ type: entry.type, kind: entry.kind, description: description(entry) })),
+      edits: listed.map((entry) => ({ type: entry.type, kind: entry.kind, description: description(entry) })),
       creatable: creatableEntries(extensions),
       commands: extensions.commands().map(({ name, description }) => ({ command: name, description, arguments: { command: name } })),
     };

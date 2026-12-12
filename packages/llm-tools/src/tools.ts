@@ -79,9 +79,10 @@ import {
   upsertSlideMaster,
   validateOperations,
 } from "@ptica/core/engine";
+import { OPERATIONS } from "@ptica/core/operations";
 import { type Static, type TSchema, Type } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
-import { COMMANDS, type Command, GetEditSchemaInput, ReadDeckInput, type Rect, toolDefinitions } from "./definitions.ts";
+import { ADVERTISED_EDITS, COMMANDS, type Command, GetEditSchemaInput, ReadDeckInput, type Rect, toolDefinitions } from "./definitions.ts";
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
 import { editHelp, editLookup, searchEditHelp } from "./edit-help.ts";
 import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts";
@@ -261,7 +262,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
       unknown: `Unknown proposal ${id}. Check the ID.`,
     }[state.status];
-    return fail(message, { code: `proposal-${state.status}`, proposal: { id, ...state }, version: editor.version });
+    return fail(`proposal-${state.status}`, message, { proposal: { id, ...state }, version: editor.version });
   };
 
   const proposalTarget = (requested: string, prepared?: Proposal): ProposalTarget | ToolResult => {
@@ -296,14 +297,15 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       eastAsian: catalog.filter((font) => font.script === "eastAsian").map((font) => font.family),
     };
   };
-  const fail = (message: string, details: Record<string, unknown> = {}): ToolResult => ({
-    content: JSON.stringify({ error: message, ...details }),
+  // Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
+  const fail = (code: string, message: string, details: Record<string, unknown> = {}): ToolResult => ({
+    content: JSON.stringify({ error: message, ...details, code }),
     isError: true,
   });
 
   function readDeck(input: unknown, prepared?: Proposal): ToolResult {
     const invalid = check(ReadDeckInput, input);
-    if (invalid) return fail("Invalid input.", { diagnostics: invalid });
+    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
     remember();
     const {
       slideId,
@@ -344,12 +346,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           }),
       ...(includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {}),
     };
-    if (elementId !== undefined && elementIds !== undefined) return fail("Specify either elementId or elementIds.");
+    if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
       // 指定した要素だけを、スライドごとにまとめて返す。表のセル・独自要素の値は省略しない。
       const found = elementIds.map((id) => ({ id, at: locateElement(deck, id) }));
       const missing = found.filter(({ at }) => !at).map(({ id }) => id);
-      if (missing.length) return fail(`Elements not found: ${missing.join(", ")}`, { elementIds: missing });
+      if (missing.length) return fail("not-found", `Elements not found: ${missing.join(", ")}`, { elementIds: missing });
       const bySlide = new Map<number, NonNullable<ReturnType<typeof locateElement>>[]>();
       for (const { at } of found) bySlide.set(at!.slideIndex, [...(bySlide.get(at!.slideIndex) ?? []), at!]);
       const surfaces = [...bySlide].map(([index, items]) => {
@@ -357,7 +359,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         return { ...surface, elements: items.map((item) => item.element) };
       });
       if (slideId !== undefined && surfaces.some((surface) => surface.id !== slideId))
-        return fail("Some elements belong to a different slide than slideId.", { slideId });
+        return fail("invalid-input", "Some elements belong to a different slide than slideId.", { slideId });
       // テーマはスライドごとに繰り返さず、使われているものを一度ずつ返す（pt.slides[].themeで参照）。
       const themes = new Map<string, ReturnType<typeof slideThemeSummary>>();
       const slideTheme = new Map<string, string>();
@@ -382,7 +384,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     if (elementId !== undefined) {
       const found = locateElement(deck, elementId),
         slide = found && deck.slides[found.slideIndex];
-      if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail(`Element not found: ${elementId}`);
+      if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail("not-found", `Element not found: ${elementId}`);
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
       return ok({
@@ -420,7 +422,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       });
     }
     const slide = deck.slides.find((s) => s.id === slideId);
-    if (!slide) return fail(`Slide not found: ${slideId}`, { slideIds: deck.slides.map((s) => s.id) });
+    if (!slide) return fail("not-found", `Slide not found: ${slideId}`, { slideIds: deck.slides.map((s) => s.id) });
     // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
     // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
     return ok({
@@ -435,7 +437,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
 
   function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, ToolResult, Operation[]> {
     const invalid = check(ProposeShape, input);
-    if (invalid) return fail("Invalid input.", { diagnostics: invalid });
+    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
     const { baseVersion, label, edits, proposalId } = input as {
       baseVersion: number;
       label: string;
@@ -445,13 +447,13 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     if (proposalId !== undefined && !proposals.has(proposalId)) return proposalError(proposalId);
     if (proposalId !== undefined && baseVersion !== editor.version)
       return fail(
+        "stale-base",
         `Use the latest version ${editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
-        { code: "stale-base", version: editor.version },
+        { version: editor.version },
       );
     let deck = snapshots.get(baseVersion) ?? (baseVersion === editor.version ? editor.deck : undefined);
     if (!deck)
-      return fail(`Version ${baseVersion} is unavailable. Read the deck again with read_deck before proposing edits.`, {
-        code: "base-unavailable",
+      return fail("base-unavailable", `Version ${baseVersion} is unavailable. Read the deck again with read_deck before proposing edits.`, {
         version: editor.version,
       });
 
@@ -478,23 +480,25 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           : undefined;
       if (asset && !options.acceptAsset?.(asset))
         return fail(
+          "asset-not-imported",
           `edits[${index}]: direct image registration is unavailable. Use addContent with an image path on supported hosts, svg for diagrams or icons, or assetId for a registered image.`,
-          { index, code: "asset-not-imported" },
+          { index },
         );
     }
     const firstNewOperation = operations.length;
     for (const [index, input] of edits.entries()) {
       const edit = shorthand(input);
       const misplaced = misplacedSlide(deck, input, index);
-      if (misplaced) return fail("Invalid edit.", { diagnostics: [misplaced] });
+      if (misplaced) return fail("invalid-input", "Invalid edit.", { diagnostics: [misplaced] });
       const diagnostics = validateEdit(edit, index, editor.validation);
       if (diagnostics.length) {
         const type = edit && typeof edit === "object" && "type" in edit ? edit.type : undefined;
         const recovery = editLookup(type, editor.extensions);
-        return fail(recovery.alternatives ? "Invalid edit. See alternatives for supported operations and examples." : "Invalid edit.", {
-          diagnostics,
-          ...recovery,
-        });
+        return fail(
+          "invalid-input",
+          recovery.alternatives ? "Invalid edit. See alternatives for supported operations and examples." : "Invalid edit.",
+          { diagnostics, ...recovery },
+        );
       }
       try {
         const command = edit as Command | Operation;
@@ -521,15 +525,15 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           proposalId === undefined && baseVersion !== editor.version
             ? `. baseVersion ${baseVersion} predates accepted changes. The current version is ${editor.version}. To continue from an accepted proposal, call read_deck and propose with baseVersion ${editor.version}.`
             : "";
-        return fail(`Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
+        return fail(error.code, `Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
           index,
           ...(stale ? { latestVersion: editor.version } : {}),
         });
       }
     }
 
-    if (proposalId !== undefined && proposals.get(proposalId)?.proposal !== source)
-      return fail("The original proposal was discarded or superseded during revision. Create a new proposal.");
+    // The user decided on the original proposal, or it was revised, while this revision was being measured.
+    if (proposalId !== undefined && proposals.get(proposalId)?.proposal !== source) return proposalError(proposalId);
     if (options.measureText) {
       try {
         operations.push(
@@ -539,18 +543,18 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           }),
         );
       } catch (error) {
-        if (error instanceof OperationError) return fail(error.message);
+        if (error instanceof OperationError) return fail(error.code, error.message);
         throw error;
       }
     }
     const proposal = editor.propose({ baseVersion, operations, origin: "llm", label });
     if (proposal.conflicts.length) {
-      return fail("The same content changed after your read. Call read_deck and submit a new proposal.", {
+      return fail("edit-conflict", "The same content changed after your read. Call read_deck and submit a new proposal.", {
         conflicts: proposal.conflicts.map((c) => describeConflict(c, operations)),
         version: editor.version,
       });
     }
-    if (proposal.errors.length) return fail("Cannot apply the proposal.", { diagnostics: proposal.errors });
+    if (proposal.errors.length) return fail("invalid-document", "Cannot apply the proposal.", { diagnostics: proposal.errors });
     const pending: PendingProposal = { id: options.proposalId?.() ?? `p${nextId++}`, label, proposal };
     if (proposalId !== undefined) close(proposalId, { status: "replaced", replacedBy: pending.id });
     proposals.set(pending.id, pending);
@@ -581,7 +585,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   function execute(name: string, input: unknown): ToolResult {
     if (name === "get_extensions") {
       const invalid = check(Type.Object({}, { additionalProperties: false }), input ?? {});
-      if (invalid) return fail("Invalid input.", { diagnostics: invalid });
+      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
       return ok({
         elements: editor.extensions.capabilities(),
         creatable: editor.extensions.creatable(),
@@ -595,10 +599,10 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         { additionalProperties: false },
       );
       const invalid = check(schema, input);
-      if (invalid) return fail("Invalid extension proposal input.", { diagnostics: invalid });
+      if (invalid) return fail("invalid-input", "Invalid extension proposal input.", { diagnostics: invalid });
       const value = input as { baseVersion: number; command: string; arguments: unknown; label: string };
       const deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
-      if (!deck) return fail("Version unavailable. Read the deck again with read_deck.");
+      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
       try {
         return execute("propose_edits", {
           baseVersion: value.baseVersion,
@@ -606,17 +610,17 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
           edits: editor.command(value.command, value.arguments, deck),
         });
       } catch (error) {
-        return fail(`Cannot execute the extension command: ${String(error)}`);
+        return fail("extension-command-failed", `Cannot execute the extension command: ${String(error)}`);
       }
     }
     if (name === "read_deck") return readDeck(input ?? {});
     if (name === "get_edit_schema") {
       const invalid = check(GetEditSchemaInput, input ?? {});
-      if (invalid) return fail("Invalid input.", { diagnostics: invalid });
+      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
       const { type, extension, command, query } = (input ?? {}) as { type?: string; extension?: string; command?: string; query?: string };
       if (query !== undefined) {
         if (type !== undefined || extension !== undefined || command !== undefined || !query.trim())
-          return fail("Supply query alone and describe one task.");
+          return fail("invalid-input", "Supply query alone and describe one task.");
         return ok({
           query,
           ...searchEditHelp(query, editor.extensions),
@@ -624,20 +628,25 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         });
       }
       if (command !== undefined && (type !== undefined || extension !== undefined))
-        return fail("Supply command separately from type or extension.");
+        return fail("invalid-input", "Supply command separately from type or extension.");
       if (extension !== undefined && type !== undefined && type !== "addContent")
-        return fail("With extension, omit type or set it to addContent.");
+        return fail("invalid-input", "With extension, omit type or set it to addContent.");
       const help = editHelp({ type, extension, command }, editor.extensions, editor.validation);
       if (help) return ok(help);
       if (extension !== undefined || command !== undefined)
-        return fail("This host has no matching creation extension or extension command.", editLookup(undefined, editor.extensions));
+        return fail(
+          "unknown-edit",
+          "This host has no matching creation extension or extension command.",
+          editLookup(undefined, editor.extensions),
+        );
       const recovery = editLookup(type, editor.extensions);
       return fail(
+        "unknown-edit",
         recovery.alternatives ? "Unknown operation. See alternatives for examples." : "Unknown operation. Omit type to list operations.",
         recovery,
       );
     }
-    if (name !== "propose_edits") return fail(`Unknown tool: ${name}`, { tools: definitions().map((t) => t.name) });
+    if (name !== "propose_edits") return fail("unknown-tool", `Unknown tool: ${name}`, { tools: definitions().map((t) => t.name) });
     const task = proposeEdits(input);
     let step = task.next();
     while (!step.done) {
@@ -657,7 +666,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     async executeAsync(name, input, resolveLayout, resolveProposal) {
       if (name === "read_deck" && resolveProposal) {
         const invalid = check(ReadDeckInput, input ?? {});
-        if (invalid) return fail("Invalid input.", { diagnostics: invalid });
+        if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
         const requested = (input as { proposalId?: string } | undefined)?.proposalId;
         const id = requested === undefined ? undefined : latestProposal(requested);
         if (id !== undefined) {
@@ -767,7 +776,18 @@ function validateEdit(edit: unknown, index: number, model: ModelValidation): Dia
   if (isCommand(edit)) {
     return check(model.commandSchema?.(COMMANDS[edit.type]) ?? COMMANDS[edit.type], edit, ["edits", index]) ?? [];
   }
-  // 操作の検証のエラーは ["operations", 0, ...] の位置で返るので、edits の位置に直す。
+  // Core lists only the low-level operations for an unknown type. An agent usually wants a command.
+  const type = typeof edit === "object" && edit !== null ? (edit as { type?: unknown }).type : undefined;
+  if (typeof type !== "string" || !Object.hasOwn(OPERATIONS, type))
+    return [
+      {
+        severity: "error",
+        code: "invalid-input",
+        message: `${type === undefined ? "Each edit needs a type." : `Unknown edit type ${JSON.stringify(type)}.`} Supported types: ${ADVERTISED_EDITS.join(", ")}. Call get_edit_schema with no arguments for what each one does.`,
+        path: ["edits", index, "type"],
+      },
+    ];
+  // Operation errors come back at ["operations", 0, ...]. Move them to the position in edits.
   return validateOperations([edit], model).map((d) => ({ ...d, path: ["edits", index, ...d.path.slice(2)] }));
 }
 

@@ -83,7 +83,8 @@ it("公式MCPクライアントからstdioでツールを列挙・呼び出せ�
     };
     expect(await errorText("propose_edits")).toEqual({ error: "edits[0] を適用できません", code: "stale-base", index: 0 });
     expect(await errorText("render_slide")).toEqual({ error: "文書の版が 3 ではなく 4 です", code: "stale-version" });
-    expect(await errorText("open_document")).toEqual({ error: "対象文書を開いてください" });
+    // An exception that the host did not classify still carries a code.
+    expect(await errorText("open_document")).toEqual({ error: "対象文書を開いてください", code: "internal-error" });
   } finally {
     await client.close();
     await bridge.close();

@@ -200,7 +200,7 @@ it("部分修正の非同期計測中に破棄された提案を復活させな�
     },
   );
   expect(result.isError).toBe(true);
-  expect(result.content).toContain("discarded or superseded");
+  expect(JSON.parse(result.content)).toMatchObject({ code: "proposal-rejected", proposal: { id: proposalId, status: "rejected" } });
   expect(tools.pending()).toHaveLength(0);
   expect(editor.deck.slides).toHaveLength(0);
 });
