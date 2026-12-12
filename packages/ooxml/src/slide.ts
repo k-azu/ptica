@@ -34,6 +34,7 @@ import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
+import { writingElement } from "./errors.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
 import { PAGE_NUMBER_EXT, PAGE_NUMBER_NS, pageNumberFieldId } from "./page-numbering.ts";
@@ -182,10 +183,13 @@ export class ElementWriters {
     if (!writer) return native(el, ctx, path);
     let xml: string | undefined;
     const standard = () => (xml ??= native(el, ctx, path));
-    return (
-      writer(el, { drawingId: ctx.drawingId(el.id), standard, imageRel: (id) => ctx.imageRel(id), linkRel: (url) => ctx.linkRel(url) }) ??
-      standard()
-    );
+    const context = {
+      drawingId: ctx.drawingId(el.id),
+      standard,
+      imageRel: (id: string) => ctx.imageRel(id),
+      linkRel: (url: string) => ctx.linkRel(url),
+    };
+    return writingElement(el, () => writer(el, context)) ?? standard();
   }
 }
 const defaultElementWriters = new ElementWriters([]);

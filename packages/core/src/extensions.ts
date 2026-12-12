@@ -429,11 +429,15 @@ export class ExtensionRegistry {
     return this.prepareForExport(deck, () => false);
   }
 
-  /** 出力先が直接扱える独自要素を残し、その他を既定要素か代替画像に変換する。 */
+  /**
+   * Keep the custom elements that the target writes itself, and convert the others to built-in elements or their
+   * fallback images. `convertElement` runs each extension's converter, so an exporter can report which element failed.
+   */
   prepareForExport(
     deck: Deck,
     keepCustom: (element: Readonly<CustomElement>) => boolean,
     validate: (deck: Deck) => Diagnostic[] = validateDeck,
+    convertElement: (element: Readonly<CustomElement>, run: () => SlideElement[]) => SlideElement[] = (_, run) => run(),
   ): { deck: Deck; diagnostics: Diagnostic[] } {
     const source = freezeSnapshot(copyJson(deck));
     const used = new Set<string>();
@@ -468,7 +472,8 @@ export class ExtensionRegistry {
             "unsupported-custom-export",
             `Cannot convert custom element ${el.id} (${el.extension}@${el.dataVersion}).`,
           );
-        const converted = definition.toNative(el, { deck: source, allocateId });
+        const toNative = definition.toNative;
+        const converted = convertElement(el, () => toNative(el, { deck: source, allocateId }));
         if (
           !converted.length ||
           customElements({ ...source, slides: [{ ...source.slides[0]!, elements: converted }], masters: [], masterLayouts: [] }).length

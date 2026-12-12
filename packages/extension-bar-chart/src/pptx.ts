@@ -1,7 +1,7 @@
 import type { PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXmlNode } from "@ptica/ooxml";
 import { chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
 import { strFromU8, strToU8 } from "fflate";
-import { BAR_CHART_ID, type BarChartData, barChartData, toNativeChart } from "./model.ts";
+import { BAR_CHART_ID, type BarChartData, barChartData, barChartErrors, toNativeChart } from "./model.ts";
 
 const chartUri = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -19,12 +19,8 @@ function formula(ser: PptxXmlNode, name: string, type: string) {
 function sourceBook(data: BarChartData): Uint8Array | undefined {
   const source = data.source;
   if (!source) return undefined;
-  if (
-    source.seriesName !== data.seriesName ||
-    source.points.length !== data.points.length ||
-    source.points.some((p, i) => p.label !== data.points[i]!.label)
-  )
-    throw new Error("Preserve category and series names in bar charts with an original workbook.");
+  const errors = barChartErrors(data);
+  if (errors.length) throw new Error(errors.join(" "));
   const changes = new Map<string, number>();
   for (const [i, p] of data.points.entries()) if (p.value !== source.points[i]!.value) changes.set(`B${i + 2}`, p.value);
   return updateChartWorkbook(strToU8(atob(source.workbook), true), "Sheet1", changes);
