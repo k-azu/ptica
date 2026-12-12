@@ -3,7 +3,10 @@ interface ExternalStyle {
   properties: { name: string; important: boolean }[];
 }
 
-/** スライドか継承元に一致する規則だけを残す。 */
+/**
+ * Keeps only the rules that match the slide, an element inside it or an ancestor it inherits from. Returns undefined,
+ * so that the caller copies every computed property, when a rule cannot be copied as written.
+ */
 function externalStyles(root: HTMLElement): ExternalStyle[] | undefined {
   const result: ExternalStyle[] = [];
   const seen = new Set<CSSStyleSheet>();
@@ -14,7 +17,7 @@ function externalStyles(root: HTMLElement): ExternalStyle[] | undefined {
   };
   const rules = (values: CSSRuleList): void => {
     for (const rule of values) {
-      if (rule.type === root.ownerDocument.defaultView!.CSSRule.KEYFRAMES_RULE) throw new Error("アニメーションの計算値が必要です");
+      if (rule.type === root.ownerDocument.defaultView!.CSSRule.KEYFRAMES_RULE) throw new Error("Animations need their computed values.");
       if ("styleSheet" in rule && rule.styleSheet) sheet(rule.styleSheet as CSSStyleSheet);
       if ("selectorText" in rule && "style" in rule) {
         const selector = String(rule.selectorText);
@@ -24,7 +27,7 @@ function externalStyles(root: HTMLElement): ExternalStyle[] | undefined {
             name,
             important: declaration.getPropertyPriority(name) === "important",
           }));
-          if (properties.some((prop) => prop.name === "all")) throw new Error("全プロパティの取得が必要です");
+          if (properties.some((prop) => prop.name === "all")) throw new Error("The all shorthand needs every computed property.");
           result.push({ selector, properties });
         }
       }
