@@ -9,7 +9,7 @@ import { ToolError, toolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
-import { type Actor, type ActorUsage, actorVersion, instructions, runActor } from "./actor.ts";
+import { type Actor, type ActorUsage, actorRequest, actorVersion, instructions, runActor } from "./actor.ts";
 import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
@@ -41,7 +41,6 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     await page.goto(origin);
     await page.addScriptTag({ content: bundle });
     const workspace = documentsFor(task, fixture(task), attempt);
-    const prompt = { instructions, request: requests[task] };
     await page.evaluate((workspace) => window.startMcpTrial(workspace), workspace);
     let committed = await page.evaluate(() => window.mcpTrial.all());
     let approved: string | undefined;
@@ -76,7 +75,9 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     }
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Runs at different revisions are comparable when the model saw the same tools, prompt and documents.
-    inputs = { definitions: sha256(definitions), prompt: sha256(prompt), fixture: sha256(workspace) };
+    // The prompt covers every turn's request, including the draft to revise and the follow-up after an approval.
+    const prompts = [{ instructions, request: actorRequest(task, draft ? { draft } : {}) }];
+    inputs = { definitions: sha256(definitions), prompt: sha256(prompts), fixture: sha256(workspace) };
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
     let infrastructureError = false;
@@ -168,6 +169,10 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     let answer: string;
     const act = async (context: { approved?: string; draft?: string }) => {
+      if (context.approved) {
+        prompts.push({ instructions, request: actorRequest(task, context) });
+        inputs!.prompt = sha256(prompts);
+      }
       const turn = await runActor(actor, model, task, dir, server, controller.signal, context);
       if (turn.usage) usage.push(turn.usage);
       return turn.answer;

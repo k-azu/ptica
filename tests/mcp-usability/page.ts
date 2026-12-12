@@ -94,10 +94,18 @@ function trial(fixture: Fixture) {
   };
   /** The support notes that a proposal would leave, from a dry run on a copy of the document, or null when it fails. */
   async function proposedNotes(args: object) {
-    const copy = openDeck(structuredClone(session.editor.deck), () => "dry-run");
+    // A revision appends its edits to the pending proposal, so its dry run starts from that proposal's preview.
+    const { proposalId, ...request } = args as { proposalId?: unknown };
+    let deck = session.editor.deck;
+    if (proposalId !== undefined) {
+      const pending = session.tools.pending().find((p) => p.id === proposalId)?.proposal.preview;
+      if (!pending) return null;
+      deck = pending;
+    }
+    const copy = openDeck(structuredClone(deck), () => "dry-run");
     const scratch: HostWorkspace = { ...workspace, reference: copy.session.tools, document: async () => copy.host };
     try {
-      await callHostTool(scratch, "propose_edits", { ...args, baseVersion: copy.session.editor.version });
+      await callHostTool(scratch, "propose_edits", { ...request, baseVersion: copy.session.editor.version });
     } catch {
       return null;
     }

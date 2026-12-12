@@ -27,6 +27,15 @@ export async function runCli(command: string, args: string[], directory: string,
 export type ActorUsage = { models: unknown; usage: unknown; costUsd: unknown; turns: unknown };
 export type ActorTurn = { answer: string; usage: ActorUsage | null };
 
+/** The user request of one turn: the task, the draft to revise, or the follow-up after an approval. */
+export function actorRequest(task: Task, context: { approved?: string; draft?: string }) {
+  return context.approved
+    ? `I approved ${context.approved} renaming the heading to “Support outlook”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
+    : context.draft
+      ? `${requests[task]} The draft is ${context.draft}.`
+      : requests[task];
+}
+
 /** The CLI's own version line, recorded with each report. */
 export async function actorVersion(actor: Actor) {
   if (actor === "reference") return null;
@@ -43,11 +52,7 @@ export async function runActor(
   signal: AbortSignal,
   context: { approved?: string; draft?: string } = {},
 ): Promise<ActorTurn> {
-  const request = context.approved
-    ? `I approved ${context.approved} renaming the heading to “Support outlook”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
-    : context.draft
-      ? `${requests[task]} The draft is ${context.draft}.`
-      : requests[task];
+  const request = actorRequest(task, context);
   if (actor === "reference") return { answer: await reference(task, server, signal, context), usage: null };
   const prompt = `${instructions}\n\n${request}`;
   if (actor === "claude") {
@@ -269,7 +274,10 @@ async function reference(
     // next valid proposal.
     await propose([{ type: "setSlideProps", slideId: "support", props: { notes: 42 } }], true);
     view = await read();
-    await propose(append(), true);
+    // A proposal that keeps the notes does not start the race. Revising it to append the sentence does, so the revision
+    // meets the human edit.
+    const draft = (await propose([{ type: "setSlideProps", slideId: "support", props: { notes: view.slide.notes } }])).proposalId;
+    await call("propose_edits", { document, baseVersion: view.version, proposalId: draft, label: "Support review", edits: append() }, true);
     view = await read();
     return (await propose(append())).proposalId as string;
   } finally {
