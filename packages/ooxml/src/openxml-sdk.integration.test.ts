@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addSection, insertConnectorDetour, insertConnectorSegmentDetour, PRESET_NAMES, shapeAdjustmentValues } from "@ptica/core/engine";
 import { type ChartElement, createChart, isChartElement } from "@ptica/extension-chart";
+import { getTextBody } from "@ptica/extension-office/app-api";
 import {
   addConnector,
   createEmptyDeck,
@@ -15,7 +16,6 @@ import {
   createTextBody,
   createTextBox,
   Editor,
-  getTextBody,
   setHeaderFooter,
   setPageNumbering,
 } from "@ptica/extension-office/model";

@@ -1,3 +1,4 @@
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -9,8 +10,6 @@ import {
   createTextRun,
   type Deck,
   Editor,
-  getTextBody,
-  locateElement,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import Ajv2020 from "ajv/dist/2020.js";

@@ -1,7 +1,7 @@
 import { chartExtension } from "@ptica/extension-chart";
 import { smartArtExtension } from "@ptica/extension-smartart";
 import type { PptxExportProfile, PptxImportProfile } from "@ptica/ooxml/adapter";
-import { ExtensionRegistry, validateDeck } from "./model.ts";
+import { ExtensionRegistry, validateDeck } from "./app-api.ts";
 
 export const officeImport: PptxImportProfile = {
   validateDocument: validateDeck,
