@@ -1,4 +1,4 @@
-// Check the exports, licenses and compiled files in package tarballs and test an installed SDK consumer.
+// Check the exports, licenses and compiled files in package tarballs and test an installed SDK and UI consumer.
 // Run `pnpm package-check` to build the packages before packing and inspecting them.
 
 import { execFileSync } from "node:child_process";
@@ -38,15 +38,46 @@ function verifyConsumer(cwd: string, packs: Packed[]): void {
   const overrides = Object.fromEntries(packs.map((p) => [`${p.name}@${p.version}`, `file:./${basename(p.filename)}`]));
   const dependencies = Object.fromEntries(
     packs
-      .filter((p) => ["@ptica/core", "@ptica/sdk", "@ptica/extension-office"].includes(p.name))
+      .filter((p) => ["@ptica/core", "@ptica/sdk", "@ptica/extension-office", "@ptica/canvas", "@ptica/editor-ui"].includes(p.name))
       .map((p) => [p.name, `file:./${basename(p.filename)}`]),
   );
-  const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
-  writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "ptica-consumer-test", private: true, packageManager, dependencies }));
+  const root = JSON.parse(readFileSync("package.json", "utf8"));
+  // The UI consumer is type-checked with the repository's TypeScript, against the declarations in the tarballs.
+  const devDependencies = { typescript: root.devDependencies.typescript, "@types/node": root.devDependencies["@types/node"] };
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({
+      name: "ptica-consumer-test",
+      private: true,
+      type: "module",
+      packageManager: root.packageManager,
+      dependencies,
+      devDependencies,
+    }),
+  );
   writeFileSync(join(cwd, "pnpm-workspace.yaml"), JSON.stringify({ overrides }));
+  writeFileSync(
+    join(cwd, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "es2023",
+        module: "nodenext",
+        lib: ["es2023", "dom", "dom.iterable"],
+        types: ["node"],
+        strict: true,
+        noEmit: true,
+        // Check the packed declarations too, so a reference to a file or type that a tarball lacks fails.
+        skipLibCheck: false,
+      },
+      files: ["packed-ui.ts"],
+    }),
+  );
   copyFileSync(new URL("../tests/fixtures/packed-sdk.mjs", import.meta.url), join(cwd, "packed-sdk.mjs"));
+  copyFileSync(new URL("../tests/fixtures/packed-ui.ts", import.meta.url), join(cwd, "packed-ui.ts"));
   execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile", "--ignore-scripts"], { cwd, stdio: "inherit" });
   execFileSync(process.execPath, ["packed-sdk.mjs"], { cwd, stdio: "inherit" });
+  execFileSync("pnpm", ["exec", "tsc", "-p", "tsconfig.json"], { cwd, stdio: "inherit" });
+  execFileSync(process.execPath, ["packed-ui.ts"], { cwd, stdio: "inherit" });
 }
 
 const directory = mkdtempSync(join(tmpdir(), "ptica-pack-"));
@@ -60,7 +91,7 @@ try {
   const packs = Array.isArray(result) ? result : [result];
   verifyContents(packs);
   verifyConsumer(directory, packs);
-  console.log(`Verified ${packs.length} package tarballs and the installed headless SDK.`);
+  console.log(`Verified ${packs.length} package tarballs, the installed headless SDK and the installed UI packages.`);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

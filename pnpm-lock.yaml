@@ -26,6 +26,9 @@ importers:
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:packages/drawingml
+      '@ptica/editor-ui':
+        specifier: workspace:*
+        version: link:packages/editor-ui
       '@ptica/extension-chart':
         specifier: workspace:*
         version: link:packages/extension-chart

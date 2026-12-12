@@ -28,7 +28,8 @@ export const suites = {
         args: ["check"],
       },
       {
-        evidence: "Public entry points and human/agent undo after installing the actual package tarballs in an empty project",
+        evidence:
+          "Public entry points, human/agent undo, and the UI packages' declarations and style sheets after installing the actual package tarballs in an empty project",
         args: ["package-check"],
       },
     ],
