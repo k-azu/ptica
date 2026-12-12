@@ -1,5 +1,5 @@
 import { type ChartElement, isChartElement } from "@ptica/extension-chart";
-import { type Deck, type ImageElement, type ShapeElement, type SlideElement, validateDeck } from "@ptica/extension-office/model";
+import { type ImageElement, type ShapeElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -20,18 +20,6 @@ const secondRoundTrip = () => {
   const { imported } = roundTrip();
   const again = exportPptx(imported.deck, { resolveAsset: (asset) => imported.images[asset.id]! });
   return { imported, reimported: importPptx(again.data) };
-};
-/** The deck without textBox on master and layout elements, which a second round trip changes (see the it.fails below). */
-const withoutTemplateTextBoxes = (deck: Deck): Deck => {
-  const strip = <T extends { elements: SlideElement[] }>(surface: T): T => ({
-    ...surface,
-    elements: surface.elements.map((el) => (el.type === "shape" ? { ...el, textBox: false } : el)),
-  });
-  return {
-    ...deck,
-    ...(deck.masters && { masters: deck.masters.map(strip) }),
-    ...(deck.masterLayouts && { masterLayouts: deck.masterLayouts.map(strip) }),
-  };
 };
 
 describe("資料作成の機能の入出力", () => {
@@ -111,16 +99,8 @@ describe("資料作成の機能の入出力", () => {
 
   it("exports the imported document again and imports the same document", () => {
     const { imported, reimported } = secondRoundTrip();
-    expect(withoutTemplateTextBoxes(reimported.deck)).toEqual(withoutTemplateTextBoxes(imported.deck));
+    expect(reimported.deck).toEqual(imported.deck);
     expect(reimported.images).toEqual(imported.images);
     expect(reimported.diagnostics).toEqual(imported.diagnostics);
-  });
-
-  // The default master is written without preset geometry on its placeholders, which import reads as text boxes. A master
-  // from the document is written with rect geometry, which import reads as shapes, so the second import differs.
-  it.fails("keeps whether master and layout placeholders are text boxes on a second round trip", () => {
-    const { imported, reimported } = secondRoundTrip();
-    expect(reimported.deck.masters).toEqual(imported.deck.masters);
-    expect(reimported.deck.masterLayouts).toEqual(imported.deck.masterLayouts);
   });
 });
