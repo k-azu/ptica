@@ -437,8 +437,12 @@ body {
   background: var(--pg-field);
   position: relative;
 }
-/* 自身のキャンバスに表示中のルーラーだけを避ける。マスター編集のルーラーは親の配置に影響させない。 */
-.ptica-editor:has(> .pg-workspace > .pg-marquee-layer > .pg-ruler-left:not([hidden])) {
+/* The canvas area only scopes the canvas's keys and clipboard. Its parts take part in the workspace grid. */
+.pg-canvas-area {
+  display: contents;
+}
+/* Avoid only the ruler shown on this editor's own canvas, not the one of a nested master editor. */
+.ptica-editor:has(> .pg-workspace > .pg-canvas-area > .pg-marquee-layer > .pg-ruler-left:not([hidden])) {
   --pg-slide-nav-inset: 20px;
 }
 .pg-slide-markers {

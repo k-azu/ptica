@@ -11,7 +11,6 @@ import { shapeGallery } from "./shape-gallery.ts";
 
 import {
   type CanvasChange,
-  type CanvasChrome,
   createDocumentEditor,
   type DocumentEditorOptions,
   imageMatchesAsset,
@@ -153,6 +152,10 @@ export class StandardEditor {
     if (this._disposed) return;
     this._disposed = true;
     this._root.removeEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    this._doc.removeEventListener("keydown", this._onKeyDown);
+    this._doc.removeEventListener("copy", this._onSlideCopy);
+    this._doc.removeEventListener("cut", this._onSlideCopy);
+    this._doc.removeEventListener("paste", this._onSlidePaste);
     this._title?.dispose();
     if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
     this._bubbleFrame = undefined;
@@ -225,13 +228,45 @@ export class StandardEditor {
     this._shapeGalleryReady = true;
   }
 
-  /** スライド一覧の周辺UIの操作を、Canvasへ渡す接続にまとめる。 */
-  private _canvasChrome(): CanvasChrome {
-    return {
-      focusSlideList: () => this._list?.focus(),
-      handleKey: (event, key, mod) => this._list?.handleKey(event, key, mod) ?? false,
-    };
+  /** The element that holds the canvas surface and its overlays. It takes no box of its own. */
+  private readonly _canvasArea: HTMLElement;
+
+  /** The editor element that a node belongs to, outside the canvas area. Nested editors, such as master editing, own theirs. */
+  private _owns(node: EventTarget | null): boolean {
+    const element = node instanceof this._doc.defaultView!.Element ? node : null;
+    return element?.closest("[data-slide-editor]") === this._root;
   }
+
+  /**
+   * Keys pressed in the editor outside the canvas area. The canvas handles its own area. Here the canvas's state keys
+   * apply everywhere, the slide list gives keys its own meaning, and the editing shortcuts apply to the rest, such as
+   * a focused toolbar button.
+   */
+  private _onKeyDown = (event: KeyboardEvent): void => {
+    if (!this._owns(event.target) || this.canvas.handleStateKey(event)) return;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
+    this.canvas.handleShortcut(event);
+  };
+
+  /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
+  private _slideClipboardEvent(event: ClipboardEvent): boolean {
+    const area = (node: Element | null) => node?.closest?.(".pg-thumb") ?? (node?.matches?.(".pg-slides") ? node : null);
+    // VS Code sends execCommand events to the remaining DOM selection, so the focus comes first.
+    const owner = area(this._doc.activeElement) ?? area(event.target as Element | null);
+    return !!owner && this._owns(owner);
+  }
+
+  private _onSlideCopy = (event: ClipboardEvent): void => {
+    if (!this._slideClipboardEvent(event) || !event.clipboardData) return;
+    const cut = event.type === "cut";
+    this.canvas.clipboard.copySlides(cut, event);
+    if (cut) this._list?.focus();
+  };
+
+  private _onSlidePaste = (event: ClipboardEvent): void => {
+    if (this._slideClipboardEvent(event) && this.canvas.clipboard.pasteSlidesFrom(event)) this._list?.focus();
+  };
 
   /** Add the items that open the panels of the standard editor to the canvas menu, next to the related default items. */
   private _withMenuItems(items: (MenuItem | null)[]): (MenuItem | null)[] {
@@ -353,7 +388,12 @@ export class StandardEditor {
     // setFonts で一覧を差し替えるので、ホストの設定オブジェクトは書き換えずに複製を持つ。
     this._options = { ...options };
     this._doc = root.ownerDocument;
-    this.canvas = new SlideCanvas(root, {
+    // The canvas owns only its own area: its keys, clipboard and menus. The editor decides what its other parts do.
+    root.dataset.slideEditor = "true";
+    if (options.designMode) root.dataset.designMode = "true";
+    this._canvasArea = this._el("div", "pg-canvas-area");
+    root.append(this._canvasArea);
+    this.canvas = new SlideCanvas(this._canvasArea, {
       adjustments: officeCanvasOptions.adjustments,
       ...options,
       configureRendering: (base) => {
@@ -371,11 +411,14 @@ export class StandardEditor {
               return typeof options.contextMenu === "function" ? options.contextMenu(own) : own;
             },
     });
-    this.canvas.connectChrome(this._canvasChrome());
     this.canvas.subscribe((change) => this._canvasChanged(change));
+    this._doc.addEventListener("keydown", this._onKeyDown);
+    this._doc.addEventListener("copy", this._onSlideCopy);
+    this._doc.addEventListener("cut", this._onSlideCopy);
+    this._doc.addEventListener("paste", this._onSlidePaste);
     this._hostFiles = options.files;
-    root.classList.remove("pg-canvas-host");
-    const stage = this.canvas.layout.surface;
+    // The editor lays out the canvas parts itself.
+    this._canvasArea.classList.remove("pg-canvas-host");
     const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
     this._shell = shell;
     this._applyViewportInsets();
@@ -692,7 +735,7 @@ export class StandardEditor {
     for (const type of ["pointerup", "pointercancel"]) this.canvas.layout.surface.addEventListener(type, () => this._positionBubble());
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
-    shell.workspace.prepend(stage, this.canvas.layout.marqueeLayer);
+    shell.workspace.prepend(this._canvasArea);
     shell.workspace.append(this._bubble);
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this.canvas.layout.status);

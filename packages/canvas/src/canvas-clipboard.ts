@@ -34,7 +34,15 @@ import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } f
 /** コピーと貼り付けの操作。 */
 export type CanvasClipboardApi = Pick<
   CanvasClipboard,
-  "slideClipboard" | "elementClipboard" | "copySlides" | "pasteSlides" | "copySelection" | "copyImage" | "copyAsImage" | "pasteElements"
+  | "slideClipboard"
+  | "elementClipboard"
+  | "copySlides"
+  | "pasteSlides"
+  | "pasteSlidesFrom"
+  | "copySelection"
+  | "copyImage"
+  | "copyAsImage"
+  | "pasteElements"
 >;
 
 /** 要素・スライド・画像のコピーと貼り付け。 */
@@ -72,11 +80,6 @@ export class CanvasClipboard {
   private _elementClipboard: string | null = null;
   private readonly _elementOrigins = new WeakMap<Editor, { text: string; slideId: string; cut: boolean }>();
   private _slideClipboard: string | null = null;
-  private _slideClipboardTarget(event: ClipboardEvent): Element | null {
-    const area = (node: Element | null) => node?.closest?.(".pg-thumb") ?? (node?.matches?.(".pg-slides") ? node : null);
-    // VSCodeのexecCommandは残ったDOM選択へイベントを送るため、現在の一覧のフォーカスを優先する。
-    return area(this._h.doc.activeElement) ?? area(event.target as Element | null);
-  }
   copySlides(cut = false, event?: ClipboardEvent): void {
     if (this._h.options.designMode || this._c.previewId !== null || this._c.textEditing?.busy) return;
     const ids = this._c.selectedSlideIds();
@@ -92,7 +95,6 @@ export class CanvasClipboard {
       this._slideClipboard = text;
       if (cut) {
         this._c.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), "スライドの切り取り", ids);
-        this._h.chrome().focusSlideList?.();
       } else this._c.setStatus("スライドをコピーしました");
     } catch (error) {
       this._c.setStatus(String(error), true);
@@ -125,7 +127,20 @@ export class CanvasClipboard {
     }
     this._slideClipboard = text;
     this._c.select([]);
-    this._h.chrome().focusSlideList?.();
+  }
+
+  /**
+   * Paste the slides that a paste event carries after the selected slides, for a host whose slide list received the
+   * event. Returns false, and leaves the event alone, when it carries no slides or the document cannot change now.
+   */
+  pasteSlidesFrom(event: ClipboardEvent): boolean {
+    if (this._h.options.designMode || this._c.previewId !== null || this._c.textEditing?.busy) return false;
+    const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
+    if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    this.pasteSlides(text);
+    return true;
   }
   copySelection(cut = false): void {
     try {
@@ -207,22 +222,21 @@ export class CanvasClipboard {
     }, "要素の貼り付け");
   }
   private _clipboardTarget(event: ClipboardEvent, allowEditing = false): boolean {
-    // 起動直後のexecCommandはDOM選択がなくbodyへ届くため、キャンバス自身のフォーカスで所有者を補う。
-    const canvasFocused = event.target === this._h.doc.body && this._h.doc.activeElement === this._h.element;
+    const active = this._h.doc.activeElement;
+    // Another part of the page has the focus. VS Code sends execCommand events to the remaining DOM selection, which
+    // may still be in the canvas.
+    if (active && active !== this._h.doc.body && active.closest("[data-slide-editor]") !== this._h.root) return false;
+    // execCommand right after startup has no DOM selection and reaches the body, so the canvas's own focus decides.
+    const canvasFocused = event.target === this._h.doc.body && active === this._h.element;
     if (!canvasFocused && (event.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return false;
     return (
       !this._c.previewId &&
       (!this._c.textEditing || (allowEditing && !this._c.textEditing.busy)) &&
-      !(event.target as Element | null)?.closest?.("input, textarea, select, .pg-presentation, .pg-thumb")
+      !(event.target as Element | null)?.closest?.("input, textarea, select")
     );
   }
 
   onCopy = (event: ClipboardEvent): void => {
-    const slideTarget = this._slideClipboardTarget(event);
-    if (slideTarget) {
-      if (slideTarget.closest("[data-slide-editor]") === this._h.root && event.clipboardData) this.copySlides(event.type === "cut", event);
-      return;
-    }
     if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
     if (!this._clipboardTarget(event) || !event.clipboardData) return;
     const selected = this._h.selectedTable();
@@ -248,23 +262,6 @@ export class CanvasClipboard {
   };
 
   onPaste = (event: ClipboardEvent): void => {
-    const slideTarget = this._slideClipboardTarget(event);
-    if (slideTarget) {
-      if (
-        slideTarget.closest("[data-slide-editor]") !== this._h.root ||
-        this._h.options.designMode ||
-        this._c.previewId !== null ||
-        this._c.textEditing?.busy
-      )
-        return;
-      const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
-      if (text.startsWith(SLIDE_CLIPBOARD_PREFIX)) {
-        event.preventDefault();
-        event.stopPropagation();
-        this.pasteSlides(text);
-      }
-      return;
-    }
     if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
     if (!event.clipboardData || !this._clipboardTarget(event, true)) return;
     const elementText = readInternalClipboard(event.clipboardData, ELEMENT_CLIPBOARD, "ptica-elements:");

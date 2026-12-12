@@ -299,6 +299,22 @@ it("adds the items that open its panels to the canvas menu, before the host chan
   expect(labels.at(-1)).toBe("書式を設定");
 });
 
+it("applies the canvas keys to the editor outside the canvas area, except in fields", () => {
+  const root = editor();
+  ui!.canvas.select(["rect"]);
+  const button = root.querySelector<HTMLButtonElement>(".pg-toolbar button")!;
+  const press = (target: Element, key: string, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  expect(root.querySelector(".pg-canvas-area")!.contains(button)).toBe(false);
+  press(button, "Delete");
+  expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.id === "rect")).toBe(false);
+  press(button, "z", { ctrlKey: true });
+  expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.id === "rect")).toBe(true);
+  ui!.canvas.select(["rect"]);
+  press(root.querySelector('.pg-inspector input[aria-label="位置X(cm)"]')!, "Delete");
+  expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.id === "rect")).toBe(true);
+});
+
 it("keeps the focus in a field whose change draws the edited text again", async () => {
   const root = editor();
   ui!.canvas.select(["a"]);
