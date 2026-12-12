@@ -108,11 +108,11 @@ it("複数領域の文字・書式・段落・本文操作を混ぜても全Undo
     states.push(editor.deck);
   }
   for (let i = states.length - 2; i >= 0; i--) {
-    expect(editor.undo().ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(states[i]);
   }
   for (const state of states.slice(1)) {
-    expect(editor.redo().ok).toBe(true);
+    expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck).toEqual(state);
   }
 });
@@ -155,9 +155,9 @@ it("グループ拡縮で名前付き本文の文字・余白・段落も拡縮�
     expect(resized.insets.left).toBe(original.insets.left * 2);
   }
   const after = editor.deck;
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
-  expect(editor.redo().ok).toBe(true);
+  expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
 });
 
@@ -172,8 +172,8 @@ it("色の部分変更でも名前付き本文の対象を保ち、他の領域�
   expect(title.endStyle.color.alpha).toBe(30000);
   expect(getTextBody(editor.deck, "card", undefined, "body")).toEqual(getTextBody(before, "card", undefined, "body"));
   const after = editor.deck;
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
-  expect(editor.redo().ok).toBe(true);
+  expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
 });

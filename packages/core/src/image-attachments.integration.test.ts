@@ -1,10 +1,10 @@
 // 画像の一部に結び付けた囲みが、画像の移動・拡大縮小・切り抜きの変更に追従することを確かめる。
 import { describe, expect, it } from "vitest";
 import { locateElement } from "./apply.ts";
+import type { Deck, ShapeElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createImage, createShape, createSlide } from "./factory.ts";
 import { duplicateElements, duplicateSlide } from "./object-commands.ts";
-import type { Deck, ShapeElement } from "./schema.ts";
 
 function setup() {
   const deck: Deck = createEmptyDeck();
@@ -53,9 +53,9 @@ describe("画像に結び付けた囲み", () => {
     set(editor, "box", { frame: createFrame(4200000, 800000, 1600000, 600000) });
     const clipped = frameOf(editor, "box");
     expect(clipped).toMatchObject({ x: 4200000, y: 1000000, cx: 800000, cy: 400000 });
-    expect(editor.undo().ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
     expect(frameOf(editor, "box")).toEqual(original);
-    expect(editor.redo().ok).toBe(true);
+    expect(editor.redo()?.ok).toBe(true);
     set(editor, "img", { name: "画像" });
     expect(frameOf(editor, "box")).toEqual(clipped);
   });
@@ -137,9 +137,9 @@ it("画像・囲みの移動、切り抜き、結び付けの付け外し、削�
     }
     const final = editor.deck;
     expect(applied).toBeGreaterThan(0);
-    while (editor.canUndo) expect(editor.undo().ok).toBe(true);
+    while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(initial);
-    while (editor.canRedo) expect(editor.redo().ok).toBe(true);
+    while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck).toEqual(final);
   }
 });

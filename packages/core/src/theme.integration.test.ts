@@ -49,9 +49,9 @@ it("マスターのテーマをレイアウト経由で参照し、別マスタ�
       true,
     );
   }
-  for (let i = 0; i < 12; i++) expect(e.undo().ok).toBe(true);
+  for (let i = 0; i < 12; i++) expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  for (let i = 0; i < 12; i++) expect(e.redo().ok).toBe(true);
+  for (let i = 0; i < 12; i++) expect(e.redo()?.ok).toBe(true);
   expect(slideTheme(e.deck, e.deck.slides[0]!).name).toBe("変更10");
   expect(slideTheme(e.deck, e.deck.slides[1]!).name).toBe("変更11");
 });
@@ -66,7 +66,7 @@ it("別マスターへの要素貼付と参照解除で元の配色・フォン�
   expect(e.transact({ operations: detachMasterLayout(e.deck, "a") }).ok).toBe(true);
   expect(e.deck.slides[0]!.background).toEqual({ kind: "solid", color: { kind: "rgb", value: "FF0000" } });
   expect(e.deck.slides[0]!.masterLayoutId).toBeUndefined();
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
 });
 

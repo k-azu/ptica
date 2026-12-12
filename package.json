@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p tools && tsc -p apps/playground && tsc -p apps/vscode",
+    "typecheck": "tsc -b && tsc -p tools && tsc -p tsconfig.tests.json && tsc -p apps/playground && tsc -p apps/vscode",
     "test": "vitest run",
     "fix": "biome check --write .",
     "verify": "node tools/testing-policy.ts",

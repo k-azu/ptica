@@ -23,6 +23,6 @@ it("スキーマと例から番号を提案でき、未承認の設定・番号�
   expect(e.deck).toEqual(deck);
   expect(tools.accept(proposalId).ok).toBe(true);
   expect(pageNumberElement(e.deck.slides[1]!)!.pageNumber!.visible).toBe(true);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(deck);
 });

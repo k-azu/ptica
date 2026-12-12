@@ -34,9 +34,9 @@ it("未使用のマスターは配下の全レイアウトごと削除し、1回
   expect(e.deck.defaultMasterLayoutId).toBe(before.defaultMasterLayoutId);
   expect(e.deck.slides).toEqual(before.slides);
   const after = e.deck;
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  expect(e.redo().ok).toBe(true);
+  expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
 });
 
@@ -209,9 +209,9 @@ it.each([1, 7, 11])("マスター編集と個別操作のランダム列を完�
   }
   const final = e.deck;
   const steps = e.version - start;
-  for (let i = 0; i < steps; i++) expect(e.undo().ok).toBe(true);
+  for (let i = 0; i < steps; i++) expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(initial);
-  for (let i = 0; i < steps; i++) expect(e.redo().ok).toBe(true);
+  for (let i = 0; i < steps; i++) expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(final);
 });
 
@@ -291,9 +291,9 @@ it("標準のタイトル・本文は親の書式へつながり、白紙の枠�
       paragraphs: expect.arrayContaining([expect.objectContaining({ level: 2, endStyle: expect.objectContaining({ bold: true }) })]),
     },
   });
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  expect(e.redo().ok).toBe(true);
+  expect(e.redo()?.ok).toBe(true);
   expect(e.deck.slides[0]!.elements).toEqual(slide.elements);
 });
 

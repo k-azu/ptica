@@ -91,8 +91,8 @@ it("複数対象への変更を重ねても未指定の項目を保ち、Undo/Re
     { width: 12700, color: { ...blue, alpha: 20000 } },
     { width: 25400, color: blue },
   ]);
-  for (let i = 0; i < 3; i++) expect(editor.undo().ok).toBe(true);
+  for (let i = 0; i < 3; i++) expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
-  for (let i = 0; i < 3; i++) expect(editor.redo().ok).toBe(true);
+  for (let i = 0; i < 3; i++) expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
 });

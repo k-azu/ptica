@@ -94,9 +94,9 @@ it("別文書の原本の保存を1回のUndo/Redoで戻せる", async () => {
   expect(ui.canvas.editor.deck.slides).toEqual(before.slides);
   expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe(before.defaultMasterLayoutId);
   const after = ui.canvas.editor.deck;
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
-  expect(ui.canvas.editor.redo().ok).toBe(true);
+  expect(ui.canvas.editor.redo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(after);
 });
 
@@ -104,7 +104,7 @@ it("Undo後の原本取り込みは履歴に残るIDを再利用しない", asyn
   const { before, importOnce } = setupImport();
   button(await importOnce(), "変更を保存して終了").click();
   const after = ui.canvas.editor.deck;
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
   button(await importOnce(), "変更を保存して終了").click();
   expect(ui.canvas.editor.deck.masters![1]!.id).not.toBe(after.masters![1]!.id);
@@ -189,7 +189,7 @@ it("未選択のサムネイルを右クリックして操作し、マスター�
   button(dialog, "変更を保存して終了").click();
   expect(ui.canvas.editor.deck.masters).toHaveLength(1);
   expect(ui.canvas.editor.deck.masterLayouts).toHaveLength(1);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
@@ -293,9 +293,9 @@ it("1つの編集画面でマスターとレイアウトを切り替え、まと
   expect(ui.canvas.editor.deck.masters![0]!.elements).toHaveLength(3);
   expect(ui.canvas.editor.deck.masterLayouts![0]!.elements).toHaveLength(3);
   expect(ui.canvas.editor.deck.slides[0]!.elements).toHaveLength(3);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
-  expect(ui.canvas.editor.redo().ok).toBe(true);
+  expect(ui.canvas.editor.redo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck.slides[0]!.elements).toHaveLength(3);
 });
 it("選択の変更では原本のサムネイルを描き直さず、内容が変わった原本とテーマの影響を受ける原本だけを更新する", () => {
@@ -375,7 +375,7 @@ it("テーマとフォントの変更は所属マスターだけに保存し、�
   const theme = slideTheme(ui.canvas.editor.deck, ui.canvas.editor.deck.slides[0]!);
   expect(theme.colors.accent1).toBe("123456");
   expect(theme.fonts.minor.eastAsian).toBe(value);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 it("空の文書でもマスターとレイアウトを作成でき、適用は別の導線で行う", () => {
@@ -433,7 +433,7 @@ it("複数スライドへのレイアウト適用をまとめてUndoする", () 
   expect(picker.textContent).toContain("選択した2枚");
   choose(picker, "適用: 標準 / タイトル");
   expect(ui.canvas.editor.deck.slides.map((s) => s.masterLayoutId)).toEqual(["l", "l"]);
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
@@ -485,9 +485,9 @@ it("マスター編集の既定設定は保存・破棄・Undoを原本の変更
   originalAction(dialog, "追加時の既定に設定");
   button(dialog, "変更を保存して終了").click();
   expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe("l");
-  expect(ui.canvas.editor.undo().ok).toBe(true);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBeUndefined();
-  expect(ui.canvas.editor.redo().ok).toBe(true);
+  expect(ui.canvas.editor.redo()?.ok).toBe(true);
   expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe("l");
 });
 

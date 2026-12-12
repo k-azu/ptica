@@ -228,7 +228,7 @@ it.each([true, false])("PPTX側で動かした折れ位置を読み、図形へ�
   expect(reopened.transact({ operations: resetConnectorRoute(line(), reopened.deck) }).ok).toBe(true);
   expect(connectorPathPoints(line())[1]?.x).toBe(2000000);
   expect(resetConnectorRoute(line(), reopened.deck)).toEqual([]);
-  expect(reopened.undo().ok).toBe(true);
+  expect(reopened.undo()?.ok).toBe(true);
   expect(connectorPathPoints(line())).toEqual(adjusted);
 });
 

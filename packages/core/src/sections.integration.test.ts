@@ -27,14 +27,14 @@ it("区切りのみの解除と、セクション内のページを含む削除�
   expect(e.deck.slides.map((s) => s.id)).toEqual(["s0", "s1"]);
   expect(e.deck.sections).toHaveLength(1);
   const after = e.deck;
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  expect(e.redo().ok).toBe(true);
+  expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
   run(e, deleteSection(e.deck, e.deck.sections![0]!.id));
   expect(e.deck.slides).toEqual([]);
   expect(e.deck.sections).toBeUndefined();
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
 });
 it("空セクションも移動・削除でき、作成は次の区切りで止まる", () => {
@@ -48,8 +48,8 @@ it("空セクションも移動・削除でき、作成は次の区切りで止�
   expect(e.deck.sections![2]!.id).toBe("empty");
   run(e, deleteSection(e.deck, "empty"));
   expect(e.deck.slides).toEqual(before.slides);
-  expect(e.undo().ok).toBe(true);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
 });
 it("作成・名前変更・全体移動・解除でもスライドを失わない", () => {
@@ -72,9 +72,9 @@ it("追加・削除・セクションをまたぐ移動の所属を更新し、U
   run(e, [{ type: "deleteSlide", slideId: "s1" }]);
   expect(e.deck.sections!.flatMap((s) => s.slideIds)).not.toContain("s1");
   const after = e.deck;
-  for (let i = 0; i < 3; i++) expect(e.undo().ok).toBe(true);
+  for (let i = 0; i < 3; i++) expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  for (let i = 0; i < 3; i++) expect(e.redo().ok).toBe(true);
+  for (let i = 0; i < 3; i++) expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
 });
 it.each([1, 8, 19])("ページ操作のランダム列でも所属と履歴を保持: %i", (seed) => {
@@ -94,8 +94,8 @@ it.each([1, 8, 19])("ページ操作のランダム列でも所属と履歴を�
   }
   const after = e.deck;
   const steps = e.version - start;
-  for (let i = 0; i < steps; i++) expect(e.undo().ok).toBe(true);
+  for (let i = 0; i < steps; i++) expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(before);
-  for (let i = 0; i < steps; i++) expect(e.redo().ok).toBe(true);
+  for (let i = 0; i < steps; i++) expect(e.redo()?.ok).toBe(true);
   expect(e.deck).toEqual(after);
 });

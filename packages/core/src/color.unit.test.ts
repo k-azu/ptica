@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { resolveColor, transformRgb } from "./color.ts";
+import type { Color } from "./drawing-view.ts";
 import { createEmptyDeck } from "./factory.ts";
-import type { Color } from "./schema.ts";
 
 it("濃淡は透明度に依存せず、テーマを変えると追従する", () => {
   const theme = createEmptyDeck().theme;

@@ -42,7 +42,7 @@ it("40枚の並べ替えで本文と画像のDOMを保持し、番号だけ更�
   view.update(e.deck, e.deck.slides[39]!);
   expect(view.element.querySelector(`[data-element-id="${id}"]`)).toBeNull();
   expect(view.element.querySelector('[data-element-id="text0"]')).toBe(text);
-  expect(e.undo().ok).toBe(true);
+  expect(e.undo()?.ok).toBe(true);
   view.update(e.deck, e.deck.slides[39]!);
   expect(view.element.querySelector(`[data-element-id="${id}"]`)!.textContent!.replaceAll("\u200b", "")).toBe("40");
 });

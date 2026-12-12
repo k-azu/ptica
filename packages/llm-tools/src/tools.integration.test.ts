@@ -440,7 +440,7 @@ it("メタデータの提案・承認・読み取り・Undoを共通操作で扱
   expect(editor.deck).toBe(before);
   expect(tools.accept(result.value.proposalId)).toEqual({ ok: true });
   expect(call("read_deck", { includeModel: true, slideId: "s1" }).value.slide.elements[0].metadata).toEqual(metadata);
-  expect(editor.undo().ok).toBe(true);
+  expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);
 });
 
