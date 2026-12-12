@@ -228,7 +228,7 @@ describe("stale proposals and concurrent human edits", () => {
       }
       // Accepting a proposal that changes nothing in the current document records no history entry.
       if (editor.version === version) continue;
-      expect(editor.undo().ok).toBe(true);
+      expect(editor.undo()?.ok).toBe(true);
       expect(editor.deck).toEqual(current);
     }
     // Both outcomes must occur for the seed to exercise anything.

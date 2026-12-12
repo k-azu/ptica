@@ -2,6 +2,7 @@
 // test until it joins the randomized checks (AGENTS.md: "Add new operations to the randomized undo and redo tests").
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
+import type { CustomElement, TableElement } from "./drawing-view.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import {
   applyOperation,
@@ -23,7 +24,6 @@ import {
   validateDeck,
 } from "./index.ts";
 import { OPERATIONS } from "./operations.ts";
-import type { CustomElement, TableElement } from "./schema.ts";
 
 function rng(seed: number) {
   return () => {
@@ -33,7 +33,14 @@ function rng(seed: number) {
 }
 
 const EXTENSION = "test:coverage";
-const picture = (id: string) => ({ id, kind: "image" as const, mimeType: "image/png", uri: `asset:${id}`, pixelWidth: 1, pixelHeight: 1 });
+const picture = (id: string) => ({
+  id,
+  kind: "image" as const,
+  mimeType: "image/png" as const,
+  uri: `asset:${id}`,
+  pixelWidth: 1,
+  pixelHeight: 1,
+});
 
 function sampleDeck(): Deck {
   const deck = createEmptyDeck();
@@ -268,9 +275,9 @@ describe("undo and redo of every operation type", () => {
       expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
     }
     const final = editor.deck;
-    while (editor.canUndo) expect(editor.undo().ok).toBe(true);
+    while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(initial);
-    while (editor.canRedo) expect(editor.redo().ok).toBe(true);
+    while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck).toEqual(final);
     expect(JSON.stringify(replica)).toBe(JSON.stringify(final));
     return committed;
