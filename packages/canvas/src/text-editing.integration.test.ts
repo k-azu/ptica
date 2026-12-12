@@ -116,3 +116,22 @@ it("keeps the caret where typing, undo and redo leave it", () => {
   expect(plain(canvas)).toBe("Helloorld");
   expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
 });
+
+it("keeps the caret out of an emoji that a change from elsewhere puts around it, so the next character goes in once", () => {
+  const canvas = mount();
+  canvas.textEditing!.selection = { anchor: 1, focus: 1 };
+  const result = canvas.editor.transact({
+    operations: [
+      { type: "replaceText", elementId: "t", from: 0, to: 0, paragraphs: [createParagraph([createTextRun("X")])] },
+      { type: "replaceText", elementId: "t", from: 1, to: 3, paragraphs: [createParagraph([createTextRun("😀")])] },
+    ],
+    origin: "external",
+  });
+  expect(result).toMatchObject({ ok: true });
+  expect(plain(canvas)).toBe("X😀llo world");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 3, focus: 3 });
+  const version = canvas.editor.version;
+  type("Z");
+  expect(plain(canvas)).toBe("X😀Zllo world");
+  expect(canvas.editor.version).toBe(version + 1);
+});

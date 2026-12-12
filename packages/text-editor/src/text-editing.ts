@@ -229,9 +229,11 @@ export class TextEditing {
       return;
     }
     if (event.kind !== "transact") return;
+    let moved = false;
     for (const op of event.operations) {
       if (op.type !== "replaceText" || op.elementId !== this.elementId || op.cellId !== this.cellId || op.textSlot !== this.textSlot)
         continue;
+      moved = true;
       const change = { from: op.from, to: op.to, length: fragmentLength(op.paragraphs) };
       const { anchor, focus } = this.selection;
       const [start, end] = mapRange(Math.min(anchor, focus), Math.max(anchor, focus), change);
@@ -242,6 +244,32 @@ export class TextEditing {
       }
       if (this.#typingAt !== null) this.#typingAt = mapTextPosition(this.#typingAt, change, 1);
     }
+    if (moved) this.#alignToCharacters();
+  }
+
+  /**
+   * A replacement can leave a position inside a character it brought, such as between the halves of an emoji, where no
+   * text can go. Move each position to the edge of that grapheme cluster: a caret after it, and a selection or the range
+   * of a composition around it.
+   */
+  #alignToCharacters(): void {
+    const text = this.#plainText();
+    const edge = (pos: number, dir: -1 | 1) => {
+      const cluster = pos > 0 && pos < text.length ? GRAPHEMES.segment(text).containing(pos) : undefined;
+      if (!cluster || cluster.index === pos) return pos;
+      return dir < 0 ? cluster.index : cluster.index + cluster.segment.length;
+    };
+    const { anchor, focus } = this.selection;
+    if (anchor === focus) {
+      const caret = edge(anchor, 1);
+      this.selection = { anchor: caret, focus: caret };
+    } else {
+      const start = edge(Math.min(anchor, focus), -1),
+        end = edge(Math.max(anchor, focus), 1);
+      this.selection = anchor <= focus ? { anchor: start, focus: end } : { anchor: end, focus: start };
+    }
+    if (this.#composition) this.#composition = { from: edge(this.#composition.from, -1), to: edge(this.#composition.to, 1) };
+    if (this.#typingAt !== null) this.#typingAt = edge(this.#typingAt, 1);
   }
 
   /** 描き直したテキストの要素（renderTextBody の .cx-text）を編集できるようにし、選択範囲を戻す。 */
