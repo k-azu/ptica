@@ -2,7 +2,8 @@ import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace, t
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
 import { inspectView, layoutView, measureView } from "../../apps/vscode/src/mcp-view.ts";
-import type { Deck, ExtensionRegistry } from "../../packages/extension-office/src/model.ts";
+import type { ExtensionRegistry } from "../../packages/extension-office/src/app-api.ts";
+import type { Deck } from "../../packages/extension-office/src/model.ts";
 
 const uri = "file:///workspace/deck.ptica";
 const unsupported = (): never => {

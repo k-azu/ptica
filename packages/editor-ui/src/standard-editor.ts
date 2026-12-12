@@ -21,18 +21,12 @@ import {
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import {
-  Editor as BasicEditor,
-  duplicateSlides,
-  type FontCheckOptions,
-  moveSlides,
-  resolvePosition,
-  slideMoveTargets,
-  styleAt,
-} from "@ptica/core/engine";
+import { Editor as BasicEditor, duplicateSlides, type FontCheckOptions, moveSlides } from "@ptica/core/app-api";
+import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import type { DocumentData } from "@ptica/extension-office/document";
-import { addSlide, type Deck, duplicateElements, getTextBody, locateElement, type Operation } from "@ptica/extension-office/model";
+import { addSlide, type Deck, duplicateElements, type Operation } from "@ptica/extension-office/model";
 import { ColorPicker } from "./color-picker.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
@@ -48,7 +42,9 @@ export type StandardEditorFileActions = {
   /** PowerPointの資料を取り込んで新しい文書にする。ホストが指定したときだけメニューに出す。 */
   importPptx?(): void;
   /** 拡張子を除く名前を渡す。失敗は例外で返し、正規化した名前を返せる。 */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   rename?(name: string): Promise<string | void>;
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   save(): void | Promise<unknown>;
   open(): void;
   exportPptx(): void;

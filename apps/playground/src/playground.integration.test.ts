@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 // 画面の操作が、意図した Operation になって Editor に渡ることを確かめる。見た目はブラウザで確かめる。
+
+import { locateElement } from "@ptica/extension-office/app-api";
 import {
   addConnector,
   createEmptyDeck,
@@ -12,7 +14,6 @@ import {
   createTextBox,
   createTextRun,
   type Deck,
-  locateElement,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,15 +1,13 @@
 import { moveLineEnd, resetConnectorRoute } from "@ptica/core/engine";
+import { connectorPathPoints, lineEndpoints, locateElement } from "@ptica/extension-office/app-api";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import {
-  connectorPathPoints,
   createEmptyDeck,
   createFrame,
   createGroup,
   createShape,
   createSlide,
   Editor,
-  lineEndpoints,
-  locateElement,
   moveBy,
   type ShapeElement,
   shapeAdjustmentHandles,

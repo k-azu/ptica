@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 import { officeExtension } from "@ptica/extension-office";
-import { createEmptyDeck, createSlide, ExtensionRegistry, type ShapeElement } from "@ptica/extension-office/model";
+import { ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { createEmptyDeck, createSlide, type ShapeElement } from "@ptica/extension-office/model";
 import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it, vi } from "vitest";

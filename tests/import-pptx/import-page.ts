@@ -1,5 +1,6 @@
+import { locateElement } from "../../packages/extension-office/src/app-api.ts";
 import { saveDocument } from "../../packages/extension-office/src/document.ts";
-import { Editor, locateElement, type SlideElement } from "../../packages/extension-office/src/model.ts";
+import { Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import type { ImportResult } from "../../packages/extension-office/src/pptx.ts";
 import { createSlideView, refreshTextLayout } from "../../packages/extension-office/src/renderer.ts";
 import { TextEditing } from "../../packages/text-editor/src/index.ts";

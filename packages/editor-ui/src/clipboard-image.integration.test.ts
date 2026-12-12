@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { createEmptyDeck, createFrame, createSlide, createTextBody, createTextBox, getTextBody } from "@ptica/extension-office/model";
+
+import { getTextBody } from "@ptica/extension-office/app-api";
+import { createEmptyDeck, createFrame, createSlide, createTextBody, createTextBox } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 

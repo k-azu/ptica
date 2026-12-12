@@ -1,4 +1,4 @@
-import type { Color, Frame, JsonValue, SlideElement, TextBody } from "@ptica/core/engine";
+import type { Color, Frame, GroupBinding, JsonValue, SlideElement, TextBody } from "@ptica/core/app-api";
 import { type ImportDiagnostic, PptxImportError } from "./diagnostics.ts";
 import { a } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
@@ -40,7 +40,7 @@ export interface PptxDiagramBindingContext extends PptxPartRelations {
 export interface PptxDiagramBindingReader {
   extension: string;
   dataVersion: number;
-  read(data: XmlNode, context: PptxDiagramBindingContext): Pick<import("@ptica/core/engine").GroupBinding, "data" | "elements"> | undefined;
+  read(data: XmlNode, context: PptxDiagramBindingContext): Pick<GroupBinding, "data" | "elements"> | undefined;
 }
 
 export function readDiagramBinding(

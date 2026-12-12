@@ -1,5 +1,5 @@
-import type { Frame } from "@ptica/core/engine";
-import { OperationError } from "@ptica/core/engine";
+import type { Frame } from "@ptica/core/app-api";
+import { OperationError } from "@ptica/core/app-api";
 import type { SmartArtCompositeLayout } from "@ptica/drawingml/diagram";
 import { smartArtCompositeFrames as solveFrames } from "@ptica/drawingml/diagram";
 

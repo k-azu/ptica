@@ -6,10 +6,10 @@ import {
   type Operation,
   OperationError,
   points,
-  reflowSlide,
   type TextMeasurer,
   validateDeck,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { reflowSlide } from "@ptica/core/engine";
 import { type Static, Type } from "typebox";
 
 const object = <T extends Record<string, import("typebox").TSchema>>(properties: T) =>
