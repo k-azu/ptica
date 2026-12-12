@@ -48,7 +48,7 @@ import { imageHeader } from "./media.ts";
 import { readNotes } from "./notes.ts";
 import { partKey } from "./paths.ts";
 import { DIAGRAM_NS, DRAWING_TYPE, smartArtDrawing, smartArtShapes } from "./smartart.ts";
-import { related, Styles } from "./styles.ts";
+import { type OutlineDetails, related, Styles, strokesOpenPath } from "./styles.ts";
 import { isSlideNumberBody, readText } from "./text.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";
 
@@ -275,6 +275,14 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
       const name = meta?.attributes.name ?? node.name;
       pkg.diagnostics.location = { part, slideNumber: slideIndex + 1, ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}) };
+      // The model keeps neither links and actions on elements nor media playback. A clip keeps its poster image.
+      if (a(meta, "hlinkClick") || a(meta, "hlinkHover")) warn("unsupported-action", "Omitted a link or action on an element.", "omitted");
+      const media = p(nv, "nvPr");
+      if (
+        ["videoFile", "audioFile", "wavAudioFile", "quickTimeFile", "audioCd"].some((tag) => a(media, tag)) ||
+        nodes(p(media, "extLst")).some((ext) => nodes(ext).some((c) => c.name === "media"))
+      )
+        warn("unsupported-media", "Imported a video or audio clip as its poster image.");
       const resolved = frameOf(chain);
       if (!resolved) warn("missing-frame", "Used a temporary frame because the element position could not be resolved.", "missing");
       const original = resolved ?? createFrame(0, 0, 914400, 914400);
@@ -321,7 +329,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (bool(meta?.attributes.hidden) && !isNumber) warn("hidden-element", "Imported a hidden element as a visible element.");
       let shadow: OuterShadow | undefined;
       let fill: Fill = { kind: "none" },
-        line: Line = { kind: "none" };
+        line: Line = { kind: "none" },
+        outline: OutlineDetails = {};
       for (const item of chain) {
         const style = p(item, "style");
         const fr = a(style, "fillRef"),
@@ -333,10 +342,12 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         if (lr) {
           const m = styles.matrix(lr, true);
           line = m.node ? styles.line(m.node, line, m.color) : { kind: "none" };
+          outline = styles.outlineDetails(m.node, m.node ? outline : {});
         }
         const properties = p(item, item.name === "grpSp" ? "grpSpPr" : "spPr");
         fill = styles.fill(properties, fill, undefined, groupFill, styles.sourcePart(item));
         line = styles.line(a(properties, "ln"), line);
+        outline = styles.outlineDetails(a(properties, "ln"), outline);
         const effects = a(properties, "effectLst");
         if (effects) {
           shadow = undefined;
@@ -360,6 +371,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           }
         }
         if (a(properties, "scene3d") || a(properties, "sp3d")) warn("unsupported-effects", "Omitted 3-D effects.", "omitted");
+      }
+      if (line.kind === "solid") {
+        const geometry = chain.map((s) => a(p(s, "spPr"), "prstGeom") ?? a(p(s, "spPr"), "custGeom")).findLast(Boolean);
+        styles.reportOutline(outline, line, node.name === "cxnSp" || strokesOpenPath(geometry));
       }
       let shapeGeometry: ReturnType<typeof parseGeometry> | undefined, connectorGeometry: ReturnType<typeof parseGeometry> | undefined;
       let textResult: ReturnType<typeof parseText> | undefined;

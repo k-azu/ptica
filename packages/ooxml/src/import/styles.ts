@@ -9,6 +9,7 @@ import {
   type Theme,
   type ThemeColorName,
 } from "@ptica/core/engine";
+import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
@@ -33,6 +34,25 @@ export function masterPlaceholderType(type: string | undefined): "title" | "body
 
 /** スライドに1つしか置かない種類。idx が一致しないときは、この種類に限ってレイアウトを種類で探す。 */
 const SINGLE_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "dt", "ftr", "sldNum"]);
+
+/** Outline properties that a shape inherits but the model does not keep, resolved to the values that apply. */
+export type OutlineDetails = { compound?: string; customDash?: boolean; cap?: string; join?: string };
+
+/** Whether a stroked path of the geometry (a:prstGeom or a:custGeom) has ends, where the line cap shows. */
+export function strokesOpenPath(geometry: XmlNode | undefined): boolean {
+  const open = (commands: string[]) =>
+    commands.at(-1) !== "close" || commands.some((command, i) => command === "moveTo" && i > 0 && commands[i - 1] !== "close");
+  if (geometry?.name === "prstGeom") {
+    const name = geometry.attributes.prst ?? "";
+    return (
+      isPresetGeometry(name) &&
+      presetDefinition(name).paths.some((path) => path.stroke !== "false" && open(path.commands.map((c) => c[0]!)))
+    );
+  }
+  return nodes(a(geometry, "pathLst")).some(
+    (path) => !["0", "false"].includes(path.attributes.stroke ?? "") && open(nodes(path).map((c) => c.name)),
+  );
+}
 
 export class Styles {
   image: (part: string, rid: string | undefined) => string | undefined = () => undefined;
@@ -328,6 +348,32 @@ export class Styles {
       headEnd: end("headEnd"),
       tailEnd: end("tailEnd"),
     };
+  }
+  /** Merges, in inheritance order, the outline properties that the model does not keep. */
+  outlineDetails(node: XmlNode | undefined, details: OutlineDetails): OutlineDetails {
+    if (!node) return details;
+    const result = { ...details };
+    if (node.attributes.cmpd !== undefined) result.compound = node.attributes.cmpd;
+    if (node.attributes.cap !== undefined) result.cap = node.attributes.cap;
+    if (a(node, "custDash")) result.customDash = true;
+    else if (a(node, "prstDash")) result.customDash = false;
+    const join = ["round", "bevel", "miter"].find((tag) => a(node, tag));
+    if (join) result.join = join;
+    return result;
+  }
+  /**
+   * Reports what a shape outline loses. Ptica draws flat ends and mitered joins, as PowerPoint does when no outline names
+   * them. A cap shows only where the stroke has ends, and below 3 pt a join differs by well under a point, so neither is
+   * reported where it cannot be seen. Table borders report their own simplification.
+   */
+  reportOutline(details: OutlineDetails, line: Extract<Line, { kind: "solid" }>, ends: boolean): void {
+    if (details.compound !== undefined && details.compound !== "sng")
+      this.warn("unsupported-line-compound", "Drew a double or triple line as a single line.");
+    if (details.customDash) this.warn("unsupported-line-dash", "Replaced a custom dash pattern with a solid line.");
+    if ((details.cap === "rnd" || details.cap === "sq") && (ends || line.dash !== "solid"))
+      this.warn("unsupported-line-cap", "Drew round or square line ends as flat ends.");
+    if ((details.join === "round" || details.join === "bevel") && line.width >= 38100)
+      this.warn("unsupported-line-join", "Drew round or bevel line joins as mitered joins.");
   }
   matrix(ref: XmlNode | undefined, line = false): { node: XmlNode | undefined; color: Color } {
     const index = number(ref?.attributes.idx, 0, this.part);
