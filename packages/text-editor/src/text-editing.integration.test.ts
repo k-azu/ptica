@@ -58,7 +58,10 @@ beforeEach(() => {
   );
   editor = new Editor(deck);
   session = new TextEditing({ editor, elementId: "t", selection: { anchor: 3, focus: 3 }, onSettled: render });
-  editor.subscribe(render);
+  editor.subscribe((event) => {
+    session.documentChanged(event);
+    render();
+  });
   renders = 0;
   render();
 });
@@ -426,6 +429,27 @@ describe("TextEditing", () => {
       expect(session.busy).toBe(false);
       expect(renders).toBe(before + 1);
       expect(session.selection).toEqual({ anchor: 4, focus: 4 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("commits a composition where it started after a change made elsewhere moved the text", () => {
+    vi.useFakeTimers();
+    try {
+      composition("compositionstart");
+      input("insertCompositionText", "かん", { isComposing: true });
+      const before = renders;
+      const result = editor.transact({
+        operations: [{ type: "replaceText", elementId: "t", from: 0, to: 0, paragraphs: [createParagraph([createTextRun("前")])] }],
+        origin: "external",
+      });
+      expect(result.ok).toBe(true);
+      expect(renders).toBe(before);
+      composition("compositionend", "漢");
+      expect(text()).toBe("前あいう漢");
+      vi.runAllTimers();
+      expect(session.selection).toEqual({ anchor: 5, focus: 5 });
     } finally {
       vi.useRealTimers();
     }

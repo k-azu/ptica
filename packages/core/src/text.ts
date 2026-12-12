@@ -106,6 +106,22 @@ export function fragmentLength(paragraphs: Paragraph[]): number {
 }
 
 /**
+ * The position that pos becomes when the text in [from, to) is replaced by text of the given length.
+ *
+ * - A position before the range stays, and one after it moves by the change in length.
+ * - At the point of an insertion (from === to), a position stays before the inserted text, or moves after it with
+ *   assoc 1. A position at either end of a replaced range stays outside it.
+ * - A position inside the range keeps its offset into it, up to the length of the new text. A removal moves it to the
+ *   start of the range, and a replacement of the whole text keeps it where it was, as far as the new text reaches.
+ */
+export function mapTextPosition(pos: number, change: { from: number; to: number; length: number }, assoc: -1 | 1 = -1): number {
+  const { from, to, length } = change;
+  if (pos < from || (pos === from && (from < to || assoc < 0))) return pos;
+  if (pos >= to) return pos + length - (to - from);
+  return from + Math.min(pos - from, length);
+}
+
+/**
  * [from, to) を段落の配列で置き換える。
  *
  * - 1段落: 元の段落の書式のまま、範囲の前後をつないで内容を差し込む

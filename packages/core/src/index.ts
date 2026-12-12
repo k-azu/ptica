@@ -116,6 +116,8 @@ export {
   canonicalJson,
   extractText,
   formatText,
+  fragmentLength,
+  mapTextPosition,
   normalizeDeck,
   paragraphLength,
   replaceText,
