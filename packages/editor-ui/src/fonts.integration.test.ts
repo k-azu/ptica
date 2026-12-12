@@ -29,9 +29,9 @@ function environment(available = ["Arial", "Meiryo", "NotoSansJP-Regular"]) {
 }
 
 describe("端末のフォントの取得", () => {
-  it("対応していないブラウザでは取得できないことを知らせ、選択欄には取得の操作を置かない", async () => {
+  it("reports that an unsupported browser cannot list local fonts, and adds no button to the picker", async () => {
     const { win, doc } = environment();
-    await expect(queryLocalFontFamilies(win as unknown as Window)).rejects.toThrow("端末のフォントを取得できません");
+    await expect(queryLocalFontFamilies(win as unknown as Window)).rejects.toThrow("This browser cannot list local fonts");
     const select = fontPicker(doc, "Existing Custom Font");
     doc.body.append(select);
     await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));

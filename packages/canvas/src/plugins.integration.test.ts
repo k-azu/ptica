@@ -179,11 +179,13 @@ it("拡張の例外を隔離し、破棄の失敗でも全リソースを解放�
   canvas.dispose();
   expect(disposed).toEqual(["bad", "good"]);
 });
-it("重複IDはホストのDOMを変更する前に拒否する", () => {
+it("rejects a duplicate plugin ID before changing the host's DOM", () => {
   const root = document.createElement("div");
   root.textContent = "元の表示";
   const plugin: CanvasPlugin = { id: "same", create: () => ({ dispose() {} }) };
-  expect(() => new SlideCanvas(root, { editor: new Editor(deck()), plugins: [plugin, plugin] })).toThrow(/重複/);
+  expect(() => new SlideCanvas(root, { editor: new Editor(deck()), plugins: [plugin, plugin] })).toThrow(
+    "The plugin ID is invalid or used twice: same",
+  );
   expect(root.textContent).toBe("元の表示");
 });
 
