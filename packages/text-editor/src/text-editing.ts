@@ -1,19 +1,24 @@
-// 図形のテキストを contenteditable で編集する。正本は Core の文書で、DOM は描画の結果にすぎない。
+// Edits the text of a shape with contenteditable. The document in Core is the source of truth, and the DOM only shows it.
 //
-// - 通常の入力は beforeinput、貼り付け・切り取りは paste/cut を止め、Operation にして Editor に渡す。
-//   描き直しは利用側（Editor の通知を受けて renderSlide し、attach を呼び直す）が行う
-// - IME の変換中は beforeinput を止められない（insertCompositionText は取り消せない）ので、ブラウザに DOM を任せる。
-//   確定（compositionend）の時点で、変換を始めたときの範囲を確定した文字列で置き換える
-// - 変換中と確定の直後は、利用側が DOM を描き直さないようにする（busy）。描き直すと IME の状態が壊れる
+// - Ordinary input (beforeinput), paste and cut are stopped and turned into operations for the Editor. The host draws the
+//   text again: on each notification of the Editor, it passes the change to documentChanged, renders the slide and calls
+//   attach again
+// - During IME composition, beforeinput cannot be stopped (insertCompositionText cannot be cancelled), so the browser
+//   changes the DOM. On compositionend, the committed text replaces the range where the composition started
+// - During composition and right after the commit, the host does not draw the DOM again (busy). Drawing it would break
+//   the state of the IME
 import {
   applyStylePatch,
+  type ChangeEvent,
   changeListLevel,
   type Editor,
   extractText,
+  fragmentLength,
   getTextBody,
   insertLineBreak,
   isVerticalText,
   locateElement,
+  mapTextPosition,
   type Operation,
   OperationError,
   type Paragraph,
@@ -26,6 +31,8 @@ import {
   styleAt,
   type TextStyle,
   type TextStylePatch,
+  type TransactionInput,
+  type TransactionResult,
   textLength,
   validateOperations,
 } from "@ptica/core/engine";
@@ -67,6 +74,8 @@ export class TextEditing {
   #settling = false;
   #typingStyle: TextStylePatch = {};
   #typingAt: number | null = null;
+  /** The version of this editing's last change, until its notification arrives. */
+  #ownVersion: number | null = null;
 
   constructor(options: TextEditingOptions) {
     this.#editor = options.editor;
@@ -99,7 +108,7 @@ export class TextEditing {
       if (body.paragraphs.length === 1 && body.paragraphs[0]!.inlines.every((i) => i.type === "text" && !i.text)) {
         // 空段落の書式は高さと次の入力の基準になるため、入力を待たずに文書へ保存する。
         this.#typingStyle = {};
-        this.#editor.transact({
+        this.#transact({
           operations: setTextStyle(
             this.#editor.deck,
             {
@@ -129,7 +138,7 @@ export class TextEditing {
       this.#options.onSelectionChange?.();
       return;
     }
-    this.#editor.transact({
+    this.#transact({
       operations: setTextStyle(
         this.#editor.deck,
         {
@@ -148,7 +157,7 @@ export class TextEditing {
 
   formatParagraph(props: Partial<Omit<Paragraph, "inlines" | "endStyle">>): void {
     if (this.busy) return;
-    this.#editor.transact({
+    this.#transact({
       operations: setParagraphStyle(
         this.#editor.deck,
         {
@@ -190,7 +199,7 @@ export class TextEditing {
     if (operations.length) {
       this.#typingStyle = {};
       this.#typingAt = null;
-      this.#editor.transact({ operations, label: "箇条書きの階層変更", origin: "user" });
+      this.#transact({ operations, label: "箇条書きの階層変更", origin: "user" });
     }
     return true;
   }
@@ -202,6 +211,36 @@ export class TextEditing {
 
   get composing(): boolean {
     return this.#composition !== null;
+  }
+
+  /**
+   * Moves the selection with a change made elsewhere, such as a patch from another view or an accepted proposal, so that
+   * the caret stays on the same character. The host calls this with each change event of the Editor, before it draws
+   * the text again and calls attach.
+   *
+   * The changes this editing makes keep the selection it sets, and so do undo and redo: the selection stays where the
+   * editing left it, as far as the text reaches. A caret moves after text inserted at it, as a proposal goes after a
+   * concurrent insertion at the same position. A selection does not take in text inserted at its ends.
+   */
+  documentChanged(event: ChangeEvent): void {
+    if (event.version === this.#ownVersion) {
+      this.#ownVersion = null;
+      return;
+    }
+    if (event.kind !== "transact") return;
+    for (const op of event.operations) {
+      if (op.type !== "replaceText" || op.elementId !== this.elementId || op.cellId !== this.cellId || op.textSlot !== this.textSlot)
+        continue;
+      const change = { from: op.from, to: op.to, length: fragmentLength(op.paragraphs) };
+      const { anchor, focus } = this.selection;
+      const [start, end] = mapRange(Math.min(anchor, focus), Math.max(anchor, focus), change);
+      this.selection = anchor <= focus ? { anchor: start, focus: end } : { anchor: end, focus: start };
+      if (this.#composition) {
+        const [from, to] = mapRange(this.#composition.from, this.#composition.to, change);
+        this.#composition = { from, to };
+      }
+      if (this.#typingAt !== null) this.#typingAt = mapTextPosition(this.#typingAt, change, 1);
+    }
   }
 
   /** 描き直したテキストの要素（renderTextBody の .cx-text）を編集できるようにし、選択範囲を戻す。 */
@@ -580,12 +619,24 @@ export class TextEditing {
     this.#apply(operations, from + text.length, merge);
   }
 
+  /** Commits a change of this editing, whose notification leaves the selection to the editing (see documentChanged). */
+  #transact(input: TransactionInput): TransactionResult {
+    const version = this.#editor.version;
+    this.#ownVersion = version + 1;
+    try {
+      return this.#editor.transact(input);
+    } finally {
+      // A change that fails or leaves the document as it was is not notified.
+      if (this.#editor.version === version) this.#ownVersion = null;
+    }
+  }
+
   /** 操作を確定し、カーソルを caret に置く。選択範囲は描き直し（attach）より前に更新しておく。 */
   #apply(operations: Operation[], caret: number, merge?: string): void {
     if (!operations.length) return;
     const before = this.selection;
     this.selection = { anchor: caret, focus: caret };
-    const result = this.#editor.transact({
+    const result = this.#transact({
       operations,
       origin: "user",
       label: "テキストの編集",
@@ -630,4 +681,16 @@ export class TextEditing {
     const f = domFromTextPosition(root, this.selection.focus);
     sel.setBaseAndExtent(a.node, a.offset, f.node, f.offset);
   }
+}
+
+/**
+ * Maps a range of the text through a change made elsewhere: a caret moves after text inserted at it, and a range does
+ * not take in text inserted at its ends.
+ */
+function mapRange(from: number, to: number, change: { from: number; to: number; length: number }): [number, number] {
+  if (from === to) {
+    const pos = mapTextPosition(from, change, 1);
+    return [pos, pos];
+  }
+  return [mapTextPosition(from, change, 1), mapTextPosition(to, change, -1)];
 }

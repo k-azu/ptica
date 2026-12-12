@@ -11,6 +11,7 @@ import {
   addTextBox,
   applyFormat,
   applyOperation,
+  type ChangeEvent,
   type Changes,
   type Color,
   type CopiedFormat,
@@ -459,7 +460,7 @@ export class SlideCanvas {
     this._doc.addEventListener("paste", this._clipboard.onPaste);
     this._doc.fonts?.addEventListener("loadingdone", this._fontsLoaded);
     this._unsubscribe = this.editor.subscribe((event) => {
-      this._documentChanged(event.changes);
+      this._documentChanged(event);
       this._plugins?.update({ kind: "document", event });
     });
     this._render();
@@ -1405,7 +1406,7 @@ export class SlideCanvas {
     this._unsubscribe();
     this._editor = editor;
     this._unsubscribe = editor.subscribe((event) => {
-      this._documentChanged(event.changes);
+      this._documentChanged(event);
       this._plugins?.update({ kind: "document", event });
     });
     let imagesChanged = false;
@@ -1776,8 +1777,11 @@ export class SlideCanvas {
     return { elementId: id, ...(this._cells?.tableId === id ? { cellId: this._cells.focus } : {}) };
   }
 
-  private _documentChanged(changes: Changes): void {
+  private _documentChanged(event: ChangeEvent): void {
+    // Move the caret with a change from elsewhere before the text is drawn again, which would restore its old offset.
+    this._editing?.documentChanged(event);
     if (this._deferRender) return;
+    const { changes } = event;
     this._pointer.cancel();
     if (changes.deck) {
       const index = this.shownDeck().slides.findIndex((slide) => slide.id === this._renderedSlideId);

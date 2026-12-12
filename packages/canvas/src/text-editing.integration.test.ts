@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+// While a person edits text in the canvas, a host can change the same text through the editor, for example by applying
+// a patch from another view or an accepted proposal. The caret must stay on the character it was on.
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  Editor,
+  getTextBody,
+} from "@ptica/core/engine";
+import { afterEach, expect, it } from "vitest";
+import { SlideCanvas } from "./index.ts";
+
+const canvases: SlideCanvas[] = [];
+afterEach(() => {
+  for (const canvas of canvases.splice(0)) canvas.dispose();
+  document.body.replaceChildren();
+});
+
+function mount() {
+  const deck = createEmptyDeck();
+  const box = (id: string, y: number, text: string) =>
+    createTextBox(id, createFrame(0, y, 4000000, 1000000), createTextBody([createParagraph([createTextRun(text)])]));
+  deck.slides.push(createSlide("s", [box("t", 0, "Hello world"), box("u", 2000000, "Other")]));
+  const root = document.createElement("div");
+  document.body.append(root);
+  const canvas = new SlideCanvas(root, { editor: new Editor(deck) });
+  canvases.push(canvas);
+  canvas.startEditing("t");
+  return canvas;
+}
+
+const plain = (canvas: SlideCanvas, id = "t") =>
+  getTextBody(canvas.editor.deck, id)
+    .paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))
+    .join("\n");
+
+/** Changes the text the way a host does: through the editor, not through the text being edited. */
+function external(canvas: SlideCanvas, from: number, to: number, text: string, elementId = "t") {
+  const result = canvas.editor.transact({
+    operations: [{ type: "replaceText", elementId, from, to, paragraphs: [createParagraph(text ? [createTextRun(text)] : [])] }],
+    origin: "external",
+  });
+  expect(result).toMatchObject({ ok: true });
+}
+
+function type(data: string) {
+  const event = new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true });
+  document.querySelector(".cx-text")!.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}
+
+function key(init: KeyboardEventInit) {
+  document.querySelector(".cx-text")!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+}
+
+it("keeps the caret on its character when a change from elsewhere inserts text before it", () => {
+  const canvas = mount();
+  canvas.setEditingSelection(6, 6); // Hello |world
+  external(canvas, 0, 0, "Say: ");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 11, focus: 11 });
+  type("big ");
+  expect(plain(canvas)).toBe("Say: Hello big world");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 15, focus: 15 });
+});
+
+it("moves the caret and a selection with text removed or replaced around them", () => {
+  const canvas = mount();
+  // A selection keeps its characters and leaves out text inserted at either end of it.
+  canvas.setEditingSelection(6, 11); // Hello [world]
+  external(canvas, 6, 6, ">");
+  external(canvas, 12, 12, "<");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 7, focus: 12 });
+  // A caret inside removed text moves to where the text was.
+  canvas.setEditingSelection(9, 9); // Hello >wo|rld<
+  external(canvas, 5, 13, "");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+  type("!");
+  expect(plain(canvas)).toBe("Hello!");
+  // A caret inside replaced text keeps its offset into it, up to the length of the new text.
+  canvas.setEditingSelection(4, 4); // Hell|o!
+  external(canvas, 0, 6, "Hi!");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 3, focus: 3 });
+});
+
+it("does not move the caret for changes to other text", () => {
+  const canvas = mount();
+  canvas.setEditingSelection(6, 6);
+  external(canvas, 0, 0, "More ", "u");
+  expect(plain(canvas, "u")).toBe("More Other");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 6, focus: 6 });
+});
+
+it("keeps the caret where typing, undo and redo leave it", () => {
+  const canvas = mount();
+  type("!");
+  type("?");
+  expect(plain(canvas)).toBe("Hello world!?");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 13, focus: 13 });
+  key({ key: "z", ctrlKey: true });
+  expect(plain(canvas)).toBe("Hello world");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 11, focus: 11 });
+  // After undoing a forward deletion, the caret stays where the deletion was.
+  canvas.setEditingSelection(5, 5);
+  key({ key: "Delete" });
+  key({ key: "Delete" });
+  expect(plain(canvas)).toBe("Helloorld");
+  key({ key: "z", ctrlKey: true });
+  expect(plain(canvas)).toBe("Hello world");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+  key({ key: "z", ctrlKey: true, shiftKey: true });
+  expect(plain(canvas)).toBe("Helloorld");
+  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+});

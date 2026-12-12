@@ -9,7 +9,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
-import { fragmentLength } from "./text.ts";
+import { fragmentLength, mapTextPosition } from "./text.ts";
 
 /** 確定済みの操作と、その逆操作。逆操作から削除された内容が分かる。 */
 export interface CommittedOperation {
@@ -511,22 +511,18 @@ function overlaps(a: Range, b: Range): boolean {
   return (a.from === a.to && inside(a.from, b)) || (b.from === b.to && inside(b.from, a));
 }
 
-/** r の範囲を、by の変更の後の位置に移す。tie は同じ位置への挿入同士の順序。 */
+/**
+ * Moves the range r to where it is after the change by. A range does not take in text inserted at either of its ends.
+ * Between two insertions at the same position, tie says whether r goes before or after by.
+ */
 function mapRange(r: Range, by: Range, tie: "before" | "after"): Range {
   if (by.format) return r;
-  const delta = by.length - (by.to - by.from);
-  const map = (pos: number, isEnd: boolean): number => {
-    if (pos < by.from) return pos;
-    if (pos > by.to) return pos + delta;
-    if (by.from === by.to) {
-      // by は挿入。同じ位置なら tie で前後を決める。範囲の終端は挿入を含めない。
-      if (r.from === r.to) return tie === "after" ? pos + by.length : pos;
-      return isEnd ? pos : pos + by.length;
-    }
-    // by の範囲の端に接している
-    return pos === by.from ? pos : pos + delta;
+  const collapsed = r.from === r.to;
+  return {
+    ...r,
+    from: mapTextPosition(r.from, by, collapsed && tie === "before" ? -1 : 1),
+    to: mapTextPosition(r.to, by, collapsed && tie === "after" ? 1 : -1),
   };
-  return { ...r, from: map(r.from, false), to: map(r.to, true) };
 }
 
 function withRange(op: Operation, r: Range): Operation {

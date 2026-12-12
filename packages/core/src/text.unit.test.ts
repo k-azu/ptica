@@ -5,6 +5,7 @@ import {
   createTextRun,
   extractText,
   formatText,
+  mapTextPosition,
   replaceText,
   resolvePosition,
   styleAt,
@@ -74,6 +75,30 @@ describe("replaceText", () => {
       const restored = replaceText(changed, from, from + 6, removed);
       expect(restored, `${from}-${to}`).toEqual(body);
     }
+  });
+});
+
+describe("mapTextPosition", () => {
+  const insert = { from: 3, to: 3, length: 2 };
+  const replace = { from: 3, to: 6, length: 2 };
+  it("keeps positions before the change and moves those after it by the change in length", () => {
+    expect([2, 7].map((pos) => mapTextPosition(pos, insert))).toEqual([2, 9]);
+    expect([2, 7].map((pos) => mapTextPosition(pos, replace))).toEqual([2, 6]);
+  });
+  it("keeps a position at an insertion before it, or after it with assoc 1", () => {
+    expect(mapTextPosition(3, insert)).toBe(3);
+    expect(mapTextPosition(3, insert, 1)).toBe(5);
+  });
+  it("keeps positions at the ends of a replaced range outside it", () => {
+    for (const assoc of [-1, 1] as const) {
+      expect(mapTextPosition(3, replace, assoc)).toBe(3);
+      expect(mapTextPosition(6, replace, assoc)).toBe(5);
+    }
+  });
+  it("keeps the offset of a position inside a replaced range, up to the length of the new text", () => {
+    expect([4, 5].map((pos) => mapTextPosition(pos, replace))).toEqual([4, 5]);
+    expect(mapTextPosition(4, { from: 3, to: 6, length: 0 })).toBe(3);
+    expect(mapTextPosition(7, { from: 0, to: 10, length: 4 })).toBe(4);
   });
 });
 
