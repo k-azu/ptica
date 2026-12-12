@@ -7,4 +7,4 @@ if (!beforePath || !afterPath) throw new Error("Usage: pnpm mcp-eval:compare <be
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Report;
 const comparison = compareReports(read(beforePath), read(afterPath));
 console.log(formatComparison(comparison));
-if (comparison.conditionDifferences.length) process.exitCode = 1;
+if (comparison.conditionDifferences.length || comparison.total.pairs === 0) process.exitCode = 1;
