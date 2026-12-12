@@ -85,6 +85,33 @@ export function readText(
     }
     return result;
   };
+  // Character properties that the model does not keep, resolved through the same inheritance as the style. Only the
+  // runs that show text report them, so a master style that no text uses stays quiet.
+  type RunDetails = { strike?: string; fill?: string; outline?: boolean; effects?: boolean; highlight?: boolean; symbol?: boolean };
+  const runDetails = (details: RunDetails, node: XmlNode | undefined): RunDetails => {
+    if (!node) return details;
+    const result = { ...details };
+    if (node.attributes.strike !== undefined) result.strike = node.attributes.strike;
+    const fill = nodes(node).findLast((c) => ["solidFill", "gradFill", "pattFill", "blipFill", "noFill", "grpFill"].includes(c.name));
+    if (fill) result.fill = fill.name;
+    const outline = a(node, "ln");
+    if (outline) result.outline = !a(outline, "noFill");
+    const effects = a(node, "effectLst");
+    if (effects) result.effects = nodes(effects).length > 0;
+    if (a(node, "effectDag")) result.effects = true;
+    if (a(node, "highlight")) result.highlight = true;
+    if (a(node, "sym")?.attributes.typeface) result.symbol = true;
+    return result;
+  };
+  const reportRun = (details: RunDetails) => {
+    if (details.strike === "dblStrike") styles.warn("unsupported-strike", "Drew a double strikethrough as a single one.");
+    if (details.fill && details.fill !== "solidFill")
+      styles.warn("unsupported-text-fill", "Kept the inherited text color in place of a gradient, pattern, picture or empty fill.");
+    if (details.outline) styles.warn("unsupported-text-outline", "Omitted a text outline.");
+    if (details.effects) styles.warn("unsupported-text-effect", "Omitted text effects such as shadow, glow and reflection.");
+    if (details.highlight) styles.warn("unsupported-highlight", "Omitted text highlighting.");
+    if (details.symbol) styles.warn("unsupported-symbol-font", "Used the run's font for characters that name a symbol font.");
+  };
   let inheritedSourceCount = 0;
   const paragraphSources = (level: number): XmlNode[] => {
     const out: XmlNode[] = [];
@@ -118,9 +145,11 @@ export function readText(
     const level = number(direct?.attributes.lvl, 0, part);
     const sources = [...paragraphSources(level), ...(direct ? [direct] : [])];
     let style = base;
+    let details: RunDetails = {};
     for (const [index, source] of sources.entries()) {
       if (tableText && index === inheritedSourceCount) style = { ...style, ...tableText, fonts: { ...style.fonts, ...tableText.fonts } };
       style = applyStyle(style, a(source, "defRPr"));
+      details = runDetails(details, a(source, "defRPr"));
     }
     if (tableText && inheritedSourceCount === sources.length)
       style = { ...style, ...tableText, fonts: { ...style.fonts, ...tableText.fonts } };
@@ -231,6 +260,7 @@ export function readText(
           if (i) inlines.push({ type: "break", style: runStyle });
           if (segment) inlines.push({ type: "text", text: segment, style: runStyle });
         }
+        if (text.trim()) reportRun(runDetails(details, a(run, "rPr")));
         if (slideNumber !== undefined)
           styles.warn("field-as-text", "Converted a page number mixed with text to the text of the current number.");
         else if (run.name === "fld" && !(preserveSlideNumber && run.attributes.type === "slidenum") && !styles.dateFieldSlot)

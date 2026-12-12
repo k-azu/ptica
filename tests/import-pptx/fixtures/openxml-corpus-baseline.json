@@ -13,7 +13,8 @@
       "unsupported-element": 2,
       "unsupported-link": 1,
       "unsupported-media": 1,
-      "unsupported-table-border": 25
+      "unsupported-table-border": 25,
+      "unsupported-text-effect": 43
     },
     "content": "a2eb05fe6d311116a1299454344a2f14a5019e1c471468f7366501a16403701b"
   },
@@ -84,7 +85,9 @@
       "unsupported-animation": 18,
       "unsupported-effects": 1,
       "unsupported-fill": 5,
-      "unsupported-smartart": 1
+      "unsupported-line-compound": 1,
+      "unsupported-smartart": 1,
+      "unsupported-text-effect": 1
     },
     "content": "6768d765b98380f9a3ec9accb7f41aea58139fd50d1998cd90dfddd4d5a08bf5"
   },
@@ -197,7 +200,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "strict-format": 1,
+      "unsupported-strike": 1
     },
     "content": "cea1a9c3d2941af203694d773f0e7b7ce7f6f870ef5206ce7372c00ba38b1020"
   },
@@ -233,7 +237,9 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "unsupported-animation": 2
+      "unsupported-action": 2,
+      "unsupported-animation": 2,
+      "unsupported-media": 2
     },
     "content": "c31b30f415a1fe922dafd66eb4d4e7adf1304bffd040b6679d1043dbe7fb7fc8"
   },
@@ -318,7 +324,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 5
+      "unsupported-effects": 5,
+      "unsupported-line-cap": 2
     },
     "content": "e4ced24cf790d6aca00de24df981e32cfc0746647a68b90c742c51fb4c0e4d2e"
   },
@@ -365,7 +372,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
   },
@@ -431,6 +439,7 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
+      "unsupported-action": 1,
       "unsupported-element": 1
     },
     "content": "59e9d25a598164087e290081343aa4342c9e8db943bfa03380a88aa039b04925"
@@ -457,7 +466,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
   },
@@ -466,7 +476,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "strict-format": 1,
+      "unsupported-symbol-font": 1
     },
     "content": "84d34ed2be09ef417c61542ddfb5e12387a434ed2092c5029fd9e8f299eb680d"
   },
@@ -476,7 +487,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
   },
@@ -549,7 +561,10 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3,
+      "unsupported-text-fill": 2,
+      "unsupported-text-outline": 3
     },
     "content": "554de54e764102aa46a7ca79140c44bcd7e9d5784a017f31a2628f8d3f6c4aa9"
   },
@@ -595,7 +610,9 @@
     "result": "ok",
     "slides": 1,
     "elements": 7,
-    "diagnostics": {},
+    "diagnostics": {
+      "unsupported-line-cap": 2
+    },
     "content": "013b6326e95f84cc890eba98caae2d2b4ff83c256a944f5e0e6ccfe53fe88b4b"
   },
   "658e7b80fda42ce61e196d735ae4c643995e8efb5c2ec100d451f885bb60c8b0": {
@@ -604,7 +621,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
   },
@@ -713,7 +731,8 @@
       "smartart-as-shapes": 1,
       "unsupported-animation": 2,
       "unsupported-effects": 2,
-      "unsupported-fill": 37
+      "unsupported-fill": 37,
+      "unsupported-line-compound": 2
     },
     "content": "d20b46b16b1f2af6b116a855bd7a187d796a2c4b2534473a0487b879b41ae41e"
   },
@@ -760,7 +779,9 @@
       "unsupported-effects": 1,
       "unsupported-element": 7,
       "unsupported-media": 1,
-      "unsupported-table-border": 4
+      "unsupported-table-border": 4,
+      "unsupported-text-effect": 25,
+      "unsupported-text-outline": 1
     },
     "content": "8bd2bc5b3e327d66b357d944edf6668e8cc24fce6ad5bd5bfbefeb3ca0a3941d"
   },
@@ -814,7 +835,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 10
+      "unsupported-effects": 10,
+      "unsupported-line-cap": 2
     },
     "content": "97e94c8fc80cecbae67ef338fefc2b80ee114093ac12b1c338210ef5cbd05323"
   },
@@ -995,7 +1017,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
   },
@@ -1040,7 +1063,9 @@
     "result": "ok",
     "slides": 1,
     "elements": 7,
-    "diagnostics": {},
+    "diagnostics": {
+      "unsupported-line-cap": 2
+    },
     "content": "2e63e81361797168b703f55e3c3b6fb1cd7fda93fa8b52c74254e7331ba3d88e"
   },
   "b297cd7dc597c3c42bcce5950e2106505f168d117c3b61e6f98f50719210d482": {
@@ -1048,7 +1073,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 10
+      "unsupported-effects": 10,
+      "unsupported-line-cap": 2
     },
     "content": "edb72cb11e7e6a9ee767e272319fc977eaa51ea829f25b13fc69959204bd8685"
   },
@@ -1085,7 +1111,8 @@
     "elements": 3,
     "diagnostics": {
       "notes-formatting": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
   },
@@ -1094,7 +1121,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 5
+      "unsupported-effects": 5,
+      "unsupported-line-cap": 2
     },
     "content": "537a352d28ac68d6cf156c35aa69a2766ab80eab83354290a783c363ef1f702d"
   },
@@ -1104,7 +1132,9 @@
     "elements": 2,
     "diagnostics": {
       "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-action": 1,
+      "unsupported-animation": 1,
+      "unsupported-media": 1
     },
     "content": "1b90b2c2a629693a5794e9641dd4b9eb56c84120e2ec0f235b3b0bb4da2c6544"
   },
@@ -1133,7 +1163,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 5
+      "unsupported-effects": 5,
+      "unsupported-line-cap": 2
     },
     "content": "11c0c9e4c0f404d4fe24ccd2e7a39e209a87df5f23d67e1c242f359390ffd9bd"
   },
@@ -1161,7 +1192,10 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 4,
+      "unsupported-text-fill": 3,
+      "unsupported-text-outline": 4
     },
     "content": "b074fecdd84e80c25f348758199bab39e9182e18ec998aa9893df4c8c8d6fd86"
   },
@@ -1204,7 +1238,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 5
+      "unsupported-effects": 5,
+      "unsupported-line-cap": 2
     },
     "content": "8b9e8583d993eb9745c263fe2a522c68579ef16b568a9688210f95295eb2e0ba"
   },
@@ -1291,7 +1326,8 @@
     "diagnostics": {
       "strict-format": 1,
       "unsupported-effects": 3,
-      "unsupported-fill": 23
+      "unsupported-fill": 23,
+      "unsupported-text-effect": 15
     },
     "content": "aea5ddbcc1bd986f09b0fcb74bb8b146f57f2f6d79d72aa410d42368c1bfb459"
   },
@@ -1357,7 +1393,9 @@
     "elements": 4,
     "diagnostics": {
       "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-action": 1,
+      "unsupported-animation": 1,
+      "unsupported-media": 1
     },
     "content": "b431cca488554a2b90c75c231dcc0671e587986426b638e417aeea1c86065604"
   },
@@ -1376,7 +1414,8 @@
     "slides": 1,
     "elements": 7,
     "diagnostics": {
-      "unsupported-effects": 5
+      "unsupported-effects": 5,
+      "unsupported-line-cap": 2
     },
     "content": "2d6c96496da97ae71c7ff2aa08b2320df9036bf231ac892359987015df9a693a"
   },
@@ -1439,7 +1478,9 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
-      "unsupported-animation": 1
+      "unsupported-action": 1,
+      "unsupported-animation": 1,
+      "unsupported-media": 1
     },
     "content": "7b2890b32b3d3b80ffe0e071a12d6ca5085dee863bbc282e9b4af8bc73932208"
   },
@@ -1458,7 +1499,10 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3,
+      "unsupported-text-fill": 2,
+      "unsupported-text-outline": 3
     },
     "content": "647e7b9b2e34def8f573eb90bdc11ecbc5e116e5527a6e069447fd8b2b74a20a"
   },
@@ -1467,7 +1511,10 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-text-effect": 3,
+      "unsupported-text-fill": 2,
+      "unsupported-text-outline": 3
     },
     "content": "85c1e5b3a6b1252a07d4d0a54b0c7cf72898a88fa2ff1e9e89397a1bcfbd4665"
   },
