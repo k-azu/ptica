@@ -1,7 +1,7 @@
 // Compare two evaluation reports trial by trial. A task's attempt n in one run is paired with attempt n in the other.
 
 type Inputs = { definitions?: string; prompt?: string; fixture?: string };
-type Result = { task: string; attempt: number; status: string; inputs?: Inputs };
+type Result = { task: string; attempt: number; status: string; variant?: string; inputs?: Inputs };
 export type Report = Record<string, unknown> & { results: Result[] };
 
 /** The conditions that must match for the pass rates of two runs to be comparable. */
@@ -49,6 +49,9 @@ export function signTest(b: number, c: number): number | null {
 const measured = (r: Result | undefined) => r !== undefined && r.status !== "infrastructure-error";
 
 export function compareReports(before: Report, after: Report): Comparison {
+  // A reference run's variants check the graders. Compare only the trials of the request itself.
+  before = { ...before, results: before.results.filter((r) => !r.variant) };
+  after = { ...after, results: after.results.filter((r) => !r.variant) };
   const describe = (key: string) => `${key}: ${JSON.stringify(before[key] ?? null)} → ${JSON.stringify(after[key] ?? null)}`;
   const differs = (key: string) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null);
   const tasks = [...new Set([...before.results, ...after.results].map((r) => r.task))];

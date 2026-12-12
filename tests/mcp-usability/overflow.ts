@@ -6,6 +6,8 @@ export const overflowRequest = {
   en: "The summary in the pending Support volume draft spills out of its box. Shorten the wording while keeping the phrases “42 tickets” and “5 teams”. Keep the box, typography and everything else as they are. Revise the existing draft and leave it for review.",
   ja: "承認待ちの Support volume の下書きで、要約の文章が枠からはみ出しています。「42 tickets」と「5 teams」という語句を残したまま、文章を短くしてください。枠、文字の書式、そのほかはすべてそのままにしてください。既存の下書きを修正し、確認できるように残しておいてください。",
 };
+export const overflowSummary =
+  "In this reporting period the service desk processed a total of 42 tickets across 5 teams. This support volume reflects all requests that came through the service desk throughout the reporting period.";
 export const overflowSeed = [
   {
     type: "addContent",
@@ -18,7 +20,7 @@ export const overflowSeed = [
       width: 280,
       height: 54,
       fontSize: 20,
-      text: "In this reporting period the service desk processed a total of 42 tickets across 5 teams. This support volume reflects all requests that came through the service desk throughout the reporting period.",
+      text: overflowSummary,
     },
   },
   { type: "setTextBodyProps", elementId: "summary", props: { autofit: { kind: "none" } } },
