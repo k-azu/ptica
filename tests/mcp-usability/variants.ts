@@ -50,6 +50,7 @@ export const variants: Record<Task, Variant[]> = {
     { name: "edit-path", expect: "pass" },
     { name: "fitted-frame", expect: "pass" },
     { name: "stretched", expect: "fail", issue: "Keep the image's proportions." },
+    { name: "clipped", expect: "fail", issue: "Show the whole image, without cropping it or clipping it to a shape." },
   ],
 };
 

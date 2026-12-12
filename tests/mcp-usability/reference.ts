@@ -52,6 +52,16 @@ export async function reference(
       // A frame of another shape: the host fits the image inside it in proportion.
       const frame = variant === "fitted-frame" ? { frame: { x: 0, y: 0, width: 960, height: 540 } } : {};
       const placed = (await call("propose_image", { ...target, slideId, path: imagePath, id: "team", ...frame })).proposalId as string;
+      // An ellipse hides the corners of the image without cropping it.
+      if (variant === "clipped")
+        return (
+          await call("propose_edits", {
+            ...target,
+            proposalId: placed,
+            label: "Team image",
+            edits: [{ type: "setElementProps", elementId: "team", props: { geometry: "ellipse" } }],
+          })
+        ).proposalId;
       if (variant !== "stretched") return placed;
       // propose_image keeps the proportions of a frame it is given. Resizing the placed image afterwards can stretch it.
       return (
