@@ -37,6 +37,7 @@ import { checkMoves } from "./moves.ts";
 import { checkReviewFocus } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { checkTypingUndo } from "./typing-undo.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -626,6 +627,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "extensions") {
       await checkExtensions(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "typing-undo") {
+      await checkTypingUndo(root, browser);
       return;
     }
     let frame: Frame | undefined;
@@ -1897,6 +1902,7 @@ export async function run(): Promise<void> {
     await checkImages(root, browser);
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
+    await checkTypingUndo(root, browser);
     await checkRename(root, browser);
     await checkMoves(root);
     await checkSavePoint(root);

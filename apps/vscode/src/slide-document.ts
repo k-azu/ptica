@@ -60,6 +60,12 @@ interface Version {
   readonly data: DocumentData;
   readonly read: number;
 }
+/** An edit reported to VS Code with the edits that joined it. Its redo returns to the last version of them. */
+interface Run {
+  readonly mergeKey: string | undefined;
+  readonly edit: SlideEdit;
+  last: Version;
+}
 
 /**
  * A .ptica document opened in a custom editor. An edit keeps a new version of the document and its images in memory, and
@@ -68,6 +74,11 @@ interface Version {
  * VS Code keeps the undo stack and calls back the edits that the document reports. Undo and redo return to the version
  * that the edit holds, so the document keeps no stack of its own. It has unsaved edits while its current version is not
  * the saved one.
+ *
+ * Consecutive edits with the same merge key, such as the typing of a word, which the view sends in as many calls as its
+ * timing gives, make one step: the edit reported for the first of them redoes the last, and undoes to the version before
+ * the first. Anything else in between ends the run: another edit, undo, redo, a save or a read of the file. VS Code
+ * counts its save point by the edits it was told of, so an edit merged after a save would show unsaved edits as saved.
  *
  * The document keeps the bytes of the file as it last read or wrote them. A save that finds other bytes in the file
  * reports a change on disk instead of writing over it. A read of other content starts a new read: the versions made
@@ -92,8 +103,14 @@ export class SlideDocument implements CustomDocument {
   readonly #replaced = new WeakMap<Version, Version>();
   /** The file changed on disk while the document had unsaved edits. */
   #changedOnDisk = false;
+  /** The last edit, which later edits with its merge key join while nothing else happens. */
+  #run: Run | undefined;
   #queue = Promise.resolve();
-  onEdit: (edit: SlideEdit) => void = () => {};
+  /**
+   * Reports an edit for VS Code's undo stack. An edit that joined the last one, by its merge key, is reported again with
+   * `merged`: VS Code has it already, and its redo now returns to the latest version.
+   */
+  onEdit: (edit: SlideEdit, merged: boolean) => void = () => {};
   /** Shows a version that undo, redo or a read of the file returns to. A version that it refuses by throwing changes nothing. */
   onRestore: (data: DocumentData) => void = () => {};
   /** Called when undo or redo returns to the saved version after the file changed on disk, so that it can be read. */
@@ -152,7 +169,8 @@ export class SlideDocument implements CustomDocument {
     return this.#current !== this.#saved;
   }
 
-  edit(deck: Deck, images: DocumentData["images"]): void {
+  /** Make a new version. Consecutive edits with the same `mergeKey` make one step of undo. */
+  edit(deck: Deck, images: DocumentData["images"], mergeKey?: string): void {
     // Without a prototype, as the document package keeps images, so that an asset ID such as `constructor` finds no
     // member of objects.
     const kept: DocumentData["images"] = Object.create(null);
@@ -164,10 +182,23 @@ export class SlideDocument implements CustomDocument {
     const before = this.#current;
     const next: Version = { data: { deck, images: kept }, read: before.read };
     this.#current = next;
-    this.onEdit({ label: "Edit slides", undo: () => this.#restore(before), redo: () => this.#restore(next) });
+    const run = this.#run;
+    if (mergeKey && run?.mergeKey === mergeKey && run.last === before) {
+      run.last = next;
+      this.onEdit(run.edit, true);
+      return;
+    }
+    const started: Run = {
+      mergeKey,
+      last: next,
+      edit: { label: "Edit slides", undo: () => this.#restore(before), redo: () => this.#restore(started.last) },
+    };
+    this.#run = started;
+    this.onEdit(started.edit, false);
   }
   /** Undo or redo returns to a version. A saved version that the file was read again over returns to that read. */
   #restore(version: Version): void {
+    this.#run = undefined;
     let target = version;
     for (let next = this.#replaced.get(target); next; next = this.#replaced.get(target)) target = next;
     const before = this.#current;
@@ -182,6 +213,7 @@ export class SlideDocument implements CustomDocument {
   }
   /** Make the content of the file the saved and current version. */
   #take(bytes: Uint8Array): void {
+    this.#run = undefined;
     const before = { current: this.#current, saved: this.#saved, disk: this.#disk };
     // The same bytes hold the saved version. Other bytes start a new read.
     const version = before.saved && sameBytes(bytes, before.disk) ? before.saved : { data: loadDocument(bytes), read: this.#read + 1 };
@@ -214,6 +246,9 @@ export class SlideDocument implements CustomDocument {
     await this.#serialize(async () => {
       this.#cancel(token);
       const version = this.#current;
+      // VS Code moves its save point past the edits it knows of when the save ends, and an edit that joined them after
+      // that would count as saved. So edits from now on make a new step, and so do those after the save.
+      this.#run = undefined;
       // A version made from earlier content of the file would undo the change on disk.
       if (version.read !== this.#read)
         throw new Error("The file changed externally after these edits began. Save your changes under a new name or reload.");
@@ -226,6 +261,7 @@ export class SlideDocument implements CustomDocument {
       this.#disk = bytes;
       this.#saved = version;
       this.#changedOnDisk = false;
+      this.#run = undefined;
     });
   }
   async saveAs(destination: Uri, token?: CancellationToken): Promise<void> {
@@ -241,6 +277,8 @@ export class SlideDocument implements CustomDocument {
   }
   /** Drop the unsaved edits and read the file. */
   async revert(): Promise<void> {
+    // VS Code drops the edits after its save point, whether the file is read or not.
+    this.#run = undefined;
     await this.#serialize(async () => {
       // A file that is gone has nothing to read, and the document stays as it is.
       if (!(await this.#storage.exists(this.uri))) return;

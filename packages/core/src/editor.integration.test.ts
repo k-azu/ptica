@@ -8,6 +8,7 @@ import {
   addTextBox,
   align,
   applyOperation,
+  type ChangeEvent,
   changeTableAxis,
   clearTableCells,
   createEmptyDeck,
@@ -159,6 +160,28 @@ describe("undo / redo", () => {
     editor.undo(); // 入力3文字
     expect(text(editor)).toBe("Hello world");
     expect(editor.canUndo).toBe(false);
+  });
+
+  it("reports the mergeKey of a transaction to subscribers, with or without history", () => {
+    // A host that mirrors the document, such as the VS Code view, keeps no history and merges the steps of its own.
+    for (const historyLimit of [100, 0]) {
+      const editor = new Editor(sampleDeck(), { historyLimit });
+      const events: ChangeEvent[] = [];
+      editor.subscribe((event) => events.push(event));
+      editor.transact({ operations: insertText(editor.deck, "title", 11, "a"), mergeKey: "typing:title" });
+      editor.transact({ operations: insertText(editor.deck, "title", 12, "b"), mergeKey: "typing:title" });
+      editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 1) });
+      editor.transact({ operations: insertText(editor.deck, "title", 13, "c"), mergeKey: "" });
+      if (historyLimit) editor.undo();
+      expect(events.map((event) => [event.kind, event.mergeKey])).toEqual([
+        ["transact", "typing:title"],
+        ["transact", "typing:title"],
+        ["transact", undefined],
+        ["transact", undefined],
+        ...(historyLimit ? [["undo", undefined]] : []),
+      ]);
+      expect(events.some((event) => event.mergeKey === undefined && "mergeKey" in event)).toBe(false);
+    }
   });
 
   it("clears redo after a new transaction", () => {

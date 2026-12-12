@@ -47,6 +47,19 @@ it("ホストへの確定・外部編集・Undo相当の復元で版を巻き戻
   await expect(session.apply([], 1)).rejects.toThrow("changed");
 });
 
+it("passes the mergeKey of an applied edit to the host's write", async () => {
+  // The host keeps the undo history, and merges the steps of consecutive edits with the same key, such as typing.
+  const writes: { mergeKey?: string }[] = [];
+  const session = new DocumentSession(sdk, sample(), async (_deck, change) => {
+    writes.push(change);
+    return true;
+  });
+  await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "a"), 0, { mergeKey: "typing:t" });
+  await session.apply(setPlainText(session.editor.deck, "t", "ab"), 1, { mergeKey: "typing:t" });
+  await session.apply(setPlainText(session.editor.deck, "t", "abc"), 2);
+  expect(writes).toEqual([{ mergeKey: "typing:t" }, { mergeKey: "typing:t" }, {}]);
+});
+
 it("位置のUndoは属性の差分だけを返し、本文と他ページの参照を保持する", async () => {
   const initial = sample();
   const session = new DocumentSession(sdk, initial, async () => true);

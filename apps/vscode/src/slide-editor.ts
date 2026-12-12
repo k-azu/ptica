@@ -130,8 +130,9 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         report: (message) => showError(new Error(`${fileName(uri)}: ${message}`)),
       });
       const model = host.createModel(document);
-      document.onEdit = (edit) => {
-        changes.fire({ document, ...edit });
+      document.onEdit = (edit, merged) => {
+        // An edit that joined the last one is in VS Code's undo stack already, and its redo returns to the latest version.
+        if (!merged) changes.fire({ document, ...edit });
         host.postFileState(model);
         model.autoSave?.changed();
       };

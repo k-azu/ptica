@@ -42,7 +42,11 @@ export class DocumentSession {
     Proposal,
     { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; result: Promise<Proposal> }
   >();
-  readonly write: (deck: Deck) => Promise<boolean>;
+  /**
+   * Write an accepted change through the host. `change.mergeKey` is the key that `apply` was given: the host, which keeps
+   * the undo history, merges consecutive changes with the same key into one step, as the Editor's history does.
+   */
+  readonly write: (deck: Deck, change: { mergeKey?: string }) => Promise<boolean>;
   /**
    * `sdk` gives the extensions of the document. `acceptAsset` tells which images a proposal may add, those that the
    * host has read; without it, a proposal adds none. A host with several documents passes `proposalId` to give
@@ -51,7 +55,7 @@ export class DocumentSession {
   constructor(
     sdk: SlideSdk,
     deck: Deck,
-    write: (deck: Deck) => Promise<boolean>,
+    write: (deck: Deck, change: { mergeKey?: string }) => Promise<boolean>,
     options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
   ) {
     this.write = write;
@@ -91,9 +95,14 @@ export class DocumentSession {
     if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
     return operations;
   }
-  async apply(operations: Operation[], baseVersion: number): Promise<void> {
+  /**
+   * Apply a user's edit, such as from a view of the document. `mergeKey` is the key of the transaction that made the
+   * edit, as `ChangeEvent.mergeKey` reports it, and goes to the host with the write.
+   */
+  async apply(operations: Operation[], baseVersion: number, options: { mergeKey?: string } = {}): Promise<void> {
     if (baseVersion !== this.editor.version) throw new Error("The document changed. Retry with the current view.");
-    await this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }));
+    const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
+    await this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }), change);
   }
   execute(name: string, args: unknown): ToolResult {
     return this.tools.execute(name, args);
@@ -145,7 +154,7 @@ export class DocumentSession {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
   }
-  private async commit(proposal: Proposal): Promise<void> {
+  private async commit(proposal: Proposal, change: { mergeKey?: string } = {}): Promise<void> {
     if (this.#locked) throw new Error("Applying document changes.");
     if (proposal.version !== this.editor.version) throw new Error("The document changed. Review the proposal again.");
     if (!proposal.preview || !proposal.operations)
@@ -155,7 +164,7 @@ export class DocumentSession {
     try {
       this.#writing = proposal.preview;
       this.#checked.set(proposal.preview, proposal.preview);
-      if (!(await this.write(proposal.preview))) throw new Error("Could not write the document.");
+      if (!(await this.write(proposal.preview, change))) throw new Error("Could not write the document.");
       if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
       const result = this.editor.accept(proposal);
       if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));

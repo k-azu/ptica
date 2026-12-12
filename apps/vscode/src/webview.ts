@@ -321,7 +321,7 @@ function renderProposalList(): void {
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
-  type Batch = { operations: Operation[]; images: Record<string, number[]>; count: number; typing: string | undefined };
+  type Batch = { operations: Operation[]; images: Record<string, number[]>; count: number; mergeKey: string | undefined };
   let waiting: Batch | undefined;
   class MirrorEditor extends BasicEditor {
     override undo(): null {
@@ -374,31 +374,28 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         const data = ui?.imageBytes(op.asset.id);
         if (data) images[op.asset.id] = Array.from(data);
       }
-    const first = event.operations[0];
-    const typing =
-      first?.type === "replaceText" &&
-      event.operations.every(
-        (op) =>
-          "elementId" in op && op.elementId === first.elementId && ["replaceText", "setElementProps", "setTextBodyProps"].includes(op.type),
-      )
-        ? JSON.stringify([first.elementId, first.cellId ?? null])
-        : undefined;
-    if (typing && waiting?.typing === typing) {
+    // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
+    // calls that it gets, and changes that wait for the same call go in it.
+    const mergeKey = event.mergeKey;
+    if (mergeKey && waiting?.mergeKey === mergeKey) {
       waiting.operations.push(...event.operations);
+      Object.assign(waiting.images, images);
       waiting.count++;
       return;
     }
-    const batch: Batch = { operations: [...event.operations], images, count: 1, typing };
-    waiting = typing ? batch : undefined;
+    const batch: Batch = { operations: [...event.operations], images, count: 1, mergeKey };
+    waiting = mergeKey ? batch : undefined;
     chain = chain
       .then(async () => {
         if (waiting === batch) waiting = undefined;
         if (generation !== ownGeneration) return;
         try {
-          const state = (await call("transact", { baseVersion: version, operations: batch.operations, images: batch.images })) as Pick<
-            Snapshot,
-            "version"
-          >;
+          const state = (await call("transact", {
+            baseVersion: version,
+            operations: batch.operations,
+            images: batch.images,
+            ...(batch.mergeKey ? { mergeKey: batch.mergeKey } : {}),
+          })) as Pick<Snapshot, "version">;
           version = state.version;
         } catch (error) {
           const state = (await call("state")) as Snapshot;
