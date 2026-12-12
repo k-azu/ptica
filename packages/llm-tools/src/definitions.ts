@@ -589,23 +589,29 @@ export const ReadDeckInput = Type.Object(
   { additionalProperties: false },
 );
 
-// 初回は識別子だけを渡し、引数と例は get_edit_schema で個別に取得する。実行時は各操作の正本で検証する。
+/**
+ * Operations that hosts add on an agent's behalf and do not advertise. Images are registered by propose_image or addContent
+ * with a path, and propose_edits accepts insertAsset only for an image that the host has already imported.
+ */
+export const HOST_ONLY_EDITS: readonly string[] = ["insertAsset"];
+/** The edit types that propose_edits advertises: every command, then every operation except those only hosts add. */
+export const ADVERTISED_EDITS: readonly string[] = [
+  ...Object.keys(COMMANDS),
+  ...Operation.anyOf.map((op) => op.properties.type.const as string),
+].filter((type) => !HOST_ONLY_EDITS.includes(type));
+
+// Only identifiers are sent at first, and get_edit_schema returns the arguments and examples of each. Each operation's own
+// schema validates it when it runs.
 export const ProposeEditsInput: TSchema = Type.Object(
   {
     baseVersion: Type.Integer({ minimum: 0, description: "Version returned by read_deck" }),
     proposalId: Type.Optional(Id),
     label: Type.String({ description: "Short description of the proposal for the reviewer" }),
-    edits: Type.Array(
-      Type.Object(
-        { type: Type.String({ enum: [...Object.keys(COMMANDS), ...Operation.anyOf.map((op) => op.properties.type.const)] }) },
-        { additionalProperties: true },
-      ),
-      {
-        minItems: 1,
-        description:
-          "Edits to apply in order. Each object contains a type and its arguments. Use get_edit_schema({type}) for arguments and examples.",
-      },
-    ),
+    edits: Type.Array(Type.Object({ type: Type.String({ enum: [...ADVERTISED_EDITS] }) }, { additionalProperties: true }), {
+      minItems: 1,
+      description:
+        "Edits to apply in order. Each object contains a type and its arguments. Use get_edit_schema({type}) for arguments and examples.",
+    }),
   },
   { additionalProperties: false },
 );
@@ -661,7 +667,6 @@ let advertised: Record<string, unknown> | undefined;
 function proposeEditsAdvertised() {
   if (advertised) return advertised;
   const base = jsonSchemaOf(ProposeEditsInput) as { properties: Record<string, Record<string, unknown>> } & Record<string, unknown>;
-  const types = [...Object.keys(COMMANDS), ...Operation.anyOf.map((op) => op.properties.type.const as string)];
   advertised = compactSchema({
     ...base,
     properties: {
@@ -676,7 +681,7 @@ function proposeEditsAdvertised() {
             {
               type: "object",
               required: ["type"],
-              properties: { type: { type: "string", enum: types.filter((t) => !INLINE_TYPES.includes(t)) } },
+              properties: { type: { type: "string", enum: ADVERTISED_EDITS.filter((t) => !INLINE_TYPES.includes(t)) } },
             },
           ],
         },

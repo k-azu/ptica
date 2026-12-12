@@ -8,7 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
-import { ToolError } from "./tool-error.ts";
+import { ToolError, toolErrorBody } from "./tool-error.ts";
 
 const sdk = createSlideSdk(officeExtension);
 
@@ -247,10 +247,7 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
   ];
   for (const [name, args] of cases) {
     const published = definitions.get(name)!(args);
-    const body = await callHostTool(workspace, name, args).then(
-      () => undefined,
-      (error: unknown) => (error instanceof ToolError ? error.body : { error: String(error) }),
-    );
+    const body = await callHostTool(workspace, name, args).then(() => undefined, toolErrorBody);
     const rejected = body?.code === "invalid-input";
     expect(rejected, `${name} ${JSON.stringify(args)}: ${JSON.stringify(body)}`).toBe(!published);
     if (rejected) expect(body!.diagnostics, name).toEqual(expect.arrayContaining([expect.objectContaining({ path: expect.any(Array) })]));

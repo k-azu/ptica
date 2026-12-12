@@ -1,0 +1,120 @@
+// Every error from the tools names a code. The published skill tells agents to branch on it, and hosts pass it through.
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  Editor,
+} from "@ptica/extension-office/model";
+import { expect, it } from "vitest";
+import { createDeckTools, toolDefinitions } from "./index.ts";
+
+function setup() {
+  const deck = createEmptyDeck();
+  const box = (id: string) => createTextBox(id, createFrame(0, 0, 1000, 500), createTextBody([createParagraph([createTextRun(id)])]));
+  deck.slides.push(createSlide("s1", [box("title")]), createSlide("s2", [box("other")]));
+  const editor = new Editor(deck);
+  return { editor, tools: createDeckTools(editor) };
+}
+const errorOf = (result: { content: string; isError: boolean }) => {
+  expect(result.isError).toBe(true);
+  return JSON.parse(result.content) as { error: string; code: string };
+};
+
+it("names a code for each way a call can fail", async () => {
+  const { editor, tools } = setup();
+  tools.execute("read_deck", {});
+  const propose = (edits: unknown[], extra: object = {}) =>
+    tools.execute("propose_edits", { baseVersion: editor.version, label: "test", edits, ...extra });
+  const text = (elementId: string, value: string) => ({ type: "setPlainText", elementId, text: value });
+
+  const cases: [string, { content: string; isError: boolean }][] = [
+    ["invalid-input", tools.execute("read_deck", { unknown: 1 })],
+    ["invalid-input", tools.execute("read_deck", { elementId: "title", elementIds: ["title"] })],
+    ["not-found", tools.execute("read_deck", { elementIds: ["missing"] })],
+    ["invalid-input", tools.execute("read_deck", { slideId: "s1", elementIds: ["other"] })],
+    ["not-found", tools.execute("read_deck", { elementId: "missing" })],
+    ["not-found", tools.execute("read_deck", { slideId: "missing" })],
+    ["proposal-unknown", tools.execute("read_deck", { proposalId: "missing" })],
+    [
+      "invalid-input",
+      await tools.executeAsync(
+        "read_deck",
+        { unknown: 1 },
+        async () => [],
+        async () => undefined as never,
+      ),
+    ],
+    ["invalid-input", tools.execute("propose_edits", {})],
+    ["base-unavailable", tools.execute("propose_edits", { baseVersion: 99, label: "test", edits: [text("title", "x")] })],
+    [
+      "asset-not-imported",
+      propose([
+        {
+          type: "insertAsset",
+          index: 0,
+          asset: { id: "a", kind: "image", mimeType: "image/png", uri: "asset:a", pixelWidth: 1, pixelHeight: 1 },
+        },
+      ]),
+    ],
+    ["invalid-input", propose([{ type: "updateContent", slideId: "s2", elementId: "title", x: 0 }])],
+    ["invalid-input", propose([{ type: "noSuchEdit" }])],
+    ["not-found", propose([text("missing", "x")])],
+    ["invalid-input", tools.execute("get_extensions", { unknown: 1 })],
+    ["invalid-input", tools.execute("propose_extension", {})],
+    ["base-unavailable", tools.execute("propose_extension", { baseVersion: 99, command: "x", arguments: {}, label: "test" })],
+    ["extension-command-failed", tools.execute("propose_extension", { baseVersion: 0, command: "missing", arguments: {}, label: "test" })],
+    ["invalid-input", tools.execute("get_edit_schema", { unknown: 1 })],
+    ["invalid-input", tools.execute("get_edit_schema", { query: "title", type: "setPlainText" })],
+    ["invalid-input", tools.execute("get_edit_schema", { command: "x", type: "setPlainText" })],
+    ["invalid-input", tools.execute("get_edit_schema", { extension: "x", type: "setPlainText" })],
+    ["unknown-edit", tools.execute("get_edit_schema", { extension: "missing" })],
+    ["unknown-edit", tools.execute("get_edit_schema", { type: "noSuchEdit" })],
+    ["unknown-tool", tools.execute("no_such_tool", {})],
+  ];
+  // A revision at an old version, and a proposal against content that a person changed after the read.
+  const first = JSON.parse(propose([text("title", "draft")]).content) as { proposalId: string };
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "later" } }] });
+  cases.push(["stale-base", propose([text("title", "again")], { baseVersion: 0, proposalId: first.proposalId })]);
+  tools.execute("read_deck", {});
+  const read = editor.version;
+  editor.transact({
+    operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "person" } }],
+  });
+  cases.push(["edit-conflict", propose([{ type: "setSlideProps", slideId: "s1", props: { notes: "agent" } }], { baseVersion: read })]);
+
+  for (const [code, result] of cases) expect(errorOf(result).code, errorOf(result).error).toBe(code);
+});
+
+it("answers an unknown edit type with the commands and operations an agent can send", () => {
+  const { tools } = setup();
+  tools.execute("read_deck", {});
+  const result = JSON.parse(
+    tools.execute("propose_edits", { baseVersion: 0, label: "test", edits: [{ type: "insertTextBox" }] }).content,
+  ) as { diagnostics: { message: string; path: unknown[] }[] };
+  const [diagnostic] = result.diagnostics;
+  expect(diagnostic!.path).toEqual(["edits", 0, "type"]);
+  expect(diagnostic!.message).toContain('Unknown edit type "insertTextBox"');
+  expect(diagnostic!.message).toMatch(/\baddContent\b/);
+  expect(diagnostic!.message).toMatch(/\bsetElementProps\b/);
+  expect(diagnostic!.message).not.toMatch(/\binsertAsset\b/);
+});
+
+it("does not advertise insertAsset, which agents cannot use to register an image", () => {
+  const { tools } = setup();
+  const propose = toolDefinitions().find((t) => t.name === "propose_edits")!;
+  expect(JSON.stringify(propose.input_schema)).not.toContain('"insertAsset"');
+  expect(JSON.stringify(propose.input_schema)).toContain('"deleteAsset"');
+  const catalog = JSON.parse(tools.execute("get_edit_schema", {}).content) as { edits: { type: string }[] };
+  expect(catalog.edits.map((e) => e.type)).not.toContain("insertAsset");
+  expect(catalog.edits.map((e) => e.type)).toContain("deleteAsset");
+  const search = JSON.parse(tools.execute("get_edit_schema", { query: "register an image asset" }).content) as {
+    matches: { type: string }[];
+  };
+  expect(search.matches.map((m) => m.type)).not.toContain("insertAsset");
+  // Asked for by name, it is still described, with the way to place an image.
+  expect(tools.execute("get_edit_schema", { type: "insertAsset" }).isError).toBe(false);
+});
