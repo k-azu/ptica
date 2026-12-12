@@ -38,7 +38,7 @@
         },
         "schemaVersion": {
           "type": "number",
-          "const": 8
+          "const": 9
         },
         "slideSize": {
           "type": "object",
@@ -103,7 +103,8 @@
                 },
                 "text": {
                   "type": "string",
-                  "maxLength": 1024
+                  "maxLength": 1024,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 }
               },
               "additionalProperties": false
@@ -133,7 +134,8 @@
                 },
                 "text": {
                   "type": "string",
-                  "maxLength": 256
+                  "maxLength": 256,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 }
               },
               "additionalProperties": false
@@ -163,7 +165,8 @@
               "name": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 120,
+                "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
               },
               "slideIds": {
                 "type": "array",
@@ -198,7 +201,8 @@
               "name": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 120,
+                "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
               },
               "background": {
                 "$ref": "#/$defs/Fill"
@@ -237,7 +241,8 @@
               "name": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 120
+                "maxLength": 120,
+                "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
               },
               "background": {
                 "$ref": "#/$defs/Fill"
@@ -397,7 +402,8 @@
             "char": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 2
+              "maxLength": 2,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
             },
             "font": {
               "$ref": "#/$defs/FontRef"
@@ -947,14 +953,16 @@
         },
         "name": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "role": {
           "$ref": "#/$defs/Role"
         },
         "description": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "frame": {
           "$ref": "#/$defs/Frame"
@@ -1724,7 +1732,8 @@
             "value": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
             }
           },
           "additionalProperties": false
@@ -1852,14 +1861,16 @@
         },
         "name": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "role": {
           "$ref": "#/$defs/Role"
         },
         "description": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "frame": {
           "$ref": "#/$defs/Frame"
@@ -1925,7 +1936,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^(?!\\.{1,2}$)[A-Za-z0-9._:-]+$"
         },
         "kind": {
           "type": "string",
@@ -2038,14 +2049,16 @@
         },
         "name": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "role": {
           "$ref": "#/$defs/Role"
         },
         "description": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "shadow": {
           "type": "object",
@@ -2193,7 +2206,7 @@
             "text": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^[^\\u0000-\\u0008\\u000A-\\u001F\\uFFFE\\uFFFF]+$"
+              "pattern": "^[^\\u0000-\\u0008\\u000A-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]+$"
             },
             "style": {
               "$ref": "#/$defs/TextStyle"
@@ -2646,14 +2659,16 @@
         },
         "name": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "role": {
           "$ref": "#/$defs/Role"
         },
         "description": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "shadow": {
           "type": "object",
@@ -3024,7 +3039,8 @@
           }
         },
         "notes": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         }
       },
       "additionalProperties": false
@@ -3297,14 +3313,16 @@
         },
         "name": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "role": {
           "$ref": "#/$defs/Role"
         },
         "description": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "frame": {
           "$ref": "#/$defs/Frame"
@@ -3494,7 +3512,8 @@
         "lang": {
           "type": "string",
           "minLength": 2,
-          "maxLength": 35
+          "maxLength": 35,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "size": {
           "type": "integer",
@@ -3583,7 +3602,8 @@
             "url": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 2048
+              "maxLength": 2048,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
             }
           },
           "additionalProperties": false
@@ -3600,7 +3620,8 @@
       ],
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
         },
         "colors": {
           "type": "object",
@@ -3698,11 +3719,13 @@
               "properties": {
                 "latin": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 },
                 "eastAsian": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 }
               },
               "additionalProperties": false
@@ -3716,11 +3739,13 @@
               "properties": {
                 "latin": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 },
                 "eastAsian": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$"
                 }
               },
               "additionalProperties": false

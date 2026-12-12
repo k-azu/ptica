@@ -1,15 +1,16 @@
+import { toXmlText } from "@ptica/drawingml";
 import { type Deck, SCHEMA_VERSION } from "./drawing-view.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson } from "./snapshot.ts";
 import { validateDeck } from "./validate.ts";
 
-/** v1/v2の行列へIDを付け、現行スキーマで表現できる文書を読み込む。入力・未来版は書き換えない。 */
+/** Read a document of v1 to the current version into the current schema. Neither the input nor a future version is changed. */
 export function migrateDeck(input: unknown, validate = validateDeck): Deck {
   if (
     !input ||
     typeof input !== "object" ||
     !("schemaVersion" in input) ||
-    ![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(Number(input.schemaVersion))
+    ![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(Number(input.schemaVersion))
   )
     throw new Error("Unsupported document schema version.");
   if (typeof input.schemaVersion !== "number") throw new Error("Unsupported document schema version.");
@@ -61,8 +62,28 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
     if (item.type !== "custom") for (const [key, child] of Object.entries(item)) if (key !== "metadata") visit(child);
   };
   visit(next);
+  if (Number(input.schemaVersion) < 9) {
+    for (const asset of Array.isArray(next.assets) ? next.assets : [])
+      if (asset && typeof asset === "object" && (asset.id === "." || asset.id === ".."))
+        throw new Error(`Invalid document: the image ID "${asset.id}" cannot name a file.`);
+    xmlTexts(next);
+  }
   next.schemaVersion = SCHEMA_VERSION;
   const errors = validate(next).filter((d) => d.severity === "error");
   if (errors.length) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
   return next as unknown as Deck;
+}
+
+/**
+ * Since v9, the strings of a document exclude the characters XML 1.0 cannot represent and lone surrogates, so remove
+ * them from older documents. Extension data, metadata and image URIs are not written to PPTX as text and keep theirs.
+ */
+function xmlTexts(value: unknown): void {
+  if (!value || typeof value !== "object") return;
+  const item = value as Record<string, unknown>;
+  for (const [key, child] of Object.entries(item)) {
+    if (key === "metadata" || key === "uri" || ("dataVersion" in item && (key === "data" || key === "fallback"))) continue;
+    if (typeof child === "string") item[key] = toXmlText(child);
+    else xmlTexts(child);
+  }
 }

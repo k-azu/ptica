@@ -12,6 +12,7 @@
     "./model": "./src/model.ts",
     "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
     "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+    "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
     "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
     "./canvas": "./src/canvas.ts"
   },
@@ -54,6 +55,7 @@
       },
       "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
       "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
+      "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
       "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
       "./canvas": {
         "types": "./dist/canvas.d.ts",

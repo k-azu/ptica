@@ -7,13 +7,6 @@ export { ChartAxis, ChartData, ChartDataLabels, changeChartKind, chartAutoColor,
 export const CHART_ID = "ptica.chart";
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 
-function dataErrors(chart: ChartData): string[] {
-  const errors = chartDataErrors(chart);
-  if ([chart.title, ...chart.categories, ...chart.series.map((s) => s.name)].some((s) => /[\uD800-\uDFFF]/u.test(s)))
-    errors.push("Chart text contains an invalid surrogate.");
-  return errors;
-}
-
 export const chartModel: ExtensionOptions = {
   elements: [
     {
@@ -21,7 +14,7 @@ export const chartModel: ExtensionOptions = {
       version: 1,
       frameConstraint: "axisAligned",
       schema: ChartData,
-      validate: (data) => dataErrors(data as ChartData),
+      validate: (data) => chartDataErrors(data as ChartData),
       create: {
         description: "Native chart with editable series, axes, and labels in PowerPoint",
         schema: ChartData,
@@ -45,7 +38,7 @@ export function isChartElement(el: CustomElement | { type: "shape" | "table" | "
     el.extension === CHART_ID &&
     el.dataVersion === 1 &&
     Value.Check(ChartData, el.data) &&
-    dataErrors(el.data as ChartData).length === 0
+    chartDataErrors(el.data as ChartData).length === 0
   );
 }
 

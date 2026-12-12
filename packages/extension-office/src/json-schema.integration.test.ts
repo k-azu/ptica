@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { SCHEMA_VERSION } from "@ptica/core/schema";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ import {
 // It takes over a second in a full run, so give it room under concurrent load.
 const HEAVY_TEST_TIMEOUT = 15_000;
 
-const committed = JSON.parse(readFileSync(new URL("../schema/deck.v8.schema.json", import.meta.url), "utf8"));
+const committed = JSON.parse(readFileSync(new URL(`../schema/deck.v${SCHEMA_VERSION}.schema.json`, import.meta.url), "utf8"));
 
 it("テンプレートセットのJSON Schemaを再生成でき、独立した検証器でも検証できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
   const schema = JSON.parse(readFileSync(new URL("../schema/template-set.v2.schema.json", import.meta.url), "utf8"));
@@ -79,7 +80,7 @@ function fullDeck(): Deck {
   return deck;
 }
 
-describe("deck.v8.schema.json", () => {
+describe(`deck.v${SCHEMA_VERSION}.schema.json`, () => {
   it("is up to date (run `pnpm gen-schema` to regenerate)", () => {
     expect(committed).toEqual(deckJsonSchema());
   });
