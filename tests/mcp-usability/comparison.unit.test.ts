@@ -38,6 +38,14 @@ it("compares only the main solution of a reference run, not its variants", () =>
   expect(compareReports(before, after).total).toMatchObject({ pairs: 1, bothPassed: 1, regressions: 0 });
 });
 
+it("reports runs without a measured pair as not comparable rather than in agreement", () => {
+  const comparison = compareReports(run({ chart: ["passed"] }), run({ notes: ["passed"] }));
+  expect(comparison.total).toMatchObject({ pairs: 0, unpaired: 2 });
+  expect(formatComparison(comparison)).toMatch(/No measured pairs: .* cannot be compared\.$/u);
+  const lost = compareReports(run({ chart: ["passed"] }), run({ chart: ["infrastructure-error"] }));
+  expect(formatComparison(lost)).toMatch(/No measured pairs/u);
+});
+
 it("reports runs with different conditions as not comparable", () => {
   const comparison = compareReports(run({ chart: ["passed"] }), run({ chart: ["passed"] }, { language: "ja", concurrency: 1 }));
   expect(comparison.conditionDifferences).toEqual(['language: "en" → "ja"', "concurrency: 4 → 1"]);
@@ -50,4 +58,8 @@ it("computes the exact two-sided sign test", () => {
   expect(signTest(6, 0)).toBeCloseTo(0.03125);
   expect(signTest(2, 8)).toBeCloseTo(0.109375);
   expect(signTest(3, 3)).toBe(1);
+  // Large balanced and unbalanced samples, where 0.5 ** n alone would round to zero. Exact values from rational arithmetic.
+  expect(signTest(540, 540)).toBe(1);
+  expect(signTest(500, 600)).toBeCloseTo(0.0028195449914364275, 12);
+  expect(signTest(0, 1200)).toBe(0);
 });

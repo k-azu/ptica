@@ -10,13 +10,13 @@ export const documentRequests = {
     "closed-document":
       "In reports/support.ptica, rename the heading on Support volume to “Support review”, keeping its formatting and everything else as it is.",
     "create-with-image":
-      "Create a new presentation at slides/team.ptica from the standard template, and place the workspace image images/team.png on its slide without distorting it. Keep the rest of the template as it is.",
+      "Create a new presentation at slides/team.ptica from the standard template, and place the whole workspace image images/team.png on its slide, uncropped and undistorted. Keep the rest of the template as it is.",
   },
   ja: {
     "closed-document":
       "reports/support.ptica で、Support volume の見出しを「サポートの振り返り」に変えてください。書式とそのほかの部分はそのままにしてください。",
     "create-with-image":
-      "標準のテンプレートから slides/team.ptica に新しいプレゼンテーションを作り、そのスライドにワークスペースの画像 images/team.png を縦横比を変えずに配置してください。テンプレートのほかの部分はそのままにしてください。",
+      "標準のテンプレートから slides/team.ptica に新しいプレゼンテーションを作り、そのスライドにワークスペースの画像 images/team.png を、切り取らずに画像全体が見えるように、縦横比を変えずに配置してください。テンプレートのほかの部分はそのままにしてください。",
   },
 } as const satisfies Record<Language, Record<string, string>>;
 export type DocumentTask = keyof (typeof documentRequests)["en"];
@@ -74,7 +74,9 @@ export function gradeDocumentTask(task: DocumentTask, before: Deck, after: Deck,
   if (asset?.kind !== "image" || asset.pixelWidth !== imageSize.width || asset.pixelHeight !== imageSize.height || image.vectorAssetId)
     return ["Place the workspace image."];
   const { crop, frame } = image;
-  if (crop.left || crop.top || crop.right || crop.bottom) return ["Show the whole image without cropping."];
+  // A shape other than a rectangle clips the corners even without a crop.
+  if (crop.left || crop.top || crop.right || crop.bottom || (image.geometry ?? "rect") !== "rect" || image.geometryExtension)
+    return ["Show the whole image, without cropping it or clipping it to a shape."];
   if (frame.rot || frame.flipH || frame.flipV) return ["Place the image upright and unmirrored."];
   if (
     frame.cx <= 0 ||

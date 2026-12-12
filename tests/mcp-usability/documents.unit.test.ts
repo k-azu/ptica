@@ -48,8 +48,14 @@ it("requires the workspace image, whole and in proportion, on the otherwise unch
     "Place the image inside the slide.",
   ]);
   image.crop = { ...image.crop, left: 10000 };
-  expect(grade("create-with-image", before, after)).toEqual(["Show the whole image without cropping."]);
+  const clipped = ["Show the whole image, without cropping it or clipping it to a shape."];
+  expect(grade("create-with-image", before, after)).toEqual(clipped);
   image.crop.left = 0;
+  // An ellipse hides the corners of an uncropped image.
+  image.geometry = "ellipse";
+  expect(grade("create-with-image", before, after)).toEqual(clipped);
+  image.geometry = "rect";
+  expect(grade("create-with-image", before, after)).toEqual([]);
   after.assets[0]!.pixelWidth = imageSize.width * 2;
   expect(grade("create-with-image", before, after)).toEqual(["Place the workspace image."]);
   after.assets[0]!.pixelWidth = imageSize.width;
