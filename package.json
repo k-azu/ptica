@@ -30,6 +30,7 @@
     "vscode:check": "pnpm vscode:build && node apps/vscode/test/run.ts",
     "browser-check": "node tests/playwright/run.ts",
     "mcp-eval": "node tests/mcp-usability/run.ts",
+    "mcp-eval:compare": "node tests/mcp-usability/compare.ts",
     "test:import-scale": "node tests/import-pptx/conversion-check.ts",
     "lint": "biome check .",
     "test:integration": "vitest run --project integration --project integration-sdk --project integration-generation",

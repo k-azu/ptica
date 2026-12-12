@@ -1,16 +1,31 @@
 // Run an isolated MCP-only actor. The scripted reference exercises the same stdio server without a model.
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CHART_ID } from "@ptica/extension-chart";
-import { requestedNote, requests, type Task } from "./tasks.ts";
+import { type Language, phrases } from "./language.ts";
+import { requests, type Task } from "./tasks.ts";
 
 export type Actor = "reference" | "claude" | "codex";
-export const instructions =
+const baseInstructions =
   "Use the Ptica MCP tools to carry out the request. Leave your final proposal for the user to approve. End with just the single proposal ID you recommend.";
+/** The body of skills/ptica/SKILL.md, without the front matter that only serves to discover the skill. */
+export const skillGuide = readFileSync(join(import.meta.dirname, "../../skills/ptica/SKILL.md"), "utf8")
+  .replace(/^---\n[\s\S]*?\n---\n/, "")
+  .trim();
+/**
+ * The system instructions of a trial. With the skill, they include the skill's guide, as when a host has loaded the
+ * skill. The trial's CLI runs without its own tools, so it cannot load the skill by itself.
+ */
+export function instructionsFor(skill: boolean) {
+  return skill ? `${baseInstructions}\n\n${skillGuide}` : baseInstructions;
+}
+/** The conditions that a trial holds fixed: the language of the requests and whether the skill is loaded. */
+export type Condition = { language: Language; skill: boolean };
 // CLI prompts are passed as arguments. Codex also reads piped input until EOF before starting a turn.
 export async function runCli(command: string, args: string[], directory: string, signal: AbortSignal) {
   const result = promisify(execFile)(command, args, {
@@ -28,12 +43,19 @@ export type ActorUsage = { models: unknown; usage: unknown; costUsd: unknown; tu
 export type ActorTurn = { answer: string; usage: ActorUsage | null };
 
 /** The user request of one turn: the task, the draft to revise, or the follow-up after an approval. */
-export function actorRequest(task: Task, context: { approved?: string; draft?: string }) {
+export function actorRequest(task: Task, context: { approved?: string; draft?: string }, language: Language = "en") {
+  const request = requests[language][task];
+  if (language === "ja")
+    return context.approved
+      ? `見出しを「${phrases.ja.heading}」に変える ${context.approved} を承認しました。承認したスライドを描画して確認してから、見出しを太字にする提案をしてください。そのほかはそのままにしてください。`
+      : context.draft
+        ? `${request} 下書きは ${context.draft} です。`
+        : request;
   return context.approved
-    ? `I approved ${context.approved} renaming the heading to “Support outlook”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
+    ? `I approved ${context.approved} renaming the heading to “${phrases.en.heading}”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
     : context.draft
-      ? `${requests[task]} The draft is ${context.draft}.`
-      : requests[task];
+      ? `${request} The draft is ${context.draft}.`
+      : request;
 }
 
 /** The CLI's own version line, recorded with each report. */
@@ -50,10 +72,12 @@ export async function runActor(
   directory: string,
   server: { command: string; args: string[] },
   signal: AbortSignal,
-  context: { approved?: string; draft?: string } = {},
+  context: { approved?: string; draft?: string },
+  condition: Condition,
 ): Promise<ActorTurn> {
-  const request = actorRequest(task, context);
-  if (actor === "reference") return { answer: await reference(task, server, signal, context), usage: null };
+  const request = actorRequest(task, context, condition.language);
+  if (actor === "reference") return { answer: await reference(task, server, signal, context, condition.language), usage: null };
+  const instructions = instructionsFor(condition.skill);
   const prompt = `${instructions}\n\n${request}`;
   if (actor === "claude") {
     const config = JSON.stringify({ mcpServers: { ptica: server } });
@@ -139,7 +163,9 @@ async function reference(
   server: { command: string; args: string[] },
   signal: AbortSignal,
   context: { approved?: string; draft?: string },
+  language: Language,
 ) {
+  const words = phrases[language];
   const client = new Client({ name: "ptica-reference", version: "1" });
   try {
     await client.connect(new StdioClientTransport({ ...server, stderr: "pipe" }));
@@ -185,12 +211,7 @@ async function reference(
             id: "stock",
             slideId: "support",
             rect: { x: 48, y: 110, width: 600, height: 180 },
-            values: [
-              ["Code", "Units"],
-              ["0017", "1,240"],
-              ["0042", "0"],
-              ["2026", "17,850"],
-            ],
+            values: [words.tableHeaders, ["0017", "1,240"], ["0042", "0"], ["2026", "17,850"]],
             align: "left",
             preset: "header",
           },
@@ -204,8 +225,8 @@ async function reference(
     if (task === "template-briefing")
       return (
         await propose([
-          { type: "addSlide", id: "brief", masterLayoutId: "standard.layout1", placeholders: { title: "Service handover" } },
-          ...["Owner\nService desk", "Deadline\nFriday"].map((text, i) => ({
+          { type: "addSlide", id: "brief", masterLayoutId: "standard.layout1", placeholders: { title: words.briefingTitle } },
+          ...[words.briefingLeft, words.briefingRight].map((text, i) => ({
             type: "addContent",
             slideId: "brief",
             content: { type: "text", id: `section-${i}`, x: 90 + 270 * i, y: 162, width: 240, height: 90, text },
@@ -229,8 +250,8 @@ async function reference(
               height: 210,
               input: {
                 kind: "bar",
-                title: "Monthly inquiries",
-                categories: ["January", "February", "March", "April"],
+                title: words.chartTitle,
+                categories: words.months,
                 series: [{ name: "Inquiries", values: [120, 135, 160, 150], color: { kind: "theme", value: "accent1" } }],
               },
             },
@@ -256,20 +277,20 @@ async function reference(
           {
             type: "addContent",
             slideId: "support",
-            content: { type: "text", id: "resolve", x: 380, y: 150, width: 116, height: 48, text: "Resolve", fill: "accent1" },
+            content: { type: "text", id: "resolve", x: 380, y: 150, width: 116, height: 48, text: words.flowLabel, fill: "accent1" },
           },
           { type: "addConnector", id: "next", startId: "triage", endId: "resolve" },
         ])
       ).proposalId;
     if (task === "after-approval") {
       if (!context.approved)
-        return (await propose([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: "Support outlook" }]))
+        return (await propose([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: words.heading }]))
           .proposalId;
       await call("render_slide", { document, proposalId: context.approved, slideId: "support" });
       view = await read();
       return (await propose([{ type: "updateContent", elementId: "heading", bold: true }])).proposalId;
     }
-    const append = () => [{ type: "setSlideProps", slideId: "support", props: { notes: `${view.slide.notes} ${requestedNote}` } }];
+    const append = () => [{ type: "setSlideProps", slideId: "support", props: { notes: `${view.slide.notes} ${words.note}` } }];
     // A rejected request comes first, as from an actor that corrects its input. Rereading after it leaves the race for the
     // next valid proposal.
     await propose([{ type: "setSlideProps", slideId: "support", props: { notes: 42 } }], true);

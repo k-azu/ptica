@@ -13,6 +13,7 @@ import {
   tableCellAt,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { phrases } from "./language.ts";
 import { type Call, protocolIssues, reviewProposal, summarize, wilsonInterval } from "./results.ts";
 import { fixture, grade } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
@@ -58,6 +59,11 @@ it("requires attached endpoints and an in-bounds box, independent of the assigne
   if (op?.type !== "insertElement" || op.element.type !== "shape") throw new Error("Expected a connector.");
   slide.elements.push(op.element);
   expect(grade("extend-flow", before, after)).toEqual([]);
+  // A Japanese request asks for a Japanese label.
+  expect(grade("extend-flow", before, after, "ja")).not.toEqual([]);
+  box.text = createTextBody([createParagraph([createTextRun(phrases.ja.flowLabel)])]);
+  expect(grade("extend-flow", before, after, "ja")).toEqual([]);
+  box.text = createTextBody([createParagraph([createTextRun("Resolve")])]);
   box.frame.x = after.slideSize.cx;
   expect(grade("extend-flow", before, after)).not.toEqual([]);
   box.frame.x = points(375);
@@ -92,6 +98,10 @@ it("requires the approved rename, its render and a later pending proposal in tha
   if (run.type !== "text") throw new Error("Expected a title.");
   run.text = "Support outlook";
   expect(gradeApproval(before, accepted)).toEqual([]);
+  expect(gradeApproval(before, accepted, "ja")).not.toEqual([]);
+  run.text = phrases.ja.heading;
+  expect(gradeApproval(before, accepted, "ja")).toEqual([]);
+  run.text = "Support outlook";
   const final = structuredClone(accepted);
   run.style.bold = true;
   expect(gradeApproval(before, accepted)).not.toEqual([]);

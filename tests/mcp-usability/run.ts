@@ -9,17 +9,19 @@ import { ToolError, toolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
-import { type Actor, type ActorUsage, actorRequest, actorVersion, instructions, runActor } from "./actor.ts";
+import { type Actor, type ActorUsage, actorRequest, actorVersion, type Condition, instructionsFor, runActor, skillGuide } from "./actor.ts";
+import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
-import { fixture, grade, humanNote, reportedProposal, requests, type Task } from "./tasks.ts";
+import { tasks as allTasks, fixture, grade, humanNote, reportedProposal, type Task } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const callLimit = 24;
 const actorTimeoutMs = 180_000;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string, attempt: number) {
+async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string, attempt: number, condition: Condition) {
+  const instructions = instructionsFor(condition.skill);
   const calls: Call[] = [];
   let actorStarted = 0;
   let firstCallMs: number | null = null;
@@ -61,8 +63,8 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
       if (!deck) return ["No pending preview."];
       // An exception while grading counts against the trial. Excluding it as an infrastructure error would raise the pass rate.
       try {
-        if (task === "after-approval" && !approved) return gradeApproval(baseline, deck);
-        const issues = grade(task, baseline, deck);
+        if (task === "after-approval" && !approved) return gradeApproval(baseline, deck, condition.language);
+        const issues = grade(task, baseline, deck, condition.language);
         if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
           issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
         if (draft && !(await page.evaluate(([original, id]) => window.mcpTrial.follows(original, id), [draft, id] as const)))
@@ -76,7 +78,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Runs at different revisions are comparable when the model saw the same tools, prompt and documents.
     // The prompt covers every turn's request, including the draft to revise and the follow-up after an approval.
-    const prompts = [{ instructions, request: actorRequest(task, draft ? { draft } : {}) }];
+    const prompts = [{ instructions, request: actorRequest(task, draft ? { draft } : {}, condition.language) }];
     inputs = { definitions: sha256(definitions), prompt: sha256(prompts), fixture: sha256(workspace) };
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
@@ -170,10 +172,10 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
     let answer: string;
     const act = async (context: { approved?: string; draft?: string }) => {
       if (context.approved) {
-        prompts.push({ instructions, request: actorRequest(task, context) });
+        prompts.push({ instructions, request: actorRequest(task, context, condition.language) });
         inputs!.prompt = sha256(prompts);
       }
-      const turn = await runActor(actor, model, task, dir, server, controller.signal, context);
+      const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition);
       if (turn.usage) usage.push(turn.usage);
       return turn.answer;
     };
@@ -272,6 +274,9 @@ const { values } = parseArgs({
     model: { type: "string" },
     repeat: { type: "string" },
     task: { type: "string" },
+    language: { type: "string" },
+    skill: { type: "string" },
+    concurrency: { type: "string" },
   },
 });
 const actor = values.reference ? "reference" : (values.actor ?? process.env.PTICA_EVAL_ACTOR);
@@ -283,10 +288,20 @@ if (
   (actor === "reference" && !values.reference)
 )
   throw new Error("Choose --reference, or supply --actor claude|codex and --model (also PTICA_EVAL_ACTOR and PTICA_EVAL_MODEL).");
-if (values.task && !Object.hasOwn(requests, values.task)) throw new Error(`Unknown task. Choose ${Object.keys(requests).join(", ")}.`);
+if (values.task && !allTasks.includes(values.task as Task)) throw new Error(`Unknown task. Choose ${allTasks.join(", ")}.`);
 const repetitions = Number(values.repeat ?? "1");
 if (!Number.isSafeInteger(repetitions) || repetitions < 1) throw new Error("--repeat must be a positive integer.");
-const tasks = values.task ? [values.task as Task] : (Object.keys(requests) as Task[]);
+const language = (values.language ?? process.env.PTICA_EVAL_LANGUAGE ?? "en") as Language;
+if (!LANGUAGES.includes(language)) throw new Error(`--language must be one of ${LANGUAGES.join(", ")} (also PTICA_EVAL_LANGUAGE).`);
+const skill = values.skill ?? process.env.PTICA_EVAL_SKILL ?? "on";
+if (skill !== "on" && skill !== "off") throw new Error("--skill must be on or off (also PTICA_EVAL_SKILL).");
+const condition: Condition = { language, skill: skill === "on" };
+// Trials are independent, so several run at once. Hold the concurrency fixed across compared runs: it changes the load
+// on the provider and on this machine.
+const concurrency = Number(values.concurrency ?? process.env.PTICA_EVAL_CONCURRENCY ?? "4");
+if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+  throw new Error("--concurrency must be a positive integer (also PTICA_EVAL_CONCURRENCY).");
+const tasks = values.task ? [values.task as Task] : allTasks;
 const bundle = await build({
   entryPoints: [join(import.meta.dirname, "page.ts")],
   bundle: true,
@@ -304,18 +319,53 @@ const dirty = !!execFileSync("git", ["status", "--porcelain", "--untracked-files
 const browser = await chromium.launch();
 try {
   const results: (Awaited<ReturnType<typeof trial>> & { attempt: number })[] = [];
-  for (let attempt = 1; attempt <= repetitions; attempt++) {
-    for (const task of tasks) {
-      const result = await trial(browser, bundle.outputFiles[0]!.text, task, actor, actor === "reference" ? "" : model, attempt);
-      results.push({ ...result, attempt });
-      await writeFile(
-        join(directory, "report.json"),
-        `${JSON.stringify({ actor, model: actor === "reference" ? null : model, cliVersion, nodeVersion: process.version, revision, dirty, callLimit, actorTimeoutMs, repetitions, summary: summarize(results), results }, null, 2)}\n`,
+  const jobs = Array.from({ length: repetitions }, (_, i) => tasks.map((task) => ({ task, attempt: i + 1 }))).flat();
+  const order = (r: { task: Task; attempt: number }) => (r.attempt - 1) * tasks.length + tasks.indexOf(r.task);
+  // Write the report after each trial, so that an interrupted run keeps what it measured.
+  let writing = Promise.resolve();
+  const report = () => {
+    results.sort((a, b) => order(a) - order(b));
+    const body = {
+      actor,
+      model: actor === "reference" ? null : model,
+      cliVersion,
+      nodeVersion: process.version,
+      revision,
+      dirty,
+      language: condition.language,
+      skill: actor === "reference" ? null : condition.skill,
+      skillSha256: actor === "reference" || !condition.skill ? null : sha256(skillGuide),
+      concurrency,
+      callLimit,
+      actorTimeoutMs,
+      repetitions,
+      summary: summarize(results),
+      results,
+    };
+    const text = `${JSON.stringify(body, null, 2)}\n`;
+    writing = writing.then(() => writeFile(join(directory, "report.json"), text));
+    return writing;
+  };
+  const runner: Actor = actor;
+  async function worker() {
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const { task, attempt } = job;
+      const result = await trial(
+        browser,
+        bundle.outputFiles[0]!.text,
+        task,
+        runner,
+        runner === "reference" ? "" : model,
+        attempt,
+        condition,
       );
+      results.push({ ...result, attempt });
+      await report();
       console.log(attempt, task, result.status, "issues" in result ? result.issues.join(" ") : result.reason);
       if (result.status !== "passed") process.exitCode = 1;
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
   console.log("Report:", join(directory, "report.json"));
 } finally {
   await browser.close();

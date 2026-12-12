@@ -75,8 +75,11 @@ it("keeps live model trials opt-in and checks their scripted references in CI", 
   const ciCommands = Object.values(suites)
     .filter((suite) => suite.environment === "CI")
     .flatMap((suite) => suite.checks.map((check) => check.args));
-  expect(ciCommands.filter((args) => args[0] === "mcp-eval")).toEqual([["mcp-eval", "--reference"]]);
-  expect(suites["mcp-usability"].checks.map((check) => check.args)).toEqual([["mcp-eval"]]);
+  expect(ciCommands.filter((args) => args[0] === "mcp-eval")).toEqual([
+    ["mcp-eval", "--reference"],
+    ["mcp-eval", "--reference", "--language", "ja"],
+  ]);
+  expect(suites["mcp-usability"].checks.map((check) => check.args)).toEqual([["mcp-eval", "--repeat", "3"]]);
 });
 
 it("checks both schema versions on current exports even when a browser case fails", () => {
