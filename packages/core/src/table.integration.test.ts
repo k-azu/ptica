@@ -48,6 +48,24 @@ const plain = (table: TableElement, row: number, col: number) =>
     .join("\n");
 
 describe("表のモデルと操作", () => {
+  it("keeps a stored cell order when a row or column is resized, so undo restores the table", () => {
+    const { editor, table } = setup(2, 2);
+    const reversed: TableElement = { ...table(), cells: table().cells.toReversed() };
+    const deck = { ...editor.deck, slides: [{ ...editor.deck.slides[0]!, elements: [reversed] }] };
+    expect(validateDeck(deck)).toEqual([]);
+    const resized = new Editor(deck);
+    for (const operations of [
+      resizeTableAxis(resized.deck, "t", "row", 1, 600000),
+      resizeTableAxis(resized.deck, "t", "column", 0, 600000),
+    ]) {
+      // A resize leaves the cell array alone, so it cannot conflict with a cell edit on rebase.
+      expect(operations.flatMap((op) => (op.type === "setElementProps" ? Object.keys(op.props) : []))).not.toContain("cells");
+      expect(resized.transact({ operations }).ok).toBe(true);
+      expect((resized.deck.slides[0]!.elements[0] as TableElement).cells).toEqual(reversed.cells);
+      expect(resized.undo()?.ok).toBe(true);
+      expect(resized.deck).toEqual(deck);
+    }
+  });
   it("最小行高0を保存し、セルの必要高で拡張してUndoできる", () => {
     const { editor, table, apply } = setup(2, 2);
     apply(resizeTableAxis(editor.deck, "t", "row", 0, 0));
