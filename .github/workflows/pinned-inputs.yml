@@ -1,8 +1,10 @@
 name: pinned-inputs
-# Runs the suites that check pinned public inputs, which ordinary CI leaves out, once a week. See docs/verification.md.
+# Runs the suites on pinned inputs. Two of them download public PPTX files, so they run here instead of in ci.yml, whose
+# suites run offline with pnpm verify. See docs/verification.md.
 on:
-  schedule:
-    - cron: "17 3 * * 1"
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

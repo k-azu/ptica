@@ -1,7 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
-import { ciSuites, runChecks, scheduledSuites, suites } from "../../tools/testing-policy.ts";
+import { ciSuites, pinnedInputSuites, runChecks, suites } from "../../tools/testing-policy.ts";
 import { checks as browserChecks } from "../playwright/registry.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -29,12 +29,12 @@ it("ブラウザ検証は登録を正本とし、テスト本体と対応する"
     if (command.startsWith("node tests/playwright/run.ts")) expect(name).toBe("browser-check");
 });
 
-it("runs the suites on pinned inputs each week, fetching only those that download", () => {
-  const scheduled = read(".github/workflows/pinned-inputs.yml");
-  expect(scheduled).toMatch(/schedule:\n\s+- cron:/);
-  expect(scheduled).toContain("run: pnpm verify ${{ matrix.suite }} ${{ matrix.fetch && '--fetch' || '' }}");
-  const entries = [...scheduled.matchAll(/- suite: (\S+)(?:\n\s+fetch: (\S+))?/g)].map(([, suite, fetch]) => ({ suite, fetch }));
-  expect(entries.map((e) => e.suite).sort()).toEqual([...scheduledSuites].sort());
+it("runs the suites on pinned inputs in CI for every pull request, fetching only those that download", () => {
+  const workflow = read(".github/workflows/pinned-inputs.yml");
+  expect(workflow).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m);
+  expect(workflow).toContain("run: pnpm verify ${{ matrix.suite }} ${{ matrix.fetch && '--fetch' || '' }}");
+  const entries = [...workflow.matchAll(/- suite: (\S+)(?:\n\s+fetch: (\S+))?/g)].map(([, suite, fetch]) => ({ suite, fetch }));
+  expect(entries.map((e) => e.suite).sort()).toEqual([...pinnedInputSuites].sort());
   // pnpm verify accepts --fetch only for these suites, and each caches the directory that its check downloads into.
   expect(entries.filter((e) => e.fetch).map((e) => e.suite)).toEqual(["imports", "corpus"]);
   expect(entries.find((e) => e.suite === "imports")!.fetch).toBe("out/import-pptx/external");
