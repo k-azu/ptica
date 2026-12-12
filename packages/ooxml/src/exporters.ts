@@ -1,4 +1,4 @@
-import { type Deck, validateDeck } from "@ptica/core/engine";
+import { type Deck, validateDeck } from "@ptica/core/app-api";
 import type { ExportResult } from "./export.ts";
 
 export interface DocumentExporter {

@@ -58,12 +58,14 @@ test("inspector-check", async ({ context }) => {
   const color = await panelField(page, "図形の塗り");
   const rect = await color.boundingBox();
   assert.ok(rect && rect.width === rect.height && rect.width <= 26);
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
   assert.match(await color.locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6}$/);
   await color.click();
   await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
   await settle();
   await setColorOpacity(page, "図形の塗り", "51");
   await settle();
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
   assert.match(await (await panelField(page, "図形の塗り")).locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6} 51%$/);
   let el = await state();
   assert.ok(el.fill.kind === "solid");

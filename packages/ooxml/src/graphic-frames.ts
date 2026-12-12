@@ -1,4 +1,4 @@
-import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/engine";
+import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData, Relationship } from "./package.ts";

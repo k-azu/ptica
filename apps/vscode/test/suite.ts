@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isChartElement } from "@ptica/extension-chart";
+import { getTextBody } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
@@ -16,7 +17,6 @@ import {
   createTextBox,
   createTextRun,
   type Deck,
-  getTextBody,
   points,
 } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";

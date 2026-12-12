@@ -1,13 +1,5 @@
-import {
-  type CustomElement,
-  createFrame,
-  ExtensionRegistry,
-  type Frame,
-  type JsonValue as Json,
-  JsonValue,
-  locateElement,
-  points,
-} from "@ptica/core";
+import { type CustomElement, createFrame, type Frame, type JsonValue as Json, JsonValue, points } from "@ptica/core";
+import { ExtensionRegistry, locateElement } from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
 import Type, { type TSchema } from "typebox";
 import Value from "typebox/value";

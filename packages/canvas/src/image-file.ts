@@ -1,4 +1,4 @@
-import type { ImageAsset } from "@ptica/core/engine";
+import type { ImageAsset } from "@ptica/core/app-api";
 
 /** SVGの代替画像の長辺（px）の範囲。PowerPointの古い版とサムネイルが使うので、拡大しても粗くならない大きさにする。 */
 const SVG_RASTER_MIN = 1024;

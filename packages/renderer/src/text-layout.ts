@@ -1,12 +1,5 @@
-import {
-  type Changes,
-  type Deck,
-  deriveTextBoxLayout,
-  fitTableRows,
-  type Operation,
-  type SlideElement,
-  slideTheme,
-} from "@ptica/core/engine";
+import { type Changes, type Deck, fitTableRows, type Operation, type SlideElement, slideTheme } from "@ptica/core/app-api";
+import { deriveTextBoxLayout } from "@ptica/core/engine";
 import type { RenderOptions } from "./render.ts";
 import { measureTableCellHeights } from "./table-measure.ts";
 import { measureTextBody } from "./text-measure.ts";
