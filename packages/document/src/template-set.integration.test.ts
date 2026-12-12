@@ -38,3 +38,16 @@ it("メタ情報・画像の欠落、不正な版、サイズ上限で拒否す�
   delete parts["assets/image"];
   expect(() => loadTemplateSet(zipSync(parts))).toThrow("image data");
 });
+
+it("counts the template set information as a file when saving", () => {
+  const data = sample();
+  // document.json, template-set.json and 9,999 images make one entry more than reading allows.
+  for (let i = 1; i < 9999; i++) {
+    const id = `extra${i}`;
+    data.template.deck.assets.push({ id, kind: "image", uri: `asset:${id}`, mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+    (data.images as Record<string, Uint8Array>)[id] = data.images.image;
+  }
+  expect(() => saveTemplateSet(data.template, data.images)).toThrow("10001 files");
+  data.template.deck.assets.pop();
+  expect(loadTemplateSet(saveTemplateSet(data.template, data.images)).template.deck.assets).toHaveLength(9998);
+});

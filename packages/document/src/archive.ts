@@ -6,7 +6,11 @@ class ArchiveError extends Error {
     super(part ? `${message}: ${part}` : message);
   }
 }
-function partName(name: string): string {
+/** The most entries an archive may hold when it is read. Saving checks the same limit, so a saved document reopens. */
+export const MAX_ARCHIVE_FILES = 10000;
+
+/** Return the name, or throw when an archive entry may not have it. Reading and saving apply the same rule. */
+export function partName(name: string): string {
   if (
     !name ||
     name.includes("\\") ||
@@ -50,7 +54,7 @@ export class DocumentArchive {
 
   constructor(bytes: Uint8Array, maxBytes: number) {
     this.bytes = bytes;
-    this.limits = { compressedBytes: maxBytes, expandedBytes: maxBytes, files: 10000 };
+    this.limits = { compressedBytes: maxBytes, expandedBytes: maxBytes, files: MAX_ARCHIVE_FILES };
     if (bytes.length > this.limits.compressedBytes)
       throw new ArchiveError("limit-exceeded", "The compressed document exceeds the size limit.");
     if (bytes[0] === 0xd0 && bytes[1] === 0xcf)
