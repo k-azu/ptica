@@ -2,25 +2,33 @@
 // テーマ参照を除いて値を解決済みにし、編集時に継承元の暗黙の状態へ依存させない。
 // TypeBox で定義し、TypeScript の型と JSON Schema を同じ定義から得る。
 
-import { Angle, Color, Coordinate, Frame, Length, MAX_LENGTH_EMU, strictObject as object, percent, Theme } from "@ptica/drawingml";
+import { Angle, Color, Coordinate, Frame, Length, MAX_LENGTH_EMU, strictObject as object, percent, Theme, xmlText } from "@ptica/drawingml";
 import { BasicGradientFill, RelativeRect } from "@ptica/drawingml/paint";
 import Type, { type Static } from "typebox";
 
 export { Angle, Color, ColorTransform, Coordinate, Frame, Length, Theme, ThemeColorName } from "@ptica/drawingml";
 
 /**
- * 保存形式の版。保存・入出力・SDK の正本は、この定義の文書（基本値＋拡張データ）。
- * - 拡張の描画用の形（例: extension-office の Office描画ビュー）は保存しない。そのスキーマは独立した版を持たず、
- *   この版に連動して同じ番号を名乗る（urn:ptica:office:schema:deck:vN）。描画用の形を外部で検証するホスト向けに公開する。
- * - 拡張データの版（CustomElementDefinition.version・PropertyExtension.dataVersion）は拡張ごとに独立し、
- *   この版を上げずに変えられる。古い拡張データは各拡張の prepare で読み替える。
- * - 読めるのは migrateDeck が受け付ける v1〜この版。1.0までは互換性を壊すときに版を上げ、旧版の変換は必須としない。
- * 版と生成物の対応は packages/extension-office/src/schema-version.integration.test.ts で照合する。
+ * The version of the stored format. A document of this definition, with basic values and extension data, is the
+ * original for storage, import, export and the SDK.
+ * - The drawing form of an extension, such as the Office drawing view of extension-office, is not stored. Its schema
+ *   has no version of its own and takes the number of this one (urn:ptica:office:schema:deck:vN). It is published
+ *   for hosts that check the drawing form themselves.
+ * - The versions of extension data (CustomElementDefinition.version, PropertyExtension.dataVersion) belong to each
+ *   extension and change without this version. Each extension's prepare reads its older data.
+ * - migrateDeck reads v1 to this version. Before 1.0, a change that breaks compatibility raises this version, and
+ *   converting older versions is optional.
+ * packages/extension-office/src/schema-version.integration.test.ts checks the versions against the generated files.
+ *
+ * v9: every string that is written to a PPTX part excludes the characters XML 1.0 cannot represent and lone
+ * surrogates (xmlText), and an image ID is not "." or "..", which cannot name a file in a .ptica archive.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 // ---------------------------------------------------------------------------
 export const Id = Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" });
+/** The ID of an image, which also names its file in a .ptica archive, where "." and ".." are not file names. */
+export const AssetId = Type.String({ minLength: 1, maxLength: 128, pattern: "^(?!\\.{1,2}$)[A-Za-z0-9._:-]+$" });
 
 /** 拡張の永続データ。実行コードやDOMを含めないJSON値だけを許す。 */
 export const JsonValue = Type.Cyclic(
@@ -193,14 +201,14 @@ export const Line = Type.Union([
 /** テーマのフォントへの参照、または具体的なフォント名。 */
 export const FontRef = Type.Union([
   object({ kind: Type.Literal("theme"), value: Type.Union([Type.Literal("major"), Type.Literal("minor")]) }),
-  object({ kind: Type.Literal("name"), value: Type.String({ minLength: 1, maxLength: 128 }) }),
+  object({ kind: Type.Literal("name"), value: xmlText({ minLength: 1, maxLength: 128 }) }),
 ]);
 
 export const TextStyle = object({
   /** カーニングを有効にする最小サイズ（1/100pt）。0は無効、省略時1200。 */
   kerning: Type.Optional(Type.Integer({ minimum: 0, maximum: 400000 })),
   /** BCP 47 の言語タグ。PowerPointの改行・禁則に影響しうる。 */
-  lang: Type.String({ minLength: 2, maxLength: 35 }),
+  lang: xmlText({ minLength: 2, maxLength: 35 }),
   size: Type.Integer({ minimum: 100, maximum: 400000, description: "1/100 pt" }),
   bold: Type.Boolean(),
   italic: Type.Boolean(),
@@ -215,11 +223,11 @@ export const TextStyle = object({
   color: Color,
   /** 欧文用と東アジア言語用のフォントを別々に持つ。 */
   fonts: object({ latin: FontRef, eastAsian: FontRef }),
-  link: Type.Optional(object({ url: Type.String({ minLength: 1, maxLength: 2048 }) })),
+  link: Type.Optional(object({ url: xmlText({ minLength: 1, maxLength: 2048 }) })),
 });
 
-/** 改行と、XML 1.0 で使えない制御文字を含まない文字列。 */
-const InlineText = Type.String({ minLength: 1, pattern: "^[^\\u0000-\\u0008\\u000A-\\u001F\\uFFFE\\uFFFF]+$" });
+/** Text without line breaks, the characters XML 1.0 cannot represent, or lone surrogates. Tab is allowed. */
+const InlineText = Type.String({ minLength: 1, pattern: "^[^\\u0000-\\u0008\\u000A-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]+$" });
 
 export const TextRun = object({ type: Type.Literal("text"), text: InlineText, style: TextStyle });
 /** 段落内の改行（Shift+Enter）。 */
@@ -235,7 +243,7 @@ export const Bullet = Type.Union([
   object({ kind: Type.Literal("none") }),
   object({
     kind: Type.Literal("char"),
-    char: Type.String({ minLength: 1, maxLength: 2 }),
+    char: xmlText({ minLength: 1, maxLength: 2 }),
     /** 省略時は文字と同じフォント。 */
     font: Type.Optional(FontRef),
     /** 省略時は文字と同じ色。 */
@@ -347,10 +355,10 @@ const elementBase = {
   metadata,
   placeholder: Type.Optional(Placeholder),
   id: Id,
-  name: Type.String({ maxLength: 256 }),
+  name: xmlText({ maxLength: 256 }),
   role: Role,
   /** 代替テキスト。アクセシビリティとLLMによる理解の両方に使う。 */
-  description: Type.String({ maxLength: 4096 }),
+  description: xmlText({ maxLength: 4096 }),
 };
 
 /** 基本編集の図形。線とコネクタの端・経路はDrawingMLのまま保持する。 */
@@ -401,12 +409,12 @@ export const PageNumber = object({ visible: Type.Boolean() });
 export const DateField = object({ type: Type.String({ pattern: "^datetime(FigureOut|[0-9]{1,2})$" }) });
 /** 文書全体のフッターと日付。各スライドの枠の文字は、これを適用した結果として枠が持つ。 */
 export const HeaderFooter = object({
-  footer: object({ enabled: Type.Boolean(), text: Type.String({ maxLength: 1024 }) }),
+  footer: object({ enabled: Type.Boolean(), text: xmlText({ maxLength: 1024 }) }),
   date: object({
     enabled: Type.Boolean(),
     /** auto は表示の時点の日付、fixed は text をそのまま出す。 */
     mode: Type.Union([Type.Literal("auto"), Type.Literal("fixed")]),
-    text: Type.String({ maxLength: 256 }),
+    text: xmlText({ maxLength: 256 }),
   }),
 });
 export type HeaderFooter = Static<typeof HeaderFooter>;
@@ -589,12 +597,12 @@ export const FlowLayout = Type.Cyclic(
 );
 export type FlowLayout = Static<typeof FlowLayout>;
 
-export const Section = object({ metadata, id: Id, name: Type.String({ minLength: 1, maxLength: 120 }), slideIds: Type.Array(Id) });
+export const Section = object({ metadata, id: Id, name: xmlText({ minLength: 1, maxLength: 120 }), slideIds: Type.Array(Id) });
 export type Section = Static<typeof Section>;
 
 const designProperties = {
   id: Id,
-  name: Type.String({ minLength: 1, maxLength: 120 }),
+  name: xmlText({ minLength: 1, maxLength: 120 }),
   background: Fill,
   elements: Type.Array(SlideElement),
 };
@@ -615,11 +623,11 @@ export const Slide = object({
   background: Fill,
   elements: Type.Array(SlideElement),
   /** 発表者ノート（プレーンテキスト）。 */
-  notes: Type.String(),
+  notes: xmlText(),
 });
 
 export const ImageAsset = object({
-  id: Id,
+  id: AssetId,
   kind: Type.Literal("image"),
   /** image/svg+xml は ImageElement.vectorAssetId からだけ参照できる。 */
   mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/svg+xml")]),

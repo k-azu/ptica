@@ -1,4 +1,4 @@
-import { strictObject as object } from "@ptica/drawingml";
+import { strictObject as object, xmlText } from "@ptica/drawingml";
 import { SmartArtCompositeLayout, SmartArtXml } from "@ptica/drawingml/diagram";
 import Type, { type Static } from "typebox";
 
@@ -7,7 +7,7 @@ const SmartArtModelId = Type.String({
   pattern: "^(?:[0-9]{1,10}|\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})$",
 });
 export const DiagramData = object({
-  layoutId: Type.String(),
+  layoutId: xmlText(),
   rootModelId: SmartArtModelId,
   nodes: Type.Array(
     object({

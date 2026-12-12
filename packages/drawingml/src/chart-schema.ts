@@ -1,8 +1,10 @@
 import Type, { type Static } from "typebox";
 import { Color } from "./schema.ts";
 import { strictObject as object } from "./strict.ts";
+import { xmlText } from "./xml-text.ts";
 
-export const ChartLabel = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001F\\uFFFE\\uFFFF]*$" });
+/** One line of chart text: no control characters, and no lone surrogates, which UTF-8 cannot encode. */
+export const ChartLabel = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$" });
 export const ChartValue = Type.Number({ minimum: -1e12, maximum: 1e12 });
 /** 系列ごとに選べる種類（複合グラフ）。 */
 const ChartSeriesKind = Type.Union([Type.Literal("bar"), Type.Literal("line"), Type.Literal("area")]);
@@ -48,7 +50,7 @@ export const ChartDataLabels = object({
   legendKey: Type.Optional(Type.Boolean()),
   /** バブルの大きさ。バブルチャートだけ。 */
   bubbleSize: Type.Optional(Type.Boolean()),
-  separator: Type.Optional(Type.String({ maxLength: 256 })),
+  separator: Type.Optional(xmlText({ maxLength: 256 })),
   position: Type.Optional(ChartLabelPosition),
   numberFormat: Type.Optional(ChartNumberFormat),
 });
