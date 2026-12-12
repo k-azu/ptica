@@ -3,35 +3,6 @@ import * as S from "./schema.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** $defs にまとめて参照で使う型。プリミティブな型は読みやすさのため展開したままにする。 */
-const SHARED: (keyof typeof S)[] = [
-  "Metadata",
-  "Color",
-  "Fill",
-  "LineEnd",
-  "Line",
-  "FontRef",
-  "TextStyle",
-  "Inline",
-  "Spacing",
-  "Bullet",
-  "Paragraph",
-  "Autofit",
-  "TextBody",
-  "Frame",
-  "Role",
-  "PresetGeometry",
-  "ShapeElement",
-  "ImageElement",
-  "TableBorder",
-  "TableCell",
-  "TableElement",
-  "CustomElement",
-  "Slide",
-  "ImageAsset",
-  "Theme",
-];
-
 /**
  * スキーマを、言語に依存しない JSON Schema（2020-12）の文書として返す。
  * 共通の型は $defs にまとめ、`#/$defs/<名前>` で参照する。
@@ -44,7 +15,34 @@ export function templateSetJsonSchema(): Record<string, unknown> {
   return jsonSchemaOf(S.TemplateSet, { id: `urn:ptica:schema:template-set:v${S.TEMPLATE_SET_VERSION}` });
 }
 
-export const commonSchemaNames: Readonly<Record<string, TSchema>> = Object.fromEntries(SHARED.map((name) => [name, S[name]]));
+/** Types collected in $defs and referenced from there. Primitive types stay inline so that the schema reads easily. */
+export const commonSchemaNames: Readonly<Record<string, TSchema>> = {
+  Metadata: S.Metadata,
+  Color: S.Color,
+  Fill: S.Fill,
+  LineEnd: S.LineEnd,
+  Line: S.Line,
+  FontRef: S.FontRef,
+  TextStyle: S.TextStyle,
+  Inline: S.Inline,
+  Spacing: S.Spacing,
+  Bullet: S.Bullet,
+  Paragraph: S.Paragraph,
+  Autofit: S.Autofit,
+  TextBody: S.TextBody,
+  Frame: S.Frame,
+  Role: S.Role,
+  PresetGeometry: S.PresetGeometry,
+  ShapeElement: S.ShapeElement,
+  ImageElement: S.ImageElement,
+  TableBorder: S.TableBorder,
+  TableCell: S.TableCell,
+  TableElement: S.TableElement,
+  CustomElement: S.CustomElement,
+  Slide: S.Slide,
+  ImageAsset: S.ImageAsset,
+  Theme: S.Theme,
+};
 export function createSchemaWriter(
   shapes: Readonly<Record<string, TSchema>>,
   basicShapes: Readonly<Record<string, string>> = {},
@@ -59,7 +57,6 @@ export function createSchemaWriter(
     const byShape = new Map<string, string>();
     const keys = new Set<string>();
     for (const [name, definition] of Object.entries(shapes)) {
-      // biome-ignore lint/performance/noDynamicNamespaceImportAccess: スキーマの名前の一覧から定義を引くため
       const shape = hoistCyclicDefs(toJson(definition), defs);
       byShape.set(canonical(shape), name);
       keys.add(shapeKeys(shape as Record<string, Json>));
@@ -92,7 +89,6 @@ export function createSchemaWriter(
       if (name) {
         if (!(name in defs)) {
           defs[name] = {}; // 自己参照に備えて先に登録する
-          // biome-ignore lint/performance/noDynamicNamespaceImportAccess: スキーマの名前の一覧から定義を引くため
           defs[name] = replace(hoistCyclicDefs(toJson(shapes[name]!), defs), true);
         }
         return { $ref: `#/$defs/${name}` };

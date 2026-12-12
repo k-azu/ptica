@@ -1,5 +1,5 @@
 import { chartExtension, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor, ExtensionRegistry } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { loadDocument, saveDocument } from "./index.ts";
 

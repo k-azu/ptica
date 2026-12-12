@@ -32,6 +32,7 @@ it("ブラウザ検証は登録を正本とし、テスト本体と対応する"
 it("runs the suites on pinned inputs in CI for every pull request, fetching only those that download", () => {
   const workflow = read(".github/workflows/pinned-inputs.yml");
   expect(workflow).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression in the workflow.
   expect(workflow).toContain("run: pnpm verify ${{ matrix.suite }} ${{ matrix.fetch && '--fetch' || '' }}");
   const entries = [...workflow.matchAll(/- suite: (\S+)(?:\n\s+fetch: (\S+))?/g)].map(([, suite, fetch]) => ({ suite, fetch }));
   expect(entries.map((e) => e.suite).sort()).toEqual([...pinnedInputSuites].sort());
@@ -42,6 +43,7 @@ it("runs the suites on pinned inputs in CI for every pull request, fetching only
 });
 
 it("runs exactly the portable suites in CI using the local entry point", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression in the workflow.
   expect(ci).toContain("run: pnpm verify ${{ matrix.suite }}");
   expect(
     ci

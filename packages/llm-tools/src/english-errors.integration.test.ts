@@ -1,5 +1,5 @@
 import { chartExtension } from "@ptica/extension-chart";
-import { createEmptyDeck, Editor, ExtensionRegistry, points, type TextBody } from "@ptica/extension-office/model";
+import { createEmptyDeck, Editor, points, type TextBody } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { createDeckTools } from "./index.ts";
 

@@ -10,6 +10,7 @@ export class DocumentTitle {
   readonly #indicator: HTMLElement;
   readonly #status: HTMLElement;
   readonly #doc: Document;
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   readonly #rename: ((name: string) => Promise<string | void>) | undefined;
   #title: string;
   #revision = 0;
@@ -20,6 +21,7 @@ export class DocumentTitle {
   #blurPending = false;
   #timer: number | undefined;
   #disposed = false;
+  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   constructor(doc: Document, title: string, rename?: (name: string) => Promise<string | void>) {
     this.#doc = doc;
     this.#rename = rename;

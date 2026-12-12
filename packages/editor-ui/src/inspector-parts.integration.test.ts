@@ -1,9 +1,7 @@
-import { applyOperation } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 import {
   createEmptyDeck,
   createFrame,
-  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -11,7 +9,6 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  Editor,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";

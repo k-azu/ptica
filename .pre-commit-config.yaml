@@ -4,7 +4,7 @@ repos:
     hooks:
       - id: biome
         name: Check formatting and lint of staged files
-        entry: mise exec -- pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched
+        entry: mise exec -- pnpm exec biome check --error-on-warnings --files-ignore-unknown=true --no-errors-on-unmatched
         language: system
         stages: [pre-commit]
         types: [file]
