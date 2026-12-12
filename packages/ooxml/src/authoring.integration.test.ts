@@ -16,6 +16,11 @@ const roundTrip = () => {
   return { deck, data, imported: importPptx(data) };
 };
 const xml = (data: Uint8Array, path: string) => strFromU8(unzipSync(data)[path]!);
+const secondRoundTrip = () => {
+  const { imported } = roundTrip();
+  const again = exportPptx(imported.deck, { resolveAsset: (asset) => imported.images[asset.id]! });
+  return { imported, reimported: importPptx(again.data) };
+};
 
 describe("資料作成の機能の入出力", () => {
   it("同じ入力から同じバイト列を出す", { timeout: HEAVY_TEST_TIMEOUT }, () => {
@@ -92,8 +97,10 @@ describe("資料作成の機能の入出力", () => {
     expect(validateDeck(imported.deck).filter((d) => d.severity === "error")).toEqual([]);
   });
 
-  it("往復した文書を再度出力できる", () => {
-    const { imported } = roundTrip();
-    expect(() => exportPptx(imported.deck, { resolveAsset: (asset) => imported.images[asset.id]! })).not.toThrow();
+  it("exports the imported document again and imports the same document", () => {
+    const { imported, reimported } = secondRoundTrip();
+    expect(reimported.deck).toEqual(imported.deck);
+    expect(reimported.images).toEqual(imported.images);
+    expect(reimported.diagnostics).toEqual(imported.diagnostics);
   });
 });
