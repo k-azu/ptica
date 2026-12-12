@@ -89,13 +89,14 @@ export async function getFontChoices(
 }
 
 /**
- * ブラウザから端末のフォントを取得し、ファミリーごとに別名（フルネーム・PostScript名）をまとめて返す。
- * 結果は extendFontCatalog に渡せる。Local Font Access API に対応したブラウザ（Chrome・Edgeなど）でだけ使え、
- * 利用者の操作（クリックなど）から呼ぶと、ブラウザが許可を求める。編集UIはこの関数を自分では呼ばない。
+ * Gets the local fonts from the browser and returns each family with its other names (full and PostScript names).
+ * The result can be passed to extendFontCatalog. It works only in browsers with the Local Font Access API, such as
+ * Chrome and Edge, and the browser asks for permission when it is called from a user action such as a click. The
+ * editor UI never calls it itself.
  */
 export async function queryLocalFontFamilies(win: Window): Promise<{ family: string; aliases: string[] }[]> {
   const query = (win as FontWindow).queryLocalFonts;
-  if (typeof query !== "function") throw new Error("このブラウザでは端末のフォントを取得できません。");
+  if (typeof query !== "function") throw new Error("This browser cannot list local fonts: the Local Font Access API is unavailable.");
   const families = new Map<string, Set<string>>();
   for (const font of await query.call(win)) {
     const family = font.family.trim();

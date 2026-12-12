@@ -515,7 +515,8 @@ export class SlideCanvas {
   }
   setZoom(value: number | "fit"): void {
     if (this.busy) return;
-    if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4)) throw new Error("倍率は0.1〜4またはfitにしてください");
+    if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
+      throw new Error('The zoom must be between 0.1 and 4, or "fit".');
     this.stopEditing();
     this._pointer.onPointerCancel();
     this._fit = value === "fit";
@@ -1063,7 +1064,7 @@ export class SlideCanvas {
     if (id) {
       const element = locateElement(this.editor.drawingDeck(), id)?.element;
       if (element?.type !== "shape" || !this._options.adjustments?.handles(element).some((handle) => handle.kind === "vertex"))
-        throw new Error("頂点を編集できる図形を選んでください");
+        throw new Error(`The element has no vertices to edit: ${id}`);
     }
     this._vertexId = id;
     this._render();
@@ -1361,9 +1362,9 @@ export class SlideCanvas {
     if (operations.length) this._commit(operations, "文字書式");
   }
 
-  /** 検証済みの資料から、選んだスライドを元の順序で現在位置の直後へコピーする。 */
+  /** Copies the selected slides of a validated document, in their original order, after the current slide. */
   insertSlides(source: CanvasDocumentData, slideIds: string[]): void {
-    if (this._options.designMode) throw new Error("通常のスライド編集画面で追加してください");
+    if (this._options.designMode) throw new Error("Slides cannot be inserted in design mode.");
     if (this._editing?.busy || this._previewId) throw new Error("編集中の入力や提案を確定してから追加してください");
     const result = planSlideImport(
       this.editor.deck,
@@ -1388,9 +1389,9 @@ export class SlideCanvas {
     this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === result.slideIds[0]));
   }
 
-  /** 検証済みのホストの文書を表示する。preserveViewで同じ文書の外部更新を反映する。 */
+  /** Shows a validated document from the host. With preserveView, it applies an external update to the same document. */
   setDocument(editor: Editor, images: ImageStore, options: { preserveView?: boolean } = {}): void {
-    if (this._editing?.busy) throw new Error("IME変換中です");
+    if (this._editing?.busy) throw new Error("Cannot replace the document while text is being composed. Wait until busy is false.");
     const deck = editor.deck;
     if (!options.preserveView) this._documentGeneration++;
     const slideId = this.editor.deck.slides[this._slideIndex]?.id;
@@ -1647,7 +1648,7 @@ export class SlideCanvas {
   }
 
   setViewGuides(guides: Partial<ViewGuides>): void {
-    if (guides.gridSpacing !== undefined && !(guides.gridSpacing > 0)) throw new Error("グリッドの間隔は正の数にしてください");
+    if (guides.gridSpacing !== undefined && !(guides.gridSpacing > 0)) throw new Error("The grid spacing must be a positive number.");
     this._viewGuides = { ...this._viewGuides, ...guides };
     this._updateGrid();
     this._updateRulers();

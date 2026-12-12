@@ -168,7 +168,7 @@ describe("編集用文書へのインポート", () => {
     expect(result.diagnostics).toMatchObject([{ code: "unsupported-element", action: "missing" }]);
     expect(result.deck.slides[0]!.elements[0]).toMatchObject({ frame: { x: 100, y: 200, cx: 1000000, cy: 2000000 } });
   });
-  it("出力要素数・文字数の上限とCore検証エラーを成功にしない", () => {
+  it("fails past the output element and character limits, and on a result that the document model rejects", () => {
     const bytes = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data;
     expect(() => importPptx(bytes, { limits: { elements: 1 } })).toThrow(/output elements/);
     expect(() => importPptx(bytes, { limits: { textCharacters: 1 } })).toThrow(/output characters/);
@@ -178,7 +178,7 @@ describe("編集用文書へのインポート", () => {
           parts["ppt/presentation.xml"] = (parts["ppt/presentation.xml"] as string).replace('cx="12192000"', 'cx="10"');
         }),
       ),
-    ).toThrow(/Core/);
+    ).toThrow(/does not satisfy the document model/);
   });
   it("取り込んだ文書をEditorで編集してUndo・Redoできる", () => {
     const result = importPptx(modified(() => {})),

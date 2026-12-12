@@ -780,7 +780,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
   if (errors.length)
     throw new PptxImportError(
       "invalid-import-result",
-      `変換した文書がCoreの制約を満たしません: ${errors
+      `The converted document does not satisfy the document model: ${errors
         .slice(0, 5)
         .map((d) => `${d.path.join(".")}: ${d.message}`)
         .join(" / ")}`,
