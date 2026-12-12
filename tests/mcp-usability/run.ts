@@ -14,13 +14,23 @@ import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { tasks as allTasks, fixture, grade, humanNote, reportedProposal, type Task } from "./tasks.ts";
+import { asExpected, type Variant, variants } from "./variants.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const callLimit = 24;
 const actorTimeoutMs = 180_000;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-async function trial(browser: Browser, bundle: string, task: Task, actor: Actor, model: string, attempt: number, condition: Condition) {
+async function trial(
+  browser: Browser,
+  bundle: string,
+  task: Task,
+  actor: Actor,
+  model: string,
+  attempt: number,
+  condition: Condition,
+  variant?: string,
+) {
   const instructions = instructionsFor(condition.skill);
   const calls: Call[] = [];
   let actorStarted = 0;
@@ -175,7 +185,7 @@ async function trial(browser: Browser, bundle: string, task: Task, actor: Actor,
         prompts.push({ instructions, request: actorRequest(task, context, condition.language) });
         inputs!.prompt = sha256(prompts);
       }
-      const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition);
+      const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
       if (turn.usage) usage.push(turn.usage);
       return turn.answer;
     };
@@ -318,9 +328,13 @@ const cliVersion = await actorVersion(actor);
 const dirty = !!execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: root, encoding: "utf8" }).trim();
 const browser = await chromium.launch();
 try {
-  const results: (Awaited<ReturnType<typeof trial>> & { attempt: number })[] = [];
-  const jobs = Array.from({ length: repetitions }, (_, i) => tasks.map((task) => ({ task, attempt: i + 1 }))).flat();
-  const order = (r: { task: Task; attempt: number }) => (r.attempt - 1) * tasks.length + tasks.indexOf(r.task);
+  type Result = Awaited<ReturnType<typeof trial>> & { attempt: number; variant?: string; expected?: Variant["expect"] };
+  const results: Result[] = [];
+  // The reference also runs each task's other solutions and mistakes after its main solution.
+  const runs = tasks.flatMap((task) => [undefined, ...(actor === "reference" ? variants[task] : [])].map((variant) => ({ task, variant })));
+  const jobs = Array.from({ length: repetitions }, (_, i) => runs.map((run) => ({ ...run, attempt: i + 1 }))).flat();
+  const order = (r: { task: Task; attempt: number; variant?: string }) =>
+    (r.attempt - 1) * runs.length + runs.findIndex((run) => run.task === r.task && run.variant?.name === r.variant);
   // Write the report after each trial, so that an interrupted run keeps what it measured.
   let writing = Promise.resolve();
   const report = () => {
@@ -339,7 +353,8 @@ try {
       callLimit,
       actorTimeoutMs,
       repetitions,
-      summary: summarize(results),
+      // Variants are checks of the graders, not measurements of the actor.
+      summary: summarize(results.filter((r) => !r.variant)),
       results,
     };
     const text = `${JSON.stringify(body, null, 2)}\n`;
@@ -349,7 +364,7 @@ try {
   const runner: Actor = actor;
   async function worker() {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
-      const { task, attempt } = job;
+      const { task, attempt, variant } = job;
       const result = await trial(
         browser,
         bundle.outputFiles[0]!.text,
@@ -358,11 +373,19 @@ try {
         runner === "reference" ? "" : model,
         attempt,
         condition,
+        variant?.name,
       );
-      results.push({ ...result, attempt });
+      const met = asExpected(result, variant);
+      results.push({ ...result, attempt, ...(variant ? { variant: variant.name, expected: variant.expect, asExpected: met } : {}) });
       await report();
-      console.log(attempt, task, result.status, "issues" in result ? result.issues.join(" ") : result.reason);
-      if (result.status !== "passed") process.exitCode = 1;
+      const detail = "issues" in result ? result.issues.join(" ") : result.reason;
+      console.log(
+        attempt,
+        variant ? `${task}/${variant.name}` : task,
+        result.status,
+        variant && met ? `(expected ${variant.expect})` : detail,
+      );
+      if (!met) process.exitCode = 1;
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
