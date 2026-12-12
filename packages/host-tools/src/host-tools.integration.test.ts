@@ -3,7 +3,7 @@ import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { Editor } from "@ptica/extension-office/app-api";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
-import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { createEmptyDeck, createSlide, points } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -199,6 +199,48 @@ it("propose_imageの誤りは、AIが送っていない編集の番号ではな�
   expect(body.index).toBeUndefined();
   expect(body.error).not.toMatch(/edits\[\d+\]/u);
   expect(body.error).toMatch(/^Cannot apply Place image/u);
+});
+
+it("fits an image into the frame that propose_image receives, as its definition describes", async () => {
+  const { tools } = hostToolDefinitions(reference);
+  const definition = tools.find((t) => t.name === "propose_image")!;
+  const properties = definition.inputSchema.properties as Record<string, { description?: string }>;
+  expect(definition.description).toMatch(/frame is a box in points that the image fits in proportionally/u);
+  expect(definition.description).toMatch(/both width and height to updateContent/u);
+  expect(properties.frame?.description).toMatch(/keeps its proportions/u);
+  expect(properties.mode?.description).toMatch(/cover center-crops/u);
+  // The 200 x 100 px image in a 300 pt square.
+  const frame = { x: 0, y: 0, width: 300, height: 300 };
+  const placed = async (args: Record<string, unknown>) => {
+    const { session, call } = setup();
+    await call("propose_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", id: "pic", frame, ...args });
+    const image = session.tools.pending()[0]!.proposal.preview!.slides[0]!.elements.find((el) => el.id === "pic");
+    if (image?.type !== "image") throw new Error("Expected the placed image.");
+    return { image, session, call };
+  };
+  const contain = await placed({});
+  expect(contain.image.frame).toMatchObject({ x: 0, y: points(75), cx: points(300), cy: points(150) });
+  expect(contain.image.crop).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
+  const cover = await placed({ mode: "cover" });
+  expect(cover.image.frame).toMatchObject({ x: 0, y: 0, cx: points(300), cy: points(300) });
+  expect(cover.image.crop).toEqual({ left: 25000, top: 0, right: 25000, bottom: 0 });
+  // updateContent keeps the proportions when given one dimension, and sets both when given both.
+  const proposalId = contain.session.tools.pending()[0]!.id;
+  await contain.call("propose_edits", {
+    baseVersion: 0,
+    proposalId,
+    label: "Square image",
+    edits: [{ type: "updateContent", elementId: "pic", y: 0, height: 300 }],
+  });
+  const resized = () => contain.session.tools.pending()[0]!.proposal.preview!.slides[0]!.elements.find((el) => el.id === "pic")!.frame;
+  expect(resized()).toMatchObject({ y: 0, cx: points(600), cy: points(300) });
+  await contain.call("propose_edits", {
+    baseVersion: 0,
+    proposalId: contain.session.tools.pending()[0]!.id,
+    label: "Square image",
+    edits: [{ type: "updateContent", elementId: "pic", width: 300, height: 300 }],
+  });
+  expect(resized()).toMatchObject({ y: 0, cx: points(300), cy: points(300) });
 });
 
 it("画像の取り込み後に画面への通知が失敗しても、提案の画像は破棄しない", async () => {

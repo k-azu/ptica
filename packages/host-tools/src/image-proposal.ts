@@ -11,7 +11,12 @@ const imageFields = {
   id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" })),
   label: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
   proposalId: Type.Optional(Type.String()),
-  mode: Type.Optional(Type.Enum(["contain", "cover"])),
+  mode: Type.Optional(
+    Type.Enum(["contain", "cover"], {
+      description:
+        "How the image fills frame when crop is omitted. contain shows the whole image (default). cover center-crops it to fill the frame.",
+    }),
+  ),
   crop: Type.Optional(
     Type.Object(
       {
@@ -35,7 +40,11 @@ const imageFields = {
         width: Type.Number({ exclusiveMinimum: 0, maximum: 4032 }),
         height: Type.Number({ exclusiveMinimum: 0, maximum: 4032 }),
       },
-      { additionalProperties: false },
+      {
+        additionalProperties: false,
+        description:
+          "Box in points for the image. The image keeps its proportions, so with contain it is centered in the box and may be smaller in one direction.",
+      },
     ),
   ),
 };
@@ -47,7 +56,7 @@ export const ProposeImageInput = Type.Object({ document: Type.String(), ...image
 export const proposeImageTool = {
   name: "propose_image",
   description:
-    "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame uses points and defaults to a centered proportional fit. crop selects a region in original pixels. Supply proposalId to revise a pending proposal. Files are saved on approval.",
+    "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
   inputSchema: publicSchema(ProposeImageInput),
 };
 
