@@ -1,6 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
+import {
+  INTERNAL_DECLARATION_EXCEPTIONS,
+  internalDeclarationReferences,
+  publicApi,
+  SUBPATH_AUDIENCE,
+  subpathEntries,
+} from "../../tools/public-api.ts";
 
 it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
   const api = publicApi();
@@ -46,3 +53,15 @@ it("publishes every entry point that a package exports from its source", () => {
     expect(Object.keys(manifest.publishConfig.exports).sort(), manifest.name).toEqual(Object.keys(manifest.exports).sort());
   }
 });
+
+// It builds the declarations first. After the typecheck step of pnpm check they are up to date and the build takes under a
+// second, but in a fresh worktree it takes about 20 seconds, so give it room.
+it("keeps internal entry points out of the declarations of app and extension entries", () => {
+  execFileSync("pnpm", ["exec", "tsc", "-b"], { stdio: "pipe" });
+  const allowed = Object.entries(INTERNAL_DECLARATION_EXCEPTIONS).flatMap(([name, files]) =>
+    files.map((file) => `packages/${name}/dist/${file}.d.ts: @ptica/core/engine`),
+  );
+  const found = internalDeclarationReferences();
+  expect(found.filter((line) => !allowed.includes(line))).toEqual([]);
+  expect(allowed.filter((line) => !found.includes(line))).toEqual([]);
+}, 180_000);
