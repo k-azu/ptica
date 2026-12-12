@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { internalDeclarationReferences, publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
+import { internalDeclarationReferences, MAIN_ENTRY_AUDIENCE, publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
 
 it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
   const api = publicApi();
@@ -26,6 +26,8 @@ it("公開する全てのサブパスに利用者を決めている", () => {
   expect(paths).toContain("@ptica/renderer/adapter");
   expect(paths.filter((path) => !(path in SUBPATH_AUDIENCE))).toEqual([]);
   expect(Object.keys(SUBPATH_AUDIENCE).filter((path) => !paths.includes(path))).toEqual([]);
+  const api = publicApi();
+  expect(Object.keys(MAIN_ENTRY_AUDIENCE).filter((name) => !(name in api))).toEqual([]);
 });
 
 it("offers the same application API through @ptica/core and the Office model, and more to extensions", () => {

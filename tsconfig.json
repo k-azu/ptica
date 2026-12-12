@@ -5,6 +5,9 @@
       "path": "packages/drawingml"
     },
     {
+      "path": "packages/zip"
+    },
+    {
       "path": "packages/core"
     },
     {
