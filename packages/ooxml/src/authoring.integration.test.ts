@@ -27,7 +27,11 @@ const withoutTemplateTextBoxes = (deck: Deck): Deck => {
     ...surface,
     elements: surface.elements.map((el) => (el.type === "shape" ? { ...el, textBox: false } : el)),
   });
-  return { ...deck, masters: deck.masters?.map(strip), masterLayouts: deck.masterLayouts?.map(strip) };
+  return {
+    ...deck,
+    ...(deck.masters && { masters: deck.masters.map(strip) }),
+    ...(deck.masterLayouts && { masterLayouts: deck.masterLayouts.map(strip) }),
+  };
 };
 
 describe("資料作成の機能の入出力", () => {
