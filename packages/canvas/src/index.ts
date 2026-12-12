@@ -9,6 +9,7 @@ export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFont
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export {
+  type CanvasChange,
   type CanvasChrome,
   type CanvasDrawingContext,
   type CanvasProposal,
