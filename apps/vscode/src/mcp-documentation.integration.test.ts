@@ -1,4 +1,5 @@
-import { createEmptyDeck, Editor } from "@ptica/extension-office/model";
+import { Editor } from "@ptica/extension-office/app-api";
+import { createEmptyDeck } from "@ptica/extension-office/model";
 import { hostToolDefinitions } from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";

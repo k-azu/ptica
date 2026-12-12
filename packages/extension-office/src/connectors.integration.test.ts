@@ -1,5 +1,6 @@
 import { duplicateSlide, isLineGeometry, lineConnectionSites, moveLineEnd, PRESET_NAMES } from "@ptica/core/engine";
 import { expect, it } from "vitest";
+import { lineEndpoints } from "./app-api.ts";
 import {
   addConnector,
   createEmptyDeck,
@@ -8,7 +9,6 @@ import {
   createShape,
   createSlide,
   Editor,
-  lineEndpoints,
   moveBy,
   moveShapeAdjustment,
   type ShapeElement,

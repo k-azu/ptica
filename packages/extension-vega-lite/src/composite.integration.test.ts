@@ -1,12 +1,5 @@
-import {
-  type CustomElement,
-  createDeck,
-  createFrame,
-  createSlide,
-  Editor,
-  type JsonValue,
-  locateElement,
-} from "@ptica/extension-office/model";
+import { locateElement } from "@ptica/extension-office/app-api";
+import { type CustomElement, createDeck, createFrame, createSlide, Editor, type JsonValue } from "@ptica/extension-office/model";
 import type { CustomRenderContext } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { View } from "vega";

@@ -1,4 +1,5 @@
-import { type JsonValue, sameJson } from "@ptica/core";
+import type { JsonValue } from "@ptica/core";
+import { sameJson } from "@ptica/core/app-api";
 import type { View } from "vega";
 import { varName } from "vega-lite";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";

@@ -58,6 +58,7 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/editor-ui/office": "app",
   "@ptica/extension-office/canvas": "app",
   "@ptica/extension-office/document": "app",
+  "@ptica/extension-office/app-api": "extension",
   "@ptica/extension-office/model": "app",
   "@ptica/extension-office/pptx": "app",
   "@ptica/extension-office/renderer": "app",
@@ -79,61 +80,6 @@ export function subpathEntries(): [string, string][] {
       .map(([path, file]): [string, string] => [`@ptica/${name}/${path.slice(2)}`, join(dir, file as string)]);
   });
 }
-
-/**
- * The dist declaration files of app and extension entries that still import @ptica/core/engine, by package. Most of the
- * names they import are exported under the same name by @ptica/core/app-api, but switching them waits for a decision
- * (PaintEdit, SnapGuide, TableBorderTarget and TextFormat are on no public entry). Remove a file once its declarations
- * import only public entries. The test fails on a new file and on a file that no longer needs its exception.
- */
-export const INTERNAL_DECLARATION_EXCEPTIONS: Record<string, string[]> = {
-  canvas: [
-    "canvas-find",
-    "canvas-internals",
-    "clipboard",
-    "document-codec",
-    "document-editor",
-    "fonts",
-    "image-file",
-    "plugins",
-    "slide-canvas",
-  ],
-  "editor-ui": ["color-picker", "standard-editor"],
-  "extension-chart": ["chart"],
-  "extension-office": ["index", "model"],
-  "extension-smartart": ["binding", "smartart", "smartart-layout"],
-  interaction: ["drag", "handles", "selection", "shape-adjustments"],
-  "llm-tools": ["definitions", "design-content", "fit-text", "layout", "proposal-session", "read-view", "tools", "update-layout"],
-  ooxml: [
-    "basic",
-    "basic-drawing",
-    "export",
-    "exporters",
-    "graphic-frames",
-    "import/chart",
-    "import/convert",
-    "import/diagnostics",
-    "import/element-readers",
-    "import/graphic-frames",
-    "import/styles",
-    "slide",
-    "templates",
-  ],
-  renderer: [
-    "custom",
-    "custom-static",
-    "export",
-    "gradient-fill",
-    "pdf",
-    "print",
-    "render",
-    "style",
-    "table-measure",
-    "text-layout",
-    "text-measure",
-  ],
-  "text-editor": ["clipboard-html", "text-editing"],
-};
 
 /**
  * Where the declarations of app and extension entries import an internal entry, as "file: specifier" lines. It reads the

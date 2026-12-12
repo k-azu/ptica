@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // LLM の応答を偽物にして、tool use のループと、提案のプレビュー・承認の流れを確かめる。
 // API ごとの変換（src/server/）は server/*.test.ts で確かめる。
+
+import { locateElement } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -9,7 +11,6 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-  locateElement,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { beforeEach, describe, expect, it } from "vitest";

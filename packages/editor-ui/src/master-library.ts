@@ -1,5 +1,6 @@
 import { ContextMenu, type MenuItem } from "@ptica/canvas";
 import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@ptica/core/engine";
+import { sameJson } from "@ptica/extension-office/app-api";
 import type { DocumentData } from "@ptica/extension-office/document";
 import {
   addStandardMaster,
@@ -12,7 +13,6 @@ import {
   masterPlaceholder,
   type Operation,
   type SlideMaster,
-  sameJson,
   setDefaultMasterLayout,
   upsertMasterLayout,
   upsertSlideMaster,

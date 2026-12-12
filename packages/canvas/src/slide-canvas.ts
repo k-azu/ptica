@@ -1,4 +1,5 @@
-import { isElementVisible, type Slide, sameJson, slideTheme } from "@ptica/core/engine";
+import { type Slide, sameJson, slideTheme } from "@ptica/core/app-api";
+import { isElementVisible } from "@ptica/core/engine";
 import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
 import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
@@ -28,23 +29,17 @@ import {
   type ImageAsset,
   type ImageElement,
   inspectSlide,
-  isLineGeometry,
   locateElement,
-  mapTextColor,
   moveBy,
-  nextSlideSelection,
   type Operation,
   OperationError,
   type Paragraph,
   type Proposal,
   points,
-  resolvePosition,
   type ShapeElement,
   type SlideElement,
   setParagraphStyle,
-  setTableBorders,
   setTextStyle,
-  shapeTextRect,
   type TableBorder,
   type TableBorderTarget,
   type TableCell,
@@ -54,10 +49,18 @@ import {
   type TextFormat,
   type TextStylePatch,
   type TextTarget,
-  textFormat,
   textLength as textLengthOf,
   validateDeck,
   validateOperations,
+} from "@ptica/core/app-api";
+import {
+  isLineGeometry,
+  mapTextColor,
+  nextSlideSelection,
+  resolvePosition,
+  setTableBorders,
+  shapeTextRect,
+  textFormat,
   visualBounds,
   wholeTableRange,
 } from "@ptica/core/engine";

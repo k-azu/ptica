@@ -20,18 +20,12 @@ import {
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import {
-  Editor as BasicEditor,
-  duplicateSlides,
-  type FontCheckOptions,
-  moveSlides,
-  resolvePosition,
-  slideMoveTargets,
-  styleAt,
-} from "@ptica/core/engine";
+import { Editor as BasicEditor, duplicateSlides, type FontCheckOptions, moveSlides } from "@ptica/core/app-api";
+import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import type { DocumentData } from "@ptica/extension-office/document";
-import { addSlide, type Deck, duplicateElements, getTextBody, locateElement, type Operation } from "@ptica/extension-office/model";
+import { addSlide, type Deck, duplicateElements, type Operation } from "@ptica/extension-office/model";
 import { ColorPicker } from "./color-picker.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";

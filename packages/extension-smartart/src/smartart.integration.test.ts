@@ -1,4 +1,5 @@
 import type { SmartArtCompositeLayout } from "@ptica/drawingml/diagram";
+import { Editor } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -9,7 +10,6 @@ import {
   createTextBox,
   createTextRun,
   duplicateElements,
-  Editor,
   type GroupElement,
   moveBy,
   setPlainText,

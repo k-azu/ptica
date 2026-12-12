@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
+import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import {
   createDeck,
   createFrame,
@@ -10,8 +11,6 @@ import {
   createTextBox,
   createTextRun,
   Editor,
-  getTextBody,
-  locateElement,
   points,
   type ShapeElement,
   setParagraphStyle,

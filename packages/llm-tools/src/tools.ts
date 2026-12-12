@@ -13,7 +13,6 @@ import {
   applyMasterLayout,
   applyOperation,
   applyTablePreset,
-  attachedFrame,
   type Conflict,
   changeTableAxis,
   checkFonts,
@@ -26,22 +25,18 @@ import {
   deleteMasterLayout,
   deleteSection,
   deleteSlideMaster,
-  deriveTextBoxLayout,
   distribute,
   distributeTableAxis,
   duplicateSlide,
   type Editor,
   type ExtensionRegistry,
-  emptyChanges,
   type FontCheckOptions,
   type Frame,
   findText,
   fitImage,
   groupElements,
   type ImageAsset,
-  imageSource,
   locateElement,
-  mergeChanges,
   mergeTableCells,
   moveBy,
   moveSection,
@@ -73,12 +68,12 @@ import {
   type TextBody,
   type TextExtent,
   TextRangeError,
-  tableCellsInRange,
   ungroupElements,
   upsertMasterLayout,
   upsertSlideMaster,
   validateOperations,
-} from "@ptica/core/engine";
+} from "@ptica/core/app-api";
+import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeChanges, tableCellsInRange } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
 import { type Static, type TSchema, Type } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";

@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { lineConnectionSites } from "../../../packages/core/src/index.ts";
+import { connectorPathPoints, lineEndpoints } from "../../../packages/extension-office/src/app-api.ts";
 import {
-  connectorPathPoints,
   createEmptyDeck,
   createFrame,
   createGroup,
   createLine,
   createShape,
   createSlide,
-  lineEndpoints,
   points,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
