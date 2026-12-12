@@ -99,8 +99,9 @@ function requireTable(deck: Deck, id: string): TableElement {
 }
 
 /**
- * 変わった属性だけを設定する。行高の調整がセルの配列を書き換えないので、提案の載せ直しでは
- * セルの本文の編集と競合しない（セルの配列の変更は、同じ表へのすべての編集と競合する）。
+ * Sets only the properties that change. Resizing a row or column leaves the cell array alone, so on rebase it does not
+ * conflict with edits to cell text (a change to the cell array conflicts with every edit to the same table). The cells are
+ * compared in reading order, so a table whose stored order differs keeps that order until its cells really change.
  */
 function update(
   table: TableElement,
@@ -112,11 +113,12 @@ function update(
 ): Operation[] {
   const oldColumns = new Map(table.columns.map((c) => [c.id, c]));
   const oldRows = new Map(table.rows.map((r) => [r.id, r]));
-  const sorted = cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
+  const byPosition = (a: TableCell, b: TableCell) => a.row - b.row || a.column - b.column;
+  const sorted = cells.toSorted(byPosition);
   const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value, i) => value === b[i]);
   const frame = { ...table.frame, cx: columnWidths.reduce((a, b) => a + b, 0), cy: rowHeights.reduce((a, b) => a + b, 0) };
   const props: SettableElementProps = {
-    ...(same(sorted, table.cells) ? {} : { cells: sorted }),
+    ...(same(sorted, table.cells.toSorted(byPosition)) ? {} : { cells: sorted }),
     ...(same(
       columnWidths,
       table.columns.map((c) => c.width),
