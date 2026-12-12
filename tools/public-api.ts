@@ -7,6 +7,7 @@ import { dirname, join, posix } from "node:path";
 import { importSpecifiers } from "./dependency-policy.ts";
 
 const PACKAGES = [
+  "zip",
   "core",
   "sdk",
   "drawingml",
@@ -68,6 +69,21 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-vega-lite/renderer": "app",
   "@ptica/extension-vega-lite/ui": "app",
 };
+
+/**
+ * Who a package's main entry is for, when it is not for applications. The audiences mean the same as above.
+ * @ptica/zip holds the ZIP checks that @ptica/document and @ptica/ooxml share.
+ */
+export const MAIN_ENTRY_AUDIENCE: Record<string, Audience> = {
+  "@ptica/zip": "internal",
+};
+
+/** The internal entry points: subpaths and main entries. */
+export function internalEntries(): string[] {
+  return Object.entries({ ...SUBPATH_AUDIENCE, ...MAIN_ENTRY_AUDIENCE }).flatMap(([path, audience]) =>
+    audience === "internal" ? [path] : [],
+  );
+}
 
 /** package.json の exports のうち、コードのサブパス（"." と、CSS・JSON Schema以外）と、その入口のファイル。 */
 export function subpathEntries(): [string, string][] {
@@ -142,7 +158,7 @@ export const INTERNAL_DECLARATION_EXCEPTIONS: Record<string, string[]> = {
  * entries are not followed.
  */
 export function internalDeclarationReferences(): string[] {
-  const internal = new Set(Object.entries(SUBPATH_AUDIENCE).flatMap(([path, audience]) => (audience === "internal" ? [path] : [])));
+  const internal = new Set(internalEntries());
   const found = new Set<string>();
   const seen = new Set<string>();
   const visit = (file: string): void => {

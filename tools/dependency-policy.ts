@@ -150,8 +150,8 @@ const EXTENSION_FREE = [
   "@ptica/llm-tools",
   "@ptica/sdk",
 ];
-// 最下層。core は drawingml だけに依存し、drawingml はワークスペースのどこにも依存しない。
-const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/core": ["@ptica/drawingml"] };
+// The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
+const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
 // The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
@@ -244,7 +244,7 @@ export function dependencyViolations(
 export function internalEntryImports(packages: WorkspacePackage[], edges: ImportEdge[], internal: readonly string[]): string[] {
   const files = new Map(
     internal.flatMap((specifier) => {
-      const owner = packages.find((pkg) => specifier.startsWith(`${pkg.name}/`));
+      const owner = packages.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`));
       const file = owner?.exports.get(`.${specifier.slice(owner.name.length)}`);
       return file ? [[file, specifier] as const] : [];
     }),

@@ -1,0 +1,26 @@
+{
+  "name": "@ptica/zip",
+  "version": "0.0.0",
+  "description": "Read ZIP archives with checks against malformed and oversized input, for the document and PPTX readers",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "fflate": "0.8.3"
+  }
+}
