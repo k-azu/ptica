@@ -1,4 +1,4 @@
-import type { Diagnostic } from "@ptica/core/engine";
+import type { Diagnostic } from "@ptica/core/app-api";
 
 /**
  * Export refused the document. Each diagnostic names the cause, and its path names the element when one element is
