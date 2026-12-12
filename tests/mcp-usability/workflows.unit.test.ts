@@ -13,7 +13,7 @@ import {
   tableCellAt,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
+import { type Call, protocolIssues, reviewProposal, summarize, wilsonInterval } from "./results.ts";
 import { fixture, grade } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
@@ -109,7 +109,15 @@ it("requires the approved rename, its render and a later pending proposal in tha
 it("keeps infrastructure failures out of success and effort denominators", () => {
   const results = summarize([
     { task: "precise-cell", status: "passed", firstPassingCall: 3, editItems: 5, helpBytes: 0, calls: [1, 2, 3, 4] },
-    { task: "precise-cell", status: "failed", firstPassingCall: 2, reportedProposal: null, unexpectedToolErrors: 2, calls: [1, 2] },
+    {
+      task: "precise-cell",
+      status: "failed",
+      firstPassingCall: 2,
+      reportedProposal: null,
+      unexpectedToolErrors: 2,
+      graderErrors: 1,
+      calls: [1, 2],
+    },
     { task: "precise-cell", status: "infrastructure-error", calls: [] },
     { task: "select-document", status: "infrastructure-error", calls: [] },
   ]);
@@ -121,13 +129,22 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
     passed: 1,
     failed: 1,
     passRate: 0.5,
+    passRateInterval: wilsonInterval(1, 2),
     medianCalls: 3,
     medianEditItems: 5,
     medianHelpBytes: 0,
     unexpectedToolErrors: 2,
+    graderErrors: 1,
     medianFirstPassingCallOnSuccess: 3,
   });
-  expect(results[1]).toMatchObject({ evaluated: 0, infrastructureErrors: 1, passRate: null, medianCalls: null });
+  expect(results[1]).toMatchObject({ evaluated: 0, infrastructureErrors: 1, passRate: null, passRateInterval: null, medianCalls: null });
+});
+it("bounds the pass rate with the 95% Wilson interval, which is wide for a few trials", () => {
+  const close = (interval: [number, number] | null) => interval?.map((bound) => bound.toFixed(4));
+  expect(close(wilsonInterval(8, 10))).toEqual(["0.4902", "0.9433"]);
+  expect(close(wilsonInterval(10, 10))).toEqual(["0.7225", "1.0000"]);
+  expect(close(wilsonInterval(0, 1))).toEqual(["0.0000", "0.7935"]);
+  expect(wilsonInterval(0, 0)).toBeNull();
 });
 
 it("grades the reviewable proposal independently of final-line formatting", () => {

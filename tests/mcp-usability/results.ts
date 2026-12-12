@@ -7,6 +7,7 @@ type Trial = {
   firstPassingCall?: number | null;
   reportedProposal?: string | null;
   unexpectedToolErrors?: number;
+  graderErrors?: number;
   editItems?: number;
   helpBytes?: number;
   calls: unknown[];
@@ -17,6 +18,16 @@ function median(values: number[]) {
   const mid = Math.floor(values.length / 2);
   return values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
 }
+/** The 95% Wilson score interval for a pass rate, which stays inside [0, 1] and is meaningful for a few trials. */
+export function wilsonInterval(passed: number, trials: number): [number, number] | null {
+  if (!trials) return null;
+  const z = 1.959963984540054;
+  const p = passed / trials;
+  const center = (p + (z * z) / (2 * trials)) / (1 + (z * z) / trials);
+  const half = (z / (1 + (z * z) / trials)) * Math.sqrt((p * (1 - p)) / trials + (z * z) / (4 * trials * trials));
+  return [Math.max(0, center - half), Math.min(1, center + half)];
+}
+
 export function summarize(results: Trial[]) {
   return Array.from(new Set(results.map((r) => r.task)), (task) => {
     const attempts = results.filter((r) => r.task === task);
@@ -33,11 +44,13 @@ export function summarize(results: Trial[]) {
       failed: measured.length - passed.length,
       infrastructureErrors: attempts.length - measured.length,
       passRate: measured.length ? passed.length / measured.length : null,
+      passRateInterval: wilsonInterval(passed.length, measured.length),
       medianCalls: median(measured.map((r) => r.calls.length)),
       medianEditItems: median(measured.flatMap((r) => (r.editItems === undefined ? [] : [r.editItems]))),
       medianHelpBytes: median(measured.flatMap((r) => (r.helpBytes === undefined ? [] : [r.helpBytes]))),
       medianFirstPassingCallOnSuccess: median(passed.flatMap((r) => (r.firstPassingCall ? [r.firstPassingCall] : []))),
       unexpectedToolErrors: measured.reduce((n, r) => n + (r.unexpectedToolErrors ?? 0), 0),
+      graderErrors: measured.reduce((n, r) => n + (r.graderErrors ?? 0), 0),
     };
   });
 }
