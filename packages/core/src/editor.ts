@@ -350,7 +350,7 @@ export class Editor {
     const invalid = validateOperations(input.operations, this.validation);
     if (invalid.length) return { ok: false, errors: invalid };
     input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
-    const applied = this.#applyAll(this.#deck, input.operations, true);
+    const applied = this.#applyAll(this.#deck, input.operations, "edit");
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck))
@@ -383,7 +383,7 @@ export class Editor {
     this.#assertOutsideHook();
     const entry = this.#undo.pop();
     if (!entry) return null;
-    const applied = this.#applyAll(this.#deck, entry.inverse);
+    const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
     const result = applied.ok ? this.#commit(applied, "undo", entry.origin) : applied;
     if (!result.ok) {
       this.#undo.push(entry);
@@ -398,7 +398,7 @@ export class Editor {
     this.#assertOutsideHook();
     const entry = this.#redo.pop();
     if (!entry) return null;
-    const applied = this.#applyAll(this.#deck, entry.forward);
+    const applied = this.#applyAll(this.#deck, entry.forward, "replay");
     const result = applied.ok ? this.#commit(applied, "redo", entry.origin) : applied;
     if (!result.ok) {
       this.#redo.push(entry);
@@ -436,7 +436,7 @@ export class Editor {
     }
     const rebased = rebase(input.operations, concurrent, this.#deck);
     if (!rebased.ok) return { ...base, conflicts: rebased.conflicts };
-    const applied = this.#applyAll(this.#deck, rebased.operations, true);
+    const applied = this.#applyAll(this.#deck, rebased.operations, "edit");
     if (!applied.ok) return { ...base, errors: applied.errors };
     const checked = this.#check(applied, "proposal", input.origin ?? "llm");
     if (checked.some((d) => d.severity === "error")) return { ...base, errors: checked.filter((d) => d.severity === "error") };
@@ -549,10 +549,16 @@ export class Editor {
     return this.#log.filter((e) => e.version > version).flatMap((e) => e.operations);
   }
 
+  /**
+   * Apply operations and what they imply. "edit" runs the built-in rules (sections, layouts, image attachments,
+   * connectors, page numbers, header and footer) and then the derive hooks. "derived" runs only the built-in rules, for
+   * the operations the hooks returned. "replay" applies the operations alone: undo and redo replay a history entry,
+   * which already holds what the rules and hooks added, so that the document returns to exactly its earlier state.
+   */
   #applyAll(
     deck: Deck,
     operations: Operation[],
-    derive = false,
+    mode: "edit" | "derived" | "replay",
   ):
     | { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] }
     | { ok: false; errors: Diagnostic[] } {
@@ -572,38 +578,39 @@ export class Editor {
       }
     }
     let layoutChanges = changes;
-    try {
-      for (const op of [...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]) {
-        const result = applyOperation(next, op);
-        next = result.deck;
-        changes = mergeChanges(changes, result.changes);
-        committed.push({ op, inverse: result.inverse });
+    if (mode !== "replay")
+      try {
+        for (const op of [...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]) {
+          const result = applyOperation(next, op);
+          next = result.deck;
+          changes = mergeChanges(changes, result.changes);
+          committed.push({ op, inverse: result.inverse });
+        }
+        // 画像に結び付けた囲みを先に動かし、その囲みにつないだ線も同じ編集で追従させる。
+        for (const op of attachmentOperations(deck, next, changes.slides)) {
+          const result = applyOperation(next, op);
+          next = result.deck;
+          changes = mergeChanges(changes, result.changes);
+          committed.push({ op, inverse: result.inverse });
+        }
+        for (const op of connectionOperations(deck, next, changes.slides)) {
+          const result = applyOperation(next, op);
+          next = result.deck;
+          changes = mergeChanges(changes, result.changes);
+          committed.push({ op, inverse: result.inverse });
+        }
+        layoutChanges = changes;
+        for (const op of [...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]) {
+          const result = applyOperation(next, op);
+          next = result.deck;
+          changes = mergeChanges(changes, result.changes);
+          committed.push({ op, inverse: result.inverse });
+        }
+      } catch (error) {
+        // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
+        if (!(error instanceof OperationError)) throw error;
+        return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
       }
-      // 画像に結び付けた囲みを先に動かし、その囲みにつないだ線も同じ編集で追従させる。
-      for (const op of attachmentOperations(deck, next, changes.slides)) {
-        const result = applyOperation(next, op);
-        next = result.deck;
-        changes = mergeChanges(changes, result.changes);
-        committed.push({ op, inverse: result.inverse });
-      }
-      for (const op of connectionOperations(deck, next, changes.slides)) {
-        const result = applyOperation(next, op);
-        next = result.deck;
-        changes = mergeChanges(changes, result.changes);
-        committed.push({ op, inverse: result.inverse });
-      }
-      layoutChanges = changes;
-      for (const op of [...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]) {
-        const result = applyOperation(next, op);
-        next = result.deck;
-        changes = mergeChanges(changes, result.changes);
-        committed.push({ op, inverse: result.inverse });
-      }
-    } catch (error) {
-      // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
-      if (!(error instanceof OperationError)) throw error;
-      return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
-    }
     // 前の版は検証済みなので、文書全体の値が変わっていなければ、変わったスライドだけのスキーマを調べれば足りる。
     // 並べ替えだけなら、検証済みのスライドと共通設定はそのままなので再検証は不要。
     const diagnostics = changes.orderOnly
@@ -617,7 +624,7 @@ export class Editor {
     diagnostics.push(...this.extensions.check(deck, next, operations));
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length) return { ok: false, errors };
-    if (derive && this.#deriveOperations) {
+    if (mode === "edit" && this.#deriveOperations) {
       let extra: Operation[];
       try {
         // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
@@ -639,7 +646,7 @@ export class Editor {
         };
       }
       if (extra.length) {
-        const result = this.#applyAll(next, extra);
+        const result = this.#applyAll(next, extra, "derived");
         if (!result.ok) return result;
         return {
           ...result,

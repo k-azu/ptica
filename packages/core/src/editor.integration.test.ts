@@ -13,6 +13,7 @@ import {
   createEmptyDeck,
   createFrame,
   createGroup,
+  createLine,
   createParagraph,
   createShape,
   createSlide,
@@ -1210,4 +1211,37 @@ it("本文端余白の省略・明示false・trueを図形と表セルでUndo/Re
       expect(editor.deck).toStrictEqual(states[i]);
     }
   }
+});
+
+describe("undo and redo replay the recorded operations", () => {
+  // Validation allows a connector end 1 EMU off its target's connection point, as an imported file can have. An edit on
+  // the slide snaps it, and that snap is part of the edit's undo step.
+  function deckWithLooseConnector() {
+    const deck = createEmptyDeck();
+    deck.slides.push(
+      createSlide("s", [
+        createShape("a", "rect", createFrame(0, 0, 1000000, 1000000)),
+        createShape("b", "rect", createFrame(3000000, 0, 1000000, 1000000)),
+        createLine(
+          "c",
+          { x: 1000000, y: 500000 },
+          { x: 3000001, y: 500000 },
+          { connections: { start: { elementId: "a", side: "right" }, end: { elementId: "b", side: "left" } } },
+        ),
+      ]),
+    );
+    return deck;
+  }
+
+  it("returns to the document before an edit whose built-in follow-up changed a connector", () => {
+    const editor = new Editor(deckWithLooseConnector());
+    const before = editor.deck;
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "A" } }] }).ok).toBe(true);
+    const after = editor.deck;
+    expect(after.slides[0]!.elements[2]!.frame.cx).toBe(2000000);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(before);
+    expect(editor.redo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(after);
+  });
 });
