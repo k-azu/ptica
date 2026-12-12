@@ -145,29 +145,9 @@ export interface ViewGuides {
  * 周辺UIの状態はCanvasに持たせず、必要な通知と呼び出しだけをここで受け渡す。
  */
 export interface CanvasChrome {
-  openShapeGallery?(): void;
-  openFormatPanel?(): void;
-  openSlideSettings?(section?: "page-numbering"): void;
-  /** 提案の差分を表示する直前に呼ぶ。 */
-  showProposals?(): void;
-  /** 描き直しの前に、開いている周辺UIの浮動部品を閉じる。 */
-  closePopups?(): void;
-  /** 文書の入れ替えの途中で、進行中の周辺UIの操作を止める。 */
-  cancelInteractions?(): void;
-  /** 文書を入れ替えた後、描き直す前に呼ぶ。 */
-  documentReplaced?(change: { preserveView: boolean; imagesChanged: boolean }): void;
-  /** ホイールなどで倍率が変わった。 */
-  zoomChanged?(zoom: number): void;
   focusSlideList?(): void;
   /** 周辺UIがキー操作を処理したらtrueを返す。 */
   handleKey?(event: KeyboardEvent, key: string, mod: boolean): boolean;
-  /** 描き直しの完了後に呼ぶ。 */
-  rendered?(): void;
-  /** 倍率や余白の配置が変わった後に呼ぶ。 */
-  layoutChanged?(): void;
-  /** 編集領域の下に空けておく高さ（px）。 */
-  bottomInset?(): number;
-  showNotes?(): void;
 }
 
 /**
@@ -178,8 +158,27 @@ export interface CanvasChrome {
  *   change that ends it.
  * - text-selection: the selection in the text being edited changed.
  * - state: other state that a host may show changed, such as the format brush.
+ * - layout: the zoom or the space around the slide changed without drawing it again, so the slide moved on the screen.
+ * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
+ *   selection; imagesChanged means that image bytes changed. A view change follows.
+ * - proposal: the canvas started showing the proposal with this id in place of the document. A view change follows.
+ * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
+ *   slide, which the canvas does not show.
  */
-export type CanvasChange = { kind: "view"; orderOnly: boolean; dragging: boolean } | { kind: "text-selection" } | { kind: "state" };
+export type CanvasChange =
+  | { kind: "view"; orderOnly: boolean; dragging: boolean }
+  | { kind: "text-selection" }
+  | { kind: "state" }
+  | { kind: "layout" }
+  | { kind: "replace"; preserveView: boolean; imagesChanged: boolean }
+  | { kind: "proposal"; id: string }
+  | { kind: "find-match"; notes: boolean };
+
+/** Space, in CSS px, that host UI covers at an edge of the canvas surface. */
+export interface CanvasViewportInsets {
+  /** The canvas adds this much space below the slide, so that the bottom of the slide can scroll out from under it. */
+  bottom?: number;
+}
 
 /** Canvasに表示する提案。承認と破棄は提案の持ち主が行う。 */
 export interface CanvasProposal {
@@ -332,6 +331,7 @@ export class SlideCanvas {
       options,
       translate: this._translate,
       chrome: () => this._chrome,
+      notify: (change) => this._notify(change),
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       render: (orderOnly) => this._render(orderOnly),
       el: (tag, className) => this._el(tag, className),
@@ -519,6 +519,15 @@ export class SlideCanvas {
       );
     this._layoutCanvas();
   }
+  /** Leave room for host UI that covers the canvas surface. The canvas keeps the insets until they are set again. */
+  setViewportInsets(insets: CanvasViewportInsets): void {
+    if (insets.bottom !== undefined && !(Number.isFinite(insets.bottom) && insets.bottom >= 0))
+      throw new Error("A viewport inset must be a finite number of pixels, zero or more.");
+    this._insets = { ...insets };
+    this._layoutCanvas();
+  }
+  private _insets: CanvasViewportInsets = {};
+
   setZoom(value: number | "fit"): void {
     if (this.busy) return;
     if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
@@ -528,7 +537,6 @@ export class SlideCanvas {
     this._fit = value === "fit";
     if (typeof value === "number") this._zoom = value;
     this._fitCanvas();
-    this._chrome.zoomChanged?.(this._zoom);
   }
 
   /** 外部UIはこの状態を購読し、DOMのクラス名に依存せず操作可否を表示する。 */
@@ -623,12 +631,12 @@ export class SlideCanvas {
       old = this._zoom;
     this._fit = false;
     this._zoom = Math.max(0.1, Math.min(4, old * factor));
-    this._layoutCanvas();
+    this._layoutCanvas(false);
     const after = this._canvas.getBoundingClientRect(),
       ratio = this._zoom / old;
     this._surface.scrollLeft += after.left + (point.x - before.left) * ratio - point.x;
     this._surface.scrollTop += after.top + (point.y - before.top) * ratio - point.y;
-    this._chrome.zoomChanged?.(this._zoom);
+    this._notify({ kind: "layout" });
   }
 
   currentSlideId(): string {
@@ -988,11 +996,11 @@ export class SlideCanvas {
     if (proposal) this.stopEditing();
     this._preview = proposal?.proposal.preview ? proposal : null;
     if (this._preview) {
-      this._chrome.showProposals?.();
       const { preview, changes } = this._preview.proposal;
       const index = preview!.slides.findIndex((s) => changes.slides.includes(s.id));
       if (index >= 0) this._slideIndex = index;
       this._selection = [];
+      this._notify({ kind: "proposal", id: this._preview.id });
     }
     this._render();
   }
@@ -1409,7 +1417,6 @@ export class SlideCanvas {
       this._editing = null;
     }
     this._pointer.cancel();
-    this._chrome.cancelInteractions?.();
     this._unsubscribe();
     this._editor = editor;
     this._unsubscribe = editor.subscribe((event) => {
@@ -1440,10 +1447,10 @@ export class SlideCanvas {
       this._selectedSlides = new Set(this._slideAnchor ? [this._slideAnchor] : []);
     }
     this._plugins?.update({ kind: "replace", preserveView: !!options.preserveView });
-    this._chrome.documentReplaced?.({ preserveView: !!options.preserveView, imagesChanged });
     this._preview = null;
     this._cropId = null;
     this._vertexId = null;
+    this._notify({ kind: "replace", preserveView: !!options.preserveView, imagesChanged });
     this._render();
     if (!options.preserveView) this._setStatus("文書を開きました（Undo履歴と未承認の提案は初期化しました）");
   }
@@ -1572,7 +1579,7 @@ export class SlideCanvas {
   // -------------------------------------------------------------------------
   // 描画
 
-  private _layoutCanvas(): void {
+  private _layoutCanvas(notify = true): void {
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles"))
       handles.style.setProperty("--cx-handle-unit", `${1 / this._zoom}px`);
     const deck = this.shownDeck();
@@ -1582,7 +1589,8 @@ export class SlideCanvas {
     this._updateCanvasSpace(deck);
     this._updateGrid();
     this._updateRulers();
-    this._chrome.layoutChanged?.();
+    // A redraw tells subscribers about the view when it ends.
+    if (notify && !this._rendering) this._notify({ kind: "layout" });
   }
 
   /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
@@ -1619,7 +1627,7 @@ export class SlideCanvas {
       marginLeft: `${-left / scale}px`,
       marginTop: `${-top / scale}px`,
       marginRight: `${right / scale}px`,
-      marginBottom: `${bottom / scale + (this._chrome.bottomInset?.() ?? 0)}px`,
+      marginBottom: `${bottom / scale + (this._insets.bottom ?? 0)}px`,
     });
   }
 
@@ -1808,7 +1816,6 @@ export class SlideCanvas {
       this._rendering = rendering;
     }
     if (this._disposed) return;
-    this._chrome.rendered?.();
     if (!this.busy && !this._disposed && this._plugins) {
       if (this._plugins.element.parentElement !== this._canvas) this._canvas.append(this._plugins.element);
       this._plugins.update({ kind: "view" });
@@ -1817,7 +1824,6 @@ export class SlideCanvas {
 
   private _renderView(orderOnly: boolean): void {
     if (this._deferRender) return;
-    this._chrome.closePopups?.();
     this._contextMenu.close(false);
     orderOnly = orderOnly && this._previewId === null;
     // IME の変換中と確定の直後は描き直さない（onSettled で描き直す）。

@@ -13,6 +13,7 @@ export {
   type CanvasChrome,
   type CanvasDrawingContext,
   type CanvasProposal,
+  type CanvasViewportInsets,
   SlideCanvas,
   type SlideCanvasOptions,
   type ViewGuides,

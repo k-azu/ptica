@@ -267,6 +267,38 @@ it("複数選択では共通の書式をタブで出し、揃っていない値�
   expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.type === "group")).toBe(true);
 });
 
+it("adds the items that open its panels to the canvas menu, before the host changes the menu", () => {
+  const seen: (string | undefined)[][] = [];
+  const root = editor({
+    contextMenu: (items) => {
+      seen.push(items.map((item) => item?.id));
+      return items;
+    },
+  });
+  // The keyboard opens the menu for the current selection.
+  const open = () => {
+    root.querySelector(".pg-stage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+    const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return labels;
+  };
+  ui!.canvas.select([]);
+  const empty = open();
+  const at = empty.indexOf("テキストを挿入");
+  expect(empty.slice(at, at + 2)).toEqual(["テキストを挿入", "図形を挿入"]);
+  expect(empty.at(-1)).toBe("スライドの設定（レイアウト・背景・配色・ページ番号）");
+  expect(seen.at(-1)).toContain("insert-shape");
+  ui!.canvas.execute([
+    { type: "setDeckProps", props: { pageNumbering: { enabled: true, start: 1 } } },
+    { type: "setElementProps", elementId: "a", props: { pageNumber: { visible: true } } },
+  ]);
+  ui!.canvas.select(["a"]);
+  const labels = open();
+  const settings = labels.indexOf("ページ番号の設定");
+  expect(labels.slice(settings, settings + 2)).toEqual(["ページ番号の設定", "通常の文字に変換"]);
+  expect(labels.at(-1)).toBe("書式を設定");
+});
+
 it("keeps the focus in a field whose change draws the edited text again", async () => {
   const root = editor();
   ui!.canvas.select(["a"]);
