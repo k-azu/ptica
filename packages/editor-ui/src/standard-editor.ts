@@ -10,6 +10,7 @@ import { shapeGallery } from "./shape-gallery.ts";
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
 import {
+  type CanvasChange,
   type CanvasChrome,
   createDocumentEditor,
   type DocumentEditorOptions,
@@ -252,10 +253,6 @@ export class StandardEditor {
       layoutChanged: () => this._positionBubble(),
       bottomInset: () => (this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0)),
       showNotes: () => this._format.revealNotes(),
-      renderProperties: (immediate) => this._format?.renderPanels(immediate),
-      updateSlideList: (deck, content) => this._list?.update(deck, content),
-      updateFrame: (deck, slide) => this._updateFrame(deck, slide),
-      capturePropertyFocus: () => this._format?.capturePropertyFocus(),
     };
   }
 
@@ -352,6 +349,7 @@ export class StandardEditor {
       images: createImageStore(options.images),
     });
     this.canvas.connectChrome(this._canvasChrome());
+    this.canvas.subscribe((change) => this._canvasChanged(change));
     this._hostFiles = options.files;
     root.classList.remove("pg-canvas-host");
     const stage = this.canvas.layout.surface;
@@ -949,6 +947,16 @@ export class StandardEditor {
       this.canvas.setStatus(`PPTX を出力できませんでした: ${(error as Error).message}`, true);
     }
   }
+  /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
+  private _canvasChanged(change: CanvasChange): void {
+    if (change.kind === "text-selection") this._format?.renderPanels();
+    if (change.kind !== "view") return;
+    const deck = this.canvas.shownDeck();
+    this._updateFrame(deck, deck.slides[this.canvas.slideIndex]);
+    this._list?.update(deck, !change.orderOnly);
+    if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+  }
+
   private _updateFrame(deck: Deck, slide: Slide | undefined): void {
     if (!this._shell || !this._buttons) return;
     this._renderFileState();

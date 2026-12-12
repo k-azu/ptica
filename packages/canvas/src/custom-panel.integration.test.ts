@@ -19,7 +19,7 @@ import {
   textFormat,
 } from "@ptica/core/engine";
 import { afterEach, expect, it } from "vitest";
-import { createDocumentEditor, SlideCanvas, type SlideCanvasOptions } from "./index.ts";
+import { type CanvasChange, createDocumentEditor, SlideCanvas, type SlideCanvasOptions } from "./index.ts";
 
 function sample(): Deck {
   const deck = createEmptyDeck();
@@ -80,6 +80,24 @@ const change = (input: HTMLInputElement, value: string) => {
   input.value = value;
   input.onchange?.(new Event("change"));
 };
+
+it("tells subscribers what changed, so that a panel can skip a slide order change or a drag", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const deck = sample();
+  deck.slides.push(createSlide("s2", []));
+  canvas = new SlideCanvas(root, { editor: createDocumentEditor(deck, { document }) });
+  const changes: CanvasChange[] = [];
+  canvas.subscribe((change) => changes.push(change));
+  canvas.select(["a"]);
+  expect(changes).toEqual([{ kind: "view", orderOnly: false, dragging: false }]);
+  changes.length = 0;
+  canvas.execute([{ type: "moveSlide", slideId: "s2", index: 0 }], "Move slide");
+  expect(changes).toEqual([{ kind: "view", orderOnly: true, dragging: false }]);
+  changes.length = 0;
+  canvas.setFormatBrush("once");
+  expect(changes).toEqual([{ kind: "state" }]);
+});
 
 it("選択に合わせて欄の表示と値が変わる", () => {
   const { canvas, panel } = setup();
