@@ -46,7 +46,9 @@ it("reports conflicts with concurrent edits in English", () => {
   const result = propose(base, [{ type: "updateContent", elementId: "t", fontSize: 20 }]);
   expect(result.isError).toBe(true);
   const body = JSON.parse(result.content) as { conflicts: { code: string; message: string }[] };
-  expect(body.conflicts.map((c) => c.message)).toContain("The target was deleted: t");
+  expect(body.conflicts.map((c) => [c.code, c.message])).toEqual([
+    ["target-deleted", expect.stringMatching(/^Element t\b.* was deleted concurrently\.$/)],
+  ]);
   expect(result.content).not.toMatch(japanese);
 });
 

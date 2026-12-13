@@ -40,11 +40,11 @@ const edit = (value: number): OperationOf<"setCustomData"> => ({
   dataVersion: 1,
   data: { value },
 });
-it("独自データ変更は不変・原子的で、位置変更とは両立し同じデータでは競合する", () => {
+it("keeps custom data edits immutable and atomic, merges them with other targets and conflicts on the same element", () => {
   const editor = new Editor(deck(), { extensions: registry() });
   const initial = editor.deck;
   const p = editor.propose({ baseVersion: 0, operations: [edit(2)] });
-  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 20) }).ok).toBe(true);
+  expect(editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "Memo" } }] }).ok).toBe(true);
   expect(editor.accept(p).ok).toBe(true);
   const final = editor.deck;
   editor.undo();
@@ -53,6 +53,9 @@ it("独自データ変更は不変・原子的で、位置変更とは両立し�
   editor.redo();
   editor.redo();
   expect(editor.deck).toEqual(final);
+  const moved = editor.propose({ baseVersion: editor.version, operations: [edit(3)] });
+  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 20) }).ok).toBe(true);
+  expect(editor.accept(moved).ok).toBe(false);
   const conflict = editor.propose({ baseVersion: editor.version, operations: [edit(3)] });
   editor.transact({ operations: [edit(4)] });
   const before = editor.deck;

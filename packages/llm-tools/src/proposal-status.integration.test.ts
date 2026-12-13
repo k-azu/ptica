@@ -58,7 +58,9 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
   expect(read("p999").code).toBe("proposal-unknown");
   // 同じ本文を変える提案は、承認された提案と競合して失効する。
   expect(read(conflicted).code).toBe("proposal-conflicted");
-  expect(tools.proposalStatus(conflicted)).toMatchObject({ status: "conflicted", version: editor.version });
+  const conflicts = [{ code: "concurrent-edit", target: "element:body" }];
+  expect(tools.proposalStatus(conflicted)).toMatchObject({ status: "conflicted", version: editor.version, conflicts });
+  expect(read(conflicted)).toMatchObject({ proposal: { conflicts } });
   const partial = tools.execute("propose_edits", {
     baseVersion: editor.version,
     proposalId: accepted,

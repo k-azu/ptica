@@ -194,20 +194,28 @@ describe("undo / redo", () => {
 });
 
 describe("proposals", () => {
-  it("rebases a stale text edit over concurrent edits", () => {
+  it("rebases a stale text edit over concurrent edits to other elements", () => {
     const editor = new Editor(sampleDeck());
     const base = editor.version;
-    // LLM は「Hello world」を見て、"world" を "there" に置き換える提案を作る。
+    // The model reads "Hello world" and proposes to replace "world" with "there".
     const proposal = [...deleteText(editor.deck, "title", 6, 11), ...insertText(editor.deck, "title", 6, "there")];
-    // その間にユーザーが先頭に入力した。
-    editor.transact({ operations: insertText(editor.deck, "title", 0, ">> ") });
+    // Meanwhile the user moved another shape.
+    editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
     const p = editor.propose({ baseVersion: base, operations: proposal, origin: "llm" });
     expect(p.conflicts).toEqual([]);
     expect(editor.accept(p).ok).toBe(true);
-    expect(text(editor)).toBe(">> Hello there");
-    // 承認した提案は1回の Undo で取り消せる。
+    expect(text(editor)).toBe("Hello there");
+    // One undo reverts the accepted proposal.
     editor.undo();
-    expect(text(editor)).toBe(">> Hello world");
+    expect(text(editor)).toBe("Hello world");
+  });
+
+  it("conflicts on a stale text edit when the user edited the same text", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = [...deleteText(editor.deck, "title", 6, 11), ...insertText(editor.deck, "title", 6, "there")];
+    editor.transact({ operations: insertText(editor.deck, "title", 0, ">> ") });
+    const p = editor.propose({ baseVersion: 0, operations: proposal, origin: "llm" });
+    expect(p.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "element:title"]]);
   });
 
   it("previews without changing the document", () => {
@@ -223,7 +231,7 @@ describe("proposals", () => {
     ["deleted target", (d) => moveBy(d, ["a"], 1, 0), () => [{ type: "deleteElement", elementId: "a" }], "target-deleted"],
     ["element inside a deleted slide", (d) => moveBy(d, ["g1"], 1, 0), () => [{ type: "deleteSlide", slideId: "s1" }], "target-deleted"],
     ["same property", (d) => moveBy(d, ["a"], 1, 0), (d) => moveBy(d, ["a"], 0, 1), "concurrent-edit"],
-    ["overlapping text", (d) => deleteText(d, "title", 0, 5), (d) => insertText(d, "title", 2, "X"), "text-overlap"],
+    ["overlapping text", (d) => deleteText(d, "title", 0, 5), (d) => insertText(d, "title", 2, "X"), "concurrent-edit"],
     [
       "paragraph props vs text replace",
       () => [{ type: "setParagraphProps", elementId: "title", index: 0, props: { align: "center" } }],
@@ -240,19 +248,20 @@ describe("proposals", () => {
     expect(editor.accept(p).ok).toBe(false);
   });
 
-  it("does not conflict on different properties of the same element", () => {
+  it("conflicts on different properties of the same element", () => {
     const editor = new Editor(sampleDeck());
     const proposal: Operation[] = [{ type: "setElementProps", elementId: "a", props: { fill: { kind: "none" } } }];
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
-    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal })).ok).toBe(true);
+    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal })).ok).toBe(false);
   });
 
   it("re-rebases on accept when the document changed after propose", () => {
     const editor = new Editor(sampleDeck());
     const p = editor.propose({ baseVersion: 0, operations: insertText(editor.deck, "title", 11, "!") });
-    editor.transact({ operations: insertText(editor.deck, "title", 0, "A") });
+    editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
     expect(editor.accept(p).ok).toBe(true);
-    expect(text(editor)).toBe("AHello world!");
+    expect(text(editor)).toBe("Hello world!");
+    expect((locateElement(editor.deck, "a")!.element as ShapeElement).frame.x).toBe(1);
   });
 
   it("rejects proposals based on unknown versions", () => {
@@ -512,17 +521,14 @@ describe("2. conservative conflicts", () => {
     expect(p.conflicts.map((c) => c.code)).toContain("concurrent-edit");
   });
 
-  it("does not conflict for different style properties or ranges", () => {
+  it("conflicts on formatting of the same text, even with different style properties", () => {
     const editor = new Editor(deckOf(text()));
     editor.transact({ operations: [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { bold: true } }] });
     const p = editor.propose({
       baseVersion: 0,
-      operations: [
-        { type: "formatText", elementId: "t", from: 0, to: 5, style: { italic: true } },
-        { type: "formatText", elementId: "t", from: 0, to: 0, style: { bold: false } },
-      ],
+      operations: [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { italic: true } }],
     });
-    expect(p.conflicts).toEqual([]);
+    expect(p.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
   });
 
   it("conflicts when a stale whole-text replacement would undo a text body change", () => {
@@ -598,7 +604,7 @@ describe("2. conservative conflicts", () => {
     expect(locateElement(editor.deck, "a")!.element.name).toBe("human edit");
   });
 
-  it("allows a proposal to preserve the edited child before deleting its parent", () => {
+  it("conflicts when a proposal moves a child that the user edited out of a group before deleting the group", () => {
     const editor = new Editor(sampleDeck());
     expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "g1", props: { name: "human edit" } }] }).ok).toBe(true);
     const p = editor.propose({
@@ -608,11 +614,7 @@ describe("2. conservative conflicts", () => {
         { type: "deleteElement", elementId: "g" },
       ],
     });
-    expect(p.conflicts).toEqual([]);
-    expect(editor.accept(p).ok).toBe(true);
-    expect(locateElement(editor.deck, "g1")!.element.name).toBe("human edit");
-    expect(editor.undo()?.ok).toBe(true);
-    expect(locateElement(editor.deck, "g1")!.parentId).toBe("g");
+    expect(p.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "element:g1"]]);
   });
 });
 

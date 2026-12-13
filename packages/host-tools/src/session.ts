@@ -299,8 +299,8 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
             },
           });
         }
-        // Send only the changed properties, so that the change does not conflict with pending proposals that change
-        // another one. setTextBodyProps keeps a property that is left out, so a removed one is sent as null.
+        // Send only changed properties. setTextBodyProps keeps omitted properties, so send null for removals.
+        // A change to any text slot conflicts with pending edits to the same element.
         const { paragraphs: _, ...props } = body as unknown as Record<string, unknown>;
         const { paragraphs: __, ...oldProps } = previous as unknown as Record<string, unknown>;
         const changed: Record<string, unknown> = {};

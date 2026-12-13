@@ -59,21 +59,20 @@ it("拡張を登録しなくても共通本文を編集でき、セルとの二�
   ).toBe(false);
   expect(editor.deck).toBe(before);
 });
-it("異なる本文領域は両立し、同じ領域の重なりと要素削除を競合として返す", () => {
+it("conflicts on edits to different text slots of an element, and on an edit to an element deleted concurrently", () => {
   const editor = new Editor(sample());
   const operations = setPlainText(editor.deck, "card", "提案", undefined, "title");
   editor.transact({ operations: setPlainText(editor.deck, "card", "人間", undefined, "body") });
-  expect(editor.accept(editor.propose({ baseVersion: 0, operations })).ok).toBe(true);
-  expect(editor.propose({ baseVersion: 0, operations }).conflicts.length).toBeGreaterThan(0);
+  expect(editor.propose({ baseVersion: 0, operations }).conflicts.map((c) => c.target)).toEqual(["element:card"]);
   const version = editor.version;
   const edit = setPlainText(editor.deck, "card", "消えた本文", undefined, "title");
   editor.transact({ operations: [{ type: "deleteElement", elementId: "card" }] });
-  expect(editor.propose({ baseVersion: version, operations: edit }).conflicts.length).toBeGreaterThan(0);
+  expect(editor.propose({ baseVersion: version, operations: edit }).conflicts.map((c) => c.code)).toEqual(["target-deleted"]);
 });
-it("同じ本文領域の前方への挿入を載せ直し、書式の逆操作でも領域を保持する", () => {
+it("applies a stale edit to a text slot as written when nobody changed the element, and undo keeps the slot", () => {
   const editor = new Editor(sample());
   const operations = setTextStyle(editor.deck, { elementId: "card", textSlot: "title", from: 1, to: 2 }, { bold: true });
-  editor.transact({ operations: insertText(editor.deck, "card", 0, "先", undefined, "title") });
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "メモ" } }] });
   const proposal = editor.propose({ baseVersion: 0, operations });
   expect(proposal.conflicts).toEqual([]);
   const before = editor.deck;
