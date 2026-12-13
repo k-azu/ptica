@@ -10,7 +10,6 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 - Write new comments and test names in English. Many existing ones are still in Japanese. When you change one, translate it instead of mixing languages.
 - Keep the core independent of the DOM and Node.js. Preserve package boundaries and test the public entry points used by consumers.
 - Edit documents through operations on the editor. Add new operations to the randomized undo and redo tests.
-- Rebase proposals as [Proposals](docs/proposals.md) specifies. Update that page with a change to how proposals merge, and with a new operation or a change an operation makes without naming it.
 - Store resolved values in the document. Use the integer units of OOXML, such as EMU for lengths, 1/100 pt for font sizes, 1/60000 degree for angles and 1/1000 percent for percentages. Follow PowerPoint's meaning for each value. Change a rendering approximation only when a comparison with a reference supports it.
 - Keep PPTX output deterministic. Write XML elements in the order the Office Open XML schema (XSD) requires, and report unsupported features through diagnostics.
 - Treat document format names, schema versions, extension IDs and identifiers written into documents or PPTX as contracts. When a change breaks stored documents, increase `SCHEMA_VERSION` or `TEMPLATE_SET_VERSION`. Before 1.0, converting older documents is optional. Extend `migrateDeck` when a conversion is practical, and say in the pull request when older documents stop opening.

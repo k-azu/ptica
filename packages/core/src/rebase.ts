@@ -1,5 +1,5 @@
 // Rebases a proposal, a list of operations written for an earlier version, onto the operations committed since.
-// docs/proposals.md specifies what rebasing promises and lists where this file still differs from it.
+// proposal-contract.integration.test.ts states what rebasing promises and marks where this file does not keep it yet.
 //
 // Changes made on both sides are not resolved automatically but returned as conflicts. A proposal needs approval, so
 // the user sees the conflict and decides.

@@ -1,0 +1,365 @@
+// What rebasing a proposal promises. A proposal is a list of operations written for an earlier version of a document,
+// its base version. Editor.propose rebases it onto the latest version and Editor.accept commits it.
+//
+// Terms:
+// - Concurrent changes: every operation committed after the base version, by people, by other accepted proposals or
+//   by automatic fixes. Rebasing does not look at their origin.
+// - Target: one thing a change writes: a property of the deck, a slide, an element, a text body or a paragraph; the
+//   metadata of one of them; the existence of a slide, an element or an asset; a position among siblings; a range of
+//   characters; a table row or column.
+// - Effect: every target that applying an operation changes, including targets it does not name. Changing the frame
+//   of an element in a flow layout also changes the slide's layout, which the element leaves.
+// - Changed concurrently: a target whose value differs between the base and the latest version. Values are compared,
+//   not writes, so a change that was undone does not count.
+//
+// Each describe block states one promise or rule. it.fails marks where rebase.ts does not keep it yet, so fixing it
+// makes the test fail until it.fails becomes it. proposal-property.integration.test.ts checks promises 1 to 3 on random
+// edits, and the rebase*.test.ts files hold more examples.
+import { describe, expect, it } from "vitest";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  deleteText,
+  Editor,
+  type Fill,
+  type FlowLayout,
+  type GroupElement,
+  insertText,
+  locateElement,
+  mergeTableCells,
+  moveBy,
+  type Operation,
+  type Proposal,
+  type ShapeElement,
+} from "./index.ts";
+
+const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
+const paragraphs = (text: string) => [createParagraph([createTextRun(text)])];
+const imageFill: Fill = { kind: "image", assetId: "img", crop: { left: 0, top: 0, right: 0, bottom: 0 } };
+
+function sampleDeck(): Deck {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "img", kind: "image", mimeType: "image/png", uri: "memory:img", pixelWidth: 10, pixelHeight: 10 });
+  deck.slides.push(
+    createSlide("s", [
+      shape("a"),
+      shape("b"),
+      createTextBox("t", createFrame(0, 2000, 5000, 1000), createTextBody(paragraphs("Hello world"))),
+      createGroup("g", [shape("g1"), shape("g2")]),
+      createTable("tbl", createFrame(0, 4000, 4000, 2000), 2, 2),
+    ]),
+    createSlide("s2"),
+  );
+  return deck;
+}
+
+/** Commits the concurrent changes after the current version, then proposes operations written for that version. */
+function stale(editor: Editor, proposal: Operation[], concurrent: Operation[]): Proposal {
+  const baseVersion = editor.version;
+  expect(editor.transact({ operations: concurrent }).ok).toBe(true);
+  return editor.propose({ baseVersion, operations: proposal });
+}
+
+const codes = (proposal: Proposal) => proposal.conflicts.map((c) => c.code);
+const text = (editor: Editor) =>
+  (locateElement(editor.deck, "t")!.element as ShapeElement)
+    .text!.paragraphs.flatMap((p) => p.inlines.map((i) => ("text" in i ? i.text : "")))
+    .join("");
+const rename = (elementId: string, name: string): Operation => ({ type: "setElementProps", elementId, props: { name } });
+
+describe("1. A proposal is accepted whole or not at all", () => {
+  it("leaves the document and its version unchanged when one operation conflicts", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(editor, [rename("a", "Proposed"), ...moveBy(editor.deck, ["b"], 10, 0)], moveBy(editor.deck, ["b"], 0, 10));
+    const before = editor.deck;
+    const version = editor.version;
+    expect(codes(proposal)).toEqual(["concurrent-edit"]);
+    expect(editor.accept(proposal).ok).toBe(false);
+    expect(editor.deck).toBe(before);
+    expect(editor.version).toBe(version);
+  });
+
+  it("commits an accepted proposal as one history entry that undo restores", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(editor, [rename("a", "Proposed"), rename("b", "Proposed")], insertText(editor.deck, "t", 0, ">> "));
+    const before = editor.deck;
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(before);
+  });
+});
+
+describe("2. Accepting never changes a target that was changed concurrently", () => {
+  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
+    ["the same property", (d) => moveBy(d, ["a"], 10, 0), (d) => moveBy(d, ["a"], 0, 10)],
+    ["an element that the proposal deletes", () => [{ type: "deleteElement", elementId: "a" }], () => [rename("a", "Edited")]],
+    // Deleting a group or a slide deletes everything in it, including what was added to it concurrently.
+    ["a child of a group that the proposal deletes", () => [{ type: "deleteElement", elementId: "g" }], () => [rename("g1", "Edited")]],
+    [
+      "a slide that the proposal deletes, by adding an element to it",
+      () => [{ type: "deleteSlide", slideId: "s2" }],
+      () => [{ type: "insertElement", slideId: "s2", parentId: null, index: 0, element: shape("new") }],
+    ],
+    // A child list or a whole text is one value that holds every child or every paragraph.
+    [
+      "a child of a group whose child list the proposal replaces",
+      (d) => [{ type: "setElementProps", elementId: "g", props: { children: (locateElement(d, "g")!.element as GroupElement).children } }],
+      () => [rename("g1", "Edited")],
+    ],
+    [
+      "the text box of a shape whose whole text the proposal replaces",
+      (d) => [{ type: "setElementProps", elementId: "t", props: { text: (locateElement(d, "t")!.element as ShapeElement).text! } }],
+      () => [{ type: "setTextBodyProps", elementId: "t", props: { anchor: "bottom" } }],
+    ],
+  ])("conflicts on %s", (_, proposal, concurrent) => {
+    const editor = new Editor(sampleDeck());
+    expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
+  });
+
+  it.fails("conflicts when an edit would remove an element from a flow layout changed concurrently", () => {
+    const editor = new Editor(sampleDeck());
+    const layout: FlowLayout = { type: "rows", gap: 0, padding: 0, children: [{ type: "element", elementId: "a" }] };
+    const proposal = stale(editor, moveBy(editor.deck, ["a"], 10, 0), [{ type: "setSlideProps", slideId: "s", props: { layout } }]);
+    expect(codes(proposal)).toEqual(["concurrent-edit"]);
+  });
+});
+
+describe("3. The accepted document has the proposal's effect, with the values it wrote", () => {
+  it("keeps both sides when they change different properties of an element", () => {
+    const editor = new Editor(sampleDeck());
+    const fill: Fill = { kind: "solid", color: { kind: "rgb", value: "FF0000" } };
+    const proposal = stale(editor, [{ type: "setElementProps", elementId: "a", props: { fill } }], moveBy(editor.deck, ["a"], 0, 10));
+    expect(editor.accept(proposal).ok).toBe(true);
+    const a = locateElement(editor.deck, "a")!.element as ShapeElement;
+    expect(a.fill).toEqual(fill);
+    expect(a.frame.y).toBe(10);
+  });
+});
+
+describe("4. A proposal merges unless a conflict rule applies", () => {
+  it("merges text edits at different places in the same text", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [...deleteText(editor.deck, "t", 6, 11), ...insertText(editor.deck, "t", 6, "there")],
+      insertText(editor.deck, "t", 0, ">> "),
+    );
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(text(editor)).toBe(">> Hello there");
+  });
+
+  it("merges formatting of the same characters with different style properties", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { italic: true } }],
+      [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { bold: true } }],
+    );
+    expect(editor.accept(proposal).ok).toBe(true);
+  });
+
+  it.fails("merges after a concurrent change was undone", () => {
+    const editor = new Editor(sampleDeck());
+    const baseVersion = editor.version;
+    const operations = moveBy(editor.deck, ["a"], 10, 0);
+    expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 0, 10) }).ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
+  });
+
+  it.fails("merges an edit that writes the value the target already has", () => {
+    const editor = new Editor(sampleDeck());
+    expect(editor.accept(stale(editor, [rename("a", "Same")], [rename("a", "Same")])).ok).toBe(true);
+  });
+});
+
+describe("5. Accepting commits the preview", () => {
+  it("commits the preview when the document has not changed since propose", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(editor, [rename("a", "Proposed")], [rename("b", "Edited")]);
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.deck).toEqual(proposal.preview);
+  });
+
+  it("rebases again when the document changed after propose", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = editor.propose({ baseVersion: editor.version, operations: moveBy(editor.deck, ["a"], 10, 0) });
+    expect(proposal.conflicts).toEqual([]);
+    expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 0, 10) }).ok).toBe(true);
+    const result = editor.accept(proposal);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.map((e) => e.code)).toEqual(["concurrent-edit"]);
+  });
+});
+
+describe("Conflict rules", () => {
+  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[], string]>([
+    [
+      "refers to an element that was deleted",
+      (d) => moveBy(d, ["a"], 10, 0),
+      () => [{ type: "deleteElement", elementId: "a" }],
+      "target-deleted",
+    ],
+    [
+      "uses an asset that was deleted",
+      () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
+      () => [{ type: "deleteAsset", assetId: "img" }],
+      "target-deleted",
+    ],
+    [
+      "deletes an asset that a concurrent change started to use",
+      () => [{ type: "deleteAsset", assetId: "img" }],
+      () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
+      "concurrent-edit",
+    ],
+    ["replaces text that was replaced", (d) => deleteText(d, "t", 0, 5), (d) => insertText(d, "t", 2, "X"), "text-overlap"],
+    [
+      "replaces text that was formatted",
+      (d) => deleteText(d, "t", 0, 5),
+      () => [{ type: "formatText", elementId: "t", from: 2, to: 4, style: { bold: true } }],
+      "text-overlap",
+    ],
+    [
+      "formats characters with a style property that was set on them",
+      () => [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { color: { kind: "rgb", value: "0000FF" } } }],
+      () => [{ type: "formatText", elementId: "t", from: 3, to: 8, style: { color: { kind: "rgb", value: "FF0000" } } }],
+      "concurrent-edit",
+    ],
+  ])("conflicts when a proposal %s", (_, proposal, concurrent, code) => {
+    const editor = new Editor(sampleDeck());
+    expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual([code]);
+  });
+});
+
+// These rules conflict even when no target is changed on both sides. Most of these operations name their target
+// through a list or a position that a concurrent change can reshape, so applying them could write to the wrong place.
+describe("Conservative conflict rules", () => {
+  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
+    // The cell list changes shape, so any edit to the table could land on the wrong cell.
+    [
+      "merging table cells and renaming the table",
+      (d) => mergeTableCells(d, "tbl", { row: 0, column: 0, rowSpan: 1, columnSpan: 2 }),
+      () => [rename("tbl", "Edited")],
+    ],
+    // Cells, rows and columns are positional.
+    [
+      "inserting a table row and deleting another row",
+      () => [
+        { type: "insertTableAxis", elementId: "tbl", axis: "row", axisId: "new", beforeId: "tbl.row0", cellIds: ["n0", "n1"], size: 1000 },
+      ],
+      () => [{ type: "deleteTableAxis", elementId: "tbl", axis: "row", axisId: "tbl.row1" }],
+    ],
+    [
+      "inserting a table row and editing the text of a cell",
+      () => [{ type: "insertTableAxis", elementId: "tbl", axis: "row", axisId: "new", beforeId: null, cellIds: ["n0", "n1"], size: 1000 }],
+      () => [{ type: "replaceText", elementId: "tbl", cellId: "tbl.r0c0", from: 0, to: 0, paragraphs: paragraphs("x") }],
+    ],
+    [
+      "resizing a table row and moving the table",
+      () => [{ type: "setTableAxisSize", elementId: "tbl", axis: "row", axisId: "tbl.row0", size: 1500 }],
+      (d) => moveBy(d, ["tbl"], 10, 0),
+    ],
+    // A concurrent replacement can shift which paragraph the index names.
+    [
+      "setting a paragraph property by its index and replacing text in the same text",
+      () => [{ type: "setParagraphProps", elementId: "t", index: 0, props: { align: "center" } }],
+      (d) => insertText(d, "t", 0, "X"),
+    ],
+    // The metadata names an entry in the table structure.
+    [
+      "setting the metadata of a table row and inserting a row",
+      () => [{ type: "setMetadata", target: { kind: "tableRow", elementId: "tbl", rowId: "tbl.row0" }, metadata: { note: "x" } }],
+      () => [{ type: "insertTableAxis", elementId: "tbl", axis: "row", axisId: "new", beforeId: null, cellIds: ["n0", "n1"], size: 1000 }],
+    ],
+    // The operation names the slide that the group was on.
+    [
+      "putting an element into a group and moving the group to another slide",
+      () => [{ type: "insertElement", slideId: "s", parentId: "g", index: 0, element: shape("new") }],
+      () => [{ type: "moveElement", elementId: "g", slideId: "s2", parentId: null, index: 0 }],
+    ],
+  ])("conflicts on %s", (_, proposal, concurrent) => {
+    const editor = new Editor(sampleDeck());
+    expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
+  });
+});
+
+describe("Rebasing changes where an operation applies, never the values it writes", () => {
+  const ids = (editor: Editor) => editor.deck.slides[0]!.elements.map((el) => el.id);
+  const insert = (id: string, index: number): Operation => ({
+    type: "insertElement",
+    slideId: "s",
+    parentId: null,
+    index,
+    element: shape(id),
+  });
+
+  it("keeps an insertion before the sibling that followed it at the base version", () => {
+    const editor = new Editor(sampleDeck());
+    // Between a and b. A concurrent insertion at the back shifts the index by one.
+    expect(editor.accept(stale(editor, [insert("x", 1)], [insert("u", 0)])).ok).toBe(true);
+    expect(ids(editor).slice(0, 4)).toEqual(["u", "a", "x", "b"]);
+  });
+
+  it("goes before the next remaining sibling when that sibling was deleted", () => {
+    const editor = new Editor(sampleDeck());
+    expect(editor.accept(stale(editor, [insert("x", 1)], [{ type: "deleteElement", elementId: "b" }])).ok).toBe(true);
+    expect(ids(editor).slice(0, 3)).toEqual(["a", "x", "t"]);
+  });
+
+  it("puts a concurrent insertion at the same place first", () => {
+    const editor = new Editor(sampleDeck());
+    const last = editor.deck.slides[0]!.elements.length;
+    expect(editor.accept(stale(editor, [insert("x", last)], [insert("u", last)])).ok).toBe(true);
+    expect(ids(editor).slice(-2)).toEqual(["u", "x"]);
+  });
+
+  it("shifts text offsets by concurrent replacements before them, putting a concurrent insertion at the same offset first", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [...insertText(editor.deck, "t", 11, "!"), ...insertText(editor.deck, "t", 0, "P")],
+      insertText(editor.deck, "t", 0, "C"),
+    );
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(text(editor)).toBe("CPHello world!");
+  });
+});
+
+describe("Errors are not conflicts", () => {
+  it("reports an invalid operation before rebasing", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [{ type: "setElementProps", elementId: "a", props: { frame: "wide" } } as unknown as Operation],
+      [rename("a", "Edited")],
+    );
+    expect(proposal.conflicts).toEqual([]);
+    expect(proposal.errors.length).toBeGreaterThan(0);
+  });
+
+  it("reports a base version older than the editor's log", () => {
+    const editor = new Editor(sampleDeck(), { logLimit: 2 });
+    for (let i = 0; i < 4; i++) expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) }).ok).toBe(true);
+    expect(editor.propose({ baseVersion: 0, operations: [] }).errors.map((e) => e.code)).toEqual(["base-too-old"]);
+  });
+});
+
+// Rebasing does not judge meaning: edits to different targets can still clash on the slide. Inspection and
+// diagnostics report that, and the reviewer judges it in the preview. Nor does it make two proposals give the same
+// result when accepted in either order, since the editor commits one history in order.
+describe("What rebasing does not judge", () => {
+  it("merges edits that make two shapes overlap", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(editor, moveBy(editor.deck, ["a"], 500, 0), moveBy(editor.deck, ["b"], 600, 0));
+    expect(editor.accept(proposal).ok).toBe(true);
+  });
+});
