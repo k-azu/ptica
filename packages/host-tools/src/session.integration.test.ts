@@ -300,7 +300,7 @@ it.each([false, true])("禁則設定の外部変更と保存を反映する（�
   }
 });
 
-it("名前付き本文のホスト履歴復元は本文操作を使い、別領域の提案を保つ", () => {
+it("restores a named text slot from the host's history with text operations, which conflict with a proposal on the card", () => {
   const initial = sample();
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
   const session = new DocumentSession(sdk, initial, async () => true);
@@ -319,7 +319,7 @@ it("名前付き本文のホスト履歴復元は本文操作を使い、別領�
   const operations = session.ingest(next);
   expect(operations.every((op) => "textSlot" in op && op.textSlot === "body")).toBe(true);
   expect(session.editor.deck).toEqual(next);
-  expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
+  expect(session.editor.propose(proposal.input).conflicts.map((c) => c.target)).toEqual(["element:card"]);
   session.ingest(original);
   expect(session.editor.deck).toEqual(original);
   session.ingest(next);
@@ -491,7 +491,7 @@ it("takes in vertical text removed from a text slot outside the Editor", () => {
   expect(session.editor.deck).toEqual(original);
 });
 
-it("keeps a pending proposal on another property of a text slot changed outside the Editor", () => {
+it("ingests one property of a text slot changed outside the Editor, which conflicts with a pending proposal on the card", () => {
   const initial = sample();
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
   const session = new DocumentSession(sdk, initial, async () => true);
@@ -507,7 +507,7 @@ it("keeps a pending proposal on another property of a text slot changed outside 
   card.textSlots!.body!.anchor = "bottom";
   expect(session.ingest(next)).toEqual([{ type: "setTextBodyProps", elementId: "card", textSlot: "body", props: { anchor: "bottom" } }]);
   expect(session.editor.deck).toEqual(next);
-  expect(session.editor.propose(proposal.input).conflicts).toEqual([]);
+  expect(session.editor.propose(proposal.input).conflicts.map((c) => c.target)).toEqual(["element:card"]);
 });
 
 /** A promise with its resolve function, like Promise.withResolvers, which the ES2023 library does not declare. */

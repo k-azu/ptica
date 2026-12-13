@@ -1,5 +1,6 @@
-// Randomized check of the main promise of proposals: accepting a stale proposal keeps every concurrent human change it
-// did not also make, a conflict leaves the document unchanged, and undo restores the document before the accept.
+// Randomized check of the main promise of proposals: a stale proposal that changes an element a person also changed
+// conflicts, accepting one keeps every change of both sides, a conflict leaves the document unchanged, and undo
+// restores the document before the accept.
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
@@ -207,24 +208,18 @@ describe("stale proposals and concurrent human edits", () => {
       const human = changed(base, current);
       const proposed = changed(base, proposal.after);
       const views = { current: elements(current), proposed: elements(proposal.after), merged: elements(merged) };
-      // Deleting a group deletes what is inside it when the proposal is accepted, so a child that a person moved out
-      // stays where they put it. Elements the proposal names itself have no such exception.
-      const named = new Set(proposal.operations.flatMap((op) => ("elementId" in op ? [op.elementId] : [])));
-      const movedOut = (id: string, prop: string) =>
-        (prop === "place" || prop === "exists") &&
-        !named.has(id) &&
-        human.has(`${id}\0place`) &&
-        isDeepStrictEqual(value(views.merged, `${id}\0place`), value(views.current, `${id}\0place`));
-      for (const key of human) {
-        const [id, prop] = key.split("\0") as [string, string];
-        // Text edits at different places in the same text merge, so otherwise a change both sides made must conflict.
-        if (proposed.has(key)) expect(prop === "text" || movedOut(id, prop), `both sides changed ${id}.${prop}`).toBe(true);
-        else expect(value(views.merged, key), `lost human change ${id}.${prop}`).toEqual(value(views.current, key));
-      }
-      for (const key of proposed) {
-        const [id, prop] = key.split("\0") as [string, string];
-        if (!human.has(key) && !movedOut(id, prop))
-          expect(value(views.merged, key), `lost proposed change ${id}.${prop}`).toEqual(value(views.proposed, key));
+      // An element is one target, which only one side may have changed.
+      const id = (key: string) => key.split("\0")[0]!;
+      const proposedIds = new Set([...proposed].map(id));
+      expect(
+        [...new Set([...human].map(id))].filter((element) => proposedIds.has(element)),
+        "elements both sides changed",
+      ).toEqual([]);
+      for (const key of new Set([...human, ...proposed])) {
+        const element = id(key);
+        const prop = key.split("\0")[1]!;
+        const side = human.has(key) ? views.current : views.proposed;
+        expect(value(views.merged, key), `lost a change to ${element}.${prop}`).toEqual(value(side, key));
       }
       // Accepting a proposal that changes nothing in the current document records no history entry.
       if (editor.version === version) continue;

@@ -71,7 +71,6 @@ describe("replacing the child list of a group", () => {
     ["deletes a nested group", [{ type: "deleteElement", elementId: "h" }]],
     ["inserts a child", [{ type: "insertElement", slideId: "s", parentId: "g", index: 0, element: createShape("n", "rect", frame()) }]],
     ["moves a child out of the group", [{ type: "moveElement", elementId: "b", slideId: "s2", parentId: null, index: 0 }]],
-    ["moves the group", [{ type: "setElementProps", elementId: "g", props: { frame: { ...group(sample()).frame, x: 50000 } } }]],
   ];
   it.each(humanEdits)("conflicts with a stale proposal when a person %s", (_, operations) => {
     const editor = sample();
@@ -85,6 +84,16 @@ describe("replacing the child list of a group", () => {
     const children = group(editor).children.filter((child) => child.id !== "a");
     commit(editor, [{ type: "setElementProps", elementId: "g", props: { children } }]);
     expectConflict(editor, [{ type: "setElementProps", elementId: "a", props: { name: "AI" } }]);
+  });
+
+  // The group's own properties and its children are different elements.
+  it("merges a replacement with a move of the group", () => {
+    const editor = sample();
+    const proposal = staleChildren(editor);
+    commit(editor, [{ type: "setElementProps", elementId: "g", props: { frame: { ...group(editor).frame, x: 50000 } } }]);
+    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal })).ok).toBe(true);
+    expect(group(editor).frame.x).toBe(50000);
+    expect(locateElement(editor.deck, "a")!.element.name).toBe("AI");
   });
 
   it("still merges a replacement with an edit outside the group", () => {
@@ -129,13 +138,10 @@ describe("properties a change implies", () => {
     expectConflict(editor, proposal);
   });
 
-  it("still merges a routing change with an unrelated rename", () => {
+  it("conflicts on a routing change and a rename of the same connector", () => {
     const editor = connector();
     const proposal = set({ routing: "straight" });
     commit(editor, set({ name: "Human" }));
-    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal })).ok).toBe(true);
-    const edge = locateElement(editor.deck, "edge")!.element;
-    expect(edge.name).toBe("Human");
-    expect(edge.type === "shape" && edge.routing).toBe("straight");
+    expectConflict(editor, proposal);
   });
 });

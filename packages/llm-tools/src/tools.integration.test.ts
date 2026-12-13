@@ -205,7 +205,7 @@ describe("createDeckTools", () => {
     });
     const r = call("propose_edits", { baseVersion: 0, label: "x", edits: [{ type: "setPlainText", elementId: "title", text: "LLM" }] });
     expect(r.isError).toBe(true);
-    expect(r.value.conflicts.length).toBeGreaterThan(0);
+    expect(r.value.conflicts).toMatchObject([{ code: "concurrent-edit", target: "element:title" }]);
     expect(r.value.version).toBe(2);
     expect(tools.pending()).toEqual([]);
   });

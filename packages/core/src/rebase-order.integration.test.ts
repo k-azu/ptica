@@ -32,12 +32,14 @@ describe("並び順の添字の載せ直し", () => {
     expect(elementIds(editor)).toEqual(["u", "a", "x", "b"]);
   });
 
-  it("スライドの移動で兄弟が動いても、提案の前後関係を保つ", () => {
+  it("rejects a slide insertion if a later slide crossed the gap even when the immediate neighbors stayed together", () => {
     const editor = setup(["a", "b", "c", "d"]);
     expect(editor.transact({ operations: [{ type: "moveSlide", slideId: "d", index: 0 }] }).ok).toBe(true);
-    // 提案は c の前に新しいスライドを入れる。
-    acceptStale(editor, 0, [{ type: "insertSlide", index: 2, slide: createSlide("x") }]);
-    expect(slideIds(editor)).toEqual(["d", "a", "b", "x", "c"]);
+    // Inserting between b and c would put x after d, which the proposal placed after x.
+    const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "insertSlide", index: 2, slide: createSlide("x") }] });
+    expect(proposal.conflicts).toMatchObject([{ code: "concurrent-edit", target: "order:" }]);
+    expect(editor.accept(proposal).ok).toBe(false);
+    expect(slideIds(editor)).toEqual(["d", "a", "b", "c"]);
   });
 
   it("直後の兄弟が削除されていれば、その次の兄弟、なければ直前の兄弟の後ろに置く", () => {

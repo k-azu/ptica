@@ -215,37 +215,29 @@ describe("表のモデルと操作", () => {
     editor.undo();
     expect(editor.deck).toEqual(before);
   });
-  it("別のセルの本文の編集は競合させず、同じセルは範囲を載せ直す。セルの配列の変更と表の削除は競合にする", () => {
+  it("conflicts on edits to different cells, since a table is one element, and merges edits to other targets", () => {
     const { editor, table, apply } = setup();
     const [a, b] = table().cells as [TableElement["cells"][number], TableElement["cells"][number]];
     apply([...setPlainText(editor.deck, "t", "あいう", a.id), ...setPlainText(editor.deck, "t", "かき", b.id)]);
     const base = editor.version;
-    // ユーザーがセルaの先頭に入力し、行高の自動拡張も起きた。
+    const operations: Operation[] = [
+      ...setPlainText(editor.deck, "t", "くけこ", b.id),
+      { type: "replaceText", elementId: "t", cellId: a.id, from: 3, to: 3, paragraphs: [createParagraph([createTextRun("後")])] },
+    ];
+    // A person typed at the start of cell a.
     apply([{ type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("前")])] }]);
-    apply(resizeTableAxis(editor.deck, "t", "row", 0, table().rows.map((r) => r.height)[0]! + 1000));
-    // 行高の調整はセルの配列を書き換えない。
-    expect(resizeTableAxis(editor.deck, "t", "row", 0, table().rows.map((r) => r.height)[0]! + 1)[0]).not.toHaveProperty("props.cells");
-    const proposal = editor.propose({
-      baseVersion: base,
-      operations: [
-        ...setPlainText(editor.deck, "t", "くけこ", b.id),
-        { type: "replaceText", elementId: "t", cellId: a.id, from: 3, to: 3, paragraphs: [createParagraph([createTextRun("後")])] },
-      ],
-    });
-    expect(proposal.conflicts).toEqual([]);
-    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.propose({ baseVersion: base, operations }).conflicts.map((c) => c.target)).toEqual(["element:t"]);
+
+    // Another target, such as the notes of the slide, does not hold the table.
+    const versionBeforeNotes = editor.version;
+    const later: Operation[] = [
+      ...setPlainText(editor.deck, "t", "くけこ", b.id),
+      { type: "replaceText", elementId: "t", cellId: a.id, from: 4, to: 4, paragraphs: [createParagraph([createTextRun("後")])] },
+    ];
+    apply([{ type: "setSlideProps", slideId: "s", props: { notes: "メモ" } }]);
+    expect(editor.accept(editor.propose({ baseVersion: versionBeforeNotes, operations: later })).ok).toBe(true);
     expect(plain(table(), 0, 0)).toBe("前あいう後");
     expect(plain(table(), 0, 1)).toBe("くけこ");
-
-    const versionBeforeFill = editor.version;
-    apply(setTableCellProps(editor.deck, "t", b.id, { fill: { kind: "none" } }));
-    const stale = editor.propose({
-      baseVersion: versionBeforeFill,
-      operations: [
-        { type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("x")])] },
-      ],
-    });
-    expect(stale.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
 
     const versionBeforeTyping = editor.version;
     apply([{ type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("y")])] }]);
@@ -328,34 +320,24 @@ function sample() {
 const table = (editor: Editor) => editor.deck.slides[0]!.elements[0] as TableElement;
 
 describe("行・列の安定ID", () => {
-  it("挿入後も保留したサイズ変更は同じ行に載り、提案だけをUndoできる", () => {
-    const editor = new Editor(sample());
-    const target = table(editor).rows[1]!.id;
-    const proposal = editor.propose({ baseVersion: 0, operations: resizeTableAxisById(editor.deck, "t", "row", target, 900000) });
-    expect(editor.transact({ operations: changeTableAxis(editor.deck, "t", "row", 0, "insert") }).ok).toBe(true);
-    const inserted = editor.deck;
-    expect(editor.accept(proposal).ok).toBe(true);
-    expect(table(editor).rows[2]).toEqual({ id: target, height: 900000 });
-    expect(editor.undo()?.ok).toBe(true);
-    expect(editor.deck).toEqual(inserted);
-  });
-  it("異なる行のサイズ変更は両立し、同じ行の変更と削除は競合する", () => {
-    for (const same of [false, true]) {
+  it("conflicts on a pending row size after a person inserted, resized or deleted any row of the table", () => {
+    const edits: ((editor: Editor) => Operation[])[] = [
+      (editor) => changeTableAxis(editor.deck, "t", "row", 0, "insert"),
+      (editor) => resizeTableAxisById(editor.deck, "t", "row", table(editor).rows[1]!.id, 800000),
+      (editor) => resizeTableAxisById(editor.deck, "t", "row", table(editor).rows[0]!.id, 800000),
+      (editor) => changeTableAxis(editor.deck, "t", "row", 0, "delete"),
+    ];
+    for (const edit of edits) {
       const editor = new Editor(sample());
-      const [a, b] = table(editor).rows;
-      const p = editor.propose({ baseVersion: 0, operations: resizeTableAxisById(editor.deck, "t", "row", a!.id, 700000) });
-      editor.transact({ operations: resizeTableAxisById(editor.deck, "t", "row", (same ? a : b)!.id, 800000) });
+      const p = editor.propose({
+        baseVersion: 0,
+        operations: resizeTableAxisById(editor.deck, "t", "row", table(editor).rows[0]!.id, 700000),
+      });
+      expect(editor.transact({ operations: edit(editor) }).ok).toBe(true);
       const before = editor.deck;
-      expect(editor.accept(p).ok).toBe(!same);
-      if (same) expect(editor.deck).toBe(before);
+      expect(editor.accept(p).ok).toBe(false);
+      expect(editor.deck).toBe(before);
     }
-    const editor = new Editor(sample());
-    const p = editor.propose({
-      baseVersion: 0,
-      operations: resizeTableAxisById(editor.deck, "t", "row", table(editor).rows[0]!.id, 700000),
-    });
-    editor.transact({ operations: changeTableAxis(editor.deck, "t", "row", 0, "delete") });
-    expect(editor.accept(p).ok).toBe(false);
   });
   it("複製のIDは行列・セルも新しくし、全Undo/RedoでIDを復元する", () => {
     const editor = new Editor(sample());
