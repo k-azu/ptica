@@ -364,6 +364,8 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     }
     case "insertSlide": {
       if (findSlideIndex(deck, op.slide.id) >= 0) throw new OperationError("duplicate-id", `Duplicate slide ID: ${op.slide.id}`);
+      for (const id of op.slide.elements.flatMap(elementIds))
+        if (locateElement(deck, id)) throw new OperationError("duplicate-id", `Duplicate element ID: ${id}`);
       const slides = deck.slides.slice();
       slides.splice(clampIndex(op.index, slides.length), 0, op.slide);
       changes.deck = true;

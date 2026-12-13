@@ -1,7 +1,7 @@
 // Randomized check that rebasing judges values, not operations (promises 2, 3 and 6 of
 // proposal-contract.integration.test.ts). Random human histories, with undo and redo, run against random stale
-// proposals. An accepted proposal must keep every change that only one side made, and two histories that end in the
-// same document must give the same outcome.
+// proposals, some of which first make the change a person made. An accepted proposal must keep every change that only
+// one side made, and two histories that end in the same document must give the same outcome.
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
@@ -417,9 +417,20 @@ function violations(base: Deck, current: Deck, proposed: Deck, merged: Deck, pro
 
 type Step = Operation[] | "undo" | "redo";
 
+/** Operations and the operations that undo them. */
+function undone(deck: Deck, operations: Operation[]): Operation[][] {
+  const inverse: Operation[][] = [];
+  for (const op of operations) {
+    const result = applyOperation(deck, op);
+    inverse.unshift(result.inverse);
+    deck = result.deck;
+  }
+  return [operations, inverse.flat()];
+}
+
 /**
- * Another history that ends in the same document: some moves and renames become replacements, with undone edits.
- * Deleting an element takes it out of a flow layout, so elements in one are not replaced.
+ * Another history that ends in the same document: some moves and renames become replacements, with undone renames
+ * and deletions of text. Deleting an element takes it out of a flow layout, so elements in one are not replaced.
  */
 function rewrite(base: Deck, steps: readonly Operation[][], rand: () => number): Operation[][] {
   const out: Operation[][] = [];
@@ -450,13 +461,19 @@ function rewrite(base: Deck, steps: readonly Operation[][], rand: () => number):
       ]);
     } else {
       const all = [...elements(deck).values()];
-      if (choice < 0.85 && all.length) {
+      const texts = textTargets(deck).filter((target) => target.length);
+      if (choice < 0.8 && all.length) {
         const rename: Operation = {
           type: "setElementProps",
           elementId: all[Math.floor(rand() * all.length)]!.element.id,
           props: { name: "Temporary" },
         };
-        out.push([rename], applyOperation(deck, rename).inverse);
+        out.push(...undone(deck, [rename]));
+      } else if (choice < 0.95 && texts.length) {
+        const target = texts[Math.floor(rand() * texts.length)]!;
+        const from = Math.floor(rand() * target.length);
+        const to = from + 1 + Math.floor(rand() * (target.length - from));
+        out.push(...undone(deck, deleteText(deck, target.elementId, from, to, target.cellId)));
       }
       out.push(operations);
     }
@@ -487,29 +504,43 @@ describe("rebasing judges values, not operations", () => {
     let conflicted = 0;
     for (let trial = 0; trial < 25; trial++) {
       const base = sampleDeck();
-      const author = new Editor(base);
-      const proposal: Operation[] = [];
-      for (let i = 0, n = 1 + Math.floor(rand() * 2); i < n; i++) proposal.push(...validEdit(author, rand, "p"));
-      const proposed = author.deck;
       const probe = new Editor(base);
+      // The operations that each step committed, so that undo and redo can be written out as edits.
+      let committed: Operation[] = [];
+      probe.subscribe((event) => {
+        committed = [...event.operations];
+      });
       const steps: Step[] = [];
+      const history: Operation[][] = [];
       for (let i = 0, n = 1 + Math.floor(rand() * 3); i < n; i++) {
         const r = rand();
-        if (r < 0.15 && probe.undo()?.ok) steps.push("undo");
-        else if (r < 0.2 && probe.redo()?.ok) steps.push("redo");
-        else if (r >= 0.2) {
-          const step = validEdit(probe, rand, "h");
-          if (step.length) steps.push(step);
-        }
+        const step =
+          r < 0.15 && probe.undo()?.ok
+            ? "undo"
+            : r >= 0.15 && r < 0.2 && probe.redo()?.ok
+              ? "redo"
+              : r >= 0.2
+                ? validEdit(probe, rand, "h")
+                : [];
+        if (step.length) steps.push(step);
+        // A step that changes nothing commits nothing.
+        if (step.length && committed.length) history.push(committed);
+        committed = [];
       }
+      // A proposal that starts with the first change a person made agrees with it halfway, then edits on.
+      const author = new Editor(base);
+      const proposal: Operation[] = [];
+      const first = steps[0];
+      if (typeof first === "object" && rand() < 0.3 && author.transact({ operations: first, origin: "user" }).ok) proposal.push(...first);
+      for (let i = 0, n = 1 + Math.floor(rand() * 2); i < n; i++) proposal.push(...validEdit(author, rand, "p"));
+      const proposed = author.deck;
       if (!proposal.length || !steps.length) continue;
       const result = run(base, steps, proposal);
       if (result.accepted) {
         accepted++;
         expect(violations(base, result.current, proposed, result.merged, proposal), `trial ${trial}`).toEqual([]);
       } else conflicted++;
-      if (steps.some((step) => typeof step === "string")) continue;
-      const other = run(base, rewrite(base, steps as Operation[][], rand), proposal);
+      const other = run(base, rewrite(base, history, rand), proposal);
       expect(other.current).toEqual(result.current);
       expect({ accepted: other.accepted, merged: other.merged }, `trial ${trial}`).toEqual({
         accepted: result.accepted,

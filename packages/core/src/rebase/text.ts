@@ -122,6 +122,51 @@ function styleChange(before: readonly Paragraph[], after: readonly Paragraph[]):
   return keys;
 }
 
+/**
+ * Each position of a fragment as a string to compare: a UTF-16 code unit with its style, another inline, or the break
+ * before a paragraph with that paragraph's properties. split says where a boundary would cut a surrogate pair.
+ */
+function positions(paragraphs: readonly Paragraph[]) {
+  const keys: string[] = [];
+  const split: boolean[] = [];
+  for (const [i, p] of paragraphs.entries()) {
+    const paragraph = normalizeParagraph(p);
+    if (i) keys.push(JSON.stringify({ ...paragraph, inlines: [] }));
+    for (const inline of paragraph.inlines) {
+      if (inline.type !== "text") keys.push(JSON.stringify(inline));
+      else
+        for (let k = 0; k < inline.text.length; k++) {
+          const code = inline.text.charCodeAt(k);
+          split[keys.length] = code >= 0xdc00 && code <= 0xdfff && k > 0;
+          keys.push(JSON.stringify([inline.text[k], inline.style]));
+        }
+    }
+  }
+  return { keys, split };
+}
+
+/**
+ * How many positions at the start and at the end of a changed region kept their value, as when an edit was undone
+ * and another one made next to it. Values cannot say where in a run of equal characters the change happened ("l" to
+ * "ll"), so only what keeps its value both when the start is matched first and when the end is matched first counts.
+ */
+function unchangedEnds(before: readonly Paragraph[], after: readonly Paragraph[]): [number, number] {
+  const [a, b] = [positions(before), positions(after)];
+  const [m, n] = [a.keys.length, b.keys.length];
+  const common = (limit: number, fromStart: boolean) => {
+    let count = 0;
+    while (count < limit && (fromStart ? a.keys[count] === b.keys[count] : a.keys[m - 1 - count] === b.keys[n - 1 - count])) count++;
+    return count;
+  };
+  const limit = Math.min(m, n);
+  const [startFirst, endFirst] = [common(limit, true), common(limit, false)];
+  let start = Math.min(startFirst, common(limit - endFirst, true));
+  let end = Math.min(endFirst, common(limit - startFirst, false));
+  while (start > 0 && (a.split[start] || b.split[start])) start--;
+  while (end > 0 && (a.split[m - end] || b.split[n - end])) end--;
+  return [start, end];
+}
+
 interface Changes {
   /** The text changed in a way that the concurrent edits do not explain, so no offset can be mapped. */
   rewritten: boolean;
@@ -137,7 +182,8 @@ interface Changes {
  * How a text changed between the proposal's version and the latest one. Values cannot say where a change happened
  * ("aa" to "aaa"), so the ranges come from the concurrent edits of this text. The values decide what counts: a range
  * that has its earlier value again, as after an undo, did not change, and edits that do not explain the latest text,
- * as when the element was replaced by one with other text, leave the text rewritten as a whole.
+ * as when the element was replaced by one with other text, leave the text rewritten as a whole. Edits that touch join
+ * into one region, so the ends of a region that kept their value are left out of it.
  */
 function analyse(base: TextBody | undefined, latest: TextBody | undefined, edits: readonly Range[]): Changes {
   const none: Changes = { rewritten: false, paragraphs: false, reshaped: false, ranges: [] };
@@ -155,9 +201,14 @@ function analyse(base: TextBody | undefined, latest: TextBody | undefined, edits
   if (want.length !== have.length || want.some((p, i) => !sameJson(p.inlines, have[i]!.inlines))) return { ...none, rewritten: true };
   const paragraphs = want.some((p, i) => !sameJson({ ...p, inlines: [] }, { ...have[i]!, inlines: [] }));
   const ranges: Range[] = [];
-  for (const r of regions.toReversed()) {
-    const [before, after] = [extractText(base, r.baseFrom, r.baseTo), extractText(latest, r.from, r.to)];
-    if (sameJson(fragmentValue(before), fragmentValue(after))) continue;
+  for (const region of regions.toReversed()) {
+    const slices = (r: Region) => [extractText(base, r.baseFrom, r.baseTo), extractText(latest, r.from, r.to)] as const;
+    const [whole, wholeAfter] = slices(region);
+    if (sameJson(fragmentValue(whole), fragmentValue(wholeAfter))) continue;
+    const [start, end] = unchangedEnds(whole, wholeAfter);
+    const r = { from: region.from + start, to: region.to - end, baseFrom: region.baseFrom + start, baseTo: region.baseTo - end };
+    if (r.from === r.to && r.baseFrom === r.baseTo) continue;
+    const [before, after] = slices(r);
     const styleKeys = styleChange(before, after);
     ranges.push({ from: r.baseFrom, to: r.baseTo, length: r.to - r.from, format: !!styleKeys, styleKeys: styleKeys ?? new Set() });
   }

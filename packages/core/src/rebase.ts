@@ -14,6 +14,7 @@ import { checkWrites } from "./rebase/effects.ts";
 import { placeConflict, placer } from "./rebase/order.ts";
 import { references, usesAsset } from "./rebase/references.ts";
 import { textTransform } from "./rebase/text.ts";
+import { lostValue } from "./rebase/values.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -71,7 +72,8 @@ function placedBy(proposal: readonly Operation[]) {
  * Replay each prefix on two immutable documents. The original operation advances the author's version.
  * Its transformed counterpart advances the current version only if it preserves concurrent changes.
  * Collect independent write conflicts while both paths are defined. Stop if a missing target
- * or an ambiguous transform prevents the following operations from being interpreted.
+ * or an ambiguous transform prevents the following operations from being interpreted. Halfway through the proposal
+ * an earlier operation can make the two versions agree, so every value of the final documents is checked as well.
  */
 export function rebase(proposal: Operation[], concurrent: CommittedOperation[], current: Deck): RebaseResult {
   if (!concurrent.length || !proposal.length) return { ok: true, operations: [...proposal] };
@@ -113,6 +115,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   const operations: Operation[] = [];
   const agreements: { index: number; holds: (deck: Deck) => boolean }[] = [];
   const departures = new Map<string, number>();
+  const applied: ApplyResult[] = [];
   base = start;
   let latest = current;
   for (const [index, original] of proposal.entries()) {
@@ -126,15 +129,16 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     if (op.type === "deleteAsset" && usesAsset(latest, op.assetId) && !usesAsset(base, op.assetId))
       return reject(index, `The asset to delete was used concurrently: ${op.assetId}`);
     try {
-      const applied = applyOperation(latest, op);
-      const undo = applied.inverse[0];
+      const result = applyOperation(latest, op);
+      applied.push(result);
+      const undo = result.inverse[0];
       if ((undo?.type === "insertElement" || undo?.type === "moveElement") && undo.parentId) departures.set(undo.parentId, index);
-      const result = checkWrites(original, intended[index]!.inverse, applied.inverse);
-      if (typeof result === "string") conflicts.push({ index, code: "concurrent-edit", message: result });
-      else if (result) agreements.push({ index, holds: result });
+      const written = checkWrites(original, intended[index]!.inverse, result.inverse);
+      if (typeof written === "string") conflicts.push({ index, code: "concurrent-edit", message: written });
+      else if (written) agreements.push({ index, holds: written });
       operations.push(op);
       base = intended[index]!.deck;
-      latest = applied.deck;
+      latest = result.deck;
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
       return reject(index, `The concurrent changes prevent this edit: ${error.message}`);
@@ -157,6 +161,19 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   }
   for (const { index, holds } of agreements) {
     if (!holds(latest)) conflicts.push({ index, code: "concurrent-edit", message: "A later edit would overwrite a concurrent change." });
+  }
+  // The checks above compare documents halfway through the proposal. Check every value of the final ones as well.
+  const lost = conflicts.length ? undefined : lostValue(start, current, base, latest);
+  if (lost) {
+    const { id, name } = lost;
+    const touches = (changes: ApplyResult["changes"]) =>
+      id === "deck" || id.startsWith("asset:") || id.startsWith("section:")
+        ? changes.deck
+        : changes.slides.includes(id) || changes.elements.includes(id);
+    const index = intended.findLastIndex((result, i) => touches(result.changes) || touches(applied[i]!.changes));
+    const message =
+      name === "place" ? `The element was moved concurrently: ${id}` : `Changed concurrently: ${name === "exists" ? id : `${id}.${name}`}`;
+    conflicts.push({ index: index < 0 ? proposal.length - 1 : index, code: "concurrent-edit", message });
   }
   if (conflicts.length) return { ok: false, conflicts: conflicts.sort((a, b) => a.index - b.index), errors: [] };
   return { ok: true, operations };

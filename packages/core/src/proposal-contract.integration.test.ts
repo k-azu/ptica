@@ -43,6 +43,7 @@ import {
   moveBy,
   type Operation,
   type Proposal,
+  resizeTableAxis,
   type ShapeElement,
   setPageNumbering,
   ungroupElements,
@@ -125,6 +126,15 @@ describe("2. Accepting never changes a target that was changed concurrently", ()
       () => [{ type: "moveElement", elementId: "a", slideId: "s", parentId: null, index: 2 }],
       (d) => groupElements(d, ["a", "b"], "new"),
     ],
+    // A copy of a slide holds a copy of each element on it.
+    [
+      "the place of an element that the proposal puts back with a copy of its slide",
+      (d) => [
+        { type: "deleteSlide", slideId: "s" },
+        { type: "insertSlide", index: 0, slide: d.slides[0]! },
+      ],
+      () => [{ type: "moveElement", elementId: "a", slideId: "s2", parentId: null, index: 0 }],
+    ],
     [
       "a slide that the proposal deletes, by adding an element to it",
       () => [{ type: "deleteSlide", slideId: "s2" }],
@@ -151,6 +161,75 @@ describe("2. Accepting never changes a target that was changed concurrently", ()
     const layout: FlowLayout = { type: "rows", gap: 0, padding: 0, children: [{ type: "element", elementId: "a" }] };
     const proposal = stale(editor, moveBy(editor.deck, ["a"], 10, 0), [{ type: "setSlideProps", slideId: "s", props: { layout } }]);
     expect(codes(proposal)).toEqual(["concurrent-edit"]);
+  });
+
+  // An earlier operation can make the two versions agree on a target halfway through the proposal. A later one that
+  // overwrites or deletes the target still changes what a person changed.
+  const moveTo = (slideId: string, index = 0): Operation => ({ type: "moveElement", elementId: "a", slideId, parentId: null, index });
+  const resize = (axis: "row" | "column", size: number) => (d: Deck) => resizeTableAxis(d, "tbl", axis, 0, size);
+  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
+    [
+      "deletes an element after moving it where it was",
+      () => [moveTo("s"), { type: "deleteElement", elementId: "a" }],
+      () => [moveTo("s2")],
+    ],
+    [
+      "deletes an element after moving it where a person did",
+      () => [moveTo("s2"), { type: "deleteElement", elementId: "a" }],
+      () => [moveTo("s2")],
+    ],
+    [
+      "deletes a slide after moving into it an element that a person moved there",
+      () => [moveTo("s2"), { type: "deleteSlide", slideId: "s2" }],
+      () => [moveTo("s2")],
+    ],
+    [
+      "sets a row height after setting the one a person set",
+      (d) => [...resize("row", 3500)(d), ...resize("row", 4200)(d)],
+      resize("row", 3500),
+    ],
+    [
+      "deletes a table after setting the row height a person set",
+      (d) => [...resize("row", 3500)(d), { type: "deleteElement", elementId: "tbl" }],
+      resize("row", 3500),
+    ],
+    [
+      "replaces an asset after making an element use it, as a person did",
+      () => [
+        { type: "setElementProps", elementId: "b", props: { fill: imageFill } },
+        { type: "deleteAsset", assetId: "img" },
+        {
+          type: "insertAsset",
+          index: 0,
+          asset: { id: "img", kind: "image", mimeType: "image/png", uri: "memory:other", pixelWidth: 10, pixelHeight: 10 },
+        },
+      ],
+      () => [{ type: "setElementProps", elementId: "b", props: { fill: imageFill } }],
+    ],
+    [
+      "sets a column width after setting the one a person set",
+      (d) => [...resize("column", 3500)(d), ...resize("column", 4200)(d)],
+      resize("column", 3500),
+    ],
+  ])("conflicts when a proposal %s", (_, proposal, concurrent) => {
+    const editor = new Editor(sampleDeck());
+    expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
+  });
+
+  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
+    ["moves an element where a person did", () => [moveTo("s2")], () => [moveTo("s2")]],
+    ["sets the row height a person set", resize("row", 3500), resize("row", 3500)],
+    // Deleting a group deletes what is still in it.
+    [
+      "deletes a group that a person moved a child out of",
+      () => [{ type: "deleteElement", elementId: "g" }],
+      () => [{ type: "moveElement", elementId: "g1", slideId: "s", parentId: null, index: 0 }],
+    ],
+  ])("merges a proposal that %s", (_, proposal, concurrent) => {
+    const editor = new Editor(sampleDeck());
+    const pending = stale(editor, proposal(editor.deck), concurrent(editor.deck));
+    expect(pending.conflicts).toEqual([]);
+    expect(editor.accept(pending).ok).toBe(true);
   });
 
   // The resize removes the layout at the proposal's version, so both versions lack it when the proposal sets it again.
@@ -657,6 +736,34 @@ describe("6. Only the values of the document decide", () => {
       expect(editor.deck).toEqual(ends[0]);
       expect(editor.propose({ baseVersion, operations }).conflicts.length === 0).toBe(merges);
     }
+  });
+});
+
+// Every pair of a pending deletion and a concurrent insertion of "!" in "Hello world", with and without an undone
+// deletion of the same range before the insertion.
+describe("6. Only the values of the document decide, for every text range", () => {
+  // 792 pairs, each through two editors, take most of a second.
+  it("judges an insertion alike after a deletion of the pending range was undone", { timeout: 10_000 }, () => {
+    const length = "Hello world".length;
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s", [textBox("Hello world")]));
+    const outcome = (from: number, to: number, at: number, undone: boolean) => {
+      const editor = new Editor(deck);
+      const operations = deleteText(editor.deck, "t", from, to);
+      if (undone) {
+        expect(editor.transact({ operations }).ok).toBe(true);
+        expect(editor.undo()?.ok).toBe(true);
+      }
+      expect(editor.transact({ operations: insertText(editor.deck, "t", at, "!") }).ok).toBe(true);
+      const { preview, conflicts } = editor.propose({ baseVersion: 0, operations });
+      return conflicts.length ? "conflict" : JSON.stringify((locateElement(preview!, "t")!.element as ShapeElement).text);
+    };
+    const differ: string[] = [];
+    for (let from = 0; from < length; from++)
+      for (let to = from + 1; to <= length; to++)
+        for (let at = 0; at <= length; at++)
+          if (outcome(from, to, at, false) !== outcome(from, to, at, true)) differ.push(`[${from}, ${to}) at ${at}`);
+    expect(differ).toEqual([]);
   });
 });
 
