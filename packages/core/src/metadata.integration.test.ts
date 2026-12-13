@@ -178,17 +178,20 @@ it("JSONで保持できない値と循環を検証で拒否する", () => {
   }
 });
 
-it("同じ対象のメタデータは競合し、本文・別対象への変更は載せ直せる", () => {
+it("conflicts on metadata of a target that was changed concurrently, and merges metadata of other targets", () => {
   for (const target of targets) {
     const { editor } = setup();
     expect(editor.transact({ operations: [set(target)] }).ok).toBe(true);
     expect(editor.propose({ baseVersion: 0, operations: [set(target, null)] }).conflicts.length).toBeGreaterThan(0);
   }
+  // The metadata of an element is part of it, like its text.
   const { editor } = setup();
   expect(editor.transact({ operations: setPlainText(editor.deck, "text", "編集") }).ok).toBe(true);
-  expect(editor.propose({ baseVersion: 0, operations: [set({ kind: "element", elementId: "text" })] }).preview).not.toBeNull();
-  expect(editor.transact({ operations: [set(targets[7]!)] }).ok).toBe(true);
-  expect(editor.propose({ baseVersion: 1, operations: [set(targets[8]!)] }).preview).not.toBeNull();
+  expect(editor.propose({ baseVersion: 0, operations: [set({ kind: "element", elementId: "text" })] }).conflicts.length).toBe(1);
+  // A group and its child are different elements, and a slide does not hold its elements' values.
+  expect(editor.transact({ operations: [set({ kind: "element", elementId: "child" })] }).ok).toBe(true);
+  expect(editor.propose({ baseVersion: 1, operations: [set({ kind: "element", elementId: "group" })] }).preview).not.toBeNull();
+  expect(editor.propose({ baseVersion: 1, operations: [set({ kind: "slide", slideId: "s" })] }).preview).not.toBeNull();
 });
 
 it("削除・親グループ削除・行列構造・セクション置換との競合を両方向で検出する", () => {
@@ -241,7 +244,7 @@ it("セクションのメタデータとページ移動を同時に行っても�
   expect(editor.deck).toEqual(before);
 });
 
-it("行列・セルのメタデータとサイズだけの変更は両方向で載せ直せる", () => {
+it("conflicts between the metadata of a table's rows, columns and cells and a row size, which are parts of the table", () => {
   const resize: Operation = { type: "setTableAxisSize", elementId: "table", axis: "row", axisId: "table.row0", size: 750000 };
   for (const target of targets.slice(7))
     for (const reverse of [false, true]) {
@@ -249,8 +252,6 @@ it("行列・セルのメタデータとサイズだけの変更は両方向で�
       const [first, second] = reverse ? [set(target), resize] : [resize, set(target)];
       expect(editor.transact({ operations: [first!] }).ok).toBe(true);
       const proposal = editor.propose({ baseVersion: 0, operations: [second!] });
-      expect(proposal.conflicts).toEqual([]);
-      expect(proposal.errors).toEqual([]);
-      expect(editor.accept(proposal).ok).toBe(true);
+      expect(proposal.conflicts.map((c) => c.target)).toEqual(["element:table"]);
     }
 });

@@ -10,7 +10,7 @@ import { attachmentOperations } from "./image-attachments.ts";
 import { prepareEditorDeck, requireValid } from "./initialize.ts";
 import { masterLayoutOperations } from "./masters.ts";
 import { pageNumberOperations, resolvePageNumbers } from "./page-numbering.ts";
-import { type CommittedOperation, type Conflict, rebase } from "./rebase.ts";
+import { type CommittedOperation, type Conflict, type RebaseResult, rebase } from "./rebase.ts";
 import { sectionOperations } from "./sections.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { normalizeDeck } from "./text.ts";
@@ -446,8 +446,15 @@ export class Editor {
         errors: [{ severity: "error", code: "base-too-old", message: `Version ${input.baseVersion} is too old or unavailable.`, path: [] }],
       };
     }
-    const rebased = rebase(input.operations, concurrent, this.#deck);
-    if (!rebased.ok) return { ...base, conflicts: rebased.conflicts };
+    let rebased: RebaseResult;
+    try {
+      rebased = rebase(input.operations, concurrent, this.#deck);
+    } catch (error) {
+      // The log is not the history of the document, which is a fault in the editor, not a conflict.
+      if (!(error instanceof OperationError)) throw error;
+      return { ...base, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
+    }
+    if (!rebased.ok) return { ...base, conflicts: rebased.conflicts, errors: rebased.errors };
     const applied = this.#applyAll(this.#deck, rebased.operations, "edit");
     if (!applied.ok) return { ...base, errors: applied.errors };
     const checked = this.#check(applied, "proposal", input.origin ?? "llm");

@@ -35,7 +35,7 @@ function plain(editor: Editor, name: string) {
     .paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))
     .join("\n");
 }
-it("本体に拡張名を追加せず、LLMの能力発見・提案・人間との両立・承認・Undoを通す", () => {
+it("runs capability discovery, a proposal alongside a person's edit, acceptance and undo without naming the extension in the core", () => {
   const { editor, tools } = setup();
   const capabilities = JSON.parse(tools.execute("get_extensions", {}).content);
   expect(capabilities.commands.some((c: { name: string }) => c.name === "example.textCard.title")).toBe(true);
@@ -48,11 +48,12 @@ it("本体に拡張名を追加せず、LLMの能力発見・提案・人間と�
   });
   expect(response.isError, response.content).toBe(false);
   expect(plain(editor, "title")).toBe("見出し");
-  editor.transact({ operations: setPlainText(editor.deck, "card", "人間の本文", undefined, "body") });
+  // A person edits another target meanwhile. An edit to the same card would conflict.
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "人間のメモ" } }] });
   const before = editor.deck;
   expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
   expect(plain(editor, "title")).toBe("AIの見出し");
-  expect(plain(editor, "body")).toBe("人間の本文");
+  expect(editor.deck.slides[0]!.notes).toBe("人間のメモ");
   editor.undo();
   expect(editor.deck).toEqual(before);
 });
