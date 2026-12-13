@@ -17,9 +17,11 @@
 // edits, and the rebase*.test.ts files hold more examples.
 import { describe, expect, it } from "vitest";
 import {
+  addConnector,
   createEmptyDeck,
   createFrame,
   createGroup,
+  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -40,6 +42,7 @@ import {
   type Operation,
   type Proposal,
   type ShapeElement,
+  setPageNumbering,
 } from "./index.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
@@ -331,6 +334,87 @@ describe("Rebasing changes where an operation applies, never the values it write
     );
     expect(editor.accept(proposal).ok).toBe(true);
     expect(text(editor)).toBe("CPHello world!");
+  });
+});
+
+// After rebasing, the editor derives further changes from the latest document: attached shapes and connectors follow,
+// and sections, master layouts, page numbers and the host's deriveOperations update. These follow the merged document
+// as if the proposal had been written for the latest version, and are not checked against concurrent changes.
+// Concurrent changes include what their own edits derived, so a proposal that writes such a target directly conflicts.
+describe("Derived changes follow the merged document", () => {
+  /** The document that the same operations give when written for the latest version. */
+  const asIfWrittenFor = (latest: Deck, operations: (deck: Deck) => Operation[]) => {
+    const fresh = new Editor(latest);
+    expect(fresh.transact({ operations: operations(fresh.deck) }).ok).toBe(true);
+    return fresh.deck;
+  };
+  const connected = (by: number) => {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s", [shape("A"), createShape("B", "rect", createFrame(5000, by, 1000, 1000))]));
+    const editor = new Editor(deck);
+    expect(editor.transact({ operations: addConnector(editor.deck, "L", "A", "B", "auto") }).ok).toBe(true);
+    return editor;
+  };
+
+  it("routes a connector between two shapes that both sides moved", () => {
+    const editor = connected(0);
+    const proposal = stale(editor, moveBy(editor.deck, ["B"], 0, 3000), moveBy(editor.deck, ["A"], 0, -2000));
+    const expected = asIfWrittenFor(editor.deck, (d) => moveBy(d, ["B"], 0, 3000));
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(locateElement(editor.deck, "L")!.element).toEqual(locateElement(expected, "L")!.element);
+  });
+
+  // Moving an end routes the connector again, which drops an adjusted bend whoever moves it.
+  it("routes a connector again over a concurrently adjusted bend, as moving the shape at the latest version does", () => {
+    const editor = connected(3000);
+    const path = (locateElement(editor.deck, "L")!.element as ShapeElement).connectorPath!;
+    const bend = {
+      ...path,
+      points: path.points.map((p, i) => (i > 0 && i < path.points.length - 1 ? { ...p, x: Math.round(p.x / 2) } : p)),
+    };
+    const proposal = stale(editor, moveBy(editor.deck, ["B"], 0, 500), [
+      { type: "setElementProps", elementId: "L", props: { connectorPath: bend } },
+    ]);
+    const expected = asIfWrittenFor(editor.deck, (d) => moveBy(d, ["B"], 0, 500));
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect((locateElement(editor.deck, "L")!.element as ShapeElement).connectorPath).not.toEqual(bend);
+    expect(locateElement(editor.deck, "L")!.element).toEqual(locateElement(expected, "L")!.element);
+  });
+
+  it("keeps a shape where a person put it on an image that the proposal moves", () => {
+    const deck = createEmptyDeck();
+    deck.assets.push({ id: "img", kind: "image", mimeType: "image/png", uri: "memory:img", pixelWidth: 10, pixelHeight: 10 });
+    const attached = createShape("H", "rect", createFrame(1000, 1000, 1000, 1000));
+    attached.attachedTo = { elementId: "I", region: { x: 25000, y: 25000, width: 25000, height: 25000 } };
+    deck.slides.push(createSlide("s", [createImage("I", "img", createFrame(0, 0, 4000, 4000)), attached]));
+    const editor = new Editor(deck);
+    const proposal = stale(editor, moveBy(editor.deck, ["I"], 10000, 0), moveBy(editor.deck, ["H"], 500, 0));
+    expect(editor.accept(proposal).ok).toBe(true);
+    const frame = (id: string) => (locateElement(editor.deck, id)!.element as ShapeElement).frame;
+    expect([frame("H").x - frame("I").x, frame("H").y - frame("I").y]).toEqual([1500, 1000]);
+  });
+
+  it("numbers the pages after slides that both sides inserted", () => {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("a"), createSlide("b"));
+    const editor = new Editor(deck);
+    expect(editor.transact({ operations: setPageNumbering(editor.deck, { enabled: true }) }).ok).toBe(true);
+    const proposal = stale(
+      editor,
+      [{ type: "insertSlide", index: 1, slide: createSlide("p") }],
+      [{ type: "insertSlide", index: 0, slide: createSlide("u") }],
+    );
+    const expected = asIfWrittenFor(editor.deck, () => [{ type: "insertSlide", index: 2, slide: createSlide("p") }]);
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.deck).toEqual(expected);
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["u", "a", "p", "b"]);
+  });
+
+  it("conflicts when a proposal writes a target that a concurrent edit derived", () => {
+    const editor = connected(0);
+    const frame = createFrame(1000, 500, 4000, 1);
+    const proposal = stale(editor, [{ type: "setElementProps", elementId: "L", props: { frame } }], moveBy(editor.deck, ["A"], 0, -2000));
+    expect(codes(proposal)).toEqual(["concurrent-edit"]);
   });
 });
 
