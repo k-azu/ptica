@@ -14,7 +14,7 @@ import {
   Editor,
   getTextBody,
 } from "@ptica/core/engine";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CanvasChange, type CanvasDrawingContext, type CanvasPlugin, SlideCanvas } from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
@@ -151,6 +151,20 @@ describe("drawing", () => {
     editor.transact({ origin: "agent", label: "agent", operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "n" } }] });
     expect(tool.signal.aborted).toBe(false);
     expect(canvas.interacting).toBe(true);
+  });
+
+  it("does not take an element from a drawing session that ended, even within one batch", () => {
+    const { editor, canvas } = mount();
+    let first!: CanvasDrawingContext, second!: CanvasDrawingContext;
+    canvas.batch(() => {
+      first = startDrawing(canvas);
+      second = startDrawing(canvas);
+    });
+    expect([first.signal.aborted, second.signal.aborted]).toEqual([true, false]);
+    first.finish(shape(), "draw");
+    expect(editor.deck.slides[0]!.elements).toHaveLength(2);
+    second.finish(shape(), "draw");
+    expect(editor.deck.slides[0]!.elements).toHaveLength(3);
   });
 
   it("ends drawing when the person selects an element or shows another slide", () => {
@@ -408,5 +422,18 @@ describe("pointer gestures", () => {
     expect(canvas.interacting).toBe(false);
     expect(moved.filter((element) => element.style.translate)).toEqual([]);
     expect(editor.deck.slides[1]!.elements[1]!.frame.x).toBe(2000000);
+  });
+
+  it("shows why a drag could not be committed after it draws the slide again", () => {
+    const { editor, canvas, root } = mount();
+    const node = root.querySelector<HTMLElement>('.cx-element[data-element-id="t"]')!;
+    pointer("pointerdown", node, 10);
+    pointer("pointermove", node, 60);
+    vi.spyOn(editor, "accept").mockReturnValue({ ok: false, errors: [{ message: "Rejected by the host" }] } as never);
+    pointer("pointerup", node, 60);
+    expect(canvas.interacting).toBe(false);
+    expect(canvas.layout.status.textContent).toBe("Rejected by the host");
+    expect(canvas.layout.status.hasAttribute("data-error")).toBe(true);
+    expect([...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate)).toEqual([]);
   });
 });

@@ -1,0 +1,235 @@
+// Keys on the canvas, handled in one order: a pointer gesture, then a mode, then the format brush, then find and
+// format copying, then a shown proposal, then the editing shortcuts. One Escape ends only the innermost state.
+//
+// handleStateKey runs the steps up to the proposal and handleShortcut the shortcuts; a host calls them for keys
+// pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
+// steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
+// at its element, which is why the mode step here does not see a text mode.
+import type { TableElement, TableRange } from "@ptica/core/app-api";
+import type { TextEditing } from "@ptica/text-editor";
+import type { CanvasPointer } from "./canvas-pointer.ts";
+import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
+import type { CellRange } from "./canvas-state.ts";
+import type { SlideCanvas } from "./slide-canvas.ts";
+
+/** What the keys use of the canvas besides its public API. */
+export interface KeyHost {
+  readonly canvas: SlideCanvas;
+  readonly root: HTMLElement;
+  readonly surface: HTMLElement;
+  readonly slide: HTMLElement;
+  readonly pointer: CanvasPointer;
+  readonly findPanel: boolean;
+  readonly disposed: boolean;
+  readonly editing: TextEditing | null;
+  readonly cells: CellRange | null;
+  readonly hasCopiedFormat: boolean;
+  keyDownPlugins(event: KeyboardEvent): boolean;
+  openFind(replace: boolean): void;
+  selectedTable(): { table: TableElement; range: TableRange } | undefined;
+  /** Moves an adjustment handle by a key press and focuses the handle drawn for the result. */
+  adjustByKey(id: string, handle: string, key: string, step: number): void;
+  openObjectMenu(x: number, y: number): void;
+}
+
+/** The result of a step: true when it took the key, undefined to pass it on. */
+type Step = (e: KeyboardEvent) => true | undefined;
+
+const target = (e: KeyboardEvent) => e.target as Element | null;
+const taken = (e: KeyboardEvent): true => {
+  e.preventDefault();
+  e.stopPropagation();
+  return true;
+};
+
+export class CanvasKeys {
+  readonly #h: KeyHost;
+  readonly #stateSteps: readonly Step[];
+
+  constructor(host: KeyHost) {
+    this.#h = host;
+    this.#stateSteps = [
+      (e) => this.#customElement(e),
+      (e) => this.#handledInside(e),
+      (e) => this.#alt(e),
+      (e) => this.#gesture(e),
+      (e) => this.#mode(e),
+      (e) => this.#cellTab(e),
+      (e) => this.#brush(e),
+      (e) => this.#findAndFormat(e),
+      (e) => this.#field(e),
+      (e) => this.#proposal(e),
+    ];
+  }
+
+  /** Capture phase on the root: plugins take keys before the text being edited does. */
+  readonly onPluginKeyDown = (event: KeyboardEvent): void => {
+    const h = this.#h;
+    const element = target(event);
+    if (
+      !h.surface.contains(element) ||
+      element?.closest?.("[data-slide-editor]") !== h.root ||
+      element?.closest?.('input, textarea, select, button, [data-custom-interactive="true"]') ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      !h.canvas.canExecute("edit") ||
+      h.pointer.drag ||
+      h.pointer.handleDrag ||
+      h.pointer.marquee
+    )
+      return;
+    if (h.keyDownPlugins(event)) taken(event);
+  };
+
+  /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
+  readonly onCellKeyDown = (e: KeyboardEvent): void => {
+    const h = this.#h;
+    if (e.isComposing || e.keyCode === 229 || h.editing?.busy || h.canvas.previewId !== null || e.key !== "Tab") return;
+    const selected = h.selectedTable();
+    if (!selected) return;
+    taken(e);
+    const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
+    const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.cells!.focus));
+    const next = cells[index + (e.shiftKey ? -1 : 1)];
+    h.canvas.batch(() => {
+      h.canvas.stopEditing();
+      if (next) h.canvas.startEditing(selected.table.id, undefined, next.id);
+      else h.canvas.select([selected.table.id]);
+    });
+  };
+
+  /** Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. */
+  readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (target(e)?.closest?.("[data-slide-editor]") !== this.#h.root) return;
+    if (!this.handleStateKey(e)) this.handleShortcut(e);
+  };
+
+  /** See SlideCanvas.handleStateKey. */
+  handleStateKey(e: KeyboardEvent): boolean {
+    if (this.#h.disposed) return false;
+    for (const step of this.#stateSteps) if (step(e)) return true;
+    return false;
+  }
+
+  /** See SlideCanvas.handleShortcut. */
+  handleShortcut(e: KeyboardEvent): boolean {
+    const h = this.#h;
+    if (h.disposed) return false;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const adjustment = target(e)?.closest?.<HTMLElement>('[data-handle^="adjust:"]');
+    if (adjustment && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
+      taken(e);
+      h.adjustByKey(adjustment.dataset.elementId!, adjustment.dataset.handle!, key, e.shiftKey ? 10 : 1);
+      return true;
+    }
+    if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && h.surface.contains(e.target as Node)) {
+      if (h.editing?.busy) return true;
+      taken(e);
+      const bounds = h.slide.getBoundingClientRect();
+      h.openObjectMenu(bounds.left + 32, bounds.top + 32);
+      return true;
+    }
+    if (!handleCanvasShortcut(h.canvas, e, key, mod)) return false;
+    taken(e);
+    return true;
+  }
+
+  /** Keys in a custom element that takes input belong to it. Escape gives the input back to the canvas. */
+  #customElement(e: KeyboardEvent): true | undefined {
+    const canvas = this.#h.canvas;
+    if (!canvas.customInteractionId || !target(e)?.closest?.('[data-custom-interactive="true"]')) return undefined;
+    if (e.key === "Escape") {
+      canvas.stopCustomInteraction();
+      e.preventDefault();
+    }
+    e.stopPropagation();
+    return true;
+  }
+
+  /** 子の文字編集などで処理済みのキーをホストへ転送すると、VSCodeの操作も二重に実行される。 */
+  #handledInside(e: KeyboardEvent): true | undefined {
+    if (!e.defaultPrevented) return undefined;
+    e.stopPropagation();
+    return true;
+  }
+
+  /**
+   * スライドの上の Alt は吸着を外すドラッグの修飾キーなので、ホストへ伝えない。VSCode は Alt 単独の押し離しで
+   * メニューバーへフォーカスを移し、Webview 内のマウス操作ではそれを取り消せない。文字の編集中は伝える。
+   */
+  #alt(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (e.key !== "Alt" || !h.surface.contains(e.target as Node) || target(e)?.closest?.('[contenteditable="true"]')) return undefined;
+    e.stopPropagation();
+    return h.pointer.handleDrag || h.pointer.drag ? undefined : true;
+  }
+
+  /** During a drag, Escape cancels it and Shift and Alt change its preview. */
+  #gesture(e: KeyboardEvent): true | undefined {
+    const pointer = this.#h.pointer;
+    if (!pointer.handleDrag && !pointer.drag && !pointer.marquee) return undefined;
+    if (e.key === "Escape") pointer.onPointerCancel();
+    else pointer.onDragModifier(e);
+    return taken(e);
+  }
+
+  /** Escape ends cropping or vertex editing. */
+  #mode(e: KeyboardEvent): true | undefined {
+    const canvas = this.#h.canvas;
+    if (e.key !== "Escape") return undefined;
+    if (canvas.croppingId) canvas.setCropping(null);
+    else if (canvas.editingVerticesId) canvas.setEditingVertices(null);
+    else return undefined;
+    return taken(e);
+  }
+
+  /** Tab moves between the selected cells when the key comes from outside the slide, as from a host panel. */
+  #cellTab(e: KeyboardEvent): true | undefined {
+    if (e.key !== "Tab" || !this.#h.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
+    this.onCellKeyDown(e);
+    return true;
+  }
+
+  #brush(e: KeyboardEvent): true | undefined {
+    const canvas = this.#h.canvas;
+    if (e.key !== "Escape" || !canvas.formatBrush) return undefined;
+    canvas.setFormatBrush(null);
+    return taken(e);
+  }
+
+  /** Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while editing text. */
+  #findAndFormat(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (target(e)?.closest?.("input, textarea, select") || !(e.ctrlKey || e.metaKey) || e.altKey) return undefined;
+    const letter = e.key.toLowerCase();
+    let handled = false;
+    if (h.findPanel && !e.shiftKey && (letter === "f" || letter === "h")) {
+      h.openFind(letter === "h");
+      handled = true;
+    } else if (e.shiftKey && letter === "c") handled = h.canvas.copyFormat();
+    else if (e.shiftKey && letter === "v" && h.hasCopiedFormat) {
+      h.canvas.pasteFormat();
+      handled = true;
+    }
+    return handled ? taken(e) : undefined;
+  }
+
+  /** Keys typed in a field belong to it. */
+  #field(e: KeyboardEvent): true | undefined {
+    return target(e)?.closest?.('input, textarea, select, [contenteditable="true"]') ? true : undefined;
+  }
+
+  /** プレビュー中は文書を編集しない。Escape closes the proposal and PageUp and PageDown move between its slides. */
+  #proposal(e: KeyboardEvent): true | undefined {
+    const canvas = this.#h.canvas;
+    if (canvas.previewId === null) return undefined;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Escape") canvas.showProposal(null);
+    else if (e.key === "PageDown" && !mod && !e.altKey) canvas.selectSlide(canvas.slideIndex + 1);
+    else if (e.key === "PageUp" && !mod && !e.altKey) canvas.selectSlide(canvas.slideIndex - 1);
+    else return true;
+    return taken(e);
+  }
+}

@@ -77,12 +77,12 @@ import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts"
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import { CanvasImages } from "./canvas-images.ts";
 import type { CanvasInternals } from "./canvas-internals.ts";
+import { CanvasKeys } from "./canvas-keys.ts";
 import { CanvasMenu } from "./canvas-menu.ts";
 import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
-import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
 import * as canvasState from "./canvas-state.ts";
 import {
   type CanvasDecks,
@@ -236,6 +236,7 @@ export class SlideCanvas {
   private readonly _menu: CanvasMenu;
   private readonly _imageInsertion: CanvasImages;
   private readonly _pointer: CanvasPointer;
+  private readonly _keys: CanvasKeys;
 
   /** 検索と置換。 */
   get find(): CanvasFindApi {
@@ -457,7 +458,6 @@ export class SlideCanvas {
       },
       preview: this._gesture,
       marqueeLayer: this._marqueeLayer,
-      status: this._status,
       options,
       get width() {
         return canvas._width;
@@ -498,6 +498,37 @@ export class SlideCanvas {
       dragGrid: () => this._dragGrid(),
       openLink: (url) => this._openLink(url),
       render: () => this._render(),
+      setStatus: (text, error) => this._setStatus(text, error),
+    });
+    this._keys = new CanvasKeys({
+      canvas: this,
+      root: this._root,
+      surface: this._surface,
+      slide: this._canvas,
+      pointer: this._pointer,
+      findPanel: options.findPanel !== false,
+      get disposed() {
+        return canvas._disposed;
+      },
+      get editing() {
+        return canvas._editing;
+      },
+      get cells() {
+        return canvas._cells;
+      },
+      get hasCopiedFormat() {
+        return canvas._copiedFormat !== null;
+      },
+      keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
+      openFind: (replace) => this._finder.open(replace),
+      selectedTable: () => this._selectedTable(),
+      adjustByKey: (id, handle, key, step) =>
+        this._batch(() => {
+          this._adjustByKey(id, handle, key, step);
+          // The handle is drawn again, so focus the new one.
+          this._afterCommit(() => this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
+        }),
+      openObjectMenu: (x, y) => this._openObjectMenu(x, y),
     });
     this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => this._editing?.formatParagraph({ marginLeft, indent }));
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
@@ -548,11 +579,11 @@ export class SlideCanvas {
       const link = (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
       if (link && !link.title) link.title = `${link.dataset.href}\nCtrl+クリック（Mac は ⌘+クリック）で開く`;
     });
-    this._listen(this._root, "keydown", this._onPluginKeyDown, true);
-    this._listen(this._canvas, "keydown", this._onCellKeyDown, true);
+    this._listen(this._root, "keydown", this._keys.onPluginKeyDown, true);
+    this._listen(this._canvas, "keydown", this._keys.onCellKeyDown, true);
     this._canvas.addEventListener("dragover", (e) => e.preventDefault());
     this._listen(this._canvas, "drop", this._onDrop);
-    this._listen(this._doc, "keydown", this._onKeyDown);
+    this._listen(this._doc, "keydown", this._keys.onKeyDown);
     this._listen(this._doc, "keyup", this._pointer.onKeyUp);
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
@@ -571,27 +602,6 @@ export class SlideCanvas {
       this._plugins.update({ kind: "view" });
     }
   }
-
-  private _onPluginKeyDown = (event: KeyboardEvent): void => {
-    const target = event.target as Element | null;
-    if (
-      !this._surface.contains(target) ||
-      target?.closest?.("[data-slide-editor]") !== this._root ||
-      target?.closest?.('input, textarea, select, button, [data-custom-interactive="true"]') ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.keyCode === 229 ||
-      !this.canExecute("edit") ||
-      this._pointer.drag ||
-      this._pointer.handleDrag ||
-      this._pointer.marquee
-    )
-      return;
-    if (this._plugins?.keyDown(event)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  };
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
@@ -2131,27 +2141,6 @@ export class SlideCanvas {
     return range ? { table, range } : undefined;
   }
 
-  private _onCellKeyDown = (e: KeyboardEvent): void => {
-    if (e.isComposing || e.keyCode === 229 || this._editing?.busy || this._previewId !== null || e.key !== "Tab") return;
-    const selected = this._selectedTable();
-    if (!selected) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
-    const index = cells.findIndex((c) => c.id === (this._editing?.cellId ?? this._cells!.focus));
-    const next = cells[index + (e.shiftKey ? -1 : 1)];
-    this._batch(() => {
-      this.stopEditing();
-      if (next) this.startEditing(selected.table.id, undefined, next.id);
-      else this.select([selected.table.id]);
-    });
-  };
-
-  private _onKeyDown = (e: KeyboardEvent): void => {
-    if ((e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._root) return;
-    if (!this.handleStateKey(e)) this.handleShortcut(e);
-  };
-
   /**
    * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, the format
    * brush or a proposal preview; Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
@@ -2159,86 +2148,7 @@ export class SlideCanvas {
    * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
    */
   handleStateKey(e: KeyboardEvent): boolean {
-    if (this._disposed) return false;
-    if (this._customInteractionId && (e.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) {
-      if (e.key === "Escape") {
-        this.stopCustomInteraction();
-        e.preventDefault();
-      }
-      e.stopPropagation();
-      return true;
-    }
-    // 子の文字編集などで処理済みのキーをホストへ転送すると、VSCodeの操作も二重に実行される。
-    if (e.defaultPrevented) {
-      e.stopPropagation();
-      return true;
-    }
-    // スライドの上の Alt は吸着を外すドラッグの修飾キーなので、ホストへ伝えない。VSCode は Alt 単独の押し離しで
-    // メニューバーへフォーカスを移し、Webview 内のマウス操作ではそれを取り消せない。文字の編集中は伝える。
-    if (e.key === "Alt" && this._surface.contains(e.target as Node) && !(e.target as Element).closest?.('[contenteditable="true"]')) {
-      e.stopPropagation();
-      if (!this._pointer.handleDrag && !this._pointer.drag) return true;
-    }
-    if (this._pointer.handleDrag || this._pointer.drag || this._pointer.marquee) {
-      if (e.key === "Escape") this._pointer.onPointerCancel();
-      else this._pointer.onDragModifier(e);
-      e.preventDefault();
-      e.stopPropagation();
-      return true;
-    }
-    if (e.key === "Escape" && this._cropId) {
-      this.setCropping(null);
-      e.preventDefault();
-      e.stopPropagation();
-      return true;
-    }
-    if (e.key === "Escape" && this._vertexId) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.setEditingVertices(null);
-      return true;
-    }
-    if (e.key === "Tab" && this._cells && !(e.target as Element | null)?.closest?.("input, textarea, select, button, summary")) {
-      this._onCellKeyDown(e);
-      return true;
-    }
-    if (e.key === "Escape" && this._formatBrush) {
-      this.setFormatBrush(null);
-      e.preventDefault();
-      e.stopPropagation();
-      return true;
-    }
-    if (!(e.target as Element | null)?.closest?.("input, textarea, select") && (e.ctrlKey || e.metaKey) && !e.altKey) {
-      const letter = e.key.toLowerCase();
-      let handled = false;
-      if (this._options.findPanel !== false && !e.shiftKey && (letter === "f" || letter === "h")) {
-        this._finder.open(letter === "h");
-        handled = true;
-      } else if (e.shiftKey && letter === "c") handled = this.copyFormat();
-      else if (e.shiftKey && letter === "v" && this._copiedFormat) {
-        this.pasteFormat();
-        handled = true;
-      }
-      if (handled) {
-        e.preventDefault();
-        e.stopPropagation();
-        return true;
-      }
-    }
-    if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return true;
-    const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (this._previewId !== null) {
-      // プレビュー中は文書を編集しない。
-      if (key === "Escape") this.showProposal(null);
-      else if (key === "PageDown" && !mod && !e.altKey) this.selectSlide(this._slideIndex + 1);
-      else if (key === "PageUp" && !mod && !e.altKey) this.selectSlide(this._slideIndex - 1);
-      else return true;
-      e.preventDefault();
-      e.stopPropagation();
-      return true;
-    }
-    return false;
+    return this._keys.handleStateKey(e);
   }
 
   /**
@@ -2248,35 +2158,7 @@ export class SlideCanvas {
    * Returns true when it handled the key.
    */
   handleShortcut(e: KeyboardEvent): boolean {
-    if (this._disposed) return false;
-    const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const adjustment = (e.target as Element | null)?.closest?.<HTMLElement>('[data-handle^="adjust:"]');
-    if (adjustment && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      const handle = adjustment.dataset.handle!,
-        id = adjustment.dataset.elementId!,
-        step = e.shiftKey ? 10 : 1;
-      this._batch(() => {
-        this._adjustByKey(id, handle, key, step);
-        // The handle is drawn again, so focus the new one.
-        this._afterCommit(() => this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
-      });
-      return true;
-    }
-    if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && this._surface.contains(e.target as Node)) {
-      if (this._editing?.busy) return true;
-      e.preventDefault();
-      e.stopPropagation();
-      const bounds = this._canvas.getBoundingClientRect();
-      this._openObjectMenu(bounds.left + 32, bounds.top + 32);
-      return true;
-    }
-    if (!handleCanvasShortcut(this, e, key, mod)) return false;
-    e.preventDefault();
-    e.stopPropagation();
-    return true;
+    return this._keys.handleShortcut(e);
   }
 
   /** Moves an adjustment handle of a shape by a key press. */

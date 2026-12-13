@@ -54,7 +54,6 @@ export interface PointerHost {
   /** Shows what a gesture changes while it lasts. The pointer does not change the drawn slide or overlay itself. */
   readonly preview: CanvasPreview;
   readonly marqueeLayer: HTMLElement;
-  readonly status: HTMLElement;
   readonly options: SlideCanvasOptions;
   readonly width: number;
   readonly zoom: number;
@@ -75,6 +74,8 @@ export interface PointerHost {
   dragGrid(): { gridSpacing?: number };
   openLink(url: string): void;
   render(): void;
+  /** Shows a message on the status line once the canvas has drawn the current change. */
+  setStatus(text: string, error?: boolean): void;
 }
 
 export class CanvasPointer {
@@ -101,11 +102,11 @@ export class CanvasPointer {
     try {
       const result = session.commit(this._h.point(e), !e.altKey, e.shiftKey);
       if (!result?.ok) this._h.render();
-      if (result && !result.ok) this._h.status.textContent = result.errors.map((error) => error.message).join(" / ");
+      if (result && !result.ok) this._h.setStatus(result.errors.map((error) => error.message).join(" / "), true);
     } catch (error) {
       session.cancel();
       this._h.render();
-      this._h.status.textContent = String(error);
+      this._h.setStatus(String(error), true);
     }
   }
 
@@ -329,7 +330,7 @@ export class CanvasPointer {
       }
     } catch (error) {
       this.onPointerCancel();
-      this._h.status.textContent = String(error);
+      this._h.setStatus(String(error), true);
     }
   }
 
