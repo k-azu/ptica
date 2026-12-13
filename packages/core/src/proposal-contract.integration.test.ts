@@ -128,7 +128,7 @@ describe("2. Accepting never changes a target that was changed concurrently", ()
     expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
   });
 
-  it.fails("conflicts when an edit would remove an element from a flow layout changed concurrently", () => {
+  it("conflicts when an edit would remove an element from a flow layout changed concurrently", () => {
     const editor = new Editor(sampleDeck());
     const layout: FlowLayout = { type: "rows", gap: 0, padding: 0, children: [{ type: "element", elementId: "a" }] };
     const proposal = stale(editor, moveBy(editor.deck, ["a"], 10, 0), [{ type: "setSlideProps", slideId: "s", props: { layout } }]);
@@ -170,7 +170,7 @@ describe("4. A proposal merges unless a conflict rule applies", () => {
     expect(editor.accept(proposal).ok).toBe(true);
   });
 
-  it.fails("merges after a concurrent change was undone", () => {
+  it("merges after a concurrent change was undone", () => {
     const editor = new Editor(sampleDeck());
     const baseVersion = editor.version;
     const operations = moveBy(editor.deck, ["a"], 10, 0);
@@ -179,7 +179,7 @@ describe("4. A proposal merges unless a conflict rule applies", () => {
     expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
   });
 
-  it.fails("merges an edit that writes the value the target already has", () => {
+  it("merges an edit that writes the value the target already has", () => {
     const editor = new Editor(sampleDeck());
     expect(editor.accept(stale(editor, [rename("a", "Same")], [rename("a", "Same")])).ok).toBe(true);
   });
@@ -222,6 +222,13 @@ describe("Conflict rules", () => {
       "deletes an asset that a concurrent change started to use",
       () => [{ type: "deleteAsset", assetId: "img" }],
       () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
+      "concurrent-edit",
+    ],
+    // The merged document must be valid. A group needs a child, so removals that together empty it conflict.
+    [
+      "removes the last child of a group whose other children were removed concurrently",
+      () => [{ type: "deleteElement", elementId: "g2" }],
+      () => [{ type: "deleteElement", elementId: "g1" }],
       "concurrent-edit",
     ],
     ["replaces text that was replaced", (d) => deleteText(d, "t", 0, 5), (d) => insertText(d, "t", 2, "X"), "text-overlap"],
@@ -418,6 +425,9 @@ describe("Derived changes follow the merged document", () => {
   });
 });
 
+// An error means that the proposal or the editor's log cannot be read, not that both sides changed the same thing:
+// an invalid operation, a base version older than the log, an operation that cannot be applied, or a log that is not
+// the history of the document (see rebase-effects.integration.test.ts).
 describe("Errors are not conflicts", () => {
   it("reports an invalid operation before rebasing", () => {
     const editor = new Editor(sampleDeck());

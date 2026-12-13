@@ -1,5 +1,15 @@
 import { expect, it } from "vitest";
-import { createEmptyDeck, createFrame, createGroup, createShape, createSlide, Editor, type Operation, rebase } from "./index.ts";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createShape,
+  createSlide,
+  Editor,
+  type Operation,
+  type OperationError,
+  rebase,
+} from "./index.ts";
 
 const rename = (name: string): Operation => ({ type: "setElementProps", elementId: "a", props: { name } });
 const description: Operation = { type: "setElementProps", elementId: "a", props: { description: "Human" } };
@@ -53,10 +63,12 @@ it("does not let an edit written for a missing target act on a new element with 
   expect(editor.accept(pending).ok).toBe(false);
 });
 
-it("rejects a stale write when the base cannot be recovered", () => {
+it("throws when the concurrent operations are not the history of the document", () => {
   const editor = setup();
   const broken = { op: description, inverse: [{ type: "deleteElement" as const, elementId: "missing" }] };
-  expect(rebase([rename("P")], [broken], editor.deck)).toMatchObject({ ok: false, conflicts: [{ code: "concurrent-edit", index: 0 }] });
+  expect(() => rebase([rename("P")], [broken], editor.deck)).toThrow(
+    expect.objectContaining({ name: "OperationError", code: "invalid-history" }) as OperationError,
+  );
 });
 
 it.each<[string, Operation]>([

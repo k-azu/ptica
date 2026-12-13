@@ -35,6 +35,9 @@ function rewind(current: Deck, history: CommittedOperation[]): Deck {
 }
 
 /**
+ * Throws an OperationError when the concurrent operations cannot be undone on the current document, which means they
+ * are not its history.
+ *
  * Replay each prefix on two immutable documents. The original operation advances the author's version.
  * Its transformed counterpart advances the current version only if it preserves concurrent changes.
  * Collect independent write conflicts while both paths are defined. Stop if a missing target
@@ -52,7 +55,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     base = rewind(current, concurrent);
   } catch (error) {
     if (!(error instanceof OperationError)) throw error;
-    return reject(0, "The proposal's base could not be reconstructed. Read the current document again.");
+    throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`);
   }
   if (sameJson(base, current)) return { ok: true, operations: [...proposal] };
   const checkReferences = references(concurrent);
