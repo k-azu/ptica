@@ -44,9 +44,10 @@ test("panel-focus-check", async ({ context }) => {
     page.evaluate(() => {
       const p = window.playground;
       const text = (p.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!;
+      const { mode } = p.canvas.state;
       return {
         editing: p.canvas.textEditing?.elementId ?? null,
-        selection: p.canvas.state.textSelection,
+        selection: mode.kind === "text" ? mode.selection : null,
         inEditor: !!document.activeElement?.closest('[contenteditable="true"]'),
         focus: document.activeElement?.getAttribute("aria-label") ?? null,
         paragraphs: text.paragraphs.map((q) => ({

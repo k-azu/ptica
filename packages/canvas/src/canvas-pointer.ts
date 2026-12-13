@@ -76,20 +76,74 @@ export interface PointerHost {
   render(): void;
   /** Shows a message on the status line once the canvas has drawn the current change. */
   setStatus(text: string, error?: boolean): void;
+  /** The kind of gesture in progress changed. */
+  gestureChanged(): void;
 }
 
+/** The pointer gesture in progress: a move of elements, a drag of a handle, a marquee or a range of table cells. */
+export type PointerGesture = "move" | "resize" | "marquee" | "cells";
+
+type HandleDrag = {
+  pointerId: number;
+  id: string;
+  session: DragSession;
+  routePress?: { x: number; y: number };
+  point?: { x: number; y: number };
+  end?: "start" | "end";
+};
+type CellDrag = { pointerId: number; tableId: string; x: number; y: number };
+type Marquee = { pointerId: number; start: { x: number; y: number }; initial: readonly string[]; original: readonly string[] };
+
 export class CanvasPointer {
-  drag: Drag | null = null;
-  handleDrag: {
-    pointerId: number;
-    id: string;
-    session: DragSession;
-    routePress?: { x: number; y: number };
-    point?: { x: number; y: number };
-    end?: "start" | "end";
-  } | null = null;
-  cellDrag: { pointerId: number; tableId: string; x: number; y: number } | null = null;
-  marquee: { pointerId: number; start: { x: number; y: number }; initial: readonly string[]; original: readonly string[] } | null = null;
+  #drag: Drag | null = null;
+  #handleDrag: HandleDrag | null = null;
+  #cellDrag: CellDrag | null = null;
+  #marquee: Marquee | null = null;
+  get drag(): Drag | null {
+    return this.#drag;
+  }
+  set drag(value: Drag | null) {
+    this.#set(() => {
+      this.#drag = value;
+    });
+  }
+  get handleDrag(): HandleDrag | null {
+    return this.#handleDrag;
+  }
+  set handleDrag(value: HandleDrag | null) {
+    this.#set(() => {
+      this.#handleDrag = value;
+    });
+  }
+  get cellDrag(): CellDrag | null {
+    return this.#cellDrag;
+  }
+  set cellDrag(value: CellDrag | null) {
+    this.#set(() => {
+      this.#cellDrag = value;
+    });
+  }
+  get marquee(): Marquee | null {
+    return this.#marquee;
+  }
+  set marquee(value: Marquee | null) {
+    this.#set(() => {
+      this.#marquee = value;
+    });
+  }
+  get gesture(): PointerGesture | null {
+    if (this.#drag) return "move";
+    if (this.#handleDrag) return "resize";
+    if (this.#marquee) return "marquee";
+    if (this.#cellDrag) return "cells";
+    return null;
+  }
+  /** Changes a gesture and tells the host when the kind of gesture in progress changed. */
+  #set(change: () => void): void {
+    const before = this.gesture;
+    change();
+    if (this.gesture !== before) this._h.gestureChanged();
+  }
   private readonly _c: SlideCanvas;
   private readonly _h: PointerHost;
 

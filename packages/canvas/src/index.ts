@@ -1,5 +1,15 @@
+export type {
+  CanvasCellRange,
+  CanvasGesture,
+  CanvasMode,
+  CanvasOutputApi,
+  CanvasTableApi,
+  CanvasTextApi,
+  CanvasViewApi,
+} from "./canvas-api.ts";
 export type { CanvasClipboardApi } from "./canvas-clipboard.ts";
 export type { CanvasFindApi } from "./canvas-find.ts";
+export type { PrintOptions } from "./canvas-output.ts";
 export { CanvasZoom } from "./canvas-zoom.ts";
 export type { ClipboardContent } from "./clipboard.ts";
 export { ContextMenu, type MenuItem } from "./context-menu.ts";

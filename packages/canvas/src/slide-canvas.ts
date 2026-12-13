@@ -1,4 +1,4 @@
-import { sameJson, slideTheme } from "@ptica/core/app-api";
+import { sameJson, themedDeck } from "@ptica/core/app-api";
 import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
 import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
@@ -62,6 +62,17 @@ import { createImageStore, type ImageStore } from "@ptica/document";
 import { type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTableCellHeights, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
 import { TextEditing } from "@ptica/text-editor";
+import type {
+  CanvasCellRange,
+  CanvasMode,
+  CanvasOutputApi,
+  CanvasState,
+  CanvasTableApi,
+  CanvasTextApi,
+  CanvasViewApi,
+  CanvasViewportInsets,
+  ViewGuides,
+} from "./canvas-api.ts";
 import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts";
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import { CanvasImages } from "./canvas-images.ts";
@@ -148,29 +159,18 @@ export interface SlideCanvasOptions {
 
 const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
-/** ルーラーとグリッド線の表示。文書には保存しない。 */
-export interface ViewGuides {
-  rulers: boolean;
-  grid: boolean;
-  snapToGrid: boolean;
-  /** グリッドの間隔（EMU）。 */
-  gridSpacing: number;
-}
-
-/** The state of the canvas that a host reads. A new object for each read. */
-export interface CanvasState {
-  /** The shown slide. While a proposal is shown, a slide of the proposed document. */
-  readonly slideId: string | null;
-  readonly selection: readonly string[];
-  /** Whether text is being composed, or a composition just ended. */
-  readonly busy: boolean;
-  readonly previewId: string | null;
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-  readonly zoom: number;
-  readonly textSelection: { anchor: number; focus: number } | null;
-  readonly cells: { tableId: string; anchor: string; focus: string } | null;
-}
+export type {
+  CanvasCellRange,
+  CanvasGesture,
+  CanvasMode,
+  CanvasOutputApi,
+  CanvasState,
+  CanvasTableApi,
+  CanvasTextApi,
+  CanvasViewApi,
+  CanvasViewportInsets,
+  ViewGuides,
+} from "./canvas-api.ts";
 
 /**
  * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
@@ -205,12 +205,6 @@ export type CanvasChangeKind =
   | { kind: "proposal"; id: string }
   | { kind: "find-match"; notes: boolean };
 
-/** Space, in CSS px, that host UI covers at an edge of the canvas surface. */
-export interface CanvasViewportInsets {
-  /** The canvas adds this much space below the slide, so that the bottom of the slide can scroll out from under it. */
-  bottom?: number;
-}
-
 export type { CanvasProposal } from "./canvas-state.ts";
 
 /** What a flush draws and tells. */
@@ -227,6 +221,15 @@ interface Round {
   documents: ChangeEvent[];
 }
 const newRound = (): Round => ({ view: false, order: false, state: false, changes: [], documents: [] });
+
+/** Freezes a value of plain objects and arrays, with everything in it. */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const item of Object.values(value)) deepFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
 
 export class SlideCanvas {
   private readonly _translate: (text: string) => string;
@@ -246,6 +249,59 @@ export class SlideCanvas {
   get clipboard(): CanvasClipboardApi {
     return this._clipboard;
   }
+
+  /** The text of the selected elements, or the text being edited. */
+  readonly text: CanvasTextApi = {
+    format: (style, paragraph, anchor) => this.formatSelection(style, paragraph, anchor),
+    formatColor: (map) => this.formatSelectionColor(map),
+    currentFormat: () => this.currentTextFormat(),
+    targets: () => this.textTargets(),
+    setSelection: (anchor, focus) => this.setEditingSelection(anchor, focus),
+    focus: () => this.focusEditing(),
+    designLevel: (id) => this.designLevel(id),
+    setDesignLevel: (id, level) => this.setDesignLevel(id, level),
+  };
+
+  /** Tables on the shown slide. */
+  readonly tables: CanvasTableApi = {
+    insert: (rows, columns) => this.insertTable(rows, columns),
+    range: (table) => this.cellRange(table),
+    formatRange: (table) => this.formatRange(table),
+    setCellStyle: (tableId, props) => this.setCellStyle(tableId, props),
+    setBorders: (tableId, target, border) => this.setCellBorders(tableId, target, border),
+    measure: (table) => this.measureTable(table),
+  };
+
+  /** How the canvas shows the slide on the screen. */
+  readonly view: CanvasViewApi = (() => {
+    const canvas = this;
+    return {
+      get layout() {
+        return canvas.layout;
+      },
+      get width() {
+        return canvas.renderWidth;
+      },
+      setZoom: (value) => this.setZoom(value),
+      setInsets: (insets) => this.setViewportInsets(insets),
+      setGuides: (guides) => this.setViewGuides(guides),
+      refresh: () => this.refresh(),
+      renderOptions: () => this.renderOptions(),
+      elementAnchor: (id) => this.elementAnchor(id),
+      moveHandleRect: () => this.moveHandleRect(),
+    };
+  })();
+
+  /** PDF, print and pictures of the document as the canvas draws it. */
+  readonly output: CanvasOutputApi = {
+    exportPdf: (width) => this.exportPdf(width),
+    print: (options) => this.print(options),
+    createPrintDocument: (options) => this.createPrintDocument(options),
+    renderSlidePng: (slideId, width) => this.renderSlidePng(slideId, width),
+    inspectSlide: (slideId) => this.inspectSlide(slideId),
+    showInspection: () => this.showInspection(),
+    prepareDocument: () => this.prepareDocument(),
+  };
 
   private _plugins: CanvasPlugins | undefined;
   private _root: HTMLElement;
@@ -495,6 +551,10 @@ export class SlideCanvas {
       hit: (target) => this._hit(target),
       el: (tag, className) => this._el(tag, className),
       dragGrid: () => this._dragGrid(),
+      gestureChanged: () => {
+        this._round.state = true;
+        this._store.invalidate();
+      },
       openLink: (url) => this._openLink(url),
       render: () => this._render(),
       setStatus: (text, error) => this._setStatus(text, error),
@@ -643,18 +703,49 @@ export class SlideCanvas {
     });
   }
 
-  /** 外部UIはこの状態を購読し、DOMのクラス名に依存せず操作可否を表示する。 */
+  /**
+   * The state of the canvas. A host reads it in place of the DOM to show what it can do. It is the same object until
+   * the state changes, so a host can compare it to skip work.
+   */
   get state(): CanvasState {
-    return Object.freeze({
-      slideId: this._model.slideId,
-      selection: Object.freeze([...this._selection]),
+    const next = this._readState();
+    const cached = this._state;
+    if (cached && sameJson(cached, next)) return cached;
+    this._state = next;
+    return next;
+  }
+  private _state: CanvasState | undefined;
+  private _readState(): CanvasState {
+    const model = this._model;
+    const editing = this._editing;
+    let mode: CanvasMode;
+    const current = model.mode;
+    if (current.kind === "text")
+      mode = {
+        kind: "text",
+        elementId: current.elementId,
+        ...(current.cellId ? { cellId: current.cellId } : {}),
+        ...(current.textSlot ? { textSlot: current.textSlot } : {}),
+        selection: editing ? { ...editing.selection } : { anchor: 0, focus: 0 },
+        composing: editing?.composing ?? false,
+      };
+    else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
+    else mode = { kind: current.kind, elementId: current.elementId };
+    const preview = this._preview;
+    return deepFreeze({
+      slideId: model.slideId,
+      slideIndex: model.slideIndex,
+      slides: { ids: this.selectedSlideIds(), anchor: model.slides.anchor ?? null },
+      selection: [...model.elements.ids],
+      cells: model.cells ? { ...model.cells } : null,
+      mode,
+      brush: model.brush,
+      proposal: preview ? { id: preview.id, label: preview.label } : null,
+      gesture: this._pointer.gesture,
       busy: this.busy,
-      previewId: this._previewId,
       canUndo: this.canExecute("undo"),
       canRedo: this.canExecute("redo"),
-      zoom: this._zoom,
-      textSelection: this._editing ? { ...this._editing.selection } : null,
-      cells: this._cells ? { ...this._cells } : null,
+      view: { zoom: this._zoom, fit: this._fit, guides: { ...this._viewGuides } },
     });
   }
   canExecute(command: "undo" | "redo" | "delete" | "format" | "edit"): boolean {
@@ -777,7 +868,20 @@ export class SlideCanvas {
     return id;
   }
 
-  editStructure(run: () => Operation[], label: string, keepSlides?: string[], mergeKey = this._mergeKey): void {
+  /**
+   * Changes the structure of the document, such as its slides, and shows the result: a slide that run inserts, or else
+   * the slide shown before. Text editing ends before run builds the operations. keepSlides keeps those slides selected
+   * in the slide list. A failure shows on the status line.
+   */
+  editStructure(
+    run: () => Operation[],
+    options: { label: string; keepSlides?: string[]; mergeKey?: string } | string,
+    keepSlides?: string[],
+    mergeKey = this._mergeKey,
+  ): void {
+    let label: string;
+    if (typeof options === "string") label = options;
+    else ({ label, keepSlides, mergeKey = this._mergeKey } = options);
     if (this._previewId !== null || this._editing?.busy) return;
     // The changes and the selection that follows them show once, at the end.
     this._batch(() => this._editStructure(run, label, keepSlides, mergeKey));
@@ -931,8 +1035,14 @@ export class SlideCanvas {
     return this._selection;
   }
 
-  selectSlide(index: number): void {
-    this.selectSlideInList(index);
+  /**
+   * Shows the slide at index and selects it in the slide list, as a click in the list does: toggle and range change the
+   * selection as Ctrl and Shift do, and preserve keeps it. Showing another slide clears the element selection and ends
+   * a mode. While a proposal is shown, only the shown slide changes.
+   */
+  selectSlide(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
+    if (this._editing?.busy) return;
+    this._update((model, deck) => canvasState.selectSlide(model, deck, index, options));
   }
 
   selectedSlideIds(): string[] {
@@ -940,8 +1050,18 @@ export class SlideCanvas {
   }
 
   selectSlideInList(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
+    this.selectSlide(index, options);
+  }
+
+  /** Replaces the selection of the slide list. The shown slide stays. */
+  selectSlides(ids: readonly string[], anchor?: string): void {
+    this._update((model) => canvasState.selectSlides(model, ids, anchor));
+  }
+
+  /** Selects a range of cells in a table of the shown slide, which selects the table. null clears the cell range. */
+  selectCells(range: CanvasCellRange | null): void {
     if (this._editing?.busy) return;
-    this._update((model, deck) => canvasState.selectSlide(model, deck, index, options));
+    this._update((model, deck) => canvasState.selectCells(model, deck, range));
   }
 
   /** 問題のある要素を選択し、名前と内容をステータスに示す。 */
@@ -1036,8 +1156,19 @@ export class SlideCanvas {
       : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
     if (text) this._editing.attach(text);
   }
-  /** 図形のテキストの編集を始める。カーソルはテキストの末尾（point があればその位置）に置く。 */
-  startEditing(id: string, point?: { x: number; y: number }, cellId?: string, textSlot?: string): void {
+  /**
+   * Starts editing the text of an element: of a cell with cellId, or of a text slot of a custom element with textSlot.
+   * The caret goes to the end of the text, or to point, in client coordinates.
+   */
+  startEditing(
+    id: string,
+    options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string } | { x: number; y: number },
+    cellId?: string,
+    textSlot?: string,
+  ): void {
+    let point: { x: number; y: number } | undefined;
+    if (options && !("x" in options)) ({ point, cellId, textSlot } = options);
+    else point = options;
     if (this._previewId !== null || this._editing?.busy) return;
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return;
@@ -1164,7 +1295,7 @@ export class SlideCanvas {
   }
 
   setSelectedSlides(ids: Iterable<string>, anchor?: string): void {
-    this._update((model) => canvasState.selectSlides(model, ids, anchor));
+    this.selectSlides([...ids], anchor);
   }
 
   /** トリミング中の画像。 */
@@ -1173,9 +1304,19 @@ export class SlideCanvas {
   }
 
   setCropping(id: string | null): void {
-    if (!id) this._update((model) => exitMode(model, "crop"));
-    else if (this._previewId === null && !this._editing?.busy)
+    if (id) this.startCropping(id);
+    else this.exitMode("crop");
+  }
+
+  /** Starts cropping an image of the shown slide. */
+  startCropping(id: string): void {
+    if (this._previewId === null && !this._editing?.busy)
       this._update((model, deck) => enterMode(model, deck, { kind: "crop", elementId: id }));
+  }
+
+  /** Ends the mode, when it is of this kind, and goes back to selecting. Without a kind, ends any mode. */
+  exitMode(kind?: CanvasMode["kind"]): void {
+    this._update((model) => exitMode(model, kind));
   }
 
   get editingVerticesId(): string | null {
@@ -1183,15 +1324,17 @@ export class SlideCanvas {
   }
 
   setEditingVertices(id: string | null): void {
-    if (id) {
-      const element = locateElement(this.editor.drawingDeck(), id)?.element;
-      if (element?.type !== "shape" || !this._options.adjustments?.handles(element).some((handle) => handle.kind === "vertex"))
-        throw new Error(`The element has no vertices to edit: ${id}`);
-      if (this._previewId === null && !this._editing?.busy)
-        this._update((model, deck) => enterMode(model, deck, { kind: "vertices", elementId: id }));
-      return;
-    }
-    this._update((model) => exitMode(model, "vertices"));
+    if (id) this.startVertexEditing(id);
+    else this.exitMode("vertices");
+  }
+
+  /** Starts editing the vertices of a shape. Throws when the shape has no vertices to edit. */
+  startVertexEditing(id: string): void {
+    const element = locateElement(this.editor.drawingDeck(), id)?.element;
+    if (element?.type !== "shape" || !this._options.adjustments?.handles(element).some((handle) => handle.kind === "vertex"))
+      throw new Error(`The element has no vertices to edit: ${id}`);
+    if (this._previewId === null && !this._editing?.busy)
+      this._update((model, deck) => enterMode(model, deck, { kind: "vertices", elementId: id }));
   }
 
   /** 原本の編集で対象にする段落のレベル。 */
@@ -1447,9 +1590,7 @@ export class SlideCanvas {
   /** 要素を選んでいないときの、表示中のスライドと文書の設定。 */
 
   themedDeck(deck = this.editor.deck, slideId = this.currentSlideId()): Deck {
-    const slide = deck.slides.find((s) => s.id === slideId);
-    const theme = slide ? slideTheme(deck, slide) : deck.theme;
-    return theme === deck.theme ? deck : { ...deck, theme };
+    return themedDeck(deck, slideId);
   }
 
   /** 図形全体・セル範囲・編集中の文字範囲を共通のコマンドへ渡す。 */
@@ -1717,9 +1858,13 @@ export class SlideCanvas {
 
   setViewGuides(guides: Partial<ViewGuides>): void {
     if (guides.gridSpacing !== undefined && !(guides.gridSpacing > 0)) throw new Error("The grid spacing must be a positive number.");
-    this._viewGuides = { ...this._viewGuides, ...guides };
-    this._updateGrid();
-    this._updateRulers();
+    this._batch(() => {
+      this._viewGuides = { ...this._viewGuides, ...guides };
+      this._updateGrid();
+      this._updateRulers();
+      this._round.state = true;
+      this._store.invalidate();
+    });
   }
 
   /** スライドの下に重なる部品の分の余白（px）。スクロールすれば下端まで操作できるようにする。 */

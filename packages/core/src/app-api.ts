@@ -109,5 +109,5 @@ export * from "./templates.ts";
 export { extractText, formatText, normalizeDeck, replaceText, TextRangeError, type TextStylePatch, textLength } from "./text.ts";
 export { autoFitTextBox, fitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 export { changeListLevel, setParagraphStyle, setTextStyle, type TextTarget } from "./text-format.ts";
-export { setTheme, slideTheme, type ThemePaletteEntry, themePalette } from "./theme.ts";
+export { setTheme, slideTheme, type ThemePaletteEntry, themedDeck, themePalette } from "./theme.ts";
 export { type Diagnostic, schemaErrors, validateDeck, validateOperations } from "./validate.ts";

@@ -29,7 +29,11 @@ test("ime-check", async ({ context, browser }) => {
         .join("\n");
     }, id);
 
-  const selection = (page: Page) => page.evaluate(() => window.playground.canvas.state.textSelection);
+  const selection = (page: Page) =>
+    page.evaluate(() => {
+      const { mode } = window.playground.canvas.state;
+      return mode.kind === "text" ? mode.selection : null;
+    });
 
   function expectEqual(actual: unknown, expected: unknown, what: string): void {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {

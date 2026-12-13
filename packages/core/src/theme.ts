@@ -9,6 +9,16 @@ export function slideTheme(deck: Deck, slide: Slide): Theme {
   return deck.masters?.find((m) => m.id === layout?.masterId)?.theme ?? deck.theme;
 }
 
+/**
+ * The document with the theme that a slide uses as its theme, so that theme colors and fonts resolve as on that
+ * slide. Returns the document itself when the slide uses the document's theme or is not in it.
+ */
+export function themedDeck(deck: Deck, slideId: string | null): Deck {
+  const slide = slideId === null ? undefined : deck.slides.find((s) => s.id === slideId);
+  const theme = slide ? slideTheme(deck, slide) : deck.theme;
+  return theme === deck.theme ? deck : { ...deck, theme };
+}
+
 /** 原本から切り離すとき、配色とフォントの参照を具体値にして見た目を維持する。 */
 export function resolveThemeReferences<T>(value: T, theme: Theme): T {
   const resolve = (value: unknown, key = ""): unknown => {

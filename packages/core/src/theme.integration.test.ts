@@ -9,6 +9,7 @@ import {
   masterPlaceholder,
   pasteElements,
   slideTheme,
+  themedDeck,
   upsertSlideMaster,
 } from "./index.ts";
 
@@ -54,6 +55,15 @@ it("マスターのテーマをレイアウト経由で参照し、別マスタ�
   for (let i = 0; i < 12; i++) expect(e.redo()?.ok).toBe(true);
   expect(slideTheme(e.deck, e.deck.slides[0]!).name).toBe("変更10");
   expect(slideTheme(e.deck, e.deck.slides[1]!).name).toBe("変更11");
+});
+it("gives the document the theme of a slide, and keeps it as it is for a slide without its own theme", () => {
+  const e = fixture(),
+    deck = e.deck;
+  expect(themedDeck(deck, "a").theme.colors.accent1).toBe("FF0000");
+  expect(themedDeck(deck, "b").theme.fonts.minor.latin).toBe("Calibri");
+  expect(themedDeck(deck, "b").slides).toBe(deck.slides);
+  expect(themedDeck(deck, "missing")).toBe(deck);
+  expect(themedDeck(deck, null)).toBe(deck);
 });
 it("別マスターへの要素貼付と参照解除で元の配色・フォントを維持する", () => {
   const e = fixture(),
