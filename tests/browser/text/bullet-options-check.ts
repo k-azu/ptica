@@ -76,7 +76,7 @@ test("bullet-options-check", async ({ context }) => {
   await page.evaluate(() => {
     const pg = window.playground;
     pg.canvas.editor.undo();
-    pg.canvas.stopEditing();
+    pg.canvas.exitMode("text");
     pg.canvas.select(["t"]);
   });
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);

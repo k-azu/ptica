@@ -87,7 +87,7 @@ test("freeform-insert-check", async ({ page }) => {
   const mouseClosed = (await state()).slides[0]!.elements.at(-1) as ShapeElement;
   assert.equal(mouseClosed.customGeometry!.paths[0]!.commands.at(-1)![0], "close");
   for (const zoom of [0.5, 2]) {
-    await page.evaluate((zoom) => window.playground.canvas.setZoom(zoom), zoom);
+    await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);
     await clickEditorButton(page, "自由曲線を描く");
     const button = (await page.getByRole("button", { name: "自由曲線を取り消す", exact: true }).boundingBox())!;
     assert.ok(button.height >= 24 && button.height < 50, "作成ボタンは倍率によらず画面上で操作できる大きさを保つ");

@@ -14,6 +14,7 @@ import {
   type Operation,
   reorderElements,
   splitTableCell,
+  themedDeck,
   ungroupElements,
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/adapter";
@@ -33,14 +34,14 @@ export class CanvasMenu {
 
   items(): (MenuItem | null)[] {
     const deck = this._c.editor.deck,
-      slide = deck.slides[this._c.slideIndex];
-    const ids = this._c.selection.slice(),
+      slide = deck.slides[this._c.state.slideIndex];
+    const ids = this._c.state.selection.slice(),
       elements = slide?.elements.filter((el) => ids.includes(el.id)) ?? [];
     const single = elements.length === 1 ? elements[0] : undefined;
     const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
       label,
       disabled,
-      run: () => this._c.editStructure(run, label),
+      run: () => this._c.editStructure(run, { label }),
     });
     const items: (MenuItem | null)[] = [
       { id: "undo", label: "元に戻す", disabled: !this._c.editor.canUndo, run: () => this._c.undo() },
@@ -69,8 +70,8 @@ export class CanvasMenu {
         ...items,
         null,
         { id: "insert-text", label: "テキストを挿入", run: () => this._c.insertBasic("text") },
-        { id: "insert-image", label: "画像を挿入", run: () => this._c.chooseImage() },
-        { id: "insert-table", label: "表を挿入", run: () => this._c.insertTable() },
+        { id: "insert-image", label: "画像を挿入", run: () => this._c.images.choose() },
+        { id: "insert-table", label: "表を挿入", run: () => this._c.tables.insert() },
       ];
     items.push(
       null,
@@ -138,11 +139,11 @@ export class CanvasMenu {
         id: "image",
         label: "画像",
         children: [
-          { label: "画像を差し替え", run: () => this._c.chooseImage(single.id) },
+          { label: "画像を差し替え", run: () => this._c.images.choose(single.id) },
           {
             label: "トリミング",
             run: () => {
-              this._c.setCropping(single.id);
+              this._c.startCropping(single.id);
             },
           },
           action("画像全体を表示", () => fitImage(this._c.editor.deck, single.id, "contain")),
@@ -152,13 +153,13 @@ export class CanvasMenu {
     if (single?.type === "table") {
       const selected = this._h.selectedTable(),
         range = selected?.range,
-        cell = single.cells.find((c) => c.id === this._c.cellSelection?.focus);
+        cell = single.cells.find((c) => c.id === this._c.state.cells?.focus);
       const children: (MenuItem | null)[] = [
         action("内容に合わせて行高を調整", () =>
           fitTableRows(
             this._c.editor.deck,
             single.id,
-            measureTableCellHeights(this._c.themedDeck(), single, { document: this._h.doc }),
+            measureTableCellHeights(themedDeck(this._c.editor.deck, this._c.state.slideId), single, { document: this._h.doc }),
             "fit",
           ),
         ),
@@ -184,7 +185,7 @@ export class CanvasMenu {
       if (range && cell) {
         children.push(
           null,
-          { label: "セルの文字を編集", run: () => this._c.startEditing(single.id, undefined, cell.id) },
+          { label: "セルの文字を編集", run: () => this._c.startEditing(single.id, { cellId: cell.id }) },
           action("セルの内容を消去", () => clearTableCells(this._c.editor.deck, single.id, range)),
           action("セルを結合", () => mergeTableCells(this._c.editor.deck, single.id, range), this._h.selectedCells(single).length < 2),
           action("結合を解除", () => splitTableCell(this._c.editor.deck, single.id, cell.id), cell.rowSpan === 1 && cell.columnSpan === 1),
@@ -205,7 +206,7 @@ export class CanvasMenu {
   }
 
   private _stepOrder(ids: string[], direction: -1 | 1): Operation[] {
-    const slide = this._c.editor.deck.slides[this._c.slideIndex]!;
+    const slide = this._c.editor.deck.slides[this._c.state.slideIndex]!;
     const order = slide.elements.map((el) => el.id),
       selected = new Set(ids),
       operations: Operation[] = [];

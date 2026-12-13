@@ -142,10 +142,10 @@ describe("proposal preview", () => {
     pg.canvas.startEditing("title");
     propose();
     expect(pg.canvas.previewId).toBeNull();
-    expect(pg.canvas.textEditing).not.toBeNull();
+    expect(pg.canvas.state.mode.kind).toBe("text");
     expect(document.querySelector(".pg-proposal-notice")?.textContent).toContain("1 件");
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
-    pg.canvas.stopEditing();
+    pg.canvas.exitMode("text");
     const preview = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "プレビュー")!;
     preview.click();
     expect(pg.canvas.previewId).not.toBeNull();
@@ -157,7 +157,7 @@ describe("proposal preview", () => {
     new AssistantPanel(pg, scripted());
     pg.canvas.startEditing("title");
     propose();
-    pg.canvas.stopEditing();
+    pg.canvas.exitMode("text");
     // The person edits the same text after the proposal was made.
     pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
     const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")];

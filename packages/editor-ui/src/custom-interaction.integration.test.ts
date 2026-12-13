@@ -99,7 +99,7 @@ it("内部操作中のキーを文書操作へ渡さず、Escapeで通常の選�
   inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
   expect(canvas.editor.deck).toBe(before);
   inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  expect(canvas.customInteractionId).toBeNull();
+  expect(canvas.state.mode).toEqual({ kind: "select" });
   expect(root.querySelector('[data-handle="shape:se"]')).not.toBeNull();
   expect(root.querySelector<HTMLElement>('[data-custom-interactive="false"] > div')!.inert).toBe(true);
 });
@@ -168,8 +168,8 @@ it("keeps a late failure for a replaced document off the status line", async () 
   const { capture, canvas } = pendingCapture();
   const pending = canvas.saveCustomState("custom");
   canvas.setDocument(customEditor(), {}, { preserveView: true });
-  const status = canvas.layout.status.textContent;
+  const status = canvas.view.layout.status.textContent;
   capture.reject(new Error("capture failed"));
   expect(await pending).toBe(false);
-  expect(canvas.layout.status.textContent).toBe(status);
+  expect(canvas.view.layout.status.textContent).toBe(status);
 });

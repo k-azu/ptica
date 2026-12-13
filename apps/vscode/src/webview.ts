@@ -78,7 +78,7 @@ styleObserver.observe(document.head, { subtree: true, childList: true, character
 styleObserver.observe(document.body, { attributes: true });
 styleObserver.observe(document.documentElement, { attributes: true });
 function assetUrl(asset: ImageAsset): string {
-  const data = receivedImages[asset.id] ?? ui?.imageBytes(asset.id);
+  const data = receivedImages[asset.id] ?? ui?.images.bytes(asset.id);
   if (!data) throw new Error(`Image data is missing: ${asset.id}`);
   let encoded = encodedImages.get(data);
   if (encoded === undefined) {
@@ -91,6 +91,7 @@ const root = document.getElementById("app")!;
 root.addEventListener("keydown", (event) => {
   const { key, target } = event;
   if (!ui || !(target instanceof Element)) return;
+  const { state } = ui;
   if (
     (key === "ArrowUp" || key === "ArrowDown") &&
     !event.defaultPrevented &&
@@ -99,16 +100,17 @@ root.addEventListener("keydown", (event) => {
     !event.altKey &&
     !event.shiftKey &&
     !event.isComposing &&
-    !ui.selection.length &&
-    !ui.textEditing &&
-    !ui.interacting &&
+    !state.selection.length &&
+    state.mode.kind !== "text" &&
+    state.mode.kind !== "draw" &&
+    state.gesture === null &&
     ui.previewId === null &&
     target.matches(".pg-canvas") &&
-    ui.layout.surface.contains(target)
+    ui.view.layout.surface.contains(target)
   ) {
     event.preventDefault();
     event.stopPropagation();
-    ui.selectSlide(ui.slideIndex + (key === "ArrowUp" ? -1 : 1));
+    ui.selectSlide(state.slideIndex + (key === "ArrowUp" ? -1 : 1));
     return;
   }
   if (
@@ -116,7 +118,7 @@ root.addEventListener("keydown", (event) => {
     event.shiftKey &&
     !event.altKey &&
     key.toLowerCase() === "v" &&
-    ui.textEditing &&
+    state.mode.kind === "text" &&
     target.closest('[contenteditable="true"]')
   ) {
     // VS Codeへのキー転送を止め、Chromiumの「書式なしで貼り付け」を編集領域に届ける。
@@ -162,7 +164,7 @@ function install(state: Snapshot): void {
   if (state.version < version) return;
   if (state.extensions) extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
-  if (ui?.busy) {
+  if (ui?.state.busy) {
     queued = state;
     return;
   }
@@ -197,7 +199,7 @@ function install(state: Snapshot): void {
           void chain.then(() => call("download", { data: Array.from(data), name })).catch(showError);
         },
         rename: async (name) => {
-          if (ui?.busy) throw new Error("IME変換を確定してから名前を変更してください");
+          if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
           renaming = true;
           root.inert = true;
           try {
@@ -396,7 +398,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     const images: Record<string, number[]> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
-        const data = ui?.imageBytes(op.asset.id);
+        const data = ui?.images.bytes(op.asset.id);
         if (data) images[op.asset.id] = Array.from(data);
       }
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
@@ -438,7 +440,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
 function installPatch(patch: DocumentPatch): void {
   if (patch.version <= version) return;
   receiveImages(patch.images);
-  if (!ui || ui.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
+  if (!ui || ui.state.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
     void call("state")
       .then((state) => install(state as Snapshot))
       .catch(showError);
@@ -484,13 +486,13 @@ async function handle(request: Request): Promise<unknown> {
     return { fonts: await getFontChoices(document, (request.args as { families?: string[] } | undefined)?.families) };
   if (request.method === "flush") {
     await chain;
-    if (ui?.busy)
+    if (ui?.state.busy)
       throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
     return true;
   }
   if (request.method === "auto_save_ready") {
     await chain;
-    return Boolean(ui && !ui.busy);
+    return Boolean(ui && !ui.state.busy);
   }
   if (request.method === "inspect_slide" || request.method === "render_slide") {
     const { state, slideId, width } = request.args as { state: Snapshot; slideId: string; width: number };
@@ -531,7 +533,7 @@ window.addEventListener("message", (event) => {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。
-    if (!root.hidden && !root.inert && document.activeElement === document.body && !ui?.textEditing) ui?.focus();
+    if (!root.hidden && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = pending.get(message.id);
@@ -779,7 +781,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
 }
 // 外部更新でIMEを切らず、確定後にホストの結果を表示する。
 setInterval(() => {
-  if (queued && !ui?.busy) {
+  if (queued && !ui?.state.busy) {
     const state = queued;
     queued = undefined;
     install(state);

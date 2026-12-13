@@ -22,7 +22,11 @@ test("chart-check", async ({ context }) => {
   const state = () =>
     page.evaluate(() => {
       const p = window.playground;
-      return { deck: p.canvas.editor.deck, slide: p.canvas.editor.deck.slides[p.canvas.slideIndex]!, index: p.canvas.slideIndex };
+      return {
+        deck: p.canvas.editor.deck,
+        slide: p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!,
+        index: p.canvas.state.slideIndex,
+      };
     });
   for (const kind of ["bar", "line", "pie"]) {
     await (await revealEditorControl(page, page.getByLabel("グラフの種類", { exact: true }))).selectOption(kind);

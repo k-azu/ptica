@@ -83,13 +83,13 @@ describe("Playground", () => {
   it("selects the top-level group when a child is pressed, and adds with Shift", () => {
     pointer("pointerdown", node("g1"), 0, 0);
     pointer("pointerup", node("g1"), 0, 0);
-    expect(pg.canvas.selection).toEqual(["g"]);
+    expect(pg.canvas.state.selection).toEqual(["g"]);
     pointer("pointerdown", node("a"), 0, 0, { shiftKey: true });
     pointer("pointerup", node("a"), 0, 0, { shiftKey: true });
-    expect(pg.canvas.selection).toEqual(["g", "a"]);
+    expect(pg.canvas.state.selection).toEqual(["g", "a"]);
     expect(root.querySelectorAll(".pg-selection")).toHaveLength(2);
     pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
-    expect(pg.canvas.selection).toEqual([]);
+    expect(pg.canvas.state.selection).toEqual([]);
   });
 
   it("moves the selection with one transaction per drag and undoes it", () => {
@@ -197,12 +197,12 @@ describe("Playground", () => {
     pointer("pointerdown", node("b"), 10, 10, init);
     pointer("pointermove", node("b"), 10, 40, init);
     pointer("pointerup", node("b"), 10, 40, init);
-    expect(pg.canvas.selection).toEqual(["a", "b"]);
+    expect(pg.canvas.state.selection).toEqual(["a", "b"]);
     expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.y).toBe(30 * PX);
     expect(locateElement(pg.canvas.editor.deck, "b")!.element.frame.y).toBe(30 * PX);
     pointer("pointerdown", node("a"), 10, 10, { shiftKey: true });
     pointer("pointerup", node("a"), 11, 10, { shiftKey: true });
-    expect(pg.canvas.selection).toEqual(["b"]);
+    expect(pg.canvas.state.selection).toEqual(["b"]);
     expect(pg.canvas.editor.version).toBe(1);
   });
 
@@ -210,7 +210,7 @@ describe("Playground", () => {
     pg.canvas.select(["a", "b"]);
     pointer("pointerdown", node("b"), 10, 10);
     pointer("pointerup", node("b"), 11, 10);
-    expect(pg.canvas.selection).toEqual(["b"]);
+    expect(pg.canvas.state.selection).toEqual(["b"]);
     expect(pg.canvas.editor.version).toBe(0);
   });
 
@@ -223,7 +223,7 @@ describe("Playground", () => {
     expect(x("a")).toBe(0);
     key("Delete");
     expect(locateElement(pg.canvas.editor.deck, "a")).toBeUndefined();
-    expect(pg.canvas.selection).toEqual([]);
+    expect(pg.canvas.state.selection).toEqual([]);
   });
 });
 
@@ -243,9 +243,9 @@ describe("links", () => {
     const run = withLink("https://example.com/");
     pointer("pointerdown", run, 0, 0, { ctrlKey: true });
     expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
-    expect(pg.canvas.selection).toEqual([]);
+    expect(pg.canvas.state.selection).toEqual([]);
     pointer("pointerdown", run, 0, 0);
-    expect(pg.canvas.selection).toEqual(["t"]);
+    expect(pg.canvas.state.selection).toEqual(["t"]);
     expect(open).toHaveBeenCalledTimes(1);
     open.mockRestore();
   });
@@ -276,7 +276,7 @@ describe("text editing", () => {
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 2, button: 0 });
     target.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true); // フォーカスが外れないように既定の動作を止める
-    expect(pg.canvas.textEditing?.elementId ?? null).toBe("t");
+    expect(pg.canvas.state.mode).toMatchObject({ kind: "text", elementId: "t" });
     const editable = root.querySelector<HTMLElement>('[contenteditable="true"]')!;
     expect(document.activeElement).toBe(editable);
 
@@ -286,7 +286,7 @@ describe("text editing", () => {
     expect(root.querySelector('[contenteditable="true"]')).not.toBeNull();
 
     root.querySelector('[contenteditable="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(pg.canvas.textEditing?.elementId ?? null).toBeNull();
+    expect(pg.canvas.state.mode.kind).not.toBe("text");
     expect(root.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
@@ -294,7 +294,7 @@ describe("text editing", () => {
     withText();
     pg.canvas.startEditing("t");
     pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
-    expect(pg.canvas.textEditing?.elementId ?? null).toBeNull();
+    expect(pg.canvas.state.mode.kind).not.toBe("text");
   });
 });
 
@@ -312,11 +312,11 @@ it("外部ボタンへのUndo/Deleteは文書や選択を変更しない", () =>
   button.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
   button.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
   expect(pg.canvas.editor.deck).toBe(before);
-  expect(pg.canvas.selection).toEqual(["a"]);
+  expect(pg.canvas.state.selection).toEqual(["a"]);
 });
 
 it.each([0.5, 1, 2])("リサイズのガイドとAltの即時切替・確定・Undoを倍率%sで揃える", (zoom) => {
-  pg.canvas.setZoom(zoom);
+  pg.canvas.view.setZoom(zoom);
   pg.canvas.select(["a"]);
   const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;
   const handle = root.querySelector('[data-handle="shape:e"]')!;

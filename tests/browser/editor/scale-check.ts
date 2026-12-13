@@ -83,7 +83,7 @@ test("scale-check", async ({ context }) => {
         await next();
       }
       const stableFocus = document.activeElement === root;
-      ui.canvas.stopEditing();
+      ui.canvas.exitMode("text");
       const after = JSON.stringify(ui.canvas.editor.deck);
       ui.canvas.undo();
       const undone = JSON.stringify(ui.canvas.editor.deck) === before;

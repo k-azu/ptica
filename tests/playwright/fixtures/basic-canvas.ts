@@ -22,10 +22,10 @@ deck.slides.push(
 const editor = createDocumentEditor(deck, { document });
 const canvas = new SlideCanvas(document.getElementById("canvas")!, { editor, width: 800 });
 window.canvasExample = canvas;
-document.getElementById("bold")!.onclick = () => canvas.formatSelection({ bold: true });
+document.getElementById("bold")!.onclick = () => canvas.text.format({ bold: true });
 document.getElementById("undo")!.onclick = () => canvas.undo();
 window.exportCanvasPptx = async () => {
-  const { data, diagnostics } = await sdk.exportPptx(editor.deck, canvas.images);
+  const { data, diagnostics } = await sdk.exportPptx(editor.deck, canvas.images.store);
   if (diagnostics.some((d) => d.severity === "error")) throw new Error(diagnostics.map((d) => d.message).join(" / "));
   return Array.from(data);
 };

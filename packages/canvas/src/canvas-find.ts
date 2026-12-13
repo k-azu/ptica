@@ -50,16 +50,15 @@ export class CanvasFind {
 
   /** 検索の窓を開く。文字の編集中は選択中の文字を検索語にする。 */
   open(replace = false): void {
-    if (this._c.previewId !== null || this._c.textEditing?.busy) return;
-    const selection = this._c.textEditing?.selection;
-    const body =
-      this._c.textEditing &&
-      getTextBody(this._c.editor.deck, this._c.textEditing.elementId, this._c.textEditing.cellId, this._c.textEditing.textSlot);
+    const editing = this._h.editing();
+    if (this._c.previewId !== null || editing?.busy) return;
+    const selection = editing?.selection;
+    const body = editing && getTextBody(this._c.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
     const from = selection ? Math.min(selection.anchor, selection.focus) : 0,
       to = selection ? Math.max(selection.anchor, selection.focus) : 0;
     const text =
       body && from !== to ? extractText(body, from, to).map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")) : [];
-    this._c.stopEditing();
+    this._c.exitMode("text");
     this._panel.open(replace, text.length === 1 ? text[0] : undefined);
   }
 
@@ -73,7 +72,7 @@ export class CanvasFind {
   search(query: string, options: FindOptions): void {
     const matches = findText(this._c.shownDeck(), query, options);
     // 開いているスライド以降の最初の一致から始める。
-    const current = this._c.shownDeck().slides[this._c.slideIndex]?.id;
+    const current = this._c.shownDeck().slides[this._c.state.slideIndex]?.id;
     const order = new Map(this._c.shownDeck().slides.map((s, i) => [s.id, i]));
     const start = order.get(current ?? "") ?? 0;
     const index = matches.findIndex((m) => order.get(m.slideId)! >= start);
@@ -107,7 +106,7 @@ export class CanvasFind {
 
   private _replaceMatches(matches: readonly TextMatch[], text: string, label: string): boolean {
     return this._h.batch(() => {
-      this._c.stopEditing();
+      this._c.exitMode("text");
       const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
       const { query, options } = this._find;
       this._find = { ...this._find, matches: findText(this._c.editor.deck, query, options), version: this._c.editor.version };
@@ -135,14 +134,14 @@ export class CanvasFind {
     if (!match) return;
     this._h.batch(() => {
       const slide = this._c.shownDeck().slides.findIndex((s) => s.id === match.slideId);
-      if (slide !== this._c.slideIndex) this._c.selectSlide(slide);
+      if (slide !== this._c.state.slideIndex) this._c.selectSlide(slide);
       if (match.notes) {
         this._c.select([]);
         this._h.notify({ kind: "find-match", notes: true });
         this._c.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
         return;
       }
-      this._c.select([this._c.topLevelId(match.elementId)]);
+      this._c.select([this._h.topLevelId(match.elementId)]);
       this._h.afterCommit(() => {
         // Another match may have been shown in the meantime.
         if (this._find.matches[this._find.index] === match) this._drawMatch(match);
@@ -169,10 +168,10 @@ export class CanvasFind {
     for (const rect of range.getClientRects()) {
       const node = this._h.el("div", "pg-find-hit");
       Object.assign(node.style, {
-        left: `${(rect.left - origin.left) / this._c.zoom}px`,
-        top: `${(rect.top - origin.top) / this._c.zoom}px`,
-        width: `${rect.width / this._c.zoom}px`,
-        height: `${rect.height / this._c.zoom}px`,
+        left: `${(rect.left - origin.left) / this._c.state.view.zoom}px`,
+        top: `${(rect.top - origin.top) / this._c.state.view.zoom}px`,
+        width: `${rect.width / this._c.state.view.zoom}px`,
+        height: `${rect.height / this._c.state.view.zoom}px`,
       });
       first ??= node;
       this.layer.append(node);

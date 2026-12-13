@@ -150,11 +150,11 @@ it("Office向けUIを登録しない標準UIは、Office描画の文書でも基
     await vi.waitFor(() => expect(menu.querySelector('[data-geometry="ellipse"]')).not.toBeNull());
     expect(menu.querySelector('[data-geometry="star5"]')).toBeNull();
     menu.querySelector<HTMLButtonElement>('[data-geometry="ellipse"]')!.click();
-    ui.canvas.insertTable();
+    ui.canvas.tables.insert();
     ui.canvas.insertBasic("text");
     expect(ui.canvas.editor.deck.slides[0]!.elements.map((el) => el.type)).toEqual(["shape", "table", "shape"]);
     const shape = ui.canvas.editor.deck.slides[0]!.elements[0]!;
-    ui.canvas.stopEditing();
+    ui.canvas.exitMode("text");
     ui.canvas.select([shape.id]);
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     // 基本要素の書式パネルは組み込みの欄だけで動く。

@@ -95,12 +95,12 @@ test("vega-lite-nearest-check", async ({ context }) => {
     );
     const before = await page.evaluate(() => {
       const p = window.playground;
-      return p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+      return p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     });
     assert.equal(await page.evaluate(() => window.playground.canvas.saveCustomState("nearest")), true);
     const saved = await page.evaluate(() => {
       const p = window.playground;
-      return p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+      return p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     });
     if (kind === "click") {
       assert.ok(saved.type === "custom");

@@ -17,23 +17,27 @@ export function mountCanvasToolbar(root: HTMLElement, canvas: SlideCanvas, save:
     return node;
   };
   button("テキスト", () => canvas.insertBasic("text"));
-  button("表", () => canvas.insertTable());
+  button("表", () => canvas.tables.insert());
   button("グラフを操作", () => {
-    const id = canvas.selection[0];
+    const id = canvas.state.selection[0];
     if (id) canvas.startCustomInteraction(id);
   });
-  button("グラフの操作を終了", () => canvas.stopCustomInteraction());
+  button("グラフの操作を終了", () => canvas.exitMode("custom"));
+  const customElement = () => {
+    const { mode } = canvas.state;
+    return mode.kind === "custom" ? mode.elementId : null;
+  };
   const saveState = button("現在の状態を保存", () => {
-    const id = canvas.customInteractionId;
+    const id = customElement();
     if (id) void canvas.saveCustomState(id);
   });
-  const bold = button("太字", () => canvas.formatSelection({ bold: true }));
+  const bold = button("太字", () => canvas.text.format({ bold: true }));
   const undo = button("元に戻す", () => canvas.undo());
   const redo = button("やり直し", () => canvas.redo());
-  button("画面に合わせる", () => canvas.setZoom("fit"));
+  button("画面に合わせる", () => canvas.view.setZoom("fit"));
   button("保存", save);
   const update = () => {
-    saveState.disabled = !canvas.customInteractionId || !canvas.canExecute("edit");
+    saveState.disabled = !customElement() || !canvas.canExecute("edit");
     bold.disabled = !canvas.canExecute("format");
     undo.disabled = !canvas.canExecute("undo");
     redo.disabled = !canvas.canExecute("redo");

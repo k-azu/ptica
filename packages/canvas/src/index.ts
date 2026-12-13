@@ -1,6 +1,7 @@
 export type {
   CanvasCellRange,
   CanvasGesture,
+  CanvasImagesApi,
   CanvasMode,
   CanvasOutputApi,
   CanvasTableApi,

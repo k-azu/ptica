@@ -15,7 +15,7 @@ test("table-edit-check", async ({ context }) => {
   page.setDefaultTimeout(15000);
   await page.goto(url);
   await page.getByRole("button", { name: "表を挿入", exact: true }).click();
-  const id = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const state = () =>
     page.evaluate(
       (id) => window.playground.canvas.editor.deck.slides.flatMap((s) => s.elements).find((el) => el.id === id) as TableElement,

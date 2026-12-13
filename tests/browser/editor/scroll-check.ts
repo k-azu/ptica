@@ -30,7 +30,7 @@ test("scroll-check", async ({ page }) => {
   await page.evaluate((deck) => {
     const pg = window.playground;
     pg.replaceDocument(deck, {});
-    pg.canvas.setZoom(2);
+    pg.canvas.view.setZoom(2);
   }, deck);
   const stage = page.locator(".pg-stage");
   await stage.evaluate((node) => {
@@ -38,7 +38,7 @@ test("scroll-check", async ({ page }) => {
       (node as HTMLElement).dataset.wheelTime = String((event as WheelEvent).timeStamp);
     });
   });
-  const index = () => page.evaluate(() => window.playground.canvas.slideIndex);
+  const index = () => page.evaluate(() => window.playground.canvas.state.slideIndex);
   const scroll = () =>
     stage.evaluate((node) => ({ top: node.scrollTop, max: node.scrollHeight - node.clientHeight, left: node.scrollLeft }));
   const wheel = async (deltaY: number, deltaX = 0) => {
@@ -77,7 +77,7 @@ test("scroll-check", async ({ page }) => {
   await expect.poll(index).toBe(0);
   assert.equal((await scroll()).top, (await scroll()).max, "前のスライドは下端から表示する");
 
-  await page.evaluate(() => window.playground.canvas.setZoom("fit"));
+  await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
   await page.waitForTimeout(300);
   assert.ok((await scroll()).max <= 1);
   await wheel(-120);
@@ -95,7 +95,7 @@ test("scroll-check", async ({ page }) => {
   await page.keyboard.down("Control");
   await wheel(-120);
   await page.keyboard.up("Control");
-  await expect.poll(() => page.evaluate(() => window.playground.canvas.fit)).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.playground.canvas.state.view.fit)).toBe(false);
   assert.equal(await index(), 2, "Ctrl+ホイールは拡大だけを行う");
   await page.locator(".pg-inspector").hover();
   await page.mouse.wheel(0, -300);
@@ -184,8 +184,8 @@ test("ドックの高さ変更をスクロール余白に反映し、文書の�
     });
     try {
       const pg = window.playground;
-      pg.canvas.refresh();
-      pg.canvas.refresh();
+      pg.canvas.view.refresh();
+      pg.canvas.view.refresh();
       return reads;
     } finally {
       Reflect.deleteProperty(el, "offsetHeight");

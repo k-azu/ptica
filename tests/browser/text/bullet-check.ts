@@ -107,7 +107,7 @@ test("bullet-check", async ({ context }) => {
   assert.equal((await paragraphs())[2]!.level, 1);
   await page.keyboard.press("Escape");
   await page.evaluate((cellId) => {
-    window.playground.canvas.startEditing("table", undefined, cellId);
+    window.playground.canvas.startEditing("table", { cellId });
   }, table.cells[0]!.id);
   await page.keyboard.type("* ");
   const cdp = await page.context().newCDPSession(page);

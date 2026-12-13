@@ -80,7 +80,7 @@ test("clipboard-image-check", async ({ context }) => {
     const result = await page.evaluate(
       async ({ data, deck, preserveView }) => {
         const pg = window.playground;
-        pg.canvas.stopEditing();
+        pg.canvas.exitMode("text");
         pg.replaceDocument(deck, {});
         const file = new File([new Uint8Array(data)], "delayed.png", { type: "image/png" });
         let release!: (buffer: ArrayBuffer) => void;
@@ -88,7 +88,7 @@ test("clipboard-image-check", async ({ context }) => {
           release = resolve;
         });
         Object.defineProperty(file, "arrayBuffer", { value: () => delayed });
-        const pending = pg.canvas.insertImage(file).then(
+        const pending = pg.canvas.images.insert(file).then(
           () => "ok",
           (error: Error) => error.message,
         );
@@ -103,7 +103,7 @@ test("clipboard-image-check", async ({ context }) => {
   }
   await page.evaluate((deck) => {
     const pg = window.playground;
-    pg.canvas.stopEditing();
+    pg.canvas.exitMode("text");
     pg.replaceDocument(deck, {});
     pg.canvas.select(["t"]);
     pg.canvas.focus();

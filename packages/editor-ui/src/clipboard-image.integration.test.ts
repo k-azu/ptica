@@ -27,7 +27,7 @@ function paste(target: Element, image = true) {
   return event;
 }
 it("画像は既存の挿入処理へ渡し、文字編集中でも貼り付けられる", () => {
-  const insert = vi.spyOn(ui.canvas, "insertImage").mockResolvedValue();
+  const insert = vi.spyOn(ui.canvas.images, "insert").mockResolvedValue();
   expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
   expect(insert).toHaveBeenCalledTimes(1);
   ui.canvas.startEditing("text");
@@ -39,7 +39,7 @@ it("画像は既存の挿入処理へ渡し、文字編集中でも貼り付け�
   expect(insert).toHaveBeenCalledTimes(2);
 });
 it("書式入力欄・エディタ外・IME変換中の貼り付けを横取りしない", () => {
-  const insert = vi.spyOn(ui.canvas, "insertImage").mockResolvedValue();
+  const insert = vi.spyOn(ui.canvas.images, "insert").mockResolvedValue();
   const input = document.createElement("input");
   root.append(input);
   expect(paste(input).defaultPrevented).toBe(false);
@@ -52,7 +52,7 @@ it("書式入力欄・エディタ外・IME変換中の貼り付けを横取り�
 });
 it("画像読込の失敗を表示し、文書を変更しない", async () => {
   const deck = ui.canvas.editor.deck;
-  vi.spyOn(ui.canvas, "insertImage").mockRejectedValue(new Error("画像を読み込めません"));
+  vi.spyOn(ui.canvas.images, "insert").mockRejectedValue(new Error("画像を読み込めません"));
   expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(root.querySelector(".pg-status")!.textContent).toContain("画像を読み込めません"));
   expect(ui.canvas.editor.deck).toBe(deck);

@@ -100,13 +100,13 @@ it("CanvasはEditorを作らず、渡された文書と画像の置き場を使�
   const images = createImageStore();
   canvas = new SlideCanvas(root, { editor, images });
   expect(canvas.editor).toBe(editor);
-  expect(canvas.images).toBe(images);
+  expect(canvas.images.store).toBe(images);
   const next = new Editor(deckWith("next"));
   const nextImages = createImageStore({ a: new Uint8Array([1]) });
   canvas.setDocument(next, nextImages);
   expect(canvas.editor).toBe(next);
-  expect(canvas.images).toBe(nextImages);
-  expect(canvas.imageBytes("a")).toEqual(new Uint8Array([1]));
+  expect(canvas.images.store).toBe(nextImages);
+  expect(canvas.images.bytes("a")).toEqual(new Uint8Array([1]));
 });
 
 it("CanvasはLLMのパッケージに依存しない", () => {

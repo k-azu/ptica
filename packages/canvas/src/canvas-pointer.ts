@@ -63,6 +63,7 @@ export interface PointerHost {
   readonly formatBrush: "once" | "sticky" | null;
   readonly customInteractionId: string | null;
   readonly cropId: string | null;
+  readonly vertexId: string | null;
   readonly selection: readonly string[];
   readonly cells: CellRange | null;
   select(ids: readonly string[]): void;
@@ -168,11 +169,11 @@ export class CanvasPointer {
     if (e.button !== 0 || this._h.previewId !== null) return;
     if (this._h.customInteractionId) {
       if (this._h.hit(e.target) === this._h.customInteractionId && !(e.target as Element).closest("[data-handle]")) return;
-      this._c.stopCustomInteraction();
+      this._c.exitMode("custom");
     }
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
     if (handle && !this._h.editing?.busy) {
-      this._c.stopEditing();
+      this._c.exitMode("text");
       const element = locateElement(this._c.editor.drawingDeck(), handle.dataset.elementId!)?.element;
       if (
         element?.type === "image" ||
@@ -209,7 +210,7 @@ export class CanvasPointer {
     if (this._h.formatBrush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
       e.preventDefault();
       if (id) {
-        this._c.stopEditing();
+        this._c.exitMode("text");
         this._c.pasteFormat({ elementId: id, ...(cellId ? { cellId } : {}) });
         this._c.select([id]);
       }
@@ -222,7 +223,7 @@ export class CanvasPointer {
     if (this._h.editing) {
       // 編集中のテキストの中のクリックは、ブラウザにカーソルを動かさせる。
       if ((e.target as Element | null)?.closest?.('[contenteditable="true"]')) return;
-      this._c.stopEditing();
+      this._c.exitMode("text");
     }
     this._h.canvasElement.focus({ preventScroll: true });
     // PowerPoint の編集画面と同じく、リンクは Ctrl+クリックで開く（ただのクリックは選択）。
@@ -372,7 +373,7 @@ export class CanvasPointer {
           this._h.emuPerPx(),
           this._h.cropId === element.id,
           this._h.zoom,
-          this._c.editingVerticesId === element.id,
+          this._h.vertexId === element.id,
           this._h.adjustments,
         ),
       );
@@ -516,11 +517,14 @@ export class CanvasPointer {
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
     if (!handle || this._h.previewId !== null || this._h.editing?.busy || e.button !== 0) return;
     e.preventDefault();
-    this._c.editStructure(() => {
-      const deck = this._c.editor.drawingDeck();
-      const el = locateElement(deck, handle.dataset.elementId!)?.element;
-      return el?.type === "shape" ? this._c.editor.storeDrawingOperations(resetConnectorRoute(el, deck)) : [];
-    }, "コネクタの経路を初期化");
+    this._c.editStructure(
+      () => {
+        const deck = this._c.editor.drawingDeck();
+        const el = locateElement(deck, handle.dataset.elementId!)?.element;
+        return el?.type === "shape" ? this._c.editor.storeDrawingOperations(resetConnectorRoute(el, deck)) : [];
+      },
+      { label: "コネクタの経路を初期化" },
+    );
   };
 
   /**
@@ -540,15 +544,11 @@ export class CanvasPointer {
     e.preventDefault();
     this.cellDrag = null;
     if (locateElement(this._c.editor.deck, id)?.element.placeholder?.kind === "picture" && !this._h.options.designMode) {
-      this._c.chooseImage(id);
+      this._c.images.choose(id);
       return;
     }
-    this._c.startEditing(
-      id,
-      { x: e.clientX, y: e.clientY },
-      (e.target as Element | null)?.closest<HTMLElement>(".cx-cell")?.dataset.cellId,
-      textSlot,
-    );
+    const cellId = (e.target as Element | null)?.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+    this._c.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
   };
 
   /**

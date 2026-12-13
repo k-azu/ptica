@@ -7,26 +7,30 @@ export const barChartUi: EditorUiExtension = {
   version: 1,
   label: "一系列の棒グラフを挿入",
   insert(canvas) {
-    canvas.editStructure(() => {
-      const deck = canvas.editor.deck;
-      const slideId = canvas.currentSlideId();
-      const slide = deck.slides[canvas.slideIndex]!;
-      const { cx, cy } = deck.slideSize;
-      const element = canvas.editor.extensions.createElement(
-        BAR_CHART_ID,
-        `chart-${crypto.randomUUID()}`,
-        {
-          title: "棒グラフ",
-          seriesName: "系列 A",
-          points: [
-            { label: "項目 A", value: 10 },
-            { label: "項目 B", value: 20 },
-          ],
-        },
-        createFrame(Math.round(cx * 0.1), Math.round(cy * 0.1), Math.round(cx * 0.8), Math.round(cy * 0.8)),
-      );
-      return [{ type: "insertElement", slideId, parentId: null, index: slide.elements.length, element }];
-    }, "棒グラフの挿入");
+    canvas.editStructure(
+      () => {
+        const deck = canvas.editor.deck;
+        const slideId = canvas.state.slideId;
+        if (slideId === null) throw new Error("The document has no slides.");
+        const slide = deck.slides[canvas.state.slideIndex]!;
+        const { cx, cy } = deck.slideSize;
+        const element = canvas.editor.extensions.createElement(
+          BAR_CHART_ID,
+          `chart-${crypto.randomUUID()}`,
+          {
+            title: "棒グラフ",
+            seriesName: "系列 A",
+            points: [
+              { label: "項目 A", value: 10 },
+              { label: "項目 B", value: 20 },
+            ],
+          },
+          createFrame(Math.round(cx * 0.1), Math.round(cy * 0.1), Math.round(cx * 0.8), Math.round(cy * 0.8)),
+        );
+        return [{ type: "insertElement", slideId, parentId: null, index: slide.elements.length, element }];
+      },
+      { label: "棒グラフの挿入" },
+    );
   },
   propertyTabs: [{ id: "data", label: "データ" }],
   properties(host, element, canvas) {

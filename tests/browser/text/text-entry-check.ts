@@ -14,11 +14,11 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
   await clickEditorButton(page, "スライドを追加");
   await clickEditorButton(page, "テキストを挿入");
   await page.evaluate(() => document.fonts.ready);
-  const id = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const state = () =>
     page.evaluate((id) => {
       const ui = window.playground;
-      return ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.elements.find((el) => el.id === id) as ShapeElement;
+      return ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.elements.find((el) => el.id === id) as ShapeElement;
     }, id);
   const move = page.getByRole("button", { name: "テキストボックスを移動", exact: true });
   const empty = await state();
@@ -29,7 +29,7 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
   await move.click();
   await page.keyboard.press("Enter");
   assert.equal(await page.locator('[contenteditable="true"]').evaluate((el) => el === document.activeElement), true);
-  await page.evaluate(() => window.playground.canvas.formatSelection({ size: 3600 }));
+  await page.evaluate(() => window.playground.canvas.text.format({ size: 3600 }));
   const large = await state();
   assert.equal(large.text!.paragraphs[0]!.endStyle.size, 3600);
   assert.equal(large.frame.cx, 3600 * 127 + large.text!.insets.left + large.text!.insets.right);
@@ -57,7 +57,7 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await page.keyboard.press("Escape");
   for (const zoom of [0.5, 1, 2]) {
-    await page.evaluate((zoom) => window.playground.canvas.setZoom(zoom), zoom);
+    await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);
     await move.scrollIntoViewIfNeeded();
     const box = (await move.boundingBox())!;
     assert.ok(Math.abs(box.width - 24) < 0.1 && Math.abs(box.height - 24) < 0.1, "ズームによらず24画面px");
@@ -92,7 +92,7 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
     await page.mouse.up();
     assert.deepEqual(await state(), moved, "移動をEscapeで取り消す");
   }
-  await page.evaluate(() => window.playground.canvas.setZoom(1));
+  await page.evaluate(() => window.playground.canvas.view.setZoom(1));
   await page.screenshot({ path: "out/empty-text-box.png" });
   await page.keyboard.press("Escape");
   assert.ok(await state(), "選択解除しても空の枠を保持");
@@ -113,7 +113,7 @@ test("moves over and deletes a grapheme cluster as one character", async ({ cont
   const text = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      const shape = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements[0] as ShapeElement;
+      const shape = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements[0] as ShapeElement;
       return shape.text!.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
     });
   // An emoji ZWJ sequence, a flag, an ideographic variation sequence and a kana with a combining mark.
@@ -148,11 +148,12 @@ test("text-entry-check", async ({ context }) => {
   const state = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      const shape = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements[0] as ShapeElement;
+      const shape = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements[0] as ShapeElement;
+      const { mode } = pg.canvas.state;
       return {
         shape,
-        editing: pg.canvas.textEditing?.elementId ?? null,
-        selection: pg.canvas.selection,
+        editing: mode.kind === "text" ? mode.elementId : null,
+        selection: pg.canvas.state.selection,
         text: shape.text!.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n"),
       };
     });
@@ -213,7 +214,7 @@ test("text-entry-check", async ({ context }) => {
   const count = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.length;
+      return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.length;
     });
   assert.equal(await count(), 2);
   await page.keyboard.press("Control+z");
@@ -222,7 +223,7 @@ test("text-entry-check", async ({ context }) => {
   assert.equal(await count(), 2);
   await page.evaluate(() => {
     const pg = window.playground;
-    pg.canvas.select(pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.map((e) => e.id));
+    pg.canvas.select(pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.map((e) => e.id));
   });
   await page.keyboard.type("x");
   assert.equal((await state()).editing, null, "複数選択時には勝手に1つを編集しない");

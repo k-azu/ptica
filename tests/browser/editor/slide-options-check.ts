@@ -21,7 +21,7 @@ const PNG_BYTES = PNG.sync.write(png);
 const selected = <T>(page: Page) =>
   page.evaluate(() => {
     const pg = window.playground;
-    return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === pg.canvas.selection[0]);
+    return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((el) => el.id === pg.canvas.state.selection[0]);
   }) as Promise<T>;
 
 const deckOf = (page: Page) => page.evaluate(() => window.playground.canvas.editor.deck);
@@ -72,7 +72,7 @@ test("slide-options-check", async ({ context }) => {
   // 図形の画像の塗り: 種類を選ぶとファイルを選び、選んでから文書を変える。
   const shapeId = await page.evaluate(() => {
     const pg = window.playground;
-    const slide = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!;
+    const slide = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!;
     pg.canvas.editor.transact({
       operations: [
         {
@@ -109,7 +109,7 @@ test("slide-options-check", async ({ context }) => {
   );
   await page.waitForFunction((id) => {
     const pg = window.playground;
-    const el = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === id);
+    const el = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((e) => e.id === id);
     return el?.type === "shape" && el.fill.kind === "image";
   }, shapeId);
   const filled = await selected<ShapeElement>(page);
@@ -119,7 +119,7 @@ test("slide-options-check", async ({ context }) => {
   // 静止画の出力に、SVGと画像の塗りが入る。
   const shot = await page.evaluate(async () => {
     const pg = window.playground;
-    return Array.from(await pg.canvas.renderSlidePng(undefined, 640));
+    return Array.from(await pg.canvas.output.renderSlidePng(undefined, 640));
   });
   const image = PNG.sync.read(Buffer.from(shot));
   const pixel = (x: number, y: number) => [...image.data.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)];
@@ -402,7 +402,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   // 下のツールバーはスライドに重なり、スクロールすれば下端へ届く。
   // 倍率が高さで決まる、横長の編集領域で確かめる。
   await page.setViewportSize({ width: 1700, height: 700 });
-  await page.evaluate(() => window.playground.canvas.setZoom("fit"));
+  await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
   // サムネイルは別タスクで描くので、一覧を開いてから中身が戻ることを確かめる。
   await pinSlideSidebar(page);
   await page.locator('.pg-thumb[aria-current="true"] .cx-element').first().waitFor({ state: "attached" });
@@ -533,7 +533,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   // PDFの文字とリンク
   const bytes = await page.evaluate(async () => {
     const pg = window.playground;
-    return Array.from(await pg.canvas.exportPdf(1280));
+    return Array.from(await pg.canvas.output.exportPdf(1280));
   });
   const pdf = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
   assert.equal(pdf.numPages, 2, "非表示スライドを含めない");
@@ -570,7 +570,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   });
   assert.ok(await page.locator('.pg-canvas [data-element-id="empty-title"] .cx-placeholder-prompt').count());
   // 印刷用の文書でも、非表示スライドを除き、文字とリンクを保つ。
-  const html = await page.evaluate(() => window.playground.canvas.createPrintDocument());
+  const html = await page.evaluate(() => window.playground.canvas.output.createPrintDocument());
   assert.ok(!html.includes("cx-placeholder-prompt"), "編集用の案内と点線枠を印刷しない");
   const printPage = await page.context().newPage();
   try {

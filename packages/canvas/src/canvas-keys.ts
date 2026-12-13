@@ -24,6 +24,8 @@ export interface KeyHost {
   readonly editing: TextEditing | null;
   readonly cells: CellRange | null;
   readonly hasCopiedFormat: boolean;
+  /** Moves the selected elements by CSS pixels on the screen. */
+  nudge(dx: number, dy: number): void;
   keyDownPlugins(event: KeyboardEvent): boolean;
   openFind(replace: boolean): void;
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
@@ -93,8 +95,8 @@ export class CanvasKeys {
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.cells!.focus));
     const next = cells[index + (e.shiftKey ? -1 : 1)];
     h.canvas.batch(() => {
-      h.canvas.stopEditing();
-      if (next) h.canvas.startEditing(selected.table.id, undefined, next.id);
+      h.canvas.exitMode("text");
+      if (next) h.canvas.startEditing(selected.table.id, { cellId: next.id });
       else h.canvas.select([selected.table.id]);
     });
   };
@@ -131,7 +133,7 @@ export class CanvasKeys {
       h.openObjectMenu(bounds.left + 32, bounds.top + 32);
       return true;
     }
-    if (!handleCanvasShortcut(h.canvas, e, key, mod)) return false;
+    if (!handleCanvasShortcut(h.canvas, e, key, mod, h.nudge)) return false;
     taken(e);
     return true;
   }
@@ -139,9 +141,9 @@ export class CanvasKeys {
   /** Keys in a custom element that takes input belong to it. Escape gives the input back to the canvas. */
   #customElement(e: KeyboardEvent): true | undefined {
     const canvas = this.#h.canvas;
-    if (!canvas.customInteractionId || !target(e)?.closest?.('[data-custom-interactive="true"]')) return undefined;
+    if (canvas.state.mode.kind !== "custom" || !target(e)?.closest?.('[data-custom-interactive="true"]')) return undefined;
     if (e.key === "Escape") {
-      canvas.stopCustomInteraction();
+      canvas.exitMode("custom");
       e.preventDefault();
     }
     e.stopPropagation();
@@ -179,9 +181,9 @@ export class CanvasKeys {
   #mode(e: KeyboardEvent): true | undefined {
     const canvas = this.#h.canvas;
     if (e.key !== "Escape") return undefined;
-    if (canvas.croppingId) canvas.setCropping(null);
-    else if (canvas.editingVerticesId) canvas.setEditingVertices(null);
-    else return undefined;
+    const { kind } = canvas.state.mode;
+    if (kind !== "crop" && kind !== "vertices") return undefined;
+    canvas.exitMode(kind);
     return taken(e);
   }
 
@@ -194,7 +196,7 @@ export class CanvasKeys {
 
   #brush(e: KeyboardEvent): true | undefined {
     const canvas = this.#h.canvas;
-    if (e.key !== "Escape" || !canvas.formatBrush) return undefined;
+    if (e.key !== "Escape" || !canvas.state.brush) return undefined;
     canvas.setFormatBrush(null);
     return taken(e);
   }
@@ -227,8 +229,8 @@ export class CanvasKeys {
     if (canvas.previewId === null) return undefined;
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === "Escape") canvas.showProposal(null);
-    else if (e.key === "PageDown" && !mod && !e.altKey) canvas.selectSlide(canvas.slideIndex + 1);
-    else if (e.key === "PageUp" && !mod && !e.altKey) canvas.selectSlide(canvas.slideIndex - 1);
+    else if (e.key === "PageDown" && !mod && !e.altKey) canvas.selectSlide(canvas.state.slideIndex + 1);
+    else if (e.key === "PageUp" && !mod && !e.altKey) canvas.selectSlide(canvas.state.slideIndex - 1);
     else return true;
     return taken(e);
   }

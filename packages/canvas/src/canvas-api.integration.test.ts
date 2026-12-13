@@ -161,7 +161,7 @@ describe("facets", () => {
   });
 
   it("formats text, tables and the view through their facets", () => {
-    const { editor, canvas } = mount();
+    const { editor, canvas, root } = mount();
     canvas.select(["t"]);
     canvas.text.format({ bold: true });
     expect(canvas.text.currentFormat()?.style.bold).toBe(true);
@@ -175,8 +175,8 @@ describe("facets", () => {
     canvas.tables.setCellStyle("tbl", { fill: { kind: "solid", color: { kind: "rgb", value: "FF0000" } } });
     expect(table().cells[0]!.fill).toEqual({ kind: "solid", color: { kind: "rgb", value: "FF0000" } });
 
-    expect(canvas.view.layout).toEqual(canvas.layout);
-    expect(canvas.view.width).toBe(canvas.renderWidth);
+    expect(root.contains(canvas.view.layout.surface)).toBe(true);
+    expect(canvas.view.width).toBe(960);
     canvas.view.setZoom(2);
     expect(canvas.state.view).toMatchObject({ zoom: 2, fit: false });
   });

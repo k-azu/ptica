@@ -1,4 +1,5 @@
 import type { Operation, TableCell, TableElement, TableRange } from "@ptica/core/app-api";
+import type { TextEditing } from "@ptica/text-editor";
 import type { CanvasChangeKind, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** Canvasの内部モジュールだけが使う接続。パッケージの外へ公開しない。 */
@@ -24,4 +25,10 @@ export interface CanvasInternals {
   setStatus(text: string, error?: boolean): void;
   /** 文書を差し替えるたびに増える番号。読み込み中に文書が切り替わったことを見つける。 */
   documentGeneration(): number;
+  /** The text being edited, or null. */
+  editing(): TextEditing | null;
+  /** The element of the shown slide that contains id: id itself, or the group it is in. */
+  topLevelId(id: string): string;
+  /** Moves the selected elements by CSS pixels on the screen, as the arrow keys do. */
+  nudge(dx: number, dy: number): void;
 }

@@ -44,8 +44,8 @@ function mount(plugins: CanvasPlugin[] = []) {
 }
 
 const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-const cropHandles = (canvas: SlideCanvas) => canvas.layout.surface.querySelectorAll('[data-handle^="crop:"]').length;
-const editableHosts = (canvas: SlideCanvas) => canvas.layout.surface.querySelectorAll('[contenteditable="true"]').length;
+const cropHandles = (canvas: SlideCanvas) => canvas.view.layout.surface.querySelectorAll('[data-handle^="crop:"]').length;
+const editableHosts = (canvas: SlideCanvas) => canvas.view.layout.surface.querySelectorAll('[contenteditable="true"]').length;
 /** A proposal that inserts the slide X before A. */
 const insertX = (editor: Editor) => ({
   id: "p",
@@ -65,38 +65,38 @@ describe("modes", () => {
   it("ends cropping when the cropped image is deleted, so Escape is left for the selection", () => {
     const { canvas } = mount();
     canvas.select(["img"]);
-    canvas.setCropping("img");
+    canvas.startCropping("img");
     canvas.deleteSelection();
-    expect(canvas.croppingId).toBeNull();
+    expect(canvas.state.mode).toEqual({ kind: "select" });
     expect(canvas.handleStateKey(escapeKey())).toBe(false);
   });
 
   it("does not bring cropping back after undo or after a visit to another slide", () => {
     const { canvas } = mount();
     canvas.select(["img"]);
-    canvas.setCropping("img");
+    canvas.startCropping("img");
     canvas.deleteSelection();
     canvas.undo();
     canvas.select(["img"]);
-    expect([canvas.croppingId, cropHandles(canvas)]).toEqual([null, 0]);
+    expect([canvas.state.mode, cropHandles(canvas)]).toEqual([{ kind: "select" }, 0]);
 
-    canvas.setCropping("img");
+    canvas.startCropping("img");
     expect(cropHandles(canvas)).toBe(4);
     canvas.selectSlide(1);
     canvas.selectSlide(0);
     canvas.select(["img"]);
-    expect([canvas.croppingId, cropHandles(canvas)]).toEqual([null, 0]);
+    expect([canvas.state.mode, cropHandles(canvas)]).toEqual([{ kind: "select" }, 0]);
   });
 
   it("ends cropping when text editing starts, and it stays ended after editing", () => {
     const { canvas } = mount();
     canvas.select(["img"]);
-    canvas.setCropping("img");
+    canvas.startCropping("img");
     canvas.startEditing("t");
-    expect([canvas.selection, canvas.croppingId, canvas.textEditing?.elementId]).toEqual([["t"], null, "t"]);
-    canvas.stopEditing();
+    expect([canvas.state.selection, canvas.state.mode]).toMatchObject([["t"], { kind: "text", elementId: "t" }]);
+    canvas.exitMode("text");
     canvas.select(["img"]);
-    expect([canvas.croppingId, cropHandles(canvas)]).toEqual([null, 0]);
+    expect([canvas.state.mode, cropHandles(canvas)]).toEqual([{ kind: "select" }, 0]);
   });
 
   it("ends text editing when another element is selected", () => {
@@ -104,7 +104,7 @@ describe("modes", () => {
     canvas.startEditing("t");
     expect(editableHosts(canvas)).toBe(1);
     canvas.select(["img"]);
-    expect([canvas.selection, canvas.textEditing, editableHosts(canvas)]).toEqual([["img"], null, 0]);
+    expect([canvas.state.selection, canvas.state.mode, editableHosts(canvas)]).toEqual([["img"], { kind: "select" }, 0]);
   });
 
   it("releases the format brush and ends cropping when a proposal is shown, so the first Escape closes it", () => {
@@ -112,14 +112,14 @@ describe("modes", () => {
     canvas.select(["t"]);
     canvas.copyFormat("sticky");
     expect(canvas.showProposal(insertX(editor))).toBe(true);
-    expect(canvas.formatBrush).toBeNull();
+    expect(canvas.state.brush).toBeNull();
     canvas.handleStateKey(escapeKey());
     expect(canvas.previewId).toBeNull();
 
     canvas.select(["img"]);
-    canvas.setCropping("img");
+    canvas.startCropping("img");
     canvas.showProposal(insertX(editor));
-    expect(canvas.croppingId).toBeNull();
+    expect(canvas.state.mode).toEqual({ kind: "select" });
     canvas.handleStateKey(escapeKey());
     expect(canvas.previewId).toBeNull();
   });
@@ -129,9 +129,9 @@ describe("modes", () => {
     canvas.select(["t"]);
     canvas.copyFormat("sticky");
     canvas.selectSlide(1);
-    expect(canvas.formatBrush).toBe("sticky");
+    expect(canvas.state.brush).toBe("sticky");
     canvas.setDocument(new Editor(sampleDeck()), {});
-    expect(canvas.formatBrush).toBeNull();
+    expect(canvas.state.brush).toBeNull();
   });
 });
 
@@ -150,7 +150,7 @@ describe("drawing", () => {
     const tool = startDrawing(canvas);
     editor.transact({ origin: "agent", label: "agent", operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "n" } }] });
     expect(tool.signal.aborted).toBe(false);
-    expect(canvas.interacting).toBe(true);
+    expect(canvas.state.mode).toEqual({ kind: "draw" });
   });
 
   it("does not take an element from a drawing session that ended, even within one batch", () => {
@@ -171,7 +171,7 @@ describe("drawing", () => {
     const { canvas } = mount();
     const first = startDrawing(canvas);
     canvas.select(["t"]);
-    expect([first.signal.aborted, canvas.interacting]).toEqual([true, false]);
+    expect([first.signal.aborted, canvas.state.mode]).toEqual([true, { kind: "select" }]);
     const second = startDrawing(canvas);
     canvas.selectSlide(1);
     expect(second.signal.aborted).toBe(true);
@@ -186,7 +186,7 @@ describe("drawing", () => {
     expect(tool.signal.aborted).toBe(false);
     tool.finish(shape(), "draw");
     expect(editor.deck.slides.map((slide) => [slide.id, slide.elements.length])).toEqual([["B", 0]]);
-    expect(canvas.layout.status.hasAttribute("data-error")).toBe(true);
+    expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
   });
 });
 
@@ -196,21 +196,24 @@ describe("text editing and composition", () => {
     canvas.startEditing("t");
     const host = root.querySelector('[data-element-id="t"] .cx-text')!;
     host.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-    expect(canvas.busy).toBe(true);
+    expect(canvas.state.busy).toBe(true);
     expect(canvas.showProposal(insertX(editor))).toBe(false);
     expect(() => canvas.setDocument(new Editor(editor.deck), {}, { preserveView: true })).toThrow(/composed/);
     host.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "かな" }));
-    expect([canvas.previewId, canvas.textEditing?.elementId, canvas.editor]).toEqual([null, "t", editor]);
+    expect([canvas.previewId, canvas.state.mode, canvas.editor]).toEqual([
+      null,
+      expect.objectContaining({ kind: "text", elementId: "t" }),
+      editor,
+    ]);
   });
 
   it("goes on editing text over an update that leaves the text alone, on the new editor and at the same caret", () => {
     const { editor, canvas } = mount();
     canvas.startEditing("t");
-    canvas.setEditingSelection(1, 2);
+    canvas.text.setSelection(1, 2);
     const next = new Editor(editor.deck);
     canvas.setDocument(next, {}, { preserveView: true });
-    expect(canvas.textEditing?.elementId).toBe("t");
-    expect(canvas.textEditing?.selection).toEqual({ anchor: 1, focus: 2 });
+    expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "t", selection: { anchor: 1, focus: 2 } });
     expect(editableHosts(canvas)).toBe(1);
     const typing = new InputEvent("beforeinput", { inputType: "insertText", data: "X", bubbles: true, cancelable: true });
     document.querySelector(".cx-text")!.dispatchEvent(typing);
@@ -222,23 +225,22 @@ describe("text editing and composition", () => {
     const { canvas } = mount();
     canvas.startEditing("t");
     canvas.setDocument(new Editor(sampleDeck("changed")), {}, { preserveView: true });
-    expect([canvas.textEditing, canvas.selection, editableHosts(canvas)]).toEqual([null, ["t"], 0]);
+    expect([canvas.state.mode, canvas.state.selection, editableHosts(canvas)]).toEqual([{ kind: "select" }, ["t"], 0]);
   });
 });
 
 describe("proposal preview", () => {
   const where = (canvas: SlideCanvas) => ({
-    shown: canvas.shownDeck().slides[canvas.slideIndex]?.id,
+    shown: canvas.shownDeck().slides[canvas.state.slideIndex]?.id,
     state: canvas.state.slideId,
-    current: canvas.currentSlideId(),
   });
 
   it("names the slide it shows, also while a proposal is shown", () => {
     const { editor, canvas } = mount();
     canvas.showProposal(insertX(editor));
-    expect(where(canvas)).toEqual({ shown: "X", state: "X", current: "X" });
-    canvas.selectSlide(canvas.slideIndex + 1);
-    expect(where(canvas)).toEqual({ shown: "A", state: "A", current: "A" });
+    expect(where(canvas)).toEqual({ shown: "X", state: "X" });
+    canvas.selectSlide(canvas.state.slideIndex + 1);
+    expect(where(canvas)).toEqual({ shown: "A", state: "A" });
   });
 
   it("returns to the slide and the selection from before the proposal when it closes", () => {
@@ -246,7 +248,7 @@ describe("proposal preview", () => {
     canvas.selectSlide(1);
     canvas.showProposal(insertX(editor));
     canvas.showProposal(null);
-    expect(where(canvas)).toEqual({ shown: "B", state: "B", current: "B" });
+    expect(where(canvas)).toEqual({ shown: "B", state: "B" });
 
     canvas.selectSlide(0);
     canvas.select(["t"]);
@@ -257,7 +259,7 @@ describe("proposal preview", () => {
     canvas.showProposal({ id: "q", label: "Q", proposal: notes });
     expect(canvas.state.slideId).toBe("B");
     canvas.showProposal(null);
-    expect([where(canvas), canvas.selection]).toEqual([{ shown: "A", state: "A", current: "A" }, ["t"]]);
+    expect([where(canvas), canvas.state.selection]).toEqual([{ shown: "A", state: "A" }, ["t"]]);
   });
 
   it("stays on the shown slide when it closes after accepting, or moves to the nearest slide", () => {
@@ -267,7 +269,7 @@ describe("proposal preview", () => {
     canvas.showProposal(shown);
     expect(editor.accept(shown.proposal).ok).toBe(true);
     canvas.showProposal(null, { stay: true });
-    expect(where(canvas)).toEqual({ shown: "X", state: "X", current: "X" });
+    expect(where(canvas)).toEqual({ shown: "X", state: "X" });
 
     canvas.selectSlide(2);
     const insertY = editor.propose({
@@ -275,11 +277,11 @@ describe("proposal preview", () => {
       operations: [{ type: "insertSlide", index: 0, slide: createSlide("Y") }],
     });
     canvas.showProposal({ id: "y", label: "Y", proposal: insertY });
-    expect(where(canvas)).toEqual({ shown: "Y", state: "Y", current: "Y" });
+    expect(where(canvas)).toEqual({ shown: "Y", state: "Y" });
     // Not accepted: the document has no Y, so the canvas moves to the slide at its place.
     canvas.showProposal(null, { stay: true });
-    expect(where(canvas)).toEqual({ shown: "X", state: "X", current: "X" });
-    expect(canvas.slideIndex).toBe(0);
+    expect(where(canvas)).toEqual({ shown: "X", state: "X" });
+    expect(canvas.state.slideIndex).toBe(0);
   });
 
   it("shows the same proposal on a newer version in place and keeps where to return", () => {
@@ -290,10 +292,10 @@ describe("proposal preview", () => {
     expect(where(canvas).shown).toBe("B");
     editor.transact({ origin: "agent", label: "agent", operations: [{ type: "setSlideProps", slideId: "A", props: { notes: "x" } }] });
     expect(canvas.showProposal(insertX(editor))).toBe(true);
-    expect(where(canvas)).toEqual({ shown: "B", state: "B", current: "B" });
+    expect(where(canvas)).toEqual({ shown: "B", state: "B" });
     canvas.showProposal(null);
-    expect(where(canvas)).toEqual({ shown: "B", state: "B", current: "B" });
-    expect(canvas.slideIndex).toBe(1);
+    expect(where(canvas)).toEqual({ shown: "B", state: "B" });
+    expect(canvas.state.slideIndex).toBe(1);
   });
 
   it("shows a proposal with whenIdle only while the person is doing nothing else, and leaves the canvas as it was", () => {
@@ -319,11 +321,11 @@ describe("proposal preview", () => {
     );
     refused(
       () => canvas.startEditing("t"),
-      () => canvas.stopEditing(),
+      () => canvas.exitMode("text"),
     );
     refused(
-      () => canvas.setCropping("img"),
-      () => canvas.setCropping(null),
+      () => canvas.startCropping("img"),
+      () => canvas.exitMode("crop"),
     );
     const notes = document.createElement("textarea");
     document.body.append(notes);
@@ -360,16 +362,16 @@ describe("notifications", () => {
       run();
       return kinds.join(" ");
     };
-    expect(count(() => canvas.insertTable(2, 2))).toBe("view");
-    expect(canvas.cellSelection).not.toBeNull();
+    expect(count(() => canvas.tables.insert(2, 2))).toBe("view");
+    expect(canvas.state.cells).not.toBeNull();
     expect(count(() => canvas.insertBasic("text"))).toBe("view");
-    expect(canvas.textEditing).not.toBeNull();
+    expect(canvas.state.mode.kind).toBe("text");
     expect(count(() => canvas.selectSlide(1))).toBe("view");
-    expect(canvas.textEditing).toBeNull();
+    expect(canvas.state.mode.kind).toBe("select");
     expect(count(() => canvas.setFormatBrush("once"))).toBe("state");
-    expect(count(() => canvas.setSelectedSlides(["A", "B"]))).toBe("view");
-    expect(canvas.selectedSlides).toEqual(new Set(["A", "B"]));
-    expect(count(() => canvas.setDesignLevel("t", 1))).toBe("state");
+    expect(count(() => canvas.selectSlides(["A", "B"]))).toBe("view");
+    expect(canvas.state.slides.ids).toEqual(["A", "B"]);
+    expect(count(() => canvas.text.setDesignLevel("t", 1))).toBe("state");
   });
 
   it("tells subscribers and plugins in one order: proposal or replace, then the document changes, then the view", () => {
@@ -392,7 +394,7 @@ describe("notifications", () => {
       "plugin document",
       "view",
     ]);
-    expect(record(() => canvas.insertTable(2, 2))).toEqual(["plugin document", "view"]);
+    expect(record(() => canvas.tables.insert(2, 2))).toEqual(["plugin document", "view"]);
     expect(record(() => canvas.showProposal(insertX(editor)))).toEqual(["proposal", "view"]);
     expect(record(() => canvas.setDocument(new Editor(sampleDeck()), {}, { preserveView: true }))).toEqual([
       "plugin replace",
@@ -458,7 +460,7 @@ describe("notifications", () => {
         { mergeKey: "m" },
       ),
     ).toThrow("failed");
-    expect([kinds, canvas.selection]).toEqual([["view"], ["t"]]);
+    expect([kinds, canvas.state.selection]).toEqual([["view"], ["t"]]);
     // Without the merge key of the batch, the next edit undoes on its own.
     canvas.execute(move(2));
     canvas.undo();
@@ -474,7 +476,7 @@ describe("notifications", () => {
     // The menu opens over the selected image, after the canvas has drawn the end of editing and the new selection.
     const image = root.querySelector('[data-element-id="img"]')!;
     image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }));
-    expect([kinds, canvas.selection, canvas.textEditing]).toEqual([["view"], ["img"], null]);
+    expect([kinds, canvas.state.selection, canvas.state.mode]).toEqual([["view"], ["img"], { kind: "select" }]);
     expect(root.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
   });
 
@@ -490,7 +492,7 @@ describe("notifications", () => {
     canvas.subscribe((change) => kinds.push(change.kind));
     canvas.find.search("needle", {});
     expect(kinds).toEqual(["view", "find-match"]);
-    expect([canvas.state.slideId, canvas.selection]).toEqual(["B", ["u"]]);
+    expect([canvas.state.slideId, canvas.state.selection]).toEqual(["B", ["u"]]);
   });
 });
 
@@ -505,10 +507,10 @@ describe("pointer gestures", () => {
     pointer("pointermove", node, 60);
     const moved = [...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate);
     expect(moved.length).toBeGreaterThan(0);
-    expect(canvas.interacting).toBe(true);
+    expect(canvas.state.gesture).toBe("move");
 
     editor.transact({ origin: "agent", label: "agent", operations: [{ type: "moveSlide", slideId: "B", index: 0 }] });
-    expect(canvas.interacting).toBe(false);
+    expect(canvas.state.gesture).toBeNull();
     expect(moved.filter((element) => element.style.translate)).toEqual([]);
     expect(editor.deck.slides[1]!.elements[1]!.frame.x).toBe(2000000);
   });
@@ -520,9 +522,9 @@ describe("pointer gestures", () => {
     pointer("pointermove", node, 60);
     vi.spyOn(editor, "accept").mockReturnValue({ ok: false, errors: [{ message: "Rejected by the host" }] } as never);
     pointer("pointerup", node, 60);
-    expect(canvas.interacting).toBe(false);
-    expect(canvas.layout.status.textContent).toBe("Rejected by the host");
-    expect(canvas.layout.status.hasAttribute("data-error")).toBe(true);
+    expect(canvas.state.gesture).toBeNull();
+    expect(canvas.view.layout.status.textContent).toBe("Rejected by the host");
+    expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate)).toEqual([]);
   });
 });
@@ -541,7 +543,7 @@ describe("output", () => {
     const bytes = new Uint8Array([137, 80, 78, 71]);
     const canvas = new SlideCanvas(root, { editor, images: { a: bytes } });
     canvases.push(canvas);
-    const printing = canvas.createPrintDocument();
+    const printing = canvas.output.createPrintDocument();
     canvas.setDocument(new Editor(sampleDeck("opened")), {});
     const html = await printing;
     expect(html).toContain("printed");

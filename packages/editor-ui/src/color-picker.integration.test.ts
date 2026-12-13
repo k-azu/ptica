@@ -440,9 +440,8 @@ it("セル背景の不透明度を調整した直後に塗りなしを選ぶ", a
   const table = createTable("table", createFrame(0, 0, 3000000, 1000000), 1, 1);
   table.cells[0]!.fill = { kind: "solid", color: { kind: "rgb", value: "FF0000" } };
   open(table);
-  ui!.canvas.startEditing("table", undefined, "table.r0c0");
-  ui!.canvas.stopEditing();
-  ui!.canvas.refresh();
+  ui!.canvas.startEditing("table", { cellId: "table.r0c0" });
+  ui!.canvas.exitMode("text");
   await frame();
   field("セル背景").click();
   slide(30);
@@ -463,9 +462,8 @@ it("keeps a theme color chosen for table borders as a reference when a border bu
   });
   table.cells[0]!.borders = { left: line(12700), right: line(38100), top: line(25400), bottom: line(50800) };
   open(table);
-  ui!.canvas.startEditing("table", undefined, "table.r0c0");
-  ui!.canvas.stopEditing();
-  ui!.canvas.refresh();
+  ui!.canvas.startEditing("table", { cellId: "table.r0c0" });
+  ui!.canvas.exitMode("text");
   await frame();
   const borders = () => {
     const result = ui!.canvas.editor.deck.slides[0]!.elements[0]!;

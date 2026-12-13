@@ -54,45 +54,52 @@ function type(data: string) {
   expect(event.defaultPrevented).toBe(true);
 }
 
+/** The selection in the text being edited. */
+function selection(canvas: SlideCanvas) {
+  const mode = canvas.state.mode;
+  if (mode.kind !== "text") throw new Error(`Text is not being edited: ${mode.kind}`);
+  return mode.selection;
+}
+
 function key(init: KeyboardEventInit) {
   document.querySelector(".cx-text")!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 }
 
 it("keeps the caret on its character when a change from elsewhere inserts text before it", () => {
   const canvas = mount();
-  canvas.setEditingSelection(6, 6); // Hello |world
+  canvas.text.setSelection(6, 6); // Hello |world
   external(canvas, 0, 0, "Say: ");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 11, focus: 11 });
+  expect(selection(canvas)).toEqual({ anchor: 11, focus: 11 });
   type("big ");
   expect(plain(canvas)).toBe("Say: Hello big world");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 15, focus: 15 });
+  expect(selection(canvas)).toEqual({ anchor: 15, focus: 15 });
 });
 
 it("moves the caret and a selection with text removed or replaced around them", () => {
   const canvas = mount();
   // A selection keeps its characters and leaves out text inserted at either end of it.
-  canvas.setEditingSelection(6, 11); // Hello [world]
+  canvas.text.setSelection(6, 11); // Hello [world]
   external(canvas, 6, 6, ">");
   external(canvas, 12, 12, "<");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 7, focus: 12 });
+  expect(selection(canvas)).toEqual({ anchor: 7, focus: 12 });
   // A caret inside removed text moves to where the text was.
-  canvas.setEditingSelection(9, 9); // Hello >wo|rld<
+  canvas.text.setSelection(9, 9); // Hello >wo|rld<
   external(canvas, 5, 13, "");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+  expect(selection(canvas)).toEqual({ anchor: 5, focus: 5 });
   type("!");
   expect(plain(canvas)).toBe("Hello!");
   // A caret inside replaced text keeps its offset into it, up to the length of the new text.
-  canvas.setEditingSelection(4, 4); // Hell|o!
+  canvas.text.setSelection(4, 4); // Hell|o!
   external(canvas, 0, 6, "Hi!");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 3, focus: 3 });
+  expect(selection(canvas)).toEqual({ anchor: 3, focus: 3 });
 });
 
 it("does not move the caret for changes to other text", () => {
   const canvas = mount();
-  canvas.setEditingSelection(6, 6);
+  canvas.text.setSelection(6, 6);
   external(canvas, 0, 0, "More ", "u");
   expect(plain(canvas, "u")).toBe("More Other");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 6, focus: 6 });
+  expect(selection(canvas)).toEqual({ anchor: 6, focus: 6 });
 });
 
 it("keeps the caret where typing, undo and redo leave it", () => {
@@ -100,26 +107,26 @@ it("keeps the caret where typing, undo and redo leave it", () => {
   type("!");
   type("?");
   expect(plain(canvas)).toBe("Hello world!?");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 13, focus: 13 });
+  expect(selection(canvas)).toEqual({ anchor: 13, focus: 13 });
   key({ key: "z", ctrlKey: true });
   expect(plain(canvas)).toBe("Hello world");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 11, focus: 11 });
+  expect(selection(canvas)).toEqual({ anchor: 11, focus: 11 });
   // After undoing a forward deletion, the caret stays where the deletion was.
-  canvas.setEditingSelection(5, 5);
+  canvas.text.setSelection(5, 5);
   key({ key: "Delete" });
   key({ key: "Delete" });
   expect(plain(canvas)).toBe("Helloorld");
   key({ key: "z", ctrlKey: true });
   expect(plain(canvas)).toBe("Hello world");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+  expect(selection(canvas)).toEqual({ anchor: 5, focus: 5 });
   key({ key: "z", ctrlKey: true, shiftKey: true });
   expect(plain(canvas)).toBe("Helloorld");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 5, focus: 5 });
+  expect(selection(canvas)).toEqual({ anchor: 5, focus: 5 });
 });
 
 it("keeps the caret out of an emoji that a change from elsewhere puts around it, so the next character goes in once", () => {
   const canvas = mount();
-  canvas.textEditing!.selection = { anchor: 1, focus: 1 };
+  canvas.text.setSelection(1, 1);
   const result = canvas.editor.transact({
     operations: [
       { type: "replaceText", elementId: "t", from: 0, to: 0, paragraphs: [createParagraph([createTextRun("X")])] },
@@ -129,7 +136,7 @@ it("keeps the caret out of an emoji that a change from elsewhere puts around it,
   });
   expect(result).toMatchObject({ ok: true });
   expect(plain(canvas)).toBe("X😀llo world");
-  expect(canvas.textEditing!.selection).toEqual({ anchor: 3, focus: 3 });
+  expect(selection(canvas)).toEqual({ anchor: 3, focus: 3 });
   const version = canvas.editor.version;
   type("Z");
   expect(plain(canvas)).toBe("X😀Zllo world");

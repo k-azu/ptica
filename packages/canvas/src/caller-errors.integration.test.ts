@@ -40,9 +40,9 @@ it("reports invalid plugins in English", () => {
 
 it("reports invalid view settings in English", () => {
   const canvas = mount();
-  expect(() => canvas.setZoom(5)).toThrow('The zoom must be between 0.1 and 4, or "fit".');
-  expect(() => canvas.setViewGuides({ gridSpacing: 0 })).toThrow("The grid spacing must be a positive number.");
-  expect(() => canvas.setEditingVertices("t")).toThrow("The element has no vertices to edit: t");
+  expect(() => canvas.view.setZoom(5)).toThrow('The zoom must be between 0.1 and 4, or "fit".');
+  expect(() => canvas.view.setGuides({ gridSpacing: 0 })).toThrow("The grid spacing must be a positive number.");
+  expect(() => canvas.startVertexEditing("t")).toThrow("The element has no vertices to edit: t");
 });
 
 it("reports inserting slides in design mode in English", () => {

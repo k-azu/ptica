@@ -214,7 +214,7 @@ it("共通図形は通常編集で選択せず、空枠の案内は本文に書�
     logo = root.querySelector<HTMLElement>('.pg-canvas [data-element-id="logo"]')!;
   expect(logo.dataset.masterGraphic).toBe("true");
   logo.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  expect(ui.canvas.selection).toEqual([]);
+  expect(ui.canvas.state.selection).toEqual([]);
   const slot = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")?.textContent?.replace(/\u200b/g, "")).toBe("タイトルを入力");
   ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, slot.id, "本文") });
@@ -505,14 +505,14 @@ it("親マスターの階層指定で選んだ階層だけを書式変更し、�
   expect(level.options).toHaveLength(9);
   level.value = "2";
   level.dispatchEvent(new Event("change", { bubbles: true }));
-  ui.canvas.formatSelection({ size: 2500 });
+  ui.canvas.text.format({ size: 2500 });
   const changed = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   if (changed.type !== "shape") throw new Error("本文枠がありません");
   expect(changed.text!.paragraphs.map((p) => p.endStyle.size)).toEqual([1800, 1800, 2500, 1800, 1800, 1800, 1800, 1800, 1800]);
   expect(changed.text!.paragraphs.every((p) => p.inlines.length === 0)).toBe(true);
-  ui.canvas.formatSelection({}, { bullet: { kind: "char", char: "•", size: 100000 } });
+  ui.canvas.text.format({}, { bullet: { kind: "char", char: "•", size: 100000 } });
   const beforeRemoval = ui.canvas.editor.deck;
-  ui.canvas.formatSelection({}, { bullet: { kind: "none" } });
+  ui.canvas.text.format({}, { bullet: { kind: "none" } });
   const cleared = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   if (cleared.type !== "shape") throw new Error("本文枠がありません");
   expect(cleared.text!.paragraphs.map((p) => p.level)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);

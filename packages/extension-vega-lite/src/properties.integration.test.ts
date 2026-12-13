@@ -54,18 +54,18 @@ it("配置中は保存・復元を無効にし、操作モードを一つのボ�
   expect(button("保存した状態に戻す").disabled).toBe(true);
   expect([...host.querySelectorAll("details")].every((node) => !node.open)).toBe(true);
   button("グラフを操作").click();
-  expect(canvas.customInteractionId).toBe("chart");
+  expect(canvas.state.mode).toEqual({ kind: "custom", elementId: "chart" });
   expect(button("グラフの操作を終了").getAttribute("aria-pressed")).toBe("true");
   expect(button("現在の状態を保存").disabled).toBe(false);
   // 説明は画面に置かず、ボタンのツールチップと読み上げに持たせる。
   expect(button("グラフの操作を終了").title).toContain("Leaving this view discards unsaved changes");
   expect(host.querySelector(".pg-field-help")).toBeNull();
   button("グラフの操作を終了").click();
-  expect(canvas.customInteractionId).toBeNull();
+  expect(canvas.state.mode).toEqual({ kind: "select" });
   expect(button("現在の状態を保存").disabled).toBe(true);
   canvas.startCustomInteraction("chart");
   expect(button("グラフの操作を終了")).toBeDefined();
-  canvas.stopCustomInteraction();
+  canvas.exitMode("custom");
   expect(button("グラフを操作")).toBeDefined();
 });
 it("取得中の重複保存を防ぎ、保存した状態はUndoで戻せる", async () => {

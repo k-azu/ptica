@@ -63,7 +63,7 @@ test("slide-move-check", async ({ context }) => {
           layout,
           operations,
           reused: field !== null && field === document.querySelector('[aria-label="テキストの自動調整"]'),
-          active: ui.canvas.editor.deck.slides[ui.canvas.slideIndex]?.id,
+          active: ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]?.id,
           unchanged: original.every((s) => ui.canvas.editor.deck.slides.find((next) => next.id === s.id) === s),
         });
         await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -96,7 +96,7 @@ test("slide-move-check", async ({ context }) => {
       for (let i = 0; i < 6; i++) {
         ui.canvas.selectSlide(0);
         for (const label of ["スライドを追加", "スライドを削除"]) {
-          const id = ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id;
+          const id = ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id;
           document
             .querySelector<HTMLElement>(`.pg-thumb[data-slide-id="${id}"]`)!
             .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));

@@ -45,7 +45,7 @@ test("marquee-check", async ({ context }) => {
         assert.ok(Math.abs(actual! - expected!) < 2, `カーソルと枠が一致: ${zoom} / ${JSON.stringify({ box, start, end })}`);
       await page.mouse.up();
       assert.equal(await page.locator('[data-marquee="true"]').count(), 0);
-      const selected = await page.evaluate(() => window.playground.canvas.selection);
+      const selected = await page.evaluate(() => window.playground.canvas.state.selection);
       assert.equal(selected.length, mode.startsWith("partial") ? 0 : 1, "全体が入った図形だけを選択する");
     }
   }
@@ -56,7 +56,7 @@ test("marquee-check", async ({ context }) => {
   const surface = (await page.locator(".pg-stage").boundingBox())!;
   const start = { x: surface.x + 40, y: surface.y + 40 };
   const end = { x: start.x + 110, y: start.y + 90 };
-  const previous = await page.evaluate(() => window.playground.canvas.selection);
+  const previous = await page.evaluate(() => window.playground.canvas.state.selection);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
@@ -71,12 +71,12 @@ test("marquee-check", async ({ context }) => {
   await page.keyboard.press("Escape");
   await page.mouse.up();
   assert.equal(await page.locator('[data-marquee="true"]').count(), 0);
-  assert.deepEqual(await page.evaluate(() => window.playground.canvas.selection), previous);
+  assert.deepEqual(await page.evaluate(() => window.playground.canvas.state.selection), previous);
   assert.deepEqual(await page.evaluate(() => window.playground.canvas.editor.deck), original);
   await (await panelField(page, "表示倍率")).selectOption("0.5");
   await page.evaluate(() => {
     const pg = window.playground;
-    const el = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements[0]!;
+    const el = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements[0]!;
     pg.canvas.editor.transact({
       operations: [
         { type: "setElementProps", elementId: el.id, props: { frame: { ...el.frame, x: -1000000, y: 200000, cx: 600000, cy: 600000 } } },
@@ -93,8 +93,10 @@ test("marquee-check", async ({ context }) => {
   );
   assert.ok(hit, "スライド外の図形も表示され、クリックできる");
   await off.click();
-  assert.deepEqual(await page.evaluate(() => window.playground.canvas.selection), [hit]);
-  const picture = PNG.sync.read(Buffer.from(await page.evaluate(async () => Array.from(await window.playground.canvas.renderSlidePng()))));
+  assert.deepEqual(await page.evaluate(() => window.playground.canvas.state.selection), [hit]);
+  const picture = PNG.sync.read(
+    Buffer.from(await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng()))),
+  );
   assert.equal(picture.width, 1280);
   assert.ok(
     picture.data.every((v) => v === 255),

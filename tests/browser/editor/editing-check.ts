@@ -26,8 +26,8 @@ test("editing-check", async ({ context }) => {
       return {
         deck: pg.canvas.editor.deck,
         version: pg.canvas.editor.version,
-        selection: pg.canvas.selection,
-        slide: pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!,
+        selection: pg.canvas.state.selection,
+        slide: pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!,
       };
     });
   const before = await snapshot();
@@ -92,8 +92,8 @@ test("editing-check", async ({ context }) => {
   const rendered = await page.evaluate(async () => {
     const pg = window.playground;
     return {
-      png: Array.from(await pg.canvas.renderSlidePng(undefined, 960)),
-      report: await pg.canvas.inspectSlide(),
+      png: Array.from(await pg.canvas.output.renderSlidePng(undefined, 960)),
+      report: await pg.canvas.output.inspectSlide(),
       version: pg.canvas.editor.version,
     };
   });
@@ -149,8 +149,8 @@ test("editing-check", async ({ context }) => {
   const exported = await page.evaluate(async () => {
     const pg = window.playground;
     return {
-      pdf: Array.from(await pg.canvas.exportPdf(640)),
-      png: Array.from(await pg.canvas.renderSlidePng(undefined, 640)),
+      pdf: Array.from(await pg.canvas.output.exportPdf(640)),
+      png: Array.from(await pg.canvas.output.renderSlidePng(undefined, 640)),
       count: pg.canvas.editor.deck.slides.length,
     };
   });
@@ -186,7 +186,7 @@ test("editing-check", async ({ context }) => {
   }, snapDeck);
   const shape = page.locator('.pg-canvas .cx-element[data-element-id="resize"]');
   for (const zoom of [0.5, 1, 2]) {
-    await page.evaluate((z) => window.playground.canvas.setZoom(z), zoom);
+    await page.evaluate((z) => window.playground.canvas.view.setZoom(z), zoom);
     const corner = page.locator('[data-handle="shape:e"]');
     await corner.scrollIntoViewIfNeeded();
     const box = (await corner.boundingBox())!;

@@ -34,7 +34,7 @@ it("グループ内の図形を選択して書式・Undoを行い、削除され
   const canvas = new SlideCanvas(host, { editor: createDocumentEditor(deck, { document }), width: 960 });
   try {
     canvas.select(["shape"]);
-    expect(canvas.selection).toEqual(["shape"]);
+    expect(canvas.state.selection).toEqual(["shape"]);
     const bounds = host.querySelector<HTMLElement>('.pg-selection[data-element-id="shape"]')!;
     expect(bounds).not.toBeNull();
     // 親を90度回転した外接矩形。子の未変換位置の枠を出さない。
@@ -42,16 +42,16 @@ it("グループ内の図形を選択して書式・Undoを行い、削除され
     expect(Math.round(Number.parseFloat(bounds.style.left) * scale)).toBe(600000);
     expect(Math.round(Number.parseFloat(bounds.style.top) * scale)).toBe(-400000);
     const fill = { kind: "solid", color: { kind: "rgb", value: "336699" } } as const;
-    canvas.execute(setSelectionFill(canvas.editor.deck, canvas.selection, fill), "塗りの変更");
+    canvas.execute(setSelectionFill(canvas.editor.deck, canvas.state.selection, fill), "塗りの変更");
     expect(locateElement(canvas.editor.deck, "shape")!.element).toMatchObject({ fill });
     canvas.undo();
-    expect(canvas.selection).toEqual(["shape"]);
+    expect(canvas.state.selection).toEqual(["shape"]);
     canvas.redo();
     expect(locateElement(canvas.editor.deck, "shape")!.element).toMatchObject({ fill });
     canvas.select(["text"]);
-    expect(canvas.textTargets()).toEqual([{ elementId: "text" }]);
+    expect(canvas.text.targets()).toEqual([{ elementId: "text" }]);
     canvas.execute([{ type: "deleteElement", elementId: "text" }], "削除");
-    expect(canvas.selection).toEqual([]);
+    expect(canvas.state.selection).toEqual([]);
     expect(canvas.editor.deck.slides[0]!.elements[0]!.type).toBe("group");
   } finally {
     canvas.dispose();
@@ -68,14 +68,14 @@ it("グループ化のUndoで、明示していない子要素の選択へ切り
   const canvas = new SlideCanvas(host, { editor: createDocumentEditor(deck, { document }) });
   try {
     canvas.select(["a", "b"]);
-    canvas.editStructure(() => groupElements(canvas.editor.deck, ["a", "b"], "group"), "グループ化");
-    expect(canvas.selection).toEqual(["group"]);
-    canvas.editStructure(() => ungroupElements(canvas.editor.deck, ["group"]), "グループ解除");
-    expect(canvas.selection).toEqual(["a", "b"]);
+    canvas.editStructure(() => groupElements(canvas.editor.deck, ["a", "b"], "group"), { label: "グループ化" });
+    expect(canvas.state.selection).toEqual(["group"]);
+    canvas.editStructure(() => ungroupElements(canvas.editor.deck, ["group"]), { label: "グループ解除" });
+    expect(canvas.state.selection).toEqual(["a", "b"]);
     canvas.undo();
-    expect(canvas.selection).toEqual([]);
+    expect(canvas.state.selection).toEqual([]);
     canvas.undo();
-    expect(canvas.selection).toEqual([]);
+    expect(canvas.state.selection).toEqual([]);
   } finally {
     canvas.dispose();
     host.remove();

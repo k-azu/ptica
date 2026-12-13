@@ -18,7 +18,7 @@ it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイ
   document.body.append(root);
   const canvas = new SlideCanvas(root, { editor, ...officeCanvasOptions, writeClipboard: async () => {} });
   const path = (host: Element) => host.querySelector('.cx-element[data-element-id="star"] path')!.getAttribute("d");
-  const sdkPath = () => path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.renderWidth }));
+  const sdkPath = () => path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width }));
   const xml = async () => strFromU8(unzipSync((await sdk.exportPptx(editor.deck)).data)["ppt/slides/slide1.xml"]!);
   try {
     const rectangle = path(root);
@@ -83,7 +83,7 @@ it("拡張が作成した自由曲線を空のCanvasに挿入し、保存用ス�
     canvas.insertSlides({ deck: { ...createEmptyDeck(), slides: [createDrawingSlide("src", [curve])] }, images: {} }, ["src"]);
     expect(editor.deck.slides).toHaveLength(2);
     expect(editor.deck.slides[1]!.elements[0]).toMatchObject({ geometryExtension: { data: { customGeometry: curve.customGeometry } } });
-    canvas.setEditingVertices(editor.deck.slides[1]!.elements[0]!.id);
+    canvas.startVertexEditing(editor.deck.slides[1]!.elements[0]!.id);
   } finally {
     canvas.dispose();
   }
@@ -140,8 +140,8 @@ it("調整ツールを追加しないCanvasでもSDKの星形を描画し、保�
   const canvas = new SlideCanvas(root, { editor });
   try {
     const path = (view: Element) => view.querySelector('.cx-element[data-element-id="shape"] path')!.getAttribute("d");
-    expect(path(root)).toEqual(path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.renderWidth })));
-    expect((await canvas.prepareDocument()).deck).toEqual(editor.deck);
+    expect(path(root)).toEqual(path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width })));
+    expect((await canvas.output.prepareDocument()).deck).toEqual(editor.deck);
   } finally {
     canvas.dispose();
   }

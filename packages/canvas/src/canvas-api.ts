@@ -2,6 +2,9 @@
 
 import type {
   Color,
+  Fill,
+  ImageElement,
+  Operation,
   Paragraph,
   TableBorder,
   TableBorderTarget,
@@ -13,6 +16,7 @@ import type {
   TextStylePatch,
   TextTarget,
 } from "@ptica/core/app-api";
+import type { ImageStore } from "@ptica/document";
 import type { RenderOptions } from "@ptica/renderer/adapter";
 import type { outputPreparedDocument, outputSlideInspection, PrintOptions } from "./canvas-output.ts";
 
@@ -117,6 +121,28 @@ export interface CanvasTableApi {
   setBorders(tableId: string, target: TableBorderTarget, border: TableBorder): void;
   /** The heights of the rows as drawn, in EMU, by row id. */
   measure(table: TableElement): Record<string, number>;
+}
+
+/** The images of the document: their bytes, and choosing and inserting images. */
+export interface CanvasImagesApi {
+  /**
+   * The bytes of the images of the document, by asset id. Read it to save the whole document. A host that adds an
+   * image asset in its own transaction puts the bytes here before the transaction, and removes them if it fails.
+   */
+  readonly store: ImageStore;
+  /** A copy of the bytes of an image. */
+  bytes(id: string): Uint8Array | undefined;
+  /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
+  choose(replaceId?: string): void;
+  /**
+   * Lets the person choose an image and makes a fill of it that covers size, cropped. An SVG image fills with its PNG
+   * fallback, since a fill in PPTX cannot hold SVG. target turns the fill into the operations that apply it.
+   */
+  chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void;
+  /** Inserts an image file, or replaces the image replaceId with it. One undo removes the image and its asset. */
+  insert(file: File, replaceId?: string): Promise<void>;
+  /** Sets the width and the crop of an image, keeping its aspect ratio. */
+  setLayout(id: string, width: number, crop: ImageElement["crop"]): void;
 }
 
 /** How the canvas shows the slide on the screen. */

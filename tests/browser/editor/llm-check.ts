@@ -156,7 +156,7 @@ test("llm-check", async ({ context }) => {
     if (JSON.stringify(pg.canvas.editor.deck) !== JSON.stringify(before)) throw new Error("再配置を含む提案が一度のUndoで戻りません");
     pg.canvas.redo();
     if (JSON.stringify(pg.canvas.editor.deck) !== accepted) throw new Error("Redoで計測済み配置を復元できません");
-    const report = await pg.canvas.inspectSlide("composed");
+    const report = await pg.canvas.output.inspectSlide("composed");
     return { unchanged, description: description.frame, footer: footer.frame, report };
   });
   assert.equal(layoutCheck.unchanged, true);
@@ -212,7 +212,7 @@ test("llm-check", async ({ context }) => {
       throw new Error("14pt→16ptで自由配置テキストの高さが追従しません");
     if (read.pt.slides[0].elements[0].fontSize !== 16) throw new Error("ptの読み取りが編集後の書式と一致しません");
     pg.proposals.accept(next);
-    const report = await pg.canvas.inspectSlide("free-autofit");
+    const report = await pg.canvas.output.inspectSlide("free-autofit");
     if (report.issues.length) throw new Error(JSON.stringify(report));
     const accepted = JSON.stringify(pg.canvas.editor.deck);
     pg.canvas.undo();
@@ -287,7 +287,7 @@ test("llm-check", async ({ context }) => {
     pg.proposals.accept(JSON.parse(revised.content).proposalId);
     pg.canvas.selectSlide(pg.canvas.editor.deck.slides.findIndex((slide) => slide.id === "aligned-slide"));
     await document.fonts.ready;
-    const report = await pg.canvas.inspectSlide("aligned-slide");
+    const report = await pg.canvas.output.inspectSlide("aligned-slide");
     if (report.issues.length) throw new Error(JSON.stringify(report));
     return titleId;
   });
@@ -301,7 +301,7 @@ test("llm-check", async ({ context }) => {
   assert.equal(await page.locator('.pg-canvas [data-element-id="results-table"] .cx-cell').count(), 8);
   writeFileSync(
     "out/llm-aligned-table.png",
-    new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.renderSlidePng("aligned-slide")))),
+    new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng("aligned-slide")))),
   );
   const layoutDeck = await current();
   await page.evaluate(async () => {
@@ -313,7 +313,7 @@ test("llm-check", async ({ context }) => {
     const pg = window.playground;
     pg.canvas.selectSlide(pg.canvas.editor.deck.slides.findIndex((s) => s.id === "composed"));
     pg.canvas.startEditing("description");
-    pg.canvas.setEditingSelection(0, 10000);
+    pg.canvas.text.setSelection(0, 10000);
   });
   await page.keyboard.insertText("短くした本文");
   await page.keyboard.press("Escape");
@@ -326,7 +326,7 @@ test("llm-check", async ({ context }) => {
   assert.deepEqual(shorter.layout, layoutDeck.slides.find((s) => s.id === "composed")!.layout, "手入力で配置構造を失わない");
   writeFileSync(
     "out/ai-layout.png",
-    new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.renderSlidePng("composed")))),
+    new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng("composed")))),
   );
   const download = page.waitForEvent("download");
   await clickEditorButton(page, "PPTX をダウンロード");

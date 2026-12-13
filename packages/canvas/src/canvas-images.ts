@@ -54,11 +54,11 @@ export class CanvasImages {
     this._assertIdle();
     const canvas = this._h.canvas;
     const generation = this._h.documentGeneration();
-    const slideId = canvas.editor.deck.slides[canvas.slideIndex]?.id;
+    const slideId = canvas.editor.deck.slides[canvas.state.slideIndex]?.id;
     const image = await readInsertableImage(file, this._h.doc);
     if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
     this._assertIdle();
-    canvas.stopEditing();
+    canvas.exitMode("text");
     const deck = canvas.editor.deck;
     const asset = imageAsset(image);
     const operations: Operation[] = [{ type: "insertAsset", index: deck.assets.length, asset }];
@@ -71,7 +71,7 @@ export class CanvasImages {
     const vector = vectorAsset ? { vectorAssetId: vectorAsset.id } : {};
     let id: string;
     if (!replaceId && !this._h.options.designMode) {
-      const selection = canvas.selection;
+      const selection = canvas.state.selection;
       const selected = selection.length === 1 ? locateElement(deck, selection[0]!)?.element : undefined;
       if (selected?.placeholder?.kind === "picture") replaceId = selected.id;
     }
@@ -165,13 +165,12 @@ export class CanvasImages {
   }
 
   private _assertIdle(): void {
-    if (this._h.canvas.previewId !== null || this._h.canvas.textEditing?.busy)
-      throw new Error("編集中の変換や提案のプレビューを終えてください");
+    if (this._h.canvas.previewId !== null || this._h.editing()?.busy) throw new Error("編集中の変換や提案のプレビューを終えてください");
   }
 
   /** 画像の内容を登録してから確定する。失敗したら登録を戻し、文書から参照されない内容を残さない。 */
   private _transact(operations: Operation[], label: string, bytes: Record<string, Uint8Array>): void {
-    const images = this._h.canvas.images;
+    const images = this._h.canvas.images.store;
     Object.assign(images, bytes);
     const result = this._h.canvas.editor.transact({ operations, label, origin: "user" });
     if (!result.ok) {

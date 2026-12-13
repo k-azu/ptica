@@ -18,7 +18,7 @@ test("object-check", async ({ context }) => {
   await click("スライドを追加");
   assert.equal((await deck()).slides.length, original + 1);
   await click("テキストを挿入");
-  const id = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   await page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`).dblclick();
   await page.keyboard.insertText("新しい本文");
   await page.keyboard.press("Control+a");
@@ -29,7 +29,7 @@ test("object-check", async ({ context }) => {
   const shape = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === pg.canvas.selection[0])!;
+      return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((e) => e.id === pg.canvas.state.selection[0])!;
     });
   const before = await shape();
   const drag = async (name: string, dx: number, dy: number) => {
