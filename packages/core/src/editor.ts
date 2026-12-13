@@ -454,7 +454,7 @@ export class Editor {
       if (!(error instanceof OperationError)) throw error;
       return { ...base, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
     }
-    if (!rebased.ok) return { ...base, conflicts: rebased.conflicts };
+    if (!rebased.ok) return { ...base, conflicts: rebased.conflicts, errors: rebased.errors };
     const applied = this.#applyAll(this.#deck, rebased.operations, "edit");
     if (!applied.ok) return { ...base, errors: applied.errors };
     const checked = this.#check(applied, "proposal", input.origin ?? "llm");

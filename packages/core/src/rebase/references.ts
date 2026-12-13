@@ -1,22 +1,9 @@
 import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "../asset-references.ts";
 import type { Operation } from "../drawing-operations.ts";
-import type { Paragraph } from "../drawing-view.ts";
+import type { Deck, Paragraph } from "../drawing-view.ts";
 import { elementIds } from "../element-traits.ts";
 import { mapFlowLayout } from "../flow-layout.ts";
-import type { CommittedOperation } from "../rebase.ts";
-
-function recordDeletions(c: CommittedOperation, ids: Set<string>) {
-  for (const inv of c.inverse) {
-    if (c.op.type === "deleteElement" && inv.type === "insertElement") {
-      for (const id of elementIds(inv.element)) ids.add(id);
-    }
-    if (c.op.type === "deleteSlide" && inv.type === "insertSlide") {
-      ids.add(inv.slide.id);
-      for (const id of inv.slide.elements.flatMap(elementIds)) ids.add(id);
-    }
-    if (c.op.type === "deleteAsset" && inv.type === "insertAsset") ids.add(inv.asset.id);
-  }
-}
+import type { Differences } from "./differences.ts";
 
 function referencedIds(op: Operation): string[] {
   switch (op.type) {
@@ -103,20 +90,34 @@ function assetReferences(op: Operation): string[] {
   }
 }
 
-export function references(history: readonly CommittedOperation[]) {
-  const deleted = new Set<string>();
-  const used = new Set<string>();
-  for (const change of history) {
-    recordDeletions(change, deleted);
-    for (const id of assetReferences(change.op)) used.add(id);
+/**
+ * The slides, elements and assets that an operation puts in the document. Putting back one that was deleted
+ * concurrently would undo that deletion, as ungrouping does when it reinserts the children of a group.
+ */
+function insertedIds(op: Operation): string[] {
+  switch (op.type) {
+    case "insertElement":
+      return elementIds(op.element);
+    case "insertSlide":
+      return [op.slide.id, ...op.slide.elements.flatMap(elementIds)];
+    case "insertAsset":
+      return [op.asset.id];
+    case "setElementProps":
+      return op.props.children?.flatMap(elementIds) ?? [];
+    default:
+      return [];
   }
+}
+
+/** Refuses an operation that names or puts back a slide, an element or an asset deleted concurrently. */
+export function references(differ: Differences) {
   return (op: Operation) => {
-    if (deleted.size) {
-      const id = referencedIds(op).find((id) => deleted.has(id));
-      if (id !== undefined) return { code: "target-deleted" as const, message: `The target was deleted: ${id}` };
-    }
-    if (op.type === "deleteAsset" && used.has(op.assetId))
-      return { code: "concurrent-edit" as const, message: `The asset to delete was used concurrently: ${op.assetId}` };
-    return undefined;
+    const id = [...referencedIds(op), ...insertedIds(op)].find(differ.deleted);
+    return id === undefined ? undefined : { code: "target-deleted" as const, message: `The target was deleted: ${id}` };
   };
+}
+
+/** Whether a slide, a master or a master layout of the document uses the asset. */
+export function usesAsset(deck: Deck, id: string): boolean {
+  return [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].some((surface) => surfaceAssetIds(surface).includes(id));
 }

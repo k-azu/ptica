@@ -1,6 +1,7 @@
 import type { Operation } from "../drawing-operations.ts";
 import { elementIds } from "../element-traits.ts";
 import type { CommittedOperation } from "../rebase.ts";
+import { type Differences, shows } from "./differences.ts";
 import { textTarget } from "./text.ts";
 
 function element(op: Operation) {
@@ -63,8 +64,12 @@ function sectionMetadata(op: Operation) {
   return op.type === "setMetadata" && op.target.kind === "section";
 }
 
-/** Guard structural identities that a property comparison alone cannot protect. */
-export function structure(history: readonly CommittedOperation[]) {
+/**
+ * Guard structural identities that a property comparison alone cannot protect. Only the concurrent operations that
+ * still show in the latest version count, so an undone edit does not conflict.
+ */
+export function structure(log: readonly CommittedOperation[], differ: Differences) {
+  const history = log.filter((c) => shows(c.op, differ));
   const replaced = new Set(history.flatMap(groupMembers));
   const edited = new Set(history.flatMap(affected));
   const moved = new Set<string>();

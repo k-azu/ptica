@@ -59,7 +59,7 @@ it("does not let an edit written for a missing target act on a new element with 
     }).ok,
   ).toBe(true);
   const pending = editor.propose({ baseVersion: 0, operations: [{ type: "deleteElement", elementId: "new" }] });
-  expect(pending.conflicts).toMatchObject([{ index: 0, code: "concurrent-edit" }]);
+  expect(pending.errors).toMatchObject([{ code: "not-found", path: ["operations", 0] }]);
   expect(editor.accept(pending).ok).toBe(false);
 });
 

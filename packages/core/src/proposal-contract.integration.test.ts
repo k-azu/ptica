@@ -43,6 +43,7 @@ import {
   type Proposal,
   type ShapeElement,
   setPageNumbering,
+  ungroupElements,
 } from "./index.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
@@ -62,6 +63,13 @@ function sampleDeck(): Deck {
     ]),
     createSlide("s2"),
   );
+  return deck;
+}
+
+/** sampleDeck with a in a flow layout of its slide. */
+function arranged(): Deck {
+  const deck = sampleDeck();
+  deck.slides[0]!.layout = { type: "rows", gap: 0, padding: 0, children: [{ type: "element", elementId: "a" }] };
   return deck;
 }
 
@@ -134,6 +142,19 @@ describe("2. Accepting never changes a target that was changed concurrently", ()
     const proposal = stale(editor, moveBy(editor.deck, ["a"], 10, 0), [{ type: "setSlideProps", slideId: "s", props: { layout } }]);
     expect(codes(proposal)).toEqual(["concurrent-edit"]);
   });
+
+  // The resize removes the layout at the proposal's version, so both versions lack it when the proposal sets it again.
+  it("conflicts when a later operation would put back a layout that a person removed", () => {
+    const editor = new Editor(arranged());
+    const layout = editor.deck.slides[0]!.layout!;
+    const resize = moveBy(editor.deck, ["a"], 10, 0);
+    const proposal = stale(
+      editor,
+      [...resize, { type: "setSlideProps", slideId: "s", props: { layout } }],
+      [{ type: "setSlideProps", slideId: "s", props: { layout: null } }],
+    );
+    expect(codes(proposal)).toEqual(["concurrent-edit"]);
+  });
 });
 
 describe("3. The accepted document has the proposal's effect, with the values it wrote", () => {
@@ -145,6 +166,13 @@ describe("3. The accepted document has the proposal's effect, with the values it
     const a = locateElement(editor.deck, "a")!.element as ShapeElement;
     expect(a.fill).toEqual(fill);
     expect(a.frame.y).toBe(10);
+  });
+
+  // At the latest version the frame already has the proposed value, so the edit would no longer remove the layout.
+  it("conflicts when a person made the same edit but kept the layout that the proposal removes", () => {
+    const editor = new Editor(arranged());
+    const [move] = moveBy(editor.deck, ["a"], 10, 0) as [Extract<Operation, { type: "setElementProps" }>];
+    expect(codes(stale(editor, [move], [{ ...move, preserveLayout: true }]))).toEqual(["concurrent-edit"]);
   });
 });
 
@@ -183,6 +211,24 @@ describe("4. A proposal merges unless a conflict rule applies", () => {
     const editor = new Editor(sampleDeck());
     expect(editor.accept(stale(editor, [rename("a", "Same")], [rename("a", "Same")])).ok).toBe(true);
   });
+
+  // Undo restores the values, so the undone change is not concurrent even after other edits.
+  it.each<[string, Operation[], (deck: Deck) => Operation[]]>([
+    ["an element", [rename("a", "Proposed")], () => [{ type: "deleteElement", elementId: "a" }]],
+    ["text", [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { bold: true } }], (d) => deleteText(d, "t", 0, 5)],
+    [
+      "the use of an asset",
+      [{ type: "deleteAsset", assetId: "img" }],
+      () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
+    ],
+  ])("merges after a concurrent change to %s was undone and something else changed", (_, operations, undone) => {
+    const editor = new Editor(sampleDeck());
+    const baseVersion = editor.version;
+    expect(editor.transact({ operations: undone(editor.deck) }).ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.transact({ operations: [rename("b", "Edited")] }).ok).toBe(true);
+    expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
+  });
 });
 
 describe("5. Accepting commits the preview", () => {
@@ -209,6 +255,22 @@ describe("Conflict rules", () => {
     [
       "refers to an element that was deleted",
       (d) => moveBy(d, ["a"], 10, 0),
+      () => [{ type: "deleteElement", elementId: "a" }],
+      "target-deleted",
+    ],
+    // Putting an element back would undo its deletion.
+    [
+      "puts back an element that was deleted, by ungrouping",
+      (d) => ungroupElements(d, ["g"]),
+      () => [{ type: "deleteElement", elementId: "g2" }],
+      "target-deleted",
+    ],
+    [
+      "puts back an element that was deleted, by inserting a copy of its slide",
+      (d) => [
+        { type: "deleteSlide", slideId: "s" },
+        { type: "insertSlide", index: 0, slide: d.slides[0]! },
+      ],
       () => [{ type: "deleteElement", elementId: "a" }],
       "target-deleted",
     ],
@@ -438,6 +500,23 @@ describe("Errors are not conflicts", () => {
     );
     expect(proposal.conflicts).toEqual([]);
     expect(proposal.errors.length).toBeGreaterThan(0);
+  });
+
+  it("reports an operation that cannot be applied at the proposal's version, whatever changed since", () => {
+    const editor = new Editor(sampleDeck());
+    const operations: Operation[] = [{ type: "replaceText", elementId: "t", from: 0, to: 99, paragraphs: paragraphs("x") }];
+    const proposal = stale(editor, operations, [rename("b", "Edited")]);
+    expect(proposal.conflicts).toEqual([]);
+    expect(proposal.errors.map((e) => [e.code, e.path])).toEqual([["invalid-range", ["operations", 0]]]);
+  });
+
+  // The author could not have meant an element created after the proposal's version.
+  it("reports an operation on an element that the proposal's version lacks, even when one with that ID was added", () => {
+    const editor = new Editor(sampleDeck());
+    const added: Operation = { type: "insertElement", slideId: "s", parentId: null, index: 0, element: shape("new") };
+    const proposal = stale(editor, [{ type: "deleteElement", elementId: "new" }], [added]);
+    expect(proposal.conflicts).toEqual([]);
+    expect(proposal.errors.map((e) => e.code)).toEqual(["not-found"]);
   });
 
   it("reports a base version older than the editor's log", () => {

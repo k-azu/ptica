@@ -7,12 +7,14 @@
 import { type ApplyResult, applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { differences, shows } from "./rebase/differences.ts";
 import { checkWrites } from "./rebase/effects.ts";
 import { place } from "./rebase/order.ts";
-import { references } from "./rebase/references.ts";
+import { references, usesAsset } from "./rebase/references.ts";
 import { structure } from "./rebase/structure.ts";
 import { textTransform } from "./rebase/text.ts";
 import { sameJson } from "./snapshot.ts";
+import type { Diagnostic } from "./validate.ts";
 
 export interface CommittedOperation {
   op: Operation;
@@ -26,7 +28,8 @@ export interface Conflict {
   message: string;
 }
 
-export type RebaseResult = { ok: true; operations: Operation[] } | { ok: false; conflicts: Conflict[] };
+/** errors reports an operation that cannot be applied even at the proposal's version, which no rebasing can fix. */
+export type RebaseResult = { ok: true; operations: Operation[] } | { ok: false; conflicts: Conflict[]; errors: Diagnostic[] };
 
 function rewind(current: Deck, history: CommittedOperation[]): Deck {
   let deck = current;
@@ -49,6 +52,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   const reject = (index: number, message: string, code: Conflict["code"] = "concurrent-edit"): RebaseResult => ({
     ok: false,
     conflicts: [...conflicts, { index, code, message }],
+    errors: [],
   });
   let base: Deck;
   try {
@@ -58,9 +62,10 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`);
   }
   if (sameJson(base, current)) return { ok: true, operations: [...proposal] };
-  const checkReferences = references(concurrent);
-  const checkStructure = structure(concurrent);
-  const transform = textTransform(concurrent.map((c) => c.op));
+  const differ = differences(base, current);
+  const checkReferences = references(differ);
+  const checkStructure = structure(concurrent, differ);
+  const transform = textTransform(concurrent.map((c) => c.op).filter((op) => shows(op, differ)));
   const operations: Operation[] = [];
   const agreements: { index: number; holds: (deck: Deck) => boolean }[] = [];
   const departures = new Map<string, number>();
@@ -69,15 +74,22 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     const dependency = checkReferences(original);
     if (dependency) return reject(index, dependency.message, dependency.code);
     const mapped = transform(original, index);
-    if ("code" in mapped) return { ok: false, conflicts: [...conflicts, mapped] };
+    if ("code" in mapped) return { ok: false, conflicts: [...conflicts, mapped], errors: [] };
     const op = place(mapped, base, latest);
+    if (op.type === "deleteAsset" && usesAsset(latest, op.assetId) && !usesAsset(base, op.assetId))
+      return reject(index, `The asset to delete was used concurrently: ${op.assetId}`);
     let intended: ApplyResult;
     try {
       intended = applyOperation(base, original);
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
-      // Do not let an invalid operation acquire a newly created target in the current document.
-      return reject(index, `The edit cannot be applied at its base version: ${error.message}`);
+      // The proposal is wrong by itself, whatever changed since. Report it as the editor reports an invalid edit, and
+      // do not let the operation act on a target created concurrently with the same ID.
+      return {
+        ok: false,
+        conflicts: [],
+        errors: [{ severity: "error", code: error.code, message: error.message, path: ["operations", index] }],
+      };
     }
     try {
       const applied = applyOperation(latest, op);
@@ -108,6 +120,6 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   for (const { index, holds } of agreements) {
     if (!holds(latest)) conflicts.push({ index, code: "concurrent-edit", message: "A later edit would overwrite a concurrent change." });
   }
-  if (conflicts.length) return { ok: false, conflicts: conflicts.sort((a, b) => a.index - b.index) };
+  if (conflicts.length) return { ok: false, conflicts: conflicts.sort((a, b) => a.index - b.index), errors: [] };
   return { ok: true, operations };
 }

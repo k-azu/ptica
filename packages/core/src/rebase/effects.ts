@@ -42,8 +42,10 @@ export function checkWrites(op: Operation, base: Operation[], current: Operation
   const [before, ...baseEffects] = base;
   const [now, ...effects] = current;
   // A detach appends a slide patch to the primary inverse. The same target in two different layouts
-  // can remove different constraints and reposition siblings. Compare the complete prior layouts.
-  if (effects.length && !sameJson(baseEffects, effects)) return "The edit would change a layout modified concurrently.";
+  // can remove different constraints and reposition siblings. Compare the complete prior layouts, also when only one
+  // version detaches: the edit then removes a layout that a person changed, or loses the detach it was written for.
+  if ((effects.length || baseEffects.length) && !sameJson(baseEffects, effects))
+    return "The edit would change a layout modified concurrently.";
   if (sameJson(before, now)) return;
   const changed = "The value to overwrite changed concurrently.";
   switch (op.type) {
