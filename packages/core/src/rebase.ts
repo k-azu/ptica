@@ -12,7 +12,7 @@ import { checkWrites } from "./rebase/effects.ts";
 import { place } from "./rebase/order.ts";
 import { references, usesAsset } from "./rebase/references.ts";
 import { structure } from "./rebase/structure.ts";
-import { textTransform } from "./rebase/text.ts";
+import { remainingTextEdits, textTransform } from "./rebase/text.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -62,15 +62,29 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`);
   }
   if (sameJson(base, current)) return { ok: true, operations: [...proposal] };
-  const differ = differences(base, current);
+  const differ = differences(base, current, concurrent);
   const checkReferences = references(differ);
   const checkStructure = structure(concurrent, differ);
-  const transform = textTransform(concurrent.map((c) => c.op).filter((op) => shows(op, differ)));
+  const transform = textTransform(remainingTextEdits(concurrent).filter((op) => shows(op, differ)));
   const operations: Operation[] = [];
   const agreements: { index: number; holds: (deck: Deck) => boolean }[] = [];
   const departures = new Map<string, number>();
   let latest = current;
   for (const [index, original] of proposal.entries()) {
+    let intended: ApplyResult;
+    try {
+      intended = applyOperation(base, original);
+    } catch (error) {
+      if (!(error instanceof OperationError)) throw error;
+      // The proposal is wrong by itself, whatever changed since, so this comes before any conflict. Report it as the
+      // editor reports an invalid edit, and do not let the operation act on a target created concurrently with the
+      // same ID.
+      return {
+        ok: false,
+        conflicts: [],
+        errors: [{ severity: "error", code: error.code, message: error.message, path: ["operations", index] }],
+      };
+    }
     const dependency = checkReferences(original);
     if (dependency) return reject(index, dependency.message, dependency.code);
     const mapped = transform(original, index);
@@ -78,19 +92,6 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     const op = place(mapped, base, latest);
     if (op.type === "deleteAsset" && usesAsset(latest, op.assetId) && !usesAsset(base, op.assetId))
       return reject(index, `The asset to delete was used concurrently: ${op.assetId}`);
-    let intended: ApplyResult;
-    try {
-      intended = applyOperation(base, original);
-    } catch (error) {
-      if (!(error instanceof OperationError)) throw error;
-      // The proposal is wrong by itself, whatever changed since. Report it as the editor reports an invalid edit, and
-      // do not let the operation act on a target created concurrently with the same ID.
-      return {
-        ok: false,
-        conflicts: [],
-        errors: [{ severity: "error", code: error.code, message: error.message, path: ["operations", index] }],
-      };
-    }
     try {
       const applied = applyOperation(latest, op);
       const overlap = checkStructure({ op, inverse: applied.inverse });

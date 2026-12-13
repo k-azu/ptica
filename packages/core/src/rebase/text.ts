@@ -1,5 +1,6 @@
 import type { Operation } from "../drawing-operations.ts";
-import type { Conflict } from "../rebase.ts";
+import type { CommittedOperation, Conflict } from "../rebase.ts";
+import { sameJson } from "../snapshot.ts";
 import { fragmentLength, mapTextPosition } from "../text.ts";
 
 export function textTarget(op: { elementId: string; cellId?: string | undefined; textSlot?: string | undefined }): string {
@@ -58,6 +59,24 @@ function mapRange(r: Range, by: Range, tie: "before" | "after"): Range {
     from: mapTextPosition(r.from, by, collapsed && tie === "before" ? -1 : 1),
     to: mapTextPosition(r.to, by, collapsed && tie === "after" ? 1 : -1),
   };
+}
+
+/**
+ * The concurrent edits of text ranges without those that were undone. An edit and the undo right after it on the same
+ * text cancel out, even when the text changed otherwise later, so their ranges do not conflict with the proposal.
+ */
+export function remainingTextEdits(concurrent: readonly CommittedOperation[]): Operation[] {
+  const edits = new Map<string, CommittedOperation[]>();
+  for (const change of concurrent) {
+    const { op } = change;
+    if (op.type !== "replaceText" && op.type !== "formatText") continue;
+    const stack = edits.get(textTarget(op)) ?? [];
+    const last = stack.at(-1);
+    if (last?.inverse.length === 1 && sameJson(last.inverse[0], op)) stack.pop();
+    else stack.push(change);
+    edits.set(textTarget(op), stack);
+  }
+  return [...edits.values()].flatMap((stack) => stack.map((c) => c.op));
 }
 
 /** Project each side through the other. Later operations in the proposal address the text after its earlier edits. */

@@ -35,6 +35,7 @@ import {
   type Fill,
   type FlowLayout,
   type GroupElement,
+  groupElements,
   insertText,
   locateElement,
   mergeTableCells,
@@ -57,7 +58,7 @@ function sampleDeck(): Deck {
     createSlide("s", [
       shape("a"),
       shape("b"),
-      createTextBox("t", createFrame(0, 2000, 5000, 1000), createTextBody(paragraphs("Hello world"))),
+      textBox("Hello world"),
       createGroup("g", [shape("g1"), shape("g2")]),
       createTable("tbl", createFrame(0, 4000, 4000, 2000), 2, 2),
     ]),
@@ -65,6 +66,8 @@ function sampleDeck(): Deck {
   );
   return deck;
 }
+
+const textBox = (content: string) => createTextBox("t", createFrame(0, 2000, 5000, 1000), createTextBody(paragraphs(content)));
 
 /** sampleDeck with a in a flow layout of its slide. */
 function arranged(): Deck {
@@ -115,6 +118,12 @@ describe("2. Accepting never changes a target that was changed concurrently", ()
     ["an element that the proposal deletes", () => [{ type: "deleteElement", elementId: "a" }], () => [rename("a", "Edited")]],
     // Deleting a group or a slide deletes everything in it, including what was added to it concurrently.
     ["a child of a group that the proposal deletes", () => [{ type: "deleteElement", elementId: "g" }], () => [rename("g1", "Edited")]],
+    // Grouping moves an element into a group by deleting and inserting it.
+    [
+      "the place of an element that the proposal moves, by grouping it",
+      () => [{ type: "moveElement", elementId: "a", slideId: "s", parentId: null, index: 2 }],
+      (d) => groupElements(d, ["a", "b"], "new"),
+    ],
     [
       "a slide that the proposal deletes, by adding an element to it",
       () => [{ type: "deleteSlide", slideId: "s2" }],
@@ -215,6 +224,7 @@ describe("4. A proposal merges unless a conflict rule applies", () => {
   // Undo restores the values, so the undone change is not concurrent even after other edits.
   it.each<[string, Operation[], (deck: Deck) => Operation[]]>([
     ["an element", [rename("a", "Proposed")], () => [{ type: "deleteElement", elementId: "a" }]],
+    ["an element whose text the proposal edits", deleteText(sampleDeck(), "t", 0, 5), () => [{ type: "deleteElement", elementId: "t" }]],
     ["text", [{ type: "formatText", elementId: "t", from: 0, to: 5, style: { bold: true } }], (d) => deleteText(d, "t", 0, 5)],
     [
       "the use of an asset",
@@ -228,6 +238,21 @@ describe("4. A proposal merges unless a conflict rule applies", () => {
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.transact({ operations: [rename("b", "Edited")] }).ok).toBe(true);
     expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
+  });
+
+  // An edit and its undo cancel out, so the range they touched was not changed concurrently.
+  it.each<[string, (deck: Deck) => Operation[], string]>([
+    ["text was added elsewhere", (d) => insertText(d, "t", 11, "!"), " world!"],
+    ["the text box changed", () => [{ type: "setTextBodyProps", elementId: "t", props: { anchor: "bottom" } }], " world"],
+  ])("merges a text edit after a concurrent edit of the same range was undone and %s", (_, other, expected) => {
+    const editor = new Editor(sampleDeck());
+    const baseVersion = editor.version;
+    const operations = deleteText(editor.deck, "t", 0, 5);
+    expect(editor.transact({ operations: deleteText(editor.deck, "t", 0, 5) }).ok).toBe(true);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.transact({ operations: other(editor.deck) }).ok).toBe(true);
+    expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
+    expect(text(editor)).toBe(expected);
   });
 });
 
@@ -256,6 +281,29 @@ describe("Conflict rules", () => {
       "refers to an element that was deleted",
       (d) => moveBy(d, ["a"], 10, 0),
       () => [{ type: "deleteElement", elementId: "a" }],
+      "target-deleted",
+    ],
+    // An element deleted and inserted again with the same ID is a replacement, which the old offsets cannot address.
+    [
+      "edits the text of an element that was replaced",
+      (d) => deleteText(d, "t", 0, 5),
+      () => [
+        { type: "deleteElement", elementId: "t" },
+        { type: "insertElement", slideId: "s", parentId: null, index: 2, element: textBox("Human world") },
+      ],
+      "target-deleted",
+    ],
+    [
+      "edits the text of an element whose slide was replaced",
+      (d) => deleteText(d, "t", 0, 5),
+      (d) => [
+        { type: "deleteSlide", slideId: "s" },
+        {
+          type: "insertSlide",
+          index: 0,
+          slide: { ...d.slides[0]!, elements: d.slides[0]!.elements.map((el) => (el.id === "t" ? textBox("Human world") : el)) },
+        },
+      ],
       "target-deleted",
     ],
     // Putting an element back would undo its deletion.
@@ -381,6 +429,13 @@ describe("Rebasing changes where an operation applies, never the values it write
     expect(ids(editor).slice(0, 4)).toEqual(["u", "a", "x", "b"]);
   });
 
+  it("keeps a move before the sibling that followed it at the base version", () => {
+    const editor = new Editor(sampleDeck());
+    const move: Operation = { type: "moveElement", elementId: "a", slideId: "s", parentId: null, index: 2 };
+    expect(editor.accept(stale(editor, [move], [insert("u", 0)])).ok).toBe(true);
+    expect(ids(editor).slice(0, 5)).toEqual(["u", "b", "t", "a", "g"]);
+  });
+
   it("goes before the next remaining sibling when that sibling was deleted", () => {
     const editor = new Editor(sampleDeck());
     expect(editor.accept(stale(editor, [insert("x", 1)], [{ type: "deleteElement", elementId: "b" }])).ok).toBe(true);
@@ -502,10 +557,14 @@ describe("Errors are not conflicts", () => {
     expect(proposal.errors.length).toBeGreaterThan(0);
   });
 
-  it("reports an operation that cannot be applied at the proposal's version, whatever changed since", () => {
+  it.each<[string, (deck: Deck) => Operation[]]>([
+    ["another element changed", () => [rename("b", "Edited")]],
+    ["its text changed", (d) => insertText(d, "t", 2, "z")],
+    ["its target was deleted", () => [{ type: "deleteElement", elementId: "t" }]],
+  ])("reports an operation that cannot be applied at the proposal's version, also after %s", (_, concurrent) => {
     const editor = new Editor(sampleDeck());
     const operations: Operation[] = [{ type: "replaceText", elementId: "t", from: 0, to: 99, paragraphs: paragraphs("x") }];
-    const proposal = stale(editor, operations, [rename("b", "Edited")]);
+    const proposal = stale(editor, operations, concurrent(editor.deck));
     expect(proposal.conflicts).toEqual([]);
     expect(proposal.errors.map((e) => [e.code, e.path])).toEqual([["invalid-range", ["operations", 0]]]);
   });

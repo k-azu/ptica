@@ -90,7 +90,8 @@ export function structure(log: readonly CommittedOperation[], differ: Difference
     const { op } = change;
     if ((sections(op) && editedSections) || (sectionMetadata(op) && replacedSections))
       return "The sections containing the metadata were replaced.";
-    if ((op.type === "moveElement" || op.type === "deleteElement") && moved.has(op.elementId))
+    // Grouping and ungrouping put an element in another parent by deleting and inserting it, without a move.
+    if ((op.type === "moveElement" || op.type === "deleteElement") && (moved.has(op.elementId) || differ.relocated(op.elementId)))
       return `The element was moved concurrently: ${op.elementId}`;
     if ((op.type === "moveSlide" || op.type === "deleteSlide") && moved.has(op.slideId))
       return `The slide was moved concurrently: ${op.slideId}`;
