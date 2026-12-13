@@ -1,18 +1,19 @@
 // Rebases a proposal, a list of operations written for an earlier version, onto the latest version.
 // proposal-contract.integration.test.ts states what rebasing promises.
 //
-// One rule decides: a proposal conflicts when it changes a target that was changed concurrently, unless both made it
-// the same. rebase/targets.ts lists the targets: elements, slides, settings of the deck, assets, sections and the
-// order of each list of siblings. Moving an element or a slide among its siblings changes it. Only values decide. The concurrent operations are undone to recover the proposal's
-// version and are not read otherwise, so two histories that end in the same document rebase a proposal alike.
+// One rule decides: a proposal conflicts when it changes a target that was changed concurrently, even to the same
+// value. rebase/targets.ts lists the targets: elements, slides, settings of the deck, assets, sections and the order of
+// each list of siblings. Moving an element or a slide among its siblings changes it. Only values decide. The
+// concurrent operations are undone to recover the proposal's version and are not read otherwise, so two histories that
+// end in the same document rebase a proposal alike.
 //
 // A conflict is not resolved. The proposal is not accepted, and its author makes a new one from the latest version.
 
-import { type ApplyResult, applyOperation, locateElement, OperationError } from "./apply.ts";
+import { type ApplyResult, applyOperation, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
 import { place } from "./rebase/place.ts";
-import { changed, dependencies, describe, differs, type Index, index, same, sameOrder, samePlace, type Target } from "./rebase/targets.ts";
+import { changed, dependencies, describe, differs, index, same, type Target } from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -39,14 +40,6 @@ function rewind(current: Deck, history: readonly CommittedOperation[]): Deck {
   let deck = current;
   for (let i = history.length - 1; i >= 0; i--) for (const op of history[i]!.inverse) deck = applyOperation(deck, op).deck;
   return deck;
-}
-
-/** Whether a deletion's target is already gone, because both deleted it. */
-function gone(op: Operation, deck: Deck): boolean {
-  if (op.type === "deleteElement") return !locateElement(deck, op.elementId);
-  if (op.type === "deleteSlide") return !deck.slides.some((slide) => slide.id === op.slideId);
-  if (op.type === "deleteAsset") return !deck.assets.some((asset) => asset.id === op.assetId);
-  return false;
 }
 
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
@@ -95,9 +88,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     target,
     message,
   });
-  const agree = (target: Target, x: Index, y: Index) => (target.startsWith("order:") ? sameOrder(target, b, x, y) : same(target, x, y));
-  // Both sides made a target alike when it has the same value, and the same place among the siblings both have.
-  const both = [...own].filter((target) => human.has(target) && !(agree(target, l, p) && samePlace(target, l, p)));
+  const both = [...own].filter((target) => human.has(target));
   if (both.length) {
     const conflicts = both.map((target) =>
       conflict(target, changedBy(target), `${sentence(describe(target, b))} was ${deleted(target) ? "deleted" : "changed"} concurrently.`),
@@ -120,25 +111,23 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   let latest = current;
   for (const [i, op] of proposal.entries()) {
     const mapped = place(op, steps[i]!.deck, latest);
-    if (!gone(mapped, latest)) {
-      try {
-        latest = applyOperation(latest, mapped).deck;
-        operations.push(mapped);
-      } catch (error) {
-        if (!(error instanceof OperationError)) throw error;
-        return {
-          ok: false,
-          conflicts: [
-            {
-              index: i,
-              code: error.code === "not-found" ? "target-deleted" : "concurrent-edit",
-              target: "",
-              message: `The concurrent changes prevent this edit: ${error.message}`,
-            },
-          ],
-          errors: [],
-        };
-      }
+    try {
+      latest = applyOperation(latest, mapped).deck;
+      operations.push(mapped);
+    } catch (error) {
+      if (!(error instanceof OperationError)) throw error;
+      return {
+        ok: false,
+        conflicts: [
+          {
+            index: i,
+            code: error.code === "not-found" ? "target-deleted" : "concurrent-edit",
+            target: "",
+            message: `The concurrent changes prevent this edit: ${error.message}`,
+          },
+        ],
+        errors: [],
+      };
     }
     merged.push(latest);
   }
@@ -146,9 +135,8 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   // the flow layout of a slide.
   const m = index(latest);
   for (const target of new Set([...human, ...own])) {
-    const ok = own.has(target) && !human.has(target) ? agree(target, m, p) : agree(target, m, l);
-    if (ok) continue;
-    const at = own.has(target) ? changedBy(target) : merged.findIndex((deck) => !agree(target, index(deck), l));
+    if (same(target, m, own.has(target) ? p : l)) continue;
+    const at = own.has(target) ? changedBy(target) : merged.findIndex((deck) => !same(target, index(deck), l));
     const message = `The edits cannot be combined: ${describe(target, b)}`;
     return { ok: false, conflicts: [conflict(target, at < 0 ? proposal.length - 1 : at, message)], errors: [] };
   }

@@ -99,12 +99,6 @@ export function same(target: Target, a: Index, b: Index): boolean {
   return sameJson(value(a, target), value(b, target));
 }
 
-/** Whether two documents changed the order of a target alike from a third: the members all three have. */
-export function sameOrder(target: Target, base: Index, a: Index, b: Index): boolean {
-  const [, x, y] = shared(target, base, a, b);
-  return sameJson(x, y);
-}
-
 /**
  * The members that changed place between two orders of the same members: those outside a longest sequence that keeps
  * its order. Of two members that swap places, both moved.
@@ -137,17 +131,6 @@ export function changed(before: Index, after: Index): Set<Target> {
     for (const id of moved(x!, y!)) out.add(target === "order:" ? `slide:${id}` : `element:${id}`);
   }
   return out;
-}
-
-/**
- * Whether a slide or an element keeps its place among the siblings that two documents both have, as moved() decides.
- * Two sides that moved it into the same list agree only when they put it in the same place there.
- */
-export function samePlace(target: Target, a: Index, b: Index): boolean {
-  const { kind, id } = parse(target);
-  if (kind !== "slide" && kind !== "element") return true;
-  const [x, y] = shared(kind === "slide" ? "order:" : `order:${a.holders.get(target)?.owner}`, a, b);
-  return sameJson(x, y) || !moved(x!, y!).includes(id);
 }
 
 /** Whether a target changed between two documents, counting a slide or an element that changed place. */

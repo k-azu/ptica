@@ -15,8 +15,8 @@
 // - Changed: a target whose value differs between the base version and another document. Values are compared, not
 //   operations, so a change that was undone does not count.
 //
-// The rule: a proposal conflicts when it changes a target that was changed concurrently, unless both changed it to
-// the same value. Otherwise it merges: its operations apply to the latest version, and only where an insertion or a
+// The rule: a proposal conflicts when it changes a target that was changed concurrently, even to the same value.
+// Otherwise it merges: its operations apply to the latest version, and only where an insertion or a
 // move goes among siblings is adjusted. The merged document must still have every change of both sides.
 //
 // On a conflict nothing is merged. propose returns a conflict for each target that both changed, and accept refuses
@@ -142,7 +142,7 @@ describe("1. A proposal is accepted whole or not at all", () => {
 describe("2. A proposal conflicts when it changes a target that was changed concurrently", () => {
   it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
     // An element is one target, whatever part of it each side changed.
-    ["the same property of an element", (d) => moveBy(d, ["a"], 10, 0), (d) => moveBy(d, ["a"], 0, 10)],
+    ["the same property of an element", (d) => moveBy(d, ["b"], 10, 0), (d) => moveBy(d, ["b"], 0, 10)],
     ["different properties of an element", () => [fill("a", "FF0000")], (d) => moveBy(d, ["a"], 0, 10)],
     ["different places in the text of an element", (d) => deleteText(d, "t", 6, 11), (d) => insertText(d, "t", 0, ">> ")],
     ["the text and the name of an element", (d) => insertText(d, "t", 0, "X"), () => [rename("t", "Title")]],
@@ -196,15 +196,12 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
     ["an element that the proposal brought to the front", () => [move("a", "s", 4)], () => [rename("a", "Edited")]],
     ["either of two elements that a person swapped", () => [{ type: "deleteElement", elementId: "a" }], () => [move("b", "s", 0)]],
     [
-      "an element that both moved to another slide, in different places there",
-      () => [move("a", "s2", 0), { type: "insertElement", slideId: "s2", parentId: null, index: 0, element: shape("p") }],
-      () => [{ type: "insertElement", slideId: "s2", parentId: null, index: 0, element: shape("p") }, move("a", "s2", 1)],
-    ],
-    [
       "a slide that a person moved",
       () => [{ type: "setSlideProps", slideId: "s", props: { notes: "Say hello" } }],
       () => [{ type: "moveSlide", slideId: "s2", index: 0 }],
     ],
+    // Rebasing does not look for changes that both made alike.
+    ["the same change to an element", () => [rename("a", "Same")], () => [rename("a", "Same")]],
   ])("conflicts on %s", (_, proposal, concurrent) => {
     const editor = new Editor(arranged());
     expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
@@ -220,6 +217,11 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
 
   it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
     ["changes an element that was deleted", (d) => moveBy(d, ["a"], 10, 0), () => [{ type: "deleteElement", elementId: "a" }]],
+    [
+      "deletes an element that was deleted",
+      () => [{ type: "deleteElement", elementId: "a" }],
+      () => [{ type: "deleteElement", elementId: "a" }],
+    ],
     ["brings an element to the front that was deleted", () => [move("a", "s", 4)], () => [{ type: "deleteElement", elementId: "a" }]],
     [
       "puts an element into a group that was deleted",
@@ -330,15 +332,6 @@ describe("3. Otherwise it merges, and the accepted document has the changes of b
     expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 0, 10) }).ok).toBe(true);
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.accept(editor.propose({ baseVersion, operations })).ok).toBe(true);
-  });
-
-  it("merges a change that both sides made alike", () => {
-    const editor = new Editor(sampleDeck());
-    expect(editor.accept(stale(editor, [rename("a", "Same")], [rename("a", "Same")])).ok).toBe(true);
-    expect(editor.accept(stale(editor, [move("a", "s2", 0)], [move("a", "s2", 0)])).ok).toBe(true);
-    expect(editor.accept(stale(editor, [{ type: "deleteElement", elementId: "b" }], [{ type: "deleteElement", elementId: "b" }])).ok).toBe(
-      true,
-    );
   });
 
   it("keeps the order a person gave the elements of a slide, with the proposal's deletion", () => {
@@ -452,23 +445,6 @@ describe("6. Only the values of the document decide", () => {
       expect(editor.deck).toEqual(ends[0]);
       expect(editor.propose({ baseVersion, operations }).conflicts.length === 0).toBe(merges);
     }
-  });
-
-  // An earlier operation can make the two versions agree halfway through the proposal.
-  it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
-    [
-      "deletes an element after moving it where a person did",
-      () => [move("a", "s2", 0), { type: "deleteElement", elementId: "a" }],
-      () => [move("a", "s2", 0)],
-    ],
-    [
-      "renames an element after giving it the name a person did",
-      () => [rename("a", "Same"), rename("a", "Other")],
-      () => [rename("a", "Same")],
-    ],
-  ])("conflicts when a proposal %s", (_, proposal, concurrent) => {
-    const editor = new Editor(sampleDeck());
-    expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
   });
 });
 

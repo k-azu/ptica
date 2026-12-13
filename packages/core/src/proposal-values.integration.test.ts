@@ -1,7 +1,7 @@
 // Randomized check that rebasing judges values, not operations (promises 2, 3 and 6 of
 // proposal-contract.integration.test.ts). Random human histories, with undo and redo, run against random stale
 // proposals, some of which first make the change a person made. An accepted proposal must not have changed a target
-// that a person changed, unless alike, and must keep every change of both sides. Two histories that end in the same
+// that a person changed, even alike, and must keep every change of both sides. Two histories that end in the same
 // document must give the same outcome.
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -394,9 +394,9 @@ function addMoves(keys: Set<string>, before: Deck, after: Deck): Set<string> {
 
 /**
  * What an accepted proposal got wrong. An element, a slide and an asset are each one target, and moving an element or
- * a slide among its siblings changes it: when both sides changed one, they must have made every change alike. A value
- * that one side changed keeps that side's value. The order of a list is a target too: when both sides changed the
- * order of the members they all have, they must agree.
+ * a slide among its siblings changes it. The order of a list is a target too, which changes when members that both
+ * versions have change places. No target may have been changed by both sides, and a value that one side changed keeps
+ * that side's value.
  */
 function violations(base: Deck, current: Deck, proposed: Deck, merged: Deck): string[] {
   const [b, c, p, m] = [base, current, proposed, merged].map(values) as [Map<string, unknown>, ...Map<string, unknown>[]];
@@ -406,29 +406,19 @@ function violations(base: Deck, current: Deck, proposed: Deck, merged: Deck): st
   const humanHolders = new Set([...human].map(holder));
   const ownHolders = new Set([...own].map(holder));
   const out: string[] = [];
+  for (const id of humanHolders) if (ownHolders.has(id)) out.push(`both changed ${id}`);
   for (const key of new Set([...human, ...own])) {
     const name = key.replace("\0", ".");
-    if (humanHolders.has(holder(key)) && ownHolders.has(holder(key)) && !isDeepStrictEqual(p!.get(key), c!.get(key)))
-      out.push(`both changed ${holder(key)}, differently in ${name}`);
     const side = human.has(key) ? c! : p!;
     if (!isDeepStrictEqual(m!.get(key), side.get(key))) out.push(`lost ${name}`);
   }
   const [lb, lc, lp, lm] = [base, current, proposed, merged].map(lists);
-  // A member that both changed must also have the same place among the siblings both sides have.
-  for (const [owner, hl] of lc!) {
-    const pl = lp!.get(owner);
-    if (!pl) continue;
-    for (const id of movedMembers(sharedOrder(hl, pl), sharedOrder(pl, hl)))
-      if (humanHolders.has(id) && ownHolders.has(id))
-        out.push(`both changed ${id}, differently in its place among ${owner || "the slides"}`);
-  }
   for (const [owner, list] of lb!) {
     const [hl, pl, ml] = [lc!.get(owner), lp!.get(owner), lm!.get(owner)];
     if (!hl || !pl || !ml) continue;
     const humanOrder = !isDeepStrictEqual(sharedOrder(list, hl), sharedOrder(hl, list));
     const ownOrder = !isDeepStrictEqual(sharedOrder(list, pl), sharedOrder(pl, list));
-    if (humanOrder && ownOrder && !isDeepStrictEqual(sharedOrder(sharedOrder(hl, pl), list), sharedOrder(sharedOrder(pl, hl), list)))
-      out.push(`both changed the order of ${owner || "the slides"}`);
+    if (humanOrder && ownOrder) out.push(`both changed the order of ${owner || "the slides"}`);
     const at = [list, hl, pl, ml].map((x) => new Map(x.map((id, i) => [id, i])));
     const ids = list.filter((id) => at.every((positions) => positions.has(id)));
     for (const [i, x] of ids.entries())
@@ -552,7 +542,7 @@ describe("rebasing judges values, not operations", () => {
         if (step.length && committed.length) history.push(committed);
         committed = [];
       }
-      // A proposal that starts with the first change a person made agrees with it halfway, then edits on.
+      // Some proposals start with the first change a person made, which still changes what the person changed.
       const author = new Editor(base);
       const proposal: Operation[] = [];
       const first = steps[0];

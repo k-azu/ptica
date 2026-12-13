@@ -1,6 +1,6 @@
 // Randomized check of the main promise of proposals: a stale proposal that changes an element a person also changed
-// conflicts, unless both made the same changes, accepting one keeps every change of both sides, a conflict leaves the
-// document unchanged, and undo restores the document before the accept.
+// conflicts, accepting one keeps every change of both sides, a conflict leaves the document unchanged, and undo
+// restores the document before the accept.
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
@@ -208,15 +208,16 @@ describe("stale proposals and concurrent human edits", () => {
       const human = changed(base, current);
       const proposed = changed(base, proposal.after);
       const views = { current: elements(current), proposed: elements(proposal.after), merged: elements(merged) };
-      // An element is one target: when both sides changed it, they must have made every change alike.
+      // An element is one target, which only one side may have changed.
       const id = (key: string) => key.split("\0")[0]!;
-      const humanIds = new Set([...human].map(id));
       const proposedIds = new Set([...proposed].map(id));
+      expect(
+        [...new Set([...human].map(id))].filter((element) => proposedIds.has(element)),
+        "elements both sides changed",
+      ).toEqual([]);
       for (const key of new Set([...human, ...proposed])) {
         const element = id(key);
         const prop = key.split("\0")[1]!;
-        if (humanIds.has(element) && proposedIds.has(element))
-          expect(value(views.proposed, key), `both sides changed ${element}, differently in ${prop}`).toEqual(value(views.current, key));
         const side = human.has(key) ? views.current : views.proposed;
         expect(value(views.merged, key), `lost a change to ${element}.${prop}`).toEqual(value(side, key));
       }
