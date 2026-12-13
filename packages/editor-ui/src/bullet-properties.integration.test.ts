@@ -70,6 +70,7 @@ it("PowerPointの黒丸を候補として識別し、別の記号や本文フォ
   const p = createParagraph([], {
     bullet: {
       kind: "char",
+      size: 100000,
       char: "\uf06c",
       font: { kind: "name", value: "Wingdings" },
       sizePoints: 1800,
@@ -92,6 +93,7 @@ it("PowerPointの黒丸を候補として識別し、別の記号や本文フォ
     field.dispatchEvent(new Event("change", { bubbles: true }));
     expect(props.bullet).toEqual({
       kind: "char",
+      size: 100000,
       char,
       ...(value === "•" ? { font: { kind: "name", value: "Arial" } } : {}),
       sizePoints: 1800,

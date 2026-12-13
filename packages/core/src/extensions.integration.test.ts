@@ -11,7 +11,7 @@ import {
   ExtensionRegistry,
   groupElements,
   moveBy,
-  type Operation,
+  type OperationOf,
   pasteElements,
 } from "./index.ts";
 
@@ -34,7 +34,12 @@ function deck() {
   return value;
 }
 const registry = () => new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema }] });
-const edit = (value: number): Operation => ({ type: "setCustomData", elementId: "custom", dataVersion: 1, data: { value } });
+const edit = (value: number): OperationOf<"setCustomData"> => ({
+  type: "setCustomData",
+  elementId: "custom",
+  dataVersion: 1,
+  data: { value },
+});
 it("独自データ変更は不変・原子的で、位置変更とは両立し同じデータでは競合する", () => {
   const editor = new Editor(deck(), { extensions: registry() });
   const initial = editor.deck;

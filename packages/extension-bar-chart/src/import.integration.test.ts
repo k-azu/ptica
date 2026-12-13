@@ -1,7 +1,7 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
+import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { DEFAULT_IMPORT_LIMITS, exportPptx, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -106,7 +106,7 @@ it("折れ線を標準処理に戻す際、確認したグラフXMLを二重に�
   const bytes = chartPptx("line");
   // 標準経路がちょうど通る上限を求め、拡張を有効にしても同じ資料を開けることを照合する。
   let lo = 1,
-    hi = DEFAULT_IMPORT_LIMITS.xmlNodes;
+    hi: number = DEFAULT_IMPORT_LIMITS.xmlNodes;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     try {

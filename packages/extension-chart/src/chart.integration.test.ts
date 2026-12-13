@@ -1,6 +1,6 @@
 import { chartToTsv } from "@ptica/drawingml/chart";
 import { addChart, chartExtension, chartFromTsv, isChartElement } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor, validateDeck } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor, validateDeck } from "@ptica/extension-office/app-api";
 import { expect, it } from "vitest";
 
 it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", async () => {
@@ -22,7 +22,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
         ? moveBy(editor.deck, ["c"], seed % 10000, -100)
         : [
             {
-              type: "setCustomData",
+              type: "setCustomData" as const,
               elementId: "c",
               dataVersion: 1,
               data: chartFromTsv(`項目(XY)\t甲 X\t甲 Y\t乙 X\t乙 Y\n1\t1\t10\t${seed % 100}\t20`, "scatter"),

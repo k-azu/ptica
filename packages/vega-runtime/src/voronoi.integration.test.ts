@@ -1,4 +1,3 @@
-import { changeset } from "vega-dataflow";
 import { expect, it } from "vitest";
 import { parse, View } from "./index.js";
 
@@ -35,15 +34,15 @@ it("追加・移動・削除で既存の選択領域を再計算する", async (
   try {
     const first = view.data("points")[0];
     const original = first.path;
-    await view.change("points", changeset().insert({ x: 75, y: 50 })).runAsync();
+    await view.change("points", view.changeset().insert({ x: 75, y: 50 })).runAsync();
     const divided = first.path;
     expect(divided).not.toBe(original);
-    await view.change("points", changeset().modify(first, "x", 5)).runAsync();
+    await view.change("points", view.changeset().modify(first, "x", 5)).runAsync();
     expect(first.path).not.toBe(divided);
     await view
       .change(
         "points",
-        changeset().remove((t) => t.x === 75),
+        view.changeset().remove((t: { x: number }) => t.x === 75),
       )
       .runAsync();
     expect(first.path).toBe(original);

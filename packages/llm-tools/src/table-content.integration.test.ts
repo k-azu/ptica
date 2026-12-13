@@ -72,7 +72,7 @@ it("既存のrows・columns指定ではCoreと同じ表を作る", () => {
   });
   expect(result.isError, result.content).toBe(false);
   const preview = tools.pending()[0]!.proposal.preview;
-  expect(preview.slides[0]!.elements[0]).toEqual(createTable("table", frame, 2, 3));
+  expect(preview!.slides[0]!.elements[0]).toEqual(createTable("table", frame, 2, 3));
 });
 
 it("空セル・ゼロ・改行・タブを値として保ち、列幅の丸めを枠に合わせる", () => {
@@ -86,7 +86,7 @@ it("空セル・ゼロ・改行・タブを値として保ち、列幅の丸め�
     preset: "plain",
   });
   expect(result.isError, result.content).toBe(false);
-  const el = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
+  const el = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
   if (el.type !== "table") throw new Error("標準表ではありません");
   expect(el.columns.reduce((sum, c) => sum + c.width, 0)).toBe(el.frame.cx);
   expect(
@@ -142,8 +142,8 @@ it("formats all paragraphs in a rectangular range without changing the header, a
   expect(style(3).isError).toBe(true);
   const response = style(2);
   expect(response.isError, response.content).toBe(false);
-  const tableAfter = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
-  const tableBefore = before.proposal.preview.slides[0]!.elements[0]!;
+  const tableAfter = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
+  const tableBefore = before.proposal.preview!.slides[0]!.elements[0]!;
   if (tableAfter.type !== "table" || tableBefore.type !== "table") throw new Error("Expected an editable table.");
   for (const [i, cell] of tableAfter.cells.entries()) {
     const original = structuredClone(tableBefore.cells[i]!);
@@ -168,7 +168,7 @@ it.each(["plain", "header", "banded"] as const)("applies requested column styles
     columnStyles: [null, { align: "right", groupThousands: true }, null],
   });
   expect(result.isError, result.content).toBe(false);
-  const el = tools.pending()[0]!.proposal.preview.slides[0]!.elements[0]!;
+  const el = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
   if (el.type !== "table") throw new Error("Expected a native table.");
   const cells = el.cells.map((c) => ({
     value: c.text.paragraphs[0]!.inlines.map((i) => (i.type === "text" ? i.text : "")).join(""),

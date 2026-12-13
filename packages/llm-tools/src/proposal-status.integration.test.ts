@@ -203,7 +203,7 @@ it("接続は辺を位置関係から選び、辺・カギ線・線端・書式�
     headEnd: { type: "oval", width: "med", length: "med" },
     tailEnd: { type: "stealth", width: "lg", length: "sm" },
   });
-  expect(el("side.label").text.paragraphs[0].inlines[0].text).toBe("承認");
+  expect(el("side.label").text.paragraphs[0]!.inlines[0]!.text).toBe("承認");
   expect(el("fixed").connections).toMatchObject({ start: { side: "top" }, end: { side: "bottom" } });
 });
 
@@ -275,7 +275,7 @@ it("レイアウトからスライドを作るときに入力枠を種類で埋�
     { type: "addSlide", id: "a", masterLayoutId: "b.layout1", placeholders: { title: "会社概要", body: "沿革\n拠点" } },
   ]);
   const preview = tools.pending().find((p) => p.id === ok.proposalId)!.proposal.preview;
-  const texts = preview.slides[0]!.elements.map((e) => [
+  const texts = preview!.slides[0]!.elements.map((e) => [
     e.placeholder?.kind,
     "text" in e ? e.text?.paragraphs.map((p) => p.inlines.map((i) => ("text" in i ? i.text : "")).join("")) : undefined,
   ]);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOperation } from "./apply.ts";
-import type { CustomElement, Deck } from "./drawing-view.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { CustomElement, Deck, GroupElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { documentIds, elementIds, elementTextBodies, mapElementTextBodies, ownedIds, supportsTransform } from "./element-traits.ts";
 import {
@@ -15,7 +16,6 @@ import {
   createTextRun,
 } from "./factory.ts";
 import { addStandardMaster } from "./masters.ts";
-import type { Operation } from "./operations.ts";
 import { addSection } from "./sections.ts";
 import { createTable } from "./table.ts";
 import { validateDeck } from "./validate.ts";
@@ -114,11 +114,7 @@ describe("要素の本文", () => {
 
   it("本文の置き換えは、変わらなければ同じ要素を返し、変われば本文だけを差し替える", () => {
     const deck = sample();
-    for (const el of [
-      ...deck.slides[0]!.elements,
-      ...deck.slides[1]!.elements,
-      (deck.slides[0]!.elements[0] as { children: never[] }).children[1]!,
-    ])
+    for (const el of [...deck.slides[0]!.elements, ...deck.slides[1]!.elements, (deck.slides[0]!.elements[0] as GroupElement).children[1]!])
       expect(mapElementTextBodies(el, (body) => body)).toBe(el);
     const card = deck.slides[0]!.elements[1]!;
     const empty = createTextBody([createParagraph([])]);
@@ -132,6 +128,6 @@ it("表とグラフだけは要素自体の回転・反転を持てない", () =
   const deck = sample();
   const group = deck.slides[0]!.elements[0]!;
   expect(supportsTransform(group)).toBe(true);
-  expect(supportsTransform((group as { children: never[] }).children[1]!)).toBe(false);
+  expect(supportsTransform((group as GroupElement).children[1]!)).toBe(false);
   expect(supportsTransform(deck.slides[0]!.elements[1]!)).toBe(true);
 });

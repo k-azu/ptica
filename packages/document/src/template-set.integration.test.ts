@@ -1,4 +1,5 @@
-import { createEmptyDeck, createFrame, createImage, createSlide, createTemplateSet } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createImage, createSlide, createTemplateSet } from "@ptica/core";
+import { storeOfficeDocument } from "@ptica/extension-office/document";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { loadDocument, loadTemplateSet, saveDocument, saveTemplateSet } from "./index.ts";
@@ -7,11 +8,12 @@ function sample() {
   const deck = createEmptyDeck();
   deck.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
   deck.slides.push(createSlide("cover"), createSlide("body", [createImage("pic", "image", createFrame(0, 0, 100, 100))]));
+  const template = createTemplateSet(deck, "ブランド", [
+    { slideId: "cover", name: "表紙" },
+    { slideId: "body", name: "画像" },
+  ]);
   return {
-    template: createTemplateSet(deck, "ブランド", [
-      { slideId: "cover", name: "表紙" },
-      { slideId: "body", name: "画像" },
-    ]),
+    template: { ...template, deck: storeOfficeDocument(template.deck) },
     images: { image: new Uint8Array([137, 80, 78, 71]) },
   };
 }

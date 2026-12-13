@@ -143,7 +143,7 @@ describe(`deck.v${SCHEMA_VERSION}.schema.json`, () => {
 it("JSON Schemaの再生成は入力変更を反映し、以前の生成結果を変えない", () => {
   const input = Type.Object({ text: Type.String() });
   const first = jsonSchemaOf(input);
-  input.properties.text.minLength = 3;
+  input.properties.text = Type.String({ minLength: 3 });
   const second = jsonSchemaOf(input);
   const ajv = new Ajv2020({ strict: false });
   expect(ajv.validate(first, { text: "a" })).toBe(true);

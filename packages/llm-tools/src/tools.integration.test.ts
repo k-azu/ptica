@@ -12,7 +12,7 @@ import {
   Editor,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import Ajv2020 from "ajv/dist/2020.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDeckTools, toolDefinitions } from "./index.ts";
 

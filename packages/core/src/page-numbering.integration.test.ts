@@ -72,7 +72,7 @@ describe("ページ番号", () => {
     expect(e.deck).toEqual(before);
     run(e, addSlide(e.deck, "added", 1));
     expect(values(e.deck)).toEqual(["0", "1", "2", "3"]);
-    run(e, duplicateSlide(e.deck, "body", "copy"));
+    run(e, duplicateSlide(e.deck, "body"));
     expect(values(e.deck)).toEqual(["0", "1", "2", "3", "4"]);
     run(e, [{ type: "deleteSlide", slideId: "cover" }]);
     expect(values(e.deck)).toEqual(["0", "1", "2", "3"]);

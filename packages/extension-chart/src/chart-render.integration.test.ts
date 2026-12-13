@@ -92,7 +92,7 @@ describe("データラベル・軸・凡例", () => {
     }
   });
   it.each([50, 100, 200, 300])("バブルの倍率%s%%で点の寸法を広げ、負の大きさを白抜きにする", (bubbleScale) => {
-    const chart: Partial<ChartData> = {
+    const chart: ChartData = {
       kind: "bubble",
       title: "",
       categories: ["0.7", "1.8", "2.6"],
@@ -103,7 +103,7 @@ describe("データラベル・軸・凡例", () => {
       bubbleSizeRepresents: "w",
       series: [{ name: "例", values: [2.7, 3.2, 0.8], bubbleSizes: [25, 0, -9], bubbleInvertIfNegative: true, color }],
     };
-    const draw = (data: Partial<ChartData>) =>
+    const draw = (data: ChartData) =>
       renderChart(createChart("c", createFrame(0, 0, 5486400, 4114800), data), document, createEmptyDeck().theme);
     const svg = draw(chart),
       circles = [...svg.querySelectorAll("circle")];

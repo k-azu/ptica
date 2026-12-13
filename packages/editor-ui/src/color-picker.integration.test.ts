@@ -62,7 +62,7 @@ const closePanel = async () => {
   field("不透明度(%)").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await frame();
 };
-function open(...elements: Parameters<typeof createSlide>[1]) {
+function open(...elements: NonNullable<Parameters<typeof createSlide>[1]>) {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", elements));
   const root = document.createElement("div");
@@ -449,7 +449,7 @@ it("セル背景の不透明度を調整した直後に塗りなしを選ぶ", a
   document.querySelector<HTMLButtonElement>(".pg-color-none")!.click();
   await frame();
   const result = ui!.canvas.editor.deck.slides[0]!.elements[0];
-  expect(result.type === "table" && result.cells[0]!.fill).toEqual({ kind: "none" });
+  expect(result?.type === "table" && result.cells[0]!.fill).toEqual({ kind: "none" });
 });
 
 it("keeps a theme color chosen for table borders as a reference when a border button draws it", async () => {

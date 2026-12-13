@@ -20,7 +20,7 @@ it.each(
   if (notes) for (const [i, slide] of deck.slides.entries()) slide.notes = `説明 ${i + 1} & <確認>\n日本語 😀`;
   const parts = exportPptxParts(deck).data;
   const rels = (source: string): Rel[] =>
-    parser.parse(parts.get(posix.join(posix.dirname(source), "_rels", `${posix.basename(source)}.rels`))).Relationships.Relationship;
+    parser.parse(parts.get(posix.join(posix.dirname(source), "_rels", `${posix.basename(source)}.rels`))!).Relationships.Relationship;
   const target = (source: string, rel: Rel) => posix.normalize(posix.join(posix.dirname(source), rel.Target));
   const related = (source: string, type: string) =>
     rels(source)
@@ -49,7 +49,7 @@ it.each(
   expect(new Set(themes).size).toBe(themes.length);
   for (const master of slideMasters) expect(parts.get(master)).toContain("<p:sldMaster ");
   for (const master of notesMasters) expect(parts.get(master)).toContain("<p:notesMaster ");
-  const xml = parser.parse(parts.get(presentation))["p:presentation"];
+  const xml = parser.parse(parts.get(presentation)!)["p:presentation"];
   const notesId = xml["p:notesMasterIdLst"]?.["p:notesMasterId"]?.["r:id"];
   expect(notesId).toBe(rels(presentation).find((rel) => rel.Type === REL.notesMaster)?.Id);
   for (const [i, slide] of related(presentation, REL.slide).entries()) {

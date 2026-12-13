@@ -1,10 +1,10 @@
 import { extendFontCatalog, standardFontCatalog } from "@ptica/core/engine";
-import { Window } from "happy-dom";
+import { Window as HappyWindow } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 
 function environment(available = ["Arial", "Meiryo", "NotoSansJP-Regular"]) {
-  const win = new Window(),
+  const win = new HappyWindow(),
     load = vi.fn(async (source: string) => {
       if (!available.some((name) => source.includes(`local("${name}")`))) throw new Error("未インストール");
     });
@@ -12,10 +12,10 @@ function environment(available = ["Arial", "Meiryo", "NotoSansJP-Regular"]) {
   Object.defineProperty(win, "FontFace", {
     configurable: true,
     value: class {
-      constructor(
-        _family: string,
-        readonly source: string,
-      ) {}
+      readonly source: string;
+      constructor(_family: string, source: string) {
+        this.source = source;
+      }
       load() {
         return load(this.source);
       }

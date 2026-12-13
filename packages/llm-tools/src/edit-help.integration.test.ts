@@ -1,8 +1,17 @@
 import { applyTablePreset } from "@ptica/core/engine";
 import { chartExtension } from "@ptica/extension-chart";
-import { ExtensionRegistry, locateElement } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, createFrame, createImage, createSlide, createTable, Editor, tableCellAt } from "@ptica/extension-office/model";
-import Ajv2020 from "ajv/dist/2020.js";
+import {
+  createEmptyDeck,
+  createFrame,
+  createImage,
+  createSlide,
+  createTable,
+  Editor,
+  ExtensionRegistry,
+  locateElement,
+  tableCellAt,
+} from "@ptica/extension-office/app-api";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { Type } from "typebox";
 import { expect, it } from "vitest";
 import { annotationExample, nativeChartExample } from "./edit-examples.ts";

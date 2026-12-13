@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createParagraph, createTextBody, createTextRun, resolvedTextBody } from "./index.ts";
+import { createParagraph, createTextBody, createTextRun, createTextStyle, resolvedTextBody } from "./index.ts";
 
 it.each([
   [37281, 900],
@@ -7,7 +7,7 @@ it.each([
   [52100, 1300],
   [69719, 1700],
 ])("縮小率%sの描画サイズをPowerPointと同じ整数ptへ解決する", (fontScale, expected) => {
-  const body = createTextBody([createParagraph([createTextRun("本文", { size: 2400 })], { endStyle: { size: 2400 } })], {
+  const body = createTextBody([createParagraph([createTextRun("本文", { size: 2400 })], { endStyle: createTextStyle({ size: 2400 }) })], {
     autofit: { kind: "shrinkText", fontScale },
   });
   const before = structuredClone(body),
