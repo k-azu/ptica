@@ -70,7 +70,15 @@ function randomFill(rand: () => number): Fill {
   if (kind === 0) return { kind: "solid", color: { kind: "rgb", value: "336699" } };
   if (kind === 1) return { kind: "gradient", angle: int(21599999), scaled: false, stops };
   // Office拡張でだけ表せる指定。保存時は基本のグラデーション＋拡張データになる。
-  if (kind === 2) return { kind: "gradient", path: "rect", stops, tileRect: { left: 50000, top: 50000, right: 50000, bottom: 50000 } };
+  if (kind === 2)
+    return {
+      kind: "gradient",
+      angle: 0,
+      scaled: false,
+      path: { kind: "rect", focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } },
+      stops,
+      tileRect: { left: 50000, top: 50000, right: 50000, bottom: 50000 },
+    };
   if (kind === 3) return { kind: "gradient", angle: int(21599999), scaled: true, stops, flip: "xy", rotWithShape: false };
   return { kind: "none" };
 }

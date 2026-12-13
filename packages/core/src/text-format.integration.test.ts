@@ -186,7 +186,7 @@ it("箇条書きの初回と種類変更でPowerPointの最小幅を設定し、
     operations: setParagraphStyle(
       editor.deck,
       { elementId: "t", from: 0, to: 0 },
-      { bullet: { kind: "char", char: "●" }, marginLeft: 0, indent: 0 },
+      { bullet: { kind: "char", char: "●", size: 100000 }, marginLeft: 0, indent: 0 },
     ),
   });
   expect(getTextBody(editor.deck, "t").paragraphs[0]).toMatchObject({ marginLeft: 0, indent: 0 });

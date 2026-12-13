@@ -1,6 +1,6 @@
 import * as basic from "@ptica/core";
 import storedSchema from "@ptica/core/schema/deck.v9.schema.json" with { type: "json" };
-import Ajv2020 from "ajv/dist/2020.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
 import { type Fill, type Operation, createShape as officeShape } from "./index.ts";
 
@@ -31,7 +31,9 @@ it("保存スキーマ・初期化・提案・確定・Undoで同じ図形と塗
   expect(JSON.stringify(schema)).not.toContain('"customGeometry"');
   const accepts = new Ajv2020({ strict: false }).compile(schema);
   expect(accepts(deck)).toBe(true);
-  const office = { ...deck, slides: [{ ...deck.slides[0]!, elements: [officeShape("star", "star5", frame)] }] };
+  const office = structuredClone(deck);
+  // Simulate a stored document that uses an unsupported shape.
+  Object.assign(office.slides[0]!, { elements: [officeShape("star", "star5", frame)] });
   expect(accepts(office)).toBe(false);
   expect(basic.validateDeck(office)).toContainEqual(
     expect.objectContaining({ code: "basic-geometry", path: ["slides", 0, "elements", 0, "geometry"] }),

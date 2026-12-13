@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
-import { locateElement } from "@ptica/extension-office/app-api";
-import { createDeck, createFrame, createSlide, Editor, type JsonValue } from "@ptica/extension-office/model";
+import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateElement } from "@ptica/extension-office/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID } from "./index.ts";
@@ -131,11 +130,12 @@ it("初期値は名前を表示し、JSON値の直接編集を適用する", () 
 it("builds the panel again without writing out an unchanged specification", () => {
   setup();
   const element = locateElement(canvas.editor.deck, "chart")!.element;
+  if (element.type !== "custom") throw new Error("Expected a custom chart.");
   const build = () => {
     const host = document.createElement("div");
     document.body.append(host);
     const close = vegaLiteProperties(host, element, canvas, { chart: host, data: host });
-    close();
+    close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
   const text = build();
@@ -152,11 +152,12 @@ it("builds the panel again without writing out an unchanged specification", () =
 it("shows the current specification when it is not frozen all the way down or is not an object", () => {
   setup();
   const element = locateElement(canvas.editor.deck, "chart")!.element;
+  if (element.type !== "custom") throw new Error("Expected a custom chart.");
   const build = (spec: unknown) => {
     const host = document.createElement("div");
     document.body.append(host);
     const close = vegaLiteProperties(host, { ...element, data: { spec } } as typeof element, canvas, { chart: host, data: host });
-    close();
+    close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
   // A specification frozen only at the top can still change inside.

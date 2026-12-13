@@ -155,7 +155,7 @@ it("吸着範囲外では自由に動かせ、候補がない場合だけグリ�
       start: { x: 300, y: 200 },
       emuPerPixel: 10000,
       snap: true,
-      gridSpacing,
+      ...(gridSpacing === undefined ? {} : { gridSpacing }),
     });
   const free = drag().preview({ x: 327, y: 200 })!;
   expect(connectorPathPoints(free.deck.slides[0]!.elements[0] as ShapeElement)[1]!.x).toBe(3270000);

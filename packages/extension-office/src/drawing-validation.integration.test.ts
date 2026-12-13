@@ -16,7 +16,8 @@ import { validation } from "./validation.ts";
 
 const reuse = officeExtension.drawing.diagnosticReuse;
 /** The Office extension without the declaration that lets the editor check only the changed slides. */
-const wholeDocument = { ...officeExtension, drawing: { ...officeExtension.drawing, diagnosticReuse: { ...reuse, model: undefined } } };
+const { model: _model, ...withoutModel } = reuse;
+const wholeDocument = { ...officeExtension, drawing: { ...officeExtension.drawing, diagnosticReuse: withoutModel } };
 
 function view() {
   const deck = createEmptyDeck();

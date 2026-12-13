@@ -18,7 +18,13 @@ function editor() {
   return new Editor(deck);
 }
 function session(e: Editor, handle?: string) {
-  return new DragSession({ editor: e, elementIds: ["t"], start: { x: 0, y: 0 }, emuPerPixel: 10, handle });
+  return new DragSession({
+    editor: e,
+    elementIds: ["t"],
+    start: { x: 0, y: 0 },
+    emuPerPixel: 10,
+    ...(handle === undefined ? {} : { handle }),
+  });
 }
 it("プレビューを文書に書かず、確定だけを一度のUndo/Redoにする", () => {
   const e = editor(),

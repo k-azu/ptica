@@ -1,5 +1,12 @@
-import { locateElement } from "@ptica/extension-office/app-api";
-import { type CustomElement, createDeck, createFrame, createSlide, Editor, type JsonValue } from "@ptica/extension-office/model";
+import {
+  type CustomElement,
+  createDeck,
+  createFrame,
+  createSlide,
+  Editor,
+  type JsonValue,
+  locateElement,
+} from "@ptica/extension-office/app-api";
 import type { CustomRenderContext } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { View } from "vega";
@@ -198,7 +205,7 @@ describe("編集画面のフォントと寸法の変化", () => {
     const ready = new Promise<void>((resolve) => {
       loaded = resolve;
     });
-    const load = vi.fn(() => ready.then(() => []));
+    const load = vi.fn((_font: string) => ready.then(() => []));
     Object.defineProperty(doc, "fonts", { value: { status: "loading", ready, load } });
     const deck = createDeck();
     const element = createVegaLite("chart", createFrame(0, 0, 874 * PT, 346 * PT), specs.hconcat!);

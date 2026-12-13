@@ -1,5 +1,5 @@
 import { type ChartElement, chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor, moveBy } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, Editor, moveBy } from "@ptica/extension-office/app-api";
 import { expect, it } from "vitest";
 
 it("バブルのデータと設定を変える操作を移動と混ぜてUndo/Redoする", () => {
@@ -16,7 +16,9 @@ it("バブルのデータと設定を変える操作を移動と混ぜてUndo/Re
     chart.bubbleScale = seed % 301;
     chart.showNegativeBubbles = seed % 2 === 0;
     const operations =
-      i % 3 === 0 ? moveBy(editor.deck, ["c"], 100, -100) : [{ type: "setCustomData", elementId: "c", dataVersion: 1, data: chart }];
+      i % 3 === 0
+        ? moveBy(editor.deck, ["c"], 100, -100)
+        : [{ type: "setCustomData" as const, elementId: "c", dataVersion: 1, data: chart }];
     expect(editor.transact({ operations }).ok).toBe(true);
   }
   const after = editor.deck;

@@ -238,7 +238,7 @@ it("keeps an explicitly sized MCP text box fixed after measurement and supports 
   });
   expect(result.isError, result.content).toBe(false);
   const first = tools.pending()[0]!;
-  const fixed = first.proposal.preview.slides[0]!.elements[0]!;
+  const fixed = first.proposal.preview!.slides[0]!.elements[0]!;
   expect(fixed).toMatchObject({ frame: { cx: points(205), cy: points(70) }, text: { wrap: true, autofit: { kind: "none" } } });
   const more = tools.execute("propose_edits", {
     baseVersion: 0,
@@ -247,7 +247,7 @@ it("keeps an explicitly sized MCP text box fixed after measurement and supports 
     edits: [{ ...add, id: "label", autofit: "resizeShape" }],
   });
   expect(more.isError, more.content).toBe(false);
-  const label = tools.pending()[0]!.proposal.preview.slides[0]!.elements[1]!;
+  const label = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[1]!;
   expect(label).toMatchObject({ text: { wrap: false, autofit: { kind: "resizeShape" } } });
   expect(label!.frame.cx).toBeLessThan(fixed!.frame.cx);
 });

@@ -1,6 +1,6 @@
 import * as basic from "@ptica/core";
 import type { Fill } from "@ptica/core/engine";
-import Ajv2020 from "ajv/dist/2020.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
 import { basicDrawing } from "./basic-drawing.ts";
 

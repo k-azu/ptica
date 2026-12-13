@@ -32,7 +32,7 @@ it.each(["left", "top", "right"] as const)("自動折れ線の%s辺への経路�
   );
   const editor = new Editor(deck);
   expect(editor.transact({ operations: addConnector(deck, "c", "a", "b", "auto", { startSide: "right", endSide }) }).ok).toBe(true);
-  expect(loadDocument(saveDocument(editor.deck)).deck).toEqual(editor.deck);
+  expect(loadDocument(saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
   const xml = exportPptxParts(editor.deck).data.get("ppt/slides/slide1.xml") as string;
   expect(xml).toMatch(/<p:cxnSp>.*?<a:prstGeom prst="bentConnector[2-5]">/);
   expect(xml).not.toContain("<a:custGeom>");
@@ -72,7 +72,7 @@ it.each([false, true])("迂回経路は文書・PPTX往復で端点・折れ点�
       }).ok,
     ).toBe(true);
   }
-  expect(loadDocument(saveDocument(editor.deck)).deck).toEqual(editor.deck);
+  expect(loadDocument(saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement;
   const exported = exportPptx(editor.deck);
   expect(exported.diagnostics).toEqual([]);

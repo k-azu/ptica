@@ -182,7 +182,7 @@ it("keeps the template title and reflows two sections inside the chosen body fra
   expect(result.isError, result.content).toBe(false);
   expect(JSON.parse(result.content).addedSlides).toEqual([{ slideId: "brief", masterLayoutId: source.id }]);
   const first = tools.pending()[0]!;
-  const slide = first.proposal.preview.slides[0]!;
+  const slide = first.proposal.preview!.slides[0]!;
   const title = slide.elements.find((e) => e.placeholder?.kind === "title")!;
   expect(slide.masterLayoutId).toBe(source.id);
   expect(title.placeholder?.sourceId).toBe(source.elements.find((e) => e.placeholder?.kind === "title")!.id);
@@ -197,7 +197,7 @@ it("keeps the template title and reflows two sections inside the chosen body fra
   });
   expect(revision.isError, revision.content).toBe(false);
   expect(JSON.parse(revision.content).addedSlides).toBeUndefined();
-  const next = tools.pending()[0]!.proposal.preview.slides[0]!;
+  const next = tools.pending()[0]!.proposal.preview!.slides[0]!;
   expect(next.elements.find((e) => e.id === title.id)).toEqual(title);
   expect(next.elements.at(-1)!.frame.cx).toBe((slot.frame.cx - 254000) / 2);
   expect(JSON.parse(revision.content).revisionChanges.elements).not.toContain(title.id);
@@ -236,9 +236,9 @@ it("preserves filled or ambiguous template slots and explains paragraph versus r
   const bodies = tools
     .pending()
     .map((p) =>
-      p.proposal.preview.slides[0]!.elements.filter((e) => e.placeholder?.kind === "body").map(
-        (e) => e.type === "shape" && e.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")),
-      ),
+      p.proposal
+        .preview!.slides[0]!.elements.filter((e) => e.placeholder?.kind === "body")
+        .map((e) => e.type === "shape" && e.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join(""))),
     );
   expect(bodies).toEqual([[["a", "b"]], [["a"], ["b"]]]);
 });

@@ -24,7 +24,7 @@ function setup() {
 }
 const thumb = (id: string) => document.querySelector<HTMLButtonElement>(`.pg-thumb[data-slide-id="${id}"]`)!;
 const click = (id: string, init: MouseEventInit = {}) => thumb(id).dispatchEvent(new MouseEvent("click", { bubbles: true, ...init }));
-const selected = () => [...document.querySelectorAll<HTMLElement>('.pg-thumb[aria-pressed="true"]')].map((b) => b.dataset.slideId);
+const selected = () => [...document.querySelectorAll<HTMLElement>('.pg-thumb[aria-pressed="true"]')].map((b) => b.dataset.slideId!);
 const key = (id: string, value: string, init: KeyboardEventInit = {}) =>
   thumb(id).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value, ...init }));
 const menu = (label: string) =>

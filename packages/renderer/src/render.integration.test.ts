@@ -25,7 +25,9 @@ const doc = new Window().document as unknown as Document;
 it("旧形式と標準プリセットの折れ線は同じ調整済み経路で描き、空白部分はクリックを遮らない", () => {
   const line = createLine("a", { x: 0, y: 0 }, { x: 952500, y: 476250 }, { routing: "elbow", adjustments: { adj1: 75000 } });
   const deck = createEmptyDeck();
-  deck.slides.push(createSlide("s", [line, { ...line, id: "b", routing: undefined, geometry: "bentConnector3" }]));
+  const preset = { ...line, id: "b", geometry: "bentConnector3" as const };
+  delete preset.routing;
+  deck.slides.push(createSlide("s", [line, preset]));
   const node = renderSlide(deck, deck.slides[0]!, { document: doc, showOutsideSlide: true });
   const [a, b] = [...node.querySelectorAll<HTMLElement>(".cx-element")];
   expect(a!.style.pointerEvents).toBe("none");
@@ -69,6 +71,7 @@ it("Wingdingsの記号も指定フォントと元の文字で描き、文書・�
     const originalSize = parseFloat(marker.style.fontSize);
     body.paragraphs[0]!.bullet = {
       kind: "char",
+      size: 100000,
       char,
       font: { kind: "name", value: "Wingdings" },
       sizePoints: 3600,
@@ -80,9 +83,9 @@ it("Wingdingsの記号も指定フォントと元の文字で描き、文書・�
     expect(fixed.style.color).toBe("rgb(255 0 0)");
     expect(fixed.textContent).toBe(char);
     expect(fixed.querySelector("svg,img")).toBeNull();
-    body.paragraphs[0]!.bullet = { kind: "char", char: "l", font: { kind: "name", value: "Arial" } };
+    body.paragraphs[0]!.bullet = { kind: "char", size: 100000, char: "l", font: { kind: "name", value: "Arial" } };
     expect(render(deck).querySelector(".cx-bullet")!.textContent).toBe("l");
-    body.paragraphs[0]!.bullet = { kind: "char", char: "●", font: { kind: "name", value: "Arial" } };
+    body.paragraphs[0]!.bullet = { kind: "char", size: 100000, char: "●", font: { kind: "name", value: "Arial" } };
     expect(render(deck).querySelector(".cx-bullet svg")).toBeNull();
   }
 });
