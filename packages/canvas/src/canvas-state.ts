@@ -363,14 +363,19 @@ export function openDocument(model: CanvasModel, deck: Deck, preserveView: boole
   return shown.mode.kind === "text" && !keepText ? { ...shown, mode: SELECT_MODE } : shown;
 }
 
-/** Whether the shown slides have changed position only, with nothing else in the state changed. */
-export function onlySlideMoved(previous: CanvasModel, next: CanvasModel): boolean {
-  return (
+/**
+ * How a change of the state shows: "order" when only the position of the shown slide changed, as when slides move;
+ * "brush" when only the format brush changed; otherwise "view".
+ */
+export function changeKind(previous: CanvasModel, next: CanvasModel): "order" | "brush" | "view" {
+  const rest =
     previous.slideId === next.slideId &&
     previous.elements === next.elements &&
     previous.cells === next.cells &&
     previous.mode === next.mode &&
-    previous.brush === next.brush &&
-    previous.preview === next.preview
-  );
+    previous.preview === next.preview &&
+    previous.slides === next.slides;
+  if (!rest) return "view";
+  if (previous.brush !== next.brush) return previous.slideIndex === next.slideIndex ? "brush" : "view";
+  return "order";
 }

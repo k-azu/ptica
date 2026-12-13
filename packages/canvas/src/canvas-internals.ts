@@ -13,7 +13,7 @@ export interface CanvasInternals {
   /** Tell the canvas subscribers about a change. */
   notify(change: CanvasChange): void;
   commit(operations: Operation[], label: string, mergeKey?: string): boolean;
-  render(orderOnly?: boolean): void;
+  render(): void;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
   selectedCells(table: TableElement): TableCell[];

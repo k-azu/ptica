@@ -13,7 +13,6 @@ import {
   applyFormat,
   applyOperation,
   type ChangeEvent,
-  type Changes,
   type Color,
   type CopiedFormat,
   clearTableCells,
@@ -34,7 +33,6 @@ import {
   type Operation,
   OperationError,
   type Paragraph,
-  type Proposal,
   points,
   type ShapeElement,
   type SlideElement,
@@ -56,7 +54,6 @@ import {
 import {
   isLineGeometry,
   mapTextColor,
-  nextSlideSelection,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
@@ -65,7 +62,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { createHandles, ElementSelection, type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
+import { createHandles, type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
 import {
   createPrintDocument,
   createSlideView,
@@ -86,6 +83,22 @@ import { CanvasMenu } from "./canvas-menu.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
 import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
+import * as canvasState from "./canvas-state.ts";
+import {
+  type CanvasDecks,
+  type CanvasModel,
+  type CanvasProposal,
+  type CellRange,
+  changeKind,
+  enterMode,
+  exitMode,
+  type FormatBrush,
+  initialModel,
+  type ModeState,
+  normalize,
+  slideElements,
+} from "./canvas-state.ts";
+import { CanvasStore } from "./canvas-store.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import type { ClipboardContent } from "./clipboard.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.ts";
@@ -173,12 +186,22 @@ export interface CanvasViewportInsets {
   bottom?: number;
 }
 
-/** Canvasに表示する提案。承認と破棄は提案の持ち主が行う。 */
-export interface CanvasProposal {
-  id: string;
-  label: string;
-  proposal: Proposal;
+export type { CanvasProposal } from "./canvas-state.ts";
+
+/** What a flush draws and tells. */
+interface Round {
+  /** The slide, the selection, a mode or the document changed: draw everything again. */
+  view: boolean;
+  /** Only the order of the slides changed: the slide itself stays as drawn. */
+  order: boolean;
+  /** Only other state that a host shows changed, such as the format brush. */
+  state: boolean;
+  /** Changes told before the view: another document, or a proposal shown. */
+  changes: CanvasChange[];
+  /** Document changes for the plugins, in the order they happened. */
+  documents: ChangeEvent[];
 }
+const newRound = (): Round => ({ view: false, order: false, state: false, changes: [], documents: [] });
 
 export class SlideCanvas {
   private readonly _translate: (text: string) => string;
@@ -223,35 +246,76 @@ export class SlideCanvas {
   private _fit = false;
   private _resizeObserver?: ResizeObserver;
   private _urls = new Map<string, string>();
-  private _slideIndex = 0;
-  private _renderedSlideId: string | undefined;
-  private _deferRender = false;
-  private _selectedSlides = new Set<string>();
-  private _slideAnchor: string | undefined;
-  private _selectionState = new ElementSelection();
-  private _selectionParents = new Map<string, string>();
-  private _captureSelectionParents = false;
-  private get _selection(): string[] {
-    return this._selectionState.ids;
-  }
-  private set _selection(ids: string[]) {
-    this._selectionState.set(ids);
-    this._captureSelectionParents = true;
-  }
-  private _cropId: string | null = null;
-  private _vertexId: string | null = null;
-  private _drawing: AbortController | undefined;
-  private _customInteractionId: string | null = null;
-  private _cells: { tableId: string; anchor: string; focus: string } | null = null;
-  /** 差分を表示している提案。表示中は文書を編集できない。 */
-  private _preview: CanvasProposal | null = null;
+  /** The state of the canvas. Every change goes through it, and it shows the result once for each call or event. */
+  private _store: CanvasStore<CanvasModel>;
+  /** What the next flush has to draw and tell. */
+  private _round: Round = newRound();
+  /** Work that needs the DOM of the new state, run when the next flush has drawn it. */
+  private _pendingAfterCommit: (() => void)[] = [];
   private _mergeKey: string | undefined;
+  /** Text editing, the resource of the text mode, for one session on one connection to a document. */
+  private _editing: TextEditing | null = null;
+  private _editingSession = 0;
+  private _editingConnection: object | undefined;
+  /** The text selection to keep when text editing is recreated on a new connection. */
+  private _carrySelection: { anchor: number; focus: number } | undefined;
+  /** The drawing session that a drawing tool has the input for. */
+  private _drawing: { session: number; controller: AbortController; status: string } | undefined;
+  /** The custom element last drawn as interactive. */
+  private _customShown: string | null = null;
+  private _listeners = new Set<(change: CanvasChange) => void>();
+
+  private get _model(): CanvasModel {
+    return this._store.model;
+  }
+  private get _slideIndex(): number {
+    return this._model.slideIndex;
+  }
+  private get _selection(): readonly string[] {
+    return this._model.elements.ids;
+  }
+  private get _cells(): CellRange | null {
+    return this._model.cells;
+  }
+  /** 差分を表示している提案。表示中は文書を編集できない。 */
+  private get _preview(): CanvasProposal | null {
+    return this._model.preview?.proposal ?? null;
+  }
   private get _previewId(): string | null {
     return this._preview?.id ?? null;
   }
-  /** テキストを編集している図形。編集中は、その図形のテキストが contenteditable になる。 */
-  private _editing: TextEditing | null = null;
-  private _listeners = new Set<(change: CanvasChange) => void>();
+  private get _formatBrush(): FormatBrush | null {
+    return this._model.brush;
+  }
+  private _modeTarget(kind: "crop" | "vertices" | "custom"): string | null {
+    const mode = this._model.mode;
+    return mode.kind === kind ? mode.elementId : null;
+  }
+  private get _cropId(): string | null {
+    return this._modeTarget("crop");
+  }
+  private get _vertexId(): string | null {
+    return this._modeTarget("vertices");
+  }
+  private get _customInteractionId(): string | null {
+    return this._modeTarget("custom");
+  }
+  /** The documents that the state is normalized against. */
+  private _decks(model: CanvasModel): CanvasDecks {
+    return { shown: this.editor.drawingDeck(model.preview?.proposal.proposal.preview ?? this.editor.deck), document: this.editor.deck };
+  }
+  /** Changes the state. The transition gets the shown document. */
+  private _update(transition: (model: CanvasModel, deck: Deck) => CanvasModel): void {
+    this._store.update((model) => transition(model, this._decks(model).shown));
+  }
+  private _batch<T>(run: () => T): T {
+    return this._store.batch(run);
+  }
+  /** Runs work that needs the DOM of the new state once the next flush has drawn it. */
+  private _afterCommit(run: () => void): void {
+    this._pendingAfterCommit.push(run);
+    this._store.invalidate();
+  }
 
   private _contextMenu: ContextMenu;
   private _canvasZoom: CanvasZoom;
@@ -277,7 +341,6 @@ export class SlideCanvas {
   private _rulers: CanvasRulers;
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
   private _copiedFormat: CopiedFormat | null = null;
-  private _formatBrush: "once" | "sticky" | null = null;
   private _status: HTMLElement;
   private _tableHeights = new WeakMap<TableElement["cells"], { widths: string; theme: Deck["theme"]; heights: Record<string, number> }>();
   private _fontsLoaded = (): void => {
@@ -292,8 +355,11 @@ export class SlideCanvas {
     this._options = options;
     this._doc = root.ownerDocument;
     this._editor = options.editor;
-    this._slideAnchor = options.editor.deck.slides[0]?.id;
-    if (this._slideAnchor) this._selectedSlides.add(this._slideAnchor);
+    this._store = new CanvasStore(initialModel(options.editor.deck), {
+      normalize: (model) => normalize(model, this._decks(model)),
+      changed: (previous, next) => this._changed(previous, next),
+      flush: () => this._flush(),
+    });
     this._images = options.images ?? createImageStore();
     this._knownImages = new Map(Object.entries(this._images));
     this._width = options.width ?? 960;
@@ -329,7 +395,7 @@ export class SlideCanvas {
       translate: this._translate,
       notify: (change) => this._notify(change),
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
-      render: (orderOnly) => this._render(orderOnly),
+      render: () => this._render(),
       el: (tag, className) => this._el(tag, className),
       selectedTable: () => this._selectedTable(),
       selectedCells: (table) => this._selectedCells(table),
@@ -383,23 +449,18 @@ export class SlideCanvas {
       get selection() {
         return canvas._selection;
       },
-      set selection(ids) {
-        canvas._selection = ids;
-      },
       get cells() {
         return canvas._cells;
       },
-      set cells(cells) {
-        canvas._cells = cells;
-      },
+      select: (ids) => this.select([...ids]),
+      selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       emuPerPx: () => this._emuPerPx(),
       point: (e) => this._point(e),
       hit: (target) => this._hit(target),
       el: (tag, className) => this._el(tag, className),
       dragGrid: () => this._dragGrid(),
       openLink: (url) => this._openLink(url),
-      render: (orderOnly) => this._render(orderOnly),
-      cancelDrawing: () => this._endDrawing(),
+      render: () => this._render(),
     });
     this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => this._editing?.formatParagraph({ marginLeft, indent }));
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
@@ -460,10 +521,7 @@ export class SlideCanvas {
     this._doc.addEventListener("cut", this._clipboard.onCopy);
     this._doc.addEventListener("paste", this._clipboard.onPaste);
     this._doc.fonts?.addEventListener("loadingdone", this._fontsLoaded);
-    this._unsubscribe = this.editor.subscribe((event) => {
-      this._documentChanged(event);
-      this._plugins?.update({ kind: "document", event });
-    });
+    this._unsubscribe = this._connect(this.editor);
     this._render();
     if (options.plugins?.length) {
       this._plugins = new CanvasPlugins(
@@ -538,7 +596,7 @@ export class SlideCanvas {
   /** 外部UIはこの状態を購読し、DOMのクラス名に依存せず操作可否を表示する。 */
   get state() {
     return Object.freeze({
-      slideId: this.editor.deck.slides[this._slideIndex]?.id ?? null,
+      slideId: this._model.slideId,
       selection: Object.freeze([...this._selection]),
       busy: this.busy,
       previewId: this._previewId,
@@ -600,18 +658,19 @@ export class SlideCanvas {
     event.preventDefault();
     event.stopPropagation();
     if (this._previewId !== null || this._editing?.busy) return;
-    this.stopEditing();
     const id = this._hit(target);
-    if (id && !this._selection.includes(id)) this.select([id]);
-    else if (!id) this.select([]);
-    if (id && this._selection.length === 1) {
-      const table = locateElement(this.editor.deck, id)?.element,
-        cellId = target.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
-      if (table?.type === "table" && cellId && !this._selectedCells(table).some((c) => c.id === cellId)) {
-        this._cells = { tableId: id, anchor: cellId, focus: cellId };
-        this._render();
+    this._batch(() => {
+      this.stopEditing();
+      if (id && !this._selection.includes(id)) this.select([id]);
+      else if (!id) this.select([]);
+      if (id && this._selection.length === 1) {
+        const table = locateElement(this.editor.deck, id)?.element,
+          cellId = target.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+        if (table?.type === "table" && cellId && !this._selectedCells(table).some((c) => c.id === cellId))
+          this._update((model, deck) => canvasState.selectCells(model, deck, { tableId: id, anchor: cellId, focus: cellId }));
       }
-    }
+    });
+    // Drawing the new selection closes menus, so open this one after it.
     this._openObjectMenu(event.clientX, event.clientY);
   };
 
@@ -636,24 +695,25 @@ export class SlideCanvas {
   }
 
   currentSlideId(): string {
-    const id = this.editor.deck.slides[this._slideIndex]?.id;
+    const id = this._model.slideId;
     if (!id) throw new Error("この操作にはスライドが必要です");
     return id;
   }
 
   editStructure(run: () => Operation[], label: string, keepSlides?: string[], mergeKey = this._mergeKey): void {
     if (this._previewId !== null || this._editing?.busy) return;
+    // The changes and the selection that follows them show once, at the end.
+    this._batch(() => this._editStructure(run, label, keepSlides, mergeKey));
+  }
+
+  private _editStructure(run: () => Operation[], label: string, keepSlides: string[] | undefined, mergeKey: string | undefined): void {
     this.stopEditing();
-    let changes: Changes | undefined;
     try {
       const operations = run();
       if (!operations.length) return;
-      const currentSlide = this.editor.deck.slides[this._slideIndex]?.id;
-      // 同期の購読通知と選択変更の途中では描かず、最終的な表示ページを一度だけ描く。
-      this._deferRender = true;
+      const currentSlide = this._model.slideId;
       const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
       if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
-      changes = result.changes;
       if (result.changes.orderOnly) return;
       const inserted = operations.find((op) => op.type === "insertSlide");
       const slideId = inserted?.type === "insertSlide" ? inserted.slide.id : currentSlide;
@@ -661,13 +721,10 @@ export class SlideCanvas {
       this.selectSlide(index >= 0 ? index : Math.min(this._slideIndex, this.editor.deck.slides.length - 1));
       if (keepSlides) {
         const added = operations.flatMap((op) => (op.type === "insertSlide" ? [op.slide.id] : []));
-        this._selectedSlides = new Set(
-          added.length ? added : keepSlides.filter((id) => this.editor.deck.slides.some((slide) => slide.id === id)),
-        );
-        const current = this.editor.deck.slides[this._slideIndex]?.id;
-        if (!this._selectedSlides.size && current) this._selectedSlides.add(current);
-        this._slideAnchor = this._selectedSlides.values().next().value;
-        this._render();
+        const selected = added.length ? added : keepSlides.filter((id) => this.editor.deck.slides.some((slide) => slide.id === id));
+        const current = this._model.slideId;
+        if (!selected.length && current) selected.push(current);
+        this._update((model) => canvasState.selectSlides(model, selected, selected[0]));
       }
       // ページ番号を有効にしたときに入る番号枠は選ばない（文書の設定を続けて変えられるようにする）。
       const ids = operations.flatMap((op) =>
@@ -681,13 +738,14 @@ export class SlideCanvas {
       if (ids.length && !keepSlides) this.select(ids);
     } catch (error) {
       this._setStatus((error as Error).message, true);
-    } finally {
-      this._deferRender = false;
-      if (changes) this._render(changes.orderOnly);
     }
   }
 
   insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void {
+    this._batch(() => this._insertBasic(kind));
+  }
+
+  private _insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void {
     const id = `element-${crypto.randomUUID()}`;
     this.editStructure(() => {
       let deck = this.editor.deck;
@@ -715,50 +773,59 @@ export class SlideCanvas {
     if (kind === "text" && this._selection.includes(id)) this.startEditing(id);
   }
 
-  private _endDrawing(): void {
-    const drawing = this._drawing;
-    this._drawing = undefined;
-    drawing?.abort();
-  }
-
-  /** 作図中の入力をホストに渡す。確定した要素の挿入だけを履歴に残す。 */
+  /**
+   * 作図中の入力をホストに渡す。確定した要素の挿入だけを履歴に残す。Drawing is a mode: selecting, entering another mode
+   * or showing another slide ends it, and the element goes on the slide where drawing started.
+   */
   startDrawing(begin: (context: CanvasDrawingContext) => void, status: string): void {
     if (!this.canExecute("edit")) return;
-    this.stopEditing();
-    this._pointer.cancel();
-    this.stopCustomInteraction();
-    this._cropId = null;
-    this._vertexId = null;
+    this._batch(() => {
+      this._pointer.cancel();
+      this._update((model, deck) => enterMode(model, deck, { kind: "draw", slideId: model.slideId }));
+    });
+    const mode = this._model.mode;
+    if (mode.kind !== "draw") return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    this._drawing = { session: mode.session, controller, status };
     this._layoutCanvas();
-    const session = new AbortController();
-    this._drawing = session;
     this._setStatus(status);
+    const end = () =>
+      this._update((model) => (model.mode.kind === "draw" && model.mode.session === mode.session ? exitMode(model) : model));
     try {
       begin({
-        signal: session.signal,
+        signal,
         canvas: this._canvas,
         surface: this._surface,
         size: this.editor.deck.slideSize,
         cancel: () => {
-          if (session.signal.aborted) return;
-          this._endDrawing();
-          this._render();
+          if (!signal.aborted) end();
         },
         finish: (element, label) => {
-          if (session.signal.aborted) return;
-          this._endDrawing();
-          this._canvas.focus({ preventScroll: true });
-          this.insertElement(element, label);
+          if (signal.aborted) return;
+          this._batch(() => {
+            end();
+            this._canvas.focus({ preventScroll: true });
+            if (mode.slideId !== null && !this.editor.deck.slides.some((slide) => slide.id === mode.slideId)) {
+              this._setStatus("作図を始めたスライドが削除されたため、図形を追加しませんでした", true);
+              return;
+            }
+            this._insertElement(element, label, mode.slideId);
+          });
         },
       });
     } catch (error) {
-      if (!session.signal.aborted) this._endDrawing();
+      if (!signal.aborted) end();
       throw error;
     }
   }
 
   /** 表示中のスライドへ要素を挿入する。最初のスライド作成も同じUndo単位に含める。 */
   insertElement(element: SlideElement, label = "要素の挿入"): void {
+    this._insertElement(element, label, this._model.slideId);
+  }
+
+  private _insertElement(element: SlideElement, label: string, slideId: string | null): void {
     this.editStructure(() => {
       let deck = this.editor.deck;
       const operations: Operation[] = [];
@@ -767,7 +834,7 @@ export class SlideCanvas {
         operations.push(...add);
         deck = applyOperation(deck, add[0]!).deck;
       }
-      const slide = deck.slides[this._slideIndex] ?? deck.slides[0]!;
+      const slide = deck.slides.find((s) => s.id === slideId) ?? deck.slides[this._slideIndex] ?? deck.slides[0]!;
       operations.push({
         type: "insertElement",
         slideId: slide.id,
@@ -788,47 +855,16 @@ export class SlideCanvas {
   }
 
   selectSlide(index: number): void {
-    this.stopCustomInteraction();
     this.selectSlideInList(index);
   }
 
   selectedSlideIds(): string[] {
-    return this.editor.deck.slides.filter((slide) => this._selectedSlides.has(slide.id)).map((slide) => slide.id);
+    return this.editor.deck.slides.filter((slide) => this._model.slides.selected.has(slide.id)).map((slide) => slide.id);
   }
 
   selectSlideInList(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
-    this._endDrawing();
     if (this._editing?.busy) return;
-    const previousSelection = this._selectedSlides;
-    const order = this.shownDeck().slides.map((slide) => slide.id);
-    if (!order.length) {
-      this._selectedSlides.clear();
-      return;
-    }
-    const result = nextSlideSelection(
-      order,
-      { selected: this._selectedSlides, anchor: this._slideAnchor, active: this._slideIndex },
-      index,
-      // 提案の表示中は閲覧だけで、選択は変えない。
-      this._previewId === null ? options : { preserve: true },
-    );
-    const next = result.active;
-    if (this._previewId === null) {
-      this._selectedSlides = new Set(result.selected);
-      this._slideAnchor = result.anchor;
-    }
-    if (
-      next === this._slideIndex &&
-      previousSelection.size === this._selectedSlides.size &&
-      [...previousSelection].every((id) => this._selectedSlides.has(id))
-    )
-      return;
-    if (next !== this._slideIndex) {
-      this.stopEditing();
-      this._selection = [];
-    }
-    this._slideIndex = next;
-    this._render();
+    this._update((model, deck) => canvasState.selectSlide(model, deck, index, options));
   }
 
   /** 問題のある要素を選択し、名前と内容をステータスに示す。 */
@@ -861,13 +897,10 @@ export class SlideCanvas {
 
   /** 要素の選択を外し、デザインパネルにスライドの設定を出す。sectionを指定するとその設定へ移動する。 */
 
+  /** Selects elements of the shown slide. A mode bound to another element ends. */
   select(ids: string[]): void {
-    if (this._customInteractionId && !ids.includes(this._customInteractionId)) this.stopCustomInteraction();
-    if (this._cropId && !ids.includes(this._cropId)) this._cropId = null;
-    if (this._vertexId && !ids.includes(this._vertexId)) this._vertexId = null;
-    this._cells = null;
-    this._selection = ids;
-    this._render();
+    if (this._editing?.busy) return;
+    this._update((model, deck) => canvasState.selectElements(model, deck, ids));
   }
 
   get customInteractionId(): string | null {
@@ -880,13 +913,11 @@ export class SlideCanvas {
     if (element?.type !== "custom" || !this._options.customRenderers?.get(element.extension)?.interactive) return false;
     if (!this.editor.deck.slides[this._slideIndex]?.elements.some((element) => element.id === id)) return false;
     if (this._customInteractionId === id) return true;
-    this.stopEditing();
-    this._pointer.cancel();
-    this._selection = [id];
-    this._customInteractionId = id;
-    this._stage.invalidate(id);
-    this._render();
-    this._canvas.querySelector<HTMLElement>('[data-custom-interactive="true"] > [tabindex]')?.focus();
+    this._batch(() => {
+      this._pointer.cancel();
+      this._update((model, deck) => enterMode(model, deck, { kind: "custom", elementId: id }));
+      this._afterCommit(() => this._canvas.querySelector<HTMLElement>('[data-custom-interactive="true"] > [tabindex]')?.focus());
+    });
     return true;
   }
 
@@ -913,12 +944,7 @@ export class SlideCanvas {
   }
 
   stopCustomInteraction(): void {
-    const id = this._customInteractionId;
-    if (!id) return;
-    this._customInteractionId = null;
-    this._stage.invalidate(id);
-    this._render();
-    this._canvas.focus({ preventScroll: true });
+    this._update((model) => exitMode(model, "custom"));
   }
 
   /** 編集中の文字へフォーカスと文字範囲を戻す（書式パネルで値を選んだ後など）。 */
@@ -939,31 +965,18 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return;
     if (element?.placeholder?.kind === "picture" && !this._options.designMode) return;
-    let end: number;
     try {
-      end = textLengthOf(getTextBody(this.editor.deck, id, cellId, textSlot));
+      getTextBody(this.editor.deck, id, cellId, textSlot);
     } catch {
       return;
     }
-    this.stopEditing();
-    this._editing = new TextEditing({
-      editor: this.editor,
-      elementId: id,
-      ...(cellId ? { cellId } : {}),
-      ...(textSlot ? { textSlot } : {}),
-      selection: { anchor: end, focus: end },
-      // 変換中・確定の直後に待っていた描き直しを行う。
-      onSettled: () => this._render(),
-      onExit: () => {
-        this.stopEditing();
-        this._canvas.focus({ preventScroll: true });
-      },
-      onSelectionChange: () => this._notify({ kind: "text-selection" }),
+    this._batch(() => {
+      this._update((model, deck) =>
+        enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),
+      );
+      // The caret is placed in the drawn text, so wait until the text box is attached.
+      if (point) this._afterCommit(() => this._editing?.placeCaretAt(point.x, point.y));
     });
-    this._selection = [id];
-    if (cellId) this._cells = { tableId: id, anchor: cellId, focus: cellId };
-    this._render();
-    if (point) this._editing?.placeCaretAt(point.x, point.y);
   }
 
   /** 編集中のテキストの選択範囲（テキストの位置）。 */
@@ -974,12 +987,7 @@ export class SlideCanvas {
   }
 
   stopEditing(): void {
-    if (!this._editing) return;
-    this._editing.detach();
-    // 編集のために句読点の幅などを書き換えた DOM を、元の描画に戻す。
-    this._stage.invalidate(this._editing.elementId);
-    this._editing = null;
-    this._render();
+    this._update((model) => exitMode(model, "text"));
   }
 
   /** Calls listener when what the canvas shows changes: the document, the slide, the selection, a proposal or a preview. */
@@ -992,19 +1000,18 @@ export class SlideCanvas {
     return this._previewId;
   }
 
-  /** 提案の適用後の文書を表示する（null で戻す）。変更のあるスライドに切り替え、変わった要素に枠を付ける。 */
-  showProposal(proposal: CanvasProposal | null): void {
-    this.stopCustomInteraction();
-    if (proposal) this.stopEditing();
-    this._preview = proposal?.proposal.preview ? proposal : null;
-    if (this._preview) {
-      const { preview, changes } = this._preview.proposal;
-      const index = preview!.slides.findIndex((s) => changes.slides.includes(s.id));
-      if (index >= 0) this._slideIndex = index;
-      this._selection = [];
-      this._notify({ kind: "proposal", id: this._preview.id });
-    }
-    this._render();
+  /**
+   * 提案の適用後の文書を表示する（null で戻す）。変更のあるスライドに切り替え、変わった要素に枠を付ける。Closing returns to the
+   * slide and selection from before the first proposal was shown. While text is being composed, a pointer is dragging
+   * or a tool is drawing, the canvas does not show a proposal and returns false.
+   */
+  showProposal(proposal: CanvasProposal | null): boolean {
+    if (proposal && (this.busy || this.interacting)) return false;
+    this._batch(() => {
+      this._update((model) => (proposal ? canvasState.showProposal(model, proposal) : canvasState.hideProposal(model, false)));
+      if (proposal?.proposal.preview) this._round.changes.push({ kind: "proposal", id: proposal.id });
+    });
+    return true;
   }
 
   /** 画面に配置する要素。Canvasのrootの外へ動かして周辺UIと並べられる。 */
@@ -1034,7 +1041,13 @@ export class SlideCanvas {
   }
 
   get interacting(): boolean {
-    return !!(this._drawing || this._pointer.drag || this._pointer.handleDrag || this._pointer.marquee || this._pointer.cellDrag);
+    return !!(
+      this._model.mode.kind === "draw" ||
+      this._pointer.drag ||
+      this._pointer.handleDrag ||
+      this._pointer.marquee ||
+      this._pointer.cellDrag
+    );
   }
 
   /** 文字の編集の状態。編集していなければnull。 */
@@ -1044,18 +1057,16 @@ export class SlideCanvas {
 
   /** 対象が消えた文字の編集を、文書へ書き戻さずに終える。 */
   discardEditing(): void {
-    this._editing?.detach();
-    this._editing = null;
+    this.stopEditing();
   }
 
   /** スライド一覧で選んでいるスライド。 */
   get selectedSlides(): ReadonlySet<string> {
-    return this._selectedSlides;
+    return this._model.slides.selected;
   }
 
   setSelectedSlides(ids: Iterable<string>, anchor?: string): void {
-    this._selectedSlides = new Set(ids);
-    if (anchor !== undefined) this._slideAnchor = anchor;
+    this._update((model) => canvasState.selectSlides(model, ids, anchor));
   }
 
   /** トリミング中の画像。 */
@@ -1064,8 +1075,9 @@ export class SlideCanvas {
   }
 
   setCropping(id: string | null): void {
-    this._cropId = id;
-    this._render();
+    if (!id) this._update((model) => exitMode(model, "crop"));
+    else if (this._previewId === null && !this._editing?.busy)
+      this._update((model, deck) => enterMode(model, deck, { kind: "crop", elementId: id }));
   }
 
   get editingVerticesId(): string | null {
@@ -1077,9 +1089,11 @@ export class SlideCanvas {
       const element = locateElement(this.editor.drawingDeck(), id)?.element;
       if (element?.type !== "shape" || !this._options.adjustments?.handles(element).some((handle) => handle.kind === "vertex"))
         throw new Error(`The element has no vertices to edit: ${id}`);
+      if (this._previewId === null && !this._editing?.busy)
+        this._update((model, deck) => enterMode(model, deck, { kind: "vertices", elementId: id }));
+      return;
     }
-    this._vertexId = id;
-    this._render();
+    this._update((model) => exitMode(model, "vertices"));
   }
 
   /** 原本の編集で対象にする段落のレベル。 */
@@ -1127,7 +1141,7 @@ export class SlideCanvas {
 
   /** 表示する文書。提案のプレビュー中は適用後の文書。 */
   shownDeck(): Deck {
-    return this.editor.drawingDeck(this._preview?.proposal.preview ?? this.editor.deck);
+    return this._decks(this._model).shown;
   }
 
   undo(): void {
@@ -1142,23 +1156,25 @@ export class SlideCanvas {
 
   deleteSelection(): void {
     if (!this._selection.length || this._previewId !== null || this._editing?.busy) return;
-    const selected = this._selectedTable();
-    if (selected) {
-      this.stopEditing();
-      this._commit(clearTableCells(this.editor.deck, selected.table.id, selected.range), "セルの内容を消去");
-      return;
-    }
-    this._commit(
-      this._selection.map((elementId) => ({ type: "deleteElement", elementId })),
-      "削除",
-    );
+    this._batch(() => {
+      const selected = this._selectedTable();
+      if (selected) {
+        this.stopEditing();
+        this._commit(clearTableCells(this.editor.deck, selected.table.id, selected.range), "セルの内容を消去");
+        return;
+      }
+      this._commit(
+        this._selection.map((elementId) => ({ type: "deleteElement", elementId })),
+        "削除",
+      );
+    });
   }
 
   /** 選んだ要素を px 単位で動かす。続けて動かした分は1回の Undo で戻す。 */
   nudge(dx: number, dy: number): void {
     if (!this._selection.length) return;
     const scale = this._emuPerPx();
-    this._commit(moveBy(this.editor.deck, this._selection, dx * scale, dy * scale), "移動", `nudge:${this._selection.join(",")}`);
+    this._commit(moveBy(this.editor.deck, [...this._selection], dx * scale, dy * scale), "移動", `nudge:${this._selection.join(",")}`);
   }
 
   chooseImage(replaceId?: string): void {
@@ -1181,6 +1197,10 @@ export class SlideCanvas {
 
   insertTable(rows = 3, columns = 3): void {
     if (this._previewId !== null || this._editing?.busy) return;
+    this._batch(() => this._insertTable(rows, columns));
+  }
+
+  private _insertTable(rows: number, columns: number): void {
     this.stopEditing();
     const deck = this.editor.deck;
     const operations: Operation[] = [];
@@ -1208,10 +1228,9 @@ export class SlideCanvas {
     table.rows = table.rows.map((r) => ({ ...r, height: rowHeight }));
     table.frame = { ...table.frame, cy: rowHeight * rows };
     operations.push({ type: "insertElement", slideId: slide.id, parentId: null, index: slide.elements.length, element: table });
-    this._commit(operations, "表の挿入");
-    this.select([id]);
-    this._cells = { tableId: id, anchor: table.cells[0]!.id, focus: table.cells[0]!.id };
-    this._render();
+    if (!this._commit(operations, "表の挿入")) return;
+    const first = table.cells[0]!.id;
+    this._update((model, deck) => canvasState.selectCells(model, deck, { tableId: id, anchor: first, focus: first }));
   }
 
   cellRange(table: TableElement): TableRange | undefined {
@@ -1246,6 +1265,13 @@ export class SlideCanvas {
     props: Partial<Pick<TableCell, "fill" | "borders">> | ((cell: TableCell) => Partial<Pick<TableCell, "fill" | "borders">>),
   ): void {
     if (this._previewId !== null || this._editing?.busy) return;
+    this._batch(() => this._setCellStyle(tableId, props));
+  }
+
+  private _setCellStyle(
+    tableId: string,
+    props: Partial<Pick<TableCell, "fill" | "borders">> | ((cell: TableCell) => Partial<Pick<TableCell, "fill" | "borders">>),
+  ): void {
     this.stopEditing();
     const table = locateElement(this.editor.deck, tableId)?.element;
     if (table?.type !== "table") return;
@@ -1267,11 +1293,13 @@ export class SlideCanvas {
   /** Sets the chosen edges of the cells that formatRange returns to one border, a line or none. */
   setCellBorders(tableId: string, target: TableBorderTarget, border: TableBorder): void {
     if (this._previewId !== null || this._editing?.busy) return;
-    this.stopEditing();
-    const table = locateElement(this.editor.deck, tableId)?.element;
-    if (table?.type !== "table") return;
-    const operations = setTableBorders(this.editor.deck, tableId, this.formatRange(table), target, border);
-    if (operations.length) this._commit(operations, "罫線の変更");
+    this._batch(() => {
+      this.stopEditing();
+      const table = locateElement(this.editor.deck, tableId)?.element;
+      if (table?.type !== "table") return;
+      const operations = setTableBorders(this.editor.deck, tableId, this.formatRange(table), target, border);
+      if (operations.length) this._commit(operations, "罫線の変更");
+    });
   }
 
   measureTable(table: TableElement): Record<string, number> {
@@ -1392,65 +1420,67 @@ export class SlideCanvas {
         return [id, bytes.slice()];
       }),
     );
-    this.stopEditing();
-    Object.assign(this._images, images);
-    if (!this._commit(result.operations, "別の資料からスライドを追加")) {
-      for (const id of Object.keys(images)) delete this._images[id];
-      throw new Error("スライドを追加できませんでした");
-    }
-    this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === result.slideIds[0]));
+    this._batch(() => {
+      this.stopEditing();
+      Object.assign(this._images, images);
+      if (!this._commit(result.operations, "別の資料からスライドを追加")) {
+        for (const id of Object.keys(images)) delete this._images[id];
+        throw new Error("スライドを追加できませんでした");
+      }
+      this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === result.slideIds[0]));
+    });
   }
 
-  /** Shows a validated document from the host. With preserveView, it applies an external update to the same document. */
+  /**
+   * Shows a validated document from the host. With preserveView, it applies an external update to the same document: the
+   * slide, the selection and any mode whose target remains are kept. Text editing goes on in the new Editor only when its
+   * text did not change.
+   */
   setDocument(editor: Editor, images: ImageStore, options: { preserveView?: boolean } = {}): void {
     if (this._editing?.busy) throw new Error("Cannot replace the document while text is being composed. Wait until busy is false.");
-    const deck = editor.deck;
-    if (!options.preserveView) this._documentGeneration++;
-    const slideId = this.editor.deck.slides[this._slideIndex]?.id;
-    // 編集中のDOMだけ無効化し、旧文書や先頭ページを途中で描かない。
-    if (this._editing) {
-      this._stage.invalidate(this._editing.elementId);
-      this._editing.detach();
-      this._editing = null;
-    }
-    this._pointer.cancel();
-    this._unsubscribe();
-    this._connection = {};
-    this._editor = editor;
-    this._unsubscribe = editor.subscribe((event) => {
-      this._documentChanged(event);
-      this._plugins?.update({ kind: "document", event });
+    const preserveView = !!options.preserveView;
+    this._batch(() => {
+      if (!preserveView) this._documentGeneration++;
+      const mode = this._model.mode;
+      let keepText = false;
+      if (preserveView && mode.kind === "text" && this._editing) {
+        try {
+          const body = (deck: Deck) => getTextBody(deck, mode.elementId, mode.cellId, mode.textSlot);
+          keepText = sameJson(body(this.editor.deck), body(editor.deck));
+        } catch {
+          keepText = false;
+        }
+        if (keepText) this._carrySelection = { ...this._editing.selection };
+      }
+      this._pointer.cancel();
+      this._unsubscribe();
+      // Resources of the old connection, such as text editing, end with it.
+      this._connection = {};
+      this._editor = editor;
+      this._unsubscribe = this._connect(editor);
+      let imagesChanged = false;
+      for (const [id, old] of this._knownImages) {
+        const next = images[id];
+        if (next && (old === next || (old.length === next.length && old.every((byte, i) => byte === next[i])))) continue;
+        const url = this._urls.get(id);
+        if (url) URL.revokeObjectURL(url);
+        this._urls.delete(id);
+        imagesChanged = true;
+      }
+      for (const id of Object.keys(images)) if (!this._knownImages.has(id)) imagesChanged = true;
+      this._images = images;
+      this._knownImages = new Map(Object.entries(images));
+      if (!preserveView || imagesChanged) this._stage.invalidate();
+      try {
+        this._update((model) => canvasState.openDocument(model, editor.deck, preserveView, keepText));
+        this._reconcileResources();
+      } finally {
+        this._carrySelection = undefined;
+      }
+      this._round.changes.push({ kind: "replace", preserveView, imagesChanged });
+      this._render();
+      if (!preserveView) this._setStatus("文書を開きました（Undo履歴と未承認の提案は初期化しました）");
     });
-    let imagesChanged = false;
-    for (const [id, old] of this._knownImages) {
-      const next = images[id];
-      if (next && (old === next || (old.length === next.length && old.every((byte, i) => byte === next[i])))) continue;
-      const url = this._urls.get(id);
-      if (url) URL.revokeObjectURL(url);
-      this._urls.delete(id);
-      imagesChanged = true;
-    }
-    for (const id of Object.keys(images)) if (!this._knownImages.has(id)) imagesChanged = true;
-    this._images = images;
-    this._knownImages = new Map(Object.entries(images));
-    if (options.preserveView) {
-      const index = editor.deck.slides.findIndex((slide) => slide.id === slideId);
-      if (index >= 0) this._slideIndex = index;
-      if (imagesChanged) this._stage.invalidate();
-    } else {
-      this._stage.invalidate();
-      this._selection = [];
-      this._slideIndex = 0;
-      this._slideAnchor = deck.slides[0]?.id;
-      this._selectedSlides = new Set(this._slideAnchor ? [this._slideAnchor] : []);
-    }
-    this._plugins?.update({ kind: "replace", preserveView: !!options.preserveView });
-    this._preview = null;
-    this._cropId = null;
-    this._vertexId = null;
-    this._notify({ kind: "replace", preserveView: !!options.preserveView, imagesChanged });
-    this._render();
-    if (!options.preserveView) this._setStatus("文書を開きました（Undo履歴と未承認の提案は初期化しました）");
   }
 
   get busy(): boolean {
@@ -1502,6 +1532,8 @@ export class SlideCanvas {
     this._surface.removeEventListener("contextmenu", this._onContextMenu);
     this._resizeObserver?.disconnect();
     this._editing?.detach();
+    this._drawing?.controller.abort();
+    this._drawing = undefined;
     this._unsubscribe();
     for (const url of this._urls.values()) URL.revokeObjectURL(url);
     this._doc.removeEventListener("keydown", this._onKeyDown);
@@ -1769,9 +1801,7 @@ export class SlideCanvas {
   }
 
   setFormatBrush(brush: "once" | "sticky" | null): void {
-    this._formatBrush = brush;
-    this._canvas.toggleAttribute("data-format-brush", brush !== null);
-    this._notify({ kind: "state" });
+    this._update((model) => canvasState.setBrush(model, brush));
   }
 
   private _formatTarget(): TextTarget | undefined {
@@ -1791,99 +1821,148 @@ export class SlideCanvas {
     return { elementId: id, ...(this._cells?.tableId === id ? { cellId: this._cells.focus } : {}) };
   }
 
+  /** Listens to an Editor for as long as the canvas shows it. */
+  private _connect(editor: Editor): () => void {
+    return editor.subscribe((event) => this._documentChanged(event));
+  }
+
   private _documentChanged(event: ChangeEvent): void {
     // Move the caret with a change from elsewhere before the text is drawn again, which would restore its old offset.
     this._editing?.documentChanged(event);
-    if (this._deferRender) return;
-    const { changes } = event;
-    this._pointer.cancel();
-    if (changes.deck) {
-      const index = this.shownDeck().slides.findIndex((slide) => slide.id === this._renderedSlideId);
-      if (index >= 0) this._slideIndex = index;
+    this._batch(() => {
+      this._round.documents.push(event);
+      if (event.changes.orderOnly) this._round.order = true;
+      else this._round.view = true;
+      // A drag works on the document from before the change. Drawing does not, and goes on.
+      this._pointer.cancel();
+      this._store.renormalize();
+      this._store.invalidate();
+    });
+  }
+
+  /** Called after each change of the state: records how it shows and brings the resources of the modes in line. */
+  private _changed(previous: CanvasModel, next: CanvasModel): void {
+    const kind = changeKind(previous, next);
+    if (kind === "view") this._round.view = true;
+    else if (kind === "order") this._round.order = true;
+    else this._round.state = true;
+    this._reconcileResources();
+  }
+
+  /**
+   * Creates and releases what the modes use so that it matches the state: text editing for the text mode on the current
+   * connection, the drawing session, and the interactive drawing of a custom element. A resource is released as soon
+   * as its mode ends. Text being composed is released when the composition settles.
+   */
+  private _reconcileResources(): void {
+    const mode = this._model.mode;
+    const text = mode.kind === "text" ? mode : undefined;
+    const editing = this._editing;
+    if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
+      editing.detach();
+      // 編集のために句読点の幅などを書き換えた DOM を、元の描画に戻す。
+      this._stage.invalidate(editing.elementId);
+      this._editing = null;
     }
-    this._render(changes.orderOnly);
+    if (text && !this._editing) this._editing = this._createEditing(text);
+    if (this._drawing && !(mode.kind === "draw" && mode.session === this._drawing.session)) {
+      const drawing = this._drawing;
+      this._drawing = undefined;
+      drawing.controller.abort();
+    }
+    const custom = mode.kind === "custom" ? mode.elementId : null;
+    if (custom !== this._customShown) {
+      const previous = this._customShown;
+      this._customShown = custom;
+      if (previous) {
+        this._stage.invalidate(previous);
+        // Give the keyboard back to the canvas when it was in the custom element that stops taking input.
+        if (this._canvas.contains(this._doc.activeElement)) this._afterCommit(() => this._canvas.focus({ preventScroll: true }));
+      }
+      if (custom) this._stage.invalidate(custom);
+    }
+  }
+
+  private _createEditing(mode: Extract<ModeState, { kind: "text" }>): TextEditing {
+    const end = textLengthOf(getTextBody(this.editor.deck, mode.elementId, mode.cellId, mode.textSlot));
+    const editing = new TextEditing({
+      editor: this.editor,
+      elementId: mode.elementId,
+      ...(mode.cellId ? { cellId: mode.cellId } : {}),
+      ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),
+      selection: this._carrySelection ?? { anchor: end, focus: end },
+      // 変換中・確定の直後に待っていた描き直しを行う。The mode may have ended in the meantime.
+      onSettled: () => {
+        if (this._disposed) return;
+        this._reconcileResources();
+        this._render();
+      },
+      onExit: () => {
+        this.stopEditing();
+        this._canvas.focus({ preventScroll: true });
+      },
+      onSelectionChange: () => this._notify({ kind: "text-selection" }),
+    });
+    this._editingSession = mode.session;
+    this._editingConnection = this._connection;
+    return editing;
+  }
+
+  /** Draws everything again, with the next flush. */
+  private _render(): void {
+    if (this._disposed) return;
+    this._round.view = true;
+    this._store.invalidate();
   }
 
   private _rendering = false;
-  private _render(orderOnly = false): void {
-    if (this._disposed) return;
+  /** Shows the state and notifies, once for each call or event. Waits while text is being composed. */
+  private _flush(): boolean {
+    if (this._disposed) return true;
+    // IME の変換中と確定の直後は描き直さない（onSettled で描き直す）。
+    if (this._editing?.busy) return false;
+    const round = this._round;
+    this._round = newRound();
+    // The order of the slides in a proposal does not follow the document, so draw the proposal again.
+    if (round.order && this._previewId !== null) round.view = true;
+    const shows = round.view || round.order || round.state || round.documents.length > 0 || round.changes.length > 0;
     const rendering = this._rendering;
     this._rendering = true;
     try {
-      this._renderView(orderOnly);
+      this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
+      if (round.view && !this._renderView()) {
+        // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
+        this._store.update((model) => exitMode(model, "text"));
+        this._round = newRound();
+        this._renderView();
+      }
+      for (const run of this._pendingAfterCommit.splice(0)) run();
+      if (this._disposed) return true;
+      for (const change of round.changes) {
+        if (change.kind === "replace") this._plugins?.update({ kind: "replace", preserveView: change.preserveView });
+        this._notify(change);
+      }
+      for (const event of round.documents) this._plugins?.update({ kind: "document", event });
+      if (round.view || round.order) this._notify({ kind: "view", orderOnly: !round.view, dragging: this._dragging() });
+      else if (round.state) this._notify({ kind: "state" });
     } finally {
       this._rendering = rendering;
     }
-    if (this._disposed) return;
-    if (!this.busy && !this._disposed && this._plugins) {
+    if (shows && !this._disposed && this._plugins) {
       if (this._plugins.element.parentElement !== this._canvas) this._canvas.append(this._plugins.element);
       this._plugins.update({ kind: "view" });
     }
+    return true;
   }
 
-  private _renderView(orderOnly: boolean): void {
-    if (this._deferRender) return;
+  /** Draws the state. Returns false when the text being edited is no longer drawn. */
+  private _renderView(): boolean {
     this._contextMenu.close(false);
-    orderOnly = orderOnly && this._previewId === null;
-    // IME の変換中と確定の直後は描き直さない（onSettled で描き直す）。
-    if (this._editing?.busy) return;
     if (!this._pointer.marquee) this._pointer.marqueeBox?.remove();
     const deck = this.shownDeck();
-    if (orderOnly) {
-      const index = deck.slides.findIndex((slide) => slide.id === this._renderedSlideId);
-      if (index >= 0) this._slideIndex = index;
-      else orderOnly = false;
-    }
-    this._slideIndex = Math.min(this._slideIndex, Math.max(deck.slides.length - 1, 0));
     const slide = deck.slides[this._slideIndex];
-    this._renderedSlideId = slide?.id;
-    if (this._previewId === null) {
-      const previous = this._selectedSlides.size;
-      this._selectedSlides = new Set(this.selectedSlideIds());
-      if (previous && !this._selectedSlides.size && slide) this._selectedSlides.add(slide.id);
-      if (!deck.slides.some((s) => s.id === this._slideAnchor)) this._slideAnchor = slide?.id;
-    }
-    if (orderOnly) {
-      this._notify({ kind: "view", orderOnly: true, dragging: this._dragging() });
-      return;
-    }
-    // SmartArtの項目など、書式パネルから選んだグループ内の要素も保持する。
-    // Undoなどで消えた要素や非表示の要素は選択から外す。
-    const visible = new Map<string, SlideElement>();
-    const parents = new Map<string, string>();
-    const collect = (elements: SlideElement[], parent?: string) => {
-      for (const element of elements) {
-        if (!isElementVisible(deck, element)) continue;
-        visible.set(element.id, element);
-        if (parent) parents.set(element.id, parent);
-        if (element.type === "group") collect(element.children, element.id);
-      }
-    };
-    collect(slide?.elements ?? []);
-    if (this._captureSelectionParents) {
-      this._selectionParents.clear();
-      for (const id of this._selection) {
-        const parent = parents.get(id);
-        if (parent) this._selectionParents.set(id, parent);
-      }
-      this._captureSelectionParents = false;
-    }
-    // 明示した選択だけを保持する。グループ化・Undoで親が変わっても、子の書式編集へ勝手に入らない。
-    this._selectionState.set(this._selection.filter((id) => visible.has(id) && parents.get(id) === this._selectionParents.get(id)));
-    if (this._customInteractionId && !this._selection.includes(this._customInteractionId)) {
-      this._stage.invalidate(this._customInteractionId);
-      this._customInteractionId = null;
-    }
-    if (this._cells) {
-      const table = visible.get(this._cells.tableId);
-      if (table?.type !== "table" || !this._selection.includes(table.id)) this._cells = null;
-      else {
-        const anchor =
-          table.cells.find((c) => c.id === this._cells!.anchor) ?? table.cells.find((c) => c.id === this._cells!.focus) ?? table.cells[0]!;
-        const focus = table.cells.find((c) => c.id === this._cells!.focus) ?? anchor;
-        this._cells = { tableId: table.id, anchor: anchor.id, focus: focus.id };
-      }
-    }
+    const { visible, parents } = slideElements(deck, slide);
+    let textShown = true;
 
     // Typing redraws the edited text box. Keep the unchanged selection frames and handles, because laying out
     // both in the same pass relays out every element on the slide.
@@ -1999,43 +2078,35 @@ export class SlideCanvas {
         if (text) {
           this._editing.attach(text);
           this._measureEditingText(deck);
-        } else {
-          this._editing.detach();
-          this._editing = null;
-        }
+        } else textShown = false;
       }
     } else {
       this._canvas.replaceChildren();
     }
     // Do not keep a detached text box and its shape alive after editing ends.
-    if (!this._editing) {
+    if (!this._editing || !textShown) {
       this._editingHost = undefined;
       this._editingText = undefined;
     }
 
     const previewing = this._previewId !== null;
     this._canvas.toggleAttribute("data-preview", previewing);
-    this._notify({ kind: "view", orderOnly: false, dragging: this._dragging() });
-    if (this._editing) {
-      this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
-      return;
-    }
-    if (previewing) {
+    if (this._editing && textShown) this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
+    else if (previewing)
       this._showMode(`提案「${this._preview!.label}」のプレビュー中（青い枠が変わる要素）。右のパネルで承認・破棄できます。Esc で戻る`);
-      return;
+    else if (this._drawing) this._showMode(this._drawing.status);
+    else if (this._customInteractionId) this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
+    else {
+      const names = this._selection.map((id) => visible.get(id)?.name ?? id);
+      this._showMode(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
     }
-    if (this._customInteractionId) {
-      this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
-      return;
-    }
-    const names = this._selection.map((id) => visible.get(id)?.name ?? id);
-    this._showMode(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
+    return textShown;
   }
 
   /** Show the current mode after a render. Rewriting the same text on every keystroke would lay out the document again. */
   private _showMode(text: string): void {
     if (!this._status.hasAttribute("data-error") && this._status.textContent === this._translate(text)) return;
-    this._setStatus(text);
+    this._writeStatus(text, false);
   }
 
   renderOptions() {
@@ -2066,7 +2137,13 @@ export class SlideCanvas {
     return url ?? "";
   }
 
+  /** Shows a message on the status line. During a change it waits until the change is drawn, which shows the mode. */
   private _setStatus(text: string, error = false): void {
+    if (this._store.busy) this._afterCommit(() => this._writeStatus(text, error));
+    else this._writeStatus(text, error);
+  }
+
+  private _writeStatus(text: string, error: boolean): void {
     this._status.textContent = this._translate(text);
     this._status.toggleAttribute("data-error", error);
   }
@@ -2129,13 +2206,11 @@ export class SlideCanvas {
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (this._editing?.cellId ?? this._cells!.focus));
     const next = cells[index + (e.shiftKey ? -1 : 1)];
-    this.stopEditing();
-    if (!next) {
-      this.select([selected.table.id]);
-      return;
-    }
-    this._cells = { tableId: selected.table.id, anchor: next.id, focus: next.id };
-    this.startEditing(selected.table.id, undefined, next.id);
+    this._batch(() => {
+      this.stopEditing();
+      if (next) this.startEditing(selected.table.id, undefined, next.id);
+      else this.select([selected.table.id]);
+    });
   };
 
   private _onKeyDown = (e: KeyboardEvent): void => {
@@ -2178,8 +2253,7 @@ export class SlideCanvas {
       return true;
     }
     if (e.key === "Escape" && this._cropId) {
-      this._cropId = null;
-      this._render();
+      this.setCropping(null);
       e.preventDefault();
       e.stopPropagation();
       return true;

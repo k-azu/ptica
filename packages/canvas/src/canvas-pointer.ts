@@ -13,6 +13,7 @@ import {
 import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import type { TextEditing } from "@ptica/text-editor";
+import type { CellRange } from "./canvas-state.ts";
 import type { SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
@@ -40,7 +41,7 @@ interface Drag {
   shift?: "add" | "remove";
 }
 
-/** ポインター操作が使う SlideCanvas の内部。選択と表のセルの選択だけを書き換える。 */
+/** ポインター操作が使う SlideCanvas の内部。The selection changes only through select and selectCells. */
 export interface PointerHost {
   adjustments: ShapeAdjustments | undefined;
   readonly doc: Document;
@@ -63,16 +64,17 @@ export interface PointerHost {
   readonly formatBrush: "once" | "sticky" | null;
   readonly customInteractionId: string | null;
   readonly cropId: string | null;
-  selection: string[];
-  cells: { tableId: string; anchor: string; focus: string } | null;
+  readonly selection: readonly string[];
+  readonly cells: CellRange | null;
+  select(ids: readonly string[]): void;
+  selectCells(range: CellRange | null): void;
   emuPerPx(): number;
   point(e: PointerEvent): { x: number; y: number };
   hit(target: EventTarget | null): string | undefined;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
   dragGrid(): { gridSpacing?: number };
   openLink(url: string): void;
-  render(orderOnly?: boolean): void;
-  cancelDrawing(): void;
+  render(): void;
 }
 
 export class CanvasPointer {
@@ -86,7 +88,7 @@ export class CanvasPointer {
     end?: "start" | "end";
   } | null = null;
   cellDrag: { pointerId: number; tableId: string; x: number; y: number } | null = null;
-  marquee: { pointerId: number; start: { x: number; y: number }; initial: string[]; original: string[] } | null = null;
+  marquee: { pointerId: number; start: { x: number; y: number }; initial: readonly string[]; original: readonly string[] } | null = null;
   marqueeBox: HTMLElement | undefined;
   private readonly _c: SlideCanvas;
   private readonly _h: PointerHost;
@@ -191,10 +193,12 @@ export class CanvasPointer {
       return;
     }
     if (cellId && !e.altKey && locateElement(this._c.editor.deck, id)?.element.type === "table") {
-      this._h.cells = { tableId: id, anchor: e.shiftKey && this._h.cells?.tableId === id ? this._h.cells.anchor : cellId, focus: cellId };
-      this._h.selection = [id];
       this.cellDrag = { pointerId: e.pointerId, tableId: id, x: e.clientX, y: e.clientY };
-      this._h.render();
+      this._h.selectCells({
+        tableId: id,
+        anchor: e.shiftKey && this._h.cells?.tableId === id ? this._h.cells.anchor : cellId,
+        focus: cellId,
+      });
       this._h.canvasElement.setPointerCapture?.(e.pointerId);
       return;
     }
@@ -284,10 +288,8 @@ export class CanvasPointer {
     if (cells && cells.pointerId === e.pointerId) {
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
       const node = this._h.doc.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".cx-cell");
-      if (node?.parentElement?.dataset.elementId === cells.tableId && this._h.cells && this._h.cells.focus !== node.dataset.cellId) {
-        this._h.cells.focus = node.dataset.cellId!;
-        this._h.render();
-      }
+      if (node?.parentElement?.dataset.elementId === cells.tableId && this._h.cells && this._h.cells.focus !== node.dataset.cellId)
+        this._h.selectCells({ ...this._h.cells, focus: node.dataset.cellId! });
       e.preventDefault();
       return;
     }
@@ -541,11 +543,12 @@ export class CanvasPointer {
     );
   };
 
+  /** Ends a drag without its change. Drawing is not a drag and goes on. */
   cancel(): void {
-    this._h.cancelDrawing();
     if (this.marquee) {
-      this._h.selection = this.marquee.original;
+      const original = this.marquee.original;
       this.marquee = null;
+      this._h.select(original);
     }
     this.handleDrag?.session.cancel();
     this.drag?.session.cancel();
