@@ -1,7 +1,8 @@
-// 提案（LLMなどが古い版をもとに作った操作列）を、その後に確定した操作の上に載せ直す。
+// Rebases a proposal, a list of operations written for an earlier version, onto the operations committed since.
+// docs/proposals.md specifies what rebasing promises and lists where this file still differs from it.
 //
-// 方針は保守的にする。同じ対象を同時に変えた場合は自動で解決せず、競合として返す。
-// 提案は承認制なので、競合はユーザーに見せて判断してもらう。
+// Changes made on both sides are not resolved automatically but returned as conflicts. A proposal needs approval, so
+// the user sees the conflict and decides.
 
 import { applyOperation, OperationError } from "./apply.ts";
 import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "./asset-references.ts";
