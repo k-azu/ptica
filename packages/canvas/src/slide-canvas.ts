@@ -203,6 +203,11 @@ export class SlideCanvas {
   private _options: SlideCanvasOptions;
   private _editor: Editor;
   private _documentGeneration = 0;
+  /**
+   * Identifies the current connection to a document. setDocument and dispose replace it, even when they keep the same
+   * Editor, so that work that started before cannot write into what the canvas shows afterwards.
+   */
+  private _connection: object = {};
   get editor(): Editor {
     return this._editor;
   }
@@ -887,16 +892,22 @@ export class SlideCanvas {
 
   async saveCustomState(id: string): Promise<boolean> {
     if (!this.canExecute("edit")) return false;
-    const element = locateElement(this.editor.deck, id)?.element;
+    const editor = this.editor;
+    const element = locateElement(editor.deck, id)?.element;
     if (element?.type !== "custom") return false;
-    const version = this.editor.version;
+    const version = editor.version;
+    const connection = this._connection;
+    // The capture finishes later. Write it only into the document it was taken from, at the same version.
+    const current = () => this._connection === connection && this.editor === editor;
     try {
       const data = await this._stage.captureCustomData(id);
-      if (this.editor.version !== version || !this.canExecute("edit")) throw new Error("状態の取得中に文書が更新されました");
+      if (!current()) return false;
+      if (editor.version !== version || !this.canExecute("edit")) throw new Error("状態の取得中に文書が更新されました");
       if (sameJson(data, element.data)) return true;
       return this.execute([{ type: "setCustomData", elementId: id, dataVersion: element.dataVersion, data }], "グラフの表示状態を保存");
     } catch (error) {
-      this._setStatus(String(error), true);
+      // A failure of work for a document that is no longer shown says nothing about the current one.
+      if (current()) this._setStatus(String(error), true);
       return false;
     }
   }
@@ -1404,6 +1415,7 @@ export class SlideCanvas {
     }
     this._pointer.cancel();
     this._unsubscribe();
+    this._connection = {};
     this._editor = editor;
     this._unsubscribe = editor.subscribe((event) => {
       this._documentChanged(event);
@@ -1465,6 +1477,7 @@ export class SlideCanvas {
     this._editingHost = undefined;
     this._editingText = undefined;
     this._documentGeneration++;
+    this._connection = {};
     this._plugins?.dispose();
     this._pointer.onPointerCancel();
     this._root.removeEventListener("keydown", this._onPluginKeyDown, true);
