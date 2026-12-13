@@ -74,7 +74,9 @@ describe("assets", () => {
 describe("groups", () => {
   function setup() {
     const deck = createEmptyDeck();
-    deck.slides.push(createSlide("s1", [createGroup("g", [shape("a"), createGroup("h", [shape("b"), shape("c")])]), shape("x")]));
+    deck.slides.push(
+      createSlide("s1", [createGroup("g", [shape("a"), createGroup("h", [shape("b"), shape("c")])]), shape("x"), shape("y")]),
+    );
     deck.slides.push(createSlide("s2"));
     return new Editor(deck);
   }
@@ -93,10 +95,10 @@ describe("groups", () => {
     }
   });
 
-  it("puts an element into a group that a human reordered on the same slide", () => {
+  it("puts an element into a group that a human moved to the front on the same slide", () => {
     for (const operations of into("h")) {
       const editor = setup();
-      commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 1 }]);
+      commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 2 }]);
       const { proposal } = propose(editor, operations);
       expect(proposal.conflicts).toEqual([]);
       expect(editor.accept(proposal).ok).toBe(true);

@@ -3,7 +3,7 @@
 //
 // One rule decides: a proposal conflicts when it changes a target that was changed concurrently, unless both made it
 // the same. rebase/targets.ts lists the targets: elements, slides, settings of the deck, assets, sections and the
-// order of each list of siblings. Only values decide. The concurrent operations are undone to recover the proposal's
+// order of each list of siblings. Moving an element or a slide among its siblings changes it. Only values decide. The concurrent operations are undone to recover the proposal's
 // version and are not read otherwise, so two histories that end in the same document rebase a proposal alike.
 //
 // A conflict is not resolved. The proposal is not accepted, and its author makes a new one from the latest version.
@@ -12,7 +12,7 @@ import { type ApplyResult, applyOperation, locateElement, OperationError } from 
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
 import { place } from "./rebase/place.ts";
-import { changed, dependencies, describe, type Index, index, same, sameOrder, type Target } from "./rebase/targets.ts";
+import { changed, dependencies, describe, differs, type Index, index, same, sameOrder, samePlace, type Target } from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -85,7 +85,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   const own = changed(b, p);
   // The operation that last changed a target in the proposal.
   const changedBy = (target: Target) => {
-    for (let i = steps.length; i > 0; i--) if (!same(target, proposed[i - 1]!, proposed[i]!)) return i - 1;
+    for (let i = steps.length; i > 0; i--) if (differs(target, proposed[i - 1]!, proposed[i]!)) return i - 1;
     return steps.length - 1;
   };
   const deleted = (target: Target) => !l.holders.has(target) && !target.startsWith("order:");
@@ -96,7 +96,8 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     message,
   });
   const agree = (target: Target, x: Index, y: Index) => (target.startsWith("order:") ? sameOrder(target, b, x, y) : same(target, x, y));
-  const both = [...own].filter((target) => human.has(target) && !agree(target, l, p));
+  // Both sides made a target alike when it has the same value, and the same place among the siblings both have.
+  const both = [...own].filter((target) => human.has(target) && !(agree(target, l, p) && samePlace(target, l, p)));
   if (both.length) {
     const conflicts = both.map((target) =>
       conflict(target, changedBy(target), `${sentence(describe(target, b))} was ${deleted(target) ? "deleted" : "changed"} concurrently.`),

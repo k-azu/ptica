@@ -10,7 +10,8 @@
 //   - A slide, with its own properties such as its background, notes and flow layout, but not its elements.
 //   - Each setting of the deck, such as its theme or page numbering. An asset. A section.
 //   - The order of the slides, and the order of the elements in each slide or group. It changes when two of its
-//     members change places, not when a member is added or removed.
+//     members change places, not when a member is added or removed. The members that changed place change too: the
+//     fewest that leave the others in their order, and of two that swap places, both.
 // - Changed: a target whose value differs between the base version and another document. Values are compared, not
 //   operations, so a change that was undone does not count.
 //
@@ -190,6 +191,20 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
     // The images an element shows are part of it.
     ["an element whose image was replaced", () => [rename("b", "Proposed")], () => replacedImage],
     ["the order of the elements in a slide", () => [move("a", "s", 4)], () => [move("b", "s", 4)]],
+    // Moving an element among its siblings, such as bringing it to the front, changes it.
+    ["an element that a person brought to the front", () => [{ type: "deleteElement", elementId: "a" }], () => [move("a", "s", 4)]],
+    ["an element that the proposal brought to the front", () => [move("a", "s", 4)], () => [rename("a", "Edited")]],
+    ["either of two elements that a person swapped", () => [{ type: "deleteElement", elementId: "a" }], () => [move("b", "s", 0)]],
+    [
+      "an element that both moved to another slide, in different places there",
+      () => [move("a", "s2", 0), { type: "insertElement", slideId: "s2", parentId: null, index: 0, element: shape("p") }],
+      () => [{ type: "insertElement", slideId: "s2", parentId: null, index: 0, element: shape("p") }, move("a", "s2", 1)],
+    ],
+    [
+      "a slide that a person moved",
+      () => [{ type: "setSlideProps", slideId: "s", props: { notes: "Say hello" } }],
+      () => [{ type: "moveSlide", slideId: "s2", index: 0 }],
+    ],
   ])("conflicts on %s", (_, proposal, concurrent) => {
     const editor = new Editor(arranged());
     expect(codes(stale(editor, proposal(editor.deck), concurrent(editor.deck)))).toEqual(["concurrent-edit"]);
@@ -205,6 +220,7 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
 
   it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
     ["changes an element that was deleted", (d) => moveBy(d, ["a"], 10, 0), () => [{ type: "deleteElement", elementId: "a" }]],
+    ["brings an element to the front that was deleted", () => [move("a", "s", 4)], () => [{ type: "deleteElement", elementId: "a" }]],
     [
       "puts an element into a group that was deleted",
       () => [{ type: "insertElement", slideId: "s", parentId: "g", index: 0, element: shape("new") }],
@@ -256,8 +272,8 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
 describe("3. Otherwise it merges, and the accepted document has the changes of both sides", () => {
   it.each<[string, (deck: Deck) => Operation[], (deck: Deck) => Operation[]]>([
     ["changes different elements", () => [fill("a", "FF0000")], (d) => moveBy(d, ["b"], 0, 10)],
-    ["changes an element in a slide whose elements a person reordered", () => [fill("a", "FF0000")], () => [move("b", "s", 0)]],
-    ["reorders the elements of a slide where a person changed an element", () => [move("b", "s", 0)], () => [fill("a", "FF0000")]],
+    ["changes an element in a slide whose elements a person reordered", () => [fill("a", "FF0000")], () => [move("tbl", "s", 0)]],
+    ["reorders the elements of a slide where a person changed an element", () => [move("tbl", "s", 0)], () => [fill("a", "FF0000")]],
     [
       "adds an element to a slide that a person added another element to",
       () => [{ type: "insertElement", slideId: "s", parentId: null, index: 0, element: shape("p") }],
@@ -319,6 +335,7 @@ describe("3. Otherwise it merges, and the accepted document has the changes of b
   it("merges a change that both sides made alike", () => {
     const editor = new Editor(sampleDeck());
     expect(editor.accept(stale(editor, [rename("a", "Same")], [rename("a", "Same")])).ok).toBe(true);
+    expect(editor.accept(stale(editor, [move("a", "s2", 0)], [move("a", "s2", 0)])).ok).toBe(true);
     expect(editor.accept(stale(editor, [{ type: "deleteElement", elementId: "b" }], [{ type: "deleteElement", elementId: "b" }])).ok).toBe(
       true,
     );
@@ -399,7 +416,8 @@ describe("6. Only the values of the document decide", () => {
   it.each<[string, ((editor: Editor) => void)[], (deck: Deck) => Operation[], boolean]>([
     // Grouping a with t and ungrouping them leaves a after b, as moving it there does.
     ["moves an element to the end", [regroup, run(() => [move("a", "s", 1)])], () => [move("a", "s", 4)], false],
-    ["changes an element", [regroup, run(() => [move("a", "s", 1)])], () => [fill("a", "FF0000")], true],
+    ["changes the element that moved", [regroup, run(() => [move("a", "s", 1)])], () => [fill("a", "FF0000")], false],
+    ["changes an element that did not move", [regroup, run(() => [move("a", "s", 1)])], () => [fill("tbl", "FF0000")], true],
     [
       "edits the text of another element",
       [

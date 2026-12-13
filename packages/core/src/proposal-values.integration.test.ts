@@ -364,15 +364,44 @@ function sharedOrder(a: readonly string[], b: readonly string[]): string[] {
   return a.filter((id) => other.has(id));
 }
 
+/** The length of a longest common subsequence. */
+function common(x: readonly string[], y: readonly string[]): number {
+  let row = new Array<number>(y.length + 1).fill(0);
+  for (const a of x) {
+    const next = [0];
+    for (const [j, b] of y.entries()) next.push(a === b ? row[j]! + 1 : Math.max(row[j + 1]!, next[j]!));
+    row = next;
+  }
+  return row[y.length]!;
+}
+
+/** The members that changed place between two orders of the same members: those that some longest common subsequence leaves out. */
+function movedMembers(before: readonly string[], after: readonly string[]): string[] {
+  const longest = common(before, after);
+  const without = (list: readonly string[], id: string) => list.filter((member) => member !== id);
+  return before.filter((id) => common(without(before, id), without(after, id)) === longest);
+}
+
+/** Adds a moved key for each slide or element that changed place among its siblings between two documents. */
+function addMoves(keys: Set<string>, before: Deck, after: Deck): Set<string> {
+  const after_ = lists(after);
+  for (const [owner, list] of lists(before)) {
+    const other = after_.get(owner);
+    if (other) for (const id of movedMembers(sharedOrder(list, other), sharedOrder(other, list))) keys.add(`${id}\0moved`);
+  }
+  return keys;
+}
+
 /**
- * What an accepted proposal got wrong. An element, a slide and an asset are each one target: when both sides changed
- * one, they must have made every change alike. A value that one side changed keeps that side's value. The order of a
- * list is a target too: when both sides changed the order of the members they all have, they must agree.
+ * What an accepted proposal got wrong. An element, a slide and an asset are each one target, and moving an element or
+ * a slide among its siblings changes it: when both sides changed one, they must have made every change alike. A value
+ * that one side changed keeps that side's value. The order of a list is a target too: when both sides changed the
+ * order of the members they all have, they must agree.
  */
 function violations(base: Deck, current: Deck, proposed: Deck, merged: Deck): string[] {
   const [b, c, p, m] = [base, current, proposed, merged].map(values) as [Map<string, unknown>, ...Map<string, unknown>[]];
-  const human = changes(b, c!);
-  const own = changes(b, p!);
+  const human = addMoves(changes(b, c!), base, current);
+  const own = addMoves(changes(b, p!), base, proposed);
   const holder = (key: string) => key.split("\0")[0]!;
   const humanHolders = new Set([...human].map(holder));
   const ownHolders = new Set([...own].map(holder));
@@ -385,6 +414,14 @@ function violations(base: Deck, current: Deck, proposed: Deck, merged: Deck): st
     if (!isDeepStrictEqual(m!.get(key), side.get(key))) out.push(`lost ${name}`);
   }
   const [lb, lc, lp, lm] = [base, current, proposed, merged].map(lists);
+  // A member that both changed must also have the same place among the siblings both sides have.
+  for (const [owner, hl] of lc!) {
+    const pl = lp!.get(owner);
+    if (!pl) continue;
+    for (const id of movedMembers(sharedOrder(hl, pl), sharedOrder(pl, hl)))
+      if (humanHolders.has(id) && ownHolders.has(id))
+        out.push(`both changed ${id}, differently in its place among ${owner || "the slides"}`);
+  }
   for (const [owner, list] of lb!) {
     const [hl, pl, ml] = [lc!.get(owner), lp!.get(owner), lm!.get(owner)];
     if (!hl || !pl || !ml) continue;

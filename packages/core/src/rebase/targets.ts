@@ -12,6 +12,7 @@ import { sameJson } from "../snapshot.ts";
  * - asset:ID and section:ID;
  * - order:ID, the order of the slides (order:) or of the children of a slide or group. It changes only when two
  *   members that both versions have change places, so adding or removing a member does not change it.
+ * A slide or an element that changes place among its siblings changes too, as moved() decides.
  */
 export type Target = string;
 
@@ -104,12 +105,60 @@ export function sameOrder(target: Target, base: Index, a: Index, b: Index): bool
   return sameJson(x, y);
 }
 
-/** The targets whose values differ between two documents. */
+/**
+ * The members that changed place between two orders of the same members: those outside a longest sequence that keeps
+ * its order. Of two members that swap places, both moved.
+ */
+export function moved(before: readonly string[], after: readonly string[]): string[] {
+  const at = new Map(before.map((id, i) => [id, i]));
+  const positions = after.map((id) => at.get(id)!);
+  const n = positions.length;
+  // The longest increasing runs of positions that end and that start at each member.
+  const ending = positions.map(() => 1);
+  const starting = positions.map(() => 1);
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < i; j++) if (positions[j]! < positions[i]!) ending[i] = Math.max(ending[i]!, ending[j]! + 1);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = i + 1; j < n; j++) if (positions[i]! < positions[j]!) starting[i] = Math.max(starting[i]!, starting[j]! + 1);
+  const longest = Math.max(0, ...ending);
+  // A member stays in place when every longest run holds it: it is in one, and no other member of one takes its rank.
+  const ranks = new Map<number, number>();
+  for (let i = 0; i < n; i++) if (ending[i]! + starting[i]! - 1 === longest) ranks.set(ending[i]!, (ranks.get(ending[i]!) ?? 0) + 1);
+  return after.filter((_, i) => ending[i]! + starting[i]! - 1 !== longest || ranks.get(ending[i]!)! > 1);
+}
+
+/** The targets whose values differ between two documents, with the slides and elements that changed place. */
 export function changed(before: Index, after: Index): Set<Target> {
   const out = new Set<Target>();
   for (const target of new Set([...before.holders.keys(), ...after.holders.keys(), ...before.orders.keys(), ...after.orders.keys()]))
     if (!same(target, before, after)) out.add(target);
+  for (const target of [...out].filter((target) => target.startsWith("order:"))) {
+    const [x, y] = shared(target, before, after);
+    for (const id of moved(x!, y!)) out.add(target === "order:" ? `slide:${id}` : `element:${id}`);
+  }
   return out;
+}
+
+/**
+ * Whether a slide or an element keeps its place among the siblings that two documents both have, as moved() decides.
+ * Two sides that moved it into the same list agree only when they put it in the same place there.
+ */
+export function samePlace(target: Target, a: Index, b: Index): boolean {
+  const { kind, id } = parse(target);
+  if (kind !== "slide" && kind !== "element") return true;
+  const [x, y] = shared(kind === "slide" ? "order:" : `order:${a.holders.get(target)?.owner}`, a, b);
+  return sameJson(x, y) || !moved(x!, y!).includes(id);
+}
+
+/** Whether a target changed between two documents, counting a slide or an element that changed place. */
+export function differs(target: Target, a: Index, b: Index): boolean {
+  if (!same(target, a, b)) return true;
+  const { kind, id } = parse(target);
+  if (kind !== "slide" && kind !== "element") return false;
+  const order = kind === "slide" ? "order:" : `order:${a.holders.get(target)?.owner}`;
+  if (same(order, a, b)) return false;
+  const [x, y] = shared(order, a, b);
+  return moved(x!, y!).includes(id);
 }
 
 /**
