@@ -4,12 +4,15 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   applyOperation,
+  changeTableAxis,
   createEmptyDeck,
   createFrame,
   createGroup,
+  createImage,
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextRun,
   type Deck,
@@ -17,7 +20,9 @@ import {
   insertText,
   moveBy,
   type Operation,
+  resizeTableAxis,
   type SlideElement,
+  setTableCellProps,
 } from "./index.ts";
 
 function rng(seed: number) {
@@ -145,7 +150,7 @@ function randomEdit(deck: Deck, rand: () => number, prefix: string): Operation[]
     }
     case 6: {
       const target = groups.length ? pick(groups).element : undefined;
-      if (target?.type !== "group") return [];
+      if (target?.type !== "group" || !target.children.length) return [];
       const children = structuredClone(target.children);
       const child = Math.floor(rand() * children.length);
       children[child] = { ...children[child]!, name: id() };
@@ -234,5 +239,120 @@ describe("stale proposals and concurrent human edits", () => {
     // Both outcomes must occur for the seed to exercise anything.
     expect(accepted).toBeGreaterThan(0);
     expect(conflicted).toBeGreaterThan(0);
+  });
+});
+
+function tableDeck() {
+  const deck = createEmptyDeck();
+  for (const id of ["original", "replacement", "spare"])
+    deck.assets.push({ id, kind: "image", mimeType: "image/png", uri: `asset:${id}`, pixelWidth: 100, pixelHeight: 100 });
+  const photo = createImage("photo", "original", createFrame(0, 0, 100000, 100000));
+  deck.slides.push(
+    createSlide("s", [createTable("t", createFrame(0, 0, 2000000, 1000000), 2, 2), createGroup("outer", [createGroup("inner", [photo])])]),
+    createSlide("other"),
+  );
+  return deck;
+}
+
+describe("concurrent table, metadata and image edits", () => {
+  const swap: Operation = { type: "setElementProps", elementId: "photo", props: { assetId: "replacement" } };
+  const move: Operation = { type: "moveElement", elementId: "outer", parentId: null, slideId: "other", index: 0 };
+  const cellMetadata: Operation = {
+    type: "setMetadata",
+    target: { kind: "tableCell", elementId: "t", cellId: "t.r0c0" },
+    metadata: { source: "import" },
+  };
+
+  // Split independent edits between a proposal and several human transactions. The result must match
+  // committing the proposal first and then applying the human edits without running rebase.
+  it.each(Array.from({ length: 32 }, (_, i) => i + 1))("preserves both sides and exact history (seed %i)", (seed) => {
+    const rand = rng(seed);
+    const deck = tableDeck();
+    const operations: Operation[] = [
+      ...resizeTableAxis(deck, "t", "row", 0, 650000),
+      ...resizeTableAxis(deck, "t", "column", 1, 1400000),
+      ...insertText(deck, "t", 0, "First", "t.r0c0"),
+      ...insertText(deck, "t", 0, "Last", "t.r1c1"),
+      cellMetadata,
+      { type: "setMetadata", target: { kind: "tableRow", elementId: "t", rowId: "t.row0" }, metadata: { header: true } },
+      { type: "setMetadata", target: { kind: "tableColumn", elementId: "t", columnId: "t.col1" }, metadata: { unit: "kg" } },
+      { type: "setMetadata", target: { kind: "element", elementId: "photo" }, metadata: { credit: "Team" } },
+      swap,
+      move,
+      { type: "deleteAsset", assetId: "spare" },
+    ];
+    for (let i = operations.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [operations[i], operations[j]] = [operations[j]!, operations[i]!];
+    }
+    const human = operations.splice(2 + Math.floor(rand() * (operations.length - 3)));
+    const expected = new Editor(deck);
+    expect(expected.transact({ operations }).ok).toBe(true);
+    expect(expected.transact({ operations: human }).ok).toBe(true);
+
+    const editor = new Editor(deck);
+    const pending = editor.propose({ baseVersion: 0, operations });
+    expect(pending.preview).not.toBeNull();
+    for (const op of human) expect(editor.transact({ operations: [op], origin: "user" }).ok).toBe(true);
+    const before = editor.deck;
+    expect(editor.accept(pending).ok).toBe(true);
+    expect(editor.deck).toStrictEqual(expected.deck);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(before);
+    expect(editor.redo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(expected.deck);
+  });
+
+  const deck = tableDeck();
+  const remove: Operation[] = [{ type: "deleteAsset", assetId: "replacement" }];
+  const fill = setTableCellProps(deck, "t", "t.r1c1", {
+    fill: { kind: "image", assetId: "replacement", crop: { left: 0, right: 0, top: 0, bottom: 0 } },
+  });
+  const replaceGroup: Operation[] = [
+    {
+      type: "setElementProps",
+      elementId: "outer",
+      props: { children: [createGroup("inner", [createImage("photo", "replacement", createFrame(0, 0, 100000, 100000))])] },
+    },
+  ];
+  const conflicts: [string, Operation[], Operation[]][] = [
+    ["cell replacement and metadata", fill, [cellMetadata]],
+    ["cell replacement and text", fill, insertText(deck, "t", 0, "Title", "t.r0c0")],
+    ["row deletion and cell metadata", changeTableAxis(deck, "t", "row", 0, "delete"), [cellMetadata]],
+    ["column insertion and cell text", changeTableAxis(deck, "t", "column", 0, "insert"), insertText(deck, "t", 0, "Title", "t.r0c0")],
+    ["nested replacement and group move", replaceGroup, [move]],
+    [
+      "nested replacement and child metadata",
+      replaceGroup,
+      [{ type: "setMetadata", target: { kind: "element", elementId: "photo" }, metadata: { credit: "Team" } }],
+    ],
+    ["asset deletion and nested image", remove, replaceGroup],
+    ["asset deletion and image replacement", remove, [swap]],
+    ["asset deletion and cell fill", remove, fill],
+  ];
+  it.each(conflicts)("rejects both orders atomically for %s", (_, a, b) => {
+    for (const [human, proposed] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const editor = new Editor(deck);
+      const base = editor.deck;
+      const input = {
+        baseVersion: 0,
+        operations: [{ type: "setMetadata" as const, target: { kind: "deck" as const }, metadata: { reviewed: true } }, ...proposed],
+      };
+      const pending = editor.propose(input);
+      expect(pending.preview).not.toBeNull();
+      expect(editor.transact({ operations: human }).ok).toBe(true);
+      const before = editor.deck;
+      const rebased = editor.propose(input);
+      expect(rebased.errors).toEqual([]);
+      expect(rebased.conflicts).toContainEqual(expect.objectContaining({ index: 1 }));
+      expect(editor.accept(pending).ok).toBe(false);
+      expect(editor.deck).toBe(before);
+      expect(editor.version).toBe(1);
+      expect(editor.undo()?.ok).toBe(true);
+      expect(editor.deck).toStrictEqual(base);
+    }
   });
 });
