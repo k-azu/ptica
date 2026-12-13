@@ -93,13 +93,28 @@ describe("groups", () => {
     }
   });
 
-  it("puts an element into a group that a human reordered on the same slide", () => {
+  it("puts an element into a group after a human moved the group past other siblings", () => {
     for (const operations of into("h")) {
-      const editor = setup();
-      commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 1 }]);
+      const deck = setup().deck;
+      const editor = new Editor({
+        ...deck,
+        slides: deck.slides.map((s) => (s.id === "s1" ? { ...s, elements: [...s.elements, shape("y")] } : s)),
+      });
+      commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 2 }]);
       const { proposal } = propose(editor, operations);
       expect(proposal.conflicts).toEqual([]);
       expect(editor.accept(proposal).ok).toBe(true);
     }
+  });
+
+  // Of two swapped siblings, values cannot say which one moved, so x may have moved.
+  it("conflicts when a proposal moves an element out of a list where it swapped places with a sibling", () => {
+    const editor = setup();
+    commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 1 }]);
+    expect(propose(editor, into("h")[1]!).codes).toEqual(["concurrent-edit"]);
+    const other = setup();
+    commit(other, [{ type: "moveElement", elementId: "g", slideId: "s1", parentId: null, index: 1 }]);
+    const { proposal } = propose(other, into("h")[0]!);
+    expect(proposal.conflicts).toEqual([]);
   });
 });

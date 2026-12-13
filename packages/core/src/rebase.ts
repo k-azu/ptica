@@ -7,12 +7,13 @@
 import { type ApplyResult, applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
-import { differences, shows } from "./rebase/differences.ts";
+import { elementIds } from "./element-traits.ts";
+import { conservativeRules } from "./rebase/conservative.ts";
+import { differences } from "./rebase/differences.ts";
 import { checkWrites } from "./rebase/effects.ts";
-import { place } from "./rebase/order.ts";
+import { placeConflict, placer } from "./rebase/order.ts";
 import { references, usesAsset } from "./rebase/references.ts";
-import { structure } from "./rebase/structure.ts";
-import { remainingTextEdits, textTransform } from "./rebase/text.ts";
+import { textTransform } from "./rebase/text.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -37,9 +38,35 @@ function rewind(current: Deck, history: CommittedOperation[]): Deck {
   return deck;
 }
 
+/** The slides and elements whose place each operation of the proposal sets, by the index of the last one. */
+function placedBy(proposal: readonly Operation[]) {
+  const placed = new Map<string, number>();
+  for (const [index, op] of proposal.entries()) {
+    const ids =
+      op.type === "moveElement" || op.type === "deleteElement"
+        ? [op.elementId]
+        : op.type === "moveSlide" || op.type === "deleteSlide"
+          ? [op.slideId]
+          : op.type === "insertElement"
+            ? [...(op.parentId ? [op.parentId] : [op.slideId]), ...elementIds(op.element)]
+            : op.type === "insertSlide"
+              ? [op.slide.id, ...op.slide.elements.flatMap(elementIds)]
+              : op.type === "setElementProps" && op.props.children
+                ? [op.elementId, ...op.props.children.flatMap(elementIds)]
+                : [];
+    for (const id of ids) placed.set(id, index);
+  }
+  return placed;
+}
+
 /**
  * Throws an OperationError when the concurrent operations cannot be undone on the current document, which means they
  * are not its history.
+ *
+ * Every decision compares values: those of the proposal's version, recovered by undoing the concurrent operations, of
+ * the latest version, and of the documents that the proposal makes from each. The concurrent operations only tell
+ * where text was edited, since values cannot say that, so two histories that end in the same document are rebased
+ * alike.
  *
  * Replay each prefix on two immutable documents. The original operation advances the author's version.
  * Its transformed counterpart advances the current version only if it preserves concurrent changes.
@@ -54,39 +81,45 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     conflicts: [...conflicts, { index, code, message }],
     errors: [],
   });
-  let base: Deck;
+  let start: Deck;
   try {
-    base = rewind(current, concurrent);
+    start = rewind(current, concurrent);
   } catch (error) {
     if (!(error instanceof OperationError)) throw error;
     throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`);
   }
-  if (sameJson(base, current)) return { ok: true, operations: [...proposal] };
-  const differ = differences(base, current, concurrent);
-  const checkReferences = references(differ);
-  const checkStructure = structure(concurrent, differ);
-  const transform = textTransform(remainingTextEdits(concurrent).filter((op) => shows(op, differ)));
-  const operations: Operation[] = [];
-  const agreements: { index: number; holds: (deck: Deck) => boolean }[] = [];
-  const departures = new Map<string, number>();
-  let latest = current;
+  if (sameJson(start, current)) return { ok: true, operations: [...proposal] };
+  // The proposal is wrong by itself, whatever changed since, so this comes before any conflict. Report it as the editor
+  // reports an invalid edit, and do not let an operation act on a target created concurrently with the same ID.
+  const intended: ApplyResult[] = [];
+  let base = start;
   for (const [index, original] of proposal.entries()) {
-    let intended: ApplyResult;
     try {
-      intended = applyOperation(base, original);
+      intended.push(applyOperation(base, original));
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
-      // The proposal is wrong by itself, whatever changed since, so this comes before any conflict. Report it as the
-      // editor reports an invalid edit, and do not let the operation act on a target created concurrently with the
-      // same ID.
       return {
         ok: false,
         conflicts: [],
         errors: [{ severity: "error", code: error.code, message: error.message, path: ["operations", index] }],
       };
     }
+    base = intended[index]!.deck;
+  }
+  const checkReferences = references(differences(start, current));
+  const checkConservative = conservativeRules(start, current);
+  const transform = textTransform(start, current, concurrent);
+  const place = placer(start, current);
+  const operations: Operation[] = [];
+  const agreements: { index: number; holds: (deck: Deck) => boolean }[] = [];
+  const departures = new Map<string, number>();
+  base = start;
+  let latest = current;
+  for (const [index, original] of proposal.entries()) {
     const dependency = checkReferences(original);
     if (dependency) return reject(index, dependency.message, dependency.code);
+    const conservative = checkConservative(original);
+    if (conservative) return reject(index, conservative);
     const mapped = transform(original, index);
     if ("code" in mapped) return { ok: false, conflicts: [...conflicts, mapped], errors: [] };
     const op = place(mapped, base, latest);
@@ -94,20 +127,24 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       return reject(index, `The asset to delete was used concurrently: ${op.assetId}`);
     try {
       const applied = applyOperation(latest, op);
-      const overlap = checkStructure({ op, inverse: applied.inverse });
-      if (overlap) return reject(index, overlap);
       const undo = applied.inverse[0];
       if ((undo?.type === "insertElement" || undo?.type === "moveElement") && undo.parentId) departures.set(undo.parentId, index);
-      const result = checkWrites(original, intended.inverse, applied.inverse);
+      const result = checkWrites(original, intended[index]!.inverse, applied.inverse);
       if (typeof result === "string") conflicts.push({ index, code: "concurrent-edit", message: result });
       else if (result) agreements.push({ index, holds: result });
       operations.push(op);
-      base = intended.deck;
+      base = intended[index]!.deck;
       latest = applied.deck;
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
       return reject(index, `The concurrent changes prevent this edit: ${error.message}`);
     }
+  }
+  const misplaced = placeConflict(start, current, base, latest);
+  if (misplaced) {
+    const placed = placedBy(proposal);
+    const index = Math.max(0, ...misplaced.ids.map((id) => placed.get(id) ?? 0));
+    conflicts.push({ index, code: "concurrent-edit", message: misplaced.message });
   }
   // Two valid edits can remove different children and together empty a group. A later operation
   // may refill or remove the group, so check the final documents, not an intermediate snapshot.

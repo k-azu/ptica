@@ -215,15 +215,15 @@ describe("表のモデルと操作", () => {
     editor.undo();
     expect(editor.deck).toEqual(before);
   });
-  it("別のセルの本文の編集は競合させず、同じセルは範囲を載せ直す。セルの配列の変更と表の削除は競合にする", () => {
+  it("merges text edits in different cells, rebases ranges in the same cell and judges a replaced cell list by value", () => {
     const { editor, table, apply } = setup();
     const [a, b] = table().cells as [TableElement["cells"][number], TableElement["cells"][number]];
     apply([...setPlainText(editor.deck, "t", "あいう", a.id), ...setPlainText(editor.deck, "t", "かき", b.id)]);
     const base = editor.version;
-    // ユーザーがセルaの先頭に入力し、行高の自動拡張も起きた。
+    // A person typed at the start of cell a, and the row grew to fit.
     apply([{ type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("前")])] }]);
     apply(resizeTableAxis(editor.deck, "t", "row", 0, table().rows.map((r) => r.height)[0]! + 1000));
-    // 行高の調整はセルの配列を書き換えない。
+    // Resizing a row does not rewrite the cell list.
     expect(resizeTableAxis(editor.deck, "t", "row", 0, table().rows.map((r) => r.height)[0]! + 1)[0]).not.toHaveProperty("props.cells");
     const proposal = editor.propose({
       baseVersion: base,
@@ -237,18 +237,26 @@ describe("表のモデルと操作", () => {
     expect(plain(table(), 0, 0)).toBe("前あいう後");
     expect(plain(table(), 0, 1)).toBe("くけこ");
 
+    // A person who sets the fill of cell b through the cell list changes only that cell.
     const versionBeforeFill = editor.version;
     apply(setTableCellProps(editor.deck, "t", b.id, { fill: { kind: "none" } }));
-    const stale = editor.propose({
+    const typing = editor.propose({
       baseVersion: versionBeforeFill,
       operations: [
         { type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("x")])] },
       ],
     });
-    expect(stale.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
+    expect(editor.accept(typing).ok).toBe(true);
+    expect(plain(table(), 0, 0)).toBe("x前あいう後");
+    expect(table().cells.find((cell) => cell.id === b.id)!.fill).toEqual({ kind: "none" });
 
+    // A stale proposal that replaces the cell list would overwrite the text a person typed since.
     const versionBeforeTyping = editor.version;
+    const fill = setTableCellProps(editor.deck, "t", b.id, { fill: { kind: "solid", color: { kind: "theme", value: "accent1" } } });
     apply([{ type: "replaceText", elementId: "t", cellId: a.id, from: 0, to: 0, paragraphs: [createParagraph([createTextRun("y")])] }]);
+    expect(editor.propose({ baseVersion: versionBeforeTyping, operations: fill }).conflicts.map((c) => c.code)).toEqual([
+      "concurrent-edit",
+    ]);
     const remove = editor.propose({ baseVersion: versionBeforeTyping, operations: [{ type: "deleteElement", elementId: "t" }] });
     expect(remove.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
   });

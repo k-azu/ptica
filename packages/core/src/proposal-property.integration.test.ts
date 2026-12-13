@@ -222,8 +222,10 @@ describe("stale proposals and concurrent human edits", () => {
         isDeepStrictEqual(value(views.merged, `${id}\0place`), value(views.current, `${id}\0place`));
       for (const key of human) {
         const [id, prop] = key.split("\0") as [string, string];
-        // Text edits at different places in the same text merge, so otherwise a change both sides made must conflict.
-        if (proposed.has(key)) expect(prop === "text" || movedOut(id, prop), `both sides changed ${id}.${prop}`).toBe(true);
+        // Text edits at different places in the same text merge, and so do changes to the same value. Otherwise a change
+        // both sides made must conflict.
+        const agreed = [views.proposed, views.merged].every((view) => isDeepStrictEqual(value(view, key), value(views.current, key)));
+        if (proposed.has(key)) expect(prop === "text" || agreed || movedOut(id, prop), `both sides changed ${id}.${prop}`).toBe(true);
         else expect(value(views.merged, key), `lost human change ${id}.${prop}`).toEqual(value(views.current, key));
       }
       for (const key of proposed) {
@@ -316,43 +318,57 @@ describe("concurrent table, metadata and image edits", () => {
     },
   ];
   const conflicts: [string, Operation[], Operation[]][] = [
-    ["cell replacement and metadata", fill, [cellMetadata]],
-    ["cell replacement and text", fill, insertText(deck, "t", 0, "Title", "t.r0c0")],
     ["row deletion and cell metadata", changeTableAxis(deck, "t", "row", 0, "delete"), [cellMetadata]],
     ["column insertion and cell text", changeTableAxis(deck, "t", "column", 0, "insert"), insertText(deck, "t", 0, "Title", "t.r0c0")],
+    ["asset deletion and nested image", remove, replaceGroup],
+    ["asset deletion and image replacement", remove, [swap]],
+    ["asset deletion and cell fill", remove, fill],
+  ];
+  // A replaced list holds every cell or descendant, so a stale proposal that replaces it conflicts with any change to the
+  // table or group. A person's replacement is a concurrent change like any other, judged by the values it changed.
+  const replacements: [string, Operation[], Operation[]][] = [
+    ["cell replacement and metadata", fill, [cellMetadata]],
+    ["cell replacement and text", fill, insertText(deck, "t", 0, "Title", "t.r0c0")],
     ["nested replacement and group move", replaceGroup, [move]],
     [
       "nested replacement and child metadata",
       replaceGroup,
       [{ type: "setMetadata", target: { kind: "element", elementId: "photo" }, metadata: { credit: "Team" } }],
     ],
-    ["asset deletion and nested image", remove, replaceGroup],
-    ["asset deletion and image replacement", remove, [swap]],
-    ["asset deletion and cell fill", remove, fill],
   ];
+  const input = (proposed: Operation[]) => ({
+    baseVersion: 0,
+    operations: [{ type: "setMetadata" as const, target: { kind: "deck" as const }, metadata: { reviewed: true } }, ...proposed],
+  });
+  function expectRejected(human: Operation[], proposed: Operation[]) {
+    const editor = new Editor(deck);
+    const base = editor.deck;
+    const pending = editor.propose(input(proposed));
+    expect(pending.preview).not.toBeNull();
+    expect(editor.transact({ operations: human }).ok).toBe(true);
+    const before = editor.deck;
+    const rebased = editor.propose(input(proposed));
+    expect(rebased.errors).toEqual([]);
+    expect(rebased.conflicts).toContainEqual(expect.objectContaining({ index: 1 }));
+    expect(editor.accept(pending).ok).toBe(false);
+    expect(editor.deck).toBe(before);
+    expect(editor.version).toBe(1);
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.deck).toStrictEqual(base);
+  }
   it.each(conflicts)("rejects both orders atomically for %s", (_, a, b) => {
-    for (const [human, proposed] of [
-      [a, b],
-      [b, a],
-    ] as const) {
-      const editor = new Editor(deck);
-      const base = editor.deck;
-      const input = {
-        baseVersion: 0,
-        operations: [{ type: "setMetadata" as const, target: { kind: "deck" as const }, metadata: { reviewed: true } }, ...proposed],
-      };
-      const pending = editor.propose(input);
-      expect(pending.preview).not.toBeNull();
-      expect(editor.transact({ operations: human }).ok).toBe(true);
-      const before = editor.deck;
-      const rebased = editor.propose(input);
-      expect(rebased.errors).toEqual([]);
-      expect(rebased.conflicts).toContainEqual(expect.objectContaining({ index: 1 }));
-      expect(editor.accept(pending).ok).toBe(false);
-      expect(editor.deck).toBe(before);
-      expect(editor.version).toBe(1);
-      expect(editor.undo()?.ok).toBe(true);
-      expect(editor.deck).toStrictEqual(base);
-    }
+    expectRejected(a, b);
+    expectRejected(b, a);
+  });
+  it.each(replacements)("rejects a stale proposal for %s, and merges the other order by value", (_, replacement, edit) => {
+    expectRejected(edit, replacement);
+    const expected = new Editor(deck);
+    expect(expected.transact({ operations: replacement }).ok).toBe(true);
+    expect(expected.transact({ operations: input(edit).operations }).ok).toBe(true);
+    const editor = new Editor(deck);
+    const pending = editor.propose(input(edit));
+    expect(editor.transact({ operations: replacement }).ok).toBe(true);
+    expect(editor.accept(pending).ok).toBe(true);
+    expect(editor.deck).toStrictEqual(expected.deck);
   });
 });

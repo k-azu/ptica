@@ -13,8 +13,9 @@
 //   not writes, so a change that was undone does not count.
 //
 // Each describe block states one promise or rule. it.fails marks where rebase.ts does not keep it yet, so fixing it
-// makes the test fail until it.fails becomes it. proposal-property.integration.test.ts checks promises 1 to 3 on random
-// edits, and the rebase*.test.ts files hold more examples.
+// makes the test fail until it.fails becomes it. proposal-property.integration.test.ts checks promises 1 to 3 and
+// proposal-values.integration.test.ts promises 2, 3 and 6 on random edits, and the rebase*.test.ts files hold more
+// examples.
 import { describe, expect, it } from "vitest";
 import {
   addConnector,
@@ -283,15 +284,16 @@ describe("Conflict rules", () => {
       () => [{ type: "deleteElement", elementId: "a" }],
       "target-deleted",
     ],
-    // An element deleted and inserted again with the same ID is a replacement, which the old offsets cannot address.
+    // An element deleted and inserted again with the same ID is compared by value. Its text changed without edits that
+    // say where, so the proposal's offsets cannot address it.
     [
-      "edits the text of an element that was replaced",
+      "edits the text of an element that was replaced with other text",
       (d) => deleteText(d, "t", 0, 5),
       () => [
         { type: "deleteElement", elementId: "t" },
         { type: "insertElement", slideId: "s", parentId: null, index: 2, element: textBox("Human world") },
       ],
-      "target-deleted",
+      "concurrent-edit",
     ],
     [
       "edits the text of an element whose slide was replaced",
@@ -304,7 +306,7 @@ describe("Conflict rules", () => {
           slide: { ...d.slides[0]!, elements: d.slides[0]!.elements.map((el) => (el.id === "t" ? textBox("Human world") : el)) },
         },
       ],
-      "target-deleted",
+      "concurrent-edit",
     ],
     // Putting an element back would undo its deletion.
     [
@@ -327,6 +329,16 @@ describe("Conflict rules", () => {
       () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
       () => [{ type: "deleteAsset", assetId: "img" }],
       "target-deleted",
+    ],
+    // The proposal chose the image that the asset held.
+    [
+      "uses an asset whose image was replaced",
+      () => [{ type: "setElementProps", elementId: "a", props: { fill: imageFill } }],
+      (d) => [
+        { type: "deleteAsset", assetId: "img" },
+        { type: "insertAsset", index: 0, asset: { ...d.assets[0]!, uri: "memory:other" } },
+      ],
+      "concurrent-edit",
     ],
     [
       "deletes an asset that a concurrent change started to use",
@@ -569,6 +581,17 @@ describe("Errors are not conflicts", () => {
     expect(proposal.errors.map((e) => [e.code, e.path])).toEqual([["invalid-range", ["operations", 0]]]);
   });
 
+  it("reports an invalid operation after an operation that conflicts", () => {
+    const editor = new Editor(sampleDeck());
+    const operations: Operation[] = [
+      rename("a", "Proposed"),
+      { type: "replaceText", elementId: "t", from: 0, to: 99, paragraphs: paragraphs("x") },
+    ];
+    const proposal = stale(editor, operations, [{ type: "deleteElement", elementId: "a" }]);
+    expect(proposal.conflicts).toEqual([]);
+    expect(proposal.errors.map((e) => [e.code, e.path])).toEqual([["invalid-range", ["operations", 1]]]);
+  });
+
   // The author could not have meant an element created after the proposal's version.
   it("reports an operation on an element that the proposal's version lacks, even when one with that ID was added", () => {
     const editor = new Editor(sampleDeck());
@@ -582,6 +605,58 @@ describe("Errors are not conflicts", () => {
     const editor = new Editor(sampleDeck(), { logLimit: 2 });
     for (let i = 0; i < 4; i++) expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) }).ok).toBe(true);
     expect(editor.propose({ baseVersion: 0, operations: [] }).errors.map((e) => e.code)).toEqual(["base-too-old"]);
+  });
+});
+
+// Changed concurrently compares values, so different operations that end in the same document rebase a proposal alike.
+describe("6. Only the values of the document decide", () => {
+  const moveA = (index: number): Operation => ({ type: "moveElement", elementId: "a", slideId: "s", parentId: null, index });
+  const regroup = (editor: Editor) => {
+    expect(editor.transact({ operations: groupElements(editor.deck, ["a", "t"], "new") }).ok).toBe(true);
+    expect(editor.transact({ operations: ungroupElements(editor.deck, ["new"]) }).ok).toBe(true);
+  };
+  const run = (operations: (deck: Deck) => Operation[]) => (editor: Editor) =>
+    expect(editor.transact({ operations: operations(editor.deck) }).ok).toBe(true);
+  const renamed = (editor: Editor) => run(() => [rename("t", "Renamed")])(editor);
+  it.each<[string, ((editor: Editor) => void)[], (deck: Deck) => Operation[], boolean]>([
+    // Grouping a with t and ungrouping them leaves a after b, as moving it there does.
+    ["moves an element to the end", [regroup, run(() => [moveA(1)])], () => [moveA(4)], true],
+    // Deleting an element changes its order with every sibling, and a may have moved.
+    ["deletes an element", [regroup, run(() => [moveA(1)])], () => [{ type: "deleteElement", elementId: "a" }], false],
+    [
+      "edits the text of an element",
+      [
+        renamed,
+        run((d) => [
+          { type: "deleteElement", elementId: "t" },
+          {
+            type: "insertElement",
+            slideId: "s",
+            parentId: null,
+            index: 2,
+            element: { ...locateElement(d, "t")!.element, name: "Renamed" },
+          },
+        ]),
+        (editor) => {
+          run(() => [{ type: "deleteElement", elementId: "t" }])(editor);
+          expect(editor.undo()?.ok).toBe(true);
+          renamed(editor);
+        },
+      ],
+      (d) => deleteText(d, "t", 0, 5),
+      true,
+    ],
+  ])("judges a proposal that %s alike after concurrent changes that end in the same document", (_, histories, proposal, merges) => {
+    const ends: Deck[] = [];
+    for (const history of histories) {
+      const editor = new Editor(sampleDeck());
+      const baseVersion = editor.version;
+      const operations = proposal(editor.deck);
+      history(editor);
+      ends.push(editor.deck);
+      expect(editor.deck).toEqual(ends[0]);
+      expect(editor.propose({ baseVersion, operations }).conflicts.length === 0).toBe(merges);
+    }
   });
 });
 

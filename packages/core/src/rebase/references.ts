@@ -109,11 +109,17 @@ function insertedIds(op: Operation): string[] {
   }
 }
 
-/** Refuses an operation that names or puts back a slide, an element or an asset deleted concurrently. */
+/**
+ * Refuses an operation that names or puts back a slide, an element or an asset deleted concurrently, or that starts to
+ * use an asset whose value changed concurrently, since the proposal chose the image that the asset held before.
+ */
 export function references(differ: Differences) {
   return (op: Operation) => {
-    const id = [...referencedIds(op), ...insertedIds(op)].find(differ.deleted);
-    return id === undefined ? undefined : { code: "target-deleted" as const, message: `The target was deleted: ${id}` };
+    const deleted = [...referencedIds(op), ...insertedIds(op)].find(differ.deleted);
+    if (deleted !== undefined) return { code: "target-deleted" as const, message: `The target was deleted: ${deleted}` };
+    const changed = assetReferences(op).find(differ.changedAsset);
+    if (changed !== undefined) return { code: "concurrent-edit" as const, message: `The asset was changed concurrently: ${changed}` };
+    return undefined;
   };
 }
 
