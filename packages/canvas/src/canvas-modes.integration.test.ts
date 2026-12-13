@@ -390,3 +390,23 @@ describe("notifications", () => {
     expect([canvas.state.slideId, canvas.selection]).toEqual(["B", ["u"]]);
   });
 });
+
+describe("pointer gestures", () => {
+  const pointer = (type: string, target: Element, x: number) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
+
+  it("leaves nothing of a cancelled drag on the slide, also when only the slide order changed elsewhere", () => {
+    const { editor, canvas, root } = mount();
+    const node = root.querySelector<HTMLElement>('.cx-element[data-element-id="t"]')!;
+    pointer("pointerdown", node, 10);
+    pointer("pointermove", node, 60);
+    const moved = [...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate);
+    expect(moved.length).toBeGreaterThan(0);
+    expect(canvas.interacting).toBe(true);
+
+    editor.transact({ origin: "agent", label: "agent", operations: [{ type: "moveSlide", slideId: "B", index: 0 }] });
+    expect(canvas.interacting).toBe(false);
+    expect(moved.filter((element) => element.style.translate)).toEqual([]);
+    expect(editor.deck.slides[1]!.elements[1]!.frame.x).toBe(2000000);
+  });
+});

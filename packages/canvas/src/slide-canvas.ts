@@ -1,5 +1,4 @@
 import { sameJson, slideTheme } from "@ptica/core/app-api";
-import { isElementVisible } from "@ptica/core/engine";
 import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
 import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
@@ -52,7 +51,6 @@ import {
   validateOperations,
 } from "@ptica/core/app-api";
 import {
-  isLineGeometry,
   mapTextColor,
   resolvePosition,
   setTableBorders,
@@ -62,7 +60,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { createHandles, type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
+import { type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
 import {
   createPrintDocument,
   createSlideView,
@@ -80,7 +78,9 @@ import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import { CanvasImages } from "./canvas-images.ts";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import { CanvasMenu } from "./canvas-menu.ts";
+import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
+import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
 import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
 import * as canvasState from "./canvas-state.ts";
@@ -99,6 +99,8 @@ import {
   slideElements,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
+import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
+import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import type { ClipboardContent } from "./clipboard.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.ts";
@@ -360,21 +362,16 @@ export class SlideCanvas {
   private _canvasScroll: CanvasScroll;
   /** 本体の表示。文書の変わったところだけを描き直す。 */
   private _stage: SlideView;
-  private _canvasBounds = new WeakMap<object, ReturnType<typeof visualBounds>>();
-  private _selectedCellNodes = new Set<HTMLElement>();
-  /** ドラッグ中に translate だけで動かしたスライドの要素。描き直しで位置を戻す。 */
-  private _translatedNodes = new Set<HTMLElement>();
+  private readonly _cellHighlight = new CellHighlight();
+  /** What a pointer gesture shows while it lasts. Drawing the state replaces it. */
+  private _gesture: CanvasPreview;
   private _canvas: HTMLElement;
-  private _canvasSpace: HTMLElement;
+  private _space: CanvasSpace;
   private _surface: HTMLElement;
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
-  /** The text being edited, in slide EMU, as last measured. It extends the space around the slide. */
-  private _editingText: { x: number; y: number; cx: number; cy: number } | undefined;
-  /** How far the visible elements extend beyond each slide edge, in EMU, as last collected. */
-  private _elementSpace = { left: 0, top: 0, right: 0, bottom: 0 };
   private _gridLayer: HTMLElement;
   private _rulers: CanvasRulers;
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
@@ -414,12 +411,13 @@ export class SlideCanvas {
     this._canvas = this._el("div", "pg-canvas");
     this._canvas.tabIndex = 0;
     this._canvas.setAttribute("aria-label", "スライド編集領域");
-    this._canvasSpace = this._el("div", "pg-canvas-space");
+    this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
+    this._gesture = new CanvasPreview(this._doc, this._stage, this._overlay, this._marqueeLayer);
     this._gridLayer = this._el("div", "pg-grid");
     this._gridLayer.hidden = true;
-    this._canvasSpace.append(this._canvas);
-    this._surface.append(this._canvasSpace);
+    this._space.element.append(this._canvas);
+    this._surface.append(this._space.element);
     this._status = this._el("div", "pg-status");
     this._status.setAttribute("role", "status");
     this._status.hidden = true;
@@ -457,11 +455,10 @@ export class SlideCanvas {
       get stage() {
         return canvas._stage;
       },
-      overlay: this._overlay,
+      preview: this._gesture,
       marqueeLayer: this._marqueeLayer,
       status: this._status,
       options,
-      translatedNodes: this._translatedNodes,
       get width() {
         return canvas._width;
       },
@@ -626,11 +623,15 @@ export class SlideCanvas {
     if (this.busy) return;
     if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
       throw new Error('The zoom must be between 0.1 and 4, or "fit".');
-    this.stopEditing();
-    this._pointer.onPointerCancel();
-    this._fit = value === "fit";
-    if (typeof value === "number") this._zoom = value;
-    this._fitCanvas();
+    this._batch(() => {
+      this.stopEditing();
+      this._pointer.cancel();
+      this._fit = value === "fit";
+      if (typeof value === "number") this._zoom = value;
+      this._fitCanvas();
+      // Handles are drawn for the zoom.
+      this._render();
+    });
   }
 
   /** 外部UIはこの状態を購読し、DOMのクラス名に依存せず操作可否を表示する。 */
@@ -1575,7 +1576,7 @@ export class SlideCanvas {
     if (this._disposed) return;
     this._disposed = true;
     this._editingHost = undefined;
-    this._editingText = undefined;
+    this._space.setText(undefined);
     this._documentGeneration++;
     this._connection = {};
     this._plugins?.dispose();
@@ -1684,40 +1685,12 @@ export class SlideCanvas {
 
   /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
   private _updateCanvasSpace(deck: Deck): void {
-    // The extent of the visible elements beyond each slide edge. This runs on every keystroke, so collect it without
-    // building arrays for every element.
-    const extent = { left: 0, top: 0, right: 0, bottom: 0 };
-    for (const el of deck.slides[this._slideIndex]?.elements ?? []) {
-      if (!isElementVisible(deck, el)) continue;
-      const key = el.type === "group" ? el : el.frame;
-      let bounds = this._canvasBounds.get(key);
-      if (!bounds) {
-        bounds = visualBounds(el);
-        this._canvasBounds.set(key, bounds);
-      }
-      extendSpace(extent, bounds, deck.slideSize);
-    }
-    this._elementSpace = extent;
+    this._space.collect(deck, deck.slides[this._slideIndex]);
     this._applyCanvasSpace(deck);
   }
 
-  /** Apply the element extent and the text being edited to the space around the slide. */
   private _applyCanvasSpace(deck: Deck): void {
-    const extent = { ...this._elementSpace };
-    // The text box being edited contains its own layout, so text overflowing it no longer extends the scrollable
-    // area by itself. Include that text, as last measured after attaching the box, so that it can still be scrolled
-    // into view.
-    if (this._editing && this._editingText) extendSpace(extent, this._editingText, deck.slideSize);
-    const { left, top, right, bottom } = extent;
-    const scale = this._emuPerPx() / this._zoom;
-    Object.assign(this._canvasSpace.style, {
-      width: `${this._width * this._zoom}px`,
-      height: `${deck.slideSize.cy / scale}px`,
-      marginLeft: `${-left / scale}px`,
-      marginTop: `${-top / scale}px`,
-      marginRight: `${right / scale}px`,
-      marginBottom: `${bottom / scale + (this._insets.bottom ?? 0)}px`,
-    });
+    this._space.apply(deck, { width: this._width, zoom: this._zoom, emuPerPx: this._emuPerPx(), insetBottom: this._insets.bottom ?? 0 });
   }
 
   /**
@@ -1726,22 +1699,8 @@ export class SlideCanvas {
    */
   private _measureEditingText(deck: Deck): void {
     const host = this._editing ? this._editingHost : undefined;
-    const slide = this._stage.element;
-    let bounds: { x: number; y: number; cx: number; cy: number } | undefined;
-    if (host && slide.contains(host)) {
-      const range = this._doc.createRange();
-      range.selectNodeContents(host);
-      const rect = range.getBoundingClientRect();
-      if (rect.width || rect.height) {
-        const origin = slide.getBoundingClientRect();
-        const emu = this._emuPerPx() / this._zoom;
-        bounds = { x: (rect.left - origin.left) * emu, y: (rect.top - origin.top) * emu, cx: rect.width * emu, cy: rect.height * emu };
-      }
-    }
-    const before = this._editingText;
-    if (before?.x === bounds?.x && before?.y === bounds?.y && before?.cx === bounds?.cx && before?.cy === bounds?.cy) return;
-    this._editingText = bounds;
-    this._applyCanvasSpace(deck);
+    if (this._space.setText(measureTextHost(this._doc, this._stage.element, host, this._emuPerPx() / this._zoom)))
+      this._applyCanvasSpace(deck);
   }
 
   // -------------------------------------------------------------------------
@@ -1764,19 +1723,10 @@ export class SlideCanvas {
     const { grid, gridSpacing } = this._viewGuides;
     this._gridLayer.hidden = !grid;
     if (!grid) return;
-    const scale = this._emuPerPx();
-    const size = this.shownDeck().slideSize;
-    const step = gridSpacing / scale;
-    // 線の色はCSSの差の合成で、スライドの背景の明暗に関わらず見えるようにする。
-    // 高精細の画面でも最も細く描けるよう、線の幅を端末の1画素にする。
-    const width = 1 / this._zoom / (this._doc.defaultView?.devicePixelRatio ?? 1);
-    const line = `rgb(255 255 255 / 0.14) ${width}px, transparent ${width}px`;
-    // 線はスライドの中央を通す（ルーラーの0と同じ）。
-    Object.assign(this._gridLayer.style, {
-      backgroundImage: `linear-gradient(to right, ${line}), linear-gradient(to bottom, ${line})`,
-      backgroundSize: `${step}px ${step}px`,
-      backgroundPosition: `${(size.cx / 2 / scale) % step}px ${(size.cy / 2 / scale) % step}px`,
-    });
+    Object.assign(
+      this._gridLayer.style,
+      gridStyle(this.shownDeck().slideSize, gridSpacing, this._emuPerPx(), this._zoom, this._doc.defaultView?.devicePixelRatio ?? 1),
+    );
   }
 
   private _updateRulers(): void {
@@ -2017,136 +1967,60 @@ export class SlideCanvas {
   /** Draws the state. Returns false when the text being edited is no longer drawn. */
   private _renderView(): boolean {
     this._contextMenu.close(false);
-    if (!this._pointer.marquee) this._pointer.marqueeBox?.remove();
+    if (!this._pointer.marquee) this._gesture.removeMarquee();
     const deck = this.shownDeck();
     const slide = deck.slides[this._slideIndex];
     const { visible, parents } = slideElements(deck, slide);
     let textShown = true;
-
-    // Typing redraws the edited text box. Keep the unchanged selection frames and handles, because laying out
-    // both in the same pass relays out every element on the slide.
-    const overlay: HTMLElement[] = [];
-    if (!slide) this._overlay.replaceChildren();
+    // Drawing the state replaces what a gesture showed. Put back what it moved without drawing.
+    this._gesture.reset();
     if (slide) {
-      const scale = this._emuPerPx();
-      for (const id of this._selection) {
-        const selectedElement = visible.get(id)!;
-        let transformed = selectedElement;
-        // 子の選択枠にも、親グループの回転・反転を順に適用する。
-        for (let parentId = parents.get(id); parentId; parentId = parents.get(parentId)) {
-          const parent = visible.get(parentId)!;
-          if (parent.type === "group") transformed = { ...parent, children: [transformed] };
-        }
-        const b = visualBounds(transformed);
-        const box = this._el("div", "pg-selection");
-        box.dataset.elementId = id;
-        Object.assign(box.style, {
-          left: `${b.x / scale}px`,
-          top: `${b.y / scale}px`,
-          width: `${b.cx / scale}px`,
-          height: `${b.cy / scale}px`,
-        });
-        if (!(selectedElement.type === "shape" && isLineGeometry(selectedElement.geometry))) overlay.push(box);
-        if (
-          this._previewId === null &&
-          // グループ内は書式編集用の選択。全体の拡縮は親グループのハンドルから行う。
-          !parents.has(id) &&
-          this._customInteractionId !== id &&
-          (selectedElement.type === "table" ||
-            selectedElement.type === "image" ||
-            selectedElement.type === "shape" ||
-            selectedElement.type === "group" ||
-            selectedElement.type === "custom")
-        ) {
-          const handles = createHandles(
-            this._doc,
-            selectedElement,
-            scale,
-            this._cropId === id,
-            this._zoom,
-            this._vertexId === id,
-            this._options.adjustments,
-          );
-          if (this._selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
-          overlay.push(handles);
-        }
-      }
-      if (this._previewId !== null) {
-        for (const id of this._preview!.proposal.changes.elements) {
-          const found = locateElement(deck, id);
-          if (!found || found.slideIndex !== this._slideIndex || !isElementVisible(deck, found.element)) continue;
-          const b = visualBounds(found.element);
-          const box = this._el("div", "pg-changed");
-          Object.assign(box.style, {
-            left: `${b.x / scale}px`,
-            top: `${b.y / scale}px`,
-            width: `${b.cx / scale}px`,
-            height: `${b.cy / scale}px`,
-          });
-          overlay.push(box);
-        }
-      }
-      const current = this._overlay.children;
-      if (current.length !== overlay.length || overlay.some((node, i) => !node.isEqualNode(current[i]!)))
-        this._overlay.replaceChildren(...overlay);
+      showOverlay(
+        this._overlay,
+        overlayNodes({
+          doc: this._doc,
+          deck,
+          slideIndex: this._slideIndex,
+          visible,
+          parents,
+          selection: this._selection,
+          scale: this._emuPerPx(),
+          zoom: this._zoom,
+          cropId: this._cropId,
+          vertexId: this._vertexId,
+          customId: this._customInteractionId,
+          adjustments: this._options.adjustments,
+          changed: this._preview?.proposal.changes.elements ?? null,
+        }),
+      );
       this._stage.update(deck, slide);
       // The view notification of this round tells about the layout as well.
       this._layoutCanvas(false);
       const content = this._stage.element;
-      // ドラッグ中に見た目だけ動かした位置を戻す（変わっていない要素は DOM を使い回すため）。
-      // 文字の入力ごとに全要素を走査しないよう、動かした要素だけを覚えておく。
-      for (const node of this._translatedNodes) {
-        node.style.translate = "";
-        node.style.willChange = "";
-      }
-      this._translatedNodes.clear();
       if (content.parentElement !== this._canvas) this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._overlay);
-      const selectedTable = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
-      const selectedCells = new Set(selectedTable?.type === "table" ? this._selectedCells(selectedTable).map((c) => c.id) : []);
-      for (const node of this._selectedCellNodes) {
-        node.removeAttribute("data-cell-selected");
-        node.style.outline = "";
-        node.style.outlineOffset = "";
-      }
-      this._selectedCellNodes.clear();
-      if (selectedTable && selectedCells.size) {
-        const table = content.querySelector(`[data-element-id="${CSS.escape(selectedTable.id)}"]`);
-        for (const node of table?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])
-          if (selectedCells.has(node.dataset.cellId!)) {
-            node.setAttribute("data-cell-selected", "");
-            node.style.outline = "2px solid #1677ff";
-            node.style.outlineOffset = "-2px";
-            this._selectedCellNodes.add(node);
-          }
-      }
+      const table = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
+      this._cellHighlight.update(
+        content,
+        table?.id,
+        new Set(table?.type === "table" ? this._selectedCells(table).map((cell) => cell.id) : []),
+      );
       if (this._editing) {
-        const id = this._editing.elementId;
-        // The renderer keeps the editing host while typing, so check it before searching every node on the slide.
-        const kept = this._editingHost?.parentElement;
-        const element =
-          kept?.dataset.elementId === id && content.contains(kept)
-            ? kept
-            : content.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(id)}"]`);
-        const cell = this._editing.cellId
-          ? [...(element?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])].find((c) => c.dataset.cellId === this._editing!.cellId)
-          : undefined;
-        const text = this._editing.textSlot
-          ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(this._editing.textSlot)}"]`)
-          : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
         // Undo などで図形やテキストがなくなったら、編集を終える。
-        this._editingHost = text ?? undefined;
+        const text = findTextHost(content, this._editing, this._editingHost);
+        this._editingHost = text;
         if (text) {
           this._editing.attach(text);
           this._measureEditingText(deck);
         } else textShown = false;
       }
     } else {
+      this._overlay.replaceChildren();
       this._canvas.replaceChildren();
     }
     // Do not keep a detached text box and its shape alive after editing ends.
     if (!this._editing || !textShown) {
       this._editingHost = undefined;
-      this._editingText = undefined;
+      this._space.setText(undefined);
     }
 
     const previewing = this._previewId !== null;
@@ -2433,17 +2307,4 @@ export class SlideCanvas {
     el.className = className;
     return el;
   }
-}
-
-/** b が a を (dx, dy) だけ平行移動しただけの要素か。移動していない部分はスナップショットの参照を共有する。 */
-
-type SlideSpace = { left: number; top: number; right: number; bottom: number };
-type EmuBox = { x: number; y: number; cx: number; cy: number };
-
-/** Widen an extent beyond the slide edges so that it covers the bounds. */
-function extendSpace(extent: SlideSpace, bounds: EmuBox, size: { cx: number; cy: number }): void {
-  extent.left = Math.min(extent.left, bounds.x);
-  extent.top = Math.min(extent.top, bounds.y);
-  extent.right = Math.max(extent.right, bounds.x + bounds.cx - size.cx);
-  extent.bottom = Math.max(extent.bottom, bounds.y + bounds.cy - size.cy);
 }

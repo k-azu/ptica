@@ -13,6 +13,7 @@ import {
 import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import type { TextEditing } from "@ptica/text-editor";
+import type { CanvasPreview, ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
 import type { CellRange } from "./canvas-state.ts";
 import type { SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
@@ -50,12 +51,11 @@ export interface PointerHost {
   readonly canvasElement: HTMLElement;
   readonly surface: HTMLElement;
   readonly stage: SlideView;
-  readonly overlay: HTMLElement;
+  /** Shows what a gesture changes while it lasts. The pointer does not change the drawn slide or overlay itself. */
+  readonly preview: CanvasPreview;
   readonly marqueeLayer: HTMLElement;
   readonly status: HTMLElement;
   readonly options: SlideCanvasOptions;
-  /** ドラッグ中に translate だけで動かしている要素の DOM。 */
-  readonly translatedNodes: Set<HTMLElement>;
   readonly width: number;
   readonly zoom: number;
   readonly slideIndex: number;
@@ -89,7 +89,6 @@ export class CanvasPointer {
   } | null = null;
   cellDrag: { pointerId: number; tableId: string; x: number; y: number } | null = null;
   marquee: { pointerId: number; start: { x: number; y: number }; initial: readonly string[]; original: readonly string[] } | null = null;
-  marqueeBox: HTMLElement | undefined;
   private readonly _c: SlideCanvas;
   private readonly _h: PointerHost;
 
@@ -256,20 +255,13 @@ export class CanvasPointer {
         return b.x >= x * scale && b.y >= y * scale && b.x + b.cx <= (x + cx) * scale && b.y + b.cy <= (y + cy) * scale;
       }).map((el) => el.id);
       this._c.select([...new Set([...marquee.initial, ...ids])]);
-      const box = this._h.el("div", "pg-selection");
-      box.dataset.marquee = "true";
       const layer = this._h.marqueeLayer.getBoundingClientRect();
-      Object.assign(box.style, {
-        left: `${bounds.x + x * zoom - layer.x}px`,
-        top: `${bounds.y + y * zoom - layer.y}px`,
-        width: `${cx * zoom}px`,
-        height: `${cy * zoom}px`,
-        background: "#2b6cd418",
+      this._h.preview.marquee({
+        left: bounds.x + x * zoom - layer.x,
+        top: bounds.y + y * zoom - layer.y,
+        width: cx * zoom,
+        height: cy * zoom,
       });
-      // この層にはルーラーと検索の窓もあるので、範囲の枠だけを入れ替える。
-      this.marqueeBox?.remove();
-      this.marqueeBox = box;
-      this._h.marqueeLayer.append(box);
       e.preventDefault();
       return;
     }
@@ -316,9 +308,9 @@ export class CanvasPointer {
         return;
       }
       const deck = this._c.editor.drawingDeck(preview.deck);
-      this._h.stage.update(deck, deck.slides[this._h.slideIndex]!);
+      this._h.preview.draw(deck, deck.slides[this._h.slideIndex]!);
       const element = locateElement(deck, handle.id)!.element as Parameters<typeof createHandles>[1];
-      this._h.overlay.replaceChildren(
+      this._h.preview.handles(
         createHandles(
           this._h.doc,
           element,
@@ -345,6 +337,7 @@ export class CanvasPointer {
     const scale = this._h.emuPerPx(),
       margin = (16 * scale) / this._h.zoom;
     const connected = line.connections?.[end];
+    const marks: ConnectionSiteMark[] = [];
     const nearby = new Set(
       deck.slides[this._h.slideIndex]!.elements.filter((el) => {
         if (!isElementVisible(this._c.editor.deck, el)) return false;
@@ -355,24 +348,9 @@ export class CanvasPointer {
     for (const site of lineConnectionSites(deck, line.id)) {
       if (!nearby.has(site.elementId) && connected?.elementId !== site.elementId) continue;
       const active = connected?.elementId === site.elementId && connected.side === site.side;
-      const dot = this._h.el("div", "pg-connection-site");
-      dot.dataset.connectionSite = site.elementId;
-      dot.dataset.connectionSide = site.side;
-      if (active) dot.dataset.active = "true";
-      Object.assign(dot.style, {
-        position: "absolute",
-        pointerEvents: "none",
-        left: `${site.x / scale - 4}px`,
-        top: `${site.y / scale - 4}px`,
-        width: "8px",
-        height: "8px",
-        borderRadius: "50%",
-        boxSizing: "border-box",
-        border: "1px solid #d94b64",
-        background: active ? "#d94b64" : "#fff",
-      });
-      this._h.overlay.append(dot);
+      marks.push({ elementId: site.elementId, side: site.side, x: site.x, y: site.y, active });
     }
+    this._h.preview.sites(marks, scale);
   }
 
   /** 移動のプレビュー。Alt で吸着を外し、Shift で左右か上下に限る（PowerPoint と同じ）。 */
@@ -401,25 +379,14 @@ export class CanvasPointer {
     drag.nodes ??= [...this._h.stage.element.querySelectorAll<HTMLElement>(":scope > .cx-element")].filter((node) =>
       drag.ids.includes(node.dataset.elementId!),
     );
-    const content = drag.nodes;
-    if (drag.composited) {
-      for (const node of content)
-        if (drag.ids.includes(node.dataset.elementId ?? "")) {
-          node.style.willChange = "translate";
-          node.style.translate = offset;
-          this._h.translatedNodes.add(node);
-        }
-    } else {
-      for (const node of content) node.style.translate = "";
+    if (drag.composited) this._h.preview.translate(drag.nodes, drag.ids, offset);
+    else {
       const drawing = this._c.editor.drawingDeck(preview.deck);
-      this._h.stage.update(drawing, drawing.slides[this._h.slideIndex]!);
+      this._h.preview.draw(drawing, drawing.slides[this._h.slideIndex]!);
       delete drag.nodes;
+      // The selection frames move with the elements.
+      this._h.preview.translate([], drag.ids, offset);
     }
-    for (const node of this._h.overlay.children as unknown as HTMLElement[])
-      if (drag.ids.includes(node.dataset.elementId ?? "")) {
-        node.style.willChange = "translate";
-        node.style.translate = offset;
-      }
     const guides = JSON.stringify([preview.guides ?? [], preview.track ?? null]);
     if (guides === drag.guides) return;
     drag.guides = guides;
@@ -427,23 +394,9 @@ export class CanvasPointer {
   }
 
   private _renderSnapGuides(preview: NonNullable<ReturnType<DragSession["preview"]>>): void {
-    const scale = this._h.emuPerPx();
-    for (const node of this._h.overlay.querySelectorAll(".pg-guide")) node.remove();
     // Shift で向きを固定した移動の中心線は破線、吸着のガイドは実線で描く。
-    for (const guide of [...(preview.guides ?? []), ...(preview.track ? [{ ...preview.track, track: true }] : [])]) {
-      const node = this._h.el("div", "pg-guide");
-      const line = "track" in guide ? "1px dashed #e43b79" : "";
-      if (line) node.dataset.track = "true";
-      Object.assign(node.style, {
-        position: "absolute",
-        pointerEvents: "none",
-        background: line ? "transparent" : "#e43b79",
-        ...(guide.axis === "x"
-          ? { left: `${guide.position / scale}px`, top: "0", width: line ? "0" : "1px", height: "100%", borderLeft: line }
-          : { top: `${guide.position / scale}px`, left: "0", height: line ? "0" : "1px", width: "100%", borderTop: line }),
-      });
-      this._h.overlay.append(node);
-    }
+    const guides: SnapGuide[] = [...(preview.guides ?? []), ...(preview.track ? [{ ...preview.track, track: true }] : [])];
+    this._h.preview.guides(guides, this._h.emuPerPx());
   }
 
   /** ドラッグ中の Shift・Alt の押し離しを、ポインターを動かさなくても反映する。 */
@@ -543,8 +496,12 @@ export class CanvasPointer {
     );
   };
 
-  /** Ends a drag without its change. Drawing is not a drag and goes on. */
+  /**
+   * Ends a gesture without its change and removes what it showed, so that nothing of it stays on the slide. Drawing is
+   * not a gesture and goes on.
+   */
   cancel(): void {
+    const active = !!(this.marquee || this.handleDrag || this.drag || this.cellDrag);
     if (this.marquee) {
       const original = this.marquee.original;
       this.marquee = null;
@@ -555,11 +512,11 @@ export class CanvasPointer {
     this.handleDrag = null;
     this.cellDrag = null;
     this.drag = null;
+    if (active && this._h.preview.clear()) this._h.render();
   }
 
   readonly onPointerCancel = (): void => {
     this.cancel();
-    this._h.render();
   };
 }
 
