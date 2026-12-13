@@ -257,7 +257,7 @@ function install(state: Snapshot): void {
   }
   renderProposalList();
   // 確認中の提案は最新の文書へ載せ直して表示し直す。反映・破棄済みなら確認画面を閉じる。
-  if (reviewing && proposals.some((p) => p.id === reviewing)) void call("showProposal", { id: reviewing }).catch(showError);
+  if (reviewing && proposals.some((p) => p.id === reviewing)) requestReview(reviewing);
   else if (reviewing) closeReview();
   clearError();
 }
@@ -268,6 +268,21 @@ function closeReview(): void {
   document.getElementById("proposal")?.remove();
   reviewing = undefined;
   root.hidden = false;
+}
+/**
+ * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
+ * The extension sends those and the agent's new proposals in the same message.
+ */
+const requested = new Set<string>();
+/** Proposals that arrived while the person was working and that they have not reviewed yet. */
+const unseen = new Set<string>();
+function requestReview(id: string): void {
+  requested.add(id);
+  unseen.delete(id);
+  void call("showProposal", { id }).catch((error) => {
+    requested.delete(id);
+    showError(error);
+  });
 }
 /** 処理中の反映・破棄。反映には時間がかかるので、終わるまで同じ提案のボタンを押せなくする。 */
 const deciding = new Set<string>();
@@ -295,20 +310,30 @@ function renderProposalList(): void {
   if (!standardUi) return;
   standardUi.aside.querySelector(".pg-ai-proposals")?.remove();
   standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", proposals.length > 0);
+  for (const id of unseen) if (!proposals.some((p) => p.id === id)) unseen.delete(id);
   if (!proposals.length) return;
   const section = document.createElement("section");
   section.className = "pg-ai-proposals";
   const heading = document.createElement("h3");
   heading.textContent = `未承認の提案（${proposals.length}件）`;
+  section.append(heading);
+  if (unseen.size) {
+    const notice = document.createElement("p");
+    notice.className = "pg-ai-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent = `新しい提案が ${unseen.size} 件届きました。「確認」で内容を見られます`;
+    section.append(notice);
+  }
   const list = document.createElement("ul");
   for (const proposal of proposals) {
     const item = document.createElement("li");
+    item.toggleAttribute("data-new", unseen.has(proposal.id));
     const label = document.createElement("span");
     label.textContent = proposal.label;
     const show = document.createElement("button");
     show.textContent = "確認";
     show.className = "pg-primary";
-    show.onclick = () => void call("showProposal", { id: proposal.id }).catch(showError);
+    show.onclick = () => requestReview(proposal.id);
     const reject = document.createElement("button");
     reject.textContent = "破棄";
     reject.dataset.proposal = proposal.id;
@@ -316,7 +341,7 @@ function renderProposalList(): void {
     item.append(label, show, reject);
     list.append(item);
   }
-  section.append(heading, list);
+  section.append(list);
   standardUi.aside.prepend(section);
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
@@ -522,6 +547,14 @@ window.addEventListener("message", (event) => {
     );
   else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);
+    const asked = requested.delete(message.id) || reviewing === message.id;
+    if (!asked && (reviewing !== undefined || !ui.idle)) {
+      // A new proposal from the agent does not take over the view while the person works. It waits in the list.
+      if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
+      unseen.add(message.id);
+      renderProposalList();
+      return;
+    }
     if (message.version !== version) {
       // 画面の文書が追いつくまで待つ。install後に載せ直した提案を取り直す。
       reviewing = message.id;
@@ -555,6 +588,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   for (const node of previous?.querySelectorAll<HTMLElement>(".cx-slide") ?? []) disposeRenderedSlide(node);
   previous?.remove();
   reviewing = id;
+  unseen.delete(id);
   const panel = document.createElement("section");
   panel.id = "proposal";
   panel.dataset.id = id;

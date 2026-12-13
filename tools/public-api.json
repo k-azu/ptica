@@ -322,6 +322,7 @@
   ],
   "@ptica/llm-tools": [
     "AddDesignContent",
+    "ClosedProposalStatus",
     "Content",
     "DeckOutline",
     "DeckTools",
@@ -333,6 +334,7 @@
     "LayoutResolver",
     "PendingProposal",
     "ProposalSession",
+    "ProposalSessionEvent",
     "ProposalSessionOptions",
     "ProposalStatus",
     "ProposalTarget",
@@ -2348,6 +2350,7 @@
     "formatSelectionColor",
     "handleShortcut",
     "handleStateKey",
+    "idle",
     "imageBytes",
     "images",
     "insertBasic",

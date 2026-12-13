@@ -9,6 +9,8 @@ export class AssistantPanel {
   /** これまでの会話（API ごとの形。中身は開発サーバーだけが扱う）。 */
   #history: unknown[] = [];
   #busy = false;
+  /** Proposals that arrived while the person was busy and that they have not looked at yet. */
+  readonly #unseen = new Set<string>();
 
   readonly #prompt: HTMLTextAreaElement;
   readonly #sendButton: HTMLButtonElement;
@@ -54,6 +56,12 @@ export class AssistantPanel {
 
     playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, el("h2", "", "提案"), this.#proposals, manual);
     playground.canvas.subscribe(() => this.#renderProposals());
+    // A proposal that arrives while the person works waits in the list instead of taking over the canvas.
+    playground.proposals.subscribe((event) => {
+      if (event.kind === "proposal" && !event.shown) this.#unseen.add(event.id);
+      if (event.kind === "closed") this.#unseen.delete(event.id);
+      this.#renderProposals();
+    });
     this.#renderProposals();
   }
 
@@ -109,33 +117,54 @@ export class AssistantPanel {
   }
 
   #renderProposals(): void {
-    const pending = this.#playground.proposals.tools.pending();
+    const { proposals, canvas } = this.#playground;
+    const pending = proposals.tools.pending();
+    if (canvas.previewId !== null) this.#unseen.delete(canvas.previewId);
     if (!pending.length) {
       this.#proposals.textContent = "承認を待っている提案はありません";
       return;
     }
-    this.#proposals.replaceChildren(
-      ...pending.map((p) => {
-        const item = this.#doc.createElement("div");
-        item.className = "pg-proposal";
-        item.toggleAttribute("data-active", this.#playground.canvas.previewId === p.id);
-        const title = this.#doc.createElement("div");
-        title.textContent = `${p.label}（要素 ${p.proposal.changes.elements.length} 個）`;
-        const row = this.#doc.createElement("div");
-        row.className = "pg-row";
-        const button = (label: string, onClick: () => void) => {
-          const b = this.#doc.createElement("button");
-          b.textContent = label;
-          b.addEventListener("click", onClick);
-          row.append(b);
-        };
-        if (this.#playground.canvas.previewId === p.id) button("プレビューを閉じる", () => this.#playground.proposals.preview(null));
-        else button("プレビュー", () => this.#playground.proposals.preview(p.id));
-        button("承認", () => this.#playground.proposals.accept(p.id));
-        button("破棄", () => this.#playground.proposals.reject(p.id));
-        item.append(title, row);
-        return item;
-      }),
-    );
+    const items = pending.map((p) => {
+      const item = this.#doc.createElement("div");
+      item.className = "pg-proposal";
+      item.toggleAttribute("data-active", canvas.previewId === p.id);
+      item.toggleAttribute("data-new", this.#unseen.has(p.id));
+      const title = this.#doc.createElement("div");
+      title.textContent = `${this.#unseen.has(p.id) ? "【新着】" : ""}${p.label}（要素 ${p.proposal.changes.elements.length} 個）`;
+      item.append(title);
+      // A proposal that no longer applies to the current document shows why instead of a preview.
+      const status = proposals.tools.proposalStatus(p.id);
+      if (status.status === "conflicted") {
+        const reason = this.#doc.createElement("div");
+        reason.className = "pg-proposal-conflict";
+        reason.textContent = `今の文書には反映できません: ${status.conflicts.map((c) => c.message).join(" / ")}`;
+        item.append(reason);
+      }
+      const row = this.#doc.createElement("div");
+      row.className = "pg-row";
+      const button = (label: string, onClick: () => void, disabled = false) => {
+        const b = this.#doc.createElement("button");
+        b.textContent = label;
+        b.disabled = disabled;
+        b.addEventListener("click", onClick);
+        row.append(b);
+      };
+      const conflicted = status.status === "conflicted";
+      if (canvas.previewId === p.id) button("プレビューを閉じる", () => proposals.preview(null));
+      else button("プレビュー", () => proposals.preview(p.id), conflicted);
+      button("承認", () => proposals.accept(p.id), conflicted);
+      button("破棄", () => proposals.reject(p.id));
+      item.append(row);
+      return item;
+    });
+    const nodes: HTMLElement[] = [];
+    if (this.#unseen.size) {
+      const notice = this.#doc.createElement("div");
+      notice.className = "pg-proposal-notice";
+      notice.setAttribute("role", "status");
+      notice.textContent = `新しい提案が ${this.#unseen.size} 件あります。「プレビュー」で確認できます`;
+      nodes.push(notice);
+    }
+    this.#proposals.replaceChildren(...nodes, ...items);
   }
 }

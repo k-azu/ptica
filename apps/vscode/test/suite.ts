@@ -1495,6 +1495,27 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
     await frame.locator("#proposal").waitFor({ state: "detached" });
     await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
+    // A new proposal from the agent does not interrupt typing in the notes. It waits in the list with a notice.
+    if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
+      await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+    await frame.getByRole("tab", { name: "ノート", exact: true }).click();
+    await frame.getByLabel("発表者ノート本文").click();
+    current = await tool("read_deck");
+    await tool("propose_edits", {
+      baseVersion: current.version,
+      label: "入力中に届いたノート",
+      edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "届いた" } }],
+    });
+    const notice = frame.locator(".pg-ai-notice");
+    await notice.waitFor({ state: "attached" });
+    assert.match((await notice.textContent()) ?? "", /1 件/);
+    assert.equal(await frame.locator("#proposal").count(), 0, "The review does not open while the person types in the notes");
+    await frame.getByRole("tab", { name: "AI", exact: true }).click();
+    const arrived = frame.locator(".pg-ai-proposals li").filter({ hasText: "入力中に届いたノート" });
+    await arrived.getByRole("button", { name: "確認", exact: true }).click();
+    await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
+    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
     assert.equal(
       await traffic.evaluate(({ requests }) => requests.filter((r) => r.method === "measure").length),
       0,

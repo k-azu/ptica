@@ -259,6 +259,95 @@ describe("proposal preview", () => {
     canvas.showProposal(null);
     expect([where(canvas), canvas.selection]).toEqual([{ shown: "A", state: "A", current: "A" }, ["t"]]);
   });
+
+  it("stays on the shown slide when it closes after accepting, or moves to the nearest slide", () => {
+    const { editor, canvas } = mount();
+    canvas.selectSlide(1);
+    const shown = insertX(editor);
+    canvas.showProposal(shown);
+    expect(editor.accept(shown.proposal).ok).toBe(true);
+    canvas.showProposal(null, { stay: true });
+    expect(where(canvas)).toEqual({ shown: "X", state: "X", current: "X" });
+
+    canvas.selectSlide(2);
+    const insertY = editor.propose({
+      baseVersion: editor.version,
+      operations: [{ type: "insertSlide", index: 0, slide: createSlide("Y") }],
+    });
+    canvas.showProposal({ id: "y", label: "Y", proposal: insertY });
+    expect(where(canvas)).toEqual({ shown: "Y", state: "Y", current: "Y" });
+    // Not accepted: the document has no Y, so the canvas moves to the slide at its place.
+    canvas.showProposal(null, { stay: true });
+    expect(where(canvas)).toEqual({ shown: "X", state: "X", current: "X" });
+    expect(canvas.slideIndex).toBe(0);
+  });
+
+  it("shows the same proposal on a newer version in place and keeps where to return", () => {
+    const { editor, canvas } = mount();
+    canvas.selectSlide(1);
+    canvas.showProposal(insertX(editor));
+    canvas.selectSlide(2);
+    expect(where(canvas).shown).toBe("B");
+    editor.transact({ origin: "agent", label: "agent", operations: [{ type: "setSlideProps", slideId: "A", props: { notes: "x" } }] });
+    expect(canvas.showProposal(insertX(editor))).toBe(true);
+    expect(where(canvas)).toEqual({ shown: "B", state: "B", current: "B" });
+    canvas.showProposal(null);
+    expect(where(canvas)).toEqual({ shown: "B", state: "B", current: "B" });
+    expect(canvas.slideIndex).toBe(1);
+  });
+
+  it("shows a proposal with whenIdle only while the person is doing nothing else, and leaves the canvas as it was", () => {
+    const { editor, canvas } = mount();
+    const views: CanvasChange[] = [];
+    canvas.subscribe((change) => views.push(change));
+    const refused = (action: () => void, undo: () => void) => {
+      action();
+      expect(canvas.idle).toBe(false);
+      const before = canvas.state;
+      views.length = 0;
+      expect(canvas.showProposal(insertX(editor), { whenIdle: true })).toBe(false);
+      expect([canvas.previewId, canvas.state, views]).toEqual([null, before, []]);
+      undo();
+      expect(canvas.idle).toBe(true);
+    };
+    expect(canvas.idle).toBe(true);
+    canvas.select(["t"]);
+    expect(canvas.idle).toBe(true);
+    refused(
+      () => canvas.copyFormat("sticky"),
+      () => canvas.setFormatBrush(null),
+    );
+    refused(
+      () => canvas.startEditing("t"),
+      () => canvas.stopEditing(),
+    );
+    refused(
+      () => canvas.setCropping("img"),
+      () => canvas.setCropping(null),
+    );
+    const notes = document.createElement("textarea");
+    document.body.append(notes);
+    refused(
+      () => notes.focus(),
+      () => notes.blur(),
+    );
+    const field = document.createElement("div");
+    field.contentEditable = "true";
+    document.body.append(field);
+    refused(
+      () => field.focus(),
+      () => field.blur(),
+    );
+
+    expect(canvas.showProposal(insertX(editor), { whenIdle: true })).toBe(true);
+    expect(canvas.idle).toBe(false);
+    // Another proposal that arrives on its own does not replace the one the person looks at.
+    const other = { ...insertX(editor), id: "other" };
+    expect(canvas.showProposal(other, { whenIdle: true })).toBe(false);
+    expect(canvas.previewId).toBe("p");
+    expect(canvas.showProposal(other)).toBe(true);
+    expect(canvas.previewId).toBe("other");
+  });
 });
 
 describe("notifications", () => {

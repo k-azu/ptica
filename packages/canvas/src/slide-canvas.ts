@@ -1078,17 +1078,38 @@ export class SlideCanvas {
   }
 
   /**
-   * 提案の適用後の文書を表示する（null で戻す）。変更のあるスライドに切り替え、変わった要素に枠を付ける。Closing returns to the
-   * slide and selection from before the first proposal was shown. While text is being composed, a pointer is dragging
-   * or a tool is drawing, the canvas does not show a proposal and returns false.
+   * Shows the document as a proposal would change it, or with null shows the document again. The canvas moves to the
+   * first slide that the proposal changes and outlines the changed elements. Showing the same id again, as after the
+   * proposal was rebased on a newer version, keeps the shown slide.
+   *
+   * Closing returns to the slide and selection from before the first proposal was shown. With stay, as after accepting,
+   * the canvas stays on the shown slide, or the nearest one when the document does not have it.
+   *
+   * While text is being composed, a pointer is dragging or a tool is drawing, the canvas does not show another proposal
+   * and returns false. With whenIdle it shows the proposal only when {@link idle}, so a proposal that arrives on its own
+   * does not interrupt the person.
    */
-  showProposal(proposal: CanvasProposal | null): boolean {
-    if (proposal && (this.busy || this.interacting)) return false;
+  showProposal(proposal: CanvasProposal | null, options: { whenIdle?: boolean; stay?: boolean } = {}): boolean {
+    if (proposal && proposal.id !== this._previewId && (this.busy || this.interacting || (options.whenIdle && !this.idle))) return false;
     this._batch(() => {
-      this._update((model) => (proposal ? canvasState.showProposal(model, proposal) : canvasState.hideProposal(model, false)));
+      this._update((model) =>
+        proposal ? canvasState.showProposal(model, proposal) : canvasState.hideProposal(model, options.stay ?? false),
+      );
       if (proposal?.proposal.preview) this._round.changes.push({ kind: "proposal", id: proposal.id });
     });
     return true;
+  }
+
+  /**
+   * The person is doing nothing that a proposal would interrupt: the canvas selects, shows no proposal, has no format
+   * brush and no pointer operation, and no input field on the page has the focus.
+   */
+  get idle(): boolean {
+    if (this._disposed || this._model.mode.kind !== "select" || this._previewId !== null || this._model.brush) return false;
+    if (this.busy || this.interacting) return false;
+    let active = this._doc.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return !active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   }
 
   /** 画面に配置する要素。Canvasのrootの外へ動かして周辺UIと並べられる。 */
@@ -1111,12 +1132,12 @@ export class SlideCanvas {
     return this._cells;
   }
 
-  /** ドラッグ・範囲選択など、ポインターの操作の途中か。 */
   /** A drag of elements, handles or table cells is in progress. Panels show the values after it ends. */
   private _dragging(): boolean {
     return !!(this._pointer.drag || this._pointer.handleDrag || this._pointer.cellDrag);
   }
 
+  /** A pointer operation, such as a drag or a marquee, or drawing is in progress. */
   get interacting(): boolean {
     return !!(
       this._model.mode.kind === "draw" ||
