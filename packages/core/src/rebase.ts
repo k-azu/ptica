@@ -1,19 +1,21 @@
 // Rebases a proposal, a list of operations written for an earlier version, onto the latest version.
 // proposal-contract.integration.test.ts states what rebasing promises.
 //
-// One rule decides: a proposal conflicts when it changes a target that was changed concurrently, even to the same
-// value. rebase/targets.ts lists the targets: elements, slides, settings of the deck, assets, sections and the order of
-// each list of siblings. Moving an element or a slide among its siblings changes it. Only values decide. The
+// Changing the same target concurrently is a conflict even when both edits set the same value. A merge must
+// preserve both sides' changes, including the placement of new siblings. rebase/targets.ts lists the targets:
+// elements, slides, settings of the deck, assets, sections and the order of each list of siblings.
+// Moving an element or a slide among its siblings changes it. Only values decide. The
 // concurrent operations are undone to recover the proposal's version and are not read otherwise, so two histories that
 // end in the same document rebase a proposal alike.
 //
 // A conflict is not resolved. The proposal is not accepted, and its author makes a new one from the latest version.
 
-import { type ApplyResult, applyOperation, OperationError } from "./apply.ts";
+import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { elementIds } from "./element-traits.ts";
 import { place } from "./rebase/place.ts";
-import { changed, dependencies, describe, differs, index, same, type Target } from "./rebase/targets.ts";
+import { changed, dependencies, describe, differs, type Index, index, same, type Target } from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -28,8 +30,8 @@ export interface Conflict {
   index: number;
   /** target-deleted when the target was deleted concurrently. */
   code: "target-deleted" | "concurrent-edit";
-  /** The target that both changed, such as element:title, slide:s1, deck:theme or order:s1. */
-  target: string;
+  /** The target blocking the edit, such as element:title, slide:s1, deck:theme or order:s1. Null if unknown. */
+  target: string | null;
   message: string;
 }
 
@@ -40,6 +42,27 @@ function rewind(current: Deck, history: readonly CommittedOperation[]): Deck {
   let deck = current;
   for (let i = history.length - 1; i >= 0; i--) for (const op of history[i]!.inverse) deck = applyOperation(deck, op).deck;
   return deck;
+}
+
+/** Identify the failed operation's target even if a later step cancels its effect. */
+function blockedTarget(op: Operation, deck: Deck): Target | null {
+  if (op.type === "insertElement" || op.type === "moveElement") {
+    if (op.type === "moveElement" && !locateElement(deck, op.elementId)) return `element:${op.elementId}`;
+    if (op.type === "insertElement") {
+      const duplicate = elementIds(op.element).find((id) => locateElement(deck, id));
+      if (duplicate !== undefined) return `element:${duplicate}`;
+    }
+    if (op.parentId !== null && deck.slides.some((s) => s.id === op.slideId)) return `element:${op.parentId}`;
+    return `slide:${op.slideId}`;
+  }
+  if (op.type === "insertSlide") return `slide:${op.slide.id}`;
+  if (op.type === "insertAsset") return `asset:${op.asset.id}`;
+  if (op.type === "deleteAsset") return `asset:${op.assetId}`;
+  const target = op.type === "setMetadata" ? op.target : op;
+  if ("elementId" in target) return `element:${target.elementId}`;
+  if ("slideId" in target) return `slide:${target.slideId}`;
+  if ("sectionId" in target) return `section:${target.sectionId}`;
+  return null;
 }
 
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
@@ -59,10 +82,10 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   }
   if (sameJson(start, current)) return { ok: true, operations: [...proposal] };
   // The proposal is wrong by itself, whatever changed since, so this comes before any conflict.
-  const steps: ApplyResult[] = [];
+  const steps: Deck[] = [start];
   for (const [i, op] of proposal.entries()) {
     try {
-      steps.push(applyOperation(steps.at(-1)?.deck ?? start, op));
+      steps.push(applyOperation(steps[i]!, op).deck);
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
       return {
@@ -72,14 +95,19 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       };
     }
   }
-  const [b, l, p] = [index(start), index(current), index(steps.at(-1)!.deck)];
-  const proposed = [b, ...steps.map((step, i) => (i === steps.length - 1 ? p : index(step.deck)))];
+  // Only locating a conflict needs the intermediate indexes. Share them across conflict reports.
+  const indexes: Index[] = [];
+  const proposed = (i: number) => {
+    indexes[i] ??= index(steps[i]!);
+    return indexes[i];
+  };
+  const [b, l, p] = [proposed(0), index(current), proposed(proposal.length)];
   const human = changed(b, l);
   const own = changed(b, p);
   // The operation that last changed a target in the proposal.
   const changedBy = (target: Target) => {
-    for (let i = steps.length; i > 0; i--) if (differs(target, proposed[i - 1]!, proposed[i]!)) return i - 1;
-    return steps.length - 1;
+    for (let i = proposal.length; i > 0; i--) if (differs(target, proposed(i - 1), proposed(i))) return i - 1;
+    return proposal.length - 1;
   };
   const deleted = (target: Target) => !l.holders.has(target) && !target.startsWith("order:");
   const conflict = (target: Target, at: number, message: string): Conflict => ({
@@ -110,7 +138,16 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   const merged: Deck[] = [];
   let latest = current;
   for (const [i, op] of proposal.entries()) {
-    const mapped = place(op, steps[i]!.deck, latest);
+    // A redundant move must not move an existing sibling past a concurrent insertion.
+    if ((op.type === "moveElement" || op.type === "moveSlide") && sameJson(steps[i], steps[i + 1])) {
+      merged.push(latest);
+      continue;
+    }
+    const mapped = place(op, steps[i + 1]!, latest);
+    if ("conflict" in mapped) {
+      const message = `The edit cannot preserve ${describe(mapped.conflict, b)} after a concurrent reorder.`;
+      return { ok: false, conflicts: [conflict(mapped.conflict, i, message)], errors: [] };
+    }
     try {
       latest = applyOperation(latest, mapped).deck;
       operations.push(mapped);
@@ -122,7 +159,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
           {
             index: i,
             code: error.code === "not-found" ? "target-deleted" : "concurrent-edit",
-            target: "",
+            target: blockedTarget(op, latest),
             message: `The concurrent changes prevent this edit: ${error.message}`,
           },
         ],

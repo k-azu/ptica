@@ -20,12 +20,11 @@ function members(deck: Deck, slideId: string | undefined, parentId: string | nul
 }
 
 /**
- * Moves the index of an insertion or a move to the same place among the siblings that the latest version still has:
- * before the first sibling after it in the proposal's document that remains, or else after the last one before it, or
- * else at the end. At the same place, what was committed concurrently comes first. proposed is the proposal's document after the
- * operation, latest the latest document before it.
+ * Keep every surviving sibling on its proposed side of the insertion. Use the last possible
+ * gap so concurrent insertions at the same place come first. If the two sides cross, return
+ * the order that prevents the placement.
  */
-export function place(op: Operation, proposed: Deck, latest: Deck): Operation {
+export function place(op: Operation, proposed: Deck, latest: Deck): Operation | { conflict: string } {
   if (op.type !== "insertSlide" && op.type !== "moveSlide" && op.type !== "insertElement" && op.type !== "moveElement") return op;
   const placing = op as Placing;
   const id =
@@ -41,18 +40,13 @@ export function place(op: Operation, proposed: Deck, latest: Deck): Operation {
   const now = members(latest, slideId, parentId)?.filter((member) => member !== id);
   if (!intended || !now) return op;
   const at = intended.indexOf(id);
-  const positions = new Map(now.map((member, i) => [member, i]));
-  for (let i = at + 1; i < intended.length; i++) {
-    const found = positions.get(intended[i]!);
-    if (found !== undefined) return { ...placing, index: found };
+  const positions = new Map(intended.map((member, i) => [member, i]));
+  let index = now.length;
+  for (const [i, member] of now.entries()) {
+    const position = positions.get(member);
+    if (position === undefined) continue;
+    if (position > at) index = Math.min(index, i);
+    else if (i >= index) return { conflict: `order:${parentId ?? slideId ?? ""}` };
   }
-  const known = new Set(intended);
-  for (let i = at - 1; i >= 0; i--) {
-    const found = positions.get(intended[i]!);
-    if (found === undefined) continue;
-    let index = found + 1;
-    while (index < now.length && !known.has(now[index]!)) index++;
-    return { ...placing, index };
-  }
-  return { ...placing, index: now.length };
+  return { ...placing, index };
 }

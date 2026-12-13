@@ -15,6 +15,12 @@ Ptica is a TypeScript SDK in development for building slide editors. It represen
 - **A hosted AI slide generator.** Model selection, prompting, and the workflow for reviewing suggestions belong to the host application.
 - **Lossless round-tripping of every PPTX feature.** Ptica aims for faithful handling of the features it supports and clear diagnostics when it has to approximate or omit content.
 
+## Updating proposal handlers
+
+When rebasing a proposal, `Editor.propose` treats a whole element as one conflict target. Edits to different cells of one table or different parts of one text box now conflict. Children of a group remain separate targets. An insertion must stay between all surviving predecessors and successors. If a reorder makes this impossible, the proposal conflicts. Read the latest deck and submit a new proposal when a conflict occurs.
+
+Handle overlapping text edits as `concurrent-edit` instead of the former `text-overlap` code. Each conflict now has a `target` such as `element:title`, `order:s1` for the elements of slide s1, or `order:` for the slide list. It is `null` if the target cannot be identified. The LLM tools include this field in edit conflicts and proposal status. Validation errors may omit it. Callers of the internal `rebase` helper should check both `errors` and `conflicts` on a failed result.
+
 ## PowerPoint compatibility
 
 Exported text, table cells and supported charts can be edited in desktop PowerPoint. Slide appearance can vary with font availability. The desktop comparison also finds differences in text layout and rendering when the requested fonts are available. See the [verification guide](docs/verification.md) for the supported checks and comparison methods.

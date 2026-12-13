@@ -107,7 +107,7 @@ export interface PendingProposal {
  */
 export type ProposalStatus =
   | { status: "pending"; version: number }
-  | { status: "conflicted"; version: number; conflicts: { code: string; message: string }[] }
+  | { status: "conflicted"; version: number; conflicts: { code: string; message: string; target?: Conflict["target"] }[] }
   | { status: "accepted"; version: number }
   | { status: "rejected" }
   | { status: "replaced"; replacedBy: string }
@@ -247,7 +247,10 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     return {
       status: "conflicted",
       version: editor.version,
-      conflicts: [...proposal.conflicts, ...proposal.errors].map((c) => ({ code: c.code, message: c.message })),
+      conflicts: [
+        ...proposal.conflicts.map(({ code, message, target }) => ({ code, message, target })),
+        ...proposal.errors.map(({ code, message }) => ({ code, message })),
+      ],
     };
   };
   const latestProposal = (id: string) => {
@@ -1236,5 +1239,5 @@ function frameOf({ rect }: { rect: Static<typeof Rect> }): Frame {
 }
 
 function describeConflict(c: Conflict, operations: Operation[]): Record<string, unknown> {
-  return { code: c.code, message: c.message, operation: operations[c.index] };
+  return { code: c.code, message: c.message, target: c.target, operation: operations[c.index] };
 }

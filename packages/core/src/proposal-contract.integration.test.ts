@@ -16,8 +16,8 @@
 //   operations, so a change that was undone does not count.
 //
 // The rule: a proposal conflicts when it changes a target that was changed concurrently, even to the same value.
-// Otherwise it merges: its operations apply to the latest version, and only where an insertion or a
-// move goes among siblings is adjusted. The merged document must still have every change of both sides.
+// A merge must also preserve both sides' changes. Insertions and moves must fit between all surviving
+// predecessors and successors. Moves that left the document unchanged at their step are skipped.
 //
 // On a conflict nothing is merged. propose returns a conflict for each target that both changed, and accept refuses
 // the proposal. Its author makes a new proposal from the latest version.
@@ -369,6 +369,54 @@ describe("4. Rebasing changes only where an insertion or a move goes among sibli
     const last = editor.deck.slides[0]!.elements.length;
     expect(editor.accept(stale(editor, [insert("x", last)], [insert("u", last)])).ok).toBe(true);
     expect(ids(editor).slice(-2)).toEqual(["u", "x"]);
+  });
+
+  it("keeps a new first element before all surviving siblings when the old first element moves", () => {
+    const editor = new Editor(sampleDeck());
+    expect(editor.accept(stale(editor, [insert("x", 0)], [move("a", "s", 4)])).ok).toBe(true);
+    expect(ids(editor)).toEqual(["x", "b", "t", "g", "tbl", "a"]);
+  });
+
+  it("rejects an insertion when its neighbors cross", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(editor, [rename("t", "Title"), insert("x", 1)], [move("a", "s", 1)]);
+    expect(proposal.conflicts).toMatchObject([{ index: 1, code: "concurrent-edit", target: "order:s" }]);
+    expect(editor.accept(proposal).ok).toBe(false);
+    expect(ids(editor)).toEqual(["b", "a", "t", "g", "tbl"]);
+  });
+
+  it("keeps ungrouped children before all the siblings that followed the group", () => {
+    const deck = sampleDeck();
+    const elements = deck.slides[0]!.elements;
+    elements.unshift(...elements.splice(3, 1));
+    const editor = new Editor(deck);
+    const proposal = stale(editor, ungroupElements(editor.deck, ["g"]), [move("a", "s", 2)]);
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(ids(editor)).toEqual(["g1", "g2", "b", "a", "t", "tbl"]);
+  });
+
+  it("keeps a new slide first when the original first slide moves to the end", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [{ type: "insertSlide", slide: createSlide("x"), index: 0 }],
+      [{ type: "moveSlide", slideId: "s", index: 1 }],
+    );
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["x", "s2", "s"]);
+  });
+
+  it("ignores moves that did nothing at their own step, even after a concurrent insertion", () => {
+    const editor = new Editor(sampleDeck());
+    const proposal = stale(
+      editor,
+      [rename("t", "Title"), move("a", "s", 0), { type: "moveSlide", slideId: "s", index: 0 }],
+      [insert("x", 1), { type: "insertSlide", slide: createSlide("new"), index: 1 }],
+    );
+    expect(editor.accept(proposal).ok).toBe(true);
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["s", "new", "s2"]);
+    expect(ids(editor)).toEqual(["a", "x", "b", "t", "g", "tbl"]);
+    expect(locateElement(editor.deck, "t")!.element.name).toBe("Title");
   });
 
   it("applies offsets in a text as written, since nobody else changed that element", () => {

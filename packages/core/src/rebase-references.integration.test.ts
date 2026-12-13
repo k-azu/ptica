@@ -89,7 +89,8 @@ describe("groups", () => {
     for (const operations of into(parentId)) {
       const editor = setup();
       commit(editor, [{ type: "moveElement", elementId: "g", slideId: "s2", parentId: null, index: 0 }]);
-      const { codes, errors } = propose(editor, operations);
+      const { codes, errors, proposal } = propose(editor, operations);
+      expect(proposal.conflicts.map((c) => c.target)).toEqual([`element:${parentId}`]);
       expect(errors).toEqual([]);
       expect(codes).toEqual(["concurrent-edit"]);
     }
