@@ -15,7 +15,7 @@ import {
   getTextBody,
 } from "@ptica/core/engine";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CanvasChange, type CanvasDrawingContext, SlideCanvas } from "./index.ts";
+import { type CanvasChange, type CanvasDrawingContext, type CanvasPlugin, SlideCanvas } from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
 afterEach(() => {
@@ -34,11 +34,11 @@ function sampleDeck(text = "abc") {
   return deck;
 }
 
-function mount() {
+function mount(plugins: CanvasPlugin[] = []) {
   const editor = new Editor(sampleDeck());
   const root = document.createElement("div");
   document.body.append(root);
-  const canvas = new SlideCanvas(root, { editor });
+  const canvas = new SlideCanvas(root, { editor, plugins });
   canvases.push(canvas);
   return { editor, canvas, root };
 }
@@ -264,5 +264,129 @@ describe("notifications", () => {
     expect(count(() => canvas.selectSlide(1))).toBe("view");
     expect(canvas.textEditing).toBeNull();
     expect(count(() => canvas.setFormatBrush("once"))).toBe("state");
+    expect(count(() => canvas.setSelectedSlides(["A", "B"]))).toBe("view");
+    expect(canvas.selectedSlides).toEqual(new Set(["A", "B"]));
+    expect(count(() => canvas.setDesignLevel("t", 1))).toBe("state");
+  });
+
+  it("tells subscribers and plugins in one order: proposal or replace, then the document changes, then the view", () => {
+    const order: string[] = [];
+    const recorder: CanvasPlugin = {
+      id: "recorder",
+      create: () => ({
+        update: (change) => order.push(`plugin ${change.kind}`),
+        dispose() {},
+      }),
+    };
+    const { editor, canvas } = mount([recorder]);
+    canvas.subscribe((change) => order.push(change.kind));
+    const record = (run: () => void) => {
+      order.length = 0;
+      run();
+      return order.filter((entry) => entry !== "plugin view");
+    };
+    expect(record(() => canvas.execute([{ type: "setSlideProps", slideId: "B", props: { notes: "n" } }]))).toEqual([
+      "plugin document",
+      "view",
+    ]);
+    expect(record(() => canvas.insertTable(2, 2))).toEqual(["plugin document", "view"]);
+    expect(record(() => canvas.showProposal(insertX(editor)))).toEqual(["proposal", "view"]);
+    expect(record(() => canvas.setDocument(new Editor(sampleDeck()), {}, { preserveView: true }))).toEqual([
+      "plugin replace",
+      "replace",
+      "view",
+    ]);
+    // A plugin hears about the view after the subscribers, once for each round.
+    expect(order.filter((entry) => entry === "plugin view")).toHaveLength(1);
+  });
+
+  it("shows the final state of a batch once, and reads inside it see each change at once", () => {
+    const { canvas } = mount();
+    const views: CanvasChange["state"][] = [];
+    canvas.subscribe((change) => {
+      if (change.kind === "view") views.push(change.state);
+    });
+    canvas.batch(() => {
+      canvas.select(["img"]);
+      canvas.deleteSelection();
+      expect(canvas.state.selection).toEqual([]);
+      expect(canvas.editor.deck.slides[0]!.elements.map((element) => element.id)).toEqual(["t"]);
+      canvas.select(["t"]);
+      expect(views).toEqual([]);
+    });
+    expect(views.map((state) => state.selection)).toEqual([["t"]]);
+  });
+
+  it("applies a change made by a subscriber at once and tells it after every subscriber has had the round", () => {
+    const { canvas } = mount();
+    const log: string[] = [];
+    let depth = 0;
+    canvas.subscribe((change) => {
+      depth++;
+      log.push(`first ${change.state.selection.join()}`);
+      if (change.state.selection[0] === "img") {
+        canvas.select(["t"]);
+        expect(canvas.state.selection).toEqual(["t"]);
+      }
+      depth--;
+    });
+    canvas.subscribe((change) => {
+      expect(depth).toBe(0);
+      log.push(`second ${change.state.selection.join()} now ${canvas.state.selection.join()}`);
+    });
+    canvas.select(["img"]);
+    expect(log).toEqual(["first img", "second img now t", "first t", "second t now t"]);
+  });
+
+  it("shows and tells what a batch changed before it threw, and restores the merge key", () => {
+    const { canvas } = mount();
+    const kinds: string[] = [];
+    canvas.subscribe((change) => kinds.push(change.kind));
+    const move = (x: number) => [
+      { type: "setElementProps" as const, elementId: "t", props: { frame: createFrame(x, 0, 3000000, 1000000) } },
+    ];
+    expect(() =>
+      canvas.batch(
+        () => {
+          canvas.execute(move(1));
+          canvas.select(["t"]);
+          throw new Error("failed");
+        },
+        { mergeKey: "m" },
+      ),
+    ).toThrow("failed");
+    expect([kinds, canvas.selection]).toEqual([["view"], ["t"]]);
+    // Without the merge key of the batch, the next edit undoes on its own.
+    canvas.execute(move(2));
+    canvas.undo();
+    expect(canvas.editor.deck.slides[0]!.elements[1]!.frame.x).toBe(1);
+    expect(() => canvas.batch((async () => {}) as () => void)).toThrow(/synchronous/);
+  });
+
+  it("treats one DOM event as one change", () => {
+    const { canvas, root } = mount();
+    canvas.startEditing("t");
+    const kinds: string[] = [];
+    canvas.subscribe((change) => kinds.push(change.kind));
+    // The menu opens over the selected image, after the canvas has drawn the end of editing and the new selection.
+    const image = root.querySelector('[data-element-id="img"]')!;
+    image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }));
+    expect([kinds, canvas.selection, canvas.textEditing]).toEqual([["view"], ["img"], null]);
+    expect(root.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
+  });
+
+  it("moves to a find match on another slide with one view change, then tells about the match", () => {
+    const { editor, canvas } = mount();
+    const inserted = editor.transact({
+      origin: "user",
+      label: "text",
+      operations: [{ type: "insertElement", slideId: "B", parentId: null, index: 0, element: textBox("u", "needle") }],
+    });
+    expect(inserted.ok).toBe(true);
+    const kinds: string[] = [];
+    canvas.subscribe((change) => kinds.push(change.kind));
+    canvas.find.search("needle", {});
+    expect(kinds).toEqual(["view", "find-match"]);
+    expect([canvas.state.slideId, canvas.selection]).toEqual(["B", ["u"]]);
   });
 });

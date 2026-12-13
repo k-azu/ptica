@@ -106,12 +106,14 @@ export class CanvasFind {
   }
 
   private _replaceMatches(matches: readonly TextMatch[], text: string, label: string): boolean {
-    this._c.stopEditing();
-    const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
-    const { query, options } = this._find;
-    this._find = { ...this._find, matches: findText(this._c.editor.deck, query, options), version: this._c.editor.version };
-    this._showMatch();
-    return done;
+    return this._h.batch(() => {
+      this._c.stopEditing();
+      const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
+      const { query, options } = this._find;
+      this._find = { ...this._find, matches: findText(this._c.editor.deck, query, options), version: this._c.editor.version };
+      this._showMatch();
+      return done;
+    });
   }
 
   /** 検索の後に文書が変わったら、位置がずれた一致を残さない。 */
@@ -124,23 +126,29 @@ export class CanvasFind {
     this.layer.replaceChildren();
   }
 
+  /** Shows the current match: its slide and element, then a mark over the text once that slide is drawn. */
   private _showMatch(): void {
     const { matches, index, query } = this._find;
     this._panel.show(index, matches.length, query);
     this.layer.replaceChildren();
     const match = matches[index];
     if (!match) return;
-    const slide = this._c.shownDeck().slides.findIndex((s) => s.id === match.slideId);
-    if (slide !== this._c.slideIndex) this._c.selectSlide(slide);
-    if (match.notes) {
-      this._c.select([]);
-      this._h.notify({ kind: "find-match", notes: true });
-      this._c.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
-      return;
-    }
-    this._c.select([this._c.topLevelId(match.elementId)]);
-    this._drawMatch(match);
-    this._h.notify({ kind: "find-match", notes: false });
+    this._h.batch(() => {
+      const slide = this._c.shownDeck().slides.findIndex((s) => s.id === match.slideId);
+      if (slide !== this._c.slideIndex) this._c.selectSlide(slide);
+      if (match.notes) {
+        this._c.select([]);
+        this._h.notify({ kind: "find-match", notes: true });
+        this._c.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
+        return;
+      }
+      this._c.select([this._c.topLevelId(match.elementId)]);
+      this._h.afterCommit(() => {
+        // Another match may have been shown in the meantime.
+        if (this._find.matches[this._find.index] === match) this._drawMatch(match);
+      });
+      this._h.notify({ kind: "find-match", notes: false });
+    });
   }
 
   /** 検索の窓に入力を続けられるよう、文字の編集を始めず、一致の範囲に印を重ねる。 */

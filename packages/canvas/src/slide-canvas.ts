@@ -156,8 +156,29 @@ export interface ViewGuides {
   gridSpacing: number;
 }
 
+/** The state of the canvas that a host reads. A new object for each read. */
+export interface CanvasState {
+  /** The shown slide. While a proposal is shown, a slide of the proposed document. */
+  readonly slideId: string | null;
+  readonly selection: readonly string[];
+  /** Whether text is being composed, or a composition just ended. */
+  readonly busy: boolean;
+  readonly previewId: string | null;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly zoom: number;
+  readonly textSelection: { anchor: number; focus: number } | null;
+  readonly cells: { tableId: string; anchor: string; focus: string } | null;
+}
+
 /**
- * What changed when the canvas notifies its subscribers.
+ * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
+ * One public call, one DOM event or one change of the document from elsewhere sends at most one view change, after the
+ * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view.
+ *
+ * A subscriber may change the canvas while it is notified. The change applies at once, so canvas.state shows it, and
+ * its notification comes after every subscriber has had the current one. During a notification, canvas.state may
+ * therefore be newer than change.state.
  * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
  *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
  *   that a drag of elements, handles or table cells is in progress: a panel that rebuilds its fields can wait for the
@@ -171,7 +192,10 @@ export interface ViewGuides {
  * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
  *   slide, which the canvas does not show.
  */
-export type CanvasChange =
+export type CanvasChange = CanvasChangeKind & { readonly state: CanvasState };
+
+/** A change without the state that a notification adds to it. */
+export type CanvasChangeKind =
   | { kind: "view"; orderOnly: boolean; dragging: boolean }
   | { kind: "text-selection" }
   | { kind: "state" }
@@ -197,7 +221,7 @@ interface Round {
   /** Only other state that a host shows changed, such as the format brush. */
   state: boolean;
   /** Changes told before the view: another document, or a proposal shown. */
-  changes: CanvasChange[];
+  changes: CanvasChangeKind[];
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
 }
@@ -264,6 +288,9 @@ export class SlideCanvas {
   /** The custom element last drawn as interactive. */
   private _customShown: string | null = null;
   private _listeners = new Set<(change: CanvasChange) => void>();
+  /** Changes told after the view, such as a find match, which waited for the state to be shown. */
+  private _lateChanges: CanvasChangeKind[] = [];
+  private readonly _removeListeners: (() => void)[] = [];
 
   private get _model(): CanvasModel {
     return this._store.model;
@@ -315,6 +342,17 @@ export class SlideCanvas {
   private _afterCommit(run: () => void): void {
     this._pendingAfterCommit.push(run);
     this._store.invalidate();
+  }
+  /** Listens to a DOM event. One event is one change: the canvas shows its final state and notifies once. */
+  private _listen<E extends Event>(
+    target: EventTarget,
+    type: string,
+    handler: (event: E) => void,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
+    const listener = (event: Event) => this._batch(() => handler(event as E));
+    target.addEventListener(type, listener, options);
+    this._removeListeners.push(() => target.removeEventListener(type, listener, options));
   }
 
   private _contextMenu: ContextMenu;
@@ -394,6 +432,8 @@ export class SlideCanvas {
       options,
       translate: this._translate,
       notify: (change) => this._notify(change),
+      batch: (run) => this._batch(run),
+      afterCommit: (run) => this._afterCommit(run),
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       render: () => this._render(),
       el: (tag, className) => this._el(tag, className),
@@ -499,27 +539,27 @@ export class SlideCanvas {
       this._resizeObserver = new Observer(() => this._fitCanvas());
       this._resizeObserver.observe(this._surface);
     }
-    this._surface.addEventListener("contextmenu", this._onContextMenu);
-    this._surface.addEventListener("pointerdown", this._pointer.onPointerDown);
-    this._surface.addEventListener("pointermove", this._pointer.onPointerMove);
-    this._surface.addEventListener("pointerup", this._pointer.onPointerUp);
-    this._surface.addEventListener("pointercancel", this._pointer.onPointerCancel);
-    this._surface.addEventListener("dblclick", this._pointer.onRouteDoubleClick);
-    this._canvas.addEventListener("mousedown", this._pointer.onMouseDown);
+    this._listen(this._surface, "contextmenu", this._onContextMenu);
+    this._listen(this._surface, "pointerdown", this._pointer.onPointerDown);
+    this._listen(this._surface, "pointermove", this._pointer.onPointerMove);
+    this._listen(this._surface, "pointerup", this._pointer.onPointerUp);
+    this._listen(this._surface, "pointercancel", this._pointer.onPointerCancel);
+    this._listen(this._surface, "dblclick", this._pointer.onRouteDoubleClick);
+    this._listen(this._canvas, "mousedown", this._pointer.onMouseDown);
     // リンクの説明は指したときに付ける。描画のたびに全文を走査すると、要素の多いスライドで入力が遅くなる。
     this._canvas.addEventListener("mouseover", (e) => {
       const link = (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
       if (link && !link.title) link.title = `${link.dataset.href}\nCtrl+クリック（Mac は ⌘+クリック）で開く`;
     });
-    this._root.addEventListener("keydown", this._onPluginKeyDown, true);
-    this._canvas.addEventListener("keydown", this._onCellKeyDown, true);
+    this._listen(this._root, "keydown", this._onPluginKeyDown, true);
+    this._listen(this._canvas, "keydown", this._onCellKeyDown, true);
     this._canvas.addEventListener("dragover", (e) => e.preventDefault());
-    this._canvas.addEventListener("drop", this._onDrop);
-    this._doc.addEventListener("keydown", this._onKeyDown);
-    this._doc.addEventListener("keyup", this._pointer.onKeyUp);
-    this._doc.addEventListener("copy", this._clipboard.onCopy);
-    this._doc.addEventListener("cut", this._clipboard.onCopy);
-    this._doc.addEventListener("paste", this._clipboard.onPaste);
+    this._listen(this._canvas, "drop", this._onDrop);
+    this._listen(this._doc, "keydown", this._onKeyDown);
+    this._listen(this._doc, "keyup", this._pointer.onKeyUp);
+    this._listen(this._doc, "copy", this._clipboard.onCopy);
+    this._listen(this._doc, "cut", this._clipboard.onCopy);
+    this._listen(this._doc, "paste", this._clipboard.onPaste);
     this._doc.fonts?.addEventListener("loadingdone", this._fontsLoaded);
     this._unsubscribe = this._connect(this.editor);
     this._render();
@@ -594,7 +634,7 @@ export class SlideCanvas {
   }
 
   /** 外部UIはこの状態を購読し、DOMのクラス名に依存せず操作可否を表示する。 */
-  get state() {
+  get state(): CanvasState {
     return Object.freeze({
       slideId: this._model.slideId,
       selection: Object.freeze([...this._selection]),
@@ -630,10 +670,23 @@ export class SlideCanvas {
 
   /** run の中の変更に mergeKey を付ける。変更の経路が欄ごとに違う操作を、1回のUndoにまとめるときに使う。 */
   mergeEdits(mergeKey: string, run: () => void): void {
+    this.batch(run, { mergeKey });
+  }
+
+  /**
+   * Runs several changes as one: the canvas shows the final state and notifies once, when the outermost batch ends.
+   * Edits with the same mergeKey undo together; without one, each edit undoes on its own. run must be synchronous.
+   * When it throws, what it changed before the error is still shown and notified, and the error goes on.
+   */
+  batch(run: () => void, options: { mergeKey?: string } = {}): void {
     const previous = this._mergeKey;
-    this._mergeKey = mergeKey;
+    if (options.mergeKey !== undefined) this._mergeKey = options.mergeKey;
     try {
-      run();
+      this._batch(() => {
+        const result: unknown = run();
+        if (result && typeof (result as PromiseLike<unknown>).then === "function")
+          throw new Error("batch runs synchronous work only: run returned a promise.");
+      });
     } finally {
       this._mergeKey = previous;
     }
@@ -645,8 +698,22 @@ export class SlideCanvas {
   focus(): void {
     this._canvas.focus({ preventScroll: true });
   }
-  private _notify(change: CanvasChange): void {
-    for (const listener of this._listeners) listener(change);
+  /** Tells the subscribers about a change. During a change of the state, it waits until the state is shown. */
+  private _notify(change: CanvasChangeKind): void {
+    if (this._store.busy) {
+      this._lateChanges.push(change);
+      this._store.invalidate();
+      return;
+    }
+    this._send(change, this.state);
+  }
+
+  private _send(change: CanvasChangeKind, state: CanvasState): void {
+    const full = Object.freeze({ ...change, state }) as CanvasChange;
+    for (const listener of [...this._listeners]) {
+      if (this._disposed) return;
+      if (this._listeners.has(listener)) listener(full);
+    }
   }
 
   private _onContextMenu = (event: MouseEvent): void => {
@@ -671,7 +738,7 @@ export class SlideCanvas {
       }
     });
     // Drawing the new selection closes menus, so open this one after it.
-    this._openObjectMenu(event.clientX, event.clientY);
+    this._afterCommit(() => this._openObjectMenu(event.clientX, event.clientY));
   };
 
   private _openObjectMenu(x: number, y: number): void {
@@ -1102,7 +1169,10 @@ export class SlideCanvas {
   }
 
   setDesignLevel(id: string, level: number): void {
+    if (this._designLevels.get(id) === level) return;
     this._designLevels.set(id, level);
+    this._round.state = true;
+    this._store.invalidate();
   }
 
   /** 右クリックメニューと同じ見た目のメニューを開く。 */
@@ -1510,16 +1580,10 @@ export class SlideCanvas {
     this._connection = {};
     this._plugins?.dispose();
     this._pointer.onPointerCancel();
-    this._root.removeEventListener("keydown", this._onPluginKeyDown, true);
+    for (const remove of this._removeListeners.splice(0)) remove();
     this._listeners.clear();
-    this._surface.removeEventListener("pointerdown", this._pointer.onPointerDown);
-    this._surface.removeEventListener("pointermove", this._pointer.onPointerMove);
-    this._surface.removeEventListener("pointerup", this._pointer.onPointerUp);
-    this._surface.removeEventListener("pointercancel", this._pointer.onPointerCancel);
-    this._surface.removeEventListener("dblclick", this._pointer.onRouteDoubleClick);
-    this._canvas.removeEventListener("mousedown", this._pointer.onMouseDown);
-    this._canvas.removeEventListener("keydown", this._onCellKeyDown, true);
-    this._canvas.removeEventListener("drop", this._onDrop);
+    this._lateChanges = [];
+    this._pendingAfterCommit = [];
     this._stage.dispose();
     this._surface.remove();
     this._rulers.dispose();
@@ -1529,18 +1593,12 @@ export class SlideCanvas {
     this._contextMenu.dispose();
     this._canvasZoom.dispose();
     this._canvasScroll.dispose();
-    this._surface.removeEventListener("contextmenu", this._onContextMenu);
     this._resizeObserver?.disconnect();
     this._editing?.detach();
     this._drawing?.controller.abort();
     this._drawing = undefined;
     this._unsubscribe();
     for (const url of this._urls.values()) URL.revokeObjectURL(url);
-    this._doc.removeEventListener("keydown", this._onKeyDown);
-    this._doc.removeEventListener("keyup", this._pointer.onKeyUp);
-    this._doc.removeEventListener("copy", this._clipboard.onCopy);
-    this._doc.removeEventListener("cut", this._clipboard.onCopy);
-    this._doc.removeEventListener("paste", this._clipboard.onPaste);
   }
 
   async prepareDocument() {
@@ -1621,7 +1679,7 @@ export class SlideCanvas {
     this._updateGrid();
     this._updateRulers();
     // A redraw tells subscribers about the view when it ends.
-    if (notify && !this._rendering) this._notify({ kind: "layout" });
+    if (notify) this._notify({ kind: "layout" });
   }
 
   /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
@@ -1762,7 +1820,8 @@ export class SlideCanvas {
   private _onViewChange = (): void => {
     this._updateRulers();
     this._finder.refresh();
-    if (!this.busy && !this._disposed && !this._rendering) this._plugins?.update({ kind: "view" });
+    // During a change, the flush updates the plugins once it is shown.
+    if (!this.busy && !this._disposed && !this._store.busy) this._plugins?.update({ kind: "view" });
   };
 
   topLevelId(id: string): string {
@@ -1915,7 +1974,6 @@ export class SlideCanvas {
     this._store.invalidate();
   }
 
-  private _rendering = false;
   /** Shows the state and notifies, once for each call or event. Waits while text is being composed. */
   private _flush(): boolean {
     if (this._disposed) return true;
@@ -1925,30 +1983,31 @@ export class SlideCanvas {
     this._round = newRound();
     // The order of the slides in a proposal does not follow the document, so draw the proposal again.
     if (round.order && this._previewId !== null) round.view = true;
-    const shows = round.view || round.order || round.state || round.documents.length > 0 || round.changes.length > 0;
-    const rendering = this._rendering;
-    this._rendering = true;
-    try {
-      this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
-      if (round.view && !this._renderView()) {
-        // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
-        this._store.update((model) => exitMode(model, "text"));
-        this._round = newRound();
-        this._renderView();
-      }
-      for (const run of this._pendingAfterCommit.splice(0)) run();
-      if (this._disposed) return true;
-      for (const change of round.changes) {
-        if (change.kind === "replace") this._plugins?.update({ kind: "replace", preserveView: change.preserveView });
-        this._notify(change);
-      }
-      for (const event of round.documents) this._plugins?.update({ kind: "document", event });
-      if (round.view || round.order) this._notify({ kind: "view", orderOnly: !round.view, dragging: this._dragging() });
-      else if (round.state) this._notify({ kind: "state" });
-    } finally {
-      this._rendering = rendering;
+    this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
+    if (round.view && !this._renderView()) {
+      // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
+      this._store.update((model) => exitMode(model, "text"));
+      this._round = newRound();
+      this._renderView();
     }
-    if (shows && !this._disposed && this._plugins) {
+    for (const run of this._pendingAfterCommit.splice(0)) {
+      run();
+      if (this._disposed) return true;
+    }
+    const late = this._lateChanges.splice(0);
+    const shows = round.view || round.order || round.state || round.documents.length > 0 || round.changes.length > 0 || late.length > 0;
+    if (!shows) return true;
+    // Every notification of this round carries the state as it was shown.
+    const state = this.state;
+    for (const change of round.changes) {
+      if (change.kind === "replace") this._plugins?.update({ kind: "replace", preserveView: change.preserveView });
+      this._send(change, state);
+    }
+    for (const event of round.documents) this._plugins?.update({ kind: "document", event });
+    if (round.view || round.order) this._send({ kind: "view", orderOnly: !round.view, dragging: this._dragging() }, state);
+    else if (round.state) this._send({ kind: "state" }, state);
+    for (const change of late) this._send(change, state);
+    if (!this._disposed && this._plugins) {
       if (this._plugins.element.parentElement !== this._canvas) this._canvas.append(this._plugins.element);
       this._plugins.update({ kind: "view" });
     }
@@ -2031,7 +2090,8 @@ export class SlideCanvas {
       if (current.length !== overlay.length || overlay.some((node, i) => !node.isEqualNode(current[i]!)))
         this._overlay.replaceChildren(...overlay);
       this._stage.update(deck, slide);
-      this._layoutCanvas();
+      // The view notification of this round tells about the layout as well.
+      this._layoutCanvas(false);
       const content = this._stage.element;
       // ドラッグ中に見た目だけ動かした位置を戻す（変わっていない要素は DOM を使い回すため）。
       // 文字の入力ごとに全要素を走査しないよう、動かした要素だけを覚えておく。
@@ -2324,24 +2384,11 @@ export class SlideCanvas {
       const handle = adjustment.dataset.handle!,
         id = adjustment.dataset.elementId!,
         step = e.shiftKey ? 10 : 1;
-      this.editStructure(() => {
-        const element = locateElement(this.editor.drawingDeck(), id)?.element;
-        if (element?.type !== "shape") return [];
-        const adjustments = this._options.adjustments;
-        const h = adjustments?.handles(element)[Number(handle.split(":")[1])];
-        if (!h || !adjustments) return [];
-        const f = element.frame,
-          rad = ((-f.rot / 60000) * Math.PI) / 180;
-        const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * this._emuPerPx()) / this._zoom;
-        const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * this._emuPerPx()) / this._zoom;
-        return this.editor.storeDrawingOperations(
-          adjustments.move(element, h.index, {
-            x: h.x + (x * Math.cos(rad) - y * Math.sin(rad)) * (f.flipH ? -1 : 1),
-            y: h.y + (x * Math.sin(rad) + y * Math.cos(rad)) * (f.flipV ? -1 : 1),
-          }),
-        );
-      }, "図形の形状変更");
-      this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true });
+      this._batch(() => {
+        this._adjustByKey(id, handle, key, step);
+        // The handle is drawn again, so focus the new one.
+        this._afterCommit(() => this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
+      });
       return true;
     }
     if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && this._surface.contains(e.target as Node)) {
@@ -2356,6 +2403,27 @@ export class SlideCanvas {
     e.preventDefault();
     e.stopPropagation();
     return true;
+  }
+
+  /** Moves an adjustment handle of a shape by a key press. */
+  private _adjustByKey(id: string, handle: string, key: string, step: number): void {
+    this.editStructure(() => {
+      const element = locateElement(this.editor.drawingDeck(), id)?.element;
+      if (element?.type !== "shape") return [];
+      const adjustments = this._options.adjustments;
+      const h = adjustments?.handles(element)[Number(handle.split(":")[1])];
+      if (!h || !adjustments) return [];
+      const f = element.frame,
+        rad = ((-f.rot / 60000) * Math.PI) / 180;
+      const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * this._emuPerPx()) / this._zoom;
+      const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * this._emuPerPx()) / this._zoom;
+      return this.editor.storeDrawingOperations(
+        adjustments.move(element, h.index, {
+          x: h.x + (x * Math.cos(rad) - y * Math.sin(rad)) * (f.flipH ? -1 : 1),
+          y: h.y + (x * Math.sin(rad) + y * Math.cos(rad)) * (f.flipV ? -1 : 1),
+        }),
+      );
+    }, "図形の形状変更");
   }
 
   // -------------------------------------------------------------------------

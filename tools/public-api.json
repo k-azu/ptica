@@ -402,6 +402,7 @@
     "CanvasPluginInstance",
     "CanvasPluginUpdate",
     "CanvasProposal",
+    "CanvasState",
     "CanvasViewportInsets",
     "CanvasZoom",
     "ClipboardContent",
@@ -2312,6 +2313,7 @@
   "@ptica/extension-vega-lite/ui": ["vegaLiteUi"],
   "@ptica/extension-vega-lite/renderer": ["createVegaLiteRenderers", "themeConfig", "vegaLiteRenderer"],
   "SlideCanvas": [
+    "batch",
     "busy",
     "canExecute",
     "cellRange",

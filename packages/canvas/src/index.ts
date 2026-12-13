@@ -12,6 +12,7 @@ export {
   type CanvasChange,
   type CanvasDrawingContext,
   type CanvasProposal,
+  type CanvasState,
   type CanvasViewportInsets,
   SlideCanvas,
   type SlideCanvasOptions,

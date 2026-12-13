@@ -87,10 +87,17 @@ it("tells subscribers what changed, so that a panel can skip a slide order chang
   const deck = sample();
   deck.slides.push(createSlide("s2", []));
   canvas = new SlideCanvas(root, { editor: createDocumentEditor(deck, { document }) });
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
+  const changes: unknown[] = [];
+  const states: CanvasChange["state"][] = [];
+  canvas.subscribe(({ state, ...change }) => {
+    changes.push(change);
+    states.push(state);
+  });
   canvas.select(["a"]);
   expect(changes).toEqual([{ kind: "view", orderOnly: false, dragging: false }]);
+  // Each notification carries the state of its round.
+  expect(states[0]).toEqual(canvas.state);
+  expect(states[0]!.selection).toEqual(["a"]);
   changes.length = 0;
   canvas.execute([{ type: "moveSlide", slideId: "s2", index: 0 }], "Move slide");
   expect(changes).toEqual([{ kind: "view", orderOnly: true, dragging: false }]);
@@ -234,8 +241,8 @@ it("lets a host place its menu items next to default items by id", () => {
 
 it("tells subscribers about zoom, replaced documents, proposals and find matches", () => {
   const { canvas } = mount({});
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
+  const changes: { kind: string }[] = [];
+  canvas.subscribe(({ state: _, ...change }) => changes.push(change));
   canvas.setZoom(2);
   expect(changes.at(-1)).toEqual({ kind: "layout" });
   expect(canvas.zoom).toBe(2);
@@ -265,8 +272,8 @@ it("leaves room below the slide for host UI that covers the canvas", () => {
   const { root, canvas } = mount({});
   const space = root.querySelector<HTMLElement>(".pg-stage")!.firstElementChild as HTMLElement;
   const before = Number.parseFloat(space.style.marginBottom);
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
+  const changes: unknown[] = [];
+  canvas.subscribe(({ state: _, ...change }) => changes.push(change));
   canvas.setViewportInsets({ bottom: 120 });
   expect(Number.parseFloat(space.style.marginBottom)).toBe(before + 120);
   expect(changes).toEqual([{ kind: "layout" }]);

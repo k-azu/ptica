@@ -1,5 +1,5 @@
 import type { Operation, TableCell, TableElement, TableRange } from "@ptica/core/app-api";
-import type { CanvasChange, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
+import type { CanvasChangeKind, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** Canvasの内部モジュールだけが使う接続。パッケージの外へ公開しない。 */
 export interface CanvasInternals {
@@ -10,8 +10,12 @@ export interface CanvasInternals {
   readonly element: HTMLElement;
   readonly options: SlideCanvasOptions;
   readonly translate: (text: string) => string;
-  /** Tell the canvas subscribers about a change. */
-  notify(change: CanvasChange): void;
+  /** Tell the canvas subscribers about a change. During a change of the state, after the state is shown. */
+  notify(change: CanvasChangeKind): void;
+  /** Run changes as one: the canvas shows the final state and notifies once. */
+  batch<T>(run: () => T): T;
+  /** Run work that needs the DOM of the new state once the canvas has drawn it. */
+  afterCommit(run: () => void): void;
   commit(operations: Operation[], label: string, mergeKey?: string): boolean;
   render(): void;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
