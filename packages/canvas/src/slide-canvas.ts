@@ -26,7 +26,6 @@ import {
   getTextBody,
   type ImageAsset,
   type ImageElement,
-  inspectSlide,
   locateElement,
   moveBy,
   type Operation,
@@ -61,17 +60,7 @@ import {
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
-import {
-  createPrintDocument,
-  createSlideView,
-  exportPdf,
-  measureTableCellHeights,
-  measureTextBody,
-  prepareCustomAssets,
-  printDeck,
-  renderSlidePng,
-  type SlideView,
-} from "@ptica/renderer/adapter";
+import { createSlideView, measureTableCellHeights, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
 import { TextEditing } from "@ptica/text-editor";
 import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts";
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
@@ -79,6 +68,16 @@ import { CanvasImages } from "./canvas-images.ts";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
 import { CanvasMenu } from "./canvas-menu.ts";
+import {
+  type OutputSource,
+  outputPdf,
+  outputPreparedDocument,
+  outputPrint,
+  outputPrintDocument,
+  outputSlideInspection,
+  outputSlidePng,
+  type PrintOptions,
+} from "./canvas-output.ts";
 import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
@@ -1612,68 +1611,43 @@ export class SlideCanvas {
     for (const url of this._urls.values()) URL.revokeObjectURL(url);
   }
 
-  async prepareDocument() {
-    const editor = this.editor;
-    const prepared = await prepareCustomAssets(editor.drawingDeck(), this._images, this.renderOptions());
-    return editor.drawing ? { ...prepared, deck: editor.drawing.store(prepared.deck) } : prepared;
-  }
-
-  async inspectSlide(slideId = this.currentSlideId()) {
-    await this._doc.fonts.ready;
-    const deck = this.editor.drawingDeck();
+  /** The document and the images as they are now, which an output keeps to the end. */
+  private _outputSource(): OutputSource {
     return {
-      version: this.editor.version,
-      ...inspectSlide(deck, slideId, (body, width) =>
-        measureTextBody(this.themedDeck(deck, slideId), body, width, { document: this._doc }),
-      ),
+      editor: this.editor,
+      deck: this.editor.drawingDeck(),
+      images: this._images,
+      options: this.renderOptions(),
+      document: this._doc,
     };
   }
 
+  async prepareDocument() {
+    return outputPreparedDocument(this._outputSource());
+  }
+
+  async inspectSlide(slideId = this.currentSlideId()) {
+    return outputSlideInspection(this._outputSource(), slideId, (deck, body, width) =>
+      measureTextBody(this.themedDeck(deck, slideId), body, width, { document: this._doc }),
+    );
+  }
+
   async exportPdf(width = 1920): Promise<Uint8Array> {
-    return exportPdf(this.editor.drawingDeck(), {
-      ...this.renderOptions(),
-      document: this._doc,
-      width,
-      resolveAssetUrl: (asset) => this._assetDataUrl(asset),
-    });
+    return outputPdf(this._outputSource(), width);
   }
 
   /** 印刷用の文書（1枚1ページのHTML）。ホストの印刷機能でPDFにするときに使う。 */
-  async createPrintDocument(options: { includeHidden?: boolean; title?: string } = {}): Promise<string> {
-    return createPrintDocument(this.editor.drawingDeck(), {
-      ...this.renderOptions(),
-      ...options,
-      document: this._doc,
-      resolveAssetUrl: (asset) => this._assetDataUrl(asset),
-    });
+  async createPrintDocument(options: PrintOptions = {}): Promise<string> {
+    return outputPrintDocument(this._outputSource(), options);
   }
 
   /** ブラウザの印刷画面を開く。利用者のクリックなどから呼ぶ。PDFのデータが必要なら exportPdf を使う。 */
-  async print(options: { includeHidden?: boolean; title?: string } = {}): Promise<void> {
-    return printDeck(this.editor.drawingDeck(), {
-      ...this.renderOptions(),
-      ...options,
-      document: this._doc,
-      resolveAssetUrl: (asset) => this._assetDataUrl(asset),
-    });
-  }
-
-  private _assetDataUrl(asset: ImageAsset): string {
-    const data = this._images[asset.id];
-    if (!data) throw new Error(`画像がありません: ${asset.id}`);
-    let binary = "";
-    for (const byte of data) binary += String.fromCharCode(byte);
-    return `data:${asset.mimeType};base64,${btoa(binary)}`;
+  async print(options: PrintOptions = {}): Promise<void> {
+    return outputPrint(this._outputSource(), options);
   }
 
   async renderSlidePng(slideId = this.currentSlideId(), width = 1280): Promise<Uint8Array> {
-    const deck = this.editor.drawingDeck();
-    return renderSlidePng(deck, slideId, {
-      ...this.renderOptions(),
-      document: this._doc,
-      width,
-      resolveAssetUrl: (asset) => this._assetDataUrl(asset),
-    });
+    return outputSlidePng(this._outputSource(), slideId, width);
   }
 
   // -------------------------------------------------------------------------
@@ -2065,11 +2039,6 @@ export class SlideCanvas {
     };
     return { ...options, ...this._options.configureRendering?.(options) };
   }
-
-  /**
-   * サムネイルのボタンを文書のスライドに合わせる。並び・番号・選択中の印はすぐに直し、中身の描き直しは
-   * 入力が続く間は待ち、表示範囲の中身だけを1枚ずつ別タスクで描く。
-   */
 
   private _assetUrl(asset: ImageAsset): string {
     let url = this._urls.get(asset.id);

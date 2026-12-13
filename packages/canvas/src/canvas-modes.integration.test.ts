@@ -14,7 +14,7 @@ import {
   Editor,
   getTextBody,
 } from "@ptica/core/engine";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type CanvasChange, type CanvasDrawingContext, type CanvasPlugin, SlideCanvas } from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
@@ -435,5 +435,28 @@ describe("pointer gestures", () => {
     expect(canvas.layout.status.textContent).toBe("Rejected by the host");
     expect(canvas.layout.status.hasAttribute("data-error")).toBe(true);
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate)).toEqual([]);
+  });
+});
+
+describe("output", () => {
+  it("prints the document and the images it started with when another document opens meanwhile", async () => {
+    // happy-dom has no font loading. Printing waits for it before it draws and resolves the images.
+    const fonts = { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} };
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, "fonts");
+    });
+    const editor = new Editor(sampleDeck("printed"));
+    const root = document.createElement("div");
+    document.body.append(root);
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    const canvas = new SlideCanvas(root, { editor, images: { a: bytes } });
+    canvases.push(canvas);
+    const printing = canvas.createPrintDocument();
+    canvas.setDocument(new Editor(sampleDeck("opened")), {});
+    const html = await printing;
+    expect(html).toContain("printed");
+    expect(html).not.toContain("opened");
+    expect(html).toContain(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`);
   });
 });
