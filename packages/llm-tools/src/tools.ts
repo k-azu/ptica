@@ -244,9 +244,17 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     options.onProposalClosed?.(id, status);
   };
   /** 未承認の提案を現在の版へ載せ直す。競合すれば preview が null の提案を返す。 */
+  /** Each pending proposal rebased on the latest version it was read at. Versions only grow, so one rebase serves a version. */
+  const rebased = new WeakMap<PendingProposal, Proposal>();
+  /** A pending proposal on the current version. A view reads it often, and rebasing checks the whole document. */
   const current = (pending: PendingProposal): Proposal => {
     const p = pending.proposal;
-    return p.version === editor.version ? p : editor.propose(p.input);
+    if (p.version === editor.version) return p;
+    const cached = rebased.get(pending);
+    if (cached?.version === editor.version) return cached;
+    const next = editor.propose(p.input);
+    rebased.set(pending, next);
+    return next;
   };
   const proposalStatus = (id: string): ProposalStatus => {
     const done = closed.get(id);

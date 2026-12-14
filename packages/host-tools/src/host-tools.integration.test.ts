@@ -18,7 +18,9 @@ const DOCUMENT = "file:///workspace/deck.ptica";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。
 const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: sdk.extensions as unknown as ExtensionRegistry }));
 
-function setup(options: { proposed?: () => Promise<void>; proposalId?: () => string; uri?: string } = {}) {
+function setup(
+  options: { proposed?: (proposalId: string, replaced?: string) => Promise<void>; proposalId?: () => string; uri?: string } = {},
+) {
   const uri = options.uri ?? DOCUMENT;
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"));
@@ -254,6 +256,24 @@ it("画像の取り込み後に画面への通知が失敗しても、提案の�
   );
   expect(notified.staged.size).toBe(1);
   expect(notified.session.tools.pending()).toHaveLength(1);
+});
+
+it("tells the view which proposal a revision replaces", async () => {
+  const told: [string, string | undefined][] = [];
+  const { call } = setup({
+    proposed: async (proposalId, replaced) => {
+      told.push([proposalId, replaced]);
+    },
+  });
+  const notes = (text: string) => [{ type: "setSlideProps", slideId: "s1", props: { notes: text } }];
+  const first = (await call("propose_edits", { baseVersion: 0, label: "First", edits: notes("a") })) as { proposalId: string };
+  const second = (await call("propose_edits", { baseVersion: 0, proposalId: first.proposalId, label: "Second", edits: notes("b") })) as {
+    proposalId: string;
+  };
+  expect(told).toEqual([
+    [first.proposalId, undefined],
+    [second.proposalId, first.proposalId],
+  ]);
 });
 
 it("ホストのツールは、公開した定義どおりの入力だけを受け付ける", async () => {

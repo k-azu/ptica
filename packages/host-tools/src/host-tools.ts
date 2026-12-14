@@ -31,8 +31,11 @@ export interface HostDocument {
   /** Reads a workspace image and keeps it outside the document until approval. */
   stageImage(path: string, baseVersion: number): Promise<ImportedImage>;
   releaseImage(id: string): void;
-  /** Tells the user on screen that a proposal is ready. */
-  proposed(proposalId: string): Promise<void>;
+  /**
+   * Tells the user on screen that a proposal is ready. replaced is the proposal it revises, if any, so that a view
+   * showing that one can show the revision in its place.
+   */
+  proposed(proposalId: string, replaced?: string): Promise<void>;
 }
 
 export interface HostWorkspace {
@@ -399,6 +402,9 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
     throw error;
   }
   // The proposal exists, so the imported images are kept even if notifying the screen fails.
-  if (name === "propose_edits" || name === "propose_extension") await host.proposed(value.proposalId);
+  if (name === "propose_edits" || name === "propose_extension") {
+    const replaced = (input as { proposalId?: unknown } | null)?.proposalId;
+    await host.proposed(value.proposalId, typeof replaced === "string" ? replaced : undefined);
+  }
   return importedImage ? { ...value, ...importedImage } : value;
 }

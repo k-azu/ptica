@@ -9,8 +9,12 @@ export class AssistantPanel {
   /** これまでの会話（API ごとの形。中身は開発サーバーだけが扱う）。 */
   #history: unknown[] = [];
   #busy = false;
+  /** Whether a request from this panel is running: the proposals it makes are the ones the person asked for. */
+  #asking = false;
   /** Proposals that arrived while the person was busy and that they have not looked at yet. */
   readonly #unseen = new Set<string>();
+  /** What the list shows, so that a notification that changes none of it does not rebuild the list. */
+  #listed: { tools: unknown; key: string } | undefined;
 
   readonly #prompt: HTMLTextAreaElement;
   readonly #sendButton: HTMLButtonElement;
@@ -56,9 +60,13 @@ export class AssistantPanel {
 
     playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, el("h2", "", "提案"), this.#proposals, manual);
     playground.canvas.subscribe(() => this.#renderProposals());
-    // A proposal that arrives while the person works waits in the list instead of taking over the canvas.
+    // A proposal that arrives while the person works waits in the list instead of taking over the canvas. One that this
+    // panel asked for shows while the focus is still in the panel, as after sending the request with Ctrl+Enter.
     playground.proposals.subscribe((event) => {
-      if (event.kind === "proposal" && !event.shown) this.#unseen.add(event.id);
+      if (event.kind === "proposal" && !event.shown) {
+        const asked = this.#asking && playground.aside.contains(this.#doc.activeElement);
+        if (!(asked && playground.proposals.preview(event.id))) this.#unseen.add(event.id);
+      }
       if (event.kind === "closed") this.#unseen.delete(event.id);
       this.#renderProposals();
     });
@@ -73,11 +81,13 @@ export class AssistantPanel {
     this.#prompt.value = "";
     this.#entry("user", prompt);
     const thinking = this.#entry("note", "考えています…");
+    this.#asking = true;
     try {
       this.#history = await runAssistant(prompt, this.#history, this.#playground.proposals.tools, this.#send, (e) => this.#onEvent(e));
     } catch (error) {
       this.#entry("error", (error as Error).message);
     } finally {
+      this.#asking = false;
       thinking.remove();
       this.#busy = false;
       this.#sendButton.disabled = false;
@@ -92,7 +102,14 @@ export class AssistantPanel {
       this.#entry("error", `JSON として読めません: ${(error as Error).message}`);
       return;
     }
-    const result = this.#playground.proposals.tools.execute("propose_edits", input);
+    this.#asking = true;
+    const result = (() => {
+      try {
+        return this.#playground.proposals.tools.execute("propose_edits", input);
+      } finally {
+        this.#asking = false;
+      }
+    })();
     this.#onEvent({ kind: "tool", name: "propose_edits", input, result: result.content, isError: result.isError });
   }
 
@@ -120,6 +137,10 @@ export class AssistantPanel {
     const { proposals, canvas } = this.#playground;
     const pending = proposals.tools.pending();
     if (canvas.previewId !== null) this.#unseen.delete(canvas.previewId);
+    // The canvas notifies on every caret move and keystroke. Rebuild the list only when what it shows can change.
+    const key = JSON.stringify([canvas.previewId, canvas.editor.version, pending.map((p) => p.id), [...this.#unseen]]);
+    if (this.#listed?.tools === proposals.tools && this.#listed.key === key) return;
+    this.#listed = { tools: proposals.tools, key };
     if (!pending.length) {
       this.#proposals.textContent = "承認を待っている提案はありません";
       return;

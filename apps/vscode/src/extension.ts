@@ -486,9 +486,9 @@ function documentHost(model: OpenDocument): HostDocument {
     },
     stageImage: (path, baseVersion) => stageWorkspaceImage(model, path, baseVersion),
     releaseImage: (id) => releaseStagedImage(model, id),
-    async proposed(id) {
+    async proposed(id, replaced) {
       for (const panel of model.panels) panel.reveal(undefined, true);
-      await postProposal(model, id);
+      await postProposal(model, id, model.panels, replaced);
     },
   };
 }
@@ -680,7 +680,13 @@ function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages =
   };
 }
 /** 提案を画面へ送る。文書が更新されていれば載せ直して計測し、競合した提案は内容なしで送る。 */
-async function postProposal(model: OpenDocument, id: string, panels: Iterable<vscode.WebviewPanel> = model.panels): Promise<void> {
+/** Sends a proposal to the views. replaces is the proposal it revises, which a view replaces in its review and list. */
+async function postProposal(
+  model: OpenDocument,
+  id: string,
+  panels: Iterable<vscode.WebviewPanel> = model.panels,
+  replaces?: string,
+): Promise<void> {
   const pending = model.session.tools.pending().find((p) => p.id === id);
   if (!pending) throw model.session.proposalError(id);
   let proposal: Pick<Proposal, "preview" | "changes">;
@@ -693,6 +699,7 @@ async function postProposal(model: OpenDocument, id: string, panels: Iterable<vs
     void panel.webview.postMessage({
       kind: "proposal",
       id,
+      ...(replaces ? { replaces } : {}),
       label: pending.label,
       version: model.session.editor.version,
       proposal: { preview: proposal.preview, changes: proposal.changes },

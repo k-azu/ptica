@@ -528,7 +528,16 @@ window.addEventListener("message", (event) => {
     | { kind: "file_state"; title: string; dirty: boolean }
     | { kind: "focus_canvas" }
     | { kind: "release_image"; id: string }
-    | { kind: "proposal"; id: string; label: string; version: number; proposal: ProposalPreview; images: Record<string, number[]> };
+    | {
+        kind: "proposal";
+        id: string;
+        /** The proposal that this one revises. */
+        replaces?: string;
+        label: string;
+        version: number;
+        proposal: ProposalPreview;
+        images: Record<string, number[]>;
+      };
   if (message.kind === "file_state") {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
@@ -549,7 +558,16 @@ window.addEventListener("message", (event) => {
     );
   else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);
-    const asked = requested.delete(message.id) || reviewing === message.id;
+    // A revision takes the place of the proposal it revises, in the review and in the list.
+    const revises = message.replaces;
+    const asked =
+      requested.delete(message.id) ||
+      reviewing === message.id ||
+      (revises !== undefined && (requested.delete(revises) || reviewing === revises));
+    if (revises !== undefined) {
+      proposals = proposals.filter((p) => p.id !== revises);
+      unseen.delete(revises);
+    }
     if (!asked && (reviewing !== undefined || !ui.idle)) {
       // A new proposal from the agent does not take over the view while the person works. It waits in the list.
       if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];

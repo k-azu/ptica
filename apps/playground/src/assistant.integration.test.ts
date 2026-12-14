@@ -13,7 +13,7 @@ import {
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAssistant, type SendTurn } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
 import { createPlayground, type Playground } from "./playground.ts";
@@ -151,6 +151,63 @@ describe("proposal preview", () => {
     expect(pg.canvas.previewId).not.toBeNull();
     expect(document.querySelector(".pg-proposal-notice")).toBeNull();
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
+  });
+
+  it("previews the proposal that a request from the prompt produces while the prompt has the focus", async () => {
+    const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
+    const panel = new AssistantPanel(
+      pg,
+      scripted(
+        () => call("t1", "read_deck", {}),
+        () => call("t2", "propose_edits", edit),
+        () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
+      ),
+    );
+    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
+    prompt.focus();
+    prompt.value = "タイトルを変えて";
+    await panel.ask();
+    expect(pg.canvas.previewId).not.toBeNull();
+    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
+  });
+
+  it("keeps the proposal of its own request in the list when the person works on the canvas meanwhile", async () => {
+    const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
+    const panel = new AssistantPanel(
+      pg,
+      scripted(
+        () => {
+          pg.canvas.startEditing("title");
+          return call("t1", "propose_edits", edit);
+        },
+        () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
+      ),
+    );
+    document.querySelector<HTMLTextAreaElement>(".pg-prompt")!.value = "タイトルを変えて";
+    await panel.ask();
+    expect(pg.canvas.previewId).toBeNull();
+    expect(pg.canvas.state.mode.kind).toBe("text");
+    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
+  });
+
+  it("does not rebase the pending proposals or rebuild their list when only the view changes", () => {
+    new AssistantPanel(pg, scripted());
+    pg.canvas.startEditing("title");
+    for (const text of ["一", "二", "三"])
+      pg.proposals.tools.execute("propose_edits", {
+        baseVersion: 0,
+        label: text,
+        edits: [{ type: "setPlainText", elementId: "title", text }],
+      });
+    pg.canvas.exitMode("text");
+    pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "メモ" } }] });
+    const list = document.querySelector(".pg-proposal");
+    const rebase = vi.spyOn(pg.canvas.editor, "propose");
+    pg.canvas.select(["title"]);
+    pg.canvas.select([]);
+    pg.canvas.view.setZoom(1.5);
+    expect(rebase).not.toHaveBeenCalled();
+    expect(document.querySelector(".pg-proposal")).toBe(list);
   });
 
   it("previews a proposal on the current document, and tells why one no longer applies", () => {
