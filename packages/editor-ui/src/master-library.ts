@@ -26,7 +26,8 @@ import type { StandardEditor } from "./standard-editor.ts";
 interface Options {
   /** 親の文書と同じ構成で下書きを編集する。 */
   sdk: SlideSdk;
-  current(): DocumentData & { slideId: string; slideIds?: string[]; version: number };
+  /** slideId is null when the document has no slides. */
+  current(): DocumentData & { slideId: string | null; slideIds?: string[]; version: number };
   apply(operations: Operation[], images?: Record<string, Uint8Array>): boolean;
   insert?(layoutId: string, index: number): boolean;
   loadDocumentSource?: (() => Promise<DocumentData | undefined>) | undefined;
@@ -173,7 +174,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   };
   const flush = () => {
     if (!child || !baseline) return;
-    child.canvas.stopEditing();
+    child.canvas.exitMode("text");
     const edited = child.canvas.editor.deck;
     if (edited.slides.length !== 1) throw new Error("原本は1ページで編集してください。");
     if (sameJson(edited, baseline)) return;
@@ -192,7 +193,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     const operations: Operation[] = [];
     for (const asset of edited.assets.filter((a) => !draft.deck.assets.some((old) => old.id === a.id))) {
       operations.push({ type: "insertAsset", index: Number.MAX_SAFE_INTEGER, asset });
-      const bytes = child.canvas.imageBytes(asset.id);
+      const bytes = child.canvas.images.bytes(asset.id);
       if (bytes) images[asset.id] = bytes;
     }
     if ("masterId" in next) {
@@ -465,7 +466,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     kindLabel,
     button("入力枠を追加", () => {
       if (!child) return;
-      child.canvas.stopEditing();
+      child.canvas.exitMode("text");
       const result = child.canvas.editor.transact({
         operations: [
           {
@@ -563,7 +564,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
 /** 追加と適用は同じ原本一覧を使い、原本の編集・既定設定はマスター編集に集約する。 */
 export function openLayoutPicker(root: HTMLElement, options: Options, insertionIndex?: number): void {
   const current = options.current();
-  const ids = current.slideIds?.length ? current.slideIds : [current.slideId];
+  const ids = current.slideIds?.length ? current.slideIds : current.slideId === null ? [] : [current.slideId];
   const inserting = insertionIndex !== undefined;
   const label = inserting ? "レイアウトから追加" : "レイアウトを変更";
   const { doc, dialog, status, button, preview } = surface(root, label, "pg-template-library", options.sdk);

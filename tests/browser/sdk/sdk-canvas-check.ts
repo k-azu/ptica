@@ -44,7 +44,7 @@ test("sdk-canvas-check", async ({ context }) => {
     const c = window.canvasExample;
     c.select(["t"]);
     c.startEditing("t");
-    c.setEditingSelection(0, 2);
+    c.text.setSelection(0, 2);
   });
   await page.locator("#bold").click();
   const styles = await page.evaluate(() => {
@@ -56,7 +56,7 @@ test("sdk-canvas-check", async ({ context }) => {
   assert.equal(styles[0]!.bold, true);
   assert.equal(styles[1]!.bold, false);
   await page.locator("#undo").click();
-  await page.evaluate(() => window.canvasExample.stopEditing());
+  await page.evaluate(() => window.canvasExample.exitMode("text"));
   const rect = page.locator('.pg-canvas .cx-element[data-element-id="rectangle"]');
   const frame = () => page.evaluate(() => window.canvasExample.editor.deck.slides[0]!.elements.find((el) => el.id === "rectangle")!.frame);
   const drag = async (target: typeof rect, dx: number, dy: number) => {
@@ -71,7 +71,7 @@ test("sdk-canvas-check", async ({ context }) => {
   };
   const initial = await frame();
   await rect.click();
-  assert.deepEqual(await page.evaluate(() => window.canvasExample.selection), ["rectangle"]);
+  assert.deepEqual(await page.evaluate(() => window.canvasExample.state.selection), ["rectangle"]);
   await drag(rect, 48, 30);
   const moved = await frame();
   assert.ok(moved.x > initial.x && moved.y > initial.y);
@@ -84,7 +84,7 @@ test("sdk-canvas-check", async ({ context }) => {
   assert.deepEqual(await frame(), moved);
   await page.evaluate(() => window.canvasExample.redo());
   assert.deepEqual(await frame(), resized);
-  await page.evaluate(() => window.canvasExample.insertTable(3, 3));
+  await page.evaluate(() => window.canvasExample.tables.insert(3, 3));
   const cells = page.locator(".cx-cell");
   assert.equal(await cells.count(), 9);
   await cells.first().dblclick();
@@ -165,7 +165,7 @@ test("sdk-canvas-check: 独立した本文拡張と入力プラグイン", async
   await cdp.send("Input.imeSetComposition", { text: "へんかん", selectionStart: 4, selectionEnd: 4 });
   assert.equal(await textValue("body"), "本文");
   await cdp.send("Input.insertText", { text: "変換" });
-  await page.waitForFunction(() => !window.canvasExample.busy);
+  await page.waitForFunction(() => !window.canvasExample.state.busy);
   assert.equal(await textValue("body"), "変換");
   assert.equal(await textValue("title"), "ブラウザの見出し");
   await page.evaluate(() => window.canvasExample.undo());

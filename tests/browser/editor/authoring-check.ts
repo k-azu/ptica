@@ -15,7 +15,7 @@ test("authoring-check", async ({ context }) => {
   const deck = () => page.evaluate(() => window.playground.canvas.editor.deck);
   const select = async (ids: string[]) => page.evaluate((ids) => window.playground.canvas.select(ids), ids);
   await click("スライドを追加");
-  const slideIndex = await page.evaluate(() => window.playground.canvas.slideIndex);
+  const slideIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   await page.locator('summary[aria-label="図形"]').click();
   await click("四角形を挿入");
   await setEditorProperty(page, "図形の塗り", "#112233");
@@ -56,7 +56,7 @@ test("authoring-check", async ({ context }) => {
   await setEditorProperty(page, "スライド背景", "#EEEEEE");
   assert.deepEqual((await deck()).slides[slideIndex]!.background, { kind: "solid", color: { kind: "rgb", value: "EEEEEE" } });
   await click("テキストを挿入");
-  const textId = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const textId = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   await page.locator(`.pg-canvas .cx-element[data-element-id="${textId}"]`).dblclick();
   await page.keyboard.insertText("This is a long sentence that needs several lines in a small box. More words for measuring.");
   await page.keyboard.press("Escape");
@@ -69,7 +69,7 @@ test("authoring-check", async ({ context }) => {
   await (await panelField(page, "テキストの自動調整")).selectOption("resizeShape");
   await page.waitForFunction((id) => {
     const pg = window.playground;
-    return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === id)!.frame.cy > 576000;
+    return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((e) => e.id === id)!.frame.cy > 576000;
   }, textId);
   await page.locator(".pg-issue").getByText("text overflows the frame", { exact: true }).waitFor({ state: "hidden" });
   await click("元に戻す");
@@ -92,7 +92,7 @@ test("authoring-check", async ({ context }) => {
   await click("要素をコピー");
   await click("スライドを追加");
   await click("要素を貼り付け");
-  const targetIndex = await page.evaluate(() => window.playground.canvas.slideIndex);
+  const targetIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   const pasted = (await deck()).slides[targetIndex]!.elements[0]!;
   assert.equal(pasted.type, "group");
   assert.notEqual(pasted.id, grouped.id);
@@ -121,7 +121,7 @@ test("authoring-check", async ({ context }) => {
   await click("レイアウトから追加");
   const layouts = page.getByRole("dialog", { name: "レイアウトから追加", exact: true });
   await layouts.getByRole("button", { name: "追加: 標準マスター / 左右比較", exact: true }).click();
-  const layoutIndex = await page.evaluate(() => window.playground.canvas.slideIndex);
+  const layoutIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   assert.equal((await deck()).slides[layoutIndex]!.elements.length, 3);
   const connectionTargets = (await deck()).slides[layoutIndex]!.elements.slice(1).map((e) => e.id);
   await select(connectionTargets);

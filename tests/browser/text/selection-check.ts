@@ -24,7 +24,7 @@ test("selection-check", async ({ context }) => {
       await page.evaluate(
         ({ align, width }) => {
           const pg = window.playground;
-          pg.canvas.stopEditing();
+          pg.canvas.exitMode("text");
           const shape = pg.canvas.editor.deck.slides[0]!.elements.find((el) => el.id === "title") as ShapeElement;
           const text = structuredClone(shape.text!);
           const paragraph = text.paragraphs[0]!;
@@ -39,7 +39,7 @@ test("selection-check", async ({ context }) => {
           });
           if (!result.ok) throw new Error(JSON.stringify(result.errors));
           pg.canvas.startEditing("title");
-          pg.canvas.setEditingSelection(width === 1905000 ? 8 : 0, width === 1905000 ? 0 : 8);
+          pg.canvas.text.setSelection(width === 1905000 ? 8 : 0, width === 1905000 ? 0 : 8);
         },
         { align, width },
       );

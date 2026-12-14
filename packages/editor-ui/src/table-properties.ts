@@ -25,6 +25,7 @@ import {
   tableBorderSides,
   tableCellAt,
   tableCellFormat,
+  themedDeck,
   wholeTableRange,
 } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
@@ -49,10 +50,9 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
     "header",
   );
   fields.onChange(() =>
-    canvas.editStructure(
-      () => applyTablePreset(canvas.editor.deck, table.id, fields.value("preset") as "plain" | "header" | "banded"),
-      "表の書式",
-    ),
+    canvas.editStructure(() => applyTablePreset(canvas.editor.deck, table.id, fields.value("preset") as "plain" | "header" | "banded"), {
+      label: "表の書式",
+    }),
   );
   const cells = new PropertyFields(parent, "セル");
   const { value: fill, mixed } = shownFill(canvas, table);
@@ -63,20 +63,21 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
   if (mixed) markColorMixed(input);
   cells.onChange((event) => {
     const edit = colorEdit(event, input);
-    if (edit) canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) }));
+    if (edit) canvas.tables.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) }));
   });
   tableBorderFields(new PropertyFields(parent, "罫線"), canvas, table, pen, true);
 }
 
-const hexColor = (canvas: SlideCanvas, color: Color) => `#${resolveColor(color, canvas.themedDeck().theme)}`;
+const hexColor = (canvas: SlideCanvas, color: Color) =>
+  `#${resolveColor(color, themedDeck(canvas.editor.deck, canvas.state.slideId).theme)}`;
 
 /**
  * The fill the editor shows for the cells that formatting applies to: that of the focused cell, or of the first cell of
  * the range. It is mixed when those cells differ in it.
  */
 function shownFill(canvas: SlideCanvas, table: TableElement): { value: Fill; mixed: boolean } {
-  const range = canvas.formatRange(table);
-  const focus = canvas.cellSelection?.tableId === table.id ? canvas.cellSelection.focus : undefined;
+  const range = canvas.tables.formatRange(table);
+  const focus = canvas.state.cells?.tableId === table.id ? canvas.state.cells.focus : undefined;
   const shown = (table.cells.find((cell) => cell.id === focus) ?? tableCellAt(table, range.row, range.column)!).fill;
   const cells = table.cells.filter(
     (cell) =>
@@ -147,7 +148,7 @@ function tableBorderFields(
   withColor: boolean,
 ): void {
   const doc = fields.parent.ownerDocument;
-  const range = canvas.formatRange(table);
+  const range = canvas.tables.formatRange(table);
   const line = pen.line(table, range);
   let color: HTMLInputElement | undefined;
   if (withColor) {
@@ -181,13 +182,13 @@ function tableBorderFields(
     if (target === "none") {
       // Pressed when the cells have no line at all.
       button.setAttribute("aria-pressed", String(bordersOn("all").every((border) => border.kind === "none")));
-      button.onclick = () => canvas.setCellBorders(table.id, "all", { kind: "none" });
+      button.onclick = () => canvas.tables.setBorders(table.id, "all", { kind: "none" });
     } else {
       const borders = bordersOn(target);
       const drawn = borders.length > 0 && borders.every((border) => sameJson(border, line));
       button.setAttribute("aria-pressed", String(drawn));
       button.disabled = !borders.length;
-      button.onclick = () => canvas.setCellBorders(table.id, target, drawn ? { kind: "none" } : line);
+      button.onclick = () => canvas.tables.setBorders(table.id, target, drawn ? { kind: "none" } : line);
     }
     grid.append(button);
   }
@@ -209,10 +210,10 @@ function tableBorderFields(
 
 /** Fill of the selected cells and the border pen for the bubble. */
 export function tableCellControls(canvas: SlideCanvas, table: TableElement, pen: TableBorderPen): TableCellControls {
-  const range = () => canvas.formatRange(table);
+  const range = () => canvas.tables.formatRange(table);
   return {
     fill: shownFill(canvas, table),
-    setFill: (edit) => canvas.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) })),
+    setFill: (edit) => canvas.tables.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) })),
     borderColor: pen.line(table, range()).color,
     setBorderColor: (edit) => {
       if (edit.kind !== "none") pen.change(table, range(), { color: applyColorEdit(pen.line(table, range()).color, edit) });
@@ -223,7 +224,7 @@ export function tableCellControls(canvas: SlideCanvas, table: TableElement, pen:
 
 /** 配置のタブ: 行と列。書式バブルを出さないときは、構造の操作もここに並べる。 */
 export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, bubble: boolean): void {
-  const focus = canvas.cellSelection?.focus;
+  const focus = canvas.state.cells?.focus;
   const format = focus ? tableCellFormat(table, focus) : null;
   if (!format && bubble) return;
   const fields = new PropertyFields(parent, "行と列");
@@ -259,22 +260,22 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
           width: Math.round(propertyNumber(width) * 360000),
           height: Math.round(propertyNumber(height) * 360000),
         }),
-      "セルの寸法変更",
+      { label: "セルの寸法変更" },
     ),
   );
 }
 
 /** 表の構造の操作。書式バブル（表の操作）と、バブルを出さないときの書式パネルで共通に使う。 */
 export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAction[] {
-  const range = canvas.cellRange(table);
-  const cell = table.cells.find((c) => c.id === canvas.cellSelection?.focus);
+  const range = canvas.tables.range(table);
+  const cell = table.cells.find((c) => c.id === canvas.state.cells?.focus);
   const action = (label: string, icon: PropertyIconName, run: () => Operation[], separate = false): BubbleAction => ({
     label,
     icon,
     separate,
     run: () => {
-      if (canvas.busy) return;
-      canvas.stopEditing();
+      if (canvas.state.busy) return;
+      canvas.exitMode("text");
       try {
         canvas.execute(run(), label);
       } catch (error) {
@@ -284,7 +285,9 @@ export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAc
   });
   const current = () => locateElement(canvas.editor.deck, table.id)?.element as TableElement;
   const actions: BubbleAction[] = [
-    action("内容に合わせて行高を調整", "fitRows", () => fitTableRows(canvas.editor.deck, table.id, canvas.measureTable(current()), "fit")),
+    action("内容に合わせて行高を調整", "fitRows", () =>
+      fitTableRows(canvas.editor.deck, table.id, canvas.tables.measure(current()), "fit"),
+    ),
     action("行高を均等に", "distributeRows", () =>
       distributeTableAxis(canvas.editor.deck, table.id, "row", range?.row ?? 0, range?.rowSpan ?? table.rows.length),
     ),

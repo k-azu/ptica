@@ -46,7 +46,7 @@ test("table-check", async ({ context }) => {
   }
   console.log("結合セルの座標を確認");
   await clickEditorButton(page, "表を挿入");
-  const id = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const tableLocator = page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
   const state = () =>
     page.evaluate(

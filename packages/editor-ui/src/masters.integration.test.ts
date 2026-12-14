@@ -214,7 +214,7 @@ it("共通図形は通常編集で選択せず、空枠の案内は本文に書�
     logo = root.querySelector<HTMLElement>('.pg-canvas [data-element-id="logo"]')!;
   expect(logo.dataset.masterGraphic).toBe("true");
   logo.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  expect(ui.canvas.selection).toEqual([]);
+  expect(ui.canvas.state.selection).toEqual([]);
   const slot = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")?.textContent?.replace(/\u200b/g, "")).toBe("タイトルを入力");
   ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, slot.id, "本文") });
@@ -472,6 +472,25 @@ it("新規文書には原本一覧があり、既定はマスター編集、適�
   expect(root.textContent).not.toContain("構成から追加");
 });
 
+it("opens the masters and adds the first slide in a document without slides", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck: createDeck() });
+  expect(ui.canvas.editor.deck.slides).toEqual([]);
+  const edit = open(root);
+  expect(edit.open).toBe(true);
+  button(edit, "変更を保存して終了").click();
+  button(root, "レイアウトから追加").click();
+  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトから追加"]')!;
+  choose(picker, "追加: 標準マスター / 白紙");
+  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
+  expect(ui.canvas.state.slideId).toBe(ui.canvas.editor.deck.slides[0]!.id);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
+  expect(ui.canvas.editor.deck.slides).toEqual([]);
+  button(root, "スライドを追加").click();
+  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
+});
+
 it("マスター編集の既定設定は保存・破棄・Undoを原本の変更と共有する", () => {
   const root = setup();
   let dialog = open(root);
@@ -505,14 +524,14 @@ it("親マスターの階層指定で選んだ階層だけを書式変更し、�
   expect(level.options).toHaveLength(9);
   level.value = "2";
   level.dispatchEvent(new Event("change", { bubbles: true }));
-  ui.canvas.formatSelection({ size: 2500 });
+  ui.canvas.text.format({ size: 2500 });
   const changed = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   if (changed.type !== "shape") throw new Error("本文枠がありません");
   expect(changed.text!.paragraphs.map((p) => p.endStyle.size)).toEqual([1800, 1800, 2500, 1800, 1800, 1800, 1800, 1800, 1800]);
   expect(changed.text!.paragraphs.every((p) => p.inlines.length === 0)).toBe(true);
-  ui.canvas.formatSelection({}, { bullet: { kind: "char", char: "•", size: 100000 } });
+  ui.canvas.text.format({}, { bullet: { kind: "char", char: "•", size: 100000 } });
   const beforeRemoval = ui.canvas.editor.deck;
-  ui.canvas.formatSelection({}, { bullet: { kind: "none" } });
+  ui.canvas.text.format({}, { bullet: { kind: "none" } });
   const cleared = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   if (cleared.type !== "shape") throw new Error("本文枠がありません");
   expect(cleared.text!.paragraphs.map((p) => p.level)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);

@@ -29,7 +29,11 @@ test("ime-check", async ({ context, browser }) => {
         .join("\n");
     }, id);
 
-  const selection = (page: Page) => page.evaluate(() => window.playground.canvas.state.textSelection);
+  const selection = (page: Page) =>
+    page.evaluate(() => {
+      const { mode } = window.playground.canvas.state;
+      return mode.kind === "text" ? mode.selection : null;
+    });
 
   function expectEqual(actual: unknown, expected: unknown, what: string): void {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -46,7 +50,7 @@ test("ime-check", async ({ context, browser }) => {
     if (Math.abs(after.x - box.x) > 0.1 || Math.abs(after.y - box.y) > 0.1)
       throw new Error("選択・編集開始でスライド上の要素が移動しました");
     const text = await titleText(page, id);
-    await page.evaluate((n) => window.playground.canvas.setEditingSelection(n, n), text.length);
+    await page.evaluate((n) => window.playground.canvas.text.setSelection(n, n), text.length);
     // IME の入力は、フォーカスのある要素に届く。
     const focused = await page.evaluate(() => document.activeElement?.getAttribute("contenteditable"));
     expectEqual(focused, "true", "編集中のテキストにフォーカスがある");
@@ -129,7 +133,7 @@ test("ime-check", async ({ context, browser }) => {
       name: "選択範囲を変換で置き換える（再変換と同じ流れ）",
       async run({ page, cdp }) {
         const before = await startEditing(page);
-        await page.evaluate((n) => window.playground.canvas.setEditingSelection(0, n), 6);
+        await page.evaluate((n) => window.playground.canvas.text.setSelection(0, n), 6);
         await cdp.send("Input.imeSetComposition", { text: "かえた", selectionStart: 3, selectionEnd: 3 });
         await cdp.send("Input.insertText", { text: "変えた" });
         await page.waitForTimeout(50);
@@ -141,7 +145,7 @@ test("ime-check", async ({ context, browser }) => {
       async run({ page, cdp }) {
         const before = await startEditing(page, "body");
         const pos = before.indexOf("。") + 1;
-        await page.evaluate((n) => window.playground.canvas.setEditingSelection(n, n), pos);
+        await page.evaluate((n) => window.playground.canvas.text.setSelection(n, n), pos);
         await cdp.send("Input.imeSetComposition", { text: "にゅうりょく", selectionStart: 6, selectionEnd: 6 });
         const where = await page.evaluate(() => {
           const node = getSelection()!.anchorNode!;
@@ -163,7 +167,7 @@ test("ime-check", async ({ context, browser }) => {
           return all.slice(0, i).reduce((n, q) => n + q.length + 1, 0) + p.length;
         }, null)!;
         const caretX = async (n: number) => {
-          await page.evaluate((n) => window.playground.canvas.setEditingSelection(n, n), n);
+          await page.evaluate((n) => window.playground.canvas.text.setSelection(n, n), n);
           return page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().left);
         };
         const a = await caretX(end - 1);
@@ -176,7 +180,7 @@ test("ime-check", async ({ context, browser }) => {
       async run({ page }) {
         const before = await startEditing(page, "body");
         const pos = before.indexOf("。") + 1;
-        const set = (n: number) => page.evaluate((n) => window.playground.canvas.setEditingSelection(n, n), n);
+        const set = (n: number) => page.evaluate((n) => window.playground.canvas.text.setSelection(n, n), n);
         const caret = async () => ((await selection(page)) as { focus: number }).focus;
         await set(pos);
         const moves: number[] = [];

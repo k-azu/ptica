@@ -78,7 +78,7 @@ styleObserver.observe(document.head, { subtree: true, childList: true, character
 styleObserver.observe(document.body, { attributes: true });
 styleObserver.observe(document.documentElement, { attributes: true });
 function assetUrl(asset: ImageAsset): string {
-  const data = receivedImages[asset.id] ?? ui?.imageBytes(asset.id);
+  const data = receivedImages[asset.id] ?? ui?.images.bytes(asset.id);
   if (!data) throw new Error(`Image data is missing: ${asset.id}`);
   let encoded = encodedImages.get(data);
   if (encoded === undefined) {
@@ -91,6 +91,7 @@ const root = document.getElementById("app")!;
 root.addEventListener("keydown", (event) => {
   const { key, target } = event;
   if (!ui || !(target instanceof Element)) return;
+  const { state } = ui;
   if (
     (key === "ArrowUp" || key === "ArrowDown") &&
     !event.defaultPrevented &&
@@ -99,16 +100,17 @@ root.addEventListener("keydown", (event) => {
     !event.altKey &&
     !event.shiftKey &&
     !event.isComposing &&
-    !ui.selection.length &&
-    !ui.textEditing &&
-    !ui.interacting &&
+    !state.selection.length &&
+    state.mode.kind !== "text" &&
+    state.mode.kind !== "draw" &&
+    state.gesture === null &&
     ui.previewId === null &&
     target.matches(".pg-canvas") &&
-    ui.layout.surface.contains(target)
+    ui.view.layout.surface.contains(target)
   ) {
     event.preventDefault();
     event.stopPropagation();
-    ui.selectSlide(ui.slideIndex + (key === "ArrowUp" ? -1 : 1));
+    ui.selectSlide(state.slideIndex + (key === "ArrowUp" ? -1 : 1));
     return;
   }
   if (
@@ -116,7 +118,7 @@ root.addEventListener("keydown", (event) => {
     event.shiftKey &&
     !event.altKey &&
     key.toLowerCase() === "v" &&
-    ui.textEditing &&
+    state.mode.kind === "text" &&
     target.closest('[contenteditable="true"]')
   ) {
     // VS Codeへのキー転送を止め、Chromiumの「書式なしで貼り付け」を編集領域に届ける。
@@ -162,7 +164,7 @@ function install(state: Snapshot): void {
   if (state.version < version) return;
   if (state.extensions) extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
-  if (ui?.busy) {
+  if (ui?.state.busy) {
     queued = state;
     return;
   }
@@ -197,7 +199,7 @@ function install(state: Snapshot): void {
           void chain.then(() => call("download", { data: Array.from(data), name })).catch(showError);
         },
         rename: async (name) => {
-          if (ui?.busy) throw new Error("IME変換を確定してから名前を変更してください");
+          if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
           renaming = true;
           root.inert = true;
           try {
@@ -257,7 +259,7 @@ function install(state: Snapshot): void {
   }
   renderProposalList();
   // 確認中の提案は最新の文書へ載せ直して表示し直す。反映・破棄済みなら確認画面を閉じる。
-  if (reviewing && proposals.some((p) => p.id === reviewing)) void call("showProposal", { id: reviewing }).catch(showError);
+  if (reviewing && proposals.some((p) => p.id === reviewing)) requestReview(reviewing);
   else if (reviewing) closeReview();
   clearError();
 }
@@ -268,6 +270,21 @@ function closeReview(): void {
   document.getElementById("proposal")?.remove();
   reviewing = undefined;
   root.hidden = false;
+}
+/**
+ * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
+ * The extension sends those and the agent's new proposals in the same message.
+ */
+const requested = new Set<string>();
+/** Proposals that arrived while the person was working and that they have not reviewed yet. */
+const unseen = new Set<string>();
+function requestReview(id: string): void {
+  requested.add(id);
+  unseen.delete(id);
+  void call("showProposal", { id }).catch((error) => {
+    requested.delete(id);
+    showError(error);
+  });
 }
 /** 処理中の反映・破棄。反映には時間がかかるので、終わるまで同じ提案のボタンを押せなくする。 */
 const deciding = new Set<string>();
@@ -295,20 +312,30 @@ function renderProposalList(): void {
   if (!standardUi) return;
   standardUi.aside.querySelector(".pg-ai-proposals")?.remove();
   standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", proposals.length > 0);
+  for (const id of unseen) if (!proposals.some((p) => p.id === id)) unseen.delete(id);
   if (!proposals.length) return;
   const section = document.createElement("section");
   section.className = "pg-ai-proposals";
   const heading = document.createElement("h3");
   heading.textContent = `未承認の提案（${proposals.length}件）`;
+  section.append(heading);
+  if (unseen.size) {
+    const notice = document.createElement("p");
+    notice.className = "pg-ai-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent = `新しい提案が ${unseen.size} 件届きました。「確認」で内容を見られます`;
+    section.append(notice);
+  }
   const list = document.createElement("ul");
   for (const proposal of proposals) {
     const item = document.createElement("li");
+    item.toggleAttribute("data-new", unseen.has(proposal.id));
     const label = document.createElement("span");
     label.textContent = proposal.label;
     const show = document.createElement("button");
     show.textContent = "確認";
     show.className = "pg-primary";
-    show.onclick = () => void call("showProposal", { id: proposal.id }).catch(showError);
+    show.onclick = () => requestReview(proposal.id);
     const reject = document.createElement("button");
     reject.textContent = "破棄";
     reject.dataset.proposal = proposal.id;
@@ -316,7 +343,7 @@ function renderProposalList(): void {
     item.append(label, show, reject);
     list.append(item);
   }
-  section.append(heading, list);
+  section.append(list);
   standardUi.aside.prepend(section);
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
@@ -371,7 +398,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     const images: Record<string, number[]> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
-        const data = ui?.imageBytes(op.asset.id);
+        const data = ui?.images.bytes(op.asset.id);
         if (data) images[op.asset.id] = Array.from(data);
       }
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
@@ -413,7 +440,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
 function installPatch(patch: DocumentPatch): void {
   if (patch.version <= version) return;
   receiveImages(patch.images);
-  if (!ui || ui.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
+  if (!ui || ui.state.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
     void call("state")
       .then((state) => install(state as Snapshot))
       .catch(showError);
@@ -459,13 +486,13 @@ async function handle(request: Request): Promise<unknown> {
     return { fonts: await getFontChoices(document, (request.args as { families?: string[] } | undefined)?.families) };
   if (request.method === "flush") {
     await chain;
-    if (ui?.busy)
+    if (ui?.state.busy)
       throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
     return true;
   }
   if (request.method === "auto_save_ready") {
     await chain;
-    return Boolean(ui && !ui.busy);
+    return Boolean(ui && !ui.state.busy);
   }
   if (request.method === "inspect_slide" || request.method === "render_slide") {
     const { state, slideId, width } = request.args as { state: Snapshot; slideId: string; width: number };
@@ -501,12 +528,21 @@ window.addEventListener("message", (event) => {
     | { kind: "file_state"; title: string; dirty: boolean }
     | { kind: "focus_canvas" }
     | { kind: "release_image"; id: string }
-    | { kind: "proposal"; id: string; label: string; version: number; proposal: ProposalPreview; images: Record<string, number[]> };
+    | {
+        kind: "proposal";
+        id: string;
+        /** The proposal that this one revises. */
+        replaces?: string;
+        label: string;
+        version: number;
+        proposal: ProposalPreview;
+        images: Record<string, number[]>;
+      };
   if (message.kind === "file_state") {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。
-    if (!root.hidden && !root.inert && document.activeElement === document.body && !ui?.textEditing) ui?.focus();
+    if (!root.hidden && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = pending.get(message.id);
@@ -522,6 +558,23 @@ window.addEventListener("message", (event) => {
     );
   else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);
+    // A revision takes the place of the proposal it revises, in the review and in the list.
+    const revises = message.replaces;
+    const asked =
+      requested.delete(message.id) ||
+      reviewing === message.id ||
+      (revises !== undefined && (requested.delete(revises) || reviewing === revises));
+    if (revises !== undefined) {
+      proposals = proposals.filter((p) => p.id !== revises);
+      unseen.delete(revises);
+    }
+    if (!asked && (reviewing !== undefined || !ui.idle)) {
+      // A new proposal from the agent does not take over the view while the person works. It waits in the list.
+      if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
+      unseen.add(message.id);
+      renderProposalList();
+      return;
+    }
     if (message.version !== version) {
       // 画面の文書が追いつくまで待つ。install後に載せ直した提案を取り直す。
       reviewing = message.id;
@@ -555,6 +608,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   for (const node of previous?.querySelectorAll<HTMLElement>(".cx-slide") ?? []) disposeRenderedSlide(node);
   previous?.remove();
   reviewing = id;
+  unseen.delete(id);
   const panel = document.createElement("section");
   panel.id = "proposal";
   panel.dataset.id = id;
@@ -745,7 +799,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
 }
 // 外部更新でIMEを切らず、確定後にホストの結果を表示する。
 setInterval(() => {
-  if (queued && !ui?.busy) {
+  if (queued && !ui?.state.busy) {
     const state = queued;
     queued = undefined;
     install(state);

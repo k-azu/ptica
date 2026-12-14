@@ -1095,6 +1095,18 @@ input[data-color-alpha]::-moz-color-swatch {
   flex-direction: column;
   gap: 8px;
 }
+.pg-proposal[data-new] {
+  border-color: var(--pg-accent);
+}
+.pg-proposal-notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pg-selected);
+  color: var(--pg-text);
+}
+.pg-proposal-conflict {
+  color: #d74455;
+}
 .pg-manual summary {
   font-size: 11px;
   color: var(--pg-muted);
@@ -1348,6 +1360,13 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: 6px;
   padding: 8px 0;
   border-bottom: 1px solid var(--pg-border);
+}
+.pg-ai-notice {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pg-selected);
+  font-size: 12px;
 }
 @media (max-width: 1100px) {
   .pg-document-title {
@@ -2276,6 +2295,9 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-ai-proposals li span {
   flex: 1;
   overflow-wrap: anywhere;
+}
+.pg-ai-proposals li[data-new] span {
+  font-weight: 700;
 }
 .pg-gradient-focus-field {
   grid-column: 1 / -1;

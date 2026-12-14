@@ -46,7 +46,7 @@ it("頂点編集を切り替え、キーボードで制御点を動かしてUndo
   try {
     ui.canvas.select(["curve"]);
     expect(root.querySelector('[aria-label^="頂点・制御点"]')).toBeNull();
-    ui.canvas.setEditingVertices("curve");
+    ui.canvas.startVertexEditing("curve");
     const handle = root.querySelector<HTMLButtonElement>('[data-handle="adjust:1"]')!;
     expect(handle).not.toBeNull();
     const before = ui.canvas.editor.deck;
@@ -56,7 +56,7 @@ it("頂点編集を切り替え、キーボードで制御点を動かしてUndo
     expect(ui.canvas.editor.undo()?.ok).toBe(true);
     expect(ui.canvas.editor.deck).toEqual(before);
     root.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(ui.canvas.editingVerticesId).toBeNull();
+    expect(ui.canvas.state.mode).toEqual({ kind: "select" });
   } finally {
     ui.dispose();
     root.remove();
@@ -90,8 +90,8 @@ it("標準UIで自由曲線を要素・スライドとしてコピーしても�
     clipboard.pasteSlides(clipboard.slideClipboard!);
     const copy = canvas.editor.drawingDeck().slides[1]!.elements[0]!;
     expect(copy).toMatchObject({ customGeometry: curve.customGeometry });
-    canvas.setEditingVertices(copy.id);
-    expect(canvas.editingVerticesId).toBe(copy.id);
+    canvas.startVertexEditing(copy.id);
+    expect(canvas.state.mode).toEqual({ kind: "vertices", elementId: copy.id });
   } finally {
     ui.dispose();
   }

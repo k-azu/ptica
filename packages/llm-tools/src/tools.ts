@@ -113,7 +113,9 @@ export type ProposalStatus =
   | { status: "replaced"; replacedBy: string }
   | { status: "unknown" };
 
-type ClosedStatus = Extract<ProposalStatus, { status: "accepted" | "rejected" | "replaced" }>;
+/** Why a proposal left the pending ones: accepted, rejected, or replaced by a revision. */
+export type ClosedProposalStatus = Extract<ProposalStatus, { status: "accepted" | "rejected" | "replaced" }>;
+type ClosedStatus = ClosedProposalStatus;
 
 export type LayoutResolver = (deck: Deck, command: LayoutCommand) => Promise<Operation[]>;
 
@@ -122,8 +124,11 @@ export interface DeckToolsOptions {
   measureText?: (deck: Deck, body: TextBody, width: number) => TextExtent;
   /** 提案ができたときに呼ぶ（差分の表示など）。 */
   onProposal?: (pending: PendingProposal) => void;
-  /** 提案が承認・破棄・置き換えで一覧から外れたときに呼ぶ（差分の表示を閉じるなど）。 */
-  onProposalClosed?: (id: string) => void;
+  /**
+   * Called when a proposal leaves the pending ones, with the reason: accepted, rejected or replaced by a revision. A
+   * view closes its preview here, also when the host accepts or settles the proposal through these tools directly.
+   */
+  onProposalClosed?: (id: string, status: ClosedProposalStatus) => void;
   /** 保持する読み取り時の文書の数。これより古い版をもとにした提案は、読み直しを求める。 */
   snapshotLimit?: number;
   /** 対応フォントの一覧と、文書を開くと想定するPowerPointの環境。省略時は標準の一覧。 */
@@ -154,6 +159,12 @@ export interface DeckTools {
   ): Promise<ToolResult>;
   /** 承認を待っている提案。 */
   pending(): PendingProposal[];
+  /**
+   * A pending proposal rebased on the current version of the document, as it would be accepted now. When the document
+   * changed since the proposal was made, its preview shows those changes too. A proposal that no longer applies has no
+   * preview and lists its conflicts. Throws when the proposal is not pending.
+   */
+  proposal(id: string): Proposal;
   /** 提案を承認して確定する。確定までに文書が変わっていれば、載せ直してから確定する。 */
   accept(id: string): { ok: true } | { ok: false; errors: Diagnostic[] };
   reject(id: string): void;
@@ -230,12 +241,20 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       for (const key of acceptedDecks.keys()) if (acceptedDecks.size > limit) acceptedDecks.delete(key);
       remember();
     }
-    options.onProposalClosed?.(id);
+    options.onProposalClosed?.(id, status);
   };
   /** 未承認の提案を現在の版へ載せ直す。競合すれば preview が null の提案を返す。 */
+  /** Each pending proposal rebased on the latest version it was read at. Versions only grow, so one rebase serves a version. */
+  const rebased = new WeakMap<PendingProposal, Proposal>();
+  /** A pending proposal on the current version. A view reads it often, and rebasing checks the whole document. */
   const current = (pending: PendingProposal): Proposal => {
     const p = pending.proposal;
-    return p.version === editor.version ? p : editor.propose(p.input);
+    if (p.version === editor.version) return p;
+    const cached = rebased.get(pending);
+    if (cached?.version === editor.version) return cached;
+    const next = editor.propose(p.input);
+    rebased.set(pending, next);
+    return next;
   };
   const proposalStatus = (id: string): ProposalStatus => {
     const done = closed.get(id);
@@ -713,6 +732,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       return step.value;
     },
     pending: () => [...proposals.values()],
+    proposal(id) {
+      const pending = proposals.get(id);
+      if (!pending) throw new Error((JSON.parse(proposalError(id).content) as { error: string }).error);
+      return current(pending);
+    },
     accept(id) {
       const pending = proposals.get(id);
       if (!pending) {

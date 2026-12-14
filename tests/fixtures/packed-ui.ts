@@ -1,9 +1,9 @@
-// Use the packed UI packages as a host does: load every entry, resolve the style sheets, and type-check two mounts.
-// The mounts need a browser document, so this script type-checks them without calling them.
+// Use the packed UI packages as a host does: load every entry, resolve the style sheets, and type-check two mounts and
+// a host's use of the canvas. Those need a browser document, so this script type-checks them without calling them.
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createDocumentEditor, SlideCanvas } from "@ptica/canvas";
+import { type CanvasState, createDocumentEditor, SlideCanvas } from "@ptica/canvas";
 import type { Deck } from "@ptica/core";
 import { StandardEditor } from "@ptica/editor-ui";
 import { officeUi } from "@ptica/editor-ui/office";
@@ -23,6 +23,27 @@ export function mountEditor(root: HTMLElement, deck: Deck): StandardEditor {
 /** The canvas alone, for a host that brings its own panels. */
 export function mountCanvas(root: HTMLElement, deck: Deck): SlideCanvas {
   return new SlideCanvas(root, { editor: createDocumentEditor(deck, { document: root.ownerDocument }) });
+}
+
+/**
+ * A host's panel on the canvas: it reads the one state value, skips a state it has shown, and reaches features through
+ * the facets. images is a facet and startEditing takes its options as an object, so a host written for the canvas
+ * with the old members would break here at type checking rather than at run time.
+ */
+export function followCanvas(canvas: SlideCanvas, show: (text: string) => void): () => void {
+  let shown: CanvasState | undefined;
+  return canvas.subscribe(({ state }) => {
+    if (state === shown) return;
+    shown = state;
+    const mode = state.mode.kind === "text" ? `${state.mode.elementId}:${state.mode.selection.focus}` : state.mode.kind;
+    show(`${state.slideId ?? "-"} ${state.selection.join(",")} ${mode} ${state.view.zoom} ${Object.keys(canvas.images.store).length}`);
+  });
+}
+
+/** A host's button that edits the text of the selected element, with the caret at a point. */
+export function editSelected(canvas: SlideCanvas, point: { x: number; y: number }): void {
+  const [id] = canvas.state.selection;
+  if (id) canvas.startEditing(id, { point });
 }
 
 for (const value of [SlideCanvas, createDocumentEditor, StandardEditor]) assert.equal(typeof value, "function");

@@ -1,4 +1,4 @@
-import { readImageFile, type SlideCanvas } from "@ptica/canvas";
+import { type CanvasMode, readImageFile, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import {
   changeListLevel,
@@ -13,6 +13,7 @@ import {
   setSelectionLinePatch,
   setTheme,
   slideThemeOwner,
+  themedDeck,
 } from "@ptica/core/engine";
 import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import {
@@ -132,7 +133,16 @@ export class FormatPanel {
   private readonly _shell: EditorShell;
 
   private _editDrawing(run: () => Operation[], label: string, keepSlides?: string[], mergeKey?: string) {
-    this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run()), label, keepSlides, mergeKey);
+    this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run()), {
+      label,
+      ...(keepSlides && { keepSlides }),
+      ...(mergeKey !== undefined && { mergeKey }),
+    });
+  }
+  /** The text being edited, or null. */
+  private _textMode(): Extract<CanvasMode, { kind: "text" }> | null {
+    const { mode } = this.canvas.state;
+    return mode.kind === "text" ? mode : null;
   }
   /** UI拡張へ渡す編集の口。 */
   private _uiContext(): EditorUiContext {
@@ -151,7 +161,7 @@ export class FormatPanel {
     this.canvas = host.canvas;
     this._options = host.options;
     this._shell = host.shell;
-    this._doc = host.canvas.layout.surface.ownerDocument;
+    this._doc = host.canvas.view.layout.surface.ownerDocument;
     this.element = this._el("div", "pg-properties");
     this.canvas.subscribe((change) => {
       if (change.kind === "view" && !change.orderOnly && this._propertyEvent) this._propertyFocus?.focus({ preventScroll: true });
@@ -234,7 +244,7 @@ export class FormatPanel {
     container.addEventListener(
       "mousedown",
       (event) => {
-        if (!this.canvas.textEditing) return;
+        if (!this._textMode()) return;
         // ボタン・ラジオ・トグル・タブ・詳細の開閉は、押してもフォーカスを文字の編集に残す（カーソルが消えず、続けて別の記号や揃えを選べる）。
         // ポップオーバー・候補一覧を開くボタンは、キーボードで選ぶためにフォーカスが要るので対象にしない。
         const target = (event.target as Element | null)?.closest?.("button, .pg-toggle, summary");
@@ -276,7 +286,7 @@ export class FormatPanel {
           const active = this._doc.activeElement;
           // 文字の編集中にマウスで選んだ値（記号・番号形式・フォントなど）は、描き直した後に編集へフォーカスを戻す。
           const keepEditing =
-            this.canvas.textEditing !== null &&
+            this._textMode() !== null &&
             pointer &&
             !(active instanceof this._doc.defaultView!.HTMLInputElement && active.type !== "checkbox");
           const label = container.contains(active) && !keepEditing ? active?.getAttribute("aria-label") : null;
@@ -297,7 +307,7 @@ export class FormatPanel {
           next?.focus({ preventScroll: true });
           if (next instanceof this._doc.defaultView!.HTMLInputElement && selection?.[0] !== null && selection?.[1] !== null && selection)
             next.setSelectionRange(selection[0]!, selection[1]!);
-          if (keepEditing) this.canvas.focusEditing();
+          if (keepEditing) this.canvas.text.focus();
         });
       },
       true,
@@ -305,7 +315,7 @@ export class FormatPanel {
   }
   /** 選択要素どうし（1個ならスライド）に揃える。Figmaと同じく、書式の先頭にアイコンで並べる。 */
   private _renderArrangeFields(parent: HTMLElement): void {
-    const single = this.canvas.selection.length === 1;
+    const single = this.canvas.state.selection.length === 1;
     const fields = new PropertyFields(parent, "整列");
     if (!single) {
       fields.select(
@@ -349,22 +359,22 @@ export class FormatPanel {
         () =>
           align(
             this.canvas.editor.drawingDeck(),
-            [...this.canvas.selection],
+            [...this.canvas.state.selection],
             edge,
             single || this._alignToSlide ? { x: 0, y: 0, ...this.canvas.editor.drawingDeck().slideSize } : undefined,
           ),
         "整列",
       );
-    if (this.canvas.selection.length >= 3)
+    if (this.canvas.state.selection.length >= 3)
       for (const [axis, icon, label] of [
         ["horizontal", "distributeH", "左右に等間隔"],
         ["vertical", "distributeV", "上下に等間隔"],
       ] as const)
-        button(icon, label, () => distribute(this.canvas.editor.drawingDeck(), [...this.canvas.selection], axis), "等間隔配置");
+        button(icon, label, () => distribute(this.canvas.editor.drawingDeck(), [...this.canvas.state.selection], axis), "等間隔配置");
     fields.parent.append(row);
     if (
-      this.canvas.selection.length === 2 &&
-      this.canvas.selection.every((id) => {
+      this.canvas.state.selection.length === 2 &&
+      this.canvas.state.selection.every((id) => {
         const found = locateElement(this.canvas.editor.drawingDeck(), id);
         return found && found.parentId === null && isConnectionTarget(found.element);
       })
@@ -379,8 +389,8 @@ export class FormatPanel {
               addConnector(
                 this.canvas.editor.drawingDeck(),
                 `connector-${crypto.randomUUID()}`,
-                this.canvas.selection[0]!,
-                this.canvas.selection[1]!,
+                this.canvas.state.selection[0]!,
+                this.canvas.state.selection[1]!,
                 routing,
               ),
             "図形の接続",
@@ -402,23 +412,23 @@ export class FormatPanel {
 
   /** 現在の編集の範囲。 */
   get inspectorScope(): InspectorScope {
-    if (this.canvas.textEditing) return "text";
-    if (this.canvas.selection.length) return "element";
+    if (this._textMode()) return "text";
+    if (this.canvas.state.selection.length) return "element";
     return this._documentScope ? "document" : "slide";
   }
   /** 指定した範囲の設定を書式パネルに出す。要素・文字の範囲は、選択と編集の状態に従う。 */
   showScope(scope: InspectorScope): void {
-    if (this.canvas.previewId !== null || this.canvas.busy) return;
+    if (this.canvas.previewId !== null || this.canvas.state.busy) return;
     if (scope === "document" || scope === "slide") {
-      this.canvas.stopEditing();
+      this.canvas.exitMode("text");
       this._documentScope = scope === "document";
       // 範囲の階層のボタンにフォーカスがあっても描き直す（即時の描画はフォーカス中の欄を守るため保留される）。
-      if (this.canvas.selection.length) this.canvas.select([]);
+      if (this.canvas.state.selection.length) this.canvas.select([]);
       else this.renderPanels();
       return;
     }
-    if (scope === "element" && this.canvas.textEditing) {
-      this.canvas.stopEditing();
+    if (scope === "element" && this._textMode()) {
+      this.canvas.exitMode("text");
       this.renderPanels();
     }
   }
@@ -432,16 +442,18 @@ export class FormatPanel {
     const design = !!this._options.designMode;
     const items: InspectorScopeItem[] = [
       { scope: "document", label: design ? "テーマ" : "文書" },
-      { scope: "slide", label: design ? "原本" : `スライド${this.canvas.slideIndex + 1}` },
+      { scope: "slide", label: design ? "原本" : `スライド${this.canvas.state.slideIndex + 1}` },
     ];
     const selected =
-      this.canvas.selection.length === 1 ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.selection[0]!)?.element : undefined;
-    if (this.canvas.selection.length)
+      this.canvas.state.selection.length === 1
+        ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.state.selection[0]!)?.element
+        : undefined;
+    if (this.canvas.state.selection.length)
       items.push({
         scope: "element",
         label:
-          this.canvas.selection.length > 1
-            ? `${this.canvas.selection.length}個の要素`
+          this.canvas.state.selection.length > 1
+            ? `${this.canvas.state.selection.length}個の要素`
             : selected
               ? ((this._options.uiExtensions ?? []).map((extension) => extension.elementLabel?.(selected)).find((label) => !!label) ??
                 {
@@ -459,14 +471,14 @@ export class FormatPanel {
                 }[selected.type])
               : "要素",
       });
-    if (this.canvas.textEditing) items.push({ scope: "text", label: "文字" });
+    if (this._textMode()) items.push({ scope: "text", label: "文字" });
     return items;
   }
 
   renderPanels(immediate = false): void {
     if (!this.element) return;
     clearTimeout(this._propertyTimer);
-    if (this.canvas.textEditing && !immediate) {
+    if (this._textMode() && !immediate) {
       this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
       return;
     }
@@ -478,9 +490,9 @@ export class FormatPanel {
       (immediate && (this.element.contains(this._doc.activeElement) || this._host.bubble()?.contains(this._doc.activeElement)))
     )
       return;
-    if (this.canvas.selection.length) this._documentScope = false;
+    if (this.canvas.state.selection.length) this._documentScope = false;
     const scope = this.inspectorScope;
-    const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.slideIndex]?.id}:${scope}:${this.canvas.selection.join(",")}:${this.canvas.cellSelection?.anchor ?? ""}:${this.canvas.cellSelection?.focus ?? ""}`;
+    const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;
     const sameContext = context === this._propertyContext;
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
     const expanded = sameContext
@@ -490,16 +502,12 @@ export class FormatPanel {
     if (!sameContext) this._gradientStop.index = 0;
     try {
       this._host.colorPicker().close();
-      if (this.canvas.textEditing) {
+      const editing = this._textMode();
+      if (editing) {
         try {
-          getTextBody(
-            this.canvas.editor.drawingDeck(),
-            this.canvas.textEditing.elementId,
-            this.canvas.textEditing.cellId,
-            this.canvas.textEditing.textSlot,
-          );
+          getTextBody(this.canvas.editor.drawingDeck(), editing.elementId, editing.cellId, editing.textSlot);
         } catch {
-          this.canvas.discardEditing();
+          this.canvas.exitMode("text");
         }
       }
       this._disposeExtensionProperties?.();
@@ -519,7 +527,7 @@ export class FormatPanel {
         this.issues.update([]);
         return;
       }
-      const elementCount = this.canvas.editor.drawingDeck().slides[this.canvas.slideIndex]?.elements.length ?? 0;
+      const elementCount = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.elements.length ?? 0;
       if (scope === "slide" && elementCount > ISSUE_SCAN_CHUNK) {
         this.issues.update([]);
         this._scanIssues();
@@ -529,13 +537,13 @@ export class FormatPanel {
       this.element.append(body);
       if (scope === "document") this._renderDocumentScope(body);
       else if (scope === "slide") {
-        const slide = this.canvas.editor.drawingDeck().slides[this.canvas.slideIndex];
+        const slide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
         if (slide) this._renderSlideSettings(body, slide);
       } else this._renderElementScope(body);
     } finally {
       const info =
-        this.canvas.previewId === null && this.canvas.selection.length === 1
-          ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.selection[0]!)
+        this.canvas.previewId === null && this.canvas.state.selection.length === 1
+          ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.state.selection[0]!)
           : undefined;
       const arrange = this.element.querySelector<HTMLElement>('[data-inspector-tab="arrange"]');
       if (info && arrange) elementInfoFields(arrange, info.element, (run, label) => this._editDrawing(run, label));
@@ -556,7 +564,7 @@ export class FormatPanel {
   }
 
   private _renderNotes(): void {
-    const currentSlide = this.canvas.editor.drawingDeck().slides[this.canvas.slideIndex];
+    const currentSlide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
     if (!currentSlide || this.canvas.previewId !== null || this._options.designMode) return;
     const text = this._doc.createElement("textarea");
     text.setAttribute("aria-label", "発表者ノート本文");
@@ -579,28 +587,28 @@ export class FormatPanel {
 
   /** 文字のはみ出し・スライド外を、その場で直す操作と一緒に集める。 */
   private _collectIssues(scope: InspectorScope): InspectorIssue[] {
-    const slide = this.canvas.editor.drawingDeck().slides[this.canvas.slideIndex];
+    const slide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
     // 文書の範囲では、表示中のスライドの問題は出さない。
     if (!slide || scope === "document") return [];
-    const elementIds = scope === "element" || scope === "text" ? this.canvas.selection : undefined;
+    const elementIds = scope === "element" || scope === "text" ? this.canvas.state.selection : undefined;
     const found = describeSlideIssues(this.canvas.editor.drawingDeck(), slide.id, this._issueOptions(elementIds));
     const issues = this._inspectorIssues(found, elementIds);
     return issues;
   }
   /** 検査の計測の設定。文字は表示中のスライドのテーマで測る。 */
   private _issueOptions(elementIds?: readonly string[]): SlideIssueOptions {
-    const themed = this.canvas.themedDeck(this.canvas.editor.drawingDeck());
+    const themed = themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId);
     return {
       measure: (body, width) => measureTextBody(themed, body, width, { document: this._doc }),
       ...(elementIds ? { elementIds } : {}),
-      tableHeights: (table) => this.canvas.measureTable(table),
-      fitTableRows: (deck, table) => fitTableRows(deck, table.id, this.canvas.measureTable(table), "fit"),
+      tableHeights: (table) => this.canvas.tables.measure(table),
+      fitTableRows: (deck, table) => fitTableRows(deck, table.id, this.canvas.tables.measure(table), "fit"),
     };
   }
   /** 要素の多いスライドの全体の検査を、1回の処理がフレームに収まる長さに分けて進める。 */
   private _scanIssues(): void {
     const deck = this.canvas.editor.drawingDeck();
-    const slide = deck.slides[this.canvas.slideIndex];
+    const slide = deck.slides[this.canvas.state.slideIndex];
     if (!slide) return;
     const scan = scanSlideIssues(deck, slide.id, this._issueOptions(), ISSUE_SCAN_CHUNK);
     const step = () => {
@@ -620,11 +628,9 @@ export class FormatPanel {
   /** 検査の結果に、その場で直す操作を付ける。 */
   private _inspectorIssues(found: readonly DescribedIssue[], elementIds?: readonly string[]): InspectorIssue[] {
     // 文字の編集中は入力のたびに枠が変わるので、はみ出しは編集を終えてから示す。
+    const editing = this._textMode();
     return found
-      .filter(
-        (issue) =>
-          !(this.canvas.textEditing && issue.issue.code === "text-overflow" && issue.elementId === this.canvas.textEditing.elementId),
-      )
+      .filter((issue) => !(editing && issue.issue.code === "text-overflow" && issue.elementId === editing.elementId))
       .map((issue) => ({
         key: issue.key,
         severity: issue.severity,
@@ -636,18 +642,24 @@ export class FormatPanel {
                 {
                   label: issue.fix.label,
                   run: () => {
-                    if (this.canvas.previewId !== null || this.canvas.busy) return;
-                    this.canvas.stopEditing();
+                    if (this.canvas.previewId !== null || this.canvas.state.busy) return;
+                    this.canvas.exitMode("text");
                     this._editDrawing(() => issue.fix!.operations(this.canvas.editor.drawingDeck()), issue.fix!.label);
                   },
                 },
               ]
             : []),
-          ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([this.canvas.topLevelId(issue.elementId)]) }]),
+          ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([this._topLevelId(issue.elementId)]) }]),
         ],
       }));
   }
-  /** グループ内の要素は、選択できるスライド直下のグループのIDにする。 */
+  /** The top-level element on the shown slide that contains the element, such as its group, which can be selected. */
+  private _topLevelId(id: string): string {
+    const deck = this.canvas.shownDeck();
+    const location = locateElement(deck, id);
+    if (!location || location.slideIndex !== this.canvas.state.slideIndex) return id;
+    return deck.slides[location.slideIndex]!.elements[location.path[0]!]!.id;
+  }
 
   /** 文書の範囲: 配色・フォントとページ番号。原本編集ではマスターのテーマ。 */
   private _renderDocumentScope(parent: HTMLElement): void {
@@ -663,7 +675,7 @@ export class FormatPanel {
       );
       return;
     }
-    const slide = deck.slides[this.canvas.slideIndex];
+    const slide = deck.slides[this.canvas.state.slideIndex];
     const owner = slide ? slideThemeOwner(deck, slide) : undefined;
     themeProperties(
       parent,
@@ -679,8 +691,8 @@ export class FormatPanel {
   /** 要素の範囲: スタイル・テキスト・配置（グラフはデータも）のタブ。 */
   private _renderElementScope(parent: HTMLElement): void {
     const deck = this.canvas.editor.drawingDeck();
-    const single = this.canvas.selection.length === 1;
-    const location = single ? locateElement(deck, this.canvas.selection[0]!) : undefined;
+    const single = this.canvas.state.selection.length === 1;
+    const location = single ? locateElement(deck, this.canvas.state.selection[0]!) : undefined;
     const el = location?.element;
     const owner = location?.parentId ? locateElement(deck, location.parentId)?.element : undefined;
     const extensions = this._options.uiExtensions ?? [];
@@ -688,8 +700,8 @@ export class FormatPanel {
     // 親によって出し方を変える指定（SmartArtの項目など）は、UI拡張が決める。
     const scope = el ? extensions.map((extension) => extension.elementScope?.(el, owner)).find((found) => !!found) : undefined;
     scope?.header?.(parent, ui);
-    const elements = this.canvas.selection.map((id) => locateElement(deck, id)?.element).filter((e) => !!e);
-    const hasText = this.canvas.textTargets().length > 0;
+    const elements = this.canvas.state.selection.map((id) => locateElement(deck, id)?.element).filter((e) => !!e);
+    const hasText = this.canvas.text.targets().length > 0;
     const tabs: InspectorTab[] = [];
     const panel = (el && el.type !== "custom" ? this._elementPanels[el.type] : undefined) as ElementPanel<SlideElement> | undefined;
     const styled = !scope?.hideStyle;
@@ -719,7 +731,7 @@ export class FormatPanel {
     if (!scope?.hideArrange) tabs.push({ id: "arrange", label: "配置" });
     const styleFirst = this._options.designMode && el?.type === "shape" && el.placeholder && el.text;
     // 利用者がタブを選ぶまでは、テキストボックスは文字、それ以外はスタイルから見せる。
-    const preferred = this.canvas.textEditing || styleFirst ? "text" : (this._inspectorTab ?? (el && panel?.preferredTab?.(el)) ?? "style");
+    const preferred = this._textMode() || styleFirst ? "text" : (this._inspectorTab ?? (el && panel?.preferredTab?.(el)) ?? "style");
     parent.append(this._tabs.element);
     const panels = this._tabs.setTabs(tabs, preferred);
     if (el?.type === "custom" && !panel) {
@@ -734,7 +746,7 @@ export class FormatPanel {
     if (panels.text)
       this._renderTextProperties(
         panels.text,
-        single ? undefined : mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.textTargets()),
+        single ? undefined : mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.text.targets()),
       );
     if (panels.text && el) {
       panel?.text?.(panels.text, el);
@@ -752,7 +764,12 @@ export class FormatPanel {
     this._inspectorTab = tab;
     this.canvas.select([id]);
     this._doc.defaultView!.requestAnimationFrame(() => {
-      if (!this.element.isConnected || this.canvas.selection.length !== 1 || this.canvas.selection[0] !== id || this._inspectorTab !== tab)
+      if (
+        !this.element.isConnected ||
+        this.canvas.state.selection.length !== 1 ||
+        this.canvas.state.selection[0] !== id ||
+        this._inspectorTab !== tab
+      )
         return;
       const selected = this.element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       if (selected && !selected.closest("[hidden]")) selected.focus({ preventScroll: true });
@@ -772,18 +789,19 @@ export class FormatPanel {
     const fillAndLine = (parent: HTMLElement, el: ShapeElement | Extract<SlideElement, { type: "image" }>) =>
       styleProperties(
         parent,
-        this.canvas.themedDeck(this.canvas.editor.drawingDeck()),
+        themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
         el,
         apply,
         this._gradientStop,
-        (shape) => this.canvas.chooseFillImage(shape.frame, (fill) => [{ type: "setElementProps", elementId: shape.id, props: { fill } }]),
+        (shape) =>
+          this.canvas.images.chooseFill(shape.frame, (fill) => [{ type: "setElementProps", elementId: shape.id, props: { fill } }]),
         this.canvas.editor.drawingProfile,
       );
     return {
       shape: {
         style: (parent, el) => {
           if (el.pageNumber && !this._options.designMode)
-            slidePageNumberFields(parent, this.canvas.editor.drawingDeck(), this.canvas.currentSlideId(), apply, () =>
+            slidePageNumberFields(parent, this.canvas.editor.drawingDeck(), this.canvas.state.slideId!, apply, () =>
               this.showScope("document"),
             );
           fillAndLine(parent, el);
@@ -811,8 +829,8 @@ export class FormatPanel {
 
   /** 複数選択の共通の塗り・線。値が揃っていない欄は「混在」と示し、変更すると全体に適用する。 */
   private _renderCommonStyle(parent: HTMLElement): void {
-    const deck = this.canvas.themedDeck(this.canvas.editor.drawingDeck());
-    const ids = [...this.canvas.selection];
+    const deck = themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId);
+    const ids = [...this.canvas.state.selection];
     const { elements, fill, line } = selectionFormat(this.canvas.editor.drawingDeck(), ids);
     const fillAll = (next: Fill, mergeKey?: string) =>
       this._editDrawing(() => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next), "塗りの変更", undefined, mergeKey);
@@ -838,7 +856,7 @@ export class FormatPanel {
         initial: DEFAULT_SHAPE_FILL,
         stop: this._gradientStop,
         chooseImage: () =>
-          this.canvas.chooseFillImage(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
+          this.canvas.images.chooseFill(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
         apply: fillAll,
         applyGradient: gradientAll,
       });
@@ -892,15 +910,20 @@ export class FormatPanel {
     const fields = new PropertyFields(parent, "画像");
     const row = this._el("div", "pg-button-row");
     fields.parent.append(row);
-    this._button(row, "画像を差し替え", "", () => this.canvas.chooseImage(el.id));
+    this._button(row, "画像を差し替え", "", () => this.canvas.images.choose(el.id));
     this._button(row, "画像全体を表示", "", () =>
       this._executeDrawing(fitImage(this.canvas.editor.drawingDeck(), el.id, "contain"), "画像全体を表示"),
     );
     this._button(row, "枠を画像で埋める", "", () =>
       this._executeDrawing(fitImage(this.canvas.editor.drawingDeck(), el.id, "cover"), "枠を画像で埋める"),
     );
-    this._button(row, this.canvas.croppingId === el.id ? "トリミングを終了" : "トリミング", "", () => {
-      this.canvas.setCropping(this.canvas.croppingId === el.id ? null : el.id);
+    const cropping = () => {
+      const { mode } = this.canvas.state;
+      return mode.kind === "crop" && mode.elementId === el.id;
+    };
+    this._button(row, cropping() ? "トリミングを終了" : "トリミング", "", () => {
+      if (cropping()) this.canvas.exitMode("crop");
+      else this.canvas.startCropping(el.id);
     });
     const shape = el.geometry ?? "rect";
     const shapes = fields.select(
@@ -931,7 +954,7 @@ export class FormatPanel {
       if (fields.dirty.size === 1 && fields.dirty.has("imageGeometry")) return;
       const value = (key: string) => propertyNumber(fields.fields.get(key) as HTMLInputElement);
       try {
-        this.canvas.setImageLayout(el.id, Math.round(value("width") * 360000), {
+        this.canvas.images.setLayout(el.id, Math.round(value("width") * 360000), {
           left: Math.round(value("left") * 1000),
           right: Math.round(value("right") * 1000),
           top: Math.round(value("top") * 1000),
@@ -1039,7 +1062,7 @@ export class FormatPanel {
 
   /** 配置: 整列・位置とサイズ・行と列（表）・重なり順とグループ。 */
   private _renderArrange(parent: HTMLElement, el: SlideElement | undefined, panel?: ElementPanel<SlideElement>): void {
-    const deck = this.canvas.themedDeck(this.canvas.editor.drawingDeck());
+    const deck = themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId);
     const apply = (run: () => Operation[], label: string) => this._editDrawing(run, label);
     this._renderArrangeFields(parent);
     if (el) frameProperties(parent, deck, el, apply);
@@ -1056,14 +1079,14 @@ export class FormatPanel {
       node.onclick = () => this._editDrawing(run, label);
       row.append(node);
     };
-    button("bringFront", "最前面へ", () => reorderElements(this.canvas.editor.drawingDeck(), [...this.canvas.selection], "front"));
-    button("sendBack", "最背面へ", () => reorderElements(this.canvas.editor.drawingDeck(), [...this.canvas.selection], "back"));
-    if (this.canvas.selection.length > 1)
+    button("bringFront", "最前面へ", () => reorderElements(this.canvas.editor.drawingDeck(), [...this.canvas.state.selection], "front"));
+    button("sendBack", "最背面へ", () => reorderElements(this.canvas.editor.drawingDeck(), [...this.canvas.state.selection], "back"));
+    if (this.canvas.state.selection.length > 1)
       button("group", "グループ化", () =>
-        groupElements(this.canvas.editor.drawingDeck(), [...this.canvas.selection], `group-${crypto.randomUUID()}`),
+        groupElements(this.canvas.editor.drawingDeck(), [...this.canvas.state.selection], `group-${crypto.randomUUID()}`),
       );
     if (el?.type === "group")
-      button("ungroup", "グループ解除", () => ungroupElements(this.canvas.editor.drawingDeck(), [...this.canvas.selection]));
+      button("ungroup", "グループ解除", () => ungroupElements(this.canvas.editor.drawingDeck(), [...this.canvas.state.selection]));
   }
 
   /** 表の選択中のセルの列幅・行高。書式バブルを出さないホストでは、行と列の操作もここに並べる。 */
@@ -1119,23 +1142,29 @@ export class FormatPanel {
       }
     }
     const background = new PropertyFields(parent, "背景");
-    const fill = fillFields(background, slide.background, this.canvas.themedDeck(this.canvas.editor.drawingDeck()), "スライド背景", {
-      drawingProfile: this.canvas.editor.drawingProfile,
-      heading: "背景",
-      initial: DEFAULT_BACKGROUND,
-      stop: this._gradientStop,
-      chooseImage: () =>
-        this.canvas.chooseFillImage({ cx: deck.slideSize.cx, cy: deck.slideSize.cy }, (next) => [
-          { type: "setSlideProps", slideId: slide.id, props: { background: next } },
-        ]),
-      apply: (next, mergeKey) =>
-        this._editDrawing(
-          () => [{ type: "setSlideProps", slideId: slide.id, props: { background: next } }],
-          "背景の変更",
-          undefined,
-          mergeKey,
-        ),
-    });
+    const fill = fillFields(
+      background,
+      slide.background,
+      themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
+      "スライド背景",
+      {
+        drawingProfile: this.canvas.editor.drawingProfile,
+        heading: "背景",
+        initial: DEFAULT_BACKGROUND,
+        stop: this._gradientStop,
+        chooseImage: () =>
+          this.canvas.images.chooseFill({ cx: deck.slideSize.cx, cy: deck.slideSize.cy }, (next) => [
+            { type: "setSlideProps", slideId: slide.id, props: { background: next } },
+          ]),
+        apply: (next, mergeKey) =>
+          this._editDrawing(
+            () => [{ type: "setSlideProps", slideId: slide.id, props: { background: next } }],
+            "背景の変更",
+            undefined,
+            mergeKey,
+          ),
+      },
+    );
     background.onChange((event) =>
       apply(() => [{ type: "setSlideProps", slideId: slide.id, props: { background: fill(event) } }], "背景の変更"),
     );
@@ -1153,24 +1182,24 @@ export class FormatPanel {
   }
 
   private _renderTextProperties(parent: HTMLElement, mixed?: Set<string>): void {
-    const target = this.canvas.textTargets()[0];
-    const format = this.canvas.currentTextFormat();
+    const target = this.canvas.text.targets()[0];
+    const format = this.canvas.text.currentFormat();
     if (!target || !format) return;
     const { body, paragraph, style: currentStyle } = format;
     const element = locateElement(this.canvas.editor.drawingDeck(), target.elementId)?.element;
-    if (this._options.designMode && element?.placeholder && body.paragraphs.length > 1 && !this.canvas.textEditing) {
+    if (this._options.designMode && element?.placeholder && body.paragraphs.length > 1 && !this._textMode()) {
       const fields = new PropertyFields(parent, "階層の書式");
       const level = fields.select(
         "styleLevel",
         "書式を編集する階層",
         body.paragraphs.map((p, i) => [String(i), `第${p.level + 1}レベル`]),
-        String(this.canvas.designLevel(target.elementId)),
+        String(this.canvas.text.designLevel(target.elementId)),
       );
       // 変更の処理の中で描き直すので、書式パネル全体の変更の監視（watchChanges）による次のフレームの描き直しを重ねない。
       // 重ねると、階層を選んだ直後に別の欄へ入力している途中で欄が作り直され、入力が元の値に書き足される。
       level.dataset.rendersPanel = "";
       level.onchange = () => {
-        this.canvas.setDesignLevel(target.elementId, Number(level.value));
+        this.canvas.text.setDesignLevel(target.elementId, Number(level.value));
         level.blur();
         this.renderPanels();
       };
@@ -1180,10 +1209,10 @@ export class FormatPanel {
       currentStyle,
       paragraph,
       body,
-      this.canvas.themedDeck(this.canvas.editor.drawingDeck()).theme,
+      themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId).theme,
       (style, paragraph, anchor) => {
         try {
-          this.canvas.formatSelection(style, paragraph, anchor);
+          this.canvas.text.format(style, paragraph, anchor);
         } catch (error) {
           this.canvas.setStatus((error as Error).message, true);
         }
@@ -1191,10 +1220,10 @@ export class FormatPanel {
       {
         ...(mixed ? { mixed } : {}),
         ...(this._options.fonts ? { fonts: this._options.fonts } : {}),
-        applyColor: (map) => this.canvas.formatSelectionColor(map),
+        applyColor: (map) => this.canvas.text.formatColor(map),
         applyVertical: (vertical) =>
           this._executeDrawing(
-            this.canvas.textTargets().map(({ elementId, cellId, textSlot }) => ({
+            this.canvas.text.targets().map(({ elementId, cellId, textSlot }) => ({
               type: "setTextBodyProps",
               elementId,
               ...(cellId ? { cellId } : {}),
@@ -1214,17 +1243,17 @@ export class FormatPanel {
       parent,
       paragraph,
       currentStyle,
-      this.canvas.themedDeck(this.canvas.editor.drawingDeck()).theme,
+      themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId).theme,
       (props) => {
         try {
-          this.canvas.formatSelection({}, props);
+          this.canvas.text.format({}, props);
         } catch (error) {
           this.canvas.setStatus((error as Error).message, true);
         }
       },
       this.canvas.editor.drawingDeck().assets,
       () => {
-        const targets = this.canvas.textTargets();
+        const targets = this.canvas.text.targets();
         const editor = this.canvas.editor,
           version = editor.version;
         const input = this._doc.createElement("input");
@@ -1235,7 +1264,7 @@ export class FormatPanel {
           if (!file) return;
           void (async () => {
             const image = await readImageFile(file, this._doc);
-            if (editor !== this.canvas.editor || editor.version !== version || this.canvas.previewId !== null || this.canvas.busy)
+            if (editor !== this.canvas.editor || editor.version !== version || this.canvas.previewId !== null || this.canvas.state.busy)
               throw new Error("文書が変更されました。画像を選び直してください");
             const id = `image-${crypto.randomUUID()}`;
             const operations: Operation[] = [
@@ -1255,10 +1284,10 @@ export class FormatPanel {
                 setParagraphStyle(editor.deck, target, { bullet: { kind: "image", assetId: id, size: 100000 } }),
               ),
             ];
-            this.canvas.images[id] = image.bytes;
+            this.canvas.images.store[id] = image.bytes;
             const result = editor.transact({ operations, label: "画像の箇条書き", origin: "user" });
             if (!result.ok) {
-              delete this.canvas.images[id];
+              delete this.canvas.images.store[id];
               throw new Error(result.errors.map((e) => e.message).join(" / "));
             }
           })().catch((error) => this.canvas.setStatus(error.message, true));
@@ -1266,9 +1295,9 @@ export class FormatPanel {
         input.click();
       },
       (direction) => {
-        if (this.canvas.previewId !== null || this.canvas.busy) return;
+        if (this.canvas.previewId !== null || this.canvas.state.busy) return;
         this._executeDrawing(
-          this.canvas.textTargets().flatMap((target) => changeListLevel(this.canvas.editor.drawingDeck(), target, direction)),
+          this.canvas.text.targets().flatMap((target) => changeListLevel(this.canvas.editor.drawingDeck(), target, direction)),
           "箇条書きの階層変更",
         );
       },

@@ -151,7 +151,7 @@ test("complexity-check", async ({ context, browser }) => {
     }, last);
     const input: Work[] = [];
     for (let i = 0; i < 6; i++) input.push(await measure(browser, page, "typeOne"));
-    await page.evaluate(() => window.playground.canvas.stopEditing());
+    await page.evaluate(() => window.playground.canvas.exitMode("text"));
     const target = page.locator(`.pg-canvas .cx-slide > [data-element-id="${last}"]`);
     await target.click({ force: true });
     const box = (await target.boundingBox())!;
@@ -232,7 +232,7 @@ test("complexity-check", async ({ context, browser }) => {
     );
     const works: Work[] = [];
     for (let i = 0; i < 6; i++) works.push(await measure(browser, page, "typeOne", ".pg-slides"));
-    await page.evaluate(() => window.playground.canvas.stopEditing());
+    await page.evaluate(() => window.playground.canvas.exitMode("text"));
     return works;
   }
 

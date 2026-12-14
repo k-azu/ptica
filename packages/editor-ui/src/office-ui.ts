@@ -1,6 +1,7 @@
 // 参考実装のOffice向けUI。StandardEditor の組み込みではなく、利用者と同じ EditorUiExtension の口から登録する。
 // ホストは uiExtensions に officeUi を渡す。登録しない StandardEditor は基本要素だけのUIになる。
 import type { SlideCanvas } from "@ptica/canvas";
+import { themedDeck } from "@ptica/core/app-api";
 import { type ChartData, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { addChart, CHART_ID, type ChartElement } from "@ptica/extension-chart";
 import { createFrame, type Operation } from "@ptica/extension-office/model";
@@ -14,7 +15,7 @@ import { smartArtFields } from "./smartart-fields.ts";
 
 /** 描画用の文書で作った操作を保存用へ戻して適用する。 */
 function editDrawing(canvas: SlideCanvas, run: () => Operation[], label: string) {
-  canvas.editStructure(() => canvas.editor.storeDrawingOperations(run()), label);
+  canvas.editStructure(() => canvas.editor.storeDrawingOperations(run()), { label });
 }
 
 function chartData(parent: HTMLElement, el: ChartElement, canvas: SlideCanvas): void {
@@ -70,7 +71,7 @@ export const chartUi: EditorUiExtension = {
   ],
   properties(host, element, canvas, tabs) {
     const el = element as ChartElement;
-    chartFields(host, el, canvas.themedDeck(canvas.editor.drawingDeck()), (chart) =>
+    chartFields(host, el, themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId), (chart) =>
       editDrawing(canvas, () => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
     );
     if (tabs.data) chartData(tabs.data, el, canvas);
@@ -90,16 +91,21 @@ export const chartUi: EditorUiExtension = {
           "bar",
         );
         fields.button("グラフを挿入", () =>
-          canvas.editStructure(() => {
-            const { cx, cy } = canvas.editor.deck.slideSize;
-            return addChart(
-              canvas.editor.deck,
-              canvas.currentSlideId(),
-              `chart-${crypto.randomUUID()}`,
-              createFrame(Math.round(cx * 0.1), Math.round(cy * 0.1), Math.round(cx * 0.8), Math.round(cy * 0.8)),
-              chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", fields.value("chart") as ChartData["kind"], "グラフ"),
-            );
-          }, "グラフの挿入"),
+          canvas.editStructure(
+            () => {
+              const { cx, cy } = canvas.editor.deck.slideSize;
+              const slideId = canvas.state.slideId;
+              if (slideId === null) throw new Error("この操作にはスライドが必要です");
+              return addChart(
+                canvas.editor.deck,
+                slideId,
+                `chart-${crypto.randomUUID()}`,
+                createFrame(Math.round(cx * 0.1), Math.round(cy * 0.1), Math.round(cx * 0.8), Math.round(cy * 0.8)),
+                chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", fields.value("chart") as ChartData["kind"], "グラフ"),
+              );
+            },
+            { label: "グラフの挿入" },
+          ),
         );
       },
     },
@@ -186,9 +192,14 @@ export const officeShapesUi: EditorUiExtension = {
       when: (element) => element.type === "shape" && !!element.customGeometry,
       render(host, element, ui) {
         const fields = new PropertyFields(host, "自由曲線");
-        fields.button(ui.canvas.editingVerticesId === element.id ? "頂点の編集を終了" : "頂点を編集", () =>
-          ui.canvas.setEditingVertices(ui.canvas.editingVerticesId === element.id ? null : element.id),
-        );
+        const editing = () => {
+          const { mode } = ui.canvas.state;
+          return mode.kind === "vertices" && mode.elementId === element.id;
+        };
+        fields.button(editing() ? "頂点の編集を終了" : "頂点を編集", () => {
+          if (editing()) ui.canvas.exitMode("vertices");
+          else ui.canvas.startVertexEditing(element.id);
+        });
       },
     },
   ],

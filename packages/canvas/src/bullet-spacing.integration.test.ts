@@ -58,7 +58,7 @@ it.each<TextStylePatch>([
   const canvas = setup();
   const before = canvas.editor.deck;
   const expected = positions(canvas);
-  canvas.formatSelection(style);
+  canvas.text.format(style);
   const after = canvas.editor.deck;
   expect(after).not.toBe(before);
   expect(positions(canvas)).toEqual(expected);
@@ -70,18 +70,18 @@ it.each<TextStylePatch>([
 it("種類の切り替えだけにPowerPointの最小幅を確保し、記号変更や長い番号では広げない", () => {
   const canvas = setup();
   const original = positions(canvas);
-  canvas.formatSelection({}, { bullet: { kind: "char", char: "•", size: 200000 } });
+  canvas.text.format({}, { bullet: { kind: "char", char: "•", size: 200000 } });
   // PowerPointの標準ボタンで、本文24pt・ぶら下げ6ptの番号から記号へ切り替えた実測値。
   const symbols = original.map(([left]) => [left! + points(16.5), -points(22.5)]);
   expect(positions(canvas)).toEqual(symbols);
   for (const char of ["●", "○", "■", "◆", "✓", "→"]) {
-    canvas.formatSelection({}, { bullet: { kind: "char", char, size: 200000 } });
+    canvas.text.format({}, { bullet: { kind: "char", char, size: 200000 } });
     expect(positions(canvas)).toEqual(symbols);
   }
-  canvas.formatSelection({}, { bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } });
+  canvas.text.format({}, { bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } });
   const numbers = original.map(([left]) => [left! + points(21), -points(27)]);
   expect(positions(canvas)).toEqual(numbers);
-  canvas.formatSelection({}, { bullet: { kind: "number", scheme: "romanUcPeriod", startAt: 3888 } });
+  canvas.text.format({}, { bullet: { kind: "number", scheme: "romanUcPeriod", startAt: 3888 } });
   expect(positions(canvas)).toEqual(numbers);
 });
 it("読み込み・選択・明示的な位置指定では記号幅による補正を加えない", () => {
@@ -90,9 +90,9 @@ it("読み込み・選択・明示的な位置指定では記号幅による補�
   canvas.select([]);
   canvas.select(["t"]);
   expect(canvas.editor.deck).toBe(before);
-  canvas.formatSelection({}, { marginLeft: points(30), indent: -points(3) });
+  canvas.text.format({}, { marginLeft: points(30), indent: -points(3) });
   expect(positions(canvas)).toEqual(Array.from({ length: 9 }, () => [points(30), -points(3)]));
   const valid = canvas.editor.deck;
-  canvas.formatSelection({ size: 0 });
+  canvas.text.format({ size: 0 });
   expect(canvas.editor.deck).toBe(valid);
 });

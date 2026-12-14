@@ -42,7 +42,7 @@ it("サムネイルのEnterで直後に1枚追加し、新しいサムネイル�
     expect(ui.canvas.editor.deck.slides.map((s) => s.id)).toEqual(["s0", "s1", added.id, "s2", "s3", "s4", "s5"]);
     expect(added.notes).toBe("");
     expect(selected()).toEqual([added.id]);
-    expect(ui.canvas.slideIndex).toBe(2);
+    expect(ui.canvas.state.slideIndex).toBe(2);
     expect(document.activeElement).toBe(thumb(added.id));
     expect(host).not.toHaveBeenCalled();
     const once = ui.canvas.editor.deck;
@@ -112,15 +112,15 @@ it("追加・複製・削除は表示と選択を確定して一度だけ通知�
   setup();
   click("s1");
   const shown: string[][] = [];
-  ui.canvas.subscribe(() => shown.push([ui.canvas.editor.deck.slides[ui.canvas.slideIndex]?.id ?? "", ...selected()]));
+  ui.canvas.subscribe(() => shown.push([ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]?.id ?? "", ...selected()]));
   for (const label of ["スライドを追加", "スライドを複製", "スライドを削除"]) {
     const before = ui.canvas.editor.deck;
-    const id = before.slides[ui.canvas.slideIndex]!.id;
+    const id = before.slides[ui.canvas.state.slideIndex]!.id;
     thumb(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     shown.length = 0;
     menu(label).click();
     expect(shown).toHaveLength(1);
-    const active = ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id;
+    const active = ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id;
     expect(shown[0]).toEqual([active, active]);
     if (label !== "スライドを削除") expect(active).not.toBe(id);
     ui.canvas.undo();
@@ -132,12 +132,12 @@ it("他のページの追加・削除・Undoで表示中のページを切り替
   setup();
   click("s3");
   ui.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("new") }] });
-  expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("s3");
+  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
   ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s1" }] });
-  expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("s3");
+  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
   ui.canvas.undo();
   ui.canvas.undo();
-  expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("s3");
+  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
   expect(selected()).toEqual(["s3"]);
 });
 
@@ -147,7 +147,7 @@ it("Ctrl/⌘で追加・解除し、通常クリックは表示中のスライ�
   click("s3", { ctrlKey: true });
   click("s5", { metaKey: true });
   expect(selected()).toEqual(["s1", "s3", "s5"]);
-  expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("s5");
+  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s5");
   click("s3", { ctrlKey: true });
   expect(selected()).toEqual(["s1", "s5"]);
   click("s5");
@@ -252,7 +252,7 @@ it("並べ替えとUndo/Redoで表示ページ・複数選択・書式欄を保�
   menu("スライドを末尾へ").click();
   for (const action of [() => {}, () => ui.canvas.undo(), () => ui.canvas.redo()]) {
     action();
-    expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("s3");
+    expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
     expect(selected()).toEqual(["s1", "s3"]);
     expect([...document.querySelector(".pg-properties")!.children]).toEqual(properties);
   }
@@ -262,7 +262,7 @@ it("浮かぶマーカーで表示スライドを切り替え、追加とUndoに
   const before = setup();
   const marker = (id: string) => document.querySelector<HTMLButtonElement>(`.pg-slide-marker[data-slide-id="${id}"]`)!;
   marker("s3").click();
-  expect(ui.canvas.slideIndex).toBe(3);
+  expect(ui.canvas.state.slideIndex).toBe(3);
   expect(selected()).toEqual(["s3"]);
   expect(marker("s3").getAttribute("aria-current")).toBe("true");
   expect(ui.canvas.editor.deck).toEqual(before);
@@ -288,4 +288,21 @@ it("別文書を開くと一覧を閉じ、同じ文書のホスト更新では�
   ui.replaceDocument(deck, {});
   expect(root.dataset.slidesCollapsed).toBe("true");
   expect(root.dataset.slidesPeek).toBeUndefined();
+});
+
+it("reads the canvas state a fixed number of times to show another slide, however many slides there are", () => {
+  const reads = (count: number) => {
+    const deck = createEmptyDeck();
+    for (let i = 0; i < count; i++) deck.slides.push(createSlide(`s${i}`));
+    const root = document.createElement("div");
+    document.body.append(root);
+    const editor = new StandardEditor(root, { deck });
+    const state = vi.spyOn(editor.canvas, "state", "get");
+    editor.canvas.selectSlide(1);
+    const n = state.mock.calls.length;
+    editor.dispose();
+    root.remove();
+    return n;
+  };
+  expect(reads(200)).toBe(reads(20));
 });

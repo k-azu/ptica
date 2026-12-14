@@ -8,7 +8,7 @@ import {
   createTextRun,
   Editor,
 } from "@ptica/extension-office/model";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createDeckTools, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
 
 function setup() {
@@ -510,4 +510,17 @@ it("ホストが渡した採番で提案IDを振り、部分修正の置き換�
   expect(tools.latestProposal(first)).toBe("doc-a:2");
   // 既定は文書ごとの連番。
   expect(propose(setup().tools, 0, "既定")).toBe("p1");
+});
+
+it("rebases a pending proposal once for each version, however often its status is read", () => {
+  const { editor, tools } = setup();
+  const id = propose(tools, 0, "提案");
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "a" } }] });
+  const rebase = vi.spyOn(editor, "propose");
+  for (let i = 0; i < 3; i++) expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 1 });
+  expect(tools.proposal(id).version).toBe(1);
+  expect(rebase).toHaveBeenCalledTimes(1);
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "b" } }] });
+  expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 2 });
+  expect(rebase).toHaveBeenCalledTimes(2);
 });

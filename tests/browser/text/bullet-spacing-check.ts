@@ -91,7 +91,7 @@ test("bullet-spacing-check", async ({ context }) => {
   const select = (id: string) =>
     page.evaluate((id) => {
       const pg = window.playground;
-      pg.canvas.stopEditing();
+      pg.canvas.exitMode("text");
       pg.canvas.select([id]);
     }, id);
   const settle = () =>
@@ -188,7 +188,7 @@ test("bullet-spacing-check", async ({ context }) => {
   await (await panelField(page, "文字サイズ(pt)")).press("Enter");
   await settle();
   assert.equal(getTextBody(await state(), "panel").paragraphs[0]!.marginLeft, grown.marginLeft, "小さくしても本文位置を狭めない");
-  await page.evaluate(() => window.playground.canvas.formatSelection({}, { marginLeft: 304800, indent: -76200 }));
+  await page.evaluate(() => window.playground.canvas.text.format({}, { marginLeft: 304800, indent: -76200 }));
 
   await settle();
   assert.equal(getTextBody(await state(), "panel").paragraphs[0]!.indent, -points(6), "手動の位置指定を自動調整しない");

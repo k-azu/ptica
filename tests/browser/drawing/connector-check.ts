@@ -65,7 +65,7 @@ test("connector-check", async ({ context }) => {
     });
     const empty = screen({ x: points(330), y: points(250) });
     await page.mouse.click(empty.x, empty.y);
-    assert.deepEqual(await page.evaluate(() => window.playground.canvas.selection), [], "線の矩形内の空白では線を選択しない");
+    assert.deepEqual(await page.evaluate(() => window.playground.canvas.state.selection), [], "線の矩形内の空白では線を選択しない");
     await select("c");
     const beforeField = await read();
     await setEditorProperty(page, "始点X(cm)", "10");

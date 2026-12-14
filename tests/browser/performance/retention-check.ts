@@ -59,9 +59,9 @@ const operations: Record<string, string> = {
   操作なし: "",
   要素を選択したまま: "ui.canvas.select([id]); await tick();",
   選択して解除: "ui.canvas.select([id]); await tick(); ui.canvas.select([]); await tick();",
-  文字入力: `ui.canvas.startEditing(id); await tick(); ${typeOne} await tick(); ui.canvas.stopEditing(); await tick();`,
+  文字入力: `ui.canvas.startEditing(id); await tick(); ${typeOne} await tick(); ui.canvas.exitMode("text"); await tick();`,
   文字の編集中: "ui.canvas.startEditing(id); await tick();",
-  UndoとRedo: `ui.canvas.startEditing(id); await tick(); ${typeOne} ui.canvas.stopEditing(); await tick(); ui.canvas.undo(); await tick(); ui.canvas.redo(); await tick();`,
+  UndoとRedo: `ui.canvas.startEditing(id); await tick(); ${typeOne} ui.canvas.exitMode("text"); await tick(); ui.canvas.undo(); await tick(); ui.canvas.redo(); await tick();`,
   スライドの切替: "ui.canvas.selectSlide(1); await tick(); ui.canvas.selectSlide(0); await tick();",
 };
 

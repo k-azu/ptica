@@ -44,9 +44,10 @@ test("panel-focus-check", async ({ context }) => {
     page.evaluate(() => {
       const p = window.playground;
       const text = (p.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!;
+      const { mode } = p.canvas.state;
       return {
-        editing: p.canvas.textEditing?.elementId ?? null,
-        selection: p.canvas.state.textSelection,
+        editing: mode.kind === "text" ? mode.elementId : null,
+        selection: mode.kind === "text" ? mode.selection : null,
         inEditor: !!document.activeElement?.closest('[contenteditable="true"]'),
         focus: document.activeElement?.getAttribute("aria-label") ?? null,
         paragraphs: text.paragraphs.map((q) => ({
@@ -61,7 +62,7 @@ test("panel-focus-check", async ({ context }) => {
     const p = window.playground;
     p.canvas.select(["t"]);
     p.canvas.startEditing("t");
-    p.canvas.setEditingSelection(5, 5); // 二行目の途中
+    p.canvas.text.setSelection(5, 5); // In the middle of the second line
   });
   await settle();
   const select = async (label: string, index: number) => {
@@ -120,7 +121,7 @@ test("panel-focus-check", async ({ context }) => {
   assert.equal(now.paragraphs[1]!.text, "二X行目", "操作の後もそのまま入力できる");
 
   // 範囲選択（一行目〜二行目）では、選んだ段落に続けて別の種類を指定できる。
-  await page.evaluate(() => window.playground.canvas.setEditingSelection(1, 5));
+  await page.evaluate(() => window.playground.canvas.text.setSelection(1, 5));
   await settle();
   await page.getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
   await settle();
@@ -144,9 +145,9 @@ test("panel-focus-check", async ({ context }) => {
   // 表のセルの編集でも同じ。
   await page.evaluate(() => {
     const p = window.playground;
-    p.canvas.stopEditing();
+    p.canvas.exitMode("text");
     p.canvas.select(["tb"]);
-    p.canvas.startEditing("tb", undefined, "tb.r0c0");
+    p.canvas.startEditing("tb", { cellId: "tb.r0c0" });
   });
   await page.keyboard.type("セル");
   await settle();
@@ -156,8 +157,9 @@ test("panel-focus-check", async ({ context }) => {
   const cell = await page.evaluate(() => {
     const p = window.playground;
     const c = (p.canvas.editor.deck.slides[0]!.elements[1] as TableElement).cells[0]!;
+    const { mode } = p.canvas.state;
     return {
-      editing: p.canvas.textEditing?.elementId ?? null,
+      editing: mode.kind === "text" ? mode.elementId : null,
       align: c.text.paragraphs[0]!.align,
       text: c.text.paragraphs[0]!.inlines.map((i) => (i.type === "text" ? i.text : "")).join(""),
     };

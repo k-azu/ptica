@@ -104,9 +104,8 @@ it("draws the pen on edges of the whole table and removes a line that is already
 
 it("shares the pen between the bubble and the panel and keeps it for other cells", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup();
-  ui.canvas.startEditing("table", undefined, "table.r0c0");
-  ui.canvas.stopEditing();
-  ui.canvas.refresh();
+  ui.canvas.startEditing("table", { cellId: "table.r0c0" });
+  ui.canvas.exitMode("text");
   await frame();
   for (const label of ["セルの塗りつぶし色", "罫線の色", "罫線のオプション"]) expect(control(bubble(root), label), label).not.toBeNull();
   // A single cell has no inside edges.
@@ -124,9 +123,8 @@ it("shares the pen between the bubble and the panel and keeps it for other cells
   expect(pressed(panel(root))).toEqual(["右罫線"]);
 
   // Another cell keeps the pen, as PowerPoint does.
-  ui.canvas.startEditing("table", undefined, "table.r1c1");
-  ui.canvas.stopEditing();
-  ui.canvas.refresh();
+  ui.canvas.startEditing("table", { cellId: "table.r1c1" });
+  ui.canvas.exitMode("text");
   await frame();
   expect(control(panel(root), "罫線色").value).toBe("#445566");
 });

@@ -12,7 +12,8 @@ afterEach(() => {
   canvas = undefined;
   document.body.replaceChildren();
 });
-function sample(captureData?: () => Promise<JsonValue>) {
+const extension = "test:interactive";
+function customEditor(data: JsonValue = {}) {
   const deck = createDeck();
   const element: CustomElement = {
     type: "custom",
@@ -21,17 +22,21 @@ function sample(captureData?: () => Promise<JsonValue>) {
     role: "none",
     description: "",
     frame: createFrame(0, 0, 1000000, 1000000),
-    extension: "test:interactive",
+    extension,
     dataVersion: 1,
-    data: {},
+    data,
     references: { assets: {}, elements: {} },
   };
   deck.slides.push(createSlide("s", [element]));
+  return new Editor(deck, { extensions: new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] }) });
+}
+const customData = (editor: Editor) => (locateElement(editor.deck, "custom")!.element as CustomElement).data;
+function sample(captureData?: () => Promise<JsonValue>) {
   const root = document.createElement("div");
   document.body.append(root);
   const renderers = new CustomRendererRegistry([
     {
-      id: element.extension,
+      id: extension,
       version: 1,
       interactive: true,
       create(_el, ctx) {
@@ -49,14 +54,19 @@ function sample(captureData?: () => Promise<JsonValue>) {
       },
     },
   ]);
-  canvas = new SlideCanvas(root, {
-    customRenderers: renderers,
-    editor: new Editor(deck, {
-      extensions: new ExtensionRegistry({ elements: [{ id: element.extension, version: 1, schema: JsonValue }] }),
-    }),
-  });
-  canvas.select([element.id]);
+  canvas = new SlideCanvas(root, { customRenderers: renderers, editor: customEditor() });
+  canvas.select(["custom"]);
   return { root, canvas };
+}
+/** A capture that the test finishes or fails later. */
+function pendingCapture() {
+  let resolve!: (value: JsonValue) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<JsonValue>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { capture: { resolve, reject }, ...sample(() => promise) };
 }
 it("独自要素のハンドルからリサイズ・回転でき、Undoで戻せる", () => {
   const { root, canvas } = sample();
@@ -89,7 +99,7 @@ it("内部操作中のキーを文書操作へ渡さず、Escapeで通常の選�
   inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
   expect(canvas.editor.deck).toBe(before);
   inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  expect(canvas.customInteractionId).toBeNull();
+  expect(canvas.state.mode).toEqual({ kind: "select" });
   expect(root.querySelector('[data-handle="shape:se"]')).not.toBeNull();
   expect(root.querySelector<HTMLElement>('[data-custom-interactive="false"] > div')!.inert).toBe(true);
 });
@@ -118,4 +128,48 @@ it("状態取得中に文書が更新された場合は古い状態を書き込�
   resolve({ minimum: 30 });
   expect(await pending).toBe(false);
   expect(canvas.editor.deck).toBe(moved);
+});
+
+it("does not write a capture into a document opened while it was pending", async () => {
+  for (const preserveView of [false, true]) {
+    const { capture, canvas } = pendingCapture();
+    const pending = canvas.saveCustomState("custom");
+    const next = customEditor({ value: "next" });
+    expect(next.version).toBe(canvas.editor.version);
+    canvas.setDocument(next, {}, { preserveView });
+    const before = next.deck;
+    capture.resolve({ value: "old" });
+    expect(await pending).toBe(false);
+    expect(next.deck).toBe(before);
+    expect(next.canUndo).toBe(false);
+    canvas.dispose();
+  }
+});
+it("does not write a capture after the same editor is connected again", async () => {
+  const { capture, canvas } = pendingCapture();
+  const pending = canvas.saveCustomState("custom");
+  const editor = canvas.editor;
+  canvas.setDocument(editor, {}, { preserveView: true });
+  capture.resolve({ value: "old" });
+  expect(await pending).toBe(false);
+  expect(customData(editor)).toEqual({});
+  expect(editor.canUndo).toBe(false);
+});
+it("does not write a capture after the canvas is disposed", async () => {
+  const { capture, canvas } = pendingCapture();
+  const pending = canvas.saveCustomState("custom");
+  const editor = canvas.editor;
+  canvas.dispose();
+  capture.resolve({ value: "old" });
+  expect(await pending).toBe(false);
+  expect(customData(editor)).toEqual({});
+});
+it("keeps a late failure for a replaced document off the status line", async () => {
+  const { capture, canvas } = pendingCapture();
+  const pending = canvas.saveCustomState("custom");
+  canvas.setDocument(customEditor(), {}, { preserveView: true });
+  const status = canvas.view.layout.status.textContent;
+  capture.reject(new Error("capture failed"));
+  expect(await pending).toBe(false);
+  expect(canvas.view.layout.status.textContent).toBe(status);
 });

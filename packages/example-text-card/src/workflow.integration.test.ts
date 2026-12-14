@@ -61,13 +61,13 @@ it("本文領域を直接編集して部分書式・Undo・別の領域への切
   const { canvas, root, editor } = setup();
   const title = root.querySelector<HTMLElement>('[data-text-slot="title"]')!;
   title.dispatchEvent(new MouseEvent("mousedown", { detail: 2, button: 0, bubbles: true, cancelable: true }));
-  expect(canvas.textTargets()[0]?.textSlot).toBe("title");
-  canvas.setEditingSelection(0, 2);
-  canvas.formatSelection({ bold: true });
+  expect(canvas.text.targets()[0]?.textSlot).toBe("title");
+  canvas.text.setSelection(0, 2);
+  canvas.text.format({ bold: true });
   expect(getTextBody(editor.deck, "card", undefined, "title").paragraphs[0]!.inlines[0]!.style.bold).toBe(true);
   canvas.undo();
-  canvas.startEditing("card", undefined, undefined, "body");
-  canvas.setEditingSelection(0, 2);
+  canvas.startEditing("card", { textSlot: "body" });
+  canvas.text.setSelection(0, 2);
   root
     .querySelector('[data-text-slot="body"]')!
     .dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "入力", bubbles: true, cancelable: true }));

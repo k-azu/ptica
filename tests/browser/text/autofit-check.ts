@@ -24,11 +24,11 @@ test("autofit-check", async ({ context }) => {
   await page.evaluate(() => document.fonts.ready);
   await clickEditorButton(page, "スライドを追加");
   await clickEditorButton(page, "テキストを挿入");
-  const id = await page.evaluate(() => window.playground.canvas.selection[0]!);
+  const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const element = () =>
     page.evaluate((id) => {
       const pg = window.playground;
-      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === id) as ShapeElement;
+      return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((e) => e.id === id) as ShapeElement;
     }, id);
   assert.equal((await element()).text!.autofit.kind, "resizeShape");
   assert.equal((await element()).text!.wrap, false);
@@ -82,7 +82,7 @@ test("autofit-check", async ({ context }) => {
   assert.equal(shrunk.text!.paragraphs[0]!.endStyle.size, 2800);
   const report = await page.evaluate(async () => {
     const pg = window.playground;
-    return pg.canvas.inspectSlide();
+    return pg.canvas.output.inspectSlide();
   });
   assert.equal(report.issues.filter((i) => i.code === "text-overflow").length, 0, JSON.stringify(report));
   const download = page.waitForEvent("download");
@@ -91,7 +91,7 @@ test("autofit-check", async ({ context }) => {
   await page.evaluate((id) => {
     const pg = window.playground;
     pg.canvas.startEditing(id);
-    pg.canvas.setEditingSelection(0, 10000);
+    pg.canvas.text.setSelection(0, 10000);
   }, id);
   await page.keyboard.insertText("短文");
   await page.keyboard.press("Escape");
@@ -108,7 +108,7 @@ test("autofit-check", async ({ context }) => {
   assert.deepEqual(saved, before);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: "out/autofit.png" });
-  const bytes = await page.evaluate(async () => Array.from(await window.playground.canvas.renderSlidePng()));
+  const bytes = await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng()));
   writeFileSync("out/autofit-slide.png", new Uint8Array(bytes));
   await page.evaluate((id) => {
     const ui = window.playground;

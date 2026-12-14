@@ -28,20 +28,20 @@ test("media-check", async ({ context }) => {
   });
   const result = await page.evaluate(async () => {
     const pg = window.playground;
-    const id = pg.canvas.selection[0]!;
-    const element = () => pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === id)!;
+    const id = pg.canvas.state.selection[0]!;
+    const element = () => pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((el) => el.id === id)!;
     const frame = element().frame;
     const assetCount = pg.canvas.editor.deck.assets.length;
     pg.canvas.undo();
     const undone = !element() && pg.canvas.editor.deck.assets.length === assetCount - 1;
     pg.canvas.redo();
     const restored = element().frame;
-    pg.canvas.setImageLayout(id, 3600000, { left: 25000, right: 0, top: 0, bottom: 0 });
+    pg.canvas.images.setLayout(id, 3600000, { left: 25000, right: 0, top: 0, bottom: 0 });
     const cropped = element().frame;
     const version = pg.canvas.editor.version;
     let invalid = false;
     try {
-      await pg.canvas.insertImage(new File(["bad"], "bad.png", { type: "image/png" }));
+      await pg.canvas.images.insert(new File(["bad"], "bad.png", { type: "image/png" }));
     } catch {
       invalid = true;
     }
@@ -56,7 +56,9 @@ test("media-check", async ({ context }) => {
   const state = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === pg.canvas.selection[0]) as ImageElement;
+      return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find(
+        (el) => el.id === pg.canvas.state.selection[0],
+      ) as ImageElement;
     });
   const beforeProperties = await state();
   await (await panelField(page, "幅(cm)")).fill("8");
@@ -146,7 +148,7 @@ test("media-check", async ({ context }) => {
   const placeholder = await page.evaluate(
     async (data) => {
       const pg = window.playground;
-      const slide = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!;
+      const slide = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!;
       const frame = { x: 600000, y: 600000, cx: 2000000, cy: 1000000, rot: 0, flipH: false, flipV: false };
       const source = slide.elements.find((el) => el.type === "shape" && el.text)!;
       const id = "media-check-picture";
@@ -164,14 +166,14 @@ test("media-check", async ({ context }) => {
       if (!inserted.ok) throw new Error(JSON.stringify(inserted.errors));
       pg.canvas.select([id]);
       const before = JSON.stringify(pg.canvas.editor.deck);
-      await pg.canvas.insertImage(new File([new Uint8Array(data)], "picture.png", { type: "image/png" }));
-      const element = pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((el) => el.id === id)!;
+      await pg.canvas.images.insert(new File([new Uint8Array(data)], "picture.png", { type: "image/png" }));
+      const element = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((el) => el.id === id)!;
       const replaced = {
         type: element.type,
         frame: element.frame,
         name: element.name,
         placeholder: element.placeholder,
-        selected: pg.canvas.selection,
+        selected: pg.canvas.state.selection,
       };
       pg.canvas.undo();
       return { replaced, frame, restored: JSON.stringify(pg.canvas.editor.deck) === before };
@@ -206,12 +208,16 @@ for (const [edge, label, dy] of [
     await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
     await page.waitForFunction(() => {
       const canvas = window.playground.canvas;
-      return canvas.editor.deck.slides[canvas.slideIndex]!.elements.some((el) => el.id === canvas.selection[0] && el.type === "image");
+      return canvas.editor.deck.slides[canvas.state.slideIndex]!.elements.some(
+        (el) => el.id === canvas.state.selection[0] && el.type === "image",
+      );
     });
     const state = () =>
       page.evaluate(() => {
         const canvas = window.playground.canvas;
-        return canvas.editor.deck.slides[canvas.slideIndex]!.elements.find((el) => el.id === canvas.selection[0]) as ImageElement;
+        return canvas.editor.deck.slides[canvas.state.slideIndex]!.elements.find(
+          (el) => el.id === canvas.state.selection[0],
+        ) as ImageElement;
       });
     const before = await state();
     const image = page.locator(`.pg-canvas .cx-element[data-element-id="${before.id}"] img`);

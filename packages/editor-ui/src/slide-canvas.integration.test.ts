@@ -61,7 +61,7 @@ it("外部ツールバーの書式と履歴を公開APIだけで操作する", (
   document.body.append(button);
   button.focus();
   const before = canvas.editor.deck;
-  canvas.formatSelection({ bold: true });
+  canvas.text.format({ bold: true });
   expect((locateElement(canvas.editor.deck, "t")!.element as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style.bold).toBe(true);
   expect(canvas.state.canUndo).toBe(true);
   canvas.undo();
@@ -75,7 +75,7 @@ it("複数Canvasのキー入力と破棄後の購読を分離する", () => {
   let updates = 0;
   a.canvas.subscribe(() => updates++);
   a.canvas.select(["t"]);
-  a.canvas.nudge(2, 0);
+  expect(a.canvas.handleShortcut(new KeyboardEvent("keydown", { key: "ArrowRight" }))).toBe(true);
   const changed = a.canvas.editor.deck;
   b.canvas.focus();
   b.root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
@@ -116,7 +116,7 @@ it.each(["Control", "Meta"])("%sのコピペはホストのクリップボード
     for (const key of ["c", "x", "v"]) expect(press(root.querySelector('[contenteditable="true"]')!, key).defaultPrevented).toBe(false);
     expect(host).toHaveBeenCalledTimes(10);
     press(root.querySelector('[contenteditable="true"]')!, "c", { altKey: true });
-    canvas.stopEditing();
+    canvas.exitMode("text");
     // 別の修飾キー・入力欄・IME変換中・エディタ外はホストの経路を維持する。
     press(surface, "v", { shiftKey: true });
     const input = document.createElement("input");
@@ -138,19 +138,19 @@ it("ホスト共有Editorの書式変更は記号位置と本文位置を保持�
   const before = shared.deck;
   canvas.select(["t"]);
   expect(shared.deck).toBe(before);
-  canvas.formatSelection({ size: 3600 });
+  canvas.text.format({ size: 3600 });
   const after = shared.deck;
   expect(getTextBody(after, "t").paragraphs[0]).toMatchObject({ marginLeft: points(22.5), indent: -points(22.5) });
   canvas.undo();
   expect(shared.deck).toEqual(before);
   canvas.redo();
   expect(shared.deck).toEqual(after);
-  canvas.formatSelection({}, { marginLeft: points(24), indent: -points(18) });
+  canvas.text.format({}, { marginLeft: points(24), indent: -points(18) });
   expect(getTextBody(shared.deck, "t").paragraphs[0]!.marginLeft).toBe(points(24));
-  canvas.formatSelection({ color: { kind: "rgb", value: "FF0000" } });
+  canvas.text.format({ color: { kind: "rgb", value: "FF0000" } });
   expect(getTextBody(shared.deck, "t").paragraphs[0]!.marginLeft).toBe(points(24));
   const valid = shared.deck;
-  canvas.formatSelection({ size: 0 });
+  canvas.text.format({ size: 0 });
   expect(shared.deck).toBe(valid);
 });
 

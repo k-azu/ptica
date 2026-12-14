@@ -71,7 +71,7 @@ it("複数ページを資料順にコピーし、貼り付け先の選択末尾�
   expect(pasted.map((s) => s.notes)).toEqual(["ノート1", "ノート3"]);
   expect(selected(root)).toEqual(pasted.map((s) => s.id));
   expect(document.activeElement).toBe(thumb(pasted[0]!.id));
-  expect(ui.canvas.selection).toEqual([]);
+  expect(ui.canvas.state.selection).toEqual([]);
   const after = ui.canvas.editor.deck;
   ui.canvas.undo();
   expect(ui.canvas.editor.deck).toEqual(before);

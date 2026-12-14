@@ -17,6 +17,7 @@ import {
   setElementFrame,
   setSelectionFill,
   textFormat,
+  themedDeck,
 } from "@ptica/core/engine";
 import { afterEach, expect, it } from "vitest";
 import { type CanvasChange, createDocumentEditor, SlideCanvas, type SlideCanvasOptions } from "./index.ts";
@@ -41,9 +42,10 @@ function mountPanel(host: HTMLElement, canvas: SlideCanvas) {
   const rotate = document.createElement("input");
   host.append(color, x, rotate);
   const update = () => {
-    const format = selectionFormat(canvas.editor.deck, canvas.selection);
+    const format = selectionFormat(canvas.editor.deck, canvas.state.selection);
     color.hidden = !format.fill;
-    if (format.fill?.value.kind === "solid") color.value = resolveColor(format.fill.value.color, canvas.themedDeck().theme);
+    if (format.fill?.value.kind === "solid")
+      color.value = resolveColor(format.fill.value.color, themedDeck(canvas.editor.deck, canvas.state.slideId).theme);
     color.dataset.mixed = String(!!format.fill?.mixed);
     const single = format.elements.length === 1 ? format.elements[0] : undefined;
     x.hidden = !single;
@@ -52,10 +54,10 @@ function mountPanel(host: HTMLElement, canvas: SlideCanvas) {
   };
   color.onchange = () => {
     const fill = { kind: "solid", color: { kind: "rgb", value: color.value } } as const;
-    canvas.execute(setSelectionFill(canvas.editor.deck, canvas.selection, fill), "塗りの変更");
+    canvas.execute(setSelectionFill(canvas.editor.deck, canvas.state.selection, fill), "塗りの変更");
   };
   x.onchange = () => {
-    canvas.execute(setElementFrame(canvas.editor.deck, canvas.selection[0]!, { x: Number(x.value) }), "位置の変更");
+    canvas.execute(setElementFrame(canvas.editor.deck, canvas.state.selection[0]!, { x: Number(x.value) }), "位置の変更");
   };
   const stop = canvas.subscribe(update);
   update();
@@ -87,10 +89,17 @@ it("tells subscribers what changed, so that a panel can skip a slide order chang
   const deck = sample();
   deck.slides.push(createSlide("s2", []));
   canvas = new SlideCanvas(root, { editor: createDocumentEditor(deck, { document }) });
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
+  const changes: unknown[] = [];
+  const states: CanvasChange["state"][] = [];
+  canvas.subscribe(({ state, ...change }) => {
+    changes.push(change);
+    states.push(state);
+  });
   canvas.select(["a"]);
   expect(changes).toEqual([{ kind: "view", orderOnly: false, dragging: false }]);
+  // Each notification carries the state of its round.
+  expect(states[0]).toEqual(canvas.state);
+  expect(states[0]!.selection).toEqual(["a"]);
   changes.length = 0;
   canvas.execute([{ type: "moveSlide", slideId: "s2", index: 0 }], "Move slide");
   expect(changes).toEqual([{ kind: "view", orderOnly: true, dragging: false }]);
@@ -125,7 +134,7 @@ it("位置の変更を文書へ反映する", () => {
   const { canvas, panel } = setup();
   canvas.select(["a"]);
   change(panel.x, "500");
-  expect(canvas.selection).toEqual(["a"]);
+  expect(canvas.state.selection).toEqual(["a"]);
   expect(panel.x.value).toBe("500");
 });
 
@@ -157,11 +166,11 @@ it("連続した変更を1回のUndoにまとめられる", () => {
 it("文字の書式の現在の値と混在を読める", () => {
   const { canvas } = setup();
   canvas.select(["x"]);
-  const format = textFormat(canvas.editor.deck, canvas.textTargets());
+  const format = textFormat(canvas.editor.deck, canvas.text.targets());
   expect(format?.style.bold).toBe(false);
   expect(format?.mixed.size).toBe(0);
-  canvas.formatSelection({ bold: true });
-  expect(textFormat(canvas.editor.deck, canvas.textTargets())?.style.bold).toBe(true);
+  canvas.text.format({ bold: true });
+  expect(textFormat(canvas.editor.deck, canvas.text.targets())?.style.bold).toBe(true);
   expect(textFormat(canvas.editor.deck, [])).toBeNull();
 });
 
@@ -178,11 +187,11 @@ it("入力中は次に入力する文字の書式を読める", () => {
   const { canvas } = setup();
   canvas.select(["x"]);
   canvas.startEditing("x");
-  canvas.setEditingSelection(1, 1);
-  canvas.formatSelection({ bold: true });
-  expect(canvas.currentTextFormat()?.style.bold).toBe(true);
-  expect(textFormat(canvas.editor.deck, canvas.textTargets())?.style.bold).toBe(false);
-  canvas.stopEditing();
+  canvas.text.setSelection(1, 1);
+  canvas.text.format({ bold: true });
+  expect(canvas.text.currentFormat()?.style.bold).toBe(true);
+  expect(textFormat(canvas.editor.deck, canvas.text.targets())?.style.bold).toBe(false);
+  canvas.exitMode("text");
 });
 
 function openMenu(root: HTMLElement): string[] {
@@ -234,11 +243,11 @@ it("lets a host place its menu items next to default items by id", () => {
 
 it("tells subscribers about zoom, replaced documents, proposals and find matches", () => {
   const { canvas } = mount({});
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
-  canvas.setZoom(2);
+  const changes: { kind: string }[] = [];
+  canvas.subscribe(({ state: _, ...change }) => changes.push(change));
+  canvas.view.setZoom(2);
   expect(changes.at(-1)).toEqual({ kind: "layout" });
-  expect(canvas.zoom).toBe(2);
+  expect(canvas.state.view.zoom).toBe(2);
   changes.length = 0;
   const deck = sample();
   deck.slides[0]!.notes = "speaker note";
@@ -265,15 +274,15 @@ it("leaves room below the slide for host UI that covers the canvas", () => {
   const { root, canvas } = mount({});
   const space = root.querySelector<HTMLElement>(".pg-stage")!.firstElementChild as HTMLElement;
   const before = Number.parseFloat(space.style.marginBottom);
-  const changes: CanvasChange[] = [];
-  canvas.subscribe((change) => changes.push(change));
-  canvas.setViewportInsets({ bottom: 120 });
+  const changes: unknown[] = [];
+  canvas.subscribe(({ state: _, ...change }) => changes.push(change));
+  canvas.view.setInsets({ bottom: 120 });
   expect(Number.parseFloat(space.style.marginBottom)).toBe(before + 120);
   expect(changes).toEqual([{ kind: "layout" }]);
   // A redraw keeps the inset.
-  canvas.refresh();
+  canvas.view.refresh();
   expect(Number.parseFloat(space.style.marginBottom)).toBe(before + 120);
-  expect(() => canvas.setViewportInsets({ bottom: -1 })).toThrow("A viewport inset must be");
+  expect(() => canvas.view.setInsets({ bottom: -1 })).toThrow("A viewport inset must be");
 });
 
 it("handles keys only in its own area, and a host can apply them to its own UI", () => {
@@ -296,13 +305,13 @@ it("handles keys only in its own area, and a host can apply them to its own UI",
   // State keys end a mode wherever the host forwards them, and a field takes its keys.
   canvas.setFormatBrush("sticky");
   expect(canvas.handleStateKey(press("Escape"))).toBe(true);
-  expect(canvas.formatBrush).toBeNull();
+  expect(canvas.state.brush).toBeNull();
   const field = document.createElement("input");
   document.body.append(field);
   const typed = new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true });
   field.dispatchEvent(typed);
   expect(canvas.handleStateKey(typed)).toBe(true);
-  expect(canvas.selection).toEqual(["a"]);
+  expect(canvas.state.selection).toEqual(["a"]);
 });
 
 it("leaves a clipboard event to the part of the page that has the focus", () => {

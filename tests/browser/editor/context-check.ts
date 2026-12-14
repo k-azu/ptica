@@ -29,8 +29,8 @@ test("context-check", async ({ context }) => {
       return {
         deck: ui.canvas.editor.deck,
         version: ui.canvas.editor.version,
-        selection: ui.canvas.selection,
-        slide: ui.canvas.editor.deck.slides[ui.canvas.slideIndex]?.id,
+        selection: ui.canvas.state.selection,
+        slide: ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]?.id,
       };
     });
   const thumb = (id: string) => page.locator(`.pg-thumb[data-slide-id="${id}"]`);

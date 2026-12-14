@@ -21,7 +21,7 @@ import {
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import { Editor as BasicEditor, duplicateSlides, type FontCheckOptions, moveSlides } from "@ptica/core/app-api";
+import { Editor as BasicEditor, duplicateSlides, type FontCheckOptions, moveSlides, themedDeck } from "@ptica/core/app-api";
 import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
 import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
@@ -197,7 +197,7 @@ export class StandardEditor {
 
   /** 別の文書へ切り替える。ホストの更新を反映するときはpreserveViewで表示を保つ。 */
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
-    if (this.canvas.busy) throw new Error("IME変換中です");
+    if (this.canvas.state.busy) throw new Error("IME変換中です");
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
@@ -271,7 +271,7 @@ export class StandardEditor {
       const index = result.findIndex((entry) => entry?.id === id);
       if (index >= 0) result.splice(index + (after ? 1 : 0), 0, item);
     };
-    if (!this.canvas.selection.length) {
+    if (!this.canvas.state.selection.length) {
       insert("insert-text", true, { id: "insert-shape", label: "図形を挿入", run: () => this._openShapeGallery() });
       result.push({
         id: "slide-settings",
@@ -299,13 +299,13 @@ export class StandardEditor {
 
   /** The dock covers the bottom of the canvas surface. */
   private _applyViewportInsets(): void {
-    this.canvas.setViewportInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
+    this.canvas.view.setInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
   }
 
   private _showCustomZoom(): void {
-    const zoom = this.canvas.zoom;
+    const zoom = this.canvas.state.view.zoom;
     if (!this._zoomSelect) return;
-    if (this.canvas.fit) {
+    if (this.canvas.state.view.fit) {
       this._zoomSelect.value = "fit";
       return;
     }
@@ -506,52 +506,48 @@ export class StandardEditor {
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(
-          () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, this.canvas.slideIndex + 1),
-          "スライドの追加",
+          () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, this.canvas.state.slideIndex + 1),
+          { label: "スライドの追加" },
         ),
       );
       this._button(shell.slideActions, "レイアウトから追加", "マスターのレイアウトを選んで追加", () =>
-        this._openSlideLayout?.(this.canvas.slideIndex + 1),
+        this._openSlideLayout?.(this.canvas.state.slideIndex + 1),
       );
     }
     shell.slideActions.append(slideMenu.parentElement!);
-    this._button(slideMenu, "スライドを複製", "", () =>
-      this.canvas.editStructure(
-        () => duplicateSlides(this.canvas.editor.deck, this.canvas.selectedSlideIds()),
-        "スライドの複製",
-        this.canvas.selectedSlideIds(),
-      ),
-    );
-    this._button(slideMenu, "スライドを削除", "", () =>
-      this.canvas.editStructure(
-        () => this.canvas.selectedSlideIds().map((slideId) => ({ type: "deleteSlide", slideId })),
-        "スライドの削除",
-        this.canvas.selectedSlideIds(),
-      ),
-    );
+    this._button(slideMenu, "スライドを複製", "", () => {
+      const ids = [...this.canvas.state.slides.ids];
+      this.canvas.editStructure(() => duplicateSlides(this.canvas.editor.deck, ids), { label: "スライドの複製", keepSlides: ids });
+    });
+    this._button(slideMenu, "スライドを削除", "", () => {
+      const ids = [...this.canvas.state.slides.ids];
+      this.canvas.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), {
+        label: "スライドの削除",
+        keepSlides: ids,
+      });
+    });
     for (const [label, delta] of [
       ["スライドを前へ", -1],
       ["スライドを後へ", 1],
     ] as const)
       this._button(slideMenu, label, "", () => {
-        const ids = this.canvas.selectedSlideIds(),
+        const ids = [...this.canvas.state.slides.ids],
           slots = slideMoveTargets(this.canvas.editor.deck, ids);
-        this.canvas.editStructure(
-          () => moveSlides(this.canvas.editor.deck, ids, delta < 0 ? slots.previous : slots.next),
-          "スライドの移動",
-          ids,
-        );
+        this.canvas.editStructure(() => moveSlides(this.canvas.editor.deck, ids, delta < 0 ? slots.previous : slots.next), {
+          label: "スライドの移動",
+          keepSlides: ids,
+        });
       });
     this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
     // 1回押すと次の1回、2回押すとEscまで続けて貼り付ける（PowerPointの書式のコピーと同じ）。
     const brush = this._button(this._doc.createElement("div"), "書式のコピー", "", () => {
-      if (this.canvas.formatBrush) this.canvas.setFormatBrush(null);
+      if (this.canvas.state.brush) this.canvas.setFormatBrush(null);
       else this.canvas.copyFormat("once");
     });
     this._formatBrushButton = brush;
     decorateButton(brush, "brush");
     brush.ondblclick = () => this.canvas.copyFormat("sticky");
-    this.canvas.subscribe(() => brush.setAttribute("aria-pressed", String(this.canvas.formatBrush !== null)));
+    this.canvas.subscribe(() => brush.setAttribute("aria-pressed", String(this.canvas.state.brush !== null)));
     shapeMenu.classList.add("pg-shape-menu");
     // 未使用の187種類のプレビューを各編集画面で作らず、初回表示時にだけ生成する。
     const shapeDetails = shapeMenu.closest<HTMLDetailsElement>("details")!;
@@ -565,11 +561,11 @@ export class StandardEditor {
     const viewMenu = shell.menu(shell.dock, "表示", "view", true, true);
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
-        this.canvas.setViewGuides({ [key]: !this.canvas.viewGuides[key] });
-        node.setAttribute("aria-pressed", String(this.canvas.viewGuides[key]));
+        this.canvas.view.setGuides({ [key]: !this.canvas.state.view.guides[key] });
+        node.setAttribute("aria-pressed", String(this.canvas.state.view.guides[key]));
         this._saveViewGuides();
       });
-      node.setAttribute("aria-pressed", String(this.canvas.viewGuides[key]));
+      node.setAttribute("aria-pressed", String(this.canvas.state.view.guides[key]));
     };
     this._restoreViewGuides();
     guideButton("ルーラー", "rulers");
@@ -590,22 +586,24 @@ export class StandardEditor {
       option.textContent = text;
       spacing.append(option);
     }
-    spacing.value = String(this.canvas.viewGuides.gridSpacing);
+    spacing.value = String(this.canvas.state.view.guides.gridSpacing);
     spacing.onchange = () => {
-      this.canvas.setViewGuides({ gridSpacing: Number(spacing.value) });
+      this.canvas.view.setGuides({ gridSpacing: Number(spacing.value) });
       this._saveViewGuides();
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
     this._button(editMenu, "要素を複製", "Ctrl+D", () =>
-      this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.selection]), "要素の複製"),
+      this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.state.selection]), {
+        label: "要素の複製",
+      }),
     );
     this._button(editMenu, "要素をコピー", "Ctrl+C", () => this.canvas.clipboard.copySelection());
     this._button(editMenu, "要素を貼り付け", "Ctrl+V", () => {
       if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
     });
-    this._button(toolbar, "画像を挿入", "", () => this.canvas.chooseImage());
-    this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.insertTable());
+    this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
+    this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.tables.insert());
     this._format = new FormatPanel({
       canvas: this.canvas,
       options: this._options,
@@ -621,10 +619,10 @@ export class StandardEditor {
 
     if (!options.designMode)
       this._button(shell.actions, "発表を開始", "", () => {
-        if (this.canvas.busy) return;
-        this.canvas.stopEditing();
+        if (this.canvas.state.busy) return;
+        this.canvas.exitMode("text");
         this._closePresentation?.();
-        this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.slideIndex, this.canvas.renderOptions());
+        this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions());
       });
     if (!options.designMode)
       this._button(
@@ -632,23 +630,28 @@ export class StandardEditor {
         "発表者ビュー",
         "ノート・次のスライド・タイマー",
         () => {
-          if (this.canvas.busy) return;
-          this.canvas.stopEditing();
+          if (this.canvas.state.busy) return;
+          this.canvas.exitMode("text");
           this._closePresentation?.();
-          this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.slideIndex, this.canvas.renderOptions(), {
-            presenter: true,
-          });
+          this._closePresentation = present(
+            this.canvas.editor.drawingDeck(),
+            this.canvas.state.slideIndex,
+            this.canvas.view.renderOptions(),
+            {
+              presenter: true,
+            },
+          );
         },
       );
-    this._button(slideMenu, "スライドを検査", "文字のはみ出し・スライド外の要素を選択して示す", () => this.canvas.showInspection());
+    this._button(slideMenu, "スライドを検査", "文字のはみ出し・スライド外の要素を選択して示す", () => this.canvas.output.showInspection());
     this._button(exportMenu, "PNG をダウンロード", "現在のスライド", () => {
-      void this.canvas
+      void this.canvas.output
         .renderSlidePng()
         .then((data) => this._download(data, "slide.png", "image/png"))
         .catch((error) => this.canvas.setStatus(String(error), true));
     });
     this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
-      void this.canvas
+      void this.canvas.output
         .exportPdf()
         .then((data) => this._download(data, "slides.pdf", "application/pdf"))
         .catch((error) => this.canvas.setStatus(String(error), true));
@@ -672,7 +675,7 @@ export class StandardEditor {
       option.textContent = label!;
       zoom.append(option);
     }
-    zoom.value = this.canvas.fit ? "fit" : "1";
+    zoom.value = this.canvas.state.view.fit ? "fit" : "1";
     shell.dock.append(zoom);
     for (const [label, iconName, short] of [
       ["文書を保存", "save", undefined],
@@ -698,11 +701,11 @@ export class StandardEditor {
     presentButton?.classList.add("pg-primary");
     shell.header.append(shell.history, shell.actions);
     zoom.onchange = () => {
-      if (this.canvas.busy) {
-        zoom.value = this.canvas.fit ? "fit" : String(this.canvas.zoom);
+      if (this.canvas.state.busy) {
+        zoom.value = this.canvas.state.view.fit ? "fit" : String(this.canvas.state.view.zoom);
         return;
       }
-      this.canvas.setZoom(zoom.value === "fit" ? "fit" : Number(zoom.value));
+      this.canvas.view.setZoom(zoom.value === "fit" ? "fit" : Number(zoom.value));
     };
     this._list = new SlideListPanel({
       canvas: this.canvas,
@@ -713,7 +716,7 @@ export class StandardEditor {
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
     });
-    this.canvas.layout.status.hidden = false;
+    this.canvas.view.layout.status.hidden = false;
     this.aside = shell.assistant;
     this._bubble = this._el("div", "pg-bubble");
     this._bubble.setAttribute("role", "toolbar");
@@ -724,22 +727,22 @@ export class StandardEditor {
       if ((event.target as Element).closest(".pg-toggle, .pg-segments button")) event.preventDefault();
     });
     for (const container of [this._format.element, this._bubble]) this._format.watchChanges(container);
-    this.canvas.layout.surface.addEventListener("scroll", () => this._positionBubble(), { passive: true });
-    this.canvas.layout.surface.addEventListener("pointerdown", () => {
+    this.canvas.view.layout.surface.addEventListener("scroll", () => this._positionBubble(), { passive: true });
+    this.canvas.view.layout.surface.addEventListener("pointerdown", () => {
       this._bubble.hidden = true;
     });
-    for (const type of ["pointerup", "pointercancel"]) this.canvas.layout.surface.addEventListener(type, () => this._positionBubble());
+    for (const type of ["pointerup", "pointercancel"]) this.canvas.view.layout.surface.addEventListener(type, () => this._positionBubble());
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
     shell.workspace.append(this._bubble);
     const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this.canvas.layout.status);
-    this.canvas.layout.status.setAttribute("role", "status");
+    footer.append(shell.position, this.canvas.view.layout.status);
+    this.canvas.view.layout.status.setAttribute("role", "status");
     root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
-    this._colorPicker = new ColorPicker(root, () => this.canvas.themedDeck().theme, {
-      mergeEdits: (key, run) => this.canvas.mergeEdits(key, run),
+    this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
+      mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -763,23 +766,22 @@ export class StandardEditor {
         loadDocumentSource,
         current: () => ({
           deck: this.canvas.editor.deck,
-          images: this.canvas.images,
-          slideId: this.canvas.currentSlideId(),
-          slideIds: this.canvas.selectedSlideIds(),
+          images: this.canvas.images.store,
+          slideId: this.canvas.state.slideId,
+          slideIds: [...this.canvas.state.slides.ids],
           version: this.canvas.editor.version,
         }),
         apply: (operations: Operation[], images: Record<string, Uint8Array> = {}) => {
-          Object.assign(this.canvas.images, images);
+          Object.assign(this.canvas.images.store, images);
           if (this.canvas.execute(operations, "マスター・レイアウトの変更")) return true;
-          for (const id of Object.keys(images)) delete this.canvas.images[id];
+          for (const id of Object.keys(images)) delete this.canvas.images.store[id];
           return false;
         },
         insert: (layoutId: string, index: number) => {
           const before = this.canvas.editor.deck;
-          this.canvas.editStructure(
-            () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, index, layoutId),
-            "レイアウトから追加",
-          );
+          this.canvas.editStructure(() => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, index, layoutId), {
+            label: "レイアウトから追加",
+          });
           return before !== this.canvas.editor.deck;
         },
         edit: (host: HTMLElement, data: DocumentData) =>
@@ -795,36 +797,41 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.busy) return;
-        this.canvas.stopEditing();
+        if (this.canvas.previewId || this.canvas.state.busy) return;
+        this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.busy) return;
-        this.canvas.stopEditing();
+        if (this.canvas.previewId || this.canvas.state.busy) return;
+        this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
       this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-        if (this.canvas.previewId || this.canvas.busy) return;
-        this.canvas.stopEditing();
+        if (this.canvas.previewId || this.canvas.state.busy) return;
+        this.canvas.exitMode("text");
         openMasterLibrary(root, designOptions);
       });
     }
     this._button(slideMenu, "スライドの設定", "レイアウト・背景・配色・ページ番号", () => this.showSlideSettings());
     this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
 
-    this.canvas.refresh();
+    this.canvas.view.refresh();
   }
   protected _bubble!: HTMLElement;
   protected _renderBubble(): void {
-    const el = this.canvas.selection.length === 1 ? locateElement(this.canvas.editor.deck, this.canvas.selection[0]!)?.element : undefined;
-    const target = el && this.canvas.textTargets()[0];
+    const el =
+      this.canvas.state.selection.length === 1
+        ? locateElement(this.canvas.editor.deck, this.canvas.state.selection[0]!)?.element
+        : undefined;
+    const target = el && this.canvas.text.targets()[0];
     let text: Parameters<typeof renderSelectionBubble>[1]["text"];
     if (target) {
       const body = getTextBody(this.canvas.editor.deck, target.elementId, target.cellId, target.textSlot);
       const pos = target.from ?? 0;
+      // While typing, the style of the next character.
+      const typing = this.canvas.state.mode.kind === "text" ? this.canvas.text.currentFormat()?.style : undefined;
       text = {
-        style: this.canvas.textEditing?.currentStyle ?? styleAt(body, pos),
+        style: typing ?? styleAt(body, pos),
         paragraph: body.paragraphs[resolvePosition(body, pos).index]!,
         body,
       };
@@ -841,14 +848,14 @@ export class StandardEditor {
       !!el &&
       renderSelectionBubble(this._bubble, {
         element: el,
-        deck: this.canvas.themedDeck(),
+        deck: themedDeck(this.canvas.editor.deck, this.canvas.state.slideId),
         text,
-        apply: (run, label) => this.canvas.editStructure(run, label),
+        apply: (run, label) => this.canvas.editStructure(run, { label }),
         ...(el?.type === "table" ? { tableActions: this._format.tableActions(el), tableCells: this._format.tableCellControls(el) } : {}),
-        formatTextColor: (map) => this.canvas.formatSelectionColor(map),
+        formatTextColor: (map) => this.canvas.text.formatColor(map),
         formatText: (style, paragraph, anchor) => {
           try {
-            this.canvas.formatSelection(style, paragraph, anchor);
+            this.canvas.text.format(style, paragraph, anchor);
           } catch (error) {
             this.canvas.setStatus((error as Error).message, true);
           }
@@ -864,7 +871,8 @@ export class StandardEditor {
   protected _positionBubble(): void {
     const bubble = this._bubble;
     if (!bubble) return;
-    const busy = this.canvas.interacting || this.canvas.croppingId || this.canvas.previewId !== null;
+    const { gesture, mode } = this.canvas.state;
+    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop" || this.canvas.previewId !== null;
     const anchor = this._bubbleAnchor();
     if (!anchor || busy || !bubble.childElementCount) {
       bubble.hidden = true;
@@ -888,20 +896,20 @@ export class StandardEditor {
   }
   protected _bubbleFrame: number | undefined;
   protected _bubbleAnchor(): HTMLElement | null {
-    const id = this.canvas.selection.length === 1 ? this.canvas.selection[0]! : undefined;
-    return id ? this.canvas.elementAnchor(id) : null;
+    const id = this.canvas.state.selection.length === 1 ? this.canvas.state.selection[0]! : undefined;
+    return id ? this.canvas.view.elementAnchor(id) : null;
   }
   protected _placeBubble(anchor: HTMLElement): void {
     const bubble = this._bubble;
     const space = this._shell.workspace.getBoundingClientRect(),
-      view = this.canvas.layout.surface.getBoundingClientRect(),
+      view = this.canvas.view.layout.surface.getBoundingClientRect(),
       rect = anchor.getBoundingClientRect(),
       size = bubble.getBoundingClientRect();
     // 回転ハンドル（枠の28px上、直径18px）と重ならない高さに置く。
     const gap = 46;
     let top = rect.top - gap - size.height;
     if (top < view.top + 8) {
-      const move = this.canvas.moveHandleRect();
+      const move = this.canvas.view.moveHandleRect();
       top = Math.max(rect.bottom + 16, move ? move.bottom + 8 : 0);
     }
     if (top + size.height > view.bottom - 8) top = view.top + 8;
@@ -913,7 +921,7 @@ export class StandardEditor {
 
   protected _saveViewGuides(): void {
     try {
-      this._doc.defaultView?.localStorage.setItem(VIEW_GUIDES_KEY, JSON.stringify(this.canvas.viewGuides));
+      this._doc.defaultView?.localStorage.setItem(VIEW_GUIDES_KEY, JSON.stringify(this.canvas.state.view.guides));
     } catch {
       // VSCodeのWebviewなど、保存できないホストでは開いている間だけ保つ。
     }
@@ -923,7 +931,7 @@ export class StandardEditor {
     try {
       const saved = JSON.parse(this._doc.defaultView?.localStorage.getItem(VIEW_GUIDES_KEY) ?? "null") as Partial<ViewGuides> | null;
       if (saved)
-        this.canvas.setViewGuides({
+        this.canvas.view.setGuides({
           rulers: saved.rulers === true,
           grid: saved.grid === true,
           snapToGrid: saved.snapToGrid === true,
@@ -936,7 +944,7 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.busy) return;
+    if (this.canvas.previewId || this.canvas.state.busy) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
@@ -946,12 +954,12 @@ export class StandardEditor {
   }
 
   async saveAsync(): Promise<Uint8Array> {
-    const prepared = await this.canvas.prepareDocument();
+    const prepared = await this.canvas.output.prepareDocument();
     return saveDocument(prepared.deck as StoredDeck, prepared.images);
   }
 
   save(): Uint8Array {
-    return saveDocument(this.canvas.editor.deck as StoredDeck, this.canvas.images);
+    return saveDocument(this.canvas.editor.deck as StoredDeck, this.canvas.images.store);
   }
 
   async open(bytes: Uint8Array, title?: string): Promise<void> {
@@ -964,7 +972,7 @@ export class StandardEditor {
       });
       if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
     }
-    if (this.canvas.editor !== previous || this.canvas.busy) throw new Error("文書の切り替え中またはIME変換中です");
+    if (this.canvas.editor !== previous || this.canvas.state.busy) throw new Error("文書の切り替え中またはIME変換中です");
     this.replaceDocument(data.deck, data.images);
     this._savedDeck = this.canvas.editor.deck;
     this._savedDownload = false;
@@ -994,7 +1002,7 @@ export class StandardEditor {
       const { data, diagnostics } = await this._sdk.exportPptx(
         // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
         this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
-        this.canvas.images,
+        this.canvas.images.store,
         this._options.fonts ? { fonts: this._options.fonts } : {},
         { document: this._doc },
       );
@@ -1017,7 +1025,7 @@ export class StandardEditor {
         // A continuous change from the color picker is drawn while the picker stays open.
         if (!propertyEditing(this._root)) this._colorPicker?.close();
         const deck = this.canvas.shownDeck();
-        this._updateFrame(deck, deck.slides[this.canvas.slideIndex]);
+        this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._positionBubble();
@@ -1052,12 +1060,12 @@ export class StandardEditor {
     // Assigning the same text still replaces the text node and makes the next layout start at the document root.
     setText(
       this._shell.count,
-      `スライド · ${deck.slides.length}${this.canvas.selectedSlides.size > 1 ? `（${this.canvas.selectedSlides.size}枚選択）` : ""}`,
+      `スライド · ${deck.slides.length}${this.canvas.state.slides.ids.length > 1 ? `（${this.canvas.state.slides.ids.length}枚選択）` : ""}`,
     );
-    setText(this._shell.position, slide ? `${this.canvas.slideIndex + 1} / ${deck.slides.length}` : "スライドなし");
+    setText(this._shell.position, slide ? `${this.canvas.state.slideIndex + 1} / ${deck.slides.length}` : "スライドなし");
     setDisabled(this._buttons.undo, this.canvas.previewId !== null || !this.canvas.editor.canUndo);
     setDisabled(this._buttons.redo, this.canvas.previewId !== null || !this.canvas.editor.canRedo);
-    setDisabled(this._buttons.delete, this.canvas.previewId !== null || !this.canvas.selection.length);
+    setDisabled(this._buttons.delete, this.canvas.previewId !== null || !this.canvas.state.selection.length);
   }
 }
 

@@ -60,7 +60,7 @@ it("本文編集中のキーも共通の入口で処理し、書式をUndoでき
       create: ({ canvas }) => ({
         handleKeyDown(event) {
           if (event.key !== "F8") return false;
-          canvas.formatSelection({ bold: true });
+          canvas.text.format({ bold: true });
           return true;
         },
         dispose() {},
@@ -68,7 +68,7 @@ it("本文編集中のキーも共通の入口で処理し、書式をUndoでき
     },
   ]);
   canvas.startEditing("t");
-  canvas.setEditingSelection(0, 1);
+  canvas.text.setSelection(0, 1);
   const text = root.querySelector(".cx-text")!;
   const event = new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true });
   text.dispatchEvent(event);
@@ -224,7 +224,7 @@ it.each(["view", "keydown"])("%sの処理中にCanvasを破棄したら後続の
     },
   ]);
   armed = true;
-  if (kind === "view") canvas.refresh();
+  if (kind === "view") canvas.view.refresh();
   else key(root);
   expect(disposed).toBe(1);
   expect(calls).toBe(0);

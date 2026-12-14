@@ -134,22 +134,22 @@ describe("ホスト文書の同期", () => {
     ui.replaceDocument(received, { asset: new Uint8Array([1, 2, 3]) }, { preserveView: true });
     // Subscribers never see the first page or the old document drawn in between.
     expect(visited).toEqual(["replace:second", "view:second"]);
-    expect(ui.canvas.slideIndex).toBe(1);
-    expect(ui.canvas.selection).toEqual(["shape"]);
+    expect(ui.canvas.state.slideIndex).toBe(1);
+    expect(ui.canvas.state.selection).toEqual(["shape"]);
     expect(slide.querySelector("img")).toBe(image);
     expect([...root.querySelectorAll(".pg-thumb")]).toEqual(thumbs);
     expect(slide.querySelector<HTMLElement>('[data-element-id="shape"]')!.style.left).not.toBe("0px");
     expect(ui.canvas.editor.canUndo).toBe(false);
     ui.replaceDocument(received, { asset: new Uint8Array([1, 2, 3]) });
-    expect(ui.canvas.slideIndex).toBe(0);
-    expect(ui.canvas.selection).toEqual([]);
+    expect(ui.canvas.state.slideIndex).toBe(0);
+    expect(ui.canvas.state.selection).toEqual([]);
   });
   it("同じアセットIDでも画像データが変わればURLと描画を更新する", () => {
     const root = setup();
     const image = root.querySelector<HTMLImageElement>(".pg-canvas img")!;
     ui.replaceDocument(ui.canvas.editor.deck, { asset: new Uint8Array([4, 5, 6]) }, { preserveView: true });
     expect(root.querySelector<HTMLImageElement>(".pg-canvas img")!.src).not.toBe(image.src);
-    expect(ui.canvas.imageBytes("asset")).toEqual(new Uint8Array([4, 5, 6]));
+    expect(ui.canvas.images.bytes("asset")).toEqual(new Uint8Array([4, 5, 6]));
   });
   it("ページが消えた場合は隣のページへ移り、別文書を開く場合は先頭へ戻る", () => {
     setup();
@@ -157,16 +157,16 @@ describe("ホスト文書の同期", () => {
     deck.slides.push(createSlide("third"));
     deck.slides.splice(0, 1);
     ui.replaceDocument(deck, { asset: new Uint8Array([1, 2, 3]) }, { preserveView: true });
-    expect(ui.canvas.slideIndex).toBe(0);
-    expect(ui.canvas.selection).toEqual(["shape"]);
+    expect(ui.canvas.state.slideIndex).toBe(0);
+    expect(ui.canvas.state.selection).toEqual(["shape"]);
     deck.slides.splice(0, 1);
     ui.replaceDocument(deck, { asset: new Uint8Array([1, 2, 3]) }, { preserveView: true });
-    expect(ui.canvas.selection).toEqual([]);
-    expect(ui.canvas.slideIndex).toBe(0);
-    expect(ui.canvas.editor.deck.slides[ui.canvas.slideIndex]!.id).toBe("third");
+    expect(ui.canvas.state.selection).toEqual([]);
+    expect(ui.canvas.state.slideIndex).toBe(0);
+    expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("third");
     ui.replaceDocument(createEmptyDeck(), {});
-    expect(ui.canvas.slideIndex).toBe(0);
-    expect(ui.canvas.selection).toEqual([]);
+    expect(ui.canvas.state.slideIndex).toBe(0);
+    expect(ui.canvas.state.selection).toEqual([]);
   });
 });
 

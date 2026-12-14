@@ -15,7 +15,9 @@ test("format-check", async ({ context }) => {
   const table = () =>
     page.evaluate(() => {
       const pg = window.playground;
-      return pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === pg.canvas.selection[0]) as TableElement;
+      return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find(
+        (e) => e.id === pg.canvas.state.selection[0],
+      ) as TableElement;
     });
   let t = await table();
   const fontSelect = page.getByLabel("日本語フォント", { exact: true });
@@ -47,7 +49,7 @@ test("format-check", async ({ context }) => {
   const cell = page.locator(`.pg-canvas [data-cell-id="${t.cells[0]!.id}"]`);
   await cell.dblclick();
   await page.keyboard.insertText("甲乙丙");
-  await page.evaluate(() => window.playground.canvas.setEditingSelection(1, 2));
+  await page.evaluate(() => window.playground.canvas.text.setSelection(1, 2));
   await setEditorProperty(page, "文字サイズ(pt)", "32");
   t = await table();
   assert.deepEqual(
@@ -56,7 +58,7 @@ test("format-check", async ({ context }) => {
   );
   await page.keyboard.press("Control+z");
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 2400);
-  await page.evaluate(() => window.playground.canvas.setEditingSelection(3, 3));
+  await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   const beforeInvalid = await table();
   await setEditorProperty(page, "文字サイズ(pt)", "0");
   await page.locator(".pg-properties").getByRole("radio", { name: "中央揃え", exact: true }).click();
@@ -70,13 +72,14 @@ test("format-check", async ({ context }) => {
   await page.locator(".pg-properties").getByRole("radio", { name: "左揃え", exact: true }).click();
   await page.evaluate(() => {
     const pg = window.playground;
-    pg.canvas.startEditing(
-      pg.canvas.selection[0]!,
-      undefined,
-      (pg.canvas.editor.deck.slides[pg.canvas.slideIndex]!.elements.find((e) => e.id === pg.canvas.selection[0]) as TableElement).cells[0]!
-        .id,
-    );
-    pg.canvas.setEditingSelection(3, 3);
+    pg.canvas.startEditing(pg.canvas.state.selection[0]!, {
+      cellId: (
+        pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find(
+          (e) => e.id === pg.canvas.state.selection[0],
+        ) as TableElement
+      ).cells[0]!.id,
+    });
+    pg.canvas.text.setSelection(3, 3);
   });
   await page.keyboard.press("Control+i");
   await page.keyboard.press("Shift+Enter");

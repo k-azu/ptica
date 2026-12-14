@@ -102,7 +102,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     assert.ok(input.x >= label.x + label.width + 8, "ラベルとプルダウンの間に隙間を確保する");
     assert.ok(Math.abs(input.y + input.height / 2 - label.y - label.height / 2) <= 1, "ラベルと入力欄を上下中央に揃える");
     await select.selectOption("360000");
-    assert.equal(await page.evaluate(() => window.playground.canvas.viewGuides.gridSpacing), 360000);
+    assert.equal(await page.evaluate(() => window.playground.canvas.state.view.guides.gridSpacing), 360000);
     assert.ok(await select.isVisible(), "間隔を変更しても表示メニューを閉じない");
     assert.equal(await view.locator(".pg-menu-panel").evaluate((node) => node.scrollWidth <= node.clientWidth), true);
     await page.screenshot({ path: `out/ui-view-menu-${width}.png` });
@@ -134,7 +134,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     assert.equal(
       await page.evaluate(() => {
         const p = window.playground;
-        const element = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+        const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
         return element.type === "custom" && element.extension === "ptica.chart" && (element.data as { kind: string }).kind;
       }),
       "line",
@@ -153,7 +153,7 @@ test("ui-check", async ({ context }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
   for (const zoom of [1.5, 1.234, "fit"] as const) {
-    await page.evaluate((value) => window.playground.canvas.setZoom(value), zoom);
+    await page.evaluate((value) => window.playground.canvas.view.setZoom(value), zoom);
     assert.equal(await page.getByLabel("表示倍率", { exact: true }).inputValue(), String(zoom), "APIからの倍率変更も表示へ反映する");
   }
   await page.evaluate(() => document.fonts.ready);
@@ -420,13 +420,13 @@ test("ルーラーと浮かぶマーカー・一時表示の一覧が重なら�
     }, count);
     for (const width of [1440, 420]) {
       await page.setViewportSize({ width, height: 600 });
-      await page.evaluate(() => window.playground.canvas.setZoom("fit"));
+      await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
       const marker = nav.locator("button").first();
       const off = (await nav.boundingBox())!;
       const canvas = await page.locator(".pg-canvas").boundingBox();
       for (const rulers of [true, false]) {
-        await page.evaluate((rulers) => window.playground.canvas.setViewGuides({ rulers }), rulers);
+        await page.evaluate((rulers) => window.playground.canvas.view.setGuides({ rulers }), rulers);
         const box = (await nav.boundingBox())!;
         if (rulers) {
           const left = (await page.locator(".pg-ruler-left").boundingBox())!;

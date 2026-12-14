@@ -129,7 +129,7 @@ test("masters-check", async ({ context }) => {
     const ui = window.playground;
     return {
       deck: ui.canvas.editor.deck,
-      images: Object.fromEntries(ui.canvas.editor.deck.assets.map((a) => [a.id, Array.from(ui.canvas.imageBytes(a.id)!)])),
+      images: Object.fromEntries(ui.canvas.editor.deck.assets.map((a) => [a.id, Array.from(ui.canvas.images.bytes(a.id)!)])),
     };
   });
   const media = Object.fromEntries(Object.entries(result.images).map(([id, bytes]) => [id, Uint8Array.from(bytes)]));
@@ -205,7 +205,7 @@ test("masters-check", async ({ context }) => {
     const ui = window.playground;
     return {
       deck: ui.canvas.editor.deck,
-      images: Object.fromEntries(ui.canvas.editor.deck.assets.map((a) => [a.id, Array.from(ui.canvas.imageBytes(a.id)!)])),
+      images: Object.fromEntries(ui.canvas.editor.deck.assets.map((a) => [a.id, Array.from(ui.canvas.images.bytes(a.id)!)])),
     };
   });
   assert.deepEqual(copied.deck.slides, explicit.slides);

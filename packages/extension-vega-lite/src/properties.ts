@@ -73,8 +73,12 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   const badge = doc.createElement("span");
   badge.className = "pg-extension-mode";
   heading.append(badge);
+  const operating = () => {
+    const { mode } = canvas.state;
+    return mode.kind === "custom" && mode.elementId === element.id;
+  };
   const toggle = button(operate.parent, "グラフを操作", () => {
-    if (canvas.customInteractionId === element.id) canvas.stopCustomInteraction();
+    if (operating()) canvas.exitMode("custom");
     else canvas.startCustomInteraction(element.id);
   });
   const state = new PropertyFields(chartTab, "表示状態");
@@ -82,7 +86,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   let saving = false;
   let disposed = false;
   const save = button(row, "現在の状態を保存", () => {
-    if (saving || canvas.customInteractionId !== element.id) return;
+    if (saving || !operating()) return;
     saving = true;
     report(status);
     sync();
@@ -104,13 +108,13 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   });
   describe(save, "ズーム・選択・フィルターを保存し、スライドと出力に反映します。ホバー表示は保存されません。ファイルの保存は別途行います");
   const reset = button(row, "保存した状態に戻す", () => {
-    canvas.stopCustomInteraction();
+    canvas.exitMode("custom");
     canvas.startCustomInteraction(element.id);
   });
   describe(reset, "未保存の操作を破棄し、最後に保存した表示に戻します");
   const status = alert(state.parent);
   const sync = () => {
-    const active = canvas.customInteractionId === element.id;
+    const active = operating();
     const editable = canvas.canExecute("edit");
     badge.textContent = active ? "操作中" : "配置中";
     operate.parent.dataset.interacting = String(active);

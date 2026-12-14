@@ -123,6 +123,16 @@ it("同じスライドへのコピーだけずらし、切り取りや別文書�
   ui.clipboard.pasteElements(text);
   expect(ui.editor.deck.slides[0]!.elements[0]!.frame).toEqual(shape.frame);
 });
+it("says on the status line that pasting elements needs a slide", () => {
+  const source = setup({ ...createEmptyDeck(), slides: [createSlide("s", [createShape("a", "rect", createFrame(0, 0, 100, 100))])] });
+  source.ui.select(["a"]);
+  source.ui.clipboard.copySelection();
+  const text = source.ui.clipboard.elementClipboard!;
+  const { ui } = setup(createEmptyDeck());
+  ui.clipboard.pasteElements(text);
+  expect(ui.editor.deck.slides).toEqual([]);
+  expect(ui.view.layout.status.textContent).toBe("この操作にはスライドが必要です");
+});
 it("キャンバスへ外部の文字とHTML表を1回でUndoできる要素として貼る", () => {
   const { ui, clipboard } = setup();
   const text = new DataTransfer();

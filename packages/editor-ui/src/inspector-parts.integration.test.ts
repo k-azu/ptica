@@ -212,7 +212,7 @@ it("塗りと線は見出しの＋・−で追加・削除し、色なしのと�
 
 it("日本語と欧文が同じフォントなら1つの欄にまとめ、分けることもできる", async () => {
   const root = editor();
-  ui!.canvas.formatSelection({}, {});
+  ui!.canvas.text.format({}, {});
   ui!.canvas.select(["a"]);
   ui!.canvas.editor.transact({
     operations: [
@@ -248,7 +248,7 @@ it("日本語と欧文が同じフォントなら1つの欄にまとめ、分け
 it("複数選択では共通の書式をタブで出し、揃っていない値は「混在」と示して全体に適用する", async () => {
   const root = editor();
   ui!.canvas.select(["a"]);
-  ui!.canvas.formatSelection({ size: 2400 });
+  ui!.canvas.text.format({ size: 2400 });
   ui!.canvas.select(["a", "b"]);
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
   expect([...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["スタイル", "テキスト", "配置"]);
@@ -324,7 +324,7 @@ it("keeps the focus in a field whose change draws the edited text again", async 
   spacing.dispatchEvent(new Event("change", { bubbles: true }));
   expect(shape("a").text!.paragraphs[0]!.lineSpacing).toEqual({ kind: "percent", value: 150000 });
   // Drawing the edited text again focuses it. The field that made the change keeps the focus.
-  expect(ui!.canvas.textEditing).not.toBeNull();
+  expect(ui!.canvas.state.mode.kind).toBe("text");
   expect(document.activeElement).toBe(spacing);
   await frame();
 });
@@ -442,7 +442,7 @@ it("文字の編集中は、ボタン・ラジオ・タブを押してもフォ�
   size.dispatchEvent(enter);
   expect(enter.defaultPrevented).toBe(true);
   // 編集していないときは、通常どおりフォーカスを移す。
-  ui!.canvas.stopEditing();
+  ui!.canvas.exitMode("text");
   ui!.canvas.select(["a"]);
   expect(mousedown(root.querySelector('.pg-properties [role="radio"][aria-label="記号の箇条書き"]')!)).toBe(false);
 });

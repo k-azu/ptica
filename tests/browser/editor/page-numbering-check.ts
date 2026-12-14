@@ -81,7 +81,7 @@ test("page-numbering-check", async ({ context }) => {
     }
     const slot = ui.canvas.editor.deck.slides[1]!.elements.find((e) => e.type === "shape" && e.pageNumber)!;
     ui.canvas.startEditing(slot.id);
-    const protectedText = ui.canvas.textEditing === null;
+    const protectedText = ui.canvas.state.mode.kind !== "text";
     const sameDom = textNode === canvas.querySelector('[data-element-id="text1"]');
     ui.canvas.select([slot.id]);
     ui.canvas.undo();

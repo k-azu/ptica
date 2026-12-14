@@ -1,5 +1,6 @@
 import type { Operation, TableCell, TableElement, TableRange } from "@ptica/core/app-api";
-import type { CanvasChange, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
+import type { TextEditing } from "@ptica/text-editor";
+import type { CanvasChangeKind, SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** Canvasの内部モジュールだけが使う接続。パッケージの外へ公開しない。 */
 export interface CanvasInternals {
@@ -10,14 +11,24 @@ export interface CanvasInternals {
   readonly element: HTMLElement;
   readonly options: SlideCanvasOptions;
   readonly translate: (text: string) => string;
-  /** Tell the canvas subscribers about a change. */
-  notify(change: CanvasChange): void;
+  /** Tell the canvas subscribers about a change. During a change of the state, after the state is shown. */
+  notify(change: CanvasChangeKind): void;
+  /** Run changes as one: the canvas shows the final state and notifies once. */
+  batch<T>(run: () => T): T;
+  /** Run work that needs the DOM of the new state once the canvas has drawn it. */
+  afterCommit(run: () => void): void;
   commit(operations: Operation[], label: string, mergeKey?: string): boolean;
-  render(orderOnly?: boolean): void;
+  render(): void;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
   selectedCells(table: TableElement): TableCell[];
   setStatus(text: string, error?: boolean): void;
   /** 文書を差し替えるたびに増える番号。読み込み中に文書が切り替わったことを見つける。 */
   documentGeneration(): number;
+  /** The text being edited, or null. */
+  editing(): TextEditing | null;
+  /** The element of the shown slide that contains id: id itself, or the group it is in. */
+  topLevelId(id: string): string;
+  /** Moves the selected elements by CSS pixels on the screen, as the arrow keys do. */
+  nudge(dx: number, dy: number): void;
 }

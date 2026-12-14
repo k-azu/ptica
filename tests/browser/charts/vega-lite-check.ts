@@ -78,7 +78,7 @@ test("vega-lite-check", async ({ context }) => {
   const state = () =>
     page.evaluate(() => {
       const p = window.playground;
-      return { element: p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!, version: p.canvas.editor.version };
+      return { element: p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!, version: p.canvas.editor.version };
     });
   const initial = await state();
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
@@ -117,7 +117,7 @@ test("vega-lite-check", async ({ context }) => {
   await clickEditorButton(page, "現在の状態を保存");
   await page.waitForFunction(() => {
     const p = window.playground;
-    const element = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+    const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     return element.type === "custom" && (element.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value === 30;
   });
   const filterSaved = await state();
@@ -127,7 +127,7 @@ test("vega-lite-check", async ({ context }) => {
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.pg-canvas input[type="range"]')?.value === "30");
   assert.deepEqual(await state(), filterSaved, "保存状態へ戻す操作は文書を変更しない");
   await range.press("Escape");
-  assert.equal(await page.evaluate(() => window.playground.canvas.customInteractionId), null);
+  assert.equal(await page.evaluate(() => window.playground.canvas.state.mode.kind), "select");
   const saved = await page.evaluate(async () => Array.from(await window.playground.saveAsync()));
   const loaded = loadDocument(new Uint8Array(saved));
   const element = loaded.deck.slides.flatMap((slide) => slide.elements).find((element) => element.id === initial.element.id)!;
@@ -151,9 +151,9 @@ test("vega-lite-check", async ({ context }) => {
   await clickEditorButton(page, "PPTX をダウンロード");
   const uiPptx = readFileSync((await (await download).path())!);
   assert.ok(uiPptx.length > 0);
-  const png = await page.evaluate(async () => Array.from(await window.playground.canvas.renderSlidePng()));
+  const png = await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng()));
   writeFileSync("out/vega-lite-slide.png", new Uint8Array(png));
-  const pdf = await page.evaluate(async () => Array.from(await window.playground.canvas.exportPdf(960)));
+  const pdf = await page.evaluate(async () => Array.from(await window.playground.canvas.output.exportPdf(960)));
   assert.equal(Buffer.from(pdf.slice(0, 5)).toString(), "%PDF-");
   writeFileSync("out/vega-lite.pdf", new Uint8Array(pdf));
   await page.evaluate((id) => {
@@ -205,7 +205,7 @@ test("vega-lite-check", async ({ context }) => {
   await clickEditorButton(page, "現在の状態を保存");
   await page.waitForFunction(() => {
     const p = window.playground;
-    const element = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+    const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     return element.type === "custom" && (element.data as { spec: { params: { value?: unknown }[] } }).spec.params[0]!.value === undefined;
   });
   await page.evaluate((id) => {
@@ -255,7 +255,7 @@ test("vega-lite-check", async ({ context }) => {
   await clickEditorButton(page, "仕様を適用");
   await page.waitForFunction(() => {
     const p = window.playground;
-    const element = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.at(-1)!;
+    const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     return element.type === "custom" && (element.data as { spec: { title?: string } }).spec.title === "仕様編集の確認";
   });
   assert.equal(await specInput.isVisible(), true, "適用後もデータのタブを開いたままにする");
@@ -263,20 +263,20 @@ test("vega-lite-check", async ({ context }) => {
   const shapeId = await page.evaluate(() => {
     const p = window.playground;
     p.canvas.insertBasic("rect");
-    return p.canvas.selection[0]!;
+    return p.canvas.state.selection[0]!;
   });
   await page.evaluate((ids) => window.playground.canvas.select(ids), ["vega-test", shapeId]);
   await clickEditorButton(page, "図形を矢印で接続");
   const connected = await page.evaluate(() => {
     const p = window.playground;
-    const line = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.find((el) => el.type === "shape" && el.connections)!;
+    const line = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.type === "shape" && el.connections)!;
     const frame = line.frame;
-    const chart = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.find((el) => el.id === "vega-test")!;
+    const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === "vega-test")!;
     p.canvas.execute(
       [{ type: "setElementProps", elementId: "vega-test", props: { frame: { ...chart.frame, y: chart.frame.y + 360000 } } }],
       "移動",
     );
-    const moved = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.find((el) => el.id === line.id)!.frame;
+    const moved = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === line.id)!.frame;
     return { connections: line.type === "shape" ? line.connections : undefined, followed: moved.y !== frame.y || moved.cy !== frame.cy };
   });
   assert.deepEqual(connected.connections?.start, { elementId: "vega-test", side: "right" });
@@ -305,7 +305,7 @@ async function checkComposite(page: Page) {
     (spec) => {
       const p = window.playground;
       p.canvas.executeCommand("vegaLite.insert", { slideId: p.canvas.state.slideId, id: "vega-composite", spec });
-      const chart = p.canvas.editor.deck.slides[p.canvas.slideIndex]!.elements.find((el) => el.id === "vega-composite")!;
+      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === "vega-composite")!;
       // 再現条件の874×346pt。
       const cx = 874 * 12700,
         cy = 346 * 12700,
