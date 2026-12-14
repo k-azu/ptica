@@ -37,6 +37,9 @@ export class CanvasFind {
     return this._panel.element;
   }
 
+  /** Refreshing the panel count does not show a new match or authorize replacing it. */
+  private _shownMatch: TextMatch | undefined;
+
   /** The search, and the shown document that its matches were found in. */
   private _find: { query: string; options: FindOptions; matches: TextMatch[]; index: number; source: Deck | null } = {
     query: "",
@@ -65,6 +68,7 @@ export class CanvasFind {
 
   close(): void {
     this._panel.close();
+    this._shownMatch = undefined;
     this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
     this._h.element.focus({ preventScroll: true });
@@ -83,29 +87,29 @@ export class CanvasFind {
   }
 
   next(direction: 1 | -1 = 1): void {
+    this._findAgain();
     const { matches, index } = this._find;
-    if (!matches.length) return;
-    this._find.index = (index + direction + matches.length) % matches.length;
+    // With no current match, start at the first result going forward or the last going back.
+    if (matches.length) {
+      const start = matches[index] === this._shownMatch ? index : direction === 1 ? -1 : 0;
+      this._find.index = (start + direction + matches.length) % matches.length;
+    }
     this._showMatch();
   }
 
   /**
-   * Replaces the current match and moves to the next. When the document changed since the search, it finds the matches
-   * again and shows the current one instead, since the old match may point at other text now.
+   * Replaces the current match and moves to the next. It replaces only the match that is shown: when the document
+   * changed since then, it finds the matches again and shows the current one instead, since the person has not seen it.
    */
   replaceCurrent(text: string): void {
     if (this._c.previewId !== null) return;
-    if (this._findAgain()) {
+    this._findAgain();
+    const match = this._find.matches[this._find.index];
+    if (!match || match !== this._shownMatch) {
       this._showMatch();
       return;
     }
-    const match = this._find.matches[this._find.index];
-    if (!match) return;
-    const { index } = this._find;
     this._replaceMatches([match], text, "置換");
-    const matches = this._find.matches;
-    this._find.index = matches.length ? index % matches.length : -1;
-    this._showMatch();
   }
 
   /** Replaces every match, found again first when the document changed since the search. */
@@ -123,7 +127,9 @@ export class CanvasFind {
       const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
       const { query, options } = this._find;
       const source = this._c.shownDeck();
-      this._find = { ...this._find, matches: findText(source, query, options), source };
+      const remaining = findText(source, query, options);
+      const index = remaining.length ? this._find.index % remaining.length : -1;
+      this._find = { ...this._find, matches: remaining, index, source };
       this._showMatch();
       return done;
     });
@@ -132,7 +138,7 @@ export class CanvasFind {
   /** Keeps no match whose place moved when the shown document changed after the search. */
   refresh(): void {
     if (!this._panel.isOpen || !this._findAgain()) return;
-    this._panel.show(this._find.index, this._find.matches.length, this._find.query);
+    this._panel.show(-1, this._find.matches.length, this._find.query);
     this.layer.replaceChildren();
   }
 
@@ -145,7 +151,8 @@ export class CanvasFind {
     if (!this._find.query || this._find.source === source) return false;
     const { query, options } = this._find;
     const matches = findText(source, query, options);
-    this._find = { ...this._find, matches, index: Math.min(this._find.index, matches.length - 1), source };
+    const index = Math.min(Math.max(0, this._find.index), matches.length - 1);
+    this._find = { ...this._find, matches, index, source };
     return true;
   }
 
@@ -155,6 +162,7 @@ export class CanvasFind {
     this._panel.show(index, matches.length, query);
     this.layer.replaceChildren();
     const match = matches[index];
+    this._shownMatch = match;
     if (!match) return;
     this._h.batch(() => {
       const slide = this._c.shownDeck().slides.findIndex((s) => s.id === match.slideId);

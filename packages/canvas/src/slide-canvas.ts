@@ -996,31 +996,26 @@ export class SlideCanvas {
   }
 
   /**
-   * 作図中の入力をホストに渡す。確定した要素の挿入だけを履歴に残す。Drawing is a mode: selecting, entering another mode
-   * or showing another slide ends it, and the element goes on the slide where drawing started.
+   * Lends input to a drawing tool until it finishes or the mode ends. Selecting, entering another mode or showing
+   * another slide ends it. Only the insertion on the starting slide enters the undo history.
    */
   startDrawing(begin: (context: CanvasDrawingContext) => void, status: string): void {
     if (!this.canExecute("edit")) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    let started = undefined as Extract<ModeState, { kind: "draw" }> | undefined;
-    this._batch(() => {
+    const mode = this._batch(() => {
       this._pointer.cancel();
-      this._update((model, deck) => enterMode(model, deck, { kind: "draw", slideId: model.slideId }));
-      const mode = this._model.mode;
-      if (mode.kind !== "draw") return;
-      // Own the session before listeners hear of it. A listener that starts another drawing ends this one, which then
-      // neither begins nor inserts.
-      started = mode;
-      this._drawing = { session: mode.session, controller, status };
+      const next = enterMode(this._model, this.shownDeck(), { kind: "draw", slideId: this._model.slideId });
+      this._store.update(() => next);
+      // Leaving the previous mode can synchronously start another tool through its abort handler.
+      if (next.mode.kind !== "draw" || this._model.mode !== next.mode || this._disposed) return;
+      this._drawing = { session: next.mode.session, controller, status };
+      this._layoutCanvas();
+      return next.mode;
     });
-    const mode = started;
     const owned = () => !signal.aborted && this._drawing?.controller === controller;
     if (!mode || !owned()) return;
-    this._layoutCanvas();
-    this._setStatus(status);
-    const end = () =>
-      this._update((model) => (model.mode.kind === "draw" && model.mode.session === mode.session ? exitMode(model) : model));
+    const end = () => this._update((model) => (model.mode === mode ? exitMode(model) : model));
     try {
       begin({
         signal,
@@ -1033,8 +1028,13 @@ export class SlideCanvas {
         finish: (element, label) => {
           if (!owned()) return;
           this._batch(() => {
+            const connection = this._connection;
             end();
+            // Both abort and focus handlers can open another document or start a new tool.
+            const current = () => this._connection === connection && this._model.sessions === mode.session;
+            if (!current()) return;
             this._canvas.focus({ preventScroll: true });
+            if (!current()) return;
             if (mode.slideId !== null && !this.editor.deck.slides.some((slide) => slide.id === mode.slideId)) {
               this._setStatus("作図を始めたスライドが削除されたため、図形を追加しませんでした", true);
               return;

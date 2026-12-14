@@ -609,7 +609,12 @@ describe("selection after a proposal closes", () => {
     expect(editor.accept(notes).ok).toBe(true);
     canvas.showProposal(null, { stay: true });
     expect([canvas.state.slideId, canvas.state.slides]).toEqual(["B", { ids: ["X", "B"], anchor: "X" }]);
-    canvas.showProposal(insertX(editor));
+    const another = editor.propose({
+      baseVersion: editor.version,
+      operations: [{ type: "setSlideProps", slideId: "A", props: { notes: "another" } }],
+    });
+    canvas.showProposal({ id: "r", label: "R", proposal: another });
+    expect(canvas.state.slideId).toBe("A");
     canvas.showProposal(null);
     expect([canvas.state.slideId, canvas.state.slides]).toEqual(["B", { ids: ["X", "B"], anchor: "X" }]);
   });
@@ -646,6 +651,42 @@ describe("work started from a listener", () => {
     canvas.setDocument(other, {});
     left.finish(shape(), "draw");
     expect(ids(other)).not.toContain("drawn");
+  });
+
+  it("keeps the drawing started by an abort handler when another drawing replaces the first", () => {
+    const { canvas, editor } = mount();
+    const first = startDrawing(canvas);
+    let latest: CanvasDrawingContext | undefined;
+    first.signal.addEventListener("abort", () => {
+      latest = startDrawing(canvas);
+    });
+    const superseded = vi.fn();
+    canvas.startDrawing(superseded, "second");
+    expect(superseded).not.toHaveBeenCalled();
+    latest!.finish(shape(), "draw");
+    expect(latest!.signal.aborted).toBe(true);
+    expect(editor.deck.slides[0]!.elements.at(-1)?.id).toBe("drawn");
+  });
+
+  it("does not start the tool if a layout listener already ended the drawing", () => {
+    const { canvas } = mount();
+    canvas.subscribe((change) => {
+      if (change.kind === "layout" && change.state.mode.kind === "draw") canvas.selectSlide(1);
+    });
+    const begin = vi.fn();
+    canvas.startDrawing(begin, "drawing");
+    expect(canvas.state.slideId).toBe("B");
+    expect(begin).not.toHaveBeenCalled();
+  });
+
+  it("does not finish into a document opened by a drawing's abort handler", () => {
+    const { canvas, editor } = mount();
+    const other = new Editor(sampleDeck());
+    const tool = startDrawing(canvas);
+    tool.signal.addEventListener("abort", () => canvas.setDocument(other, {}));
+    tool.finish(shape(), "draw");
+    expect(canvas.editor).toBe(other);
+    expect([editor.version, other.version]).toEqual([0, 0]);
   });
 
   it("gives an edit that a listener makes its own undo step, outside the merge key of the batch", () => {
@@ -687,6 +728,34 @@ describe("find and replace", () => {
       canvas.find.replaceAll("new");
     });
     expect(editor.deck.slides[0]!.notes).toBe("an new one");
+  });
+
+  it("shows the new match before replacing it even when the open panel has refreshed its count", () => {
+    const { canvas } = mount([], notesDeck("old"));
+    canvas.find.open(true);
+    canvas.find.search("old", {});
+    const other = new Editor(notesDeck("abold"));
+    canvas.setDocument(other, {});
+    canvas.find.replaceCurrent("new");
+    expect(other.deck.slides[0]!.notes).toBe("abold");
+    canvas.find.replaceCurrent("new");
+    expect(other.deck.slides[0]!.notes).toBe("abnew");
+  });
+
+  it("starts at the first new match after a refresh and shows the next match only once after replacing", () => {
+    const { canvas } = mount([], notesDeck("old"));
+    canvas.find.open(true);
+    canvas.find.search("old", {});
+    const other = new Editor(notesDeck("old and old"));
+    canvas.setDocument(other, {});
+    canvas.find.next();
+    const onMatch = vi.fn();
+    canvas.subscribe((change) => {
+      if (change.kind === "find-match") onMatch();
+    });
+    canvas.find.replaceCurrent("new");
+    expect(other.deck.slides[0]!.notes).toBe("new and old");
+    expect(onMatch).toHaveBeenCalledTimes(1);
   });
 
   it("does not replace in another document at the same version with the matches of the first", () => {
