@@ -289,3 +289,20 @@ it("別文書を開くと一覧を閉じ、同じ文書のホスト更新では�
   expect(root.dataset.slidesCollapsed).toBe("true");
   expect(root.dataset.slidesPeek).toBeUndefined();
 });
+
+it("reads the canvas state a fixed number of times to show another slide, however many slides there are", () => {
+  const reads = (count: number) => {
+    const deck = createEmptyDeck();
+    for (let i = 0; i < count; i++) deck.slides.push(createSlide(`s${i}`));
+    const root = document.createElement("div");
+    document.body.append(root);
+    const editor = new StandardEditor(root, { deck });
+    const state = vi.spyOn(editor.canvas, "state", "get");
+    editor.canvas.selectSlide(1);
+    const n = state.mock.calls.length;
+    editor.dispose();
+    root.remove();
+    return n;
+  };
+  expect(reads(200)).toBe(reads(20));
+});

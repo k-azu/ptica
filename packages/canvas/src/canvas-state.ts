@@ -48,6 +48,7 @@ export interface ReturnPoint {
   readonly slideId: string | null;
   readonly slideIndex: number;
   readonly elements: ElementSelectionState;
+  readonly cells: CellRange | null;
 }
 
 export interface CanvasModel {
@@ -326,12 +327,18 @@ export function setBrush(model: CanvasModel, brush: FormatBrush | null): CanvasM
 /**
  * Shows a proposal in place of the document. The canvas moves to the first slide that it changes. Showing the proposal
  * with the same id again, after it was rebased, keeps the shown slide. The return point stays the one from before the
- * first proposal was shown, even when another proposal replaces it.
+ * first proposal was shown, even when another proposal replaces it. document is the document as drawn without a
+ * proposal.
  */
-export function showProposal(model: CanvasModel, proposal: CanvasProposal): CanvasModel {
+export function showProposal(model: CanvasModel, proposal: CanvasProposal, document: Deck): CanvasModel {
   const preview = proposal.proposal.preview;
-  if (!preview) return hideProposal(model, false);
-  const returnTo = model.preview?.returnTo ?? { slideId: model.slideId, slideIndex: model.slideIndex, elements: model.elements };
+  if (!preview) return hideProposal(model, false, document);
+  const returnTo = model.preview?.returnTo ?? {
+    slideId: model.slideId,
+    slideIndex: model.slideIndex,
+    elements: model.elements,
+    cells: model.cells,
+  };
   let { slideId, slideIndex, elements } = model;
   if (model.preview?.proposal.id !== proposal.id) {
     const index = preview.slides.findIndex((slide) => proposal.proposal.changes.slides.includes(slide.id));
@@ -344,12 +351,42 @@ export function showProposal(model: CanvasModel, proposal: CanvasProposal): Canv
   return { ...model, preview: { proposal, returnTo }, slideId, slideIndex, elements, cells: null, mode: SELECT_MODE, brush: null };
 }
 
-/** Stops showing a proposal. The canvas returns to where it was, or with stay keeps the shown slide. */
-export function hideProposal(model: CanvasModel, stay: boolean): CanvasModel {
+/**
+ * Stops showing a proposal. The canvas returns to the slide, the selection and the cell range from before it. With stay
+ * it keeps the shown slide instead, and the slide list selects that slide unless it already is in the selection, so that
+ * the slide commands act on the slide the person sees. document is the document as drawn without a proposal.
+ */
+export function hideProposal(model: CanvasModel, stay: boolean, document: Deck): CanvasModel {
   if (!model.preview) return model;
-  if (stay) return { ...model, preview: null, elements: NO_ELEMENTS, cells: null };
-  const { slideId, slideIndex, elements } = model.preview.returnTo;
-  return { ...model, preview: null, slideId, slideIndex, elements, cells: null };
+  if (stay) {
+    const slide =
+      document.slides.find((s) => s.id === model.slideId) ??
+      document.slides[Math.min(Math.max(model.slideIndex, 0), document.slides.length - 1)];
+    const slides = slide && !model.slides.selected.has(slide.id) ? { selected: new Set([slide.id]), anchor: slide.id } : model.slides;
+    return { ...model, preview: null, elements: NO_ELEMENTS, cells: null, slides };
+  }
+  const { slideId, slideIndex } = model.preview.returnTo;
+  let { elements, cells } = model.preview.returnTo;
+  // A cell range comes back only with its cells. Without them the table leaves the selection too: Delete removes a
+  // table that is selected without a range, and another cell of it is not what the person chose.
+  if (cells && !cellsRemain(document, slideId, cells)) {
+    const tableId = cells.tableId;
+    elements = withIds(
+      elements.ids.filter((id) => id !== tableId),
+      elements.parents,
+    );
+    cells = null;
+  }
+  return { ...model, preview: null, slideId, slideIndex, elements, cells };
+}
+
+/** Whether the table of a cell range and both of its end cells are still on the slide. */
+function cellsRemain(deck: Deck, slideId: string | null, cells: CellRange): boolean {
+  const table = slideElements(
+    deck,
+    deck.slides.find((slide) => slide.id === slideId),
+  ).visible.get(cells.tableId);
+  return table?.type === "table" && [cells.anchor, cells.focus].every((id) => table.cells.some((cell) => cell.id === id));
 }
 
 /**
@@ -359,7 +396,7 @@ export function hideProposal(model: CanvasModel, stay: boolean): CanvasModel {
  */
 export function openDocument(model: CanvasModel, deck: Deck, preserveView: boolean, keepText = false): CanvasModel {
   if (!preserveView) return initialModel(deck, model.sessions);
-  const shown = model.preview ? hideProposal(model, false) : model;
+  const shown = model.preview ? hideProposal(model, false, deck) : model;
   return shown.mode.kind === "text" && !keepText ? { ...shown, mode: SELECT_MODE } : shown;
 }
 

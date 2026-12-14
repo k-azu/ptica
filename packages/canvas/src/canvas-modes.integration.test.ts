@@ -8,6 +8,7 @@ import {
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
@@ -34,8 +35,8 @@ function sampleDeck(text = "abc") {
   return deck;
 }
 
-function mount(plugins: CanvasPlugin[] = []) {
-  const editor = new Editor(sampleDeck());
+function mount(plugins: CanvasPlugin[] = [], deck = sampleDeck()) {
+  const editor = new Editor(deck);
   const root = document.createElement("div");
   document.body.append(root);
   const canvas = new SlideCanvas(root, { editor, plugins });
@@ -549,5 +550,152 @@ describe("output", () => {
     expect(html).toContain("printed");
     expect(html).not.toContain("opened");
     expect(html).toContain(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`);
+  });
+});
+
+describe("selection after a proposal closes", () => {
+  /** Slide A holds the 2×2 table "tbl"; slide B is empty. */
+  function tableDeck() {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("A", [createTable("tbl", createFrame(0, 0, 3000000, 1000000), 2, 2)]), createSlide("B"));
+    return deck;
+  }
+  const first = { tableId: "tbl", anchor: "tbl.r0c0", focus: "tbl.r0c0" };
+  const table = (editor: Editor) => editor.deck.slides[0]!.elements.find((element) => element.id === "tbl");
+
+  it("brings the cell range back, so Delete clears the cell and keeps the table", () => {
+    const { editor, canvas } = mount([], tableDeck());
+    canvas.selectCells(first);
+    expect(canvas.showProposal(insertX(editor), { whenIdle: true })).toBe(true);
+    canvas.showProposal(null);
+    expect([canvas.state.selection, canvas.state.cells]).toEqual([["tbl"], first]);
+    canvas.deleteSelection();
+    expect(table(editor)).toBeDefined();
+  });
+
+  it("does not move Delete to another cell or to the whole table when the selected cell went meanwhile", () => {
+    const { editor, canvas } = mount([], tableDeck());
+    canvas.selectCells(first);
+    canvas.showProposal(insertX(editor));
+    editor.transact({
+      origin: "agent",
+      label: "agent",
+      operations: [{ type: "deleteTableAxis", elementId: "tbl", axis: "row", axisId: "tbl.row0" }],
+    });
+    canvas.showProposal(null);
+    expect([canvas.state.selection, canvas.state.cells]).toEqual([[], null]);
+    const before = editor.deck;
+    canvas.deleteSelection();
+    expect(editor.deck).toBe(before);
+  });
+
+  it("selects the shown slide in the slide list after accepting, so the slide commands act on it", () => {
+    const { editor, canvas } = mount();
+    expect(canvas.state.slides).toEqual({ ids: ["A"], anchor: "A" });
+    const shown = insertX(editor);
+    canvas.showProposal(shown);
+    expect(editor.accept(shown.proposal).ok).toBe(true);
+    canvas.showProposal(null, { stay: true });
+    expect([canvas.state.slideId, canvas.state.slides]).toEqual(["X", { ids: ["X"], anchor: "X" }]);
+
+    // A shown slide inside the selection keeps the selection, and closing without accepting restores it.
+    canvas.selectSlides(["X", "B"], "X");
+    canvas.selectSlide(2, { preserve: true });
+    const notes = editor.propose({
+      baseVersion: editor.version,
+      operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "x" } }],
+    });
+    canvas.showProposal({ id: "q", label: "Q", proposal: notes });
+    expect(editor.accept(notes).ok).toBe(true);
+    canvas.showProposal(null, { stay: true });
+    expect([canvas.state.slideId, canvas.state.slides]).toEqual(["B", { ids: ["X", "B"], anchor: "X" }]);
+    canvas.showProposal(insertX(editor));
+    canvas.showProposal(null);
+    expect([canvas.state.slideId, canvas.state.slides]).toEqual(["B", { ids: ["X", "B"], anchor: "X" }]);
+  });
+});
+
+describe("work started from a listener", () => {
+  it("ends a drawing that a listener replaced, and its successor takes no element into another document", () => {
+    const { canvas } = mount();
+    const ids = (editor: Editor) => editor.deck.slides.flatMap((slide) => slide.elements.map((element) => element.id));
+    const startReplaced = () => {
+      let outer: CanvasDrawingContext | undefined;
+      let inner: CanvasDrawingContext | undefined;
+      const unsubscribe = canvas.subscribe((change) => {
+        if (!inner && change.state.mode.kind === "draw") inner = startDrawing(canvas);
+      });
+      canvas.startDrawing((context) => {
+        outer = context;
+      }, "outer");
+      unsubscribe();
+      expect(outer === undefined || outer.signal.aborted).toBe(true);
+      expect(inner!.signal.aborted).toBe(false);
+      return inner!;
+    };
+
+    const kept = startReplaced();
+    kept.finish(shape(), "draw");
+    expect(ids(canvas.editor)).toContain("drawn");
+    canvas.undo();
+
+    const left = startReplaced();
+    canvas.selectSlide(1);
+    expect(left.signal.aborted).toBe(true);
+    const other = new Editor(sampleDeck());
+    canvas.setDocument(other, {});
+    left.finish(shape(), "draw");
+    expect(ids(other)).not.toContain("drawn");
+  });
+
+  it("gives an edit that a listener makes its own undo step, outside the merge key of the batch", () => {
+    const { editor, canvas } = mount();
+    const notes = (value: string) => [{ type: "setSlideProps" as const, slideId: "A", props: { notes: value } }];
+    let edited = false;
+    canvas.subscribe(() => {
+      if (edited) return;
+      edited = true;
+      canvas.execute(notes("listener"));
+    });
+    canvas.batch(() => canvas.execute(notes("user")), { mergeKey: "user" });
+    expect(editor.deck.slides[0]!.notes).toBe("listener");
+    canvas.undo();
+    expect(editor.deck.slides[0]!.notes).toBe("user");
+  });
+});
+
+describe("find and replace", () => {
+  const notesDeck = (notes: string) => {
+    const deck = sampleDeck();
+    deck.slides[0] = { ...deck.slides[0]!, notes };
+    return deck;
+  };
+
+  it("does not replace with matches from before an edit made in the same batch", () => {
+    const { editor, canvas } = mount([], notesDeck("old"));
+    canvas.find.search("old", {});
+    canvas.batch(() => {
+      canvas.execute([{ type: "setSlideProps", slideId: "A", props: { notes: "xyz" } }]);
+      canvas.find.replaceCurrent("BAD");
+    });
+    expect(editor.deck.slides[0]!.notes).toBe("xyz");
+
+    canvas.execute([{ type: "setSlideProps", slideId: "A", props: { notes: "old old" } }]);
+    canvas.find.search("old", {});
+    canvas.batch(() => {
+      canvas.execute([{ type: "setSlideProps", slideId: "A", props: { notes: "an old one" } }]);
+      canvas.find.replaceAll("new");
+    });
+    expect(editor.deck.slides[0]!.notes).toBe("an new one");
+  });
+
+  it("does not replace in another document at the same version with the matches of the first", () => {
+    const { canvas } = mount([], notesDeck("old"));
+    canvas.find.search("old", {});
+    const other = new Editor(notesDeck("abold"));
+    expect(other.version).toBe(canvas.editor.version);
+    canvas.setDocument(other, {});
+    canvas.find.replaceCurrent("BAD");
+    expect(other.deck.slides[0]!.notes).toBe("abold");
   });
 });

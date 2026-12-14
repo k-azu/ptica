@@ -198,7 +198,7 @@ describe("proposals", () => {
   it("shows the first changed slide and refers to slides of the shown document", () => {
     const editor = sampleEditor();
     let model = step(editor, initialModel(editor.deck), (m, deck) => selectSlide(m, deck, 1));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }));
+    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
     expect([model.slideId, model.slideIndex]).toEqual(["X", 0]);
     model = step(editor, model, (m, deck) => selectSlide(m, deck, m.slideIndex + 1));
     expect([model.slideId, model.slideIndex]).toEqual(["A", 1]);
@@ -208,22 +208,24 @@ describe("proposals", () => {
   it("returns to the slide and selection from before, even after switching proposals", () => {
     const editor = sampleEditor();
     let model = step(editor, initialModel(editor.deck), (m, deck) => selectElements(m, deck, ["t"]));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }));
+    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
     const notes = editor.propose({
       baseVersion: editor.version,
       operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "x" } }],
     });
-    model = step(editor, model, (m) => showProposal(m, { id: "q", label: "Q", proposal: notes }));
+    model = step(editor, model, (m) => showProposal(m, { id: "q", label: "Q", proposal: notes }, editor.deck));
     expect(model.slideId).toBe("B");
-    model = step(editor, model, (m) => hideProposal(m, false));
+    model = step(editor, model, (m) => hideProposal(m, false, editor.deck));
     expect([model.slideId, model.elements.ids]).toEqual(["A", ["t"]]);
   });
 
   it("keeps the shown slide when the same proposal is shown again", () => {
     const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }));
+    let model = step(editor, initialModel(editor.deck), (m) =>
+      showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck),
+    );
     model = step(editor, model, (m, deck) => selectSlide(m, deck, 2));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }));
+    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
     expect(model.slideId).toBe("B");
   });
 
@@ -231,9 +233,9 @@ describe("proposals", () => {
     const editor = sampleEditor();
     let model = step(editor, initialModel(editor.deck), (m, deck) => selectSlide(m, deck, 1));
     const proposal = insertX(editor);
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal }));
+    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal }, editor.deck));
     editor.accept(proposal);
-    model = step(editor, model, (m) => hideProposal(m, true));
+    model = step(editor, model, (m) => hideProposal(m, true, editor.deck));
     expect([model.slideId, model.slideIndex]).toEqual(["X", 0]);
   });
 
@@ -241,7 +243,7 @@ describe("proposals", () => {
     const editor = sampleEditor();
     let model = step(editor, initialModel(editor.deck), (m) => setBrush(m, "sticky"));
     model = step(editor, model, (m, deck) => enterMode(m, deck, { kind: "text", elementId: "t" }));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }));
+    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
     expect([model.mode.kind, model.brush]).toEqual(["select", null]);
   });
 });
@@ -321,8 +323,8 @@ describe("random sequences of transitions and document changes", () => {
           baseVersion: editor.version,
           operations: [{ type: "insertSlide", index: Math.floor(r.next() * editor.deck.slides.length), slide: createSlide(`p${i}`) }],
         });
-        model = step(editor, model, (m) => showProposal(m, { id: `p${i}`, label: "P", proposal }));
-      } else if (action === 8) model = step(editor, model, (m) => hideProposal(m, r.next() < 0.5));
+        model = step(editor, model, (m) => showProposal(m, { id: `p${i}`, label: "P", proposal }, editor.deck));
+      } else if (action === 8) model = step(editor, model, (m) => hideProposal(m, r.next() < 0.5, editor.deck));
       else if (action === 9 && !model.preview && editor.deck.slides[model.slideIndex]?.elements.length) {
         // A group keeps at least two children, so delete elements at the top of the slide only.
         transact(editor, [{ type: "deleteElement", elementId: r.pick(editor.deck.slides[model.slideIndex]!.elements)!.id }]);

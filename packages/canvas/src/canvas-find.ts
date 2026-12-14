@@ -1,4 +1,4 @@
-import { extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
+import { type Deck, extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
 import { domFromTextPosition } from "@ptica/renderer/adapter";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import { FindPanel } from "./find-panel.ts";
@@ -37,12 +37,13 @@ export class CanvasFind {
     return this._panel.element;
   }
 
-  private _find: { query: string; options: FindOptions; matches: TextMatch[]; index: number; version: number } = {
+  /** The search, and the shown document that its matches were found in. */
+  private _find: { query: string; options: FindOptions; matches: TextMatch[]; index: number; source: Deck | null } = {
     query: "",
     options: {},
     matches: [],
     index: -1,
-    version: -1,
+    source: null,
   };
 
   // -------------------------------------------------------------------------
@@ -64,19 +65,20 @@ export class CanvasFind {
 
   close(): void {
     this._panel.close();
-    this._find = { query: "", options: {}, matches: [], index: -1, version: -1 };
+    this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
     this._h.element.focus({ preventScroll: true });
   }
 
   search(query: string, options: FindOptions): void {
-    const matches = findText(this._c.shownDeck(), query, options);
-    // 開いているスライド以降の最初の一致から始める。
-    const current = this._c.shownDeck().slides[this._c.state.slideIndex]?.id;
-    const order = new Map(this._c.shownDeck().slides.map((s, i) => [s.id, i]));
+    const source = this._c.shownDeck();
+    const matches = findText(source, query, options);
+    // Start at the first match on the shown slide or after it.
+    const current = source.slides[this._c.state.slideIndex]?.id;
+    const order = new Map(source.slides.map((s, i) => [s.id, i]));
     const start = order.get(current ?? "") ?? 0;
     const index = matches.findIndex((m) => order.get(m.slideId)! >= start);
-    this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, version: this._c.editor.version };
+    this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, source };
     this._showMatch();
   }
 
@@ -87,10 +89,18 @@ export class CanvasFind {
     this._showMatch();
   }
 
-  /** 現在の一致を置き換えて次へ進む。 */
+  /**
+   * Replaces the current match and moves to the next. When the document changed since the search, it finds the matches
+   * again and shows the current one instead, since the old match may point at other text now.
+   */
   replaceCurrent(text: string): void {
+    if (this._c.previewId !== null) return;
+    if (this._findAgain()) {
+      this._showMatch();
+      return;
+    }
     const match = this._find.matches[this._find.index];
-    if (!match || this._c.previewId !== null) return;
+    if (!match) return;
     const { index } = this._find;
     this._replaceMatches([match], text, "置換");
     const matches = this._find.matches;
@@ -98,9 +108,12 @@ export class CanvasFind {
     this._showMatch();
   }
 
+  /** Replaces every match, found again first when the document changed since the search. */
   replaceAll(text: string): void {
+    if (this._c.previewId !== null) return;
+    this._findAgain();
     const { matches } = this._find;
-    if (!matches.length || this._c.previewId !== null) return;
+    if (!matches.length) return;
     if (this._replaceMatches(matches, text, "すべて置換")) this._c.setStatus(`${matches.length}件を置換しました`);
   }
 
@@ -109,20 +122,31 @@ export class CanvasFind {
       this._c.exitMode("text");
       const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
       const { query, options } = this._find;
-      this._find = { ...this._find, matches: findText(this._c.editor.deck, query, options), version: this._c.editor.version };
+      const source = this._c.shownDeck();
+      this._find = { ...this._find, matches: findText(source, query, options), source };
       this._showMatch();
       return done;
     });
   }
 
-  /** 検索の後に文書が変わったら、位置がずれた一致を残さない。 */
+  /** Keeps no match whose place moved when the shown document changed after the search. */
   refresh(): void {
-    if (!this._panel.isOpen || this._find.version === this._c.editor.version || !this._find.query) return;
-    const { query, options } = this._find;
-    const matches = findText(this._c.editor.deck, query, options);
-    this._find = { ...this._find, matches, index: Math.min(this._find.index, matches.length - 1), version: this._c.editor.version };
-    this._panel.show(this._find.index, matches.length, query);
+    if (!this._panel.isOpen || !this._findAgain()) return;
+    this._panel.show(this._find.index, this._find.matches.length, this._find.query);
     this.layer.replaceChildren();
+  }
+
+  /**
+   * Finds the matches again when the shown document is not the one they were found in, as after an edit in the same
+   * batch or in another document at the same version. Returns whether it did.
+   */
+  private _findAgain(): boolean {
+    const source = this._c.shownDeck();
+    if (!this._find.query || this._find.source === source) return false;
+    const { query, options } = this._find;
+    const matches = findText(source, query, options);
+    this._find = { ...this._find, matches, index: Math.min(this._find.index, matches.length - 1), source };
+    return true;
   }
 
   /** Shows the current match: its slide and element, then a mark over the text once that slide is drawn. */

@@ -735,13 +735,37 @@ export class SlideCanvas {
    * the state changes, so a host can compare it to skip work.
    */
   get state(): CanvasState {
-    const next = this._readState();
+    // A host reads the state often, as once for each slide in a list. While none of its inputs changed, return it
+    // without building it again: building it visits every slide.
+    const editing = this._editing;
+    const guides = this._viewGuides;
+    const inputs = [
+      this._model,
+      this.editor,
+      this.editor.deck,
+      this.editor.canUndo,
+      this.editor.canRedo,
+      this._disposed,
+      this._pointer.gesture,
+      this._zoom,
+      this._fit,
+      guides,
+      editing,
+      editing?.selection.anchor,
+      editing?.selection.focus,
+      editing?.composing,
+      editing?.busy,
+    ];
     const cached = this._state;
+    if (cached && this._stateInputs.length === inputs.length && inputs.every((input, i) => input === this._stateInputs[i])) return cached;
+    this._stateInputs = inputs;
+    const next = this._readState();
     if (cached && sameJson(cached, next)) return cached;
     this._state = next;
     return next;
   }
   private _state: CanvasState | undefined;
+  private _stateInputs: unknown[] = [];
   private _readState(): CanvasState {
     const model = this._model;
     const editing = this._editing;
@@ -802,17 +826,18 @@ export class SlideCanvas {
    * When it throws, what it changed before the error is still shown and notified, and the error goes on.
    */
   batch(run: () => void, options: { mergeKey?: string } = {}): void {
-    const previous = this._mergeKey;
-    if (options.mergeKey !== undefined) this._mergeKey = options.mergeKey;
-    try {
-      this._batch(() => {
+    this._batch(() => {
+      const previous = this._mergeKey;
+      if (options.mergeKey !== undefined) this._mergeKey = options.mergeKey;
+      // Restore the key before the batch shows and notifies, so that an edit a listener makes does not merge with it.
+      try {
         const result: unknown = run();
         if (result && typeof (result as PromiseLike<unknown>).then === "function")
           throw new Error("batch runs synchronous work only: run returned a promise.");
-      });
-    } finally {
-      this._mergeKey = previous;
-    }
+      } finally {
+        this._mergeKey = previous;
+      }
+    });
   }
 
   focus(): void {
@@ -976,15 +1001,22 @@ export class SlideCanvas {
    */
   startDrawing(begin: (context: CanvasDrawingContext) => void, status: string): void {
     if (!this.canExecute("edit")) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let started = undefined as Extract<ModeState, { kind: "draw" }> | undefined;
     this._batch(() => {
       this._pointer.cancel();
       this._update((model, deck) => enterMode(model, deck, { kind: "draw", slideId: model.slideId }));
+      const mode = this._model.mode;
+      if (mode.kind !== "draw") return;
+      // Own the session before listeners hear of it. A listener that starts another drawing ends this one, which then
+      // neither begins nor inserts.
+      started = mode;
+      this._drawing = { session: mode.session, controller, status };
     });
-    const mode = this._model.mode;
-    if (mode.kind !== "draw") return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    this._drawing = { session: mode.session, controller, status };
+    const mode = started;
+    const owned = () => !signal.aborted && this._drawing?.controller === controller;
+    if (!mode || !owned()) return;
     this._layoutCanvas();
     this._setStatus(status);
     const end = () =>
@@ -996,10 +1028,10 @@ export class SlideCanvas {
         surface: this._surface,
         size: this.editor.deck.slideSize,
         cancel: () => {
-          if (!signal.aborted) end();
+          if (owned()) end();
         },
         finish: (element, label) => {
-          if (signal.aborted) return;
+          if (!owned()) return;
           this._batch(() => {
             end();
             this._canvas.focus({ preventScroll: true });
@@ -1012,7 +1044,7 @@ export class SlideCanvas {
         },
       });
     } catch (error) {
-      if (!signal.aborted) end();
+      if (owned()) end();
       throw error;
     }
   }
@@ -1213,9 +1245,12 @@ export class SlideCanvas {
   showProposal(proposal: CanvasProposal | null, options: { whenIdle?: boolean; stay?: boolean } = {}): boolean {
     if (proposal && proposal.id !== this._previewId && (this._busy || this._interacting || (options.whenIdle && !this.idle))) return false;
     this._batch(() => {
-      this._update((model) =>
-        proposal ? canvasState.showProposal(model, proposal) : canvasState.hideProposal(model, options.stay ?? false),
-      );
+      this._update((model) => {
+        const document = this._decks({ ...model, preview: null }).shown;
+        return proposal
+          ? canvasState.showProposal(model, proposal, document)
+          : canvasState.hideProposal(model, options.stay ?? false, document);
+      });
       if (proposal?.proposal.preview) this._round.changes.push({ kind: "proposal", id: proposal.id });
     });
     return true;

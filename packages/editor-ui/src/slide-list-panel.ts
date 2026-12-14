@@ -309,11 +309,13 @@ export class SlideListPanel {
 
   update(deck: Deck, updateContent = true): void {
     if (!this.element) return;
-    this._host.shell.updateSlideMarkers(deck.slides, this.canvas.state.slideIndex, (index) => this.canvas.selectSlide(index));
+    // Read the state once: the loop below visits every slide.
+    const shown = this.canvas.state;
+    this._host.shell.updateSlideMarkers(deck.slides, shown.slideIndex, (index) => this.canvas.selectSlide(index));
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
     const memberships = new Map(sections.flatMap((s) => s.slideIds.map((id) => [id, s.id] as const)));
-    const selected = new Set(this.canvas.state.slides.ids);
+    const selected = new Set(shown.slides.ids);
     for (const [id, node] of this._sectionHeaders)
       if (!sections.some((s) => s.id === id)) {
         node.remove();
@@ -402,8 +404,8 @@ export class SlideListPanel {
         this._thumbQueue.add(s.id);
       }
       const draggable = this.canvas.previewId === null,
-        current = i === this.canvas.state.slideIndex,
-        pressed = this.canvas.previewId === null ? selected.has(s.id) : i === this.canvas.state.slideIndex,
+        current = i === shown.slideIndex,
+        pressed = this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
