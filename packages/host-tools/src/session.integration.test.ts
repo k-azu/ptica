@@ -567,7 +567,6 @@ describe("decisions while a proposal is being accepted", () => {
     const accepting = session.accept(proposalId);
     await vi.waitFor(() => expect(writes()).toBe(1));
     expect(() => session.tools.reject(proposalId)).toThrow("being applied");
-    expect(() => session.tools.settle(proposalId, "rejected")).toThrow("being applied");
     finishWrite();
     await accepting;
     expect(session.tools.proposalStatus(proposalId).status).toBe("accepted");
@@ -614,5 +613,89 @@ describe("decisions while a proposal is being accepted", () => {
     await expect(session.accept(proposalId)).rejects.toThrow("Could not write");
     expect(revise(session, proposalId).proposalId).toBeDefined();
     expect(session.tools.proposalStatus(proposalId).status).toBe("replaced");
+  });
+});
+
+describe("accepting through the host", () => {
+  function notesDeck() {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("A"), createSlide("B"));
+    return deck;
+  }
+  function proposeNotes(session: DocumentSession): string {
+    const result = session.execute("propose_edits", {
+      baseVersion: 0,
+      label: "Notes",
+      edits: [{ type: "setSlideProps", slideId: "A", props: { notes: "agent" } }],
+    });
+    expect(result.isError, result.content).toBe(false);
+    return JSON.parse(result.content).proposalId;
+  }
+  const notes = (deck: { slides: { notes?: string }[] }, index: number) => deck.slides[index]!.notes ?? "";
+
+  it("refuses a direct accept while the host writes, and a failed write changes neither document", async () => {
+    for (const direct of [false, true]) {
+      const host = notesDeck();
+      const writes: { started: ReturnType<typeof deferred<void>>; result: ReturnType<typeof deferred<boolean>> }[] = [];
+      const session = new DocumentSession(sdk, host, async () => {
+        const write = writes.shift()!;
+        write.started.resolve();
+        return write.result.promise;
+      });
+      const id = proposeNotes(session);
+      const first = { started: deferred<void>(), result: deferred<boolean>() };
+      writes.push(first);
+      const accepting = session.accept(id);
+      await first.started.promise;
+      if (direct) expect(session.tools.accept(id)).toMatchObject({ ok: false, errors: [{ code: "accept-through-host" }] });
+      first.result.resolve(false);
+      await expect(accepting).rejects.toThrow("Could not write");
+      expect(notes(host, 0)).toBe("");
+      expect(notes(session.editor.deck, 0)).toBe("");
+      expect(session.tools.proposalStatus(id)).toEqual({ status: "pending", version: 0 });
+      // The proposal can be accepted again.
+      const second = { started: deferred<void>(), result: deferred<boolean>() };
+      writes.push(second);
+      second.result.resolve(true);
+      await session.accept(id);
+      expect(notes(session.editor.deck, 0)).toBe("agent");
+      expect(session.tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
+    }
+  });
+
+  it("refuses a direct accept through the tools of a session", () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const id = proposeNotes(session);
+    expect(session.tools.accept(id)).toMatchObject({ ok: false, errors: [{ code: "accept-through-host" }] });
+    expect(session.editor.version).toBe(0);
+    expect(session.tools.proposalStatus(id)).toEqual({ status: "pending", version: 0 });
+  });
+
+  it("records the version of the accept when a listener edits the Editor during its notification", async () => {
+    const closed: unknown[] = [];
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const id = proposeNotes(session);
+    session.editor.subscribe((event) => {
+      if (event.version === 1)
+        session.editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "later" } }] });
+      closed.push(session.tools.proposalStatus(id));
+    });
+    await session.accept(id);
+    expect(closed).toEqual([
+      { status: "accepted", version: 1 },
+      { status: "accepted", version: 1 },
+    ]);
+    expect(session.tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
+    const read = JSON.parse(session.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }).content);
+    expect(read).toMatchObject({ status: "accepted", acceptedVersion: 1, version: 2 });
+    expect(read.slide.notes).toBe("");
+  });
+
+  it("reports why a proposal that is not pending cannot be accepted", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const id = proposeNotes(session);
+    await session.accept(id);
+    await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "proposal-accepted" } });
+    await expect(session.accept("p999")).rejects.toMatchObject({ body: { code: "proposal-unknown" } });
   });
 });

@@ -60,7 +60,9 @@ export class DocumentSession {
     this.sdk = sdk;
     this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
+    // Accepting goes through accept, which writes through the host first. The tools refuse an accept of their own.
     this.tools = createDeckTools(this.editor, {
+      hostWrites: true,
       ...(options.acceptAsset ? { acceptAsset: options.acceptAsset } : {}),
       ...(options.proposalId ? { proposalId: options.proposalId } : {}),
     });
@@ -144,16 +146,17 @@ export class DocumentSession {
     return proposal;
   }
   /**
-   * Write the proposal through the host and commit it. From the start until the end, a revision or a discard of the
-   * proposal is refused, so a change during measurement or writing cannot leave its status and the document apart.
+   * Write the proposal through the host and commit it. From the start until the end, another accept, a revision or a
+   * discard of the proposal is refused, so a change during measurement or writing cannot leave its status and the
+   * document apart. When the accept fails before the Editor changes, the proposal stays pending.
    */
   async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<void> {
-    const release = this.tools.hold(id);
+    if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
+    const acceptance = this.tools.beginAccept(id);
     try {
-      await this.commit(await this.prepareProposal(id, prepare));
-      this.tools.settle(id, "accepted");
+      await this.commit(await this.prepareProposal(id, prepare), {}, (proposal) => acceptance.commit(proposal));
     } finally {
-      release();
+      acceptance.release();
     }
   }
   /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
@@ -161,7 +164,12 @@ export class DocumentSession {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
   }
-  private async commit(proposal: Proposal, change: { mergeKey?: string } = {}): Promise<void> {
+  /** Write a change through the host, then commit it to the Editor with `accept` (an accepted proposal records its status there). */
+  private async commit(
+    proposal: Proposal,
+    change: { mergeKey?: string } = {},
+    accept: (proposal: Proposal) => { ok: true } | { ok: false; errors: { message: string }[] } = (p) => this.editor.accept(p),
+  ): Promise<void> {
     if (this.#locked) throw new Error("Applying document changes.");
     if (proposal.version !== this.editor.version) throw new Error("The document changed. Review the proposal again.");
     if (!proposal.preview || !proposal.operations)
@@ -173,7 +181,7 @@ export class DocumentSession {
       this.#checked.set(proposal.preview, proposal.preview);
       if (!(await this.write(proposal.preview, change))) throw new Error("Could not write the document.");
       if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
-      const result = this.editor.accept(proposal);
+      const result = accept(proposal);
       if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
     } finally {
       this.#writing = null;

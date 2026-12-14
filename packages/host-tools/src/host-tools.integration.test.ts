@@ -135,7 +135,6 @@ it("提案の承認後も提案IDで承認直後の文書を同じ版で描画�
     edits: [{ type: "addTextBox", slideId: "s1", id: "t", rect: { x: 10, y: 10, width: 200, height: 40 }, text: "見出し" }],
   })) as { proposalId: string };
   await session.accept(proposalId);
-  session.tools.settle(proposalId, "accepted");
   const accepted = (await call("render_slide", { slideId: "s1", proposalId })) as Record<string, unknown>;
   expect(accepted).toMatchObject({ status: "accepted", version: 1, nextBaseVersion: 1, proposalId, slideId: "s1", data: "AA==" });
   const all = (await call("render_slide", {})) as { version: number; slides: { slideId: string }[] };

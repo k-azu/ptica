@@ -12,11 +12,13 @@ export {
 export { type DeckOutline, outline } from "./read-view.ts";
 export type { LayoutResolver } from "./tools.ts";
 export {
+  type AcceptResult,
   type ClosedProposalStatus,
   createDeckTools,
   type DeckTools,
   type DeckToolsOptions,
   type PendingProposal,
+  type ProposalAcceptance,
   type ProposalStatus,
   type ProposalTarget,
   type ToolResult,

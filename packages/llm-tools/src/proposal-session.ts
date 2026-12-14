@@ -52,8 +52,9 @@ export interface ProposalSession<D extends Deck = Deck> {
   subscribe(listener: (event: ProposalSessionEvent) => void): () => void;
 }
 
+/** The options of the tools, except those the session sets. The session accepts proposals itself, so the host does not write them. */
 export interface ProposalSessionOptions<D extends Deck = Deck>
-  extends Omit<DeckToolsOptions, "measureText" | "onProposal" | "onProposalClosed"> {
+  extends Omit<DeckToolsOptions, "measureText" | "onProposal" | "onProposalClosed" | "hostWrites"> {
   /** The host's Editor, if it uses its own. It receives the documents given to the session's createEditor. */
   createEditor?: (deck: D, options: EditorOptions) => Editor;
 }
@@ -105,6 +106,7 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
       following = undefined;
       const own: DeckTools = createDeckTools(editor, {
         ...toolOptions,
+        hostWrites: false,
         // Measure only once a view that can measure is attached. Without one, an automatic height is an error.
         get measureText() {
           return view?.measureText?.bind(view);

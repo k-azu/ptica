@@ -321,6 +321,7 @@
     "renderSlide"
   ],
   "@ptica/llm-tools": [
+    "AcceptResult",
     "AddDesignContent",
     "ClosedProposalStatus",
     "Content",
@@ -333,6 +334,7 @@
     "LayoutNode",
     "LayoutResolver",
     "PendingProposal",
+    "ProposalAcceptance",
     "ProposalSession",
     "ProposalSessionEvent",
     "ProposalSessionOptions",
