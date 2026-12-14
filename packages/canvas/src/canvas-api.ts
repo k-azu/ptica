@@ -27,12 +27,12 @@ export interface CanvasCellRange {
   readonly focus: string;
 }
 
-/** ルーラーとグリッド線の表示。文書には保存しない。 */
+/** Whether the rulers and the grid show. The document does not store them. */
 export interface ViewGuides {
   rulers: boolean;
   grid: boolean;
   snapToGrid: boolean;
-  /** グリッドの間隔（EMU）。 */
+  /** The grid spacing, in EMU. */
   gridSpacing: number;
 }
 

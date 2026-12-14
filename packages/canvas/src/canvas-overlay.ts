@@ -48,7 +48,7 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
     const selected = visible.get(id);
     if (!selected) continue;
     let transformed = selected;
-    // 子の選択枠にも、親グループの回転・反転を順に適用する。
+    // The frame of a child turns and flips with each of its groups in turn.
     for (let parentId = parents.get(id); parentId; parentId = parents.get(parentId)) {
       const parent = visible.get(parentId)!;
       if (parent.type === "group") transformed = { ...parent, children: [transformed] };
@@ -56,7 +56,7 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
     const box = frame("pg-selection", visualBounds(transformed));
     box.dataset.elementId = id;
     if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
-    // グループ内は書式編集用の選択。全体の拡縮は親グループのハンドルから行う。
+    // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
     if (input.changed === null && !parents.has(id) && input.customId !== id && hasHandles(selected)) {
       const handles = createHandles(doc, selected, scale, input.cropId === id, input.zoom, input.vertexId === id, input.adjustments);
       if (selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();

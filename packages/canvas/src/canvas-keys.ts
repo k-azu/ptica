@@ -150,7 +150,7 @@ export class CanvasKeys {
     return true;
   }
 
-  /** 子の文字編集などで処理済みのキーをホストへ転送すると、VSCodeの操作も二重に実行される。 */
+  /** A key that the text being edited or another child handled stays here: passed on, VS Code would run it a second time. */
   #handledInside(e: KeyboardEvent): true | undefined {
     if (!e.defaultPrevented) return undefined;
     e.stopPropagation();
@@ -158,8 +158,9 @@ export class CanvasKeys {
   }
 
   /**
-   * スライドの上の Alt は吸着を外すドラッグの修飾キーなので、ホストへ伝えない。VSCode は Alt 単独の押し離しで
-   * メニューバーへフォーカスを移し、Webview 内のマウス操作ではそれを取り消せない。文字の編集中は伝える。
+   * Alt on the slide modifies a drag to turn snapping off, so the host does not get it: VS Code moves the focus to the
+   * menu bar when Alt is pressed and released alone, and a mouse action in the webview cannot undo that. While text is
+   * being edited, the host gets it.
    */
   #alt(e: KeyboardEvent): true | undefined {
     const h = this.#h;
@@ -223,7 +224,7 @@ export class CanvasKeys {
     return target(e)?.closest?.('input, textarea, select, [contenteditable="true"]') ? true : undefined;
   }
 
-  /** プレビュー中は文書を編集しない。Escape closes the proposal and PageUp and PageDown move between its slides. */
+  /** A shown proposal is not edited. Escape closes it, and PageUp and PageDown move between its slides. */
   #proposal(e: KeyboardEvent): true | undefined {
     const canvas = this.#h.canvas;
     if (canvas.previewId === null) return undefined;

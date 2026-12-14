@@ -120,7 +120,7 @@ export class CanvasPreview {
       height: `${box.height}px`,
       background: "#2b6cd418",
     });
-    // この層にはルーラーと検索の窓もあるので、範囲の枠だけを入れ替える。
+    // This layer also holds the rulers and the find box, so only the marquee is replaced.
     this.#marquee?.remove();
     this.#marquee = node;
     this.#marqueeLayer.append(node);
