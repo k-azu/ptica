@@ -297,7 +297,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   register("setupAI", installAI);
   register("acceptProposal", async (id: unknown) => {
     if (typeof id !== "string") throw new Error("Supply a proposal ID.");
-    return dispatch(activeModel(), "accept", { id });
+    const model = activeModel();
+    // The webview button waits for its edit queue. Commands must also flush edits made before acceptance.
+    if (model.panels.size && !model.decisions.accepting) await requestView(model, "flush");
+    return dispatch(model, "accept", { id });
   });
   register("newDocument", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -509,7 +512,8 @@ function createModel(document: SlideDocument): OpenDocument {
   const session = new DocumentSession(
     documentSdk(),
     document.data.deck,
-    async (deck, { mergeKey }) => {
+    async (deck, { mergeKey }, isCurrent) => {
+      if (!isCurrent()) return false;
       document.edit(deck, model.images, mergeKey);
       return true;
     },
@@ -524,7 +528,9 @@ function createModel(document: SlideDocument): OpenDocument {
     ready: new Map(),
     transfers: new WeakMap(),
     requests: new Map(),
-    decisions: new ProposalDecisions(),
+    decisions: new ProposalDecisions((id) => {
+      for (const panel of model.panels) void panel.webview.postMessage({ kind: "accepting", id });
+    }),
     measure: async (proposal) => {
       const measurement = textMeasurement(proposal);
       return measurement ? ((await requestView(model, "measure", measurement)) as Operation[]) : [];
@@ -676,6 +682,7 @@ function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages =
     deck: model.session.editor.deck,
     version: model.session.editor.version,
     images: model.transfers.get(panel)!.take(model.images, resetImages),
+    accepting: model.decisions.accepting,
     proposals: model.session.tools.pending().map((p) => ({ id: p.id, label: p.label })),
   };
 }
@@ -753,6 +760,7 @@ function requestView(
   });
 }
 async function dispatch(model: OpenDocument, method: string, args: unknown, panel?: vscode.WebviewPanel): Promise<unknown> {
+  if (method === "transact" || method === "undo" || method === "redo" || method === "rename") model.decisions.assertEditable();
   if (method === "ready") return true;
   if (method === "showProposal") {
     await postProposal(model, (args as { id: string }).id, panel ? [panel] : model.panels);
@@ -771,7 +779,12 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     }
     // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
     const mergeKey = typeof input.mergeKey === "string" && input.mergeKey ? { mergeKey: input.mergeKey } : {};
-    await acceptWithImages(model, images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
+    try {
+      await acceptWithImages(model, images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
+    } catch (error) {
+      if (error instanceof ToolError && error.body.code === "resync-required") showVersion(model, model.document.data);
+      throw error;
+    }
     return { version: model.session.editor.version };
   }
   if (method === "undo" || method === "redo") {
@@ -841,8 +854,8 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     return true;
   }
   if (method === "accept" || method === "reject") {
-    const id = (args as { id: string }).id;
-    return model.decisions.run(id, method, () => decideProposal(model, method, id));
+    const { id, reviewedVersion } = args as { id: string; reviewedVersion?: number };
+    return model.decisions.run(id, method, () => decideProposal(model, method, id, reviewedVersion));
   }
   throw new Error("Unsupported operation.");
 }
@@ -850,7 +863,7 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
  * 利用者が画面で反映・破棄する。すでに同じ結果になっている提案は、誤りにせずそのまま終える（利用者の意図は満たされている）。
  * 使えない提案の理由は、AI向けの文言（read_deckで読み直す等）ではなく利用者向けの文言で返す。
  */
-async function decideProposal(model: OpenDocument, method: "accept" | "reject", id: string): Promise<true> {
+async function decideProposal(model: OpenDocument, method: "accept" | "reject", id: string, reviewedVersion?: number): Promise<true> {
   const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, method);
   if (outcome === "done") return true;
   if (outcome !== "proceed") throw new Error(outcome.message);
@@ -860,8 +873,17 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
     broadcast(model);
     return true;
   }
-  const proposal = await model.session.prepareProposal(id, model.measure);
-  await acceptWithImages(model, imagesFor(model, proposal.preview!), () => model.session.accept(id, model.measure));
+  if (reviewedVersion !== undefined && reviewedVersion !== model.session.editor.version)
+    throw new Error("The document changed. Review the updated proposal before applying it.");
+  // Measurement adjusts layout only. Reserve the proposal before awaiting it, using the current preview for assets.
+  const proposal = model.session.proposal(id);
+  try {
+    await acceptWithImages(model, imagesFor(model, proposal.preview!), () => model.session.accept(id, model.measure));
+  } catch (error) {
+    if (!(error instanceof ToolError && error.body.code === "resync-required")) throw error;
+    showVersion(model, model.document.data);
+    if (model.session.tools.proposalStatus(id).status !== "accepted") throw error;
+  }
   pruneStagedImages(model);
   broadcast(model);
   return true;

@@ -49,6 +49,10 @@ let sequence = 0,
 let chain: Promise<void> = Promise.resolve();
 let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined, queued: Snapshot | undefined;
 let renaming = false;
+// The click precedes the host's first message. A command can also start acceptance outside the webview.
+let localAccept: string | null = null;
+let hostAccept: string | null = null;
+const accepting = () => localAccept ?? hostAccept;
 let reviewing: string | undefined;
 /** The width in CSS pixels at which the canvas and the review show a slide at 100%. */
 const SLIDE_WIDTH = 960;
@@ -57,6 +61,7 @@ let outlineChanges = true;
 /** The open review, which keeps its state across redraws of the same proposal and releases what it drew. */
 let review: ReviewView | undefined;
 interface ReviewView {
+  updateButtons(): void;
   /** The scroll position of the list, and the slide shown large, if any. */
   keep(): { listScroll: number; focus: ReviewFocusState | undefined };
   /** Handles a key of the review. Returns whether the key was used. */
@@ -127,6 +132,11 @@ root.addEventListener("keydown", (event) => {
 });
 // The review replaces the editor in the view, so its keys work wherever the focus is. VS Code does not receive them.
 document.addEventListener("keydown", (event) => {
+  if (accepting() && (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)))) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   if (!review || event.defaultPrevented || !review.keydown(event)) return;
   event.preventDefault();
   event.stopPropagation();
@@ -174,6 +184,8 @@ function install(state: Snapshot): void {
   if (ui) {
     ui.setDocument(documentEditor(state.deck), receivedImages, { preserveView: true });
   } else {
+    // Only initialize from the snapshot. A queued snapshot may outlive the unlock message.
+    hostAccept = state.accepting ?? null;
     const options: StandardEditorOptions = {
       ...editorUi,
       deck: state.deck,
@@ -207,7 +219,7 @@ function install(state: Snapshot): void {
             return (await call("rename", { name })) as string;
           } finally {
             renaming = false;
-            root.inert = false;
+            updateAcceptance();
           }
         },
         save: () => chain.then(() => call("save")),
@@ -236,7 +248,7 @@ function install(state: Snapshot): void {
         void chain.then(() => call("save")).catch(showError);
       });
   }
-  root.inert = renaming;
+  updateAcceptance();
   if (standardUi)
     standardUi.setFileState({
       ...(state.title === undefined ? {} : { title: state.title }),
@@ -286,25 +298,26 @@ function requestReview(id: string): void {
     showError(error);
   });
 }
-/** 処理中の反映・破棄。反映には時間がかかるので、終わるまで同じ提案のボタンを押せなくする。 */
-const deciding = new Set<string>();
-function decide(method: "accept" | "reject", id: string, button?: HTMLButtonElement): void {
-  if (deciding.has(id)) return;
-  deciding.add(id);
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>(`button[data-proposal="${CSS.escape(id)}"]`)];
-  const labels = buttons.map((b) => [b, b.textContent, b.disabled] as const);
-  for (const b of buttons) b.disabled = true;
-  if (button) button.textContent = method === "accept" ? "反映中…" : "破棄中…";
+const rejecting = new Set<string>();
+function updateAcceptance(): void {
+  const id = accepting();
+  root.inert = renaming || id !== null;
+  review?.updateButtons();
+}
+function decide(method: "accept" | "reject", id: string, reviewedVersion?: number): void {
+  if (accepting() || rejecting.has(id)) return;
+  if (method === "accept") localAccept = id;
+  else rejecting.add(id);
+  updateAcceptance();
+  renderProposalList();
   void chain
-    .then(() => call(method, { id }))
+    .then(() => call(method, { id, reviewedVersion }))
     .then(clearError, showError)
     .finally(() => {
-      deciding.delete(id);
-      // 反映・破棄に成功すれば確認画面と一覧から消える。失敗して残ったボタンだけを元に戻す。
-      for (const [b, text, disabled] of labels) {
-        b.textContent = text;
-        b.disabled = disabled;
-      }
+      if (method === "accept") localAccept = null;
+      else rejecting.delete(id);
+      updateAcceptance();
+      renderProposalList();
     });
 }
 /** AIタブに未承認の提案を並べ、確認画面を閉じた後も反映・破棄できるようにする。 */
@@ -337,9 +350,10 @@ function renderProposalList(): void {
     show.className = "pg-primary";
     show.onclick = () => requestReview(proposal.id);
     const reject = document.createElement("button");
-    reject.textContent = "破棄";
+    reject.disabled = rejecting.has(proposal.id);
+    reject.textContent = reject.disabled ? "破棄中…" : "破棄";
     reject.dataset.proposal = proposal.id;
-    reject.onclick = () => decide("reject", proposal.id, reject);
+    reject.onclick = () => decide("reject", proposal.id);
     item.append(label, show, reject);
     list.append(item);
   }
@@ -524,6 +538,7 @@ window.addEventListener("message", (event) => {
     | Reply
     | Request
     | { kind: "state"; state: Snapshot }
+    | { kind: "accepting"; id: string | null }
     | { kind: "patch"; patch: DocumentPatch }
     | { kind: "file_state"; title: string; dirty: boolean }
     | { kind: "focus_canvas" }
@@ -538,7 +553,10 @@ window.addEventListener("message", (event) => {
         proposal: ProposalPreview;
         images: Record<string, number[]>;
       };
-  if (message.kind === "file_state") {
+  if (message.kind === "accepting") {
+    hostAccept = message.id;
+    updateAcceptance();
+  } else if (message.kind === "file_state") {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。
@@ -568,7 +586,7 @@ window.addEventListener("message", (event) => {
       proposals = proposals.filter((p) => p.id !== revises);
       unseen.delete(revises);
     }
-    if (!asked && (reviewing !== undefined || !ui.idle)) {
+    if ((accepting() && reviewing !== message.id) || (!asked && (reviewing !== undefined || !ui.idle))) {
       // A new proposal from the agent does not take over the view while the person works. It waits in the list.
       if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
       unseen.add(message.id);
@@ -651,20 +669,30 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   outlines.setAttribute("aria-pressed", String(outlineChanges));
   outlines.onclick = () => setOutlines(!outlineChanges);
   reviewHeader.append(outlines);
-  const buttons: [string, (button: HTMLButtonElement) => void, string?][] = [
-    ["提案を反映", (button) => decide("accept", id, button), "pg-primary"],
-    ["提案を破棄", (button) => decide("reject", id, button)],
-    ["あとで確認", closeReview],
-  ];
-  for (const [text, run, className] of buttons) {
+  const action = (run: () => void) => {
     const button = document.createElement("button");
-    button.textContent = text;
-    button.onclick = () => run(button);
-    if (text !== "あとで確認") button.dataset.proposal = id;
-    if (className) button.className = className;
-    button.disabled = text === "提案を反映" && !after;
+    button.onclick = run;
     reviewHeader.append(button);
+    return button;
+  };
+  const reviewedVersion = version;
+  const accept = action(() => decide("accept", id, reviewedVersion));
+  accept.className = "pg-primary";
+  accept.dataset.proposal = id;
+  const reject = action(() => decide("reject", id));
+  reject.dataset.proposal = id;
+  const later = action(closeReview);
+  later.textContent = "あとで確認";
+  function updateButtons(): void {
+    const busy = accepting() !== null || rejecting.has(id);
+    panel.setAttribute("aria-busy", String(busy));
+    accept.textContent = accepting() === id ? "反映中…" : "提案を反映";
+    reject.textContent = rejecting.has(id) ? "破棄中…" : "提案を破棄";
+    accept.disabled = busy || !after;
+    reject.disabled = busy;
+    later.disabled = busy;
   }
+  updateButtons();
   const sides: ReviewSide[] = after ? ["before", "after"] : ["before"];
   // Each deck is resolved once for all of its slides.
   const views = new Map<Deck, ReturnType<typeof drawing>>();
@@ -772,6 +800,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   }
   window.addEventListener("resize", layoutList);
   review = {
+    updateButtons,
     keep: () => ({ listScroll: focus ? listScroll : (document.scrollingElement?.scrollTop ?? 0), focus: focus?.state }),
     keydown: (event) => {
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;

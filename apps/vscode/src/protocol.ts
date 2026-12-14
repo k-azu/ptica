@@ -6,6 +6,7 @@ export interface DocumentPatch {
   images: Record<string, number[]>;
 }
 export interface Snapshot {
+  accepting?: string | null;
   extensions?: { id: string; version: number }[];
   title?: string;
   dirty?: boolean;

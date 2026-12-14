@@ -26,6 +26,7 @@ import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { checkHistoryDuringAccept } from "./accept-history.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
 import { checkConnectors } from "./connectors.ts";
@@ -651,6 +652,10 @@ export async function run(): Promise<void> {
       if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(frame, "実際のWebviewを操作する");
+    if (process.env.PTICA_TEST_ONLY === "accept-history") {
+      await checkHistoryDuringAccept(frame, doc, api, tool);
+      return;
+    }
     await checkInitialClipboard(frame, doc);
     if (process.env.PTICA_TEST_ONLY === "clipboard-initial") return;
     if (process.env.PTICA_TEST_ONLY === "clipboard") {
@@ -1151,8 +1156,9 @@ export async function run(): Promise<void> {
     assert.ok(autoText.type === "shape" && autoText.text?.autofit.kind === "resizeShape");
     await vscode.commands.executeCommand("undo");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0, "追加と自動調整は同じUndoに含める");
+    await checkHistoryDuringAccept(frame, doc, api, tool);
     initial = await tool("read_deck");
-    await tool("propose_edits", {
+    const tableProposal = await tool("propose_edits", {
       baseVersion: initial.version,
       label: "結合表",
       edits: [
@@ -1175,7 +1181,26 @@ export async function run(): Promise<void> {
     await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review.png") });
     await checkReviewFocus(frame, doc);
     console.log("VS Code: the review zooms into a slide, switches its sides and keeps them across document updates");
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
+    // The focus check changed the document and returned to the original content. Its old preview is still stale.
+    await assert.rejects(
+      api.viewRequest(doc.uri, "accept", { id: tableProposal.proposalId, reviewedVersion: initial.version }),
+      /Review the updated proposal/,
+    );
+    assert.equal(doc.deck.slides[0]!.elements.length, 0);
+    // Inspect the click in the same event loop turn, before even a synchronous host can reply.
+    const locked = await frame.getByRole("button", { name: "提案を反映", exact: true }).evaluate((button) => {
+      (button as HTMLButtonElement).click();
+      const actions = [...document.querySelectorAll<HTMLButtonElement>("#proposal header button:disabled")];
+      const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      document.dispatchEvent(escapeKey);
+      return {
+        labels: actions.map((action) => action.textContent),
+        inert: document.getElementById("app")!.inert,
+        escape: escapeKey.defaultPrevented,
+      };
+    });
+    assert.deepEqual(locked, { labels: ["反映中…", "提案を破棄", "あとで確認"], inert: true, escape: true });
+    await frame.waitForFunction(() => !document.getElementById("proposal") && !document.getElementById("app")!.inert);
     for (let i = 0; i < 50 && !parseDeck(doc.getText()).slides[0]!.elements.length; i++)
       await new Promise((resolve) => setTimeout(resolve, 100));
     const changed = parseDeck(doc.getText());
