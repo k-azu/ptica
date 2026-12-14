@@ -1,23 +1,36 @@
-// 利用者が画面で行う提案の反映・破棄。反映には時間がかかり、ボタンを連続して押したり、
-// 反映の途中で破棄を押したりしやすい。重なった依頼をまとめ、利用者の意図が満たされていれば誤りにしない。
 import type { ProposalStatus } from "@ptica/llm-tools";
 
 export type Decision = "accept" | "reject";
 
-/** 同じ提案への重なった依頼。同じ操作は処理中のものの完了を待ち、別の操作は前の処理が終わってから行う。 */
+/** One instance per document. A duplicate accept shares the result. Never queue a discard behind a failed accept. */
 export class ProposalDecisions {
-  readonly #running = new Map<string, { method: Decision; done: Promise<unknown> }>();
+  #running: { id: string; done: Promise<unknown> } | undefined;
+  readonly #changed: (id: string | null) => void;
+
+  constructor(changed: (id: string | null) => void = () => {}) {
+    this.#changed = changed;
+  }
+
+  get accepting(): string | null {
+    return this.#running?.id ?? null;
+  }
+
+  assertEditable(): void {
+    if (this.#running) throw new Error("A proposal is being applied. Wait for it to finish.");
+  }
 
   async run(id: string, method: Decision, task: () => Promise<unknown>): Promise<unknown> {
-    const running = this.#running.get(id);
-    if (running?.method === method) return running.done;
-    if (running) await running.done.catch(() => {});
-    const done = task();
-    this.#running.set(id, { method, done });
+    if (method === "accept" && this.#running?.id === id) return this.#running.done;
+    this.assertEditable();
+    if (method === "reject") return task();
+    const done = Promise.resolve().then(task);
+    this.#running = { id, done };
     try {
+      this.#changed(id);
       return await done;
     } finally {
-      if (this.#running.get(id)?.done === done) this.#running.delete(id);
+      this.#running = undefined;
+      this.#changed(null);
     }
   }
 }

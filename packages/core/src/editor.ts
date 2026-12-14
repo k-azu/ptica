@@ -57,6 +57,9 @@ export interface ChangeEvent {
   mergeKey?: string;
 }
 
+/** Receives the version and the document that a commit made (see Editor.accept). */
+type CommitCallback = (commit: { version: number; deck: Deck }) => void;
+
 export interface ProposalInput {
   /** 提案を作るときに見ていた版。 */
   baseVersion: number;
@@ -359,14 +362,21 @@ export class Editor {
   /** 操作をまとめて適用する。1つでも失敗するか、結果が検証を通らなければ何も変えない。 */
   transact(input: TransactionInput): TransactionResult {
     this.#assertOutsideHook();
+    return this.#transact(input);
+  }
+
+  /** transact, and onCommit between the commit and the notification of the listeners (see acceptWithCommit). */
+  #transact(input: TransactionInput, onCommit?: CommitCallback): TransactionResult {
     const invalid = validateOperations(input.operations, this.validation);
     if (invalid.length) return { ok: false, errors: invalid };
     input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
     const applied = this.#applyAll(this.#deck, input.operations, "edit");
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
-    if (sameJson(applied.deck, this.#deck))
+    if (sameJson(applied.deck, this.#deck)) {
+      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
+    }
     const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
     if (!result.ok) return result;
     const entry: HistoryEntry = {
@@ -387,7 +397,12 @@ export class Editor {
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
     }
     this.#redo = [];
-    this.#notify(result.event);
+    try {
+      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+    } finally {
+      // The document has changed, so the listeners hear of it even when onCommit fails.
+      this.#notify(result.event);
+    }
     return result.public;
   }
 
@@ -462,9 +477,30 @@ export class Editor {
     return freezeSnapshot({ ...base, operations: applied.committed.map((c) => c.op), preview: applied.deck, changes: applied.changes });
   }
 
-  /** 提案を確定する。提案の後にドキュメントが変わっていれば、載せ直し直してから確定する。 */
+  #accepting: { proposal: Proposal; onCommit: CommitCallback } | undefined;
+
+  /**
+   * Accept through the editor's usual override, recording this commit before notifying listeners.
+   * Overrides must delegate to super.accept with the same proposal. A no-op reports the current version.
+   */
+  acceptWithCommit(proposal: Proposal, onCommit: CommitCallback): TransactionResult {
+    const previous = this.#accepting;
+    this.#accepting = { proposal, onCommit };
+    try {
+      const result = this.accept(proposal);
+      if (result.ok && this.#accepting) throw new Error("Editor.accept did not delegate to super.accept with the same proposal.");
+      return result;
+    } finally {
+      this.#accepting = previous;
+    }
+  }
+
+  /** Commit a proposal, rebasing it first if the document changed. */
   accept(proposal: Proposal): TransactionResult {
     this.#assertOutsideHook();
+    // Consume the callback before a listener can accept the same proposal again.
+    const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
+    if (onCommit) this.#accepting = undefined;
     const current = proposal.version === this.#version ? proposal : this.propose(proposal.input);
     if (!current.operations) {
       const errors: Diagnostic[] = [
@@ -478,11 +514,14 @@ export class Editor {
       ];
       return { ok: false, errors };
     }
-    return this.transact({
-      operations: current.operations,
-      origin: proposal.input.origin ?? "llm",
-      ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
-    });
+    return this.#transact(
+      {
+        operations: current.operations,
+        origin: proposal.input.origin ?? "llm",
+        ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
+      },
+      onCommit,
+    );
   }
 
   /**

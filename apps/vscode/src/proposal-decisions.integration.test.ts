@@ -47,15 +47,32 @@ it("同じ提案への反映が重なっても1回だけ反映し、反映済み
   expect(writes()).toBe(1);
 });
 
-it("反映の途中の破棄は反映の完了を待ち、反映済みであることを利用者向けの文言で返す", async () => {
-  const { propose, decide } = setup();
+it("refuses other decisions during acceptance and leaves other documents editable", async () => {
+  const { propose, decide, session } = setup();
   const id = propose("a");
+  const other = propose("b");
   const accepted = decide(id, "accept");
-  const rejected = decide(id, "reject");
-  await expect(accepted).resolves.toBe(true);
-  await expect(rejected).rejects.toThrow("Proposal already applied");
-  // AI向けの案内（read_deckやbaseVersion）は利用者に見せない。
-  await expect(rejected).rejects.not.toThrow(/read_deck|baseVersion|proposal-/u);
+  await expect(decide(id, "reject")).rejects.toThrow("being applied");
+  await expect(decide(other, "accept")).rejects.toThrow("being applied");
+  await expect(decide(other, "reject")).rejects.toThrow("being applied");
+  expect(() => new ProposalDecisions().assertEditable()).not.toThrow();
+  await accepted;
+  expect(session.tools.proposalStatus(id).status).toBe("accepted");
+  await expect(decide(other, "reject")).resolves.toBe(true);
+});
+
+it("unlocks after a failed accept without executing a discard requested during the write", async () => {
+  const events: (string | null)[] = [];
+  const decisions = new ProposalDecisions((id) => events.push(id));
+  const accepted = decisions.run("p", "accept", async () => {
+    throw new Error("Write failed");
+  });
+  expect(() => decisions.assertEditable()).toThrow("being applied");
+  const discarded = decisions.run("p", "reject", async () => events.push("discard"));
+  await expect(discarded).rejects.toThrow("being applied");
+  await expect(accepted).rejects.toThrow("Write failed");
+  expect(events).toEqual(["p", null]);
+  expect(() => decisions.assertEditable()).not.toThrow();
 });
 
 it("使えない提案の反映は理由を利用者向けに返し、破棄済み・競合した提案の破棄は誤りにしない", async () => {

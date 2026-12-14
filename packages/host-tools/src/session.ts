@@ -9,7 +9,7 @@ import {
   type Slide,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { createDeckTools, type DeckTools, type ToolResult } from "@ptica/llm-tools";
+import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError, toolResultError } from "./tool-error.ts";
 
@@ -35,7 +35,9 @@ export class DocumentSession {
    * is its own copy, which shares the unchanged slides with later versions. The host does not change these decks.
    */
   readonly #checked = new WeakMap<Deck, Deck>();
+  readonly #host: HostDeckTools;
   #locked = false;
+  #recovery: { error: ToolError; proposal: Proposal; acceptance?: ProposalAcceptance } | undefined;
   readonly #prepared = new WeakMap<
     Proposal,
     { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; result: Promise<Proposal> }
@@ -43,8 +45,10 @@ export class DocumentSession {
   /**
    * Write an accepted change through the host. `change.mergeKey` is the key that `apply` was given: the host, which keeps
    * the undo history, merges consecutive changes with the same key into one step, as the Editor's history does.
+   * After any wait, check isCurrent immediately before writing. Use a conditional write for external storage.
+   * Return false if nothing was written. After resync-required, ingest the authoritative document before retrying.
    */
-  readonly write: (deck: Deck, change: { mergeKey?: string }) => Promise<boolean>;
+  readonly write: (deck: Deck, change: { mergeKey?: string }, isCurrent: () => boolean) => Promise<boolean>;
   /**
    * `sdk` gives the extensions of the document. `acceptAsset` tells which images a proposal may add, those that the
    * host has read; without it, a proposal adds none. A host with several documents passes `proposalId` to give
@@ -53,17 +57,19 @@ export class DocumentSession {
   constructor(
     sdk: SlideSdk,
     deck: Deck,
-    write: (deck: Deck, change: { mergeKey?: string }) => Promise<boolean>,
+    write: DocumentSession["write"],
     options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
   ) {
     this.write = write;
     this.sdk = sdk;
     this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
-    this.tools = createDeckTools(this.editor, {
+    // Accepting goes through accept, which writes through the host first. The tools refuse an accept of their own.
+    this.#host = createHostDeckTools(this.editor, {
       ...(options.acceptAsset ? { acceptAsset: options.acceptAsset } : {}),
       ...(options.proposalId ? { proposalId: options.proposalId } : {}),
     });
+    this.tools = this.#host.tools;
   }
   /**
    * Bring the Editor to a document changed outside it, such as by the host's undo or a read of the file. The
@@ -73,6 +79,19 @@ export class DocumentSession {
    * comparing them takes no time.
    */
   ingest(deck: Deck): readonly Operation[] {
+    const operations = this.restore(deck);
+    const recovery = this.#recovery;
+    if (recovery) {
+      this.#recovery = undefined;
+      try {
+        recovery.acceptance?.reconcile(recovery.proposal);
+      } finally {
+        recovery.acceptance?.release();
+      }
+    }
+    return operations;
+  }
+  private restore(deck: Deck): readonly Operation[] {
     const checked = this.#checked.get(deck);
     if (!checked) {
       const errors = validateDeck(deck).filter((d) => d.severity === "error");
@@ -100,7 +119,7 @@ export class DocumentSession {
   async apply(operations: Operation[], baseVersion: number, options: { mergeKey?: string } = {}): Promise<void> {
     if (baseVersion !== this.editor.version) throw new Error("The document changed. Retry with the current view.");
     const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
-    await this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }), change);
+    await this.exclusive(() => this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }), change));
   }
   execute(name: string, args: unknown): ToolResult {
     return this.tools.execute(name, args);
@@ -108,7 +127,7 @@ export class DocumentSession {
   proposal(id: string): Proposal {
     const pending = this.tools.pending().find((p) => p.id === id);
     if (!pending) throw this.proposalError(id);
-    return pending.proposal.version === this.editor.version ? pending.proposal : this.editor.propose(pending.proposal.input);
+    return this.tools.proposal(id);
   }
   async prepareProposal(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
     const source = this.tools.pending().find((p) => p.id === id)?.proposal;
@@ -126,34 +145,38 @@ export class DocumentSession {
     }
   }
   private async prepare(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
-    let proposal = this.proposal(id);
+    const proposal = this.proposal(id);
     if (!proposal.operations || !proposal.preview) throw this.proposalError(id);
     const version = this.editor.version;
     if (prepare) {
       const extra = await prepare(proposal);
       if (version !== this.editor.version)
         throw toolError("stale-measurement", "The document changed during measurement. Review the proposal again.");
-      if (extra.length)
-        proposal = this.editor.propose({
-          baseVersion: version,
-          operations: [...proposal.operations, ...extra],
-          origin: "llm",
-          label: proposal.input.label ?? "AI proposal",
-        });
+      if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
+      return this.#host.prepare(id, extra);
     }
     return proposal;
   }
-  /**
-   * Write the proposal through the host and commit it. From the start until the end, a revision or a discard of the
-   * proposal is refused, so a change during measurement or writing cannot leave its status and the document apart.
-   */
+  /** Reserve the document from measurement through the host write and Editor commit. External updates still enter via ingest. */
   async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<void> {
-    const release = this.tools.hold(id);
+    if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
+    await this.exclusive(async () => {
+      const acceptance = this.#host.beginAccept(id);
+      try {
+        await this.commit(await this.prepareProposal(id, prepare), {}, acceptance);
+      } finally {
+        if (this.#recovery?.acceptance !== acceptance) acceptance.release();
+      }
+    });
+  }
+  private async exclusive(run: () => Promise<void>): Promise<void> {
+    if (this.#recovery) throw this.#recovery.error;
+    if (this.#locked) throw toolError("document-busy", "A document change is already being applied.");
+    this.#locked = true;
     try {
-      await this.commit(await this.prepareProposal(id, prepare));
-      this.tools.settle(id, "accepted");
+      await run();
     } finally {
-      release();
+      this.#locked = false;
     }
   }
   /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
@@ -161,23 +184,36 @@ export class DocumentSession {
     const error = toolResultError(this.tools.proposalError(id).content);
     return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
   }
-  private async commit(proposal: Proposal, change: { mergeKey?: string } = {}): Promise<void> {
-    if (this.#locked) throw new Error("Applying document changes.");
-    if (proposal.version !== this.editor.version) throw new Error("The document changed. Review the proposal again.");
+  private async commit(proposal: Proposal, change: { mergeKey?: string }, acceptance?: ProposalAcceptance): Promise<void> {
+    const isCurrent = () => this.editor.version === proposal.version;
+    if (!isCurrent()) throw toolError("stale-write", "The document changed. Review the proposal again.");
     if (!proposal.preview || !proposal.operations)
       throw new Error([...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
-    this.#locked = true;
-    const version = this.editor.version;
+    this.#writing = proposal.preview;
+    this.#checked.set(proposal.preview, proposal.preview);
     try {
-      this.#writing = proposal.preview;
-      this.#checked.set(proposal.preview, proposal.preview);
-      if (!(await this.write(proposal.preview, change))) throw new Error("Could not write the document.");
-      if (this.editor.version !== version) throw new Error("Another change occurred during the write.");
-      const result = this.editor.accept(proposal);
-      if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+      if (!(await this.write(proposal.preview, change, isCurrent))) {
+        if (!isCurrent()) throw toolError("stale-write", "The document changed before the host could write it.");
+        throw new Error("Could not write the document.");
+      }
+      // A confirmed write cannot be rolled back here. Keep its proposal reserved until the host reloads its document.
+      try {
+        if (!isCurrent()) throw new Error("Another change occurred during the write.");
+        const result = acceptance ? acceptance.commit(proposal) : this.editor.accept(proposal);
+        if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+      } catch (cause) {
+        const error = toolError(
+          "resync-required",
+          "The host wrote the document but the Editor could not commit it. Reload the host document.",
+          {
+            reason: cause instanceof Error ? cause.message : String(cause),
+          },
+        );
+        this.#recovery = { error, proposal, ...(acceptance ? { acceptance } : {}) };
+        throw error;
+      }
     } finally {
       this.#writing = null;
-      this.#locked = false;
     }
   }
 }

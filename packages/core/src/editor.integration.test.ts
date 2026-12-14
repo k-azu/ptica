@@ -660,6 +660,50 @@ describe("4. change notifications", () => {
     expect(seen).toEqual([true, false]);
   });
 
+  it("reports the commit of an accepted proposal before the listeners, who may change the document again", () => {
+    const editor = new Editor(deckOf(createShape("a", "rect", createFrame(0, 0, 1, 1))));
+    const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name: "x" } }] });
+    const order: string[] = [];
+    editor.subscribe((event) => {
+      order.push(`listener ${event.version}`);
+      if (event.version === 1) editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "y" } }] });
+    });
+    let committed: { version: number; deck: Deck } | undefined;
+    const result = editor.acceptWithCommit(proposal, (commit) => {
+      order.push(`commit ${commit.version}`);
+      committed = commit;
+    });
+    expect(result).toMatchObject({ ok: true, version: 1 });
+    expect(order).toEqual(["commit 1", "listener 1", "listener 2"]);
+    expect((locateElement(committed!.deck, "a")!.element as ShapeElement).name).toBe("x");
+    expect((locateElement(editor.deck, "a")!.element as ShapeElement).name).toBe("y");
+  });
+
+  it("reports an accepted proposal that changes nothing with the current version and document", () => {
+    const editor = new Editor(deckOf(createShape("a", "rect", createFrame(0, 0, 1, 1))));
+    const name = (locateElement(editor.deck, "a")!.element as ShapeElement).name;
+    const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name } }] });
+    const commits: { version: number; deck: Deck }[] = [];
+    expect(editor.acceptWithCommit(proposal, (commit) => commits.push(commit))).toMatchObject({ ok: true, version: 0 });
+    expect(commits).toEqual([{ version: 0, deck: editor.deck }]);
+    expect(commits[0]!.deck).toBe(editor.deck);
+  });
+
+  it("refuses an edit from onCommit, and still tells the listeners about the commit", () => {
+    const editor = new Editor(deckOf(createShape("a", "rect", createFrame(0, 0, 1, 1))));
+    const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name: "x" } }] });
+    const versions: number[] = [];
+    editor.subscribe((event) => versions.push(event.version));
+    expect(() =>
+      editor.acceptWithCommit(
+        proposal,
+        () => void editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "y" } }] }),
+      ),
+    ).toThrow(/reenter/);
+    expect(versions).toEqual([1]);
+    expect((locateElement(editor.deck, "a")!.element as ShapeElement).name).toBe("x");
+  });
+
   it("reports listener errors and continues notification, undo and redo", () => {
     const onListenerError = vi.fn();
     const editor = new Editor(deckOf(createShape("a", "rect", createFrame(0, 0, 1, 1))), { onListenerError });

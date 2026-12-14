@@ -52,6 +52,7 @@ export interface ProposalSession<D extends Deck = Deck> {
   subscribe(listener: (event: ProposalSessionEvent) => void): () => void;
 }
 
+/** The options of the tools, except those the session sets. The session accepts proposals itself, so the host does not write them. */
 export interface ProposalSessionOptions<D extends Deck = Deck>
   extends Omit<DeckToolsOptions, "measureText" | "onProposal" | "onProposalClosed"> {
   /** The host's Editor, if it uses its own. It receives the documents given to the session's createEditor. */
