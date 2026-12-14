@@ -669,11 +669,9 @@ describe("4. change notifications", () => {
       if (event.version === 1) editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "y" } }] });
     });
     let committed: { version: number; deck: Deck } | undefined;
-    const result = editor.accept(proposal, {
-      onCommit: (commit) => {
-        order.push(`commit ${commit.version}`);
-        committed = commit;
-      },
+    const result = editor.acceptWithCommit(proposal, (commit) => {
+      order.push(`commit ${commit.version}`);
+      committed = commit;
     });
     expect(result).toMatchObject({ ok: true, version: 1 });
     expect(order).toEqual(["commit 1", "listener 1", "listener 2"]);
@@ -686,7 +684,7 @@ describe("4. change notifications", () => {
     const name = (locateElement(editor.deck, "a")!.element as ShapeElement).name;
     const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name } }] });
     const commits: { version: number; deck: Deck }[] = [];
-    expect(editor.accept(proposal, { onCommit: (commit) => commits.push(commit) })).toMatchObject({ ok: true, version: 0 });
+    expect(editor.acceptWithCommit(proposal, (commit) => commits.push(commit))).toMatchObject({ ok: true, version: 0 });
     expect(commits).toEqual([{ version: 0, deck: editor.deck }]);
     expect(commits[0]!.deck).toBe(editor.deck);
   });
@@ -697,9 +695,10 @@ describe("4. change notifications", () => {
     const versions: number[] = [];
     editor.subscribe((event) => versions.push(event.version));
     expect(() =>
-      editor.accept(proposal, {
-        onCommit: () => void editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "y" } }] }),
-      }),
+      editor.acceptWithCommit(
+        proposal,
+        () => void editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { name: "y" } }] }),
+      ),
     ).toThrow(/reenter/);
     expect(versions).toEqual([1]);
     expect((locateElement(editor.deck, "a")!.element as ShapeElement).name).toBe("x");

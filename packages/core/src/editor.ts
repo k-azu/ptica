@@ -365,7 +365,7 @@ export class Editor {
     return this.#transact(input);
   }
 
-  /** transact, and onCommit between the commit and the notification of the listeners (see accept). */
+  /** transact, and onCommit between the commit and the notification of the listeners (see acceptWithCommit). */
   #transact(input: TransactionInput, onCommit?: CommitCallback): TransactionResult {
     const invalid = validateOperations(input.operations, this.validation);
     if (invalid.length) return { ok: false, errors: invalid };
@@ -477,14 +477,30 @@ export class Editor {
     return freezeSnapshot({ ...base, operations: applied.committed.map((c) => c.op), preview: applied.deck, changes: applied.changes });
   }
 
+  #accepting: { proposal: Proposal; onCommit: CommitCallback } | undefined;
+
   /**
-   * Commit a proposal. When the document changed after the proposal was made, the proposal is rebased first.
-   * `onCommit` receives the version and the document of this commit before the listeners hear of it, so that a caller
-   * can record them even when a listener changes the document again. A proposal that changes nothing reports the
-   * current version and document. `onCommit` cannot change the editor.
+   * Accept through the editor's usual override, recording this commit before notifying listeners.
+   * Overrides must delegate to super.accept with the same proposal. A no-op reports the current version.
    */
-  accept(proposal: Proposal, options: { onCommit?: (commit: { version: number; deck: Deck }) => void } = {}): TransactionResult {
+  acceptWithCommit(proposal: Proposal, onCommit: CommitCallback): TransactionResult {
+    const previous = this.#accepting;
+    this.#accepting = { proposal, onCommit };
+    try {
+      const result = this.accept(proposal);
+      if (result.ok && this.#accepting) throw new Error("Editor.accept did not delegate to super.accept with the same proposal.");
+      return result;
+    } finally {
+      this.#accepting = previous;
+    }
+  }
+
+  /** Commit a proposal, rebasing it first if the document changed. */
+  accept(proposal: Proposal): TransactionResult {
     this.#assertOutsideHook();
+    // Consume the callback before a listener can accept the same proposal again.
+    const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
+    if (onCommit) this.#accepting = undefined;
     const current = proposal.version === this.#version ? proposal : this.propose(proposal.input);
     if (!current.operations) {
       const errors: Diagnostic[] = [
@@ -504,7 +520,7 @@ export class Editor {
         origin: proposal.input.origin ?? "llm",
         ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
       },
-      options.onCommit,
+      onCommit,
     );
   }
 

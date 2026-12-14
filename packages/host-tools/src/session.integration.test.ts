@@ -633,6 +633,81 @@ describe("accepting through the host", () => {
   }
   const notes = (deck: { slides: { notes?: string }[] }, index: number) => deck.slides[index]!.notes ?? "";
 
+  it("blocks edits and other accepts during measurement, then unlocks after a failure", async () => {
+    const write = vi.fn(async () => true);
+    const session = new DocumentSession(sdk, notesDeck(), write);
+    const id = proposeNotes(session);
+    const other = proposeNotes(session);
+    expect(session.tools).not.toHaveProperty("beginAccept");
+    const measurement = deferred<void>();
+    const accepting = session.accept(id, async () => {
+      await measurement.promise;
+      throw new Error("Measurement failed");
+    });
+    await expect(session.apply([], 0)).rejects.toThrow("being applied");
+    await expect(session.accept(other)).rejects.toThrow("being applied");
+    expect(write).not.toHaveBeenCalled();
+    measurement.resolve();
+    await expect(accepting).rejects.toThrow("Measurement failed");
+    await session.accept(other);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a host refuse a stale write without losing an external edit", async () => {
+    const external = notesDeck();
+    external.slides[1]!.notes = "human";
+    let first = true;
+    const session = new DocumentSession(sdk, notesDeck(), async (_deck, _change, isCurrent) => {
+      if (first) {
+        first = false;
+        session.ingest(external);
+      }
+      return isCurrent();
+    });
+    const id = proposeNotes(session);
+    await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "stale-write" } });
+    expect(notes(session.editor.deck, 1)).toBe("human");
+    await session.accept(id);
+    expect(notes(session.editor.deck, 0)).toBe("agent");
+    expect(notes(session.editor.deck, 1)).toBe("human");
+  });
+
+  it("requires the authoritative host document after a successful stale write", async () => {
+    const external = notesDeck();
+    external.slides[1]!.notes = "human";
+    const write = vi.fn(async () => {
+      session.ingest(external);
+      return true;
+    });
+    const session = new DocumentSession(sdk, notesDeck(), write);
+    const id = proposeNotes(session);
+    const failure = { body: { code: "resync-required" } };
+    await expect(session.accept(id)).rejects.toMatchObject(failure);
+    await expect(session.accept(id)).rejects.toMatchObject(failure);
+    await expect(session.apply([], 1)).rejects.toMatchObject(failure);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(notes(session.editor.deck, 1)).toBe("human");
+    session.ingest(external);
+    await session.accept(id);
+    expect(notes(session.editor.deck, 0)).toBe("agent");
+    expect(notes(session.editor.deck, 1)).toBe("human");
+  });
+
+  it("recognizes an already written proposal on resync without applying it twice", async () => {
+    const write = vi.fn(async (_deck: ReturnType<typeof notesDeck>) => true);
+    const session = new DocumentSession(sdk, notesDeck(), write);
+    const id = proposeNotes(session);
+    vi.spyOn(session.editor, "accept").mockImplementationOnce(() => {
+      throw new Error("Commit failed");
+    });
+    await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "resync-required", reason: "Commit failed" } });
+    expect(() => session.tools.reject(id)).toThrow("being applied");
+    session.ingest(write.mock.calls[0]![0]);
+    expect(session.tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
+    await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "proposal-accepted" } });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a direct accept while the host writes, and a failed write changes neither document", async () => {
     for (const direct of [false, true]) {
       const host = notesDeck();

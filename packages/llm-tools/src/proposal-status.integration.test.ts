@@ -9,7 +9,7 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
-import { createDeckTools, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
+import { createDeckTools, createHostDeckTools, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
 
 function setup() {
   const deck = createEmptyDeck();
@@ -74,14 +74,16 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
 });
 
 /** Slides A and B with empty notes, tools that record each closed proposal, and a proposal that writes "agent" in A's notes. */
-function notesSetup() {
+function notesSetup(hostWrites = false) {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("A"), createSlide("B"));
   const editor = new Editor(deck);
   const closed: string[] = [];
-  const tools = createDeckTools(editor, { onProposalClosed: (id, status) => closed.push(`${id}:${status.status}`) });
+  const onProposalClosed = (id: string, status: { status: string }) => closed.push(`${id}:${status.status}`);
+  const host = createHostDeckTools(editor, { onProposalClosed });
+  const tools = hostWrites ? host.tools : createDeckTools(editor, { onProposalClosed });
   const id = proposeNotes(tools, 0, "agent");
-  return { editor, tools, closed, id };
+  return { editor, tools, closed, id, host };
 }
 function proposeNotes(tools: ReturnType<typeof createDeckTools>, baseVersion: number, notes: string, proposalId?: string): string {
   const result = tools.execute("propose_edits", {
@@ -152,12 +154,31 @@ it("closes each proposal once, with its final status", () => {
   expect(tools.proposalStatus(revision)).toEqual({ status: "pending", version: 1 });
 });
 
+it("records the commit through an Editor override that forwards only the proposal", () => {
+  const calls = vi.fn();
+  class CustomEditor extends Editor {
+    override accept(proposal: Parameters<Editor["accept"]>[0]) {
+      calls();
+      return super.accept(proposal);
+    }
+  }
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("A"));
+  const closed = vi.fn();
+  const tools = createDeckTools(new CustomEditor(deck), { onProposalClosed: closed });
+  const id = proposeNotes(tools, 0, "agent");
+  expect(tools.accept(id)).toEqual({ ok: true });
+  expect(calls).toHaveBeenCalledOnce();
+  expect(closed).toHaveBeenCalledExactlyOnceWith(id, { status: "accepted", version: 1 });
+});
+
 it("records a proposal that a host accepts through beginAccept", () => {
-  const { editor, tools, closed, id } = notesSetup();
-  const acceptance = tools.beginAccept(id);
-  expect(() => tools.beginAccept(id)).toThrow("being applied");
+  const { editor, tools, closed, id, host } = notesSetup(true);
+  const proposal = tools.proposal(id);
+  const acceptance = host.beginAccept(id);
+  expect(() => host.beginAccept(id)).toThrow("being applied");
   expect(() => tools.reject(id)).toThrow("being applied");
-  expect(tools.accept(id)).toMatchObject({ ok: false, errors: [{ code: "proposal-busy" }] });
+  expect(tools.accept(id)).toMatchObject({ ok: false, errors: [{ code: "accept-through-host" }] });
   const revision = tools.execute("propose_edits", {
     baseVersion: 0,
     proposalId: id,
@@ -173,32 +194,51 @@ it("records a proposal that a host accepts through beginAccept", () => {
   expect(notes(editor, 0)).toBe("agent");
   expect(tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
   expect(closed).toEqual([`${id}:accepted`]);
-  expect(() => acceptance.commit(tools.proposal(id))).toThrow();
-  expect(() => tools.beginAccept(id)).toThrow("accepted");
+  expect(() => acceptance.commit(proposal)).toThrow("has ended");
+  expect(() => host.beginAccept(id)).toThrow("accepted");
 });
 
 it("makes a proposal pending again when a host ends an acceptance without committing it", () => {
-  const { editor, tools, closed, id } = notesSetup();
-  tools.beginAccept(id).release();
+  const { editor, tools, closed, id, host } = notesSetup(true);
+  host.beginAccept(id).release();
   expect(editor.version).toBe(0);
   expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 0 });
   expect(closed).toEqual([]);
-  expect(tools.accept(id)).toEqual({ ok: true });
+  const retry = host.beginAccept(id);
+  expect(retry.commit(tools.proposal(id))).toEqual({ ok: true });
+  retry.release();
 });
 
 it("refuses an accept that does not go through the host when the host writes accepted proposals", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("A"));
   const editor = new Editor(deck);
-  const tools = createDeckTools(editor, { hostWrites: true });
+  const host = createHostDeckTools(editor);
+  const { tools } = host;
   const id = proposeNotes(tools, 0, "agent");
   expect(tools.accept(id)).toMatchObject({ ok: false, errors: [{ code: "accept-through-host" }] });
   expect(editor.version).toBe(0);
   expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 0 });
-  const acceptance = tools.beginAccept(id);
+  const acceptance = host.beginAccept(id);
   expect(acceptance.commit(tools.proposal(id))).toEqual({ ok: true });
   acceptance.release();
   expect(tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
+});
+
+it("refuses other proposals and their measured previews before recording the intended proposal", () => {
+  const { editor, tools, id, host } = notesSetup(true);
+  const other = proposeNotes(tools, 0, "other");
+  const extra = [{ type: "setSlideProps" as const, slideId: "B", props: { notes: "measured" } }];
+  const acceptance = host.beginAccept(id);
+  for (const proposal of [tools.proposal(other), host.prepare(other, extra)]) {
+    expect(acceptance.commit(proposal)).toMatchObject({ ok: false, errors: [{ code: "proposal-mismatch" }] });
+  }
+  expect(editor.version).toBe(0);
+  expect(acceptance.commit(host.prepare(id, extra))).toEqual({ ok: true });
+  acceptance.release();
+  expect(notes(editor, 0)).toBe("agent");
+  expect(notes(editor, 1)).toBe("measured");
+  expect(tools.proposalStatus(id).status).toBe("accepted");
 });
 
 it("概要に未承認提案の状態を返し、載せ直せる提案は最新の版で読める", () => {

@@ -73,7 +73,15 @@ import {
   upsertSlideMaster,
   validateOperations,
 } from "@ptica/core/app-api";
-import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeChanges, tableCellsInRange } from "@ptica/core/engine";
+import {
+  attachedFrame,
+  deriveTextBoxLayout,
+  emptyChanges,
+  imageSource,
+  mergeChanges,
+  sameJson,
+  tableCellsInRange,
+} from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
 import { type Static, type TSchema, Type } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
@@ -96,9 +104,9 @@ export interface ToolResult {
 }
 
 export interface PendingProposal {
-  id: string;
-  label: string;
-  proposal: Proposal;
+  readonly id: string;
+  readonly label: string;
+  readonly proposal: Proposal;
 }
 
 /**
@@ -130,11 +138,6 @@ export interface DeckToolsOptions {
    * Editor has told its listeners about the change.
    */
   onProposalClosed?: (id: string, status: ClosedProposalStatus) => void;
-  /**
-   * The host writes each accepted proposal before the Editor changes, as DocumentSession does. Then accept fails with
-   * accept-through-host, and the host accepts proposals with beginAccept.
-   */
-  hostWrites?: boolean;
   /** 保持する読み取り時の文書の数。これより古い版をもとにした提案は、読み直しを求める。 */
   snapshotLimit?: number;
   /** 対応フォントの一覧と、文書を開くと想定するPowerPointの環境。省略時は標準の一覧。 */
@@ -173,18 +176,11 @@ export interface DeckTools {
   proposal(id: string): Proposal;
   /**
    * Accept a pending proposal and commit it to the Editor. When the document changed since the proposal was made, it is
-   * rebased first. Fails with proposal-busy while the host is accepting it (see beginAccept), and with
-   * accept-through-host when the tools were created with hostWrites.
+   * rebased first. Tools from createHostDeckTools refuse direct acceptance with accept-through-host.
    */
   accept(id: string): AcceptResult;
   /** Discard a pending proposal. Throws while the host is accepting it. A proposal that was already decided stays as it is. */
   reject(id: string): void;
-  /**
-   * Start accepting a pending proposal that the host writes before the Editor changes. Until release, another accept,
-   * a revision or a discard of the proposal is refused (proposal-busy), so the proposal the host writes is the one the
-   * user accepted. Throws when the proposal is not pending or is being accepted.
-   */
-  beginAccept(id: string): ProposalAcceptance;
   /** 提案の状態。終わった提案は直近の一定数だけ理由を覚える。 */
   proposalStatus(id: string): ProposalStatus;
   /** 状態に応じた、LLM 向けのエラー（`code` と `proposal` を含む）。 */
@@ -203,13 +199,24 @@ export interface DeckTools {
 
 export type AcceptResult = { ok: true } | { ok: false; errors: Diagnostic[] };
 
-/** An accept that a host started with DeckTools.beginAccept. */
+/** Keep the host controls private and expose only tools to clients. */
+export interface HostDeckTools {
+  readonly tools: DeckTools;
+  /** Append measurement operations to this proposal on its current version. */
+  prepare(id: string, extra: Operation[]): Proposal;
+  /** Prevent rejection and revision until the host finishes writing. Always release in a finally block. */
+  beginAccept(id: string): ProposalAcceptance;
+}
+
+/** Only this proposal or a preview prepared for it on the same version can be committed. */
 export interface ProposalAcceptance {
   /**
    * Commit the proposal that the host prepared from the pending one, such as after measuring it, and record the
    * proposal accepted with the version and the document of this commit, even if a listener changes the document again.
    */
   commit(proposal: Proposal): AcceptResult;
+  /** After a failed commit, close the proposal only if the reloaded document matches the written preview. */
+  reconcile(proposal: Proposal): void;
   /** End the accept. Without a commit that succeeded, the proposal is pending again. Calling it again does nothing. */
   release(): void;
 }
@@ -235,6 +242,15 @@ const ProposeShape = Type.Object(
 );
 
 export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}): DeckTools {
+  return buildDeckTools(editor, options, false).tools;
+}
+
+/** Create tools for a host that writes the prepared preview before committing the proposal. */
+export function createHostDeckTools(editor: Editor, options: DeckToolsOptions = {}): HostDeckTools {
+  return buildDeckTools(editor, options, true);
+}
+
+function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: boolean): HostDeckTools {
   // Building the JSON Schemas of the tools takes tens of milliseconds, and hosts that only execute tools never need
   // them. Build them on first use and keep returning the same array.
   let built: ReturnType<typeof toolDefinitions> | undefined;
@@ -614,7 +630,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       });
     }
     if (proposal.errors.length) return fail("invalid-document", "Cannot apply the proposal.", { diagnostics: proposal.errors });
-    const pending: PendingProposal = { id: options.proposalId?.() ?? `p${nextId++}`, label, proposal };
+    const pending: PendingProposal = Object.freeze({ id: options.proposalId?.() ?? `p${nextId++}`, label, proposal });
     if (proposalId !== undefined) close(proposalId, { status: "replaced", replacedBy: pending.id });
     proposals.set(pending.id, pending);
     options.onProposal?.(pending);
@@ -726,23 +742,42 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     const body = JSON.parse(error.content) as { code: string; error: string };
     return refused(body.code, body.error);
   };
+  const sources = new WeakMap<Proposal, Proposal>();
+  function prepare(id: string, extra: Operation[]): Proposal {
+    const source = tools.proposal(id);
+    if (!extra.length || !source.operations) return source;
+    const proposal = editor.propose({
+      baseVersion: source.version,
+      operations: [...source.operations, ...extra],
+      origin: "llm",
+      label: source.input.label ?? "AI proposal",
+    });
+    sources.set(proposal, source);
+    return proposal;
+  }
   function beginAccept(id: string): ProposalAcceptance {
-    if (!proposals.has(id)) throw new Error((JSON.parse(proposalError(id).content) as { error: string }).error);
+    const source = tools.proposal(id);
     assertNotApplying(id);
     applying.add(id);
     let ended = false;
+    const belongs = (proposal: Proposal) => proposal === source || sources.get(proposal) === source;
     return {
+      reconcile(proposal) {
+        if (ended || !belongs(proposal) || !proposal.preview || !sameJson(editor.deck, proposal.preview)) return;
+        const status = { status: "accepted", version: editor.version } as const;
+        if (record(id, status, editor.deck)) options.onProposalClosed?.(id, status);
+      },
       commit(proposal) {
         if (ended) throw new Error(`The accept of proposal ${id} has ended.`);
         if (!proposals.has(id)) return refusedBy(proposalError(id));
+        if (!belongs(proposal)) return refused("proposal-mismatch", "The prepared proposal does not belong to this acceptance.");
+        if (editor.version !== source.version) return refused("stale-proposal", "The document changed during acceptance.");
         let status: ClosedStatus | undefined;
         // Record the proposal before the Editor's listeners hear of the change: they see it accepted, at the version of
         // this commit, even when one of them changes the document again.
-        const result = editor.accept(proposal, {
-          onCommit: ({ version, deck }) => {
-            status = { status: "accepted", version };
-            record(id, status, deck);
-          },
+        const result = editor.acceptWithCommit(proposal, ({ version, deck }) => {
+          status = { status: "accepted", version };
+          record(id, status, deck);
         });
         if (!result.ok) return { ok: false, errors: result.errors };
         if (status) options.onProposalClosed?.(id, status);
@@ -755,7 +790,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       },
     };
   }
-  return {
+  const tools: DeckTools = {
     get definitions() {
       return definitions();
     },
@@ -802,14 +837,14 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       return current(pending);
     },
     accept(id) {
-      if (options.hostWrites)
+      if (hostWrites)
         return refused("accept-through-host", `Accept proposal ${id} through the host, which writes it before the editor changes.`);
       const pending = proposals.get(id);
       if (!pending) return refusedBy(proposalError(id));
       if (applying.has(id)) return refusedBy(busy(id));
       const acceptance = beginAccept(id);
       try {
-        return acceptance.commit(pending.proposal);
+        return acceptance.commit(current(pending));
       } finally {
         acceptance.release();
       }
@@ -819,12 +854,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       assertNotApplying(id);
       close(id, { status: "rejected" });
     },
-    beginAccept,
     proposalStatus,
     proposalError,
     latestProposal,
     proposalTarget: (id) => proposalTarget(id),
   };
+  return { tools, prepare, beginAccept };
 }
 
 /** 入力がスキーマに合わなければ診断を返す。 */
