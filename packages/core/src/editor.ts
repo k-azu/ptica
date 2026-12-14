@@ -57,6 +57,9 @@ export interface ChangeEvent {
   mergeKey?: string;
 }
 
+/** Receives the version and the document that a commit made (see Editor.accept). */
+type CommitCallback = (commit: { version: number; deck: Deck }) => void;
+
 export interface ProposalInput {
   /** 提案を作るときに見ていた版。 */
   baseVersion: number;
@@ -359,14 +362,21 @@ export class Editor {
   /** 操作をまとめて適用する。1つでも失敗するか、結果が検証を通らなければ何も変えない。 */
   transact(input: TransactionInput): TransactionResult {
     this.#assertOutsideHook();
+    return this.#transact(input);
+  }
+
+  /** transact, and onCommit between the commit and the notification of the listeners (see accept). */
+  #transact(input: TransactionInput, onCommit?: CommitCallback): TransactionResult {
     const invalid = validateOperations(input.operations, this.validation);
     if (invalid.length) return { ok: false, errors: invalid };
     input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
     const applied = this.#applyAll(this.#deck, input.operations, "edit");
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
-    if (sameJson(applied.deck, this.#deck))
+    if (sameJson(applied.deck, this.#deck)) {
+      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
+    }
     const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
     if (!result.ok) return result;
     const entry: HistoryEntry = {
@@ -387,7 +397,12 @@ export class Editor {
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
     }
     this.#redo = [];
-    this.#notify(result.event);
+    try {
+      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+    } finally {
+      // The document has changed, so the listeners hear of it even when onCommit fails.
+      this.#notify(result.event);
+    }
     return result.public;
   }
 
@@ -462,8 +477,13 @@ export class Editor {
     return freezeSnapshot({ ...base, operations: applied.committed.map((c) => c.op), preview: applied.deck, changes: applied.changes });
   }
 
-  /** 提案を確定する。提案の後にドキュメントが変わっていれば、載せ直し直してから確定する。 */
-  accept(proposal: Proposal): TransactionResult {
+  /**
+   * Commit a proposal. When the document changed after the proposal was made, the proposal is rebased first.
+   * `onCommit` receives the version and the document of this commit before the listeners hear of it, so that a caller
+   * can record them even when a listener changes the document again. A proposal that changes nothing reports the
+   * current version and document. `onCommit` cannot change the editor.
+   */
+  accept(proposal: Proposal, options: { onCommit?: (commit: { version: number; deck: Deck }) => void } = {}): TransactionResult {
     this.#assertOutsideHook();
     const current = proposal.version === this.#version ? proposal : this.propose(proposal.input);
     if (!current.operations) {
@@ -478,11 +498,14 @@ export class Editor {
       ];
       return { ok: false, errors };
     }
-    return this.transact({
-      operations: current.operations,
-      origin: proposal.input.origin ?? "llm",
-      ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
-    });
+    return this.#transact(
+      {
+        operations: current.operations,
+        origin: proposal.input.origin ?? "llm",
+        ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
+      },
+      options.onCommit,
+    );
   }
 
   /**
