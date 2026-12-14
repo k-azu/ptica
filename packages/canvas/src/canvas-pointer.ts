@@ -42,7 +42,7 @@ interface Drag {
   shift?: "add" | "remove";
 }
 
-/** ポインター操作が使う SlideCanvas の内部。The selection changes only through select and selectCells. */
+/** The parts of SlideCanvas that the pointer uses. The selection changes only through select and selectCells. */
 export interface PointerHost {
   adjustments: ShapeAdjustments | undefined;
   readonly doc: Document;

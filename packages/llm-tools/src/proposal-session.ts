@@ -1,12 +1,12 @@
-// 提案の流れをアプリの画面へつなぐ。画面なしでも使える。Canvasの型には依存しない。
+// Connects the flow of proposals to an app's view. It also works without a view, and does not depend on the canvas types.
 
 import type { Deck, Editor, EditorOptions, Proposal, TextBody, TextExtent } from "@ptica/core/app-api";
 import { Editor as BasicEditor } from "@ptica/core/app-api";
 import { type ClosedProposalStatus, createDeckTools, type DeckTools, type DeckToolsOptions, type PendingProposal } from "./tools.ts";
 
-/** 提案を表示する画面。SlideCanvasはそのまま渡せる。 */
+/** A view that shows proposals. A SlideCanvas can be passed as it is. */
 export interface ProposalView {
-  /** 表示中の提案のID。 */
+  /** The id of the proposal shown, or null. */
   readonly previewId: string | null;
   /**
    * Shows a proposal in place of the document, or with null closes the one shown. With whenIdle the view shows it only
@@ -17,9 +17,9 @@ export interface ProposalView {
     proposal: { id: string; label: string; proposal: Proposal } | null,
     options?: { whenIdle?: boolean; stay?: boolean },
   ): boolean;
-  /** 省略すると文字の実測なしで配置する。 */
+  /** Measures text. Without it, the tools lay out text without measuring it. */
   measureText?(deck: Deck, body: TextBody, width: number): TextExtent;
-  /** 確定に失敗した理由を示す。 */
+  /** Shows why accepting a proposal failed. */
   setStatus?(text: string, error?: boolean): void;
 }
 
@@ -29,12 +29,12 @@ export type ProposalSessionEvent =
   | { kind: "closed"; id: string; status: ClosedProposalStatus };
 
 export interface ProposalSession<D extends Deck = Deck> {
-  /** 使っているEditorのtool。Editorを作り直すとtoolも作り直し、未承認の提案は破棄する。 */
+  /** The tools of the current Editor. A new Editor gets new tools, and the pending proposals are discarded. */
   readonly tools: DeckTools;
-  /** Editorを作り、toolをつなぐ。文書を入れ替えるときもここを通す。 */
+  /** Creates an Editor and connects the tools to it. Opening another document goes through it too. */
   readonly createEditor: (deck: D, options?: EditorOptions) => Editor;
   /**
-   * 画面をつなぐ。A new proposal shows while the person is doing nothing else, and otherwise waits with the pending
+   * Connects a view. A new proposal shows while the person is doing nothing else, and otherwise waits with the pending
    * ones. A proposal that is shown follows the document: it shows on each new version, and closes with the reason when
    * it no longer applies.
    */
@@ -59,8 +59,8 @@ export interface ProposalSessionOptions<D extends Deck = Deck>
 }
 
 /**
- * 画面ありの例: `createDocumentEditor(deck, { document, createEditor: session.createEditor })`でEditorを作り、
- * Canvasの生成後に`session.attach(canvas)`を呼ぶ。画面なしなら`session.createEditor(deck)`だけでよい。
+ * With a view, create the Editor with `createDocumentEditor(deck, { document, createEditor: session.createEditor })` and
+ * call `session.attach(canvas)` once the canvas exists. Without a view, `session.createEditor(deck)` is enough.
  */
 export function createProposalSession<D extends Deck = Deck>(options: ProposalSessionOptions<D> = {}): ProposalSession<D> {
   const { createEditor: createHostEditor, ...toolOptions } = options;
@@ -105,7 +105,7 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
       following = undefined;
       const own: DeckTools = createDeckTools(editor, {
         ...toolOptions,
-        // 計測できる画面をつないだ後だけ実測する。なければ自動高さをエラーとして返す。
+        // Measure only once a view that can measure is attached. Without one, an automatic height is an error.
         get measureText() {
           return view?.measureText?.bind(view);
         },

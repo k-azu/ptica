@@ -226,7 +226,8 @@ export class CanvasClipboard {
     this._c.editStructure(
       () => {
         const origin = this._elementOrigins.get(this._c.editor);
-        // 元の要素と重なる同一スライド内のコピーだけずらす。別文書・別スライド・切り取りは座標を保つ。
+        // Offset only a copy that would cover its original on the same slide. Another document, another slide or a cut
+        // keeps the position.
         const offset = origin?.text === text && origin.slideId === this._slideId() && !origin.cut ? 180000 : 0;
         const pasted = decodeElements(this._c.editor.deck, this._slideId(), text, offset, this.documentCodec);
         Object.assign(this._c.images.store, pasted.images);

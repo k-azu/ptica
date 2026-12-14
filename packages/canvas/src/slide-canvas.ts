@@ -382,7 +382,7 @@ export class SlideCanvas {
   private get _cells(): CellRange | null {
     return this._model.cells;
   }
-  /** 差分を表示している提案。表示中は文書を編集できない。 */
+  /** The proposal shown in place of the document. While it shows, the document cannot be edited. */
   private get _preview(): CanvasProposal | null {
     return this._model.preview?.proposal ?? null;
   }
@@ -1722,12 +1722,12 @@ export class SlideCanvas {
     return outputPdf(this._outputSource(), width);
   }
 
-  /** 印刷用の文書（1枚1ページのHTML）。ホストの印刷機能でPDFにするときに使う。 */
+  /** A document to print, as HTML with one slide per page, for a host that makes a PDF with its own printing. */
   private async _createPrintDocument(options: PrintOptions = {}): Promise<string> {
     return outputPrintDocument(this._outputSource(), options);
   }
 
-  /** ブラウザの印刷画面を開く。利用者のクリックなどから呼ぶ。PDFのデータが必要なら exportPdf を使う。 */
+  /** Opens the browser's print dialog. Call it from a person's action such as a click; exportPdf gives the PDF data. */
   private async _print(options: PrintOptions = {}): Promise<void> {
     return outputPrint(this._outputSource(), options);
   }
@@ -1931,7 +1931,7 @@ export class SlideCanvas {
     const editing = this._editing;
     if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
       editing.detach();
-      // 編集のために句読点の幅などを書き換えた DOM を、元の描画に戻す。
+      // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
       this._editing = null;
     }
@@ -1962,7 +1962,7 @@ export class SlideCanvas {
       ...(mode.cellId ? { cellId: mode.cellId } : {}),
       ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),
       selection: this._carrySelection ?? { anchor: end, focus: end },
-      // 変換中・確定の直後に待っていた描き直しを行う。The mode may have ended in the meantime.
+      // Draw what waited during the composition and right after it. The mode may have ended in the meantime.
       onSettled: () => {
         if (this._disposed) return;
         this._reconcileResources();
@@ -1989,7 +1989,7 @@ export class SlideCanvas {
   /** Shows the state and notifies, once for each call or event. Waits while text is being composed. */
   private _flush(): boolean {
     if (this._disposed) return true;
-    // IME の変換中と確定の直後は描き直さない（onSettled で描き直す）。
+    // Do not draw during a composition or right after it ends; onSettled draws then.
     if (this._editing?.busy) return false;
     const round = this._round;
     this._round = newRound();
