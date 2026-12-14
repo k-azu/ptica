@@ -211,10 +211,10 @@ export class CanvasClipboard {
     void png.catch(() => {});
     await this._writeClipboard({ "image/png": png });
   }
-  /** The shown slide. Copying and pasting elements needs one. */
+  /** The shown slide. Copying and pasting elements needs one; the error refuses the person's action, so it is in Japanese. */
   private _slideId(): string {
     const id = this._c.state.slideId;
-    if (!id) throw new Error("The document has no slides.");
+    if (!id) throw new Error("この操作にはスライドが必要です");
     return id;
   }
   private _copyElements(cut: boolean): string {

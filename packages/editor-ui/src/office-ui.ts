@@ -95,7 +95,7 @@ export const chartUi: EditorUiExtension = {
             () => {
               const { cx, cy } = canvas.editor.deck.slideSize;
               const slideId = canvas.state.slideId;
-              if (slideId === null) throw new Error("The document has no slides.");
+              if (slideId === null) throw new Error("この操作にはスライドが必要です");
               return addChart(
                 canvas.editor.deck,
                 slideId,

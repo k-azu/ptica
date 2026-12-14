@@ -11,7 +11,7 @@ export const barChartUi: EditorUiExtension = {
       () => {
         const deck = canvas.editor.deck;
         const slideId = canvas.state.slideId;
-        if (slideId === null) throw new Error("The document has no slides.");
+        if (slideId === null) throw new Error("この操作にはスライドが必要です");
         const slide = deck.slides[canvas.state.slideIndex]!;
         const { cx, cy } = deck.slideSize;
         const element = canvas.editor.extensions.createElement(

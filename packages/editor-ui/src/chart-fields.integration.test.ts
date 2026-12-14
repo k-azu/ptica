@@ -25,6 +25,21 @@ async function change(root: ParentNode, label: string, value: string | boolean) 
   await frame();
 }
 
+it("says on the status line that inserting a chart needs a slide", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, {
+    deck: createEmptyDeck(),
+    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    uiExtensions: officeUi,
+  });
+  const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="グラフ"]')!;
+  menu.querySelector("summary")!.click();
+  [...menu.querySelectorAll("button")].find((button) => button.textContent === "グラフを挿入")!.click();
+  expect(ui.canvas.editor.deck.slides).toEqual([]);
+  expect(ui.canvas.view.layout.status.textContent).toBe("この操作にはスライドが必要です");
+});
+
 it("系列別のラベルを編集し、全体の設定へ戻せる", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme", value: "accent1" } as const;

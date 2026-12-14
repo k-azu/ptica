@@ -472,6 +472,25 @@ it("新規文書には原本一覧があり、既定はマスター編集、適�
   expect(root.textContent).not.toContain("構成から追加");
 });
 
+it("opens the masters and adds the first slide in a document without slides", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck: createDeck() });
+  expect(ui.canvas.editor.deck.slides).toEqual([]);
+  const edit = open(root);
+  expect(edit.open).toBe(true);
+  button(edit, "変更を保存して終了").click();
+  button(root, "レイアウトから追加").click();
+  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトから追加"]')!;
+  choose(picker, "追加: 標準マスター / 白紙");
+  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
+  expect(ui.canvas.state.slideId).toBe(ui.canvas.editor.deck.slides[0]!.id);
+  expect(ui.canvas.editor.undo()?.ok).toBe(true);
+  expect(ui.canvas.editor.deck.slides).toEqual([]);
+  button(root, "スライドを追加").click();
+  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
+});
+
 it("マスター編集の既定設定は保存・破棄・Undoを原本の変更と共有する", () => {
   const root = setup();
   let dialog = open(root);

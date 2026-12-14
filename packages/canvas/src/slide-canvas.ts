@@ -881,9 +881,10 @@ export class SlideCanvas {
     this._notify({ kind: "layout" });
   }
 
+  /** The shown slide. The error refuses the person's action, so it is UI text, in Japanese like the rest of the UI. */
   private _currentSlideId(): string {
     const id = this._model.slideId;
-    if (!id) throw new Error("The document has no slides.");
+    if (!id) throw new Error("この操作にはスライドが必要です");
     return id;
   }
 
