@@ -313,9 +313,7 @@ export class CanvasClipboard {
     if (images.length) {
       event.preventDefault();
       event.stopPropagation();
-      void (async () => {
-        for (const file of images) await this._c.images.insert(file);
-      })().catch((error) => this._c.setStatus((error as Error).message, true));
+      void this._h.insertImages(images).catch((error) => this._c.setStatus((error as Error).message, true));
       return;
     }
     if (this._h.editing()) return;

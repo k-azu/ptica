@@ -518,6 +518,7 @@ export class SlideCanvas {
       editing: () => this._editing,
       topLevelId: (id) => this._topLevelId(id),
       nudge: (dx, dy) => this._nudge(dx, dy),
+      insertImages: (files) => this._imageInsertion.insertFiles(files),
     };
     this._finder = new CanvasFind(internals);
     this._clipboard = new CanvasClipboard(internals);
@@ -691,9 +692,7 @@ export class SlideCanvas {
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
-    void (async () => {
-      for (const file of [...(event.dataTransfer?.files ?? [])]) await this._imageInsertion.insert(file);
-    })().catch((error) => this._setStatus(String(error), true));
+    void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => this._setStatus(String(error), true));
   };
   private _fitCanvas(): void {
     if (this._fit)

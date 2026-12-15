@@ -14,6 +14,7 @@ import type { CanvasInternals } from "./canvas-internals.ts";
 import { readInsertableImage } from "./image-file.ts";
 
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
+type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
 
 export class CanvasImages {
   private readonly _h: CanvasInternals;
@@ -51,13 +52,38 @@ export class CanvasImages {
 
   /** 挿入と画像アセットの登録を1回のUndoにまとめる。差し替え前の画像もUndo用に保持する。 */
   async insert(file: File, replaceId?: string): Promise<void> {
+    await this.insertFiles([file], replaceId);
+  }
+
+  /**
+   * Inserts image files one after another, each with one step of undo. The slide and the image to replace are those
+   * of the call, since the person may select something else while the files are read: replaceId, or else a selected
+   * picture placeholder, takes the first file, and the other files go on the same slide as new images.
+   */
+  async insertFiles(files: readonly File[], replaceId?: string): Promise<void> {
+    if (!files.length) return;
     this._assertIdle();
     const canvas = this._h.canvas;
     const generation = this._h.documentGeneration();
-    const slideId = canvas.editor.deck.slides[canvas.state.slideIndex]?.id;
-    const image = await readInsertableImage(file, this._h.doc);
-    if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
-    this._assertIdle();
+    const deck = canvas.editor.deck;
+    let slideId = deck.slides[canvas.state.slideIndex]?.id;
+    if (!replaceId && !this._h.options.designMode) {
+      const selection = canvas.state.selection;
+      const selected = selection.length === 1 ? locateElement(deck, selection[0]!)?.element : undefined;
+      if (selected?.placeholder?.kind === "picture") replaceId = selected.id;
+    }
+    for (const [index, file] of files.entries()) {
+      const image = await readInsertableImage(file, this._h.doc);
+      if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
+      this._assertIdle();
+      // A file inserted on a document without slides adds one, which takes the files after it.
+      slideId = this._place(image, file.name, index === 0 ? replaceId : undefined, slideId);
+    }
+  }
+
+  /** Inserts or replaces one image that has been read, selects it, and returns the id of its slide. */
+  private _place(image: InsertableImage, fileName: string, replaceId: string | undefined, slideId: string | undefined): string {
+    const canvas = this._h.canvas;
     canvas.exitMode("text");
     const deck = canvas.editor.deck;
     const asset = imageAsset(image);
@@ -70,11 +96,6 @@ export class CanvasImages {
     }
     const vector = vectorAsset ? { vectorAssetId: vectorAsset.id } : {};
     let id: string;
-    if (!replaceId && !this._h.options.designMode) {
-      const selection = canvas.state.selection;
-      const selected = selection.length === 1 ? locateElement(deck, selection[0]!)?.element : undefined;
-      if (selected?.placeholder?.kind === "picture") replaceId = selected.id;
-    }
     if (replaceId) {
       const old = locateElement(deck, replaceId)?.element;
       if (old?.type === "shape" && old.placeholder?.kind === "picture") {
@@ -124,13 +145,15 @@ export class CanvasImages {
           id,
           asset.id,
           createFrame(Math.round((deck.slideSize.cx - width) / 2), Math.round((deck.slideSize.cy - height) / 2), width, height),
-          { name: Array.from(file.name).slice(0, 256).join(""), ...vector },
+          { name: Array.from(fileName).slice(0, 256).join(""), ...vector },
         ),
       });
     }
     this._transact(operations, replaceId ? "画像の差し替え" : "画像の挿入", bytes);
-    canvas.selectSlide(locateElement(canvas.editor.deck, id)!.slideIndex);
+    const placed = locateElement(canvas.editor.deck, id)!;
+    canvas.selectSlide(placed.slideIndex);
     canvas.select([id]);
+    return canvas.editor.deck.slides[placed.slideIndex]!.id;
   }
 
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void {

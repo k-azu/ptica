@@ -139,7 +139,11 @@ export interface CanvasImagesApi {
    * fallback, since a fill in PPTX cannot hold SVG. target turns the fill into the operations that apply it.
    */
   chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void;
-  /** Inserts an image file, or replaces the image replaceId with it. One undo removes the image and its asset. */
+  /**
+   * Inserts an image file, or replaces the image replaceId with it. Without replaceId, a picture placeholder selected
+   * when it is called takes the image, and otherwise the image goes on the slide shown then. One undo removes the image
+   * and its asset.
+   */
   insert(file: File, replaceId?: string): Promise<void>;
   /** Sets the width and the crop of an image, keeping its aspect ratio. */
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void;
