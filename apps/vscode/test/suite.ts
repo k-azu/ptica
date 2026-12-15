@@ -35,6 +35,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
+import { checkProposalDuringDialog } from "./proposal-during-dialog.ts";
 import { checkReviewFocus } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
@@ -656,6 +657,10 @@ export async function run(): Promise<void> {
       await checkHistoryDuringAccept(frame, doc, api, tool);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "dialog-proposal") {
+      await checkProposalDuringDialog(frame, doc, tool);
+      return;
+    }
     await checkInitialClipboard(frame, doc);
     if (process.env.PTICA_TEST_ONLY === "clipboard-initial") return;
     if (process.env.PTICA_TEST_ONLY === "clipboard") {
@@ -1157,6 +1162,7 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("undo");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0, "追加と自動調整は同じUndoに含める");
     await checkHistoryDuringAccept(frame, doc, api, tool);
+    await checkProposalDuringDialog(frame, doc, tool);
     initial = await tool("read_deck");
     const tableProposal = await tool("propose_edits", {
       baseVersion: initial.version,

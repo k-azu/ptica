@@ -386,3 +386,55 @@ test("llm-check", async ({ context }) => {
   assert.deepEqual(errors, []);
   console.log("LLM: 表・画像・実測レイアウト・部分修正・承認・Undo/Redo・保存再読込・PNG・PPTXが合格（out/llm.pptx、out/ai-layout.png）");
 });
+
+test("a proposal from the agent waits while a modal dialog is open", async ({ page }) => {
+  // The master editor is a modal dialog. A proposal shown behind it could not be closed, and the canvas would refuse to
+  // save the masters while it shows the proposal.
+  await page.goto(serverURL("playground"));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await clickEditorButton(page, "マスター編集");
+  const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
+  await editor.waitFor();
+  // Without the dialog, the canvas counts as idle while the focus is on a button.
+  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).focus();
+  const proposed = await page.evaluate(() => {
+    const pg = window.playground;
+    const result = pg.proposals.tools.execute("propose_edits", {
+      baseVersion: pg.canvas.editor.version,
+      label: "ダイアログの間に届く提案",
+      edits: [
+        {
+          type: "addTextBox",
+          slideId: pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.id,
+          id: "dialog-proposal",
+          rect: { x: 28, y: 28, width: 200, height: 40 },
+          text: "AIの提案",
+        },
+      ],
+    });
+    if (result.isError) throw new Error(result.content);
+    return {
+      id: JSON.parse(result.content).proposalId as string,
+      previewId: pg.canvas.previewId,
+      masters: pg.canvas.editor.deck.masters?.length ?? 0,
+    };
+  });
+  assert.equal(proposed.previewId, null, "the canvas does not show the proposal behind the dialog");
+  // The list marks it new. The list is on a tab of its own, which may be hidden.
+  await page.locator(".pg-proposal[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
+  await editor.locator(".pg-master-manage > summary").click();
+  await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
+  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
+  const after = await page.evaluate((id) => {
+    const pg = window.playground;
+    return {
+      masters: pg.canvas.editor.deck.masters?.length ?? 0,
+      pending: pg.proposals.tools.pending().map((p) => p.id),
+      shown: pg.proposals.preview(id),
+    };
+  }, proposed.id);
+  assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: true });
+  assert.deepEqual(errors, []);
+});

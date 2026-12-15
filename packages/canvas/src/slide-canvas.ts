@@ -1258,11 +1258,14 @@ export class SlideCanvas {
 
   /**
    * The person is doing nothing that a proposal would interrupt: the canvas selects, shows no proposal, has no format
-   * brush and no pointer operation, and no input field on the page has the focus.
+   * brush and no pointer operation, no modal dialog is open on the page and no input field on the page has the focus.
    */
   get idle(): boolean {
     if (this._disposed || this._model.mode.kind !== "select" || this._previewId !== null || this._model.brush) return false;
     if (this._busy || this._interacting) return false;
+    // A modal dialog, such as the master editor, makes the rest of the page inert. A proposal shown behind it could not
+    // be accepted or closed there, and a view that hides the canvas for a proposal would hide the dialog too.
+    if (this._doc.querySelector("dialog:modal")) return false;
     let active = this._doc.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     return !active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
