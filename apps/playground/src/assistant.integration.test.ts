@@ -228,3 +228,43 @@ describe("proposal preview", () => {
     expect(pg.canvas.previewId).toBeNull();
   });
 });
+
+describe("conversation", () => {
+  it("waits for the reply of a request before it resets the conversation", async () => {
+    const send = scripted(
+      () => ({ texts: ["前の回答"], toolCalls: [], stop: "end" }),
+      () => ({ texts: ["次の回答"], toolCalls: [], stop: "end" }),
+    );
+    // The ES2023 library of the tests does not declare Promise.withResolvers.
+    let answer!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let first = true;
+    const panel = new AssistantPanel(pg, async (request) => {
+      if (first) {
+        first = false;
+        await reply;
+      }
+      return send(request);
+    });
+    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
+    const reset = [...document.querySelectorAll("button")].find((b) => b.textContent === "会話をリセット")!;
+    const log = () => document.querySelector(".pg-log")!.textContent;
+    prompt.value = "前の依頼";
+    const asked = panel.ask();
+    expect(reset.disabled).toBe(true);
+    // Even a click that reaches the button does not reset the conversation that the reply will set.
+    reset.dispatchEvent(new MouseEvent("click"));
+    answer();
+    await asked;
+    expect(reset.disabled).toBe(false);
+    expect(log()).toContain("前の回答");
+    reset.click();
+    expect(log()).toBe("");
+    prompt.value = "次の依頼";
+    await panel.ask();
+    expect(send.requests[1]!.history).toEqual([]);
+    expect(log()).not.toContain("前の回答");
+  });
+});

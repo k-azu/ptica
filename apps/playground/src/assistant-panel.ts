@@ -18,6 +18,7 @@ export class AssistantPanel {
 
   readonly #prompt: HTMLTextAreaElement;
   readonly #sendButton: HTMLButtonElement;
+  readonly #resetButton: HTMLButtonElement;
   readonly #log: HTMLElement;
   readonly #proposals: HTMLElement;
   readonly #json: HTMLTextAreaElement;
@@ -40,13 +41,15 @@ export class AssistantPanel {
     });
     this.#sendButton = el("button", "", "送信");
     this.#sendButton.addEventListener("click", () => void this.ask());
-    const reset = el("button", "", "会話をリセット");
-    reset.addEventListener("click", () => {
+    // The request that is running ends by setting the history, so a reset waits for the reply.
+    this.#resetButton = el("button", "", "会話をリセット");
+    this.#resetButton.addEventListener("click", () => {
+      if (this.#busy) return;
       this.#history = [];
       this.#log.replaceChildren();
     });
     const actions = el("div", "pg-row");
-    actions.append(this.#sendButton, reset);
+    actions.append(this.#sendButton, this.#resetButton);
     this.#log = el("div", "pg-log");
     this.#proposals = el("div", "pg-proposals");
 
@@ -77,7 +80,7 @@ export class AssistantPanel {
     const prompt = this.#prompt.value.trim();
     if (!prompt || this.#busy) return;
     this.#busy = true;
-    this.#sendButton.disabled = true;
+    this.#sendButton.disabled = this.#resetButton.disabled = true;
     this.#prompt.value = "";
     this.#entry("user", prompt);
     const thinking = this.#entry("note", "考えています…");
@@ -90,7 +93,7 @@ export class AssistantPanel {
       this.#asking = false;
       thinking.remove();
       this.#busy = false;
-      this.#sendButton.disabled = false;
+      this.#sendButton.disabled = this.#resetButton.disabled = false;
     }
   }
 
