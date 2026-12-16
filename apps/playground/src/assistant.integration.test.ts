@@ -171,6 +171,32 @@ describe("proposal preview", () => {
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
   });
 
+  it("recognizes only its own tool calls even when a manual proposal overlaps a request", async () => {
+    const panel = new AssistantPanel(
+      pg,
+      scripted(
+        () => {
+          propose();
+          expect(pg.canvas.previewId).toBeNull();
+          document.querySelector<HTMLTextAreaElement>(".pg-json")!.value = "{}";
+          panel.proposeJson();
+          return call("own", "propose_edits", {
+            baseVersion: 0,
+            label: "依頼",
+            edits: [{ type: "setPlainText", elementId: "title", text: "回答" }],
+          });
+        },
+        () => ({ texts: [], toolCalls: [], stop: "end" }),
+      ),
+    );
+    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
+    prompt.focus();
+    prompt.value = "依頼";
+    await panel.ask();
+    expect(pg.canvas.state.proposal?.label).toBe("依頼");
+    expect(document.querySelector(".pg-proposal[data-new]")?.textContent).toContain("変更");
+  });
+
   it("keeps the proposal of its own request in the list when the person works on the canvas meanwhile", async () => {
     const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
     const panel = new AssistantPanel(
