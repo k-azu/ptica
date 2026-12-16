@@ -307,15 +307,32 @@ test("images dropped on a picture placeholder go where they were dropped", async
         slide.elements
           .filter((el) => el.id.startsWith("drop-") || el.type === "image")
           .map((el) => ({ id: el.id.startsWith("drop-") ? el.id : "new", type: el.type, name: el.name ?? null }));
-      return {
+      const initial = {
         first: summary(deck.slides[0]!),
         other: summary(deck.slides[1]!),
         assets: deck.assets.length - assets,
-        status: canvas.view.layout.status.textContent,
+      };
+      // An external edit can move the placeholder itself before decoding finishes.
+      canvas.selectSlide(1);
+      canvas.select(["drop-b"]);
+      const pending = canvas.images.insert(files.files[0]!);
+      const moved = canvas.editor.transact({
+        operations: [{ type: "moveElement", elementId: "drop-b", slideId: first.id, parentId: null, index: 0 }],
+      });
+      if (!moved.ok) throw new Error(JSON.stringify(moved.errors));
+      const rejected = await pending.then(
+        () => false,
+        () => true,
+      );
+      return {
+        ...initial,
+        rejected,
+        unchanged: canvas.editor.deck.assets.length === deck.assets.length && canvas.editor.deck.slides[0]!.elements[0]!.type === "shape",
       };
     },
     [...PNG.sync.write(png)],
   );
+  assert.ok(result.rejected && result.unchanged, "moving the target cancels insertion without adding an asset");
   assert.deepEqual(result.first, [
     { id: "drop-a", type: "image", name: "drop-a" },
     { id: "new", type: "image", name: "second.png" },

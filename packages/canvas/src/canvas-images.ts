@@ -16,6 +16,11 @@ import { readInsertableImage } from "./image-file.ts";
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
 
+type ImageInsertTarget =
+  | { kind: "new"; slideId: string | undefined }
+  | { kind: "placeholder"; slideId: string; elementId: string }
+  | { kind: "replace"; elementId: string };
+
 export class CanvasImages {
   private readonly _h: CanvasInternals;
 
@@ -65,24 +70,23 @@ export class CanvasImages {
     this._assertIdle();
     const canvas = this._h.canvas;
     const generation = this._h.documentGeneration();
-    const deck = canvas.editor.deck;
-    let slideId = deck.slides[canvas.state.slideIndex]?.id;
-    if (!replaceId && !this._h.options.designMode) {
-      const selection = canvas.state.selection;
-      const selected = selection.length === 1 ? locateElement(deck, selection[0]!)?.element : undefined;
-      if (selected?.placeholder?.kind === "picture") replaceId = selected.id;
+    const { slideId, selection } = canvas.state;
+    let target: ImageInsertTarget = replaceId ? { kind: "replace", elementId: replaceId } : { kind: "new", slideId: slideId ?? undefined };
+    if (!replaceId && slideId && !this._h.options.designMode && selection.length === 1) {
+      const selected = locateElement(canvas.editor.deck, selection[0]!)?.element;
+      if (selected?.placeholder?.kind === "picture") target = { kind: "placeholder", slideId, elementId: selected.id };
     }
-    for (const [index, file] of files.entries()) {
+    for (const file of files) {
       const image = await readInsertableImage(file, this._h.doc);
       if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
       this._assertIdle();
       // A file inserted on a document without slides adds one, which takes the files after it.
-      slideId = this._place(image, file.name, index === 0 ? replaceId : undefined, slideId);
+      target = { kind: "new", slideId: this._place(image, file.name, target) };
     }
   }
 
   /** Inserts or replaces one image that has been read, selects it, and returns the id of its slide. */
-  private _place(image: InsertableImage, fileName: string, replaceId: string | undefined, slideId: string | undefined): string {
+  private _place(image: InsertableImage, fileName: string, target: ImageInsertTarget): string {
     const canvas = this._h.canvas;
     canvas.exitMode("text");
     const deck = canvas.editor.deck;
@@ -96,8 +100,14 @@ export class CanvasImages {
     }
     const vector = vectorAsset ? { vectorAssetId: vectorAsset.id } : {};
     let id: string;
-    if (replaceId) {
-      const old = locateElement(deck, replaceId)?.element;
+    if (target.kind !== "new") {
+      const location = locateElement(deck, target.elementId);
+      const old = location?.element;
+      if (
+        target.kind === "placeholder" &&
+        (!location || deck.slides[location.slideIndex]?.id !== target.slideId || old?.placeholder?.kind !== "picture")
+      )
+        throw new Error("挿入先の画像プレースホルダーが変更されました");
       if (old?.type === "shape" && old.placeholder?.kind === "picture") {
         id = old.id;
         const slide = deck.slides.find((s) => s.elements.includes(old))!;
@@ -126,6 +136,7 @@ export class CanvasImages {
         });
       }
     } else {
+      const { slideId } = target;
       let slide = deck.slides.find((slide) => slide.id === slideId);
       if (slideId && !slide) throw new Error("挿入先のスライドが削除されました");
       if (!slide) {
@@ -149,11 +160,12 @@ export class CanvasImages {
         ),
       });
     }
-    this._transact(operations, replaceId ? "画像の差し替え" : "画像の挿入", bytes);
+    this._transact(operations, target.kind === "new" ? "画像の挿入" : "画像の差し替え", bytes);
     const placed = locateElement(canvas.editor.deck, id)!;
+    const placedSlideId = canvas.editor.deck.slides[placed.slideIndex]!.id;
     canvas.selectSlide(placed.slideIndex);
     canvas.select([id]);
-    return canvas.editor.deck.slides[placed.slideIndex]!.id;
+    return placedSlideId;
   }
 
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void {
