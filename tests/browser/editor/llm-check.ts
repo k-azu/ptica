@@ -417,9 +417,11 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
     return {
       id: JSON.parse(result.content).proposalId as string,
       previewId: pg.canvas.previewId,
+      explicit: pg.proposals.preview(JSON.parse(result.content).proposalId),
       masters: pg.canvas.editor.deck.masters?.length ?? 0,
     };
   });
+  assert.equal(proposed.explicit, false);
   assert.equal(proposed.previewId, null, "the canvas does not show the proposal behind the dialog");
   // The list marks it new. The list is on a tab of its own, which may be hidden.
   await page.locator(".pg-proposal[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
@@ -437,4 +439,56 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
   }, proposed.id);
   assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: true });
   assert.deepEqual(errors, []);
+});
+
+test("a revision takes the place of the shown proposal under a modal dialog", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const propose = (text: string, proposalId?: string) =>
+    page.evaluate(
+      ({ text, proposalId }) => {
+        const { canvas, proposals } = window.playground;
+        const result = proposals.tools.execute("propose_edits", {
+          baseVersion: canvas.editor.version,
+          label: text,
+          ...(proposalId ? { proposalId } : {}),
+          edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[0]!.id, props: { notes: text } }],
+        });
+        if (result.isError) throw new Error(result.content);
+        return JSON.parse(result.content).proposalId as string;
+      },
+      { text, proposalId },
+    );
+  const previewId = () => page.evaluate(() => window.playground.canvas.previewId);
+  const first = await propose("最初の提案");
+  assert.ok(await page.evaluate((id) => window.playground.proposals.preview(id), first));
+  // The slide import opens also while the canvas shows a proposal.
+  await clickEditorButton(page, "別の資料からスライドを追加");
+  await page.locator("dialog:modal").waitFor();
+  assert.equal(await previewId(), first);
+  const revision = await propose("改訂した提案", first);
+  assert.notEqual(revision, first);
+  assert.equal(await previewId(), revision);
+  // Another proposal still waits.
+  await propose("別の提案");
+  assert.equal(await previewId(), revision);
+});
+
+test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const states = await page.evaluate(() => {
+    const canvas = window.playground.canvas;
+    const host = document.body.appendChild(document.createElement("div"));
+    const shadow = host.attachShadow({ mode: "open" });
+    const dialog = shadow.appendChild(document.createElement("dialog"));
+    dialog.append(document.createElement("button"));
+    const allowed = () => [canvas.idle, canvas.canShowProposal({ trigger: "explicit" })];
+    dialog.showModal();
+    const during = allowed();
+    dialog.close();
+    return [during, allowed()];
+  });
+  assert.deepEqual(states, [
+    [false, false],
+    [true, true],
+  ]);
 });

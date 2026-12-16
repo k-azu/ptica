@@ -586,7 +586,13 @@ window.addEventListener("message", (event) => {
       proposals = proposals.filter((p) => p.id !== revises);
       unseen.delete(revises);
     }
-    if ((accepting() && reviewing !== message.id) || (!asked && (reviewing !== undefined || !ui.idle))) {
+    const followsReview = reviewing !== undefined && (reviewing === message.id || reviewing === revises);
+    if (
+      (accepting() && reviewing !== message.id) ||
+      (!asked && reviewing !== undefined) ||
+      (!(review && followsReview) && !ui.canShowProposal({ trigger: asked ? "explicit" : "automatic" }))
+    ) {
+      if (!review && followsReview) reviewing = undefined;
       // A new proposal from the agent does not take over the view while the person works. It waits in the list.
       if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
       unseen.add(message.id);
