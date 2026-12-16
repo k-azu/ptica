@@ -67,3 +67,16 @@ it("tells that a pasted image could not be read and leaves the document as it wa
   await insertionFailed();
   expect(ui.canvas.editor.deck).toBe(deck);
 });
+
+it("updates undo availability during composition without redrawing the text", async () => {
+  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "memo" } }] });
+  ui.canvas.startEditing("text");
+  const undo = root.querySelector<HTMLButtonElement>('button[aria-label="元に戻す"]')!;
+  const text = root.querySelector('[contenteditable="true"]')!;
+  expect(undo.disabled).toBe(false);
+  text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  expect(undo.disabled).toBe(true);
+  expect(text.isConnected).toBe(true);
+  text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あ" }));
+  await vi.waitFor(() => expect(undo.disabled).toBe(false));
+});

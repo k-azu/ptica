@@ -1050,6 +1050,7 @@ export class StandardEditor {
         if (change.notes) this._format?.revealNotes();
         return;
       case "state":
+        this._updateCommands();
         return;
     }
   }
@@ -1063,9 +1064,14 @@ export class StandardEditor {
       `スライド · ${deck.slides.length}${this.canvas.state.slides.ids.length > 1 ? `（${this.canvas.state.slides.ids.length}枚選択）` : ""}`,
     );
     setText(this._shell.position, slide ? `${this.canvas.state.slideIndex + 1} / ${deck.slides.length}` : "スライドなし");
-    setDisabled(this._buttons.undo, this.canvas.previewId !== null || !this.canvas.editor.canUndo);
-    setDisabled(this._buttons.redo, this.canvas.previewId !== null || !this.canvas.editor.canRedo);
-    setDisabled(this._buttons.delete, this.canvas.previewId !== null || !this.canvas.state.selection.length);
+    this._updateCommands();
+  }
+
+  private _updateCommands(): void {
+    if (!this._buttons) return;
+    setDisabled(this._buttons.undo, !this.canvas.canExecute("undo"));
+    setDisabled(this._buttons.redo, !this.canvas.canExecute("redo"));
+    setDisabled(this._buttons.delete, !this.canvas.canExecute("delete"));
   }
 }
 

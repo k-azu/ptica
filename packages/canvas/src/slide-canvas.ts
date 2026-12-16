@@ -670,6 +670,10 @@ export class SlideCanvas {
     this._listen(this._canvas, "keydown", this._keys.onCellKeyDown, true);
     this._canvas.addEventListener("dragover", (e) => e.preventDefault());
     this._listen(this._canvas, "drop", this._onDrop);
+    // TextEditing has entered composition. Notify controls without redrawing the editable DOM until onSettled.
+    this._canvas.addEventListener("compositionstart", () => {
+      if (!this._disposed && this._busy) this._notify({ kind: "state" });
+    });
     this._listen(this._doc, "keydown", this._keys.onKeyDown);
     this._listen(this._doc, "keyup", this._pointer.onKeyUp);
     this._listen(this._doc, "copy", this._clipboard.onCopy);
