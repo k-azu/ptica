@@ -251,3 +251,93 @@ for (const [edge, label, dy] of [
     await unchangedImage();
   });
 }
+
+test("images dropped on a picture placeholder go where they were dropped", async ({ page }) => {
+  // The first image fills the picture placeholder selected at the drop, and the second goes on the same slide, even
+  // when the person selects a placeholder on another slide while the files are read.
+  const png = new PNG({ width: 80, height: 40 });
+  png.data.fill(255);
+  await page.goto(serverURL("playground"));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const result = await page.evaluate(
+    async (data) => {
+      const canvas = window.playground.canvas;
+      const first = canvas.editor.deck.slides[0]!;
+      const source = first.elements.find((el) => el.type === "shape" && el.text)!;
+      const frame = { x: 600000, y: 600000, cx: 2000000, cy: 1000000, rot: 0, flipH: false, flipV: false };
+      const placeholder = (id: string) => ({ ...structuredClone(source), id, name: id, frame, placeholder: { kind: "picture" as const } });
+      const added = canvas.editor.transact({
+        operations: [
+          { type: "insertElement", slideId: first.id, parentId: null, index: first.elements.length, element: placeholder("drop-a") },
+          { type: "insertSlide", index: 1, slide: { ...structuredClone(first), id: "drop-slide", elements: [placeholder("drop-b")] } },
+        ],
+      });
+      if (!added.ok) throw new Error(JSON.stringify(added.errors));
+      canvas.selectSlide(0);
+      canvas.select(["drop-a"]);
+      // Hold the read of the first file until the person has selected the placeholder on the other slide.
+      const read = File.prototype.arrayBuffer;
+      // The ES2023 library of the tests does not declare Promise.withResolvers.
+      let start!: () => void, release!: () => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      File.prototype.arrayBuffer = async function (this: File) {
+        File.prototype.arrayBuffer = read;
+        start();
+        await held;
+        return read.call(this);
+      };
+      const files = new DataTransfer();
+      for (const name of ["first.png", "second.png"]) files.items.add(new File([new Uint8Array(data)], name, { type: "image/png" }));
+      const assets = canvas.editor.deck.assets.length;
+      document.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+      await started;
+      canvas.selectSlide(1);
+      canvas.select(["drop-b"]);
+      release();
+      for (let i = 0; i < 100 && canvas.editor.deck.assets.length < assets + 2; i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const deck = canvas.editor.deck;
+      const summary = (slide: (typeof deck.slides)[number]) =>
+        slide.elements
+          .filter((el) => el.id.startsWith("drop-") || el.type === "image")
+          .map((el) => ({ id: el.id.startsWith("drop-") ? el.id : "new", type: el.type, name: el.name ?? null }));
+      const initial = {
+        first: summary(deck.slides[0]!),
+        other: summary(deck.slides[1]!),
+        assets: deck.assets.length - assets,
+      };
+      // An external edit can move the placeholder itself before decoding finishes.
+      canvas.selectSlide(1);
+      canvas.select(["drop-b"]);
+      const pending = canvas.images.insert(files.files[0]!);
+      const moved = canvas.editor.transact({
+        operations: [{ type: "moveElement", elementId: "drop-b", slideId: first.id, parentId: null, index: 0 }],
+      });
+      if (!moved.ok) throw new Error(JSON.stringify(moved.errors));
+      const rejected = await pending.then(
+        () => false,
+        () => true,
+      );
+      return {
+        ...initial,
+        rejected,
+        unchanged: canvas.editor.deck.assets.length === deck.assets.length && canvas.editor.deck.slides[0]!.elements[0]!.type === "shape",
+      };
+    },
+    [...PNG.sync.write(png)],
+  );
+  assert.ok(result.rejected && result.unchanged, "moving the target cancels insertion without adding an asset");
+  assert.deepEqual(result.first, [
+    { id: "drop-a", type: "image", name: "drop-a" },
+    { id: "new", type: "image", name: "second.png" },
+  ]);
+  assert.deepEqual(result.other, [{ id: "drop-b", type: "shape", name: "drop-b" }], "the placeholder selected later stays");
+  assert.equal(result.assets, 2);
+  assert.deepEqual(errors, []);
+});

@@ -386,3 +386,109 @@ test("llm-check", async ({ context }) => {
   assert.deepEqual(errors, []);
   console.log("LLM: 表・画像・実測レイアウト・部分修正・承認・Undo/Redo・保存再読込・PNG・PPTXが合格（out/llm.pptx、out/ai-layout.png）");
 });
+
+test("a proposal from the agent waits while a modal dialog is open", async ({ page }) => {
+  // The master editor is a modal dialog. A proposal shown behind it could not be closed, and the canvas would refuse to
+  // save the masters while it shows the proposal.
+  await page.goto(serverURL("playground"));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await clickEditorButton(page, "マスター編集");
+  const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
+  await editor.waitFor();
+  // Without the dialog, the canvas counts as idle while the focus is on a button.
+  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).focus();
+  const proposed = await page.evaluate(() => {
+    const pg = window.playground;
+    const result = pg.proposals.tools.execute("propose_edits", {
+      baseVersion: pg.canvas.editor.version,
+      label: "ダイアログの間に届く提案",
+      edits: [
+        {
+          type: "addTextBox",
+          slideId: pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.id,
+          id: "dialog-proposal",
+          rect: { x: 28, y: 28, width: 200, height: 40 },
+          text: "AIの提案",
+        },
+      ],
+    });
+    if (result.isError) throw new Error(result.content);
+    return {
+      id: JSON.parse(result.content).proposalId as string,
+      previewId: pg.canvas.previewId,
+      explicit: pg.proposals.preview(JSON.parse(result.content).proposalId),
+      masters: pg.canvas.editor.deck.masters?.length ?? 0,
+    };
+  });
+  assert.equal(proposed.explicit, false);
+  assert.equal(proposed.previewId, null, "the canvas does not show the proposal behind the dialog");
+  // The list marks it new. The list is on a tab of its own, which may be hidden.
+  await page.locator(".pg-proposal[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
+  await editor.locator(".pg-master-manage > summary").click();
+  await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
+  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
+  const after = await page.evaluate((id) => {
+    const pg = window.playground;
+    return {
+      masters: pg.canvas.editor.deck.masters?.length ?? 0,
+      pending: pg.proposals.tools.pending().map((p) => p.id),
+      shown: pg.proposals.preview(id),
+    };
+  }, proposed.id);
+  assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: true });
+  assert.deepEqual(errors, []);
+});
+
+test("a revision takes the place of the shown proposal under a modal dialog", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const propose = (text: string, proposalId?: string) =>
+    page.evaluate(
+      ({ text, proposalId }) => {
+        const { canvas, proposals } = window.playground;
+        const result = proposals.tools.execute("propose_edits", {
+          baseVersion: canvas.editor.version,
+          label: text,
+          ...(proposalId ? { proposalId } : {}),
+          edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[0]!.id, props: { notes: text } }],
+        });
+        if (result.isError) throw new Error(result.content);
+        return JSON.parse(result.content).proposalId as string;
+      },
+      { text, proposalId },
+    );
+  const previewId = () => page.evaluate(() => window.playground.canvas.previewId);
+  const first = await propose("最初の提案");
+  assert.ok(await page.evaluate((id) => window.playground.proposals.preview(id), first));
+  // The slide import opens also while the canvas shows a proposal.
+  await clickEditorButton(page, "別の資料からスライドを追加");
+  await page.locator("dialog:modal").waitFor();
+  assert.equal(await previewId(), first);
+  const revision = await propose("改訂した提案", first);
+  assert.notEqual(revision, first);
+  assert.equal(await previewId(), revision);
+  // Another proposal still waits.
+  await propose("別の提案");
+  assert.equal(await previewId(), revision);
+});
+
+test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const states = await page.evaluate(() => {
+    const canvas = window.playground.canvas;
+    const host = document.body.appendChild(document.createElement("div"));
+    const shadow = host.attachShadow({ mode: "open" });
+    const dialog = shadow.appendChild(document.createElement("dialog"));
+    dialog.append(document.createElement("button"));
+    const allowed = () => [canvas.idle, canvas.canShowProposal({ trigger: "explicit" })];
+    dialog.showModal();
+    const during = allowed();
+    dialog.close();
+    return [during, allowed()];
+  });
+  assert.deepEqual(states, [
+    [false, false],
+    [true, true],
+  ]);
+});

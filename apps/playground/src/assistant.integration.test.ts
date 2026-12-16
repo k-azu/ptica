@@ -171,6 +171,32 @@ describe("proposal preview", () => {
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
   });
 
+  it("recognizes only its own tool calls even when a manual proposal overlaps a request", async () => {
+    const panel = new AssistantPanel(
+      pg,
+      scripted(
+        () => {
+          propose();
+          expect(pg.canvas.previewId).toBeNull();
+          document.querySelector<HTMLTextAreaElement>(".pg-json")!.value = "{}";
+          panel.proposeJson();
+          return call("own", "propose_edits", {
+            baseVersion: 0,
+            label: "依頼",
+            edits: [{ type: "setPlainText", elementId: "title", text: "回答" }],
+          });
+        },
+        () => ({ texts: [], toolCalls: [], stop: "end" }),
+      ),
+    );
+    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
+    prompt.focus();
+    prompt.value = "依頼";
+    await panel.ask();
+    expect(pg.canvas.state.proposal?.label).toBe("依頼");
+    expect(document.querySelector(".pg-proposal[data-new]")?.textContent).toContain("変更");
+  });
+
   it("keeps the proposal of its own request in the list when the person works on the canvas meanwhile", async () => {
     const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
     const panel = new AssistantPanel(
@@ -226,5 +252,45 @@ describe("proposal preview", () => {
     ).toEqual(["プレビュー", "承認"]);
     expect(pg.proposals.preview(pg.proposals.tools.pending()[0]!.id)).toBe(false);
     expect(pg.canvas.previewId).toBeNull();
+  });
+});
+
+describe("conversation", () => {
+  it("waits for the reply of a request before it resets the conversation", async () => {
+    const send = scripted(
+      () => ({ texts: ["前の回答"], toolCalls: [], stop: "end" }),
+      () => ({ texts: ["次の回答"], toolCalls: [], stop: "end" }),
+    );
+    // The ES2023 library of the tests does not declare Promise.withResolvers.
+    let answer!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let first = true;
+    const panel = new AssistantPanel(pg, async (request) => {
+      if (first) {
+        first = false;
+        await reply;
+      }
+      return send(request);
+    });
+    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
+    const reset = [...document.querySelectorAll("button")].find((b) => b.textContent === "会話をリセット")!;
+    const log = () => document.querySelector(".pg-log")!.textContent;
+    prompt.value = "前の依頼";
+    const asked = panel.ask();
+    expect(reset.disabled).toBe(true);
+    // Even a click that reaches the button does not reset the conversation that the reply will set.
+    reset.dispatchEvent(new MouseEvent("click"));
+    answer();
+    await asked;
+    expect(reset.disabled).toBe(false);
+    expect(log()).toContain("前の回答");
+    reset.click();
+    expect(log()).toBe("");
+    prompt.value = "次の依頼";
+    await panel.ask();
+    expect(send.requests[1]!.history).toEqual([]);
+    expect(log()).not.toContain("前の回答");
   });
 });

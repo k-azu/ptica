@@ -518,6 +518,7 @@ export class SlideCanvas {
       editing: () => this._editing,
       topLevelId: (id) => this._topLevelId(id),
       nudge: (dx, dy) => this._nudge(dx, dy),
+      insertImages: (files) => this._imageInsertion.insertFiles(files),
     };
     this._finder = new CanvasFind(internals);
     this._clipboard = new CanvasClipboard(internals);
@@ -669,6 +670,10 @@ export class SlideCanvas {
     this._listen(this._canvas, "keydown", this._keys.onCellKeyDown, true);
     this._canvas.addEventListener("dragover", (e) => e.preventDefault());
     this._listen(this._canvas, "drop", this._onDrop);
+    // TextEditing has entered composition. Notify controls without redrawing the editable DOM until onSettled.
+    this._canvas.addEventListener("compositionstart", () => {
+      if (!this._disposed && this._busy) this._notify({ kind: "state" });
+    });
     this._listen(this._doc, "keydown", this._keys.onKeyDown);
     this._listen(this._doc, "keyup", this._pointer.onKeyUp);
     this._listen(this._doc, "copy", this._clipboard.onCopy);
@@ -691,9 +696,7 @@ export class SlideCanvas {
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
-    void (async () => {
-      for (const file of [...(event.dataTransfer?.files ?? [])]) await this._imageInsertion.insert(file);
-    })().catch((error) => this._setStatus(String(error), true));
+    void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => this._setStatus(String(error), true));
   };
   private _fitCanvas(): void {
     if (this._fit)
@@ -1238,12 +1241,13 @@ export class SlideCanvas {
    * Closing returns to the slide and selection from before the first proposal was shown. With stay, as after accepting,
    * the canvas stays on the shown slide, or the nearest one when the document does not have it.
    *
-   * While text is being composed, a pointer is dragging or a tool is drawing, the canvas does not show another proposal
-   * and returns false. With whenIdle it shows the proposal only when {@link idle}, so a proposal that arrives on its own
-   * does not interrupt the person.
+   * When {@link canShowProposal} refuses an explicit request, as while text is being composed or a modal dialog is open,
+   * the canvas does not show another proposal and returns false. With whenIdle it shows the proposal only when
+   * {@link idle}, so a proposal that arrives on its own does not interrupt the person.
    */
   showProposal(proposal: CanvasProposal | null, options: { whenIdle?: boolean; stay?: boolean } = {}): boolean {
-    if (proposal && proposal.id !== this._previewId && (this._busy || this._interacting || (options.whenIdle && !this.idle))) return false;
+    if (proposal && proposal.id !== this._previewId && !this.canShowProposal({ trigger: options.whenIdle ? "automatic" : "explicit" }))
+      return false;
     this._batch(() => {
       this._update((model) => {
         const document = this._decks({ ...model, preview: null }).shown;
@@ -1258,13 +1262,31 @@ export class SlideCanvas {
 
   /**
    * The person is doing nothing that a proposal would interrupt: the canvas selects, shows no proposal, has no format
-   * brush and no pointer operation, and no input field on the page has the focus.
+   * brush and no pointer operation, no modal dialog is open on the page and no input field on the page has the focus.
    */
   get idle(): boolean {
-    if (this._disposed || this._model.mode.kind !== "select" || this._previewId !== null || this._model.brush) return false;
-    if (this._busy || this._interacting) return false;
+    return this.canShowProposal({ trigger: "automatic" });
+  }
+
+  /**
+   * Whether a new proposal can take over the view now. An explicit request can interrupt ordinary editing,
+   * but cannot interrupt composition, pointer operations, drawing or a modal dialog. While the canvas shows a proposal,
+   * an explicit request can replace it, such as with its revision, also under a dialog. Check when the proposal arrives.
+   */
+  canShowProposal({ trigger }: { trigger: "automatic" | "explicit" }): boolean {
+    if (this._disposed || this._busy || this._interacting) return false;
+    if (trigger === "automatic" && (this._model.mode.kind !== "select" || this._previewId !== null || this._model.brush)) return false;
+    // The shown proposal only gives its place to the next one, so a dialog opened over it does not matter.
+    if (trigger === "explicit" && this._previewId !== null) return true;
+    // Document selectors do not cross shadow boundaries. Follow focus into embedded controls.
+    if (this._doc.querySelector("dialog:modal")) return false;
     let active = this._doc.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    while (active?.shadowRoot) {
+      if (active.shadowRoot.querySelector("dialog:modal")) return false;
+      if (!active.shadowRoot.activeElement) break;
+      active = active.shadowRoot.activeElement;
+    }
+    if (trigger === "explicit") return true;
     return !active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   }
 

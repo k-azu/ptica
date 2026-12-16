@@ -26,20 +26,29 @@ function paste(target: Element, image = true) {
   target.dispatchEvent(event);
   return event;
 }
-it("画像は既存の挿入処理へ渡し、文字編集中でも貼り付けられる", () => {
-  const insert = vi.spyOn(ui.canvas.images, "insert").mockResolvedValue();
+// The pasted bytes are not an image, so an insertion that takes the file fails to read it and tells why. That shows that
+// the paste reached the insertion of the canvas.
+const READ_ERROR = "Select a PNG, JPEG, GIF, or SVG image.";
+const statusError = () => root.querySelector(".pg-status[data-error]")?.textContent ?? null;
+const insertionFailed = () => vi.waitFor(() => expect(statusError()).toBe(READ_ERROR));
+/** Lets an insertion that a paste would have started read its file and fail. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+it("hands a pasted image to the insertion of the canvas, also while text is edited", async () => {
   expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
-  expect(insert).toHaveBeenCalledTimes(1);
+  await insertionFailed();
+  ui.canvas.setStatus("");
   ui.canvas.startEditing("text");
   const text = root.querySelector('[contenteditable="true"]')!;
   expect(paste(text).defaultPrevented).toBe(true);
-  expect(insert).toHaveBeenCalledTimes(2);
+  await insertionFailed();
+  ui.canvas.setStatus("");
   expect(paste(text, false).defaultPrevented).toBe(true);
   expect(getTextBody(ui.canvas.editor.deck, "text").paragraphs[0]!.inlines[0]).toMatchObject({ type: "text", text: "本文" });
-  expect(insert).toHaveBeenCalledTimes(2);
+  await settled();
+  expect(statusError()).toBeNull();
 });
-it("書式入力欄・エディタ外・IME変換中の貼り付けを横取りしない", () => {
-  const insert = vi.spyOn(ui.canvas.images, "insert").mockResolvedValue();
+it("leaves a paste to a form field, outside the editor and during composition", async () => {
+  const deck = ui.canvas.editor.deck;
   const input = document.createElement("input");
   root.append(input);
   expect(paste(input).defaultPrevented).toBe(false);
@@ -48,12 +57,26 @@ it("書式入力欄・エディタ外・IME変換中の貼り付けを横取り�
   const text = root.querySelector('[contenteditable="true"]')!;
   text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
   expect(paste(text).defaultPrevented).toBe(false);
-  expect(insert).not.toHaveBeenCalled();
-});
-it("画像読込の失敗を表示し、文書を変更しない", async () => {
-  const deck = ui.canvas.editor.deck;
-  vi.spyOn(ui.canvas.images, "insert").mockRejectedValue(new Error("画像を読み込めません"));
-  expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
-  await vi.waitFor(() => expect(root.querySelector(".pg-status")!.textContent).toContain("画像を読み込めません"));
+  await settled();
+  expect(statusError()).toBeNull();
   expect(ui.canvas.editor.deck).toBe(deck);
+});
+it("tells that a pasted image could not be read and leaves the document as it was", async () => {
+  const deck = ui.canvas.editor.deck;
+  expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
+  await insertionFailed();
+  expect(ui.canvas.editor.deck).toBe(deck);
+});
+
+it("updates undo availability during composition without redrawing the text", async () => {
+  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "memo" } }] });
+  ui.canvas.startEditing("text");
+  const undo = root.querySelector<HTMLButtonElement>('button[aria-label="元に戻す"]')!;
+  const text = root.querySelector('[contenteditable="true"]')!;
+  expect(undo.disabled).toBe(false);
+  text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  expect(undo.disabled).toBe(true);
+  expect(text.isConnected).toBe(true);
+  text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あ" }));
+  await vi.waitFor(() => expect(undo.disabled).toBe(false));
 });

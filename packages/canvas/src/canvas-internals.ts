@@ -31,4 +31,6 @@ export interface CanvasInternals {
   topLevelId(id: string): string;
   /** Moves the selected elements by CSS pixels on the screen, as the arrow keys do. */
   nudge(dx: number, dy: number): void;
+  /** Inserts dropped or pasted image files on the slide and into the picture placeholder selected at the call. */
+  insertImages(files: readonly File[]): Promise<void>;
 }

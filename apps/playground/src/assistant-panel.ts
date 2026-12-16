@@ -9,8 +9,8 @@ export class AssistantPanel {
   /** これまでの会話（API ごとの形。中身は開発サーバーだけが扱う）。 */
   #history: unknown[] = [];
   #busy = false;
-  /** Whether a request from this panel is running: the proposals it makes are the ones the person asked for. */
-  #asking = false;
+  /** Only synchronous tool calls made by this panel produce proposals the person asked for. */
+  #executingTool = false;
   /** Proposals that arrived while the person was busy and that they have not looked at yet. */
   readonly #unseen = new Set<string>();
   /** What the list shows, so that a notification that changes none of it does not rebuild the list. */
@@ -18,6 +18,7 @@ export class AssistantPanel {
 
   readonly #prompt: HTMLTextAreaElement;
   readonly #sendButton: HTMLButtonElement;
+  readonly #resetButton: HTMLButtonElement;
   readonly #log: HTMLElement;
   readonly #proposals: HTMLElement;
   readonly #json: HTMLTextAreaElement;
@@ -40,13 +41,15 @@ export class AssistantPanel {
     });
     this.#sendButton = el("button", "", "送信");
     this.#sendButton.addEventListener("click", () => void this.ask());
-    const reset = el("button", "", "会話をリセット");
-    reset.addEventListener("click", () => {
+    // The request that is running ends by setting the history, so a reset waits for the reply.
+    this.#resetButton = el("button", "", "会話をリセット");
+    this.#resetButton.addEventListener("click", () => {
+      if (this.#busy) return;
       this.#history = [];
       this.#log.replaceChildren();
     });
     const actions = el("div", "pg-row");
-    actions.append(this.#sendButton, reset);
+    actions.append(this.#sendButton, this.#resetButton);
     this.#log = el("div", "pg-log");
     this.#proposals = el("div", "pg-proposals");
 
@@ -64,7 +67,7 @@ export class AssistantPanel {
     // panel asked for shows while the focus is still in the panel, as after sending the request with Ctrl+Enter.
     playground.proposals.subscribe((event) => {
       if (event.kind === "proposal" && !event.shown) {
-        const asked = this.#asking && playground.aside.contains(this.#doc.activeElement);
+        const asked = this.#executingTool && playground.aside.contains(this.#doc.activeElement);
         if (!(asked && playground.proposals.preview(event.id))) this.#unseen.add(event.id);
       }
       if (event.kind === "closed") this.#unseen.delete(event.id);
@@ -76,21 +79,17 @@ export class AssistantPanel {
   async ask(): Promise<void> {
     const prompt = this.#prompt.value.trim();
     if (!prompt || this.#busy) return;
-    this.#busy = true;
-    this.#sendButton.disabled = true;
+    this.#setBusy(true);
     this.#prompt.value = "";
     this.#entry("user", prompt);
     const thinking = this.#entry("note", "考えています…");
-    this.#asking = true;
     try {
-      this.#history = await runAssistant(prompt, this.#history, this.#playground.proposals.tools, this.#send, (e) => this.#onEvent(e));
+      this.#history = await runAssistant(prompt, this.#history, this.#panelTools(), this.#send, (e) => this.#onEvent(e));
     } catch (error) {
       this.#entry("error", (error as Error).message);
     } finally {
-      this.#asking = false;
       thinking.remove();
-      this.#busy = false;
-      this.#sendButton.disabled = false;
+      this.#setBusy(false);
     }
   }
 
@@ -102,15 +101,32 @@ export class AssistantPanel {
       this.#entry("error", `JSON として読めません: ${(error as Error).message}`);
       return;
     }
-    this.#asking = true;
-    const result = (() => {
-      try {
-        return this.#playground.proposals.tools.execute("propose_edits", input);
-      } finally {
-        this.#asking = false;
-      }
-    })();
+    const result = this.#panelTools().execute("propose_edits", input);
     this.#onEvent({ kind: "tool", name: "propose_edits", input, result: result.content, isError: result.isError });
+  }
+
+  #setBusy(busy: boolean): void {
+    this.#busy = busy;
+    this.#sendButton.disabled = this.#resetButton.disabled = busy;
+  }
+
+  #panelTools() {
+    const tools = this.#playground.proposals.tools;
+    return {
+      // The tools build the definitions on first use, which executing a tool does not need.
+      get definitions() {
+        return tools.definitions;
+      },
+      execute: (name: string, input: unknown) => {
+        const previous = this.#executingTool;
+        this.#executingTool = true;
+        try {
+          return tools.execute(name, input);
+        } finally {
+          this.#executingTool = previous;
+        }
+      },
+    };
   }
 
   #onEvent(event: AssistantEvent): void {

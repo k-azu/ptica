@@ -2333,6 +2333,7 @@
   "SlideCanvas": [
     "batch",
     "canExecute",
+    "canShowProposal",
     "clipboard",
     "copyFormat",
     "deleteSelection",

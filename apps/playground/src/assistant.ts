@@ -29,7 +29,7 @@ const MAX_TURNS = 12;
 export async function runAssistant(
   prompt: string,
   history: unknown[],
-  tools: DeckTools,
+  tools: Pick<DeckTools, "execute" | "definitions">,
   send: SendTurn,
   onEvent: (event: AssistantEvent) => void,
 ): Promise<unknown[]> {
