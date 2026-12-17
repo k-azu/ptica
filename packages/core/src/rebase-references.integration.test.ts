@@ -2,16 +2,24 @@
 // started to use, is returned as a conflict instead of failing when it is applied.
 import { describe, expect, it } from "vitest";
 import {
+  addConnector,
+  addStandardMaster,
+  applyMasterLayout,
+  type CustomElement,
   createEmptyDeck,
   createFrame,
   createGroup,
   createImage,
   createShape,
   createSlide,
+  createTable,
   type Deck,
+  deleteMasterLayout,
   Editor,
   type Fill,
   type Operation,
+  setDefaultMasterLayout,
+  upsertMasterLayout,
 } from "./index.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
@@ -104,5 +112,187 @@ describe("groups", () => {
       expect(proposal.conflicts).toEqual([]);
       expect(editor.accept(proposal).ok).toBe(true);
     }
+  });
+});
+
+describe("connectors and image attachments", () => {
+  function twoShapes() {
+    const deck = createEmptyDeck();
+    deck.slides.push(
+      createSlide("s", [
+        createShape("a", "rect", createFrame(0, 0, 1000, 1000)),
+        createShape("b", "rect", createFrame(4000, 0, 1000, 1000)),
+      ]),
+    );
+    return new Editor(deck);
+  }
+
+  it("conflicts with target-deleted when a proposal connects a line to a shape a human deleted", () => {
+    const editor = twoShapes();
+    const connectOps = addConnector(editor.deck, "conn", "a", "b");
+    commit(editor, [{ type: "deleteElement", elementId: "a" }]);
+    const { codes, errors, proposal } = propose(editor, connectOps);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["target-deleted"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:a");
+  });
+
+  it("conflicts with concurrent-edit when a stale proposal deletes a shape a human connected a line to", () => {
+    const editor = twoShapes();
+    commit(editor, addConnector(editor.deck, "conn", "a", "b"));
+    const { codes, errors, proposal } = propose(editor, [{ type: "deleteElement", elementId: "a" }]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["concurrent-edit"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:a");
+  });
+
+  function imageAndShape() {
+    const deck = createEmptyDeck();
+    deck.assets.push({ id: "img", kind: "image", mimeType: "image/png", uri: "memory:img", pixelWidth: 10, pixelHeight: 10 });
+    deck.slides.push(
+      createSlide("s", [
+        createImage("photo", "img", createFrame(0, 0, 4000, 4000)),
+        createShape("callout", "rect", createFrame(1000, 1000, 1000, 1000)),
+      ]),
+    );
+    return new Editor(deck);
+  }
+
+  const attachCallout: Operation = {
+    type: "setElementProps",
+    elementId: "callout",
+    props: { attachedTo: { elementId: "photo", region: { x: 25000, y: 25000, width: 25000, height: 25000 } } },
+  };
+
+  it("conflicts with target-deleted when a proposal attaches a shape to an image a human deleted", () => {
+    const editor = imageAndShape();
+    commit(editor, [{ type: "deleteElement", elementId: "photo" }]);
+    const { codes, errors, proposal } = propose(editor, [attachCallout]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["target-deleted"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:photo");
+  });
+
+  it("conflicts with concurrent-edit when a stale proposal deletes an image a human attached a shape to", () => {
+    const editor = imageAndShape();
+    commit(editor, [attachCallout]);
+    const { codes, errors, proposal } = propose(editor, [{ type: "deleteElement", elementId: "photo" }]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["concurrent-edit"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:photo");
+  });
+});
+
+describe("custom element references", () => {
+  const customReferencingA: CustomElement = {
+    type: "custom",
+    id: "widget",
+    name: "Widget",
+    role: "none",
+    description: "",
+    extension: "test.widget",
+    dataVersion: 1,
+    frame: createFrame(0, 0, 1000, 1000),
+    data: {},
+    references: { assets: {}, elements: { anchor: "a" } },
+  };
+  const insertWidget: Operation = { type: "insertElement", slideId: "s", parentId: null, index: 1, element: customReferencingA };
+
+  it("conflicts with target-deleted when a proposal references an element a human deleted", () => {
+    const editor = new Editor(withAsset());
+    commit(editor, [{ type: "deleteElement", elementId: "a" }]);
+    const { codes, errors, proposal } = propose(editor, [insertWidget]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["target-deleted"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:a");
+  });
+
+  it("conflicts with concurrent-edit when a stale proposal deletes an element a human referenced from a custom element", () => {
+    const editor = new Editor(withAsset());
+    commit(editor, [insertWidget]);
+    const { codes, errors, proposal } = propose(editor, [{ type: "deleteElement", elementId: "a" }]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["concurrent-edit"]);
+    expect(proposal.conflicts[0]!.target).toBe("element:a");
+  });
+});
+
+describe("master layouts and master assets", () => {
+  function withMasterLayouts() {
+    const deck = withAsset();
+    const editor = new Editor(deck);
+    commit(editor, addStandardMaster(editor.deck, "m1"));
+    return { editor, baseVersion: editor.version };
+  }
+
+  it("conflicts when a proposal assigns a layout that a human deleted", () => {
+    const { editor, baseVersion } = withMasterLayouts();
+    const layoutId = editor.deck.masterLayouts![1]!.id;
+    const assignOps = applyMasterLayout(editor.deck, "s", layoutId);
+    commit(editor, deleteMasterLayout(editor.deck, layoutId));
+    const proposal = editor.propose({ baseVersion, operations: assignOps });
+    expect(proposal.errors).toEqual([]);
+    expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["target-deleted", "deck:masterLayouts"]]);
+  });
+
+  it("conflicts when a stale proposal deletes a layout that a human assigned to a slide", () => {
+    const { editor, baseVersion } = withMasterLayouts();
+    const layoutId = editor.deck.masterLayouts![1]!.id;
+    const deleteOps = deleteMasterLayout(editor.deck, layoutId);
+    commit(editor, applyMasterLayout(editor.deck, "s", layoutId));
+    const proposal = editor.propose({ baseVersion, operations: deleteOps });
+    expect(proposal.errors).toEqual([]);
+    expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "deck:masterLayouts"]]);
+  });
+
+  it("conflicts when a stale proposal deletes a layout that a human set as defaultMasterLayoutId", () => {
+    const { editor, baseVersion } = withMasterLayouts();
+    const layoutId = editor.deck.masterLayouts![1]!.id;
+    const deleteOps = deleteMasterLayout(editor.deck, layoutId);
+    commit(editor, setDefaultMasterLayout(editor.deck, layoutId));
+    const proposal = editor.propose({ baseVersion, operations: deleteOps });
+    expect(proposal.errors).toEqual([]);
+    expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "deck:masterLayouts"]]);
+  });
+
+  it("conflicts when a master layout starts using an asset that a stale proposal deletes", () => {
+    const { editor, baseVersion } = withMasterLayouts();
+    const layout = editor.deck.masterLayouts![1]!;
+    commit(editor, upsertMasterLayout(editor.deck, { ...layout, background: imageFill }));
+    const proposal = editor.propose({ baseVersion, operations: [{ type: "deleteAsset", assetId: "img" }] });
+    expect(proposal.errors).toEqual([]);
+    expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "asset:img"]]);
+  });
+
+  it("conflicts when a proposal updates a master layout to use an asset that a human deleted", () => {
+    const { editor, baseVersion } = withMasterLayouts();
+    const layout = editor.deck.masterLayouts![1]!;
+    const useOps = upsertMasterLayout(editor.deck, { ...layout, background: imageFill });
+    commit(editor, [{ type: "deleteAsset", assetId: "img" }]);
+    const proposal = editor.propose({ baseVersion, operations: useOps });
+    expect(proposal.errors).toEqual([]);
+    expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["target-deleted", "asset:img"]]);
+  });
+});
+
+describe("cross-kind duplicate IDs", () => {
+  it("reports a conflict instead of an apply error when concurrent edits introduce the same ID across different entity kinds", () => {
+    const editor = new Editor(withAsset());
+    commit(editor, [{ type: "insertSlide", index: 1, slide: createSlide("shared-id") }]);
+    const { codes, errors } = propose(editor, [
+      { type: "insertElement", slideId: "s", parentId: null, index: 1, element: shape("shared-id") },
+    ]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["concurrent-edit"]);
+  });
+
+  it("reports a conflict when a table cell/row ID collides with a concurrently inserted element ID", () => {
+    const editor = new Editor(withAsset());
+    const table = createTable("tbl", createFrame(0, 0, 2000, 1000), 1, 1);
+    const cellId = table.cells[0]!.id;
+    commit(editor, [{ type: "insertElement", slideId: "s", parentId: null, index: 1, element: shape(cellId) }]);
+    const { codes, errors } = propose(editor, [{ type: "insertElement", slideId: "s", parentId: null, index: 1, element: table }]);
+    expect(errors).toEqual([]);
+    expect(codes).toEqual(["concurrent-edit"]);
   });
 });

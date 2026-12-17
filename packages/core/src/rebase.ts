@@ -15,7 +15,18 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { place } from "./rebase/place.ts";
-import { changed, dependencies, describe, differs, type Index, index, same, type Target } from "./rebase/targets.ts";
+import {
+  changed,
+  dependencies,
+  describe,
+  differs,
+  type Index,
+  index,
+  layoutDependencies,
+  masterDependencies,
+  same,
+  type Target,
+} from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -109,7 +120,7 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     for (let i = proposal.length; i > 0; i--) if (differs(target, proposed(i - 1), proposed(i))) return i - 1;
     return proposal.length - 1;
   };
-  const deleted = (target: Target) => !l.holders.has(target) && !target.startsWith("order:");
+  const deleted = (target: Target) => b.holders.has(target) && !l.holders.has(target) && !target.startsWith("order:");
   const conflict = (target: Target, at: number, message: string): Conflict => ({
     index: at,
     code: deleted(target) ? "target-deleted" : "concurrent-edit",
@@ -123,13 +134,78 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     );
     return { ok: false, conflicts: conflicts.sort((x, y) => x.index - y.index), errors: [] };
   }
-  // What the proposal changes stays in a group or slide and shows assets, which a person may have deleted.
+  // Check dependencies in both directions:
+  // 1) What the proposal changed may depend on targets, layouts, or masters that a person deleted concurrently.
   for (const target of own) {
     const missing = dependencies(target, p).find((needed) => b.holders.has(needed) && !l.holders.has(needed));
     if (missing)
       return {
         ok: false,
         conflicts: [conflict(missing, changedBy(target), `${sentence(describe(missing, b))} was deleted concurrently.`)],
+        errors: [],
+      };
+    const missingLayout = layoutDependencies(target, p).find((id) => b.masterLayoutIds.has(id) && !l.masterLayoutIds.has(id));
+    if (missingLayout)
+      return {
+        ok: false,
+        conflicts: [
+          {
+            index: changedBy(target),
+            code: "target-deleted",
+            target: "deck:masterLayouts",
+            message: `Master layout ${missingLayout} was deleted concurrently.`,
+          },
+        ],
+        errors: [],
+      };
+    const missingMaster = masterDependencies(target, p).find((id) => b.masterIds.has(id) && !l.masterIds.has(id));
+    if (missingMaster)
+      return {
+        ok: false,
+        conflicts: [
+          {
+            index: changedBy(target),
+            code: "target-deleted",
+            target: "deck:masters",
+            message: `Slide master ${missingMaster} was deleted concurrently.`,
+          },
+        ],
+        errors: [],
+      };
+  }
+  // 2) What a person changed may depend on targets, layouts, or masters that the stale proposal deletes.
+  for (const target of human) {
+    const missing = dependencies(target, l).find((needed) => b.holders.has(needed) && !p.holders.has(needed));
+    if (missing)
+      return {
+        ok: false,
+        conflicts: [conflict(missing, changedBy(missing), `${sentence(describe(target, l))} now depends on ${describe(missing, b)}.`)],
+        errors: [],
+      };
+    const missingLayout = layoutDependencies(target, l).find((id) => b.masterLayoutIds.has(id) && !p.masterLayoutIds.has(id));
+    if (missingLayout)
+      return {
+        ok: false,
+        conflicts: [
+          conflict(
+            "deck:masterLayouts",
+            changedBy("deck:masterLayouts"),
+            `${sentence(describe(target, l))} now depends on master layout ${missingLayout}.`,
+          ),
+        ],
+        errors: [],
+      };
+    const missingMaster = masterDependencies(target, l).find((id) => b.masterIds.has(id) && !p.masterIds.has(id));
+    if (missingMaster)
+      return {
+        ok: false,
+        conflicts: [
+          conflict(
+            "deck:masters",
+            changedBy("deck:masters"),
+            `${sentence(describe(target, l))} now depends on slide master ${missingMaster}.`,
+          ),
+        ],
         errors: [],
       };
   }
@@ -177,14 +253,14 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     const message = `The edits cannot be combined: ${describe(target, b)}`;
     return { ok: false, conflicts: [conflict(target, at < 0 ? proposal.length - 1 : at, message)], errors: [] };
   }
-  // The merged document must be valid. Two edits can put the same element in two places, or together leave a group
-  // empty.
+  // The merged document must be valid. Two edits can introduce a duplicate ID across any entity kinds, or together
+  // leave a group empty.
   const duplicate = m.duplicates[0];
   if (duplicate !== undefined) {
-    const target = m.holders.has(`element:${duplicate}`) ? `element:${duplicate}` : `slide:${duplicate}`;
+    const target = own.has(duplicate.second) ? duplicate.second : own.has(duplicate.first) ? duplicate.first : duplicate.second;
     return {
       ok: false,
-      conflicts: [conflict(target, changedBy(target), `The edits would put ${describe(target, b)} in two places.`)],
+      conflicts: [conflict(target, changedBy(target), `The edits would create a duplicate ID (${duplicate.id}).`)],
       errors: [],
     };
   }

@@ -1,5 +1,6 @@
-import { elementAssetIds, fillAssetIds } from "../asset-references.ts";
-import type { Deck, Slide, SlideElement } from "../drawing-view.ts";
+import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "../asset-references.ts";
+import type { Deck, FlowLayout, Slide, SlideElement } from "../drawing-view.ts";
+import { ownedIds } from "../element-traits.ts";
 import type { ImageAsset } from "../schema.ts";
 import { sameJson } from "../snapshot.ts";
 
@@ -21,6 +22,12 @@ interface Holder {
   owner?: string;
 }
 
+export interface DuplicateId {
+  id: string;
+  first: Target;
+  second: Target;
+}
+
 /** What holds each target in one document. The values are read only for the targets that need comparing. */
 export interface Index {
   deck: Deck;
@@ -28,37 +35,75 @@ export interface Index {
   /** The member IDs of each order target. */
   orders: Map<Target, string[]>;
   assets: Map<string, ImageAsset>;
-  /** IDs that more than one slide or element has. */
-  duplicates: string[];
+  masterIds: Set<string>;
+  masterLayoutIds: Set<string>;
+  /** IDs that appear more than once across the document, including across entity kinds. */
+  duplicates: DuplicateId[];
 }
 
 export function index(deck: Deck): Index {
   const holders = new Map<Target, Holder>();
-  const duplicates: string[] = [];
-  const hold = (target: Target, holder: Holder) => {
-    if (holders.has(target)) duplicates.push(parse(target).id);
-    holders.set(target, holder);
+  const seenIds = new Map<string, Target>();
+  const duplicates: DuplicateId[] = [];
+  const claim = (id: string, target: Target) => {
+    const first = seenIds.get(id);
+    if (first !== undefined) duplicates.push({ id, first, second: target });
+    else seenIds.set(id, target);
   };
   const orders = new Map<Target, string[]>([["order:", deck.slides.map((slide) => slide.id)]]);
   for (const [name, value] of Object.entries(deck))
     if (name !== "slides" && name !== "assets" && name !== "sections") holders.set(`deck:${name}`, { value: { value } });
-  for (const asset of deck.assets) holders.set(`asset:${asset.id}`, { value: asset });
-  for (const section of deck.sections ?? []) holders.set(`section:${section.id}`, { value: section });
+  for (const asset of deck.assets) {
+    const target = `asset:${asset.id}`;
+    claim(asset.id, target);
+    holders.set(target, { value: asset });
+  }
+  for (const section of deck.sections ?? []) {
+    const target = `section:${section.id}`;
+    claim(section.id, target);
+    holders.set(target, { value: section });
+  }
+  const masterIds = new Set<string>();
+  for (const master of deck.masters ?? []) {
+    masterIds.add(master.id);
+    claim(master.id, "deck:masters");
+    for (const element of master.elements) for (const id of ownedIds(element)) claim(id, "deck:masters");
+  }
+  const masterLayoutIds = new Set<string>();
+  for (const layout of deck.masterLayouts ?? []) {
+    masterLayoutIds.add(layout.id);
+    claim(layout.id, "deck:masterLayouts");
+    for (const element of layout.elements) for (const id of ownedIds(element)) claim(id, "deck:masterLayouts");
+  }
   const visit = (list: readonly SlideElement[], owner: string) => {
     orders.set(
       `order:${owner}`,
       list.map((element) => element.id),
     );
     for (const element of list) {
-      hold(`element:${element.id}`, { value: element, owner });
+      const target = `element:${element.id}`;
+      claim(element.id, target);
+      holders.set(target, { value: element, owner });
+      if (element.type === "table")
+        for (const items of [element.rows, element.columns, element.cells]) for (const item of items) claim(item.id, target);
       if (element.type === "group") visit(element.children, element.id);
     }
   };
   for (const slide of deck.slides) {
-    hold(`slide:${slide.id}`, { value: slide });
+    const target = `slide:${slide.id}`;
+    claim(slide.id, target);
+    holders.set(target, { value: slide });
     visit(slide.elements, slide.id);
   }
-  return { deck, holders, orders, assets: new Map(deck.assets.map((asset) => [asset.id, asset])), duplicates };
+  return {
+    deck,
+    holders,
+    orders,
+    assets: new Map(deck.assets.map((asset) => [asset.id, asset])),
+    masterIds,
+    masterLayoutIds,
+    duplicates,
+  };
 }
 
 /** The value of a target that is not an order, or undefined when the document lacks it. */
@@ -74,6 +119,12 @@ function value(at: Index, target: Target): unknown {
   if (target.startsWith("slide:")) {
     const slide = holder.value as Slide;
     return { slide: { ...slide, elements: undefined }, images: images(fillAssetIds(slide.background)) };
+  }
+  if (target === "deck:masters") {
+    return { value: at.deck.masters, images: images((at.deck.masters ?? []).flatMap(surfaceAssetIds)) };
+  }
+  if (target === "deck:masterLayouts") {
+    return { value: at.deck.masterLayouts, images: images((at.deck.masterLayouts ?? []).flatMap(surfaceAssetIds)) };
   }
   return holder.value;
 }
@@ -107,14 +158,36 @@ export function moved(before: readonly string[], after: readonly string[]): stri
   const at = new Map(before.map((id, i) => [id, i]));
   const positions = after.map((id) => at.get(id)!);
   const n = positions.length;
-  // The longest increasing runs of positions that end and that start at each member.
-  const ending = positions.map(() => 1);
-  const starting = positions.map(() => 1);
-  for (let i = 0; i < n; i++)
-    for (let j = 0; j < i; j++) if (positions[j]! < positions[i]!) ending[i] = Math.max(ending[i]!, ending[j]! + 1);
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = i + 1; j < n; j++) if (positions[i]! < positions[j]!) starting[i] = Math.max(starting[i]!, starting[j]! + 1);
-  const longest = Math.max(0, ...ending);
+  // The longest increasing runs of positions that end and that start at each member (O(n log n) patience sort).
+  const ending = new Array<number>(n);
+  const starting = new Array<number>(n);
+  const tails: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = positions[i]!;
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tails[mid]! < x) lo = mid + 1;
+      else hi = mid;
+    }
+    tails[lo] = x;
+    ending[i] = lo + 1;
+  }
+  const longest = tails.length;
+  tails.length = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    const x = -positions[i]!;
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tails[mid]! < x) lo = mid + 1;
+      else hi = mid;
+    }
+    tails[lo] = x;
+    starting[i] = lo + 1;
+  }
   // A member stays in place when every longest run holds it: it is in one, and no other member of one takes its rank.
   const ranks = new Map<number, number>();
   for (let i = 0; i < n; i++) if (ending[i]! + starting[i]! - 1 === longest) ranks.set(ending[i]!, (ranks.get(ending[i]!) ?? 0) + 1);
@@ -144,9 +217,19 @@ export function differs(target: Target, a: Index, b: Index): boolean {
   return moved(x!, y!).includes(id);
 }
 
+function flowLayoutElementIds(node: FlowLayout): string[] {
+  const ids: string[] = [];
+  const visit = (current: FlowLayout) => {
+    if (current.type === "element") ids.push(current.elementId);
+    else for (const child of current.children) visit(child);
+  };
+  visit(node);
+  return ids;
+}
+
 /**
- * The targets that one changes in: the group or slide that holds an element and the assets it shows, and the assets
- * of a slide's background.
+ * The holder targets that one depends on: owner, assets, connector/attachment targets, custom element references,
+ * bound group children, flow-layout elements, and assets used by masters or master layouts.
  */
 export function dependencies(target: Target, at: Index): Target[] {
   const holder = at.holders.get(target);
@@ -154,10 +237,46 @@ export function dependencies(target: Target, at: Index): Target[] {
   if (target.startsWith("element:")) {
     const element = holder.value as SlideElement;
     const owner = at.holders.has(`element:${holder.owner}`) ? `element:${holder.owner}` : `slide:${holder.owner}`;
-    return [owner, ...(element.type === "group" ? [] : elementAssetIds(element).map((id) => `asset:${id}`))];
+    const deps: Target[] = [owner];
+    if (element.type !== "group") for (const id of elementAssetIds(element)) deps.push(`asset:${id}`);
+    if (element.type === "shape") {
+      if (element.connections?.start) deps.push(`element:${element.connections.start.elementId}`);
+      if (element.connections?.end) deps.push(`element:${element.connections.end.elementId}`);
+      if (element.attachedTo) deps.push(`element:${element.attachedTo.elementId}`);
+    } else if (element.type === "custom") {
+      for (const id of Object.values(element.references.elements)) deps.push(`element:${id}`);
+    } else if (element.type === "group" && element.binding) {
+      for (const id of Object.values(element.binding.elements)) deps.push(`element:${id}`);
+    }
+    return deps;
   }
-  if (target.startsWith("slide:")) return fillAssetIds((holder.value as Slide).background).map((id) => `asset:${id}`);
+  if (target.startsWith("slide:")) {
+    const slide = holder.value as Slide;
+    const deps = fillAssetIds(slide.background).map((id) => `asset:${id}`);
+    if (slide.layout) for (const id of flowLayoutElementIds(slide.layout)) deps.push(`element:${id}`);
+    return deps;
+  }
+  if (target === "deck:masters") return (at.deck.masters ?? []).flatMap(surfaceAssetIds).map((id) => `asset:${id}`);
+  if (target === "deck:masterLayouts") return (at.deck.masterLayouts ?? []).flatMap(surfaceAssetIds).map((id) => `asset:${id}`);
   return [];
+}
+
+/** Master layout IDs referenced by a target (a slide's masterLayoutId or the deck's defaultMasterLayoutId). */
+export function layoutDependencies(target: Target, at: Index): string[] {
+  const holder = at.holders.get(target);
+  if (!holder) return [];
+  if (target.startsWith("slide:")) {
+    const layoutId = (holder.value as Slide).masterLayoutId;
+    return layoutId ? [layoutId] : [];
+  }
+  if (target === "deck:defaultMasterLayoutId") return at.deck.defaultMasterLayoutId ? [at.deck.defaultMasterLayoutId] : [];
+  return [];
+}
+
+/** Master IDs referenced by a target (masterLayouts referencing their parent masters). */
+export function masterDependencies(target: Target, at: Index): string[] {
+  if (target !== "deck:masterLayouts") return [];
+  return [...new Set((at.deck.masterLayouts ?? []).map((layout) => layout.masterId))];
 }
 
 /** The ID in a target's key, and its kind. */
