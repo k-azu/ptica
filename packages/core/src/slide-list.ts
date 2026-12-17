@@ -2,7 +2,6 @@
 import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
-import { Editor } from "./editor.ts";
 import { resetMasterLayout } from "./masters.ts";
 import { duplicateSlide } from "./object-commands.ts";
 
@@ -120,15 +119,17 @@ export function canResetSlideLayouts(deck: Deck, ids: readonly string[]): boolea
   return ids.length > 0 && ids.every((id) => !!deck.slides.find((s) => s.id === id)?.masterLayoutId);
 }
 
-/** 複数のスライドのレイアウトを、前の結果に続けてリセットする。 */
+/**
+ * Reset the master layouts of several slides, each on the result of the previous ones, so that the new placeholder IDs
+ * stay unique. The editor that commits the operations checks them with its own model, which may accept drawings that
+ * the core model rejects, so this applies them without checking.
+ */
 export function resetSlideLayouts(deck: Deck, ids: readonly string[]): Operation[] {
-  const draft = new Editor(deck),
-    operations: Operation[] = [];
-  for (const id of ids) {
-    const next = resetMasterLayout(draft.deck, id);
-    const result = draft.transact({ operations: next });
-    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
-    operations.push(...next);
-  }
+  const operations: Operation[] = [];
+  for (const id of ids)
+    for (const op of resetMasterLayout(deck, id)) {
+      operations.push(op);
+      deck = applyOperation(deck, op).deck;
+    }
   return operations;
 }

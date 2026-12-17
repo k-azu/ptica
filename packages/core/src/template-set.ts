@@ -3,6 +3,7 @@ import { surfaceAssetIds } from "./asset-references.ts";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, TemplateSet } from "./drawing-view.ts";
+import { metadataErrors } from "./metadata-validation.ts";
 import { resolvePageNumbers } from "./page-numbering.ts";
 import { TEMPLATE_SET_VERSION } from "./schema.ts";
 
@@ -12,6 +13,8 @@ import { insertTemplateSlide } from "./templates.ts";
 import { type Diagnostic, schemaErrors, validateDeck } from "./validate.ts";
 
 export function validateTemplateSet(input: unknown, model: ModelValidation = coreValidation): Diagnostic[] {
+  const invalid = metadataErrors(input);
+  if (invalid.length) return invalid;
   if (!model.checks.templateSet!(input)) return schemaErrors(model.schemas.templateSet!, input, "template-set", []);
   const set = input as TemplateSet;
   const result = validateDeck(set.deck, model).map((d) => ({ ...d, path: ["deck", ...d.path] }));
