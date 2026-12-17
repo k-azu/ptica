@@ -1,7 +1,7 @@
 // LLMが独自要素を含むスライドを、1回の提案と1回の承認で作れることを確かめる。
 
 import { Editor, ExtensionRegistry, locateElement, type Operation } from "@ptica/extension-office/app-api";
-import { addStandardMaster, type CustomElement, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { addStandardMaster, type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { createDeckTools } from "./index.ts";
@@ -235,6 +235,27 @@ describe("extensions that cannot do what the agent asked", () => {
     expect(add("test:nothing")).toMatchObject({ code: "extension-data", index: 1 });
     expect(add("test:cyclic")).toMatchObject({ code: "extension-data", index: 1 });
     expect(tools.pending()).toEqual([]);
+  });
+
+  it("reads the elements of a deck whose extension cannot summarize its element", () => {
+    const registry = new ExtensionRegistry({
+      elements: [
+        {
+          id: "test:summary",
+          version: 1,
+          schema: Type.Object({}),
+          summarize: () => {
+            throw new Error("summary crash");
+          },
+          create: { description: "Test", schema: Type.Object({}), aspectRatio: 1, build: () => ({ data: {} }) },
+        },
+      ],
+    });
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s", [registry.createElement("test:summary", "c", {}, createFrame(0, 0, 1000, 1000))]));
+    const read = createDeckTools(new Editor(deck, { extensions: registry })).execute("read_deck", { includeElements: true });
+    expect(read.isError, read.content).toBe(false);
+    expect(read.content).toContain('"id":"c"');
   });
 
   it("reports a command that makes no change, and the message of one that fails", () => {

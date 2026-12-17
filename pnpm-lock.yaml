@@ -29,6 +29,9 @@ importers:
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:packages/editor-ui
+      '@ptica/extension-bar-chart':
+        specifier: workspace:*
+        version: link:packages/extension-bar-chart
       '@ptica/extension-chart':
         specifier: workspace:*
         version: link:packages/extension-chart
@@ -44,9 +47,15 @@ importers:
       '@ptica/host-tools':
         specifier: workspace:*
         version: link:packages/host-tools
+      '@ptica/interaction':
+        specifier: workspace:*
+        version: link:packages/interaction
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:packages/llm-tools
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:packages/renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:packages/sdk
@@ -297,24 +306,16 @@ importers:
       '@ptica/extension-smartart':
         specifier: workspace:*
         version: link:../extension-smartart
-      '@ptica/interaction':
-        specifier: workspace:*
-        version: link:../interaction
-      '@ptica/llm-tools':
-        specifier: workspace:*
-        version: link:../llm-tools
-      '@ptica/ooxml':
-        specifier: workspace:*
-        version: link:../ooxml
       '@ptica/renderer':
         specifier: workspace:*
         version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@ptica/text-editor':
+    devDependencies:
+      '@ptica/llm-tools':
         specifier: workspace:*
-        version: link:../text-editor
+        version: link:../llm-tools
 
   packages/example-kpi:
     dependencies:
@@ -535,9 +536,6 @@ importers:
 
   packages/host-tools:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
@@ -551,6 +549,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/example-kpi':
         specifier: workspace:*
         version: link:../example-kpi
@@ -579,9 +580,6 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../core
-      '@ptica/drawingml':
-        specifier: workspace:*
-        version: link:../drawingml
       typebox:
         specifier: 1.4.3
         version: 1.4.3
@@ -635,9 +633,6 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../core
-      '@ptica/drawingml':
-        specifier: workspace:*
-        version: link:../drawingml
     devDependencies:
       '@ptica/extension-chart':
         specifier: workspace:*

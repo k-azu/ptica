@@ -177,8 +177,8 @@ export function dependencyViolations(
       failures.push(`${pkg.name}: ${UI_ONLY} is a reference implementation. Outside apps, make it an optional peerDependency.`);
     if (EXTENSION_FREE.includes(pkg.name))
       for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: do not depend on the extension ${name}`);
-    // 2. tsc -b の references は、本体コードが import するパッケージと一致させる（試験は対象外）。
-    // apps は tsc -p で型検査し、references は先に作るパッケージの指定にだけ使う。
+    // 2. tsc -b references and the runtime workspace dependencies match the packages that source files import (tests
+    // excluded). Apps are type-checked with tsc -p, where references only order the builds they need first.
     if (!isApp(pkg)) {
       const imported = new Set(
         edges.flatMap((edge) =>
@@ -189,6 +189,9 @@ export function dependencyViolations(
         if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
       for (const name of pkg.references)
         if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: ${name} in tsconfig.json references is not in dependencies`);
+      // A dependency that no source file imports still installs with the package.
+      if (roles.includes("source"))
+        for (const name of runtime) if (!imported.has(name)) failures.push(`${pkg.name}: declares unused workspace dependency ${name}`);
     }
   }
   // 3. import と宣言の一致

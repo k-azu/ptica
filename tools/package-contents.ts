@@ -35,11 +35,35 @@ function verifyContents(packs: Packed[]): void {
 }
 
 function verifyConsumer(cwd: string, packs: Packed[]): void {
-  const overrides = Object.fromEntries(packs.map((p) => [`${p.name}@${p.version}`, `file:./${basename(p.filename)}`]));
+  const overrides = Object.fromEntries(
+    packs.flatMap((p) => {
+      const target = `file:./${basename(p.filename)}`;
+      const entries: [string, string][] = [[`${p.name}@${p.version}`, target]];
+      // @ptica/extension-vega-lite aliases "vega" to @ptica/vega-runtime; redirect the aliased dependency to its local tarball.
+      if (p.name === "@ptica/vega-runtime") entries.push(["@ptica/extension-vega-lite>vega", target]);
+      return entries;
+    }),
+  );
+  const PUBLIC_CONSUMER_PACKAGES = new Set([
+    "@ptica/canvas",
+    "@ptica/core",
+    "@ptica/document",
+    "@ptica/editor-ui",
+    "@ptica/extension-bar-chart",
+    "@ptica/extension-chart",
+    "@ptica/extension-office",
+    "@ptica/extension-smartart",
+    "@ptica/extension-vega-lite",
+    "@ptica/host-tools",
+    "@ptica/interaction",
+    "@ptica/llm-tools",
+    "@ptica/ooxml",
+    "@ptica/renderer",
+    "@ptica/sdk",
+    "@ptica/text-editor",
+  ]);
   const dependencies = Object.fromEntries(
-    packs
-      .filter((p) => ["@ptica/core", "@ptica/sdk", "@ptica/extension-office", "@ptica/canvas", "@ptica/editor-ui"].includes(p.name))
-      .map((p) => [p.name, `file:./${basename(p.filename)}`]),
+    packs.filter((p) => PUBLIC_CONSUMER_PACKAGES.has(p.name)).map((p) => [p.name, `file:./${basename(p.filename)}`]),
   );
   const root = JSON.parse(readFileSync("package.json", "utf8"));
   // The UI consumer is type-checked with the repository's TypeScript, against the declarations in the tarballs.

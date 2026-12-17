@@ -15,22 +15,10 @@
       "path": "../canvas"
     },
     {
-      "path": "../llm-tools"
-    },
-    {
-      "path": "../ooxml"
-    },
-    {
       "path": "../renderer"
     },
     {
-      "path": "../text-editor"
-    },
-    {
       "path": "../document"
-    },
-    {
-      "path": "../interaction"
     },
     {
       "path": "../drawingml"

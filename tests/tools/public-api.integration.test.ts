@@ -1,13 +1,104 @@
 import { execFileSync } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
-import { internalDeclarationReferences, MAIN_ENTRY_AUDIENCE, publicApi, SUBPATH_AUDIENCE, subpathEntries } from "../../tools/public-api.ts";
+import {
+  classMemberNames,
+  collectEntrySignatures,
+  internalDeclarationReferences,
+  MAIN_ENTRY_AUDIENCE,
+  parseClassMemberSignatures,
+  publicApi,
+  publicApiSignatures,
+  SUBPATH_AUDIENCE,
+  signatureEntries,
+  subpathEntries,
+} from "../../tools/public-api.ts";
 
-it("公開APIの一覧が記録と一致する（意図した変更なら pnpm gen-public-api で更新する）", () => {
+let built = false;
+function ensureDeclarations(): void {
+  if (built) return;
+  execFileSync("pnpm", ["exec", "tsc", "-b"], { stdio: "pipe" });
+  built = true;
+}
+
+it("matches the recorded public API names (run pnpm gen-public-api after an intended API change)", () => {
+  ensureDeclarations();
   const api = publicApi();
   for (const entry of ["@ptica/core", "@ptica/core/engine"]) expect(api[entry]).toContain("scanSlideIssues");
   expect(api).toEqual(JSON.parse(readFileSync("tools/public-api.json", "utf8")));
-}, 120_000);
+}, 180_000);
+
+it("matches the recorded declaration-level public API signatures (run pnpm gen-public-api on intended API changes)", () => {
+  ensureDeclarations();
+  const signatures = publicApiSignatures();
+  expect(signatures).toEqual(JSON.parse(readFileSync("tools/public-api-signatures.json", "utf8")));
+  // Each exported name of an entry has one signature, so a name the parser cannot follow shows up here.
+  const api = publicApi();
+  for (const entry of signatureEntries()) expect(signatures[entry]?.length, entry).toBe(api[entry]?.length);
+}, 180_000);
+
+it("follows export lists, imports and re-exports to the declarations, and joins declarations that share a name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-api-"));
+  try {
+    writeFileSync(
+      join(dir, "shapes.d.ts"),
+      [
+        "type Group = { children: Group[] };",
+        "export declare function measure(value: string): number;",
+        "export declare function measure(value: number): number;",
+        "export declare const Box: { width: number };",
+        "export type Box = { width: number };",
+        "export type { Group as GroupElement };",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "index.d.ts"),
+      [
+        'import { Box } from "./shapes.ts";',
+        "export { Box as Frame };",
+        'export * from "./shapes.ts";',
+        'export { Type } from "typebox";',
+      ].join("\n"),
+    );
+    expect(collectEntrySignatures(join(dir, "index.d.ts"))).toEqual(
+      new Map([
+        ["Frame", "export declare const Frame: { width: number } export type Frame = { width: number }"],
+        ["Type", 'export { Type } from "typebox"'],
+        ["measure", "export declare function measure(value: string): number export declare function measure(value: number): number"],
+        ["Box", "export declare const Box: { width: number } export type Box = { width: number }"],
+        ["GroupElement", "export type GroupElement = { children: Group[] }"],
+      ]),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("extracts public class member signatures while excluding private and protected members", () => {
+  const sample = `
+export declare class Sample {
+    #private;
+    readonly id: string;
+    private hidden(): void;
+    protected internal(): number;
+    /* multi-line comment */
+    constructor(id: string, options?: { flag?: boolean });
+    /** JSDoc */
+    run(value: string): Promise<boolean>;
+    get active(): boolean;
+}
+`;
+  const sigs = parseClassMemberSignatures(sample, "Sample");
+  expect(sigs).toEqual([
+    "constructor(id: string, options?: { flag?: boolean })",
+    "get active(): boolean",
+    "readonly id: string",
+    "run(value: string): Promise<boolean>",
+  ]);
+  expect(classMemberNames(sigs)).toEqual(["active", "id", "run"]);
+});
 
 it("基本のCanvasとSDKを組み込むアプリの実行時依存が標準UIやOffice拡張を要求しない", () => {
   const packages = new Set(["canvas", "sdk"]);
@@ -61,6 +152,6 @@ it("publishes every entry point that a package exports from its source", () => {
 // It builds the declarations first. After the typecheck step of pnpm check they are up to date and the build takes under a
 // second, but in a fresh worktree it takes about 20 seconds, so give it room.
 it("keeps internal entry points out of the declarations of app and extension entries", () => {
-  execFileSync("pnpm", ["exec", "tsc", "-b"], { stdio: "pipe" });
+  ensureDeclarations();
   expect(internalDeclarationReferences()).toEqual([]);
 }, 180_000);

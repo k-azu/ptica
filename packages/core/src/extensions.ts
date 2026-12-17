@@ -8,6 +8,7 @@ import type { EditorOptions, TransactionCheck } from "./editor.ts";
 import { boundGroups, customElements, isConnectionTarget } from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
+import { CustomElement as CustomElementSchema } from "./schema.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { type Diagnostic, schemaErrors, validateDeck, validateOperations } from "./validate.ts";
 
@@ -60,7 +61,7 @@ function describeShape(schema: unknown): string {
   if (node.properties)
     return `{${(node.required ?? []).map((key) => `${JSON.stringify(key)}: ${describeShape(node.properties![key])}`).join(", ")}}`;
   if (node.items) return `[${describeShape(node.items)}]`;
-  return node.pattern ? `${String(node.type)}（${node.pattern}）` : String(node.type ?? "");
+  return node.pattern ? `${String(node.type)} (${node.pattern})` : String(node.type ?? "");
 }
 
 function schemaAt(schema: TSchema, path: readonly (string | number)[]): unknown {
@@ -204,7 +205,12 @@ export class ExtensionRegistry {
     const diagnostics = this.#elementDiagnostics.get(element) ?? this.#diagnose(element);
     if (diagnostics.some((d) => d.severity === "error")) return undefined;
     const data = isSnapshot(element) ? element.data : freezeSnapshot(copyJson(element.data));
-    return copyJson(definition.summarize(data));
+    // A summary only shortens how read_deck describes the element. One that fails leaves it out instead of failing the read.
+    try {
+      return copyJson(definition.summarize(data));
+    } catch {
+      return undefined;
+    }
   }
   groupDefinition(id: string): GroupExtensionDefinition | undefined {
     return this.#groups.get(id);
@@ -286,6 +292,13 @@ export class ExtensionRegistry {
       ...(content.textSlots ? { textSlots: content.textSlots } : {}),
       references: content.references ?? { assets: {}, elements: {} },
     });
+    // The extension also returns the name, description, text slots and references that the element keeps.
+    if (!checkValue(CustomElementSchema, element)) {
+      const details = schemaErrors(CustomElementSchema, element, "extension-data", []).map(
+        (d) => `${d.path.join(".") || "element"}: ${d.message}`,
+      );
+      throw new OperationError("extension-data", `Extension ${extension} returned an invalid element. ${details.join(" / ")}`);
+    }
     const errors = this.#diagnose(element).filter((d) => d.severity === "error");
     if (errors.length) throw new OperationError("extension-data", errors.map((d) => d.message).join(" / "));
     return element;
@@ -319,8 +332,15 @@ export class ExtensionRegistry {
       if (!outdated(element)) continue;
       const definition = this.definition(element.extension)!;
       if (!definition.migrate) throw new OperationError("extension-migration", `Extension data migration missing: ${element.extension}`);
-      const data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
-      if (!checkValue(definition.schema, data))
+      let data: JsonValue;
+      try {
+        data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
+      } catch (error) {
+        if (error instanceof OperationError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new OperationError("extension-migration", `Cannot migrate the data of ${element.id} (${element.extension}): ${message}`);
+      }
+      if (metadataErrors({ type: "custom", data }).length || !checkValue(definition.schema, data))
         throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);
       element.data = copyJson(data);
       element.dataVersion = definition.version;

@@ -7,9 +7,17 @@ import { type CanvasState, createDocumentEditor, SlideCanvas } from "@ptica/canv
 import type { Deck } from "@ptica/core";
 import { StandardEditor } from "@ptica/editor-ui";
 import { officeUi } from "@ptica/editor-ui/office";
+import { createBarChartRenderers } from "@ptica/extension-bar-chart/renderer";
+import { barChartUi } from "@ptica/extension-bar-chart/ui";
+import { createChartRenderers } from "@ptica/extension-chart/renderer";
 import { officeExtension } from "@ptica/extension-office";
 import { createOfficeRenderers } from "@ptica/extension-office/renderer";
+import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
+import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
+import { DragSession } from "@ptica/interaction";
+import { renderSlide } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
+import { TextEditing } from "@ptica/text-editor";
 
 /** The standard editor with the Office extension, as the playground mounts it. */
 export function mountEditor(root: HTMLElement, deck: Deck): StandardEditor {
@@ -46,7 +54,19 @@ export function editSelected(canvas: SlideCanvas, point: { x: number; y: number 
   if (id) canvas.startEditing(id, { point });
 }
 
-for (const value of [SlideCanvas, createDocumentEditor, StandardEditor]) assert.equal(typeof value, "function");
+for (const value of [
+  SlideCanvas,
+  createDocumentEditor,
+  StandardEditor,
+  createChartRenderers,
+  createBarChartRenderers,
+  createVegaLiteRenderers,
+  renderSlide,
+  DragSession,
+  TextEditing,
+])
+  assert.equal(typeof value, "function");
+assert.ok(barChartUi && vegaLiteUi);
 assert.ok(officeUi.length > 0);
 // A host links or bundles these style sheets through the package's exports.
 for (const sheet of ["@ptica/canvas/canvas.css", "@ptica/editor-ui/style.css"])

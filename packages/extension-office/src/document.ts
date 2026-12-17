@@ -1,3 +1,4 @@
+import type { Deck as BasicDeck } from "@ptica/core";
 import * as archive from "@ptica/document";
 import { type Deck, type TemplateSet, validateDeck } from "./app-api.ts";
 import { resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
@@ -16,13 +17,13 @@ function checked(deck: Deck): Deck {
   if (error) throw new Error(`${error.path.join(".")}: ${error.message}`);
   return deck;
 }
-export function storeOfficeDocument(deck: Deck) {
+export function storeOfficeDocument(deck: Deck): BasicDeck {
   const view = resolveOfficeDrawing(deck),
     canonical = storeOfficeDrawing(view);
   if (view !== canonical) checked(view);
   return canonical;
 }
-export function resolveOfficeDocument(deck: Deck) {
+export function resolveOfficeDocument(deck: Deck): Deck {
   const view = resolveOfficeDrawing(deck);
   return view === deck ? view : checked(view);
 }

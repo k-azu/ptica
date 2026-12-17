@@ -29,17 +29,16 @@
   ],
   "dependencies": {
     "@ptica/core": "workspace:*",
-    "@ptica/llm-tools": "workspace:*",
-    "@ptica/ooxml": "workspace:*",
     "@ptica/renderer": "workspace:*",
-    "@ptica/text-editor": "workspace:*",
     "@ptica/document": "workspace:*",
-    "@ptica/interaction": "workspace:*",
     "@ptica/canvas": "workspace:*",
     "@ptica/drawingml": "workspace:*",
     "@ptica/extension-chart": "workspace:*",
     "@ptica/extension-smartart": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/llm-tools": "workspace:*"
   }
 }

@@ -30,8 +30,7 @@
     "dist"
   ],
   "dependencies": {
-    "@ptica/core": "workspace:*",
-    "@ptica/drawingml": "workspace:*"
+    "@ptica/core": "workspace:*"
   },
   "devDependencies": {
     "@ptica/extension-office": "workspace:*",

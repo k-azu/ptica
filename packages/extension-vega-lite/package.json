@@ -42,14 +42,10 @@
     }
   },
   "peerDependencies": {
-    "@ptica/editor-ui": "workspace:*",
-    "@ptica/canvas": "workspace:*"
+    "@ptica/editor-ui": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@ptica/editor-ui": {
-      "optional": true
-    },
-    "@ptica/canvas": {
       "optional": true
     }
   },

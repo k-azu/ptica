@@ -156,7 +156,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     storeDocument(view, options = {}) {
       const document = store(view);
       if (options.validate === false) return document as Deck;
-      const errors = [...validateDeck(document), ...validateView(resolve(document))];
+      // The same checks as an Editor that opens the document, including the data of each extension.
+      const errors = [...validateDeck(document), ...models.diagnostics(document as Deck), ...validateView(resolve(document))];
       const error = errors.find((d) => d.severity === "error");
       if (error) throw new Error(error.message);
       return document as Deck;

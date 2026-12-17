@@ -21,8 +21,7 @@
   ],
   "dependencies": {
     "@ptica/core": "workspace:*",
-    "typebox": "1.4.3",
-    "@ptica/drawingml": "workspace:*"
+    "typebox": "1.4.3"
   },
   "devDependencies": {
     "ajv": "8.20.0",

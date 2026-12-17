@@ -49,6 +49,7 @@ describe("依存の方針の検出", () => {
       edge("packages/core/src/index.ts", "@ptica/drawingml"),
       edge("packages/extension-a/src/index.ts", "@ptica/core"),
       edge("packages/extension-a/src/ui.ts", "@ptica/editor-ui"),
+      edge("packages/editor-ui/src/index.ts", "@ptica/core"),
       edge("packages/editor-ui/src/index.ts", "@ptica/extension-a"),
     ];
     expect(dependencyViolations(packages, edges)).toEqual([]);
@@ -151,6 +152,17 @@ describe("依存の方針の検出", () => {
     expect(dependencyViolations(packages, edges, ["source"])).not.toContain(
       "packages/renderer/src/a.unit.test.ts: imports @ptica/drawingml, which package.json does not declare",
     );
+  });
+
+  it("reports a workspace dependency that no source file imports, which would install with the package", () => {
+    const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core", "@ptica/drawingml"] })];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      edge("packages/renderer/src/index.ts", "@ptica/core"),
+      // A test that imports it does not count: tests use devDependencies.
+      edge("packages/renderer/src/index.unit.test.ts", "@ptica/drawingml", "test"),
+    ];
+    expect(dependencyViolations(packages, edges)).toContain("@ptica/renderer: declares unused workspace dependency @ptica/drawingml");
   });
 
   it("reports internal main entries like internal subpaths", () => {

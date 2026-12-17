@@ -382,3 +382,55 @@ describe("group bindings on existing groups", () => {
     );
   });
 });
+
+describe("extensions whose callbacks fail", () => {
+  it("leaves out a summary that throws or cannot be copied, instead of failing the caller", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const summarizing = (summarize: () => unknown) =>
+      new ExtensionRegistry({ elements: [{ id: "test:card", version: 1, schema, summarize: summarize as never }] });
+    const throwing = summarizing(() => {
+      throw new Error("summary crash");
+    });
+    expect(throwing.summarize(element())).toBeUndefined();
+    expect(summarizing(() => cyclic).summarize(element())).toBeUndefined();
+    expect(summarizing(() => ({ total: 1 })).summarize(element())).toEqual({ total: 1 });
+  });
+
+  it("names the element of a migration that throws or returns data that contains itself", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const migrating = (migrate: () => unknown) =>
+      new ExtensionRegistry({ elements: [{ id: "test:card", version: 2, schema, migrate: migrate as never }] });
+    const open = (registry: ExtensionRegistry) => () => registry.prepare(deck());
+    expect(
+      open(
+        migrating(() => {
+          throw new Error("migrate crash");
+        }),
+      ),
+    ).toThrow(
+      expect.objectContaining({ code: "extension-migration", message: expect.stringMatching(/custom \(test:card\): migrate crash/u) }),
+    );
+    expect(open(migrating(() => cyclic))).toThrow(expect.objectContaining({ code: "extension-migration" }));
+    expect(open(migrating(() => ({ value: 2 })))().slides[0]!.elements[0]).toMatchObject({ dataVersion: 2, data: { value: 2 } });
+  });
+
+  it("reports the element fields that an extension returns wrongly, and input errors in ASCII", () => {
+    const creating = (build: () => unknown, input = Type.Object({})) =>
+      new ExtensionRegistry({
+        elements: [{ id: "test:card", version: 1, schema, create: { description: "Card", schema: input, build: build as never } }],
+      });
+    const create =
+      (registry: ExtensionRegistry, input: unknown = {}) =>
+      () =>
+        registry.createElement("test:card", "c", input, createFrame(0, 0, 10, 10));
+    expect(create(creating(() => ({ data: { value: 1 }, name: 123 })))).toThrow(
+      expect.objectContaining({ code: "extension-data", message: expect.stringContaining("returned an invalid element") }),
+    );
+    const coded = creating(() => ({ data: { value: 1 } }), Type.Object({ code: Type.String({ pattern: "^[A-Z]+$" }) }));
+    expect(create(coded, { code: "abc" })).toThrow(
+      expect.objectContaining({ code: "extension-input", message: expect.stringContaining("string (^[A-Z]+$)") }),
+    );
+  });
+});
