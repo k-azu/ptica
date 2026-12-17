@@ -392,9 +392,10 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
   expect(result.code).toBe("asset-not-imported");
 });
 
-it("takes in a restored version with one check of the whole document", async () => {
+it("takes in a restored version that it wrote without checking the whole document again", async () => {
   // VS Code's undo restores a version that shares its unchanged parts with the Editor. With large chart data, checking
   // the whole document four times and writing both versions out as text to compare them took about 0.4 s for each undo.
+  // The Editor commits the previews of the session's proposals, so a version that the session wrote is known as checked.
   const initial = sample();
   const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
@@ -405,7 +406,7 @@ it("takes in a restored version with one check of the whole document", async () 
   const stringify = vi.spyOn(JSON, "stringify");
   try {
     expect(session.ingest(before)).toEqual([{ type: "setElementProps", elementId: "t", props: { frame }, preserveLayout: true }]);
-    expect(checks.map((check) => check.mock.calls.length)).toEqual([0, 1]);
+    expect(checks.map((check) => check.mock.calls.length)).toEqual([0, 0]);
     const documents = stringify.mock.calls.filter(
       ([value]) => !!value && typeof value === "object" && ("slides" in value || "elements" in value),
     );

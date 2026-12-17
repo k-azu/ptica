@@ -82,6 +82,9 @@ export interface Proposal {
   errors: Diagnostic[];
 }
 
+/** The result of applying operations with their rules and hooks, checked and ready to commit. */
+type Applied = { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] };
+
 interface HistoryEntry {
   forward: Operation[];
   inverse: Operation[];
@@ -182,6 +185,8 @@ export class Editor {
   /** View slides by frozen stored slide, for drawings that resolve each slide on its own. */
   readonly #drawingSlides = new WeakMap<Deck["slides"][number], Deck["slides"][number]>();
   static readonly #prepared = new WeakSet<Deck>();
+  /** What this editor prepared for each successful proposal it issued, and the version it prepared it at. */
+  readonly #issued = new WeakMap<Proposal, { version: number; applied: Applied }>();
   #deck: Deck;
   #inHook = false;
   #hookReentered = false;
@@ -366,11 +371,15 @@ export class Editor {
   }
 
   /** transact, and onCommit between the commit and the notification of the listeners (see acceptWithCommit). */
-  #transact(input: TransactionInput, onCommit?: CommitCallback): TransactionResult {
-    const invalid = validateOperations(input.operations, this.validation);
-    if (invalid.length) return { ok: false, errors: invalid };
-    input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
-    const applied = this.#applyAll(this.#deck, input.operations, "edit");
+  #transact(input: TransactionInput, onCommit?: CommitCallback, prepared?: Applied): TransactionResult {
+    let applied: Applied | { ok: false; errors: Diagnostic[] };
+    if (prepared) applied = prepared;
+    else {
+      const invalid = validateOperations(input.operations, this.validation);
+      if (invalid.length) return { ok: false, errors: invalid };
+      input = { ...input, operations: freezeSnapshot(copyJson(input.operations)) };
+      applied = this.#applyAll(this.#deck, input.operations, "edit");
+    }
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck)) {
@@ -474,7 +483,14 @@ export class Editor {
     if (!applied.ok) return { ...base, errors: applied.errors };
     const checked = this.#check(applied, "proposal", input.origin ?? "llm");
     if (checked.some((d) => d.severity === "error")) return { ...base, errors: checked.filter((d) => d.severity === "error") };
-    return freezeSnapshot({ ...base, operations: applied.committed.map((c) => c.op), preview: applied.deck, changes: applied.changes });
+    const proposal = freezeSnapshot({
+      ...base,
+      operations: applied.committed.map((c) => c.op),
+      preview: applied.deck,
+      changes: applied.changes,
+    });
+    this.#issued.set(proposal, { version: this.#version, applied });
+    return proposal;
   }
 
   #accepting: { proposal: Proposal; onCommit: CommitCallback } | undefined;
@@ -495,13 +511,18 @@ export class Editor {
     }
   }
 
-  /** Commit a proposal, rebasing it first if the document changed. */
+  /**
+   * Commit a proposal. One that this editor issued at the current version commits its preview as it was prepared, so
+   * that derive hooks do not run again, and the transaction policy checks it once more. Any other proposal, including
+   * one from another editor, is prepared again from its input, rebasing it if the document changed.
+   */
   accept(proposal: Proposal): TransactionResult {
     this.#assertOutsideHook();
     // Consume the callback before a listener can accept the same proposal again.
     const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
     if (onCommit) this.#accepting = undefined;
-    const current = proposal.version === this.#version ? proposal : this.propose(proposal.input);
+    const current = this.#issued.get(proposal)?.version === this.#version ? proposal : this.propose(proposal.input);
+    const prepared = this.#issued.get(current);
     if (!current.operations) {
       const errors: Diagnostic[] = [
         ...current.errors,
@@ -521,6 +542,7 @@ export class Editor {
         ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
       },
       onCommit,
+      prepared?.version === this.#version ? prepared.applied : undefined,
     );
   }
 
@@ -612,6 +634,8 @@ export class Editor {
    * connectors, page numbers, header and footer) and then the derive hooks. "derived" runs only the built-in rules, for
    * the operations the hooks returned. "replay" applies the operations alone: undo and redo replay a history entry,
    * which already holds what the rules and hooks added, so that the document returns to exactly its earlier state.
+   * Replay skips the checks of extensions too: they passed each step on the way to that state, and a merged entry
+   * replays several steps as one, which a check of extension transitions would judge as a single change.
    */
   #applyAll(
     deck: Deck,
@@ -680,7 +704,7 @@ export class Editor {
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);
     try {
-      diagnostics.push(...this.#runHook(() => this.extensions.check(deck, next, operations)));
+      if (mode !== "replay") diagnostics.push(...this.#runHook(() => this.extensions.check(deck, next, operations)));
     } catch (error) {
       return {
         ok: false,
