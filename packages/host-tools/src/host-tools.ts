@@ -42,6 +42,7 @@ export interface HostWorkspace {
   /** Tools with the creatable extensions registered, which describe operations without a document (get_edit_schema). */
   readonly reference: DeckTools;
   listDocuments(): Promise<unknown>;
+  /** `path` comes from the agent. Resolve it inside the workspace and refuse any other path with invalid-input. */
   createDocument(input: { path: string; workspace?: string; template: "standard" | "empty" }): Promise<unknown>;
   openDocument(document: string): Promise<unknown>;
   /** The open document. Throws a document-not-open error when it is not open. */
@@ -359,9 +360,14 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
     }
     // Image paths are imported here, and the import, placement and deletion form one proposal (no intermediate state to approve).
     if (name === "propose_edits" && input && typeof input === "object" && Array.isArray((input as { edits?: unknown }).edits)) {
-      const request = input as { baseVersion: number; proposalId?: string; edits: unknown[] };
+      const request = input as { baseVersion: number; label?: unknown; proposalId?: string; edits: unknown[] };
       const paths = imagePaths(request.edits);
       if (paths.length) {
+        // Check what reading the images depends on first. The host compares baseVersion with the document while it reads
+        // them, so an invalid one would otherwise be reported as a changed document.
+        if (!Number.isInteger(request.baseVersion) || request.baseVersion < 0) throw invalid("Supply a non-negative integer baseVersion.");
+        if (typeof request.label !== "string") throw invalid("Supply a proposal label.");
+        if (request.proposalId !== undefined && typeof request.proposalId !== "string") throw invalid("Supply proposalId as a string.");
         const base = proposalDeck(host, request.proposalId);
         const assets = new Map<string, ImportedImage>();
         for (const path of paths) {

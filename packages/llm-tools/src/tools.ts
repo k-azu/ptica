@@ -507,6 +507,19 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     });
   }
 
+  /** Why the proposal cannot be revised from baseVersion now, or undefined if it can. */
+  function revisionError(proposalId: string, baseVersion: number): ToolResult | undefined {
+    if (!proposals.has(proposalId)) return proposalError(proposalId);
+    if (applying.has(proposalId)) return busy(proposalId);
+    if (baseVersion !== editor.version)
+      return fail(
+        "stale-base",
+        `Use the latest version ${editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
+        { version: editor.version },
+      );
+    return undefined;
+  }
+
   function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, ToolResult, Operation[]> {
     const invalid = check(ProposeShape, input);
     if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
@@ -516,14 +529,8 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       edits: unknown[];
       proposalId?: string;
     };
-    if (proposalId !== undefined && !proposals.has(proposalId)) return proposalError(proposalId);
-    if (proposalId !== undefined && applying.has(proposalId)) return busy(proposalId);
-    if (proposalId !== undefined && baseVersion !== editor.version)
-      return fail(
-        "stale-base",
-        `Use the latest version ${editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
-        { version: editor.version },
-      );
+    const unrevisable = proposalId === undefined ? undefined : revisionError(proposalId, baseVersion);
+    if (unrevisable) return unrevisable;
     let deck = snapshots.get(baseVersion) ?? (baseVersion === editor.version ? editor.deck : undefined);
     if (!deck)
       return fail("base-unavailable", `Version ${baseVersion} is unavailable. Read the deck again with read_deck before proposing edits.`, {
@@ -670,23 +677,43 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     if (name === "propose_extension") {
       const schema = Type.Object(
-        { baseVersion: Type.Integer({ minimum: 0 }), command: Type.String(), arguments: Type.Unknown(), label: Type.String() },
+        {
+          baseVersion: Type.Integer({ minimum: 0 }),
+          proposalId: Type.Optional(Type.String()),
+          command: Type.String(),
+          arguments: Type.Unknown(),
+          label: Type.String(),
+        },
         { additionalProperties: false },
       );
       const invalid = check(schema, input);
       if (invalid) return fail("invalid-input", "Invalid extension proposal input.", { diagnostics: invalid });
-      const value = input as { baseVersion: number; command: string; arguments: unknown; label: string };
-      const deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
-      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
-      try {
-        return execute("propose_edits", {
-          baseVersion: value.baseVersion,
-          label: value.label,
-          edits: editor.command(value.command, value.arguments, deck),
-        });
-      } catch (error) {
-        return fail("extension-command-failed", `Cannot execute the extension command: ${String(error)}`);
+      const value = input as { baseVersion: number; proposalId?: string; command: string; arguments: unknown; label: string };
+      let deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
+      // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
+      if (value.proposalId !== undefined) {
+        const unrevisable = revisionError(value.proposalId, value.baseVersion);
+        if (unrevisable) return unrevisable;
+        const previous = current(proposals.get(value.proposalId)!);
+        if (!previous.preview || !previous.operations || previous.errors.length || previous.conflicts.length)
+          return proposalError(value.proposalId);
+        deck = previous.preview;
       }
+      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
+      let edits: Operation[];
+      try {
+        edits = editor.command(value.command, value.arguments, deck);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
+      }
+      if (!edits.length) return fail("no-changes", "The extension command made no changes with these arguments.");
+      return execute("propose_edits", {
+        baseVersion: value.baseVersion,
+        ...(value.proposalId !== undefined ? { proposalId: value.proposalId } : {}),
+        label: value.label,
+        edits,
+      });
     }
     if (name === "read_deck") return readDeck(input ?? {});
     if (name === "get_edit_schema") {

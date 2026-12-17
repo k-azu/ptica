@@ -2,6 +2,7 @@
 // import, the placement, the deletion of an old image and a change of stacking order then form one proposal, so that the
 // user never approves an intermediate state.
 import type { ImageAsset } from "@ptica/extension-office/model";
+import { toolError } from "./tool-error.ts";
 
 export interface ImportedImage {
   raster: ImageAsset;
@@ -15,7 +16,7 @@ const record = (value: unknown): value is RecordValue => value !== null && typeo
 function mapImagePaths(edits: unknown[], image: (node: RecordValue, path: string) => unknown): unknown[] {
   const content = (node: unknown) => {
     if (!record(node) || node.type !== "image" || typeof node.path !== "string") return node;
-    if (node.assetId !== undefined) throw new Error("For an image, supply exactly one of assetId and path.");
+    if (node.assetId !== undefined) throw toolError("invalid-input", "For an image, supply exactly one of assetId and path.");
     return image(node, node.path);
   };
   const layout = (node: unknown): unknown => {

@@ -7,7 +7,7 @@ import { createEmptyDeck, createSlide, points } from "@ptica/extension-office/mo
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
 import { ToolError, toolErrorBody } from "./tool-error.ts";
@@ -273,6 +273,29 @@ it("tells the view which proposal a revision replaces", async () => {
     [first.proposalId, undefined],
     [second.proposalId, first.proposalId],
   ]);
+});
+
+it("checks the input that reading images depends on before it reads them", async () => {
+  const { call, host } = setup();
+  const stageImage = vi.spyOn(host, "stageImage");
+  const image = (content: Record<string, unknown> = {}) => ({
+    type: "addContent",
+    slideId: "s1",
+    content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50, ...content },
+  });
+  const request = { baseVersion: 0, label: "Photo", edits: [image()] };
+  for (const input of [
+    // The host compares baseVersion with the document while reading, which would report a changed document instead.
+    { ...request, baseVersion: -1 },
+    { ...request, baseVersion: "0" },
+    { baseVersion: 0, edits: [image()] },
+    { ...request, proposalId: 1 },
+    { ...request, edits: [image({ assetId: "image-1" })] },
+  ])
+    expect(await failure(call("propose_edits", input)), JSON.stringify(input)).toMatchObject({ code: "invalid-input" });
+  expect(stageImage).not.toHaveBeenCalled();
+  await expect(call("propose_edits", request)).resolves.toHaveProperty("proposalId");
+  expect(stageImage).toHaveBeenCalledTimes(1);
 });
 
 it("ホストのツールは、公開した定義どおりの入力だけを受け付ける", async () => {

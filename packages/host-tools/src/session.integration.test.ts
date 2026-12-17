@@ -774,4 +774,35 @@ describe("accepting through the host", () => {
     await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "proposal-accepted" } });
     await expect(session.accept("p999")).rejects.toMatchObject({ body: { code: "proposal-unknown" } });
   });
+
+  it("states the reason in English with ASCII punctuation", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const id = proposeNotes(session);
+    session.tools.reject(id);
+    const error = session.proposalError(id);
+    expect(error.body.code).toBe("proposal-rejected");
+    expect(error.message).toMatch(/ \(proposal-rejected\)$/u);
+    expect(error.message).not.toMatch(/[^\x20-\x7e]/u);
+  });
+});
+
+describe("errors of a user's edit", () => {
+  const notes = (text: string) => [{ type: "setSlideProps" as const, slideId: "s", props: { notes: text } }];
+
+  it("reports a changed document, a failed write and an invalid edit by code", async () => {
+    const stale = new DocumentSession(sdk, sample(), async () => true);
+    await stale.apply(notes("first"), 0);
+    // The same code as a document that changes while the host writes, so that a host handles both the same way.
+    await expect(stale.apply(notes("late"), 0)).rejects.toMatchObject({ body: { code: "stale-write", version: 1 } });
+
+    const unwritten = new DocumentSession(sdk, sample(), async () => false);
+    await expect(unwritten.apply(notes("lost"), 0)).rejects.toMatchObject({ body: { code: "write-failed" } });
+    expect(unwritten.editor.version).toBe(0);
+
+    const invalid = new DocumentSession(sdk, sample(), async () => true);
+    await expect(invalid.apply([{ type: "deleteSlide", slideId: "missing" }], 0)).rejects.toMatchObject({
+      body: { code: "invalid-proposal" },
+    });
+    expect(invalid.editor.version).toBe(0);
+  });
 });

@@ -7,6 +7,7 @@ import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement 
 import type { EditorOptions, TransactionCheck } from "./editor.ts";
 import { boundGroups, customElements, isConnectionTarget } from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
+import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { type Diagnostic, schemaErrors, validateDeck, validateOperations } from "./validate.ts";
 
@@ -246,17 +247,31 @@ export class ExtensionRegistry {
     return this.#elements.get(extension)?.create?.aspectRatio;
   }
   /**
-   * 新しい独自要素を作る。引数を検証し、拡張が返した内容に共通の項目を加え、データの検証まで済ませる。
-   * 未登録・作成なし・不正な引数・不正な内容は OperationError にする。
+   * Create a custom element. Checks the input, adds the common fields to the content the extension returns, and checks
+   * its data. An unknown extension, one that cannot create, invalid input, an extension that throws and invalid content
+   * are OperationErrors, so that callers report them like other invalid edits.
    */
   createElement(extension: string, id: string, input: unknown, frame: Frame): CustomElement {
     const definition = this.#elements.get(extension);
     if (!definition?.create) throw new OperationError("unknown-extension", `No creatable custom element: ${extension}`);
     if (!checkValue(definition.create.schema, input))
       throw new OperationError("extension-input", describeInputErrors(definition.create.schema, input));
-    const content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
-      frame: freezeSnapshot(copyJson(frame)),
-    });
+    let content: CustomElementContent;
+    try {
+      content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
+        frame: freezeSnapshot(copyJson(frame)),
+      });
+    } catch (error) {
+      if (error instanceof OperationError) throw error;
+      throw new OperationError(
+        "extension-create",
+        `Cannot create custom element ${extension}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (!content || typeof content !== "object" || Array.isArray(content))
+      throw new OperationError("extension-data", `Extension ${extension} returned no element content.`);
+    const cycles = metadataErrors({ type: "custom", data: content.data });
+    if (cycles.length) throw new OperationError("extension-data", `Extension ${extension} returned data that refers to itself.`);
     const element: CustomElement = copyJson({
       type: "custom",
       id,

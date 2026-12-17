@@ -766,6 +766,10 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         required: ["baseVersion", "command", "arguments", "label"],
         properties: {
           baseVersion: { type: "integer", minimum: 0 },
+          proposalId: {
+            ...(proposeEditsAdvertised() as { properties: Record<string, unknown> }).properties.proposalId!,
+            description: "Supply proposalId to add the command's changes to a pending proposal as a revision. Use the latest baseVersion.",
+          },
           command: { type: "string", enum: commands.map((c) => c.name) },
           arguments: {},
           label: { type: "string" },

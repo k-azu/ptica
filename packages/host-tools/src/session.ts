@@ -114,10 +114,13 @@ export class DocumentSession {
   }
   /**
    * Apply a user's edit, such as from a view of the document. `mergeKey` is the key of the transaction that made the
-   * edit, as `ChangeEvent.mergeKey` reports it, and goes to the host with the write.
+   * edit, as `ChangeEvent.mergeKey` reports it, and goes to the host with the write. Failures are ToolErrors:
+   * stale-write when the document changed, invalid-proposal for edits the Editor refuses, write-failed when the host
+   * wrote nothing and resync-required as `write` describes.
    */
   async apply(operations: Operation[], baseVersion: number, options: { mergeKey?: string } = {}): Promise<void> {
-    if (baseVersion !== this.editor.version) throw new Error("The document changed. Retry with the current view.");
+    if (baseVersion !== this.editor.version)
+      throw toolError("stale-write", "The document changed. Retry with the current view.", { version: this.editor.version });
     const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
     await this.exclusive(() => this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }), change));
   }
@@ -182,19 +185,19 @@ export class DocumentSession {
   /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
   proposalError(id: string): ToolError {
     const error = toolResultError(this.tools.proposalError(id).content);
-    return new ToolError(error.body, `${error.body.error}（${error.body.code}）`);
+    return new ToolError(error.body, `${error.body.error} (${error.body.code})`);
   }
   private async commit(proposal: Proposal, change: { mergeKey?: string }, acceptance?: ProposalAcceptance): Promise<void> {
     const isCurrent = () => this.editor.version === proposal.version;
     if (!isCurrent()) throw toolError("stale-write", "The document changed. Review the proposal again.");
     if (!proposal.preview || !proposal.operations)
-      throw new Error([...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
+      throw toolError("invalid-proposal", [...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
     this.#writing = proposal.preview;
     this.#checked.set(proposal.preview, proposal.preview);
     try {
       if (!(await this.write(proposal.preview, change, isCurrent))) {
         if (!isCurrent()) throw toolError("stale-write", "The document changed before the host could write it.");
-        throw new Error("Could not write the document.");
+        throw toolError("write-failed", "Could not write the document.");
       }
       // A confirmed write cannot be rolled back here. Keep its proposal reserved until the host reloads its document.
       try {

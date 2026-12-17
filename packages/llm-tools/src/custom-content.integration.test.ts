@@ -1,6 +1,6 @@
 // LLMが独自要素を含むスライドを、1回の提案と1回の承認で作れることを確かめる。
 
-import { Editor, ExtensionRegistry, locateElement } from "@ptica/extension-office/app-api";
+import { Editor, ExtensionRegistry, locateElement, type Operation } from "@ptica/extension-office/app-api";
 import { addStandardMaster, type CustomElement, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
@@ -168,5 +168,123 @@ describe("独自要素を含む配置", () => {
     expect(editor.deck.masters![0]!.elements.at(-1)).toMatchObject({ id: "x", type: "custom", extension: "test:note" });
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(before);
+  });
+});
+
+describe("extensions that cannot do what the agent asked", () => {
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const extensions = () =>
+    new ExtensionRegistry({
+      elements: (
+        [
+          [
+            "test:throws",
+            () => {
+              throw new TypeError("extension exploded");
+            },
+          ],
+          ["test:nothing", () => undefined],
+          ["test:cyclic", () => ({ data: cyclic })],
+        ] as const
+      ).map(([id, build]) => ({
+        id,
+        version: 1,
+        schema: Type.Object({}, { additionalProperties: true }),
+        create: { description: "Test", schema: Type.Object({}), aspectRatio: 1, build: build as never },
+      })),
+      commands: [
+        {
+          name: "test.addSlide",
+          description: "Add a slide",
+          schema: Type.Object({ id: Type.String(), noop: Type.Optional(Type.Boolean()), fail: Type.Optional(Type.Boolean()) }),
+          execute: (deck, args): Operation[] => {
+            const input = args as { id: string; noop?: boolean; fail?: boolean };
+            if (input.fail) throw new Error("bad command argument");
+            if (input.noop) return [];
+            return [{ type: "insertSlide", index: deck.slides.length, slide: createSlide(input.id) }];
+          },
+        },
+      ],
+    });
+  const setup = () => {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s"));
+    const editor = new Editor(deck, { extensions: extensions() });
+    return { editor, tools: createDeckTools(editor) };
+  };
+  const body = (result: { content: string; isError: boolean }) => {
+    expect(result.isError, result.content).toBe(true);
+    return JSON.parse(result.content) as { code: string; error: string; index?: number };
+  };
+
+  it("reports an extension that throws or returns invalid content as an error of that edit", () => {
+    const { tools } = setup();
+    const add = (extension: string) =>
+      body(
+        tools.execute("propose_edits", {
+          baseVersion: 0,
+          label: "Custom",
+          edits: [
+            { type: "addSlide", id: "other" },
+            { type: "addContent", slideId: "s", content: { type: "custom", id: "c", extension, x: 0, y: 0, width: 100 } },
+          ],
+        }),
+      );
+    expect(add("test:throws")).toMatchObject({ code: "extension-create", index: 1, error: expect.stringContaining("extension exploded") });
+    expect(add("test:nothing")).toMatchObject({ code: "extension-data", index: 1 });
+    expect(add("test:cyclic")).toMatchObject({ code: "extension-data", index: 1 });
+    expect(tools.pending()).toEqual([]);
+  });
+
+  it("reports a command that makes no change, and the message of one that fails", () => {
+    const { tools } = setup();
+    const run = (args: object) =>
+      tools.execute("propose_extension", { baseVersion: 0, command: "test.addSlide", arguments: args, label: "Run" });
+    expect(body(run({ id: "s2", noop: true })).code).toBe("no-changes");
+    expect(body(run({ id: "s2", fail: true }))).toMatchObject({
+      code: "extension-command-failed",
+      error: "Cannot execute the extension command: bad command argument",
+    });
+    expect(tools.pending()).toEqual([]);
+  });
+
+  it("adds the changes of a command to a pending proposal, as the definition offers", () => {
+    const { editor, tools } = setup();
+    const first = JSON.parse(
+      tools.execute("propose_edits", { baseVersion: 0, label: "Add s2", edits: [{ type: "addSlide", id: "s2" }] }).content,
+    ) as { proposalId: string };
+    const run = (extra: object) =>
+      tools.execute("propose_extension", {
+        baseVersion: editor.version,
+        command: "test.addSlide",
+        arguments: { id: "s3" },
+        label: "Add s3",
+        ...extra,
+      });
+    const revised = run({ proposalId: first.proposalId });
+    expect(revised.isError, revised.content).toBe(false);
+    const { proposalId } = JSON.parse(revised.content) as { proposalId: string };
+    expect(tools.proposalStatus(first.proposalId)).toMatchObject({ status: "replaced", replacedBy: proposalId });
+    expect(
+      tools
+        .pending()
+        .find((p) => p.id === proposalId)
+        ?.proposal.preview?.slides.map((s) => s.id),
+    ).toEqual(["s", "s2", "s3"]);
+
+    // A revision continues from the latest version, as with propose_edits.
+    editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "person" } }] });
+    expect(body(run({ proposalId, baseVersion: 0 })).code).toBe("stale-base");
+    expect(body(run({ proposalId: first.proposalId })).code).toBe("proposal-replaced");
+    const again = run({ proposalId, arguments: { id: "s4" } });
+    expect(again.isError, again.content).toBe(false);
+    const latest = (JSON.parse(again.content) as { proposalId: string }).proposalId;
+    expect(
+      tools
+        .pending()
+        .find((p) => p.id === latest)
+        ?.proposal.preview?.slides.map((s) => s.id),
+    ).toEqual(["s", "s2", "s3", "s4"]);
   });
 });

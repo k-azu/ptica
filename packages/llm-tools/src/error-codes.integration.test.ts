@@ -63,6 +63,8 @@ it("names a code for each way a call can fail", async () => {
     ["invalid-input", propose([{ type: "updateContent", slideId: "s2", elementId: "title", x: 0 }])],
     ["invalid-input", propose([{ type: "noSuchEdit" }])],
     ["not-found", propose([text("missing", "x")])],
+    // The same code as a layout whose height needs measurement, on a host without it.
+    ["measurement-required", propose([{ type: "fitText", slideId: "s1" }])],
     ["invalid-input", tools.execute("get_extensions", { unknown: 1 })],
     ["invalid-input", tools.execute("propose_extension", {})],
     ["base-unavailable", tools.execute("propose_extension", { baseVersion: 99, command: "x", arguments: {}, label: "test" })],

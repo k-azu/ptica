@@ -22,7 +22,8 @@ export type FitText = Static<typeof FitText>;
 
 /** 収まる枠を自動拡張の計算で求め、拡張だけを適用する。計算は Core の expandTextFrames と共有する。 */
 export function fitText(deck: Deck, command: FitText, measure?: TextMeasurer): Operation[] {
-  if (!measure) throw new OperationError("measure-required", "fitText requires host text measurement. Specify height on hosts without it.");
+  if (!measure)
+    throw new OperationError("measurement-required", "fitText requires host text measurement. Specify height on hosts without it.");
   return expandTextFrames(deck, command.slideId, command.elementIds, measure);
 }
 
