@@ -1,10 +1,11 @@
 import Type from "typebox";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   type CustomElement,
   createDeck,
   createFrame,
   createGroup,
+  createShape,
   createSlide,
   customElements,
   duplicateElements,
@@ -12,6 +13,7 @@ import {
   ExtensionRegistry,
   groupElements,
   moveBy,
+  type Operation,
   type OperationOf,
   pasteElements,
 } from "./index.ts";
@@ -331,4 +333,52 @@ it("handles __proto__ as a custom fallback assetKey without prototype pollution"
   const undone = editor.deck.slides[0]!.elements[0] as CustomElement;
   expect(Object.hasOwn(undone.references.assets, "__proto__")).toBe(false);
   expect(undone.fallback).toBeUndefined();
+});
+
+describe("group bindings on existing groups", () => {
+  const registered = () => new ExtensionRegistry({ groups: [{ id: "test:a", version: 1, validate: () => [] }] });
+  const binding = (extension: string) => ({ extension, dataVersion: 1, data: {}, elements: { item: `${extension}-child` } });
+  const boundDeck = () => {
+    const d = createDeck();
+    const group = (id: string, bound?: string) => ({
+      ...createGroup(id, [createShape(`${bound ?? id}-child`, "rect", createFrame(0, 0, 1000, 1000))]),
+      ...(bound ? { binding: binding(bound) } : {}),
+    });
+    d.slides.push(createSlide("s", [group("plain"), group("unknown", "test:unknown")]));
+    return d;
+  };
+  const setBinding = (elementId: string, value: unknown): Operation => ({
+    type: "setElementProps",
+    elementId,
+    props: { binding: value as never },
+  });
+
+  it("rejects attaching or removing the binding of an unregistered extension, and keeps earlier undo steps", () => {
+    const editor = new Editor(boundDeck(), { extensions: registered() });
+    const initial = editor.deck;
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "plain", props: { name: "Changed" } }] }).ok).toBe(true);
+    const plainChild = { ...binding("test:unknown"), elements: { item: "plain-child" } };
+    expect(editor.transact({ operations: [setBinding("plain", plainChild)] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "extension-readonly" }],
+    });
+    expect(editor.transact({ operations: [setBinding("unknown", null)] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "extension-readonly" }],
+    });
+    expect(editor.undo()?.ok).toBe(true);
+    expect(editor.deck).toEqual(initial);
+  });
+
+  it("attaches and removes a registered binding, and inserts and deletes whole groups with any binding", () => {
+    const editor = new Editor(boundDeck(), { extensions: registered() });
+    const plainChild = { ...binding("test:a"), elements: { item: "plain-child" } };
+    expect(editor.transact({ operations: [setBinding("plain", plainChild)] }).ok).toBe(true);
+    expect(editor.transact({ operations: [setBinding("plain", null)] }).ok).toBe(true);
+    const unknown = editor.deck.slides[0]!.elements[1]!;
+    expect(editor.transact({ operations: [{ type: "deleteElement", elementId: "unknown" }] }).ok).toBe(true);
+    expect(editor.transact({ operations: [{ type: "insertElement", slideId: "s", parentId: null, index: 1, element: unknown }] }).ok).toBe(
+      true,
+    );
+  });
 });

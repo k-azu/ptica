@@ -368,18 +368,35 @@ export class ExtensionRegistry {
   }
   check(before: Deck, after: Deck, operations: readonly Operation[]): Diagnostic[] {
     const out = this.diagnostics(after);
-    const oldGroups = new Map(boundGroups(before).map((group) => [group.id, group]));
-    for (const group of boundGroups(after)) {
-      const prior = oldGroups.get(group.id);
-      const binding = group.binding!;
-      if (
-        prior &&
-        !sameJson(prior.binding, binding) &&
-        (prior.binding?.extension !== binding.extension ||
-          prior.binding.dataVersion !== binding.dataVersion ||
-          this.#groups.get(binding.extension)?.version !== binding.dataVersion)
-      )
-        out.push(problem("extension-readonly", "Data of an unregistered group extension cannot be changed.", group.id));
+    // A group that stays in the document may change its binding only within one registered extension and version:
+    // attaching, removing or editing the binding of an unregistered or unsupported extension would change data that
+    // nothing can check. Inserting and deleting whole groups stays possible.
+    if (boundGroups(before).length || boundGroups(after).length) {
+      const groupsById = (deck: Deck) => {
+        const groups = new Map<string, GroupElement>();
+        const visit = (elements: readonly SlideElement[]) => {
+          for (const el of elements) {
+            if (el.type !== "group") continue;
+            groups.set(el.id, el);
+            visit(el.children);
+          }
+        };
+        for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) visit(surface.elements);
+        return groups;
+      };
+      const oldGroups = groupsById(before);
+      for (const group of groupsById(after).values()) {
+        const prior = oldGroups.get(group.id);
+        if (!prior || sameJson(prior.binding, group.binding)) continue;
+        const binding = group.binding ?? prior.binding!;
+        if (
+          this.#groups.get(binding.extension)?.version !== binding.dataVersion ||
+          (prior.binding &&
+            group.binding &&
+            (prior.binding.extension !== group.binding.extension || prior.binding.dataVersion !== group.binding.dataVersion))
+        )
+          out.push(problem("extension-readonly", "Cannot edit this group binding or change its extension or version.", group.id));
+      }
     }
     const old = new Map(customElements(before).map((el) => [el.id, el]));
     for (const element of customElements(after)) {
