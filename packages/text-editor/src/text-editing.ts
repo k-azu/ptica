@@ -75,6 +75,7 @@ export class TextEditing {
   /** 変換を始めたときに置き換える範囲。 */
   #composition: { from: number; to: number } | null = null;
   #settling = false;
+  #settleTimer: ReturnType<typeof setTimeout> | null = null;
   #typingStyle: TextStylePatch = {};
   #typingAt: number | null = null;
   /** The version of this editing's last change, until its notification arrives. */
@@ -326,6 +327,12 @@ export class TextEditing {
   }
 
   detach(): void {
+    if (this.#settleTimer !== null) {
+      clearTimeout(this.#settleTimer);
+      this.#settleTimer = null;
+    }
+    this.#settling = false;
+    this.#composition = null;
     const root = this.#root;
     if (!root) return;
     root.removeEventListener("beforeinput", this.#onBeforeInput);
@@ -444,19 +451,45 @@ export class TextEditing {
     this.#composition = { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
   };
 
+  #targetBody(): ReturnType<typeof getTextBody> | undefined {
+    try {
+      return getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot);
+    } catch {
+      return undefined;
+    }
+  }
+
   #onCompositionEnd = (e: CompositionEvent): void => {
     if (this.#root) delete this.#root.dataset.composing;
     const range = this.#composition;
     this.#composition = null;
     if (!range) return;
-    // 確定した時点では、ブラウザが DOM に確定した文字列を入れている。文書を同じ内容にし、
-    // 描き直しはイベントの処理が終わってから行う（Safari などは compositionend の後にも入力の処理が続く）。
+    // The browser has inserted the committed text into the DOM. Mirror it into the document, and wait until the
+    // event turn finishes before redrawing (Safari continues input handling after compositionend).
+    if (this.#settleTimer !== null) {
+      clearTimeout(this.#settleTimer);
+      this.#settleTimer = null;
+    }
     this.#settling = true;
-    this.#replace(range.from, range.to, e.data ?? "", "typing");
-    setTimeout(() => {
-      this.#settling = false;
-      this.#options.onSettled?.();
-    }, 0);
+    try {
+      const body = this.#targetBody();
+      if (body) {
+        const max = textLength(body);
+        const from = Math.max(0, Math.min(range.from, max));
+        const to = Math.max(from, Math.min(range.to, max));
+        this.#replace(from, to, e.data ?? "", "typing");
+      }
+    } finally {
+      if (this.#root === null) {
+        this.#settling = false;
+      } else {
+        this.#settleTimer = setTimeout(() => {
+          this.#settleTimer = null;
+          this.#settling = false;
+          this.#options.onSettled?.();
+        }, 0);
+      }
+    }
   };
 
   #onKeyDown = (e: KeyboardEvent): void => {

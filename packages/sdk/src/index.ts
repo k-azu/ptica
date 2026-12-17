@@ -208,7 +208,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
           elementWriters: [...elementWriters, ...(options.elementWriters ?? [])],
           groupFrameWriters: [...groupFrameWriters, ...(options.groupFrameWriters ?? [])],
           resolveAsset: (asset) => {
-            const bytes = prepared.images[asset.id] ?? options.resolveAsset?.(asset);
+            const bytes =
+              (Object.hasOwn(prepared.images, asset.id) ? prepared.images[asset.id] : undefined) ?? options.resolveAsset?.(asset);
             if (!bytes) throw new Error(`Image data is missing: ${asset.id}`);
             return bytes;
           },

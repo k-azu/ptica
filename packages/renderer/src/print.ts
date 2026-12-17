@@ -37,6 +37,8 @@ function withLinks(node: HTMLElement): HTMLElement {
 }
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
+/** Prevent closing a raw-text <style> element when serializing collected CSS into HTML. */
+const escapeStyleCss = (css: string) => css.replace(/<\/style/giu, "<\\/style");
 
 /**
  * スライドを1枚1ページに並べた、自己完結した印刷用のHTMLを返す。画像はdata URLで埋め込み、外部のCSSに依存しない。
@@ -50,7 +52,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
   const doc = options.document ?? document;
   const width = deck.slideSize.cx / EMU_PER_PX,
     height = deck.slideSize.cy / EMU_PER_PX;
-  await doc.fonts.ready;
+  await doc.fonts?.ready;
   const host = doc.createElement("div");
   // 画面の外で、印刷と同じ寸法で配置を確定させる。
   Object.assign(host.style, { position: "fixed", left: "-100000px", top: "0", pointerEvents: "none" });
@@ -120,13 +122,13 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
     styles.join("");
   return (
     `<!doctype html><html${lang ? ` lang="${escapeHtml(lang)}"` : ""}><head><meta charset="utf-8">` +
-    `<title>${escapeHtml(options.title ?? "")}</title><style>${css}</style></head><body>${pages.join("")}</body></html>`
+    `<title>${escapeHtml(options.title ?? "")}</title><style>${escapeStyleCss(css)}</style></head><body>${pages.join("")}</body></html>`
   );
 }
 
 /**
- * 印刷用の文書を画面に出さない枠に読み込み、ブラウザの印刷画面を開く。利用者のクリックなどから呼ぶ。
- * PDFのデータは受け取れない（保存先は利用者が印刷画面で選ぶ）。データが必要なホストは exportPdf を使う。
+ * Load the printable HTML into a hidden iframe and invoke browser print. Call from a user gesture.
+ * PDF bytes are not returned; hosts that need bytes use exportPdf.
  */
 export async function printDeck(deck: Deck, options: PrintDocumentOptions = {}): Promise<void> {
   const html = await createPrintDocument(deck, options);
@@ -135,18 +137,25 @@ export async function printDeck(deck: Deck, options: PrintDocumentOptions = {}):
   const frame = doc.createElement("iframe");
   frame.dataset.pticaPrint = "";
   frame.setAttribute("aria-hidden", "true");
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.tabIndex = -1;
-  // display:noneの枠は印刷できないブラウザがあるので、大きさを0にして隠す。
+  // Some browsers refuse to print display:none iframes, so hide it with zero dimensions instead.
   Object.assign(frame.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
   const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }));
   frame.srcdoc = html;
   doc.body.append(frame);
-  await loaded;
-  const win = frame.contentWindow!;
-  await win.document.fonts.ready;
-  await Promise.all([...win.document.images].map((img) => img.decode()));
-  // 印刷画面を閉じるまで待たずに戻るブラウザがあるので、枠は印刷の後に外す。
-  win.addEventListener("afterprint", () => frame.remove(), { once: true });
-  win.focus();
-  win.print();
+  try {
+    await loaded;
+    const win = frame.contentWindow;
+    if (!win) throw new Error("Cannot access the print frame window.");
+    await win.document.fonts?.ready;
+    await Promise.all([...win.document.images].map((img) => img.decode()));
+    // Some browsers return from print() before the dialog closes, so remove the frame on afterprint.
+    win.addEventListener("afterprint", () => frame.remove(), { once: true });
+    win.focus();
+    win.print();
+  } catch (error) {
+    frame.remove();
+    throw error;
+  }
 }

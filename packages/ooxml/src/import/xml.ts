@@ -28,6 +28,56 @@ export function transitionalName(uri: string): string | undefined {
 
 const EMU_PER_UNIT: Record<string, number> = { mm: 36000, cm: 360000, in: 914400, pt: 12700, pc: 152400, pi: 152400 };
 
+/** Local attribute names that carry OOXML Strict measures or percentages (never free-text attributes like name/descr/typeface). */
+const STRICT_MEASURE_ATTRIBUTES = new Set([
+  "x",
+  "y",
+  "cx",
+  "cy",
+  "w",
+  "h",
+  "l",
+  "t",
+  "r",
+  "b",
+  "g",
+  "val",
+  "pos",
+  "amt",
+  "sz",
+  "marL",
+  "marR",
+  "marT",
+  "marB",
+  "indent",
+  "defTabSz",
+  "spc",
+  "kern",
+  "baseline",
+  "lIns",
+  "tIns",
+  "rIns",
+  "bIns",
+  "tx",
+  "ty",
+  "sx",
+  "sy",
+  "blurRad",
+  "dist",
+  "rad",
+  "wR",
+  "hR",
+  "fontScale",
+  "lnSpcReduction",
+  "d",
+  "sp",
+  "ang",
+  "rot",
+  "hue",
+  "sat",
+  "lum",
+]);
+
 /**
  * Strict形式の属性値を、Transitionalの表し方へ読み替える。百分率の文字列（"50%"）は1/1000%の整数、
  * 単位つきの長さ（"1in"・"2.54cm"・"72pt"）はEMUの整数にする。それ以外はそのまま。
@@ -118,7 +168,8 @@ export function readXml(
     for (const attribute of Object.values(tag.attributes)) {
       if (attribute.uri === "http://www.w3.org/2000/xmlns/") continue;
       const uri = attribute.uri ? (transitionalName(attribute.uri) ?? attribute.uri) : "";
-      const value = strictNamespace ? transitionalValue(attribute.value) : attribute.value;
+      const value =
+        strictNamespace && !uri && STRICT_MEASURE_ATTRIBUTES.has(attribute.local) ? transitionalValue(attribute.value) : attribute.value;
       attributes[uri ? expandedName(uri, attribute.local) : attribute.local] = value;
     }
     const node: XmlNode = { name: tag.local, namespace: strictNamespace ?? tag.uri, attributes, children: [] };

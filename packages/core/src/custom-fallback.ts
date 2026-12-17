@@ -102,17 +102,17 @@ export function customRenderSource(element: CustomElement, deck: Deck, renderer:
   return hashes.map((hash) => hash.toString(16).padStart(8, "0")).join("");
 }
 
-/** 未登録拡張でも、保存内容に対応する画像だけを出力へ利用できる。 */
+/** Return an image element only when the saved fallback still matches the current custom element state. */
 export function customFallbackImage(element: CustomElement, deck: Deck): ImageElement | undefined {
   const fallback = element.fallback;
   if (!fallback || fallback.source !== customRenderSource(element, deck, fallback.renderer)) return;
-  const assetId = element.references.assets[fallback.assetKey];
+  const assetId = Object.hasOwn(element.references.assets, fallback.assetKey) ? element.references.assets[fallback.assetKey] : undefined;
   if (!assetId || !deck.assets.some((asset) => asset.id === assetId)) return;
   const { name, role, description, frame, placeholder } = element;
   return createImage(element.id, assetId, frame, { name, role, description, ...(placeholder ? { placeholder } : {}) });
 }
 
-/** 準備済みの派生画像をEditorへ反映する操作。ユーザーの変更と同じUndo単位へ追加できる。 */
+/** Operations that commit prepared fallback images into an Editor within the same undo unit as a user edit. */
 export function customAssetOperations(before: Deck, prepared: Deck): Operation[] {
   const operations: Operation[] = [];
   let index = before.assets.length;
@@ -125,8 +125,14 @@ export function customAssetOperations(before: Deck, prepared: Deck): Operation[]
       const previous = locateElement(before, element.id)?.element;
       if (previous?.type !== "custom") throw new Error("The element structure changed while preparing the fallback image.");
       const fallback = element.fallback;
-      const assetId = element.references.assets[fallback.assetKey]!;
-      if (!sameJson(previous.fallback, fallback) || previous.references.assets[fallback.assetKey] !== assetId)
+      const assetId = Object.hasOwn(element.references.assets, fallback.assetKey)
+        ? element.references.assets[fallback.assetKey]!
+        : undefined;
+      if (!assetId) throw new Error("The fallback image asset reference is missing.");
+      const previousAssetId = Object.hasOwn(previous.references.assets, fallback.assetKey)
+        ? previous.references.assets[fallback.assetKey]
+        : undefined;
+      if (!sameJson(previous.fallback, fallback) || previousAssetId !== assetId)
         operations.push({ type: "setCustomFallback", elementId: element.id, fallback, assetId });
     }
   };

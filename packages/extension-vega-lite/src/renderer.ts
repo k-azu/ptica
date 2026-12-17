@@ -345,7 +345,12 @@ export const vegaLiteRenderer: CustomRenderer = {
           const Observer = ctx.document.defaultView?.MutationObserver;
           if (Observer) {
             observer = new Observer(() => {
-              if (!disposed && view === active) place();
+              if (disposed || view !== active) return;
+              try {
+                place();
+              } catch {
+                // Interactive filters can transiently reduce SVG dimensions to 0; keep the last valid placement.
+              }
             });
             observer.observe(svg, { attributes: true, attributeFilter: ["width", "height"] });
           }

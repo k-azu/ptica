@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { createTextStyle } from "./factory.ts";
+import { createParagraph, createTextBody, createTextRun, createTextStyle } from "./factory.ts";
 import { TextStyle } from "./schema.ts";
-import { canonicalJson, sameStyle } from "./text.ts";
+import { canonicalJson, formatText, normalizeParagraph, sameStyle } from "./text.ts";
 
-it("書式の全プロパティ・入れ子・キー順の違いを既存のJSON比較と同じ意味で判定する", () => {
+it("matches canonical JSON equality across all TextStyle properties, nested fields, and key orders", () => {
   const base = createTextStyle();
   const mutations: Record<keyof TextStyle, unknown> = {
     lang: "en-US",
@@ -27,8 +27,56 @@ it("書式の全プロパティ・入れ子・キー順の違いを既存のJSON
     Object.fromEntries(Object.entries(base).reverse()) as TextStyle,
     ...Object.entries(mutations).map(([k, v]) => ({ ...base, [k]: v }) as TextStyle),
     { ...base, color: { ...base.color, alpha: 100000 } },
+    { ...base, color: { ...base.color, transforms: [] } },
+    { ...base, color: { ...base.color, transforms: [{ kind: "lumMod" as const, value: 80000 }] } },
+    { ...base, color: { ...base.color, transforms: [{ kind: "lumMod" as const, value: 60000 }] } },
+    { ...base, color: { ...base.color, transforms: [{ kind: "shade" as const, value: 80000 }] } },
+    {
+      ...base,
+      color: {
+        ...base.color,
+        transforms: [
+          { kind: "lumMod" as const, value: 60000 },
+          { kind: "lumOff" as const, value: 40000 },
+        ],
+      },
+    },
+    {
+      ...base,
+      color: {
+        ...base.color,
+        transforms: [
+          { kind: "lumOff" as const, value: 40000 },
+          { kind: "lumMod" as const, value: 60000 },
+        ],
+      },
+    },
     { ...base, fonts: { ...base.fonts, latin: { kind: "name", value: "minor" } as const } },
     { ...base, fonts: { ...base.fonts, eastAsian: { kind: "theme", value: "major" } as const } },
   ];
   for (const a of variants) for (const b of variants) expect(sameStyle(a, b)).toBe(canonicalJson(a) === canonicalJson(b));
+});
+
+it("keeps adjacent runs separate when only color.transforms differ during normalization and formatting", () => {
+  const baseColor = { kind: "theme" as const, value: "accent1" as const };
+  const tintedColor = {
+    kind: "theme" as const,
+    value: "accent1" as const,
+    transforms: [
+      { kind: "lumMod" as const, value: 60000 },
+      { kind: "lumOff" as const, value: 40000 },
+    ],
+  };
+  const paragraph = createParagraph([createTextRun("base", { color: baseColor }), createTextRun("tint", { color: tintedColor })]);
+  const normalized = normalizeParagraph(paragraph);
+  expect(normalized.inlines).toHaveLength(2);
+  expect(normalized.inlines[0]!.style.color).toEqual(baseColor);
+  expect(normalized.inlines[1]!.style.color).toEqual(tintedColor);
+
+  const formatted = formatText(createTextBody([createParagraph([createTextRun("hello world", { color: baseColor })])]), 6, 11, {
+    color: tintedColor,
+  });
+  expect(formatted.paragraphs[0]!.inlines).toHaveLength(2);
+  expect(formatted.paragraphs[0]!.inlines[0]!.style.color).toEqual(baseColor);
+  expect(formatted.paragraphs[0]!.inlines[1]!.style.color).toEqual(tintedColor);
 });

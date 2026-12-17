@@ -206,4 +206,15 @@ describe("a saved document reopens", () => {
     const tooMany = withImages("img", 10000);
     expect(() => saveDocument(tooMany.deck, tooMany.images)).toThrow("10001 files");
   });
+
+  it.each(["hasOwnProperty", "toString", "constructor"])(
+    "does not read Object.prototype for asset ID %j when given a plain images object",
+    (id) => {
+      const { deck: d, images: data } = withImages(id, 1);
+      expect(() => saveDocument(d, {})).toThrow(`Missing image data: ${id}`);
+      const reopened = loadDocument(saveDocument(d, { [id]: data[id]! }));
+      expect(reopened.deck.assets.map((a) => a.id)).toEqual([id]);
+      expect(reopened.images[id]).toEqual(data[id]);
+    },
+  );
 });

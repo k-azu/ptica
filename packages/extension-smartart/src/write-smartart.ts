@@ -20,8 +20,8 @@ const XML = "http://www.w3.org/XML/1998/namespace";
 const elements = (node: SmartArtXml | undefined) => node?.children.filter((n): n is SmartArtXml => typeof n !== "string") ?? [];
 const child = (node: SmartArtXml | undefined, name: string) => elements(node).find((n) => n.namespace === DGM && n.name === name);
 
-/** 補助定義の名前空間を保つ。元の接頭辞に依存せず、決定的な名前で再構成する。 */
-export function smartArtXml(node: SmartArtXml, childrenXml?: string): string {
+/** Collect namespace bindings deterministically across one or more SmartArt XML trees and serialize without duplicating xmlns declarations on children. */
+function createSmartArtSerializer(roots: readonly SmartArtXml[]) {
   const namespaces = new Map([
     [DGM, "dgm"],
     [DSP, "dsp"],
@@ -36,17 +36,30 @@ export function smartArtXml(node: SmartArtXml, childrenXml?: string): string {
   const add = (uri: string) => {
     if (uri && !namespaces.has(uri)) namespaces.set(uri, `ns${namespaces.size}`);
   };
+  const collectAttributes = (attributes: Record<string, string | undefined>) => {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (value !== undefined) add(attributeName(key)[0]);
+    }
+  };
   const visit = (n: SmartArtXml) => {
     add(n.namespace);
-    for (const key of Object.keys(n.attributes)) add(attributeName(key)[0]);
+    collectAttributes(n.attributes);
     for (const c of elements(n)) visit(c);
   };
-  visit(node);
+  for (const root of roots) visit(root);
   const name = (uri: string, local: string) => {
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) throw new Error("Invalid SmartArt XML name.");
     return uri ? `${namespaces.get(uri)}:${local}` : local;
   };
-  const write = (n: SmartArtXml, root = false): string => {
+  const formatAttributes = (attributes: Record<string, string | undefined>): string =>
+    Object.entries(attributes)
+      .filter((entry): entry is [string, string] => entry[1] !== undefined)
+      .map(([key, value]) => {
+        const [uri, local] = attributeName(key);
+        return ` ${name(uri, local)}="${escapeAttr(value)}"`;
+      })
+      .join("");
+  const write = (n: SmartArtXml, root = false, childrenXml?: string): string => {
     const tag = name(n.namespace, n.name);
     const ns = root
       ? [...namespaces]
@@ -54,15 +67,15 @@ export function smartArtXml(node: SmartArtXml, childrenXml?: string): string {
           .map(([uri, prefix]) => ` xmlns:${prefix}="${escapeAttr(uri)}"`)
           .join("")
       : "";
-    const attributes = Object.entries(n.attributes)
-      .map(([key, value]) => {
-        const [uri, local] = attributeName(key);
-        return ` ${name(uri, local)}="${escapeAttr(value)}"`;
-      })
-      .join("");
+    const attributes = formatAttributes(n.attributes);
     return `<${tag}${ns}${attributes}>${root && childrenXml !== undefined ? childrenXml : n.children.map((c) => (typeof c === "string" ? escapeText(c) : write(c))).join("")}</${tag}>`;
   };
-  return write(node, true);
+  return { collectAttributes, formatAttributes, write };
+}
+
+/** Preserve auxiliary SmartArt namespaces with deterministic prefixes independent of the input file. */
+export function smartArtXml(node: SmartArtXml, childrenXml?: string): string {
+  return createSmartArtSerializer([node]).write(node, true, childrenXml);
 }
 
 function modelExtension(node: SmartArtXml, relId: string): SmartArtXml {
@@ -73,7 +86,7 @@ function modelExtension(node: SmartArtXml, relId: string): SmartArtXml {
   };
 }
 
-/** 通常図形と本文から表示キャッシュを作り、データモデルにも現在の本文・書式を重ねる。 */
+/** Build the drawing cache from regular shapes and text while layering current text and formatting into the data model. */
 export function smartArtParts(
   group: GroupElement,
   ctx: DrawingXml,
@@ -83,15 +96,20 @@ export function smartArtParts(
   if (!art) throw new Error("SmartArt data not found.");
   const variant = art.layout.variants.find((v) => v.count === art.nodes.length);
   if (!variant) throw new Error("No layout for this number of SmartArt items.");
-  const sourcePoints = elements(child(art.source.data, "ptLst"));
-  const sourceConnections = elements(child(art.source.data, "cxnLst"));
+  const source = art.source.data;
+  const sourcePoints = elements(child(source, "ptLst"));
+  const sourceConnections = elements(child(source, "cxnLst"));
   const root = sourcePoints.find((p) => p.attributes.modelId === art.rootModelId);
   const sourceRootPres = sourcePoints.find((p) => child(p, "prSet")?.attributes.presAssocID === art.rootModelId);
   if (!root || !sourceRootPres?.attributes.modelId) throw new Error("SmartArt root data point not found.");
   const rootPresId = sourceRootPres.attributes.modelId;
   const template = sourcePoints.find((p) => !p.attributes.type || p.attributes.type === "node");
   if (!template) throw new Error("SmartArt data point template not found.");
-  const pointXml = [smartArtXml(root), smartArtXml(sourceRootPres)],
+  const restNodes = elements(source)
+    .filter((n) => !["ptLst", "cxnLst"].includes(n.name))
+    .map((n) => modelExtension(n, drawingRelId));
+  const serializer = createSmartArtSerializer([source, ...restNodes]);
+  const pointXml = [serializer.write(root), serializer.write(sourceRootPres)],
     connections: string[] = [],
     drawings: string[] = [];
   const occupied = new Set([
@@ -109,14 +127,23 @@ export function smartArtParts(
     while (occupied.has(String(edgeId))) edgeId++;
     const id = original?.attributes.modelId ?? String(edgeId++);
     occupied.add(id);
-    connections.push(
-      `<dgm:cxn${attrs({ ...original?.attributes, modelId: id, type, srcId, destId, srcOrd, destOrd: 0, ...(type !== "parOf" ? { presId: art.layoutId } : {}) })}/>`,
-    );
+    const cxnAttrs: Record<string, string | undefined> = {
+      ...original?.attributes,
+      modelId: id,
+      type,
+      srcId,
+      destId,
+      srcOrd: String(srcOrd),
+      destOrd: "0",
+      ...(type !== "parOf" ? { presId: art.layoutId } : {}),
+    };
+    serializer.collectAttributes(cxnAttrs);
+    connections.push(`<dgm:cxn${serializer.formatAttributes(cxnAttrs)}/>`);
     if (original && type === "parOf")
       for (const transition of sourcePoints.filter(
         (p) => p.attributes.cxnId === id && ["parTrans", "sibTrans"].includes(p.attributes.type ?? ""),
       ))
-        pointXml.push(smartArtXml(transition));
+        pointXml.push(serializer.write(transition));
   };
   for (const [i, node] of art.nodes.entries()) {
     const shape = group.children.find((el) => el.id === node.shapeId) as ShapeElement;
@@ -130,17 +157,20 @@ export function smartArtParts(
     const textXml = body.replace(/^<p:txBody>/, "<dgm:t>").replace(/<\/p:txBody>$/, "</dgm:t>");
     const point = sourcePoints.find((p) => p.attributes.modelId === node.modelId) ?? template;
     const prSet = child(point, "prSet");
-    // 解決済みの文字書式を再レイアウトで既定の36ptへ戻さない（DiagramMLのcustT）。
+    // DiagramML custT keeps resolved typography from reverting to the default 36pt on relayout.
     const textProperties: SmartArtXml = {
       name: "prSet",
       namespace: DGM,
       children: prSet?.children ?? [],
       attributes: { ...prSet?.attributes, custT: "1" },
     };
-    // xfrmは表示キャッシュの座標。モデルではレイアウト定義に従って再配置できるよう外す。
+    // Strip xfrm from the model so relayout can recompute coordinates while the drawing cache keeps them.
     const spPr = properties.replace(/<a:xfrm\b[\s\S]*?<\/a:xfrm>/, "");
+    const pointAttrs: Record<string, string | undefined> = { ...point.attributes, modelId: node.modelId };
+    serializer.collectAttributes(pointAttrs);
+    const pointExt = child(point, "extLst");
     pointXml.push(
-      `<dgm:pt${attrs({ ...point.attributes, modelId: node.modelId })}>${smartArtXml(textProperties)}<dgm:spPr>${spPr}</dgm:spPr>${textXml}${child(point, "extLst") ? smartArtXml(child(point, "extLst")!) : ""}</dgm:pt>`,
+      `<dgm:pt${serializer.formatAttributes(pointAttrs)}>${serializer.write(textProperties)}<dgm:spPr>${spPr}</dgm:spPr>${textXml}${pointExt ? serializer.write(pointExt) : ""}</dgm:pt>`,
     );
     connect(art.rootModelId, node.modelId, "parOf", i);
     const slot = variant.slots[i]!;
@@ -163,29 +193,33 @@ export function smartArtParts(
           presStyleCnt: String(j === 0 ? art.nodes.length : 0),
         },
       };
+      const presAttrs: Record<string, string | undefined> = { ...original?.attributes, modelId: id!, type: "pres" };
+      serializer.collectAttributes(presAttrs);
+      const presExt = child(original, "extLst");
       pointXml.push(
-        `<dgm:pt${attrs({ ...original?.attributes, modelId: id!, type: "pres" })}>${smartArtXml(pr)}<dgm:spPr/>${child(original, "extLst") ? smartArtXml(child(original, "extLst")!) : ""}</dgm:pt>`,
+        `<dgm:pt${serializer.formatAttributes(presAttrs)}>${serializer.write(pr)}<dgm:spPr/>${presExt ? serializer.write(presExt) : ""}</dgm:pt>`,
       );
       connect(node.modelId, id!, "presOf", j);
       connect(rootPresId, id!, "presParOf", presOrd++);
     }
     const tx = text.frame;
     const transform = `<dsp:txXfrm${attrs({ rot: tx.rot || undefined, flipH: tx.flipH || undefined, flipV: tx.flipV || undefined })}><a:off x="${tx.x - group.frame.x}" y="${tx.y - group.frame.y}"/><a:ext cx="${tx.cx}" cy="${tx.cy}"/></dsp:txXfrm>`;
-    const drawing = xml
-      // dsp:CT_ShapeNonVisualはcNvPrとcNvSpPrだけを持つ。p:nvPrはプレゼンテーション専用。
-      .replace(/<p:nvPr(?:\/>|>[\s\S]*?<\/p:nvPr>)/, "")
-      .replace(/^<p:sp>/, `<p:sp modelId="${escapeAttr(node.shapePresentationId)}">`)
-      .replace(/<\/p:sp>$/, `${body}${transform}</p:sp>`)
-      .replace(/(<\/?)(?:p:)/g, "$1dsp:");
+    const cNvPr =
+      /<p:cNvPr\b[^>]*\/>/.exec(xml)?.[0].replace(/^<p:/, "<dsp:") ?? `<dsp:cNvPr id="${i + 2}" name="${escapeAttr(shape.name)}"/>`;
+    const drawing = xml.startsWith("<p:sp>")
+      ? xml
+          // dsp:CT_ShapeNonVisual only permits cNvPr and cNvSpPr; p:nvPr belongs to PresentationML.
+          .replace(/<p:nvPr(?:\/>|>[\s\S]*?<\/p:nvPr>)/, "")
+          .replace(/^<p:sp>/, `<p:sp modelId="${escapeAttr(node.shapePresentationId)}">`)
+          .replace(/<\/p:sp>$/, `${body}${transform}</p:sp>`)
+          .replace(/(<\/?)(?:p:)/g, "$1dsp:")
+      : `<dsp:sp modelId="${escapeAttr(node.shapePresentationId)}"><dsp:nvSpPr>${cNvPr}<dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>${properties}</dsp:spPr>${body.replace(/(<\/?)(?:p:)/g, "$1dsp:")}${transform}</dsp:sp>`;
     drawings.push(drawing);
   }
-  const source = art.source.data;
-  const rest = elements(source)
-    .filter((n) => !["ptLst", "cxnLst"].includes(n.name))
-    .map((n) => smartArtXml(modelExtension(n, drawingRelId)))
-    .join("");
+  const rest = restNodes.map((n) => serializer.write(n)).join("");
   const data =
-    XML_DECL + smartArtXml(source, `<dgm:ptLst>${pointXml.join("")}</dgm:ptLst><dgm:cxnLst>${connections.join("")}</dgm:cxnLst>${rest}`);
+    XML_DECL +
+    serializer.write(source, true, `<dgm:ptLst>${pointXml.join("")}</dgm:ptLst><dgm:cxnLst>${connections.join("")}</dgm:cxnLst>${rest}`);
   const drawing = `${XML_DECL}<dsp:drawing xmlns:dsp="${DSP}" xmlns:dgm="${DGM}" ${PML_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${drawings.join("")}</dsp:spTree></dsp:drawing>`;
   return {
     data,

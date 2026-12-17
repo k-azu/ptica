@@ -140,7 +140,12 @@ function fontsIn(part: object): Map<string, Path> {
       return;
     }
     for (const [key, child] of Object.entries(record)) {
-      if (key === "metadata" || key === "theme" || (key === "data" && record.type === "custom")) continue;
+      if (
+        key === "metadata" ||
+        key === "theme" ||
+        (key === "data" && typeof record.extension === "string" && typeof record.dataVersion === "number")
+      )
+        continue;
       walk(child, [...path, key]);
     }
   };

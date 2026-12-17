@@ -653,3 +653,71 @@ it("入力書式を段落内改行・改段落後にも引き継ぎ、CRLF貼り
   input("insertText", "C");
   expect(text()).toBe("あいうA\nBC");
 });
+
+it("clears busy state when the edited element is deleted during IME composition", async () => {
+  const settled = vi.fn();
+  session.detach();
+  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session.attach(root());
+
+  composition("compositionstart");
+  expect(session.busy).toBe(true);
+  expect(editor.transact({ operations: [{ type: "deleteElement", elementId: "t" }] }).ok).toBe(true);
+
+  expect(() => composition("compositionend", "確定")).not.toThrow();
+  await new Promise((r) => setTimeout(r, 10));
+  expect(session.busy).toBe(false);
+  expect(settled).toHaveBeenCalledTimes(1);
+});
+
+it("cancels the pending settle timer when detached right after compositionend", async () => {
+  const settled = vi.fn();
+  session.detach();
+  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session.attach(root());
+
+  composition("compositionstart");
+  composition("compositionend", "漢字");
+  expect(session.busy).toBe(true);
+  session.detach();
+  expect(session.busy).toBe(false);
+
+  await new Promise((r) => setTimeout(r, 10));
+  expect(settled).not.toHaveBeenCalled();
+});
+
+it("clamps stale composition ranges when concurrent edits shorten text and skips settle timer on sync detach", async () => {
+  const settled = vi.fn();
+  session.detach();
+  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session.attach(root());
+  session.selection = { anchor: 3, focus: 3 };
+  render();
+
+  composition("compositionstart");
+  // Replace entire text body via setElementProps (which bypasses replaceText remapping) with shorter text.
+  expect(
+    editor.transact({
+      operations: [{ type: "setElementProps", elementId: "t", props: { text: createTextBody([createParagraph([createTextRun("x")])]) } }],
+    }).ok,
+  ).toBe(true);
+  expect(() => composition("compositionend", "y")).not.toThrow();
+  await new Promise((r) => setTimeout(r, 10));
+  expect(session.busy).toBe(false);
+  expect(text()).toBe("xy");
+
+  // If a subscriber detaches synchronously during compositionend commit, no stale settle timer fires.
+  settled.mockClear();
+  const unsubscribe = editor.subscribe(() => {
+    session.detach();
+  });
+  try {
+    composition("compositionstart");
+    composition("compositionend", "z");
+    expect(session.busy).toBe(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+  }
+});

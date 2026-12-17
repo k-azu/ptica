@@ -23,3 +23,21 @@ it.each(["x", "y", "xy"] as const)("反転指定%sでは交互に鏡像のタイ
   expect(tile.svg).toContain('href="a&quot;&lt;&amp;"');
   expect(tile.svg).toContain(flip.includes("x") ? "scale(-1 1)" : "scale(1 -1)");
 });
+
+it("returns an empty SVG without NaN or Infinity when image crop reaches 100%", () => {
+  const tile = imageFillTile(
+    { ...fill, crop: { left: 50000, right: 50000, top: 0, bottom: 0 } },
+    "data:image/png;base64,AAAA",
+    { pixelWidth: 40, pixelHeight: 30 },
+    200,
+    100,
+    1,
+  );
+  expect(tile).toEqual({
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" viewBox="0 0 0 0"></svg>',
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+  });
+});

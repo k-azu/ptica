@@ -261,3 +261,44 @@ it("画像とグループの吸着で縦横比・子の寸法を保ち、確定�
     expect(e.deck).toEqual(before);
   }
 });
+
+it("rejects out-of-range table axis handles and missing multi-selection elements with OperationError", async () => {
+  const { createShape, createTable, OperationError } = await import("@ptica/extension-office/model");
+  const deck = createEmptyDeck();
+  deck.slides = [
+    createSlide("s", [
+      createTable("tbl", createFrame(0, 0, 2000, 1000), 2, 2),
+      createShape("box", "rect", createFrame(3000, 0, 1000, 1000)),
+    ]),
+  ];
+  const editor = new Editor(deck);
+
+  const badRow = new DragSession({
+    editor,
+    elementIds: ["tbl"],
+    handle: "row:99",
+    start: { x: 0, y: 0 },
+    emuPerPixel: 10,
+  });
+  expect(() => badRow.preview({ x: 0, y: 20 })).toThrow(OperationError);
+
+  expect(
+    () =>
+      new DragSession({
+        editor,
+        elementIds: ["tbl"],
+        handle: "row:",
+        start: { x: 0, y: 0 },
+        emuPerPixel: 10,
+      }),
+  ).toThrow(OperationError);
+
+  const missingSelection = new DragSession({
+    editor,
+    elementIds: ["box", "does-not-exist"],
+    start: { x: 0, y: 0 },
+    emuPerPixel: 10,
+    gridSpacing: 100,
+  });
+  expect(() => missingSelection.preview({ x: 20, y: 0 })).toThrow(OperationError);
+});

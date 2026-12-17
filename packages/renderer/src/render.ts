@@ -197,7 +197,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       const refreshCustom = previousDeck !== deck;
       const theme = slideTheme(deck, slide);
       const width = options.width ?? deck.slideSize.cx / EMU_PER_PX;
-      const units = createUnits(width / deck.slideSize.cx);
+      const units = createUnits(deck.slideSize.cx > 0 ? width / deck.slideSize.cx : 1 / EMU_PER_PX);
       const ctx: Context = {
         viewId,
         customInstances,
@@ -214,7 +214,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         bulletImage: (id) => {
           const asset = deck.assets.find((a) => a.id === id);
           const url = asset && options.resolveAssetUrl?.(asset);
-          return asset ? { url: url ?? "", ratio: asset.pixelWidth / asset.pixelHeight } : undefined;
+          return asset ? { url: url ?? "", ratio: asset.pixelHeight > 0 ? asset.pixelWidth / asset.pixelHeight : 1 } : undefined;
         },
         ...(options.fontMetrics ? { fontMetrics: options.fontMetrics } : {}),
         alignmentQueue: [],
@@ -683,10 +683,11 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
   return wrapper;
 }
 
-/** 自動の日付は表示の時点の日付で描く。文書の保存値はPPTXのフィールドの保存値としてだけ使う。 */
+/** Render automatic date fields using the current date while keeping stored document text for PPTX fallback. */
 function currentDateBody(el: ShapeElement, options: RenderOptions): TextBody {
   const body = el.text!;
-  const first = body.paragraphs[0]!;
+  const first = body.paragraphs[0];
+  if (!first) return body;
   const style = first.inlines.find((inline) => inline.type === "text")?.style ?? first.endStyle;
   const text = el.dateField && dateFieldText(el.dateField.type, options.now?.() ?? new Date(), style.lang);
   return text ? { ...body, paragraphs: [{ ...first, inlines: [{ type: "text", text, style }] }] } : body;
@@ -1053,23 +1054,27 @@ function renderImage(el: ImageElement, units: Units, ctx: Context): HTMLElement 
   if (outline) box.style.clipPath = `path("${outline}")`;
   if (url) {
     const c = el.crop;
-    const fullW = w / (1 - (c.left + c.right) / 100000);
-    const fullH = h / (1 - (c.top + c.bottom) / 100000);
-    const img = doc.createElement("img");
-    img.src = url;
-    img.alt = el.description;
-    img.draggable = false;
-    Object.assign(img.style, {
-      position: "absolute",
-      left: `${(-c.left / 100000) * fullW}px`,
-      top: `${(-c.top / 100000) * fullH}px`,
-      width: `${fullW}px`,
-      height: `${fullH}px`,
-      // ホスト（VSCode Webview等）の画像サイズ制約で、切り取り枠に合わせて画像本体が縮まないようにする。
-      maxWidth: "none",
-      maxHeight: "none",
-    } satisfies Partial<CSSStyleDeclaration>);
-    box.append(img);
+    const usableW = 1 - (c.left + c.right) / 100000;
+    const usableH = 1 - (c.top + c.bottom) / 100000;
+    if (usableW > 0 && usableH > 0) {
+      const fullW = w / usableW;
+      const fullH = h / usableH;
+      const img = doc.createElement("img");
+      img.src = url;
+      img.alt = el.description;
+      img.draggable = false;
+      Object.assign(img.style, {
+        position: "absolute",
+        left: `${(-c.left / 100000) * fullW}px`,
+        top: `${(-c.top / 100000) * fullH}px`,
+        width: `${fullW}px`,
+        height: `${fullH}px`,
+        // Prevent host CSS (e.g. VS Code webview) from shrinking the uncropped image to fit its frame.
+        maxWidth: "none",
+        maxHeight: "none",
+      } satisfies Partial<CSSStyleDeclaration>);
+      box.append(img);
+    }
   } else {
     box.style.background = "repeating-linear-gradient(45deg, #ddd 0 8px, #eee 8px 16px)";
   }

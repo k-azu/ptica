@@ -190,11 +190,21 @@ export class FormatPanel {
     });
   }
 
-  /** 独自要素の設定欄を解放する。Canvasの破棄より先に呼ぶ。 */
+  /** Isolate host-supplied EditorUiExtension callbacks so one failing extension cannot break the format panel. */
+  private _safeExtension<T>(run: () => T, fallback: T): T {
+    try {
+      return run();
+    } catch (error) {
+      console.error("Extension UI failed:", error);
+      return fallback;
+    }
+  }
+
+  /** Dispose the active custom element property panel before disposing the canvas. */
   releaseExtension(): void {
     const release = this._disposeExtensionProperties;
     this._disposeExtensionProperties = undefined;
-    release?.();
+    if (release) this._safeExtension(() => release(), undefined);
   }
 
   /** 予約した処理を止める。Canvasの破棄の途中で予約された分も残さないよう、破棄の後に呼ぶ。 */
@@ -455,7 +465,9 @@ export class FormatPanel {
           this.canvas.state.selection.length > 1
             ? `${this.canvas.state.selection.length}個の要素`
             : selected
-              ? ((this._options.uiExtensions ?? []).map((extension) => extension.elementLabel?.(selected)).find((label) => !!label) ??
+              ? ((this._options.uiExtensions ?? [])
+                  .map((extension) => this._safeExtension(() => extension.elementLabel?.(selected), undefined))
+                  .find((label) => !!label) ??
                 {
                   shape: selected.type === "shape" && selected.textBox ? "テキスト" : "図形",
                   image: "画像",
@@ -510,8 +522,7 @@ export class FormatPanel {
           this.canvas.exitMode("text");
         }
       }
-      this._disposeExtensionProperties?.();
-      this._disposeExtensionProperties = undefined;
+      this.releaseExtension();
       this.element.replaceChildren();
       // 前の要素の入力欄は文書を閉じ込めている。スライドの範囲へ移ってもタブに残さず手放す。
       this._tabs.setTabs([]);
@@ -697,26 +708,35 @@ export class FormatPanel {
     const owner = location?.parentId ? locateElement(deck, location.parentId)?.element : undefined;
     const extensions = this._options.uiExtensions ?? [];
     const ui = this._uiContext();
-    // 親によって出し方を変える指定（SmartArtの項目など）は、UI拡張が決める。
-    const scope = el ? extensions.map((extension) => extension.elementScope?.(el, owner)).find((found) => !!found) : undefined;
-    scope?.header?.(parent, ui);
+    // Extensions can customize scope headers and visible tabs based on element and owner (e.g. SmartArt items).
+    const scope = el
+      ? extensions.map((extension) => this._safeExtension(() => extension.elementScope?.(el, owner), undefined)).find((found) => !!found)
+      : undefined;
+    if (scope?.header) this._safeExtension(() => scope.header!(parent, ui), undefined);
     const elements = this.canvas.state.selection.map((id) => locateElement(deck, id)?.element).filter((e) => !!e);
     const hasText = this.canvas.text.targets().length > 0;
     const tabs: InspectorTab[] = [];
     const panel = (el && el.type !== "custom" ? this._elementPanels[el.type] : undefined) as ElementPanel<SlideElement> | undefined;
     const styled = !scope?.hideStyle;
-    // UI拡張が基本要素に足す欄。組み込みのタブと同じidなら、そのタブの先頭に節を足す。
+    // Extension sections for built-in elements; matching built-in tab IDs prepend sections to those tabs.
     const extensionSections =
-      el && el.type !== "custom" ? extensions.flatMap((extension) => (extension.elementTabs ?? []).filter((entry) => entry.when(el))) : [];
+      el && el.type !== "custom"
+        ? extensions.flatMap((extension) =>
+            (extension.elementTabs ?? []).filter((entry) => this._safeExtension(() => entry.when(el), false)),
+          )
+        : [];
     const builtin = new Set(["style", "text", "arrange"]);
     const additionalTabs = [
       ...(panel?.tabs ?? []).filter(({ when }) => el && (!when || when(el))),
       ...extensionSections
         .filter(({ tab }) => !builtin.has(tab.id))
-        .map(({ tab, render }) => ({ tab, render: (host: HTMLElement, element: SlideElement) => render(host, element, ui) })),
+        .map(({ tab, render }) => ({
+          tab,
+          render: (host: HTMLElement, element: SlideElement) => this._safeExtension(() => render(host, element, ui), undefined),
+        })),
     ];
     const commonStyle = !el && elements.every((e) => e.type === "shape" || e.type === "image");
-    // 独自要素は、UI拡張が宣言したタブ（省略時はスタイル）に設定欄を出す。
+    // Custom elements render into the tabs declared by their UI extension (defaulting to the style tab).
     const extension =
       el?.type === "custom"
         ? this._options.uiExtensions?.find((extension) => extension.id === el.extension && extension.version === el.dataVersion)
@@ -730,16 +750,18 @@ export class FormatPanel {
     for (const { tab } of additionalTabs) tabs.push(tab);
     if (!scope?.hideArrange) tabs.push({ id: "arrange", label: "配置" });
     const styleFirst = this._options.designMode && el?.type === "shape" && el.placeholder && el.text;
-    // 利用者がタブを選ぶまでは、テキストボックスは文字、それ以外はスタイルから見せる。
+    // Default to the text tab for text boxes and the style tab for other elements until the user selects a tab.
     const preferred = this._textMode() || styleFirst ? "text" : (this._inspectorTab ?? (el && panel?.preferredTab?.(el)) ?? "style");
     parent.append(this._tabs.element);
     const panels = this._tabs.setTabs(tabs, preferred);
     if (el?.type === "custom" && !panel) {
       const hosts = Object.fromEntries(extensionTabs.map((tab) => [tab.id, panels[tab.id]!]));
-      this._disposeExtensionProperties = extension?.properties?.(hosts[extensionTabs[0]!.id]!, el, this.canvas, hosts) || undefined;
+      this._disposeExtensionProperties =
+        this._safeExtension(() => extension?.properties?.(hosts[extensionTabs[0]!.id]!, el, this.canvas, hosts), undefined) || undefined;
     } else if (panels.style) {
       if (el) {
-        for (const { tab, render } of extensionSections) if (tab.id === "style") render(panels.style, el, ui);
+        for (const { tab, render } of extensionSections)
+          if (tab.id === "style") this._safeExtension(() => render(panels.style!, el, ui), undefined);
         panel?.style?.(panels.style, el);
       } else this._renderCommonStyle(panels.style);
     }
@@ -750,12 +772,15 @@ export class FormatPanel {
       );
     if (panels.text && el) {
       panel?.text?.(panels.text, el);
-      for (const { tab, render } of extensionSections) if (tab.id === "text") render(panels.text, el, ui);
+      for (const { tab, render } of extensionSections)
+        if (tab.id === "text") this._safeExtension(() => render(panels.text!, el, ui), undefined);
     }
     for (const { tab, render } of additionalTabs) if (panels[tab.id] && el) render(panels[tab.id]!, el);
     if (panels.arrange) {
       this._renderArrange(panels.arrange, el, panel);
-      if (el) for (const { tab, render } of extensionSections) if (tab.id === "arrange") render(panels.arrange, el, ui);
+      if (el)
+        for (const { tab, render } of extensionSections)
+          if (tab.id === "arrange") this._safeExtension(() => render(panels.arrange!, el, ui), undefined);
     }
   }
 

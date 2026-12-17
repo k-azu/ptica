@@ -62,6 +62,47 @@ it("名前付きレイアウトを選択順で複製し、使用画像だけを�
   expect(set.deck.slides[1]!.notes).toBe("");
 });
 
+it("retains background image assets on selected slides, masters, and master layouts", () => {
+  const deck = structuredClone(source());
+  deck.assets = ["slide-bg", "master-bg", "layout-bg", "unused-bg"].map((id) => ({
+    id,
+    kind: "image",
+    uri: `asset:${id}`,
+    mimeType: "image/png",
+    pixelWidth: 1,
+    pixelHeight: 1,
+  }));
+  const imageFill = (assetId: string) => ({
+    kind: "image" as const,
+    assetId,
+    crop: { top: 0, right: 0, bottom: 0, left: 0 },
+  });
+  deck.masters = [
+    {
+      id: "m1",
+      name: "Master",
+      background: imageFill("master-bg"),
+      elements: [],
+    },
+  ];
+  deck.masterLayouts = [
+    {
+      id: "l1",
+      masterId: "m1",
+      name: "Layout",
+      background: imageFill("layout-bg"),
+      elements: [],
+    },
+  ];
+  deck.slides[0]!.masterLayoutId = "l1";
+  deck.slides[0]!.background = imageFill("slide-bg");
+  deck.slides[1]!.background = imageFill("unused-bg");
+
+  const set = createTemplateSet(deck, "Backgrounds", [{ slideId: "cover", name: "Cover" }]);
+  expect(validateTemplateSet(set)).toEqual([]);
+  expect(set.deck.assets.map((a) => a.id).sort()).toEqual(["layout-bg", "master-bg", "slide-bg"]);
+});
+
 it("別テーマへ追加しても参照を保持し、原本と独立した要素・配置構造を作る", () => {
   const deck = structuredClone(source());
   const slide = deck.slides[0]!;

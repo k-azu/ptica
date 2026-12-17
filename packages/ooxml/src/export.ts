@@ -169,32 +169,35 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     groupWriters.set(writer.extension, writer);
   }
   const custom = customElements(deck);
+  const definitionFor = (id: string) => options.extensions?.definition(id) ?? profile.extensions?.definition(id);
   const convertedElements = custom.filter((el) => !writers.has(el));
-  const rasterized = convertedElements.filter(
-    (el) =>
-      (!options.extensions?.definition(el.extension)?.toNative ||
-        options.extensions.definition(el.extension)?.version !== el.dataVersion) &&
-      customFallbackImage(el, deck),
-  );
+  const hasNativeConverter = (el: (typeof custom)[number]) => {
+    const def = definitionFor(el.extension);
+    return def?.version === el.dataVersion && Boolean(def.toNative);
+  };
+  const rasterized = convertedElements.filter((el) => !hasNativeConverter(el) && customFallbackImage(el, deck));
   const nativeDiagnostics: Diagnostic[] = [];
   if (custom.length) {
-    if (!options.extensions && convertedElements.some((element) => !customFallbackImage(element, deck)))
+    const unsupported = convertedElements.filter((element) => !hasNativeConverter(element) && !customFallbackImage(element, deck));
+    if (unsupported.length)
       throw new DeckValidationError(
-        convertedElements
-          .filter((element) => !customFallbackImage(element, deck))
-          .map((element) => ({
-            severity: "error",
-            code: "unsupported-custom-export",
-            message: `No converter or valid image for the custom element: ${element.extension}`,
-            path: ["elements", element.id],
-          })),
+        unsupported.map((element) => ({
+          severity: "error",
+          code: "unsupported-custom-export",
+          message: `No converter or valid image for the custom element: ${element.extension}`,
+          path: ["elements", element.id],
+        })),
       );
-    const converted = (options.extensions ?? new ExtensionRegistry()).prepareForExport(
-      deck,
-      (el) => writers.has(el),
-      validate,
-      writingElement,
-    );
+    const activeExtensions =
+      options.extensions && profile.extensions && options.extensions !== profile.extensions
+        ? new ExtensionRegistry({
+            elements: [...new Set(custom.map((el) => el.extension))].flatMap((id) => {
+              const def = definitionFor(id);
+              return def ? [def] : [];
+            }),
+          })
+        : (options.extensions ?? profile.extensions ?? new ExtensionRegistry());
+    const converted = activeExtensions.prepareForExport(deck, (el) => writers.has(el), validate, writingElement);
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }
@@ -251,6 +254,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   };
 
   const standardGroup = profile.groupWriter;
+  let drawingGroupIndex = 0;
   const groupGraphic = (group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined => {
     const binding = group.binding!;
     const writer = groupWriters.get(binding.extension);
@@ -270,7 +274,10 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
             const path = writers.allocatePartName({ ...part, extension: "xml" });
             return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
           });
-          const drawing = new SlideContext(mediaTarget, diagnostics, ["elements", group.id]);
+          const drawing = new SlideContext(mediaTarget, diagnostics, ["elements", group.id], undefined, undefined, {
+            scope: "drawing",
+            index: drawingGroupIndex++,
+          });
           drawing.rels.length = 0;
           const result = render(
             (key) => {

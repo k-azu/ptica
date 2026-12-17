@@ -1,8 +1,28 @@
-/** 無効化中の表示設定も往復できるように、標準の非表示属性に加えて保存する。 */
+/** Keep disabled page-numbering settings round-trippable alongside the standard hidden flag. */
 export const PAGE_NUMBER_NS = "urn:ptica:ooxml:page-numbering:1";
 export const PAGE_NUMBER_EXT = "{8B132304-6E05-4A1D-96BD-33AB6C71616B}";
 
-/** ZIP内の順序と図形番号から決定的かつ文書内で一意なGUIDを作る。 */
+export type GuidScope = "slide" | "master" | "layout" | "section" | "drawing";
+
+const GUID_SCOPE_GROUP: Record<GuidScope, string> = {
+  slide: "8000",
+  master: "8001",
+  layout: "8002",
+  section: "8003",
+  drawing: "8004",
+};
+
+function uint24Hex(value: number): string {
+  const n = Number.isInteger(value) && value >= 0 ? value : 0;
+  return (n >>> 0).toString(16).slice(-6).padStart(6, "0");
+}
+
+/** Deterministic, document-unique RFC 4122-shaped GUID scoped by part kind, part index, and item ID. */
+export function scopedGuid(scope: GuidScope, partIndex: number, itemId: number): string {
+  return `{43555050-5458-4000-${GUID_SCOPE_GROUP[scope]}-${uint24Hex(partIndex)}${uint24Hex(itemId)}}`.toUpperCase();
+}
+
+/** Deterministic slide field GUID derived from slide index and drawing ID. */
 export function pageNumberFieldId(slideIndex: number, drawingId: number): string {
-  return `{43555050-5458-4000-8000-${slideIndex.toString(16).padStart(6, "0")}${drawingId.toString(16).padStart(6, "0")}}`.toUpperCase();
+  return scopedGuid("slide", slideIndex, drawingId);
 }

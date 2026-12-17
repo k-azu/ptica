@@ -235,15 +235,17 @@ export class CanvasPointer {
     if (!id) {
       if (!this._c.editor.deck.slides.length) return;
       e.preventDefault();
+      const original = this._h.selection;
+      if (!e.shiftKey) this._c.select([]);
       const bounds = this._h.canvasElement.getBoundingClientRect();
-      const zoom = bounds.width / this._h.width;
+      const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
+      if (zoom <= 0) return;
       this.marquee = {
         pointerId: e.pointerId,
         start: { x: (e.clientX - bounds.x) / zoom, y: (e.clientY - bounds.y) / zoom },
-        initial: e.shiftKey ? this._h.selection : [],
-        original: this._h.selection,
+        initial: e.shiftKey ? original : [],
+        original,
       };
-      if (!e.shiftKey) this._c.select([]);
       this._h.surface.setPointerCapture?.(e.pointerId);
       return;
     }
@@ -297,7 +299,8 @@ export class CanvasPointer {
     const marquee = this.marquee;
     if (marquee?.pointerId === e.pointerId) {
       const bounds = this._h.canvasElement.getBoundingClientRect();
-      const zoom = bounds.width / this._h.width;
+      const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
+      if (zoom <= 0) return;
       const point = { x: (e.clientX - bounds.x) / zoom, y: (e.clientY - bounds.y) / zoom };
       const x = Math.min(point.x, marquee.start.x),
         y = Math.min(point.y, marquee.start.y);

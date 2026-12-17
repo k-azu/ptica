@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts } from "@ptica/extension-office/pptx";
+import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { XMLParser } from "fast-xml-parser";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { masterDeck } from "../examples/master-deck.ts";
 import { REL } from "./package.ts";
@@ -64,4 +65,16 @@ it.each(
   }
   const exported = exportPptx(deck);
   expect(exported.data).toEqual(exportPptx(deck).data);
+});
+
+it("links layouts to masters case-insensitively when OPC relationship targets differ only in case", () => {
+  const exported = exportPptx(masterDeck()).data;
+  const files = unzipSync(exported);
+  const layoutRel = "ppt/slideLayouts/_rels/slideLayout1.xml.rels";
+  files[layoutRel] = strToU8(strFromU8(files[layoutRel]!).replace("slideMaster1.xml", "SlideMaster1.xml"));
+  const imported = importPptx(zipSync(files));
+  expect(imported.deck.masters).toHaveLength(masterDeck().masters!.length);
+  expect(imported.deck.masterLayouts).toHaveLength(masterDeck().masterLayouts!.length);
+  expect(imported.deck.slides[0]!.masterLayoutId).toBeDefined();
+  expect(imported.diagnostics.some((d) => d.code === "missing-master")).toBe(false);
 });

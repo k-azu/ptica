@@ -156,6 +156,17 @@ export class StandardEditor {
     if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
     this._bubbleFrame = undefined;
     try {
+      // Close and detach any modal dialogs (such as the master library or section name editor) so their close handlers
+      // clean up nested editors and preview resources without one failing dialog blocking teardown.
+      for (const dialog of [...this._root.querySelectorAll("dialog")]) {
+        try {
+          if (dialog.open) dialog.close();
+        } catch (error) {
+          console.error("Failed to close dialog during editor dispose:", error);
+        } finally {
+          dialog.remove();
+        }
+      }
       this._format?.releaseExtension();
     } finally {
       this.canvas.dispose();
@@ -360,22 +371,24 @@ export class StandardEditor {
     if (this._saveState.textContent !== text) this._saveState.textContent = text;
   }
   private async _saveFile(): Promise<void> {
-    if (this._saving) return;
+    if (this._saving || this._disposed) return;
     this._saving = true;
     this._renderFileState();
     try {
       if (this._hostFiles) await this._hostFiles.save();
       else {
         const source = this.canvas.editor.deck;
-        this._download(await this.saveAsync(), `${this.documentTitle}.ptica`, "application/zip");
+        const data = await this.saveAsync();
+        if (this._disposed) return;
+        this._download(data, `${this.documentTitle}.ptica`, "application/zip");
         this._savedDeck = source;
         this._savedDownload = true;
       }
     } catch (error) {
-      this.canvas.setStatus(String(error), true);
+      if (!this._disposed) this.canvas.setStatus(String(error), true);
     } finally {
       this._saving = false;
-      this._renderFileState();
+      if (!this._disposed) this._renderFileState();
     }
   }
   constructor(root: HTMLElement, options: StandardEditorOptions) {
@@ -496,8 +509,12 @@ export class StandardEditor {
         if (file)
           void file
             .arrayBuffer()
-            .then((data) => this.open(new Uint8Array(data), file.name.replace(/\.ptica$/i, "")))
-            .catch((error) => this.canvas.setStatus(error.message, true));
+            .then((data) => {
+              if (!this._disposed) return this.open(new Uint8Array(data), file.name.replace(/\.ptica$/i, ""));
+            })
+            .catch((error) => {
+              if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
+            });
       });
       input.click();
     });
@@ -647,14 +664,22 @@ export class StandardEditor {
     this._button(exportMenu, "PNG をダウンロード", "現在のスライド", () => {
       void this.canvas.output
         .renderSlidePng()
-        .then((data) => this._download(data, "slide.png", "image/png"))
-        .catch((error) => this.canvas.setStatus(String(error), true));
+        .then((data) => {
+          if (!this._disposed) this._download(data, "slide.png", "image/png");
+        })
+        .catch((error) => {
+          if (!this._disposed) this.canvas.setStatus(String(error), true);
+        });
     });
     this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
       void this.canvas.output
         .exportPdf()
-        .then((data) => this._download(data, "slides.pdf", "application/pdf"))
-        .catch((error) => this.canvas.setStatus(String(error), true));
+        .then((data) => {
+          if (!this._disposed) this._download(data, "slides.pdf", "application/pdf");
+        })
+        .catch((error) => {
+          if (!this._disposed) this.canvas.setStatus(String(error), true);
+        });
     });
     this._button(exportMenu, "PPTX をダウンロード", "", () => this.downloadPptx());
 
@@ -972,7 +997,7 @@ export class StandardEditor {
       });
       if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
     }
-    if (this.canvas.editor !== previous || this.canvas.state.busy) throw new Error("文書の切り替え中またはIME変換中です");
+    if (this._disposed || this.canvas.editor !== previous || this.canvas.state.busy) throw new Error("文書の切り替え中またはIME変換中です");
     this.replaceDocument(data.deck, data.images);
     this._savedDeck = this.canvas.editor.deck;
     this._savedDownload = false;
@@ -1006,6 +1031,7 @@ export class StandardEditor {
         this._options.fonts ? { fonts: this._options.fonts } : {},
         { document: this._doc },
       );
+      if (this._disposed) return;
       const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));
       const link = this._doc.createElement("a");
       link.href = url;
@@ -1015,7 +1041,7 @@ export class StandardEditor {
       for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`, d.path);
       this.canvas.setStatus(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
     } catch (error) {
-      this.canvas.setStatus(`PPTX を出力できませんでした: ${(error as Error).message}`, true);
+      if (!this._disposed) this.canvas.setStatus(`PPTX を出力できませんでした: ${(error as Error).message}`, true);
     }
   }
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */

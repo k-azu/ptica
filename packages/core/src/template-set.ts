@@ -1,5 +1,5 @@
 import { OperationError } from "./apply.ts";
-import { elementAssetIds } from "./asset-references.ts";
+import { surfaceAssetIds } from "./asset-references.ts";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, TemplateSet } from "./drawing-view.ts";
@@ -7,6 +7,7 @@ import { resolvePageNumbers } from "./page-numbering.ts";
 import { TEMPLATE_SET_VERSION } from "./schema.ts";
 
 import { subsetSections } from "./sections.ts";
+import { copyJson } from "./snapshot.ts";
 import { insertTemplateSlide } from "./templates.ts";
 import { type Diagnostic, schemaErrors, validateDeck } from "./validate.ts";
 
@@ -34,47 +35,41 @@ export function assertTemplateSet(input: unknown, model: ModelValidation = coreV
   if (errors.length) throw new OperationError("invalid-template-set", errors.map((d) => d.message).join(" / "));
 }
 
-/** 選んだスライドと使用画像だけを複製する。原本の編集は既存の文書へ伝播しない。 */
+/** Clone only the selected slides and the assets used by those slides, masters, and layouts. */
 export function createTemplateSet(
   deck: Deck,
   name: string,
   layouts: TemplateSet["layouts"],
   model: ModelValidation = coreValidation,
 ): TemplateSet {
-  const used = new Set<string>();
   const slides = layouts.map((layout) => {
     const slide = deck.slides.find((s) => s.id === layout.slideId);
     if (!slide) throw new OperationError("not-found", "Source slide for the layout not found.");
-    const visit = (elements: typeof slide.elements): void => {
-      for (const el of elements) {
-        for (const id of elementAssetIds(el)) used.add(id);
-      }
-    };
-    visit(slide.elements);
-    for (const surface of [...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) visit(surface.elements);
     return slide;
   });
-  const set: TemplateSet = JSON.parse(
-    JSON.stringify({
-      format: "ptica-template-set",
-      version: TEMPLATE_SET_VERSION,
-      name: name.trim(),
-      deck: {
-        ...deck,
-        ...(deck.sections
-          ? {
-              sections: subsetSections(
-                deck,
-                slides.map((s) => s.id),
-              ),
-            }
-          : {}),
-        slides,
-        assets: deck.assets.filter((a) => used.has(a.id)),
-      },
-      layouts: layouts.map((l) => ({ ...l, name: l.name.trim() })),
-    }),
-  );
+  const used = new Set<string>();
+  for (const surface of [...slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) {
+    for (const id of surfaceAssetIds(surface)) used.add(id);
+  }
+  const set: TemplateSet = copyJson({
+    format: "ptica-template-set",
+    version: TEMPLATE_SET_VERSION,
+    name: name.trim(),
+    deck: {
+      ...deck,
+      ...(deck.sections
+        ? {
+            sections: subsetSections(
+              deck,
+              slides.map((s) => s.id),
+            ),
+          }
+        : {}),
+      slides,
+      assets: deck.assets.filter((a) => used.has(a.id)),
+    },
+    layouts: layouts.map((l) => ({ ...l, name: l.name.trim() })),
+  });
   set.deck = resolvePageNumbers(set.deck);
   assertTemplateSet(set, model);
   return set;

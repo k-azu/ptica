@@ -141,20 +141,28 @@ export class DragSession {
     if (!handle) {
       const delta = this.#options.snap && snapping ? snapMove(this.#deck, elementIds, x, y, 6 * scale) : { dx: x, dy: y, guides: [] };
       if (grid) {
-        const boxes = elementIds.map((id) => visualBounds(locateElement(this.#deck, id)!.element));
+        const boxes = elementIds.map((id) => {
+          const found = locateElement(this.#deck, id);
+          if (!found) throw new OperationError("not-found", `Element not found: ${id}`);
+          return visualBounds(found.element);
+        });
         const left = Math.min(...boxes.map((b) => b.x)),
           top = Math.min(...boxes.map((b) => b.y));
         if (!delta.guides.some((g) => g.axis === "x")) delta.dx = snapToGrid(left + delta.dx, centerX, grid) - left;
         if (!delta.guides.some((g) => g.axis === "y")) delta.dy = snapToGrid(top + delta.dy, centerY, grid) - top;
       }
-      // 固定した軸には吸着させない。動く軸の吸着とガイドだけを使う。
+      // Do not snap along the locked axis; keep only snapping and guides for the moving axis.
       if (lock === "x") delta.dy = 0;
       else if (lock === "y") delta.dx = 0;
       operations = moveBy(this.#deck, elementIds, delta.dx, delta.dy);
       guides = lock ? delta.guides.filter((g) => g.axis === lock) : delta.guides;
-      // PowerPoint と同じく、固定した移動の向きに、動かす前の選択全体の中心線を示す。
+      // Show the pre-move center track of the selection along the locked axis, matching PowerPoint.
       if (lock) {
-        const boxes = elementIds.map((id) => visualBounds(locateElement(this.#deck, id)!.element));
+        const boxes = elementIds.map((id) => {
+          const found = locateElement(this.#deck, id);
+          if (!found) throw new OperationError("not-found", `Element not found: ${id}`);
+          return visualBounds(found.element);
+        });
         const axis = lock === "x" ? "y" : "x",
           size = axis === "x" ? "cx" : "cy";
         const min = Math.min(...boxes.map((b) => b[axis])),
@@ -223,13 +231,10 @@ export class DragSession {
       });
     } else if (el.type === "table" && (kind === "row" || kind === "column")) {
       const values = kind === "row" ? el.rows.map((r) => r.height) : el.columns.map((c) => c.width);
-      operations = resizeTableAxis(
-        this.#deck,
-        el.id,
-        kind,
-        Number(index),
-        Math.max(1, Math.round(values[Number(index)]! + (kind === "row" ? dy : dx))),
-      );
+      const axisIndex = index !== undefined && /^\d+$/.test(index) ? Number(index) : -1;
+      const current = values[axisIndex];
+      if (current === undefined) throw new OperationError("invalid-drag", "The table axis handle does not exist.");
+      operations = resizeTableAxis(this.#deck, el.id, kind, axisIndex, Math.max(1, Math.round(current + (kind === "row" ? dy : dx))));
     } else if ((el.type === "shape" || el.type === "custom") && kind === "shape") operations = resizeShape(el, index!, dx, dy);
     else if (el.type === "group" && kind === "group")
       operations = resizeGroup(this.#deck, el.id, index as "nw" | "ne" | "sw" | "se", dx, dy);

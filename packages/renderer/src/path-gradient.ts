@@ -162,13 +162,17 @@ export function pathGradientMarkup(
   );
 }
 
+const escapeAttr = (value: string) =>
+  value.replace(/[&<>"']/gu, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
 function markup(fill: Gradient, theme: Theme, width: number, height: number, d: string | undefined, prefix: string): string | undefined {
   const geometry = mesh(fill, width, height, d);
   if (!geometry) return;
+  const safePrefix = escapeAttr(prefix);
   const stops = gradientStops(fill.stops, theme, "path");
   const colors = stops.map((s) => ({
     position: s.position / 100000,
-    hex: resolveColor(s.color, theme).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;"),
+    hex: escapeAttr(resolveColor(s.color, theme)),
     alpha: (s.color.alpha ?? 100000) / 100000,
   }));
   const stopMarkup = colors.map((s) => `<stop offset="${s.position}" stop-color="#${s.hex}" stop-opacity="${s.alpha}"/>`).join("");
@@ -177,11 +181,11 @@ function markup(fill: Gradient, theme: Theme, width: number, height: number, d: 
   const definitions = geometry.patches
     .map(
       ({ start, end }, i) =>
-        `<linearGradient id="${prefix}-${i}" gradientUnits="userSpaceOnUse" color-interpolation="sRGB" x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" href="#${prefix}-stops"/>`,
+        `<linearGradient id="${safePrefix}-${i}" gradientUnits="userSpaceOnUse" color-interpolation="sRGB" x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" href="#${safePrefix}-stops"/>`,
     )
     .join("");
-  // 隣接三角形を別々に半透明で平滑化すると継ぎ目が透ける。外周は元の図形パスで平滑化する。
-  return `<defs><linearGradient id="${prefix}-stops">${stopMarkup}</linearGradient>${definitions}</defs><g shape-rendering="crispEdges"><polygon points="${points(geometry.focus)}" fill="#${first.hex}" fill-opacity="${first.alpha}"/>${geometry.patches.map((p, i) => `<polygon points="${points(p.points)}" fill="url(#${prefix}-${i})"/>`).join("")}</g>`;
+  // Render triangles with crispEdges so semi-transparent anti-aliased seams do not bleed through; outer shape clips cleanly.
+  return `<defs><linearGradient id="${safePrefix}-stops">${stopMarkup}</linearGradient>${definitions}</defs><g shape-rendering="crispEdges"><polygon points="${points(geometry.focus)}" fill="#${first.hex}" fill-opacity="${first.alpha}"/>${geometry.patches.map((p, i) => `<polygon points="${points(p.points)}" fill="url(#${safePrefix}-${i})"/>`).join("")}</g>`;
 }
 
 /** 背景と表セルのshapeは矩形。SVG図形と同じ三角形・分岐点から描く。 */

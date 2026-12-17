@@ -16,6 +16,15 @@ export function imageFillTile(
     tile = fill.tile;
   const usableX = 1 - (crop.left + crop.right) / 100000;
   const usableY = 1 - (crop.top + crop.bottom) / 100000;
+  if (usableX <= 0 || usableY <= 0) {
+    return {
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" viewBox="0 0 0 0"></svg>`,
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    };
+  }
   const w = tile ? (asset.pixelWidth * usableX * pixelScale * tile.scaleX) / 100000 : width;
   const h = tile ? (asset.pixelHeight * usableY * pixelScale * tile.scaleY) / 100000 : height;
   const flipX = tile?.flip.includes("x") ?? false,

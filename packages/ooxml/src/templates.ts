@@ -118,7 +118,27 @@ export interface DocumentProperties {
   created?: Date;
 }
 
+/** Strip XML 1.0 illegal control characters and lone surrogates from host-provided metadata strings. */
+function sanitizeXml10(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i]! + text[i + 1]!;
+        i++;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0xfffe && code !== 0xffff)) out += text[i]!;
+  }
+  return out;
+}
+
 export function corePropsXml(props: DocumentProperties): string {
+  if (props.created !== undefined && Number.isNaN(props.created.getTime())) throw new Error("Invalid created date in document properties.");
   const date = props.created
     ? `<dcterms:created xsi:type="dcterms:W3CDTF">${props.created.toISOString().replace(/\.\d{3}Z$/, "Z")}</dcterms:created>`
     : "";
@@ -126,7 +146,7 @@ export function corePropsXml(props: DocumentProperties): string {
     `${XML_DECL}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ` +
     'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" ' +
     'xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-    (props.title !== undefined ? `<dc:title>${escapeText(props.title)}</dc:title>` : "") +
+    (props.title !== undefined ? `<dc:title>${escapeText(sanitizeXml10(props.title))}</dc:title>` : "") +
     date +
     "</cp:coreProperties>"
   );

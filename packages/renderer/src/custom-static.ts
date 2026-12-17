@@ -36,7 +36,8 @@ export async function prepareCustomAssetSelection(
   elementIds?: ReadonlySet<string>,
 ): Promise<PreparedCustomDocument> {
   const next = structuredClone(deck);
-  const bytes = Object.fromEntries(Object.entries(images).map(([id, data]) => [id, data.slice()]));
+  const bytes: Record<string, Uint8Array> = Object.create(null);
+  for (const [id, data] of Object.entries(images)) bytes[id] = data.slice();
   const diagnostics: Diagnostic[] = [];
   for (const element of customElements(next)) {
     if (elementIds && !elementIds.has(element.id)) continue;
@@ -115,7 +116,14 @@ export async function prepareCustomAssetSelection(
     };
     let assetKey = element.fallback?.assetKey ?? "ptica.snapshot";
     if (!element.fallback) while (Object.hasOwn(element.references.assets, assetKey)) assetKey += ".snapshot";
-    element.references.assets[assetKey] = id;
+    if (assetKey === "__proto__")
+      Object.defineProperty(element.references.assets, assetKey, {
+        value: id,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    else element.references.assets[assetKey] = id;
     element.fallback = { assetKey, source, renderer: staticRenderer.revision };
     next.assets.push(asset);
     bytes[id] = result.data.slice();

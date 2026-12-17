@@ -497,7 +497,16 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         throw new OperationError("invalid-fallback", "The fallback image reference key conflicts with an existing reference.");
       const assets = { ...element.references.assets };
       if (element.fallback) delete assets[element.fallback.assetKey];
-      if (op.fallback && op.assetId) assets[op.fallback.assetKey] = op.assetId;
+      if (op.fallback && op.assetId) {
+        if (op.fallback.assetKey === "__proto__")
+          Object.defineProperty(assets, op.fallback.assetKey, {
+            value: op.assetId,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        else assets[op.fallback.assetKey] = op.assetId;
+      }
       const { fallback: previous, ...rest } = element;
       const next = { ...rest, references: { ...rest.references, assets }, ...(op.fallback ? { fallback: op.fallback } : {}) };
       changes.slides.push(deck.slides[loc.slideIndex]!.id);
@@ -509,7 +518,10 @@ function apply(deck: Deck, op: Operation): ApplyResult {
             type: "setCustomFallback",
             elementId: element.id,
             fallback: previous ?? null,
-            assetId: previous ? element.references.assets[previous.assetKey]! : null,
+            assetId:
+              previous && Object.hasOwn(element.references.assets, previous.assetKey)
+                ? element.references.assets[previous.assetKey]!
+                : null,
           },
         ],
         changes,

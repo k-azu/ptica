@@ -109,3 +109,34 @@ it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非
   const again = importPptx(exportPptx(imported.deck).data);
   expect(isElementVisible(again.deck, pageNumberElement(again.deck.slides[1]!)!)).toBe(hf !== "0");
 });
+
+it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, and drawing groups", async () => {
+  const { SlideContext } = await import("./slide.ts");
+  const { scopedGuid } = await import("./page-numbering.ts");
+  const guidPattern = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/;
+
+  const groupCtx = new SlideContext(() => "", [], ["elements", "group-1"]);
+  expect(groupCtx.fieldGuid(2)).toMatch(guidPattern);
+
+  const scopeGuids = [
+    scopedGuid("slide", 0, 2),
+    scopedGuid("master", 0, 2),
+    scopedGuid("layout", 0, 2),
+    scopedGuid("section", 0, 2),
+    scopedGuid("drawing", 0, 2),
+  ];
+  for (const id of scopeGuids) expect(id).toMatch(guidPattern);
+  expect(new Set(scopeGuids).size).toBe(scopeGuids.length);
+
+  const e = numbered();
+  const deck = structuredClone(e.deck);
+  deck.sections = [{ id: "sec-1", name: "Intro", slideIds: deck.slides.map((s) => s.id) }];
+  const parts = unzipSync(exportPptx(deck).data);
+  const presXml = strFromU8(parts["ppt/presentation.xml"]!);
+  const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
+  const sectionGuid = presXml.match(/<p14:section[^>]*id="([^"]+)"/)![1]!;
+  const slide1Guid = slide1Xml.match(/<a:fld id="([^"]+)"/)![1]!;
+  expect(sectionGuid).toMatch(guidPattern);
+  expect(slide1Guid).toMatch(guidPattern);
+  expect(sectionGuid).not.toBe(slide1Guid);
+});

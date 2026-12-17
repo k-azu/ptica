@@ -77,9 +77,13 @@ class FreeformDrawing {
     doc.addEventListener("focusin", this.focus, true);
     this.render();
   }
+  private canvasScale(): number {
+    const width = this.options.canvas.getBoundingClientRect().width;
+    return width > 0 ? this.options.size.cx / width : 1;
+  }
   private point(e: PointerEvent) {
     const box = this.options.canvas.getBoundingClientRect(),
-      k = this.options.size.cx / box.width;
+      k = box.width > 0 ? this.options.size.cx / box.width : 1;
     return { x: Math.round((e.clientX - box.left) * k), y: Math.round((e.clientY - box.top) * k) };
   }
   private down = (e: PointerEvent) => {
@@ -98,7 +102,7 @@ class FreeformDrawing {
     }
     const point = this.point(e),
       first = this.nodes[0];
-    const tolerance = (8 * this.options.size.cx) / this.options.canvas.getBoundingClientRect().width;
+    const tolerance = 8 * this.canvasScale();
     if (first && this.nodes.length >= 3 && Math.hypot(first.x - point.x, first.y - point.y) <= tolerance) {
       this.finish(true);
       return;
@@ -161,7 +165,7 @@ class FreeformDrawing {
       this.dragging = undefined;
     } else if (e.key === " " && this.nodes.length < 1000) this.nodes.push({ ...this.cursor });
     else if (delta) {
-      const step = (this.options.size.cx / this.options.canvas.getBoundingClientRect().width) * (e.shiftKey ? 10 : 1);
+      const step = this.canvasScale() * (e.shiftKey ? 10 : 1);
       this.cursor = { x: Math.round(this.cursor.x + delta[0]! * step), y: Math.round(this.cursor.y + delta[1]! * step) };
     } else if (e.key === "Tab") return;
     e.preventDefault();
@@ -169,10 +173,9 @@ class FreeformDrawing {
     if (!this.ended) this.render();
   };
   private render() {
-    const doc = this.svg.ownerDocument,
-      size = this.options.size;
+    const doc = this.svg.ownerDocument;
     this.positionControls();
-    const screenScale = size.cx / this.options.canvas.getBoundingClientRect().width;
+    const screenScale = this.canvasScale();
     const path = doc.createElementNS(this.svg.namespaceURI, "path");
     let d = this.nodes.length ? `M ${this.nodes[0]!.x} ${this.nodes[0]!.y}` : "";
     for (let i = 1; i < this.nodes.length; i++) {

@@ -33,9 +33,17 @@ import { customGeometryXml } from "./custom-geometry.ts";
 import { writingElement } from "./errors.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
-import { PAGE_NUMBER_EXT, PAGE_NUMBER_NS, pageNumberFieldId } from "./page-numbering.ts";
+import { type GuidScope, PAGE_NUMBER_EXT, PAGE_NUMBER_NS, scopedGuid } from "./page-numbering.ts";
 import { SP_TREE_ROOT } from "./templates.ts";
 import { attrs, escapeText, PML_NS, XML_DECL } from "./xml.ts";
+
+function inferGuidScope(path: (string | number)[]): { scope: GuidScope; index: number } {
+  const index = typeof path[1] === "number" && Number.isInteger(path[1]) && path[1] >= 0 ? path[1] : 0;
+  if (path[0] === "masters") return { scope: "master", index };
+  if (path[0] === "masterLayouts") return { scope: "layout", index };
+  if (path[0] === "slides") return { scope: "slide", index };
+  return { scope: "drawing", index };
+}
 
 /** スライド1枚を書き出す間の状態。リレーションシップと図形IDを払い出す。 */
 export class SlideContext {
@@ -56,6 +64,7 @@ export class SlideContext {
   private readonly mediaTarget: (assetId: string) => string;
   readonly diagnostics: Diagnostic[];
   readonly path: (string | number)[];
+  readonly guidScope: { scope: GuidScope; index: number };
   private readonly graphicFrames: GraphicFrameWriters | undefined;
 
   constructor(
@@ -67,6 +76,7 @@ export class SlideContext {
       layoutTarget: "../slideLayouts/slideLayout1.xml",
       placeholders: new Map(),
     },
+    guidScope?: { scope: GuidScope; index: number },
   ) {
     this.rels = [{ id: "rId1", type: REL.slideLayout, target: layout.layoutTarget }];
     this.placeholders = layout.placeholders;
@@ -74,6 +84,11 @@ export class SlideContext {
     this.mediaTarget = mediaTarget;
     this.diagnostics = diagnostics;
     this.path = path;
+    this.guidScope = guidScope ?? inferGuidScope(path);
+  }
+
+  fieldGuid(drawingId: number): string {
+    return scopedGuid(this.guidScope.scope, this.guidScope.index, drawingId);
   }
 
   allocateDrawingId(): number {
@@ -342,9 +357,9 @@ export function shapeXml(el: ShapeElement, ctx: SlideContext, path: (string | nu
           false,
           ph !== undefined,
           el.pageNumber
-            ? { id: pageNumberFieldId(Number(ctx.path[1]), id), type: "slidenum" }
+            ? { id: ctx.fieldGuid(id), type: "slidenum" }
             : el.dateField
-              ? { id: pageNumberFieldId(Number(ctx.path[1]), id), type: el.dateField.type }
+              ? { id: ctx.fieldGuid(id), type: el.dateField.type }
               : undefined,
           inherited?.text ?? undefined,
         )

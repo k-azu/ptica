@@ -696,16 +696,16 @@ export class SlideCanvas {
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
-    void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => this._setStatus(String(error), true));
+    void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => {
+      if (!this._disposed) this._setStatus(String(error), true);
+    });
   };
   private _fitCanvas(): void {
-    if (this._fit)
+    const { cx, cy } = this.editor.deck.slideSize;
+    if (this._fit && this._width > 0 && cx > 0 && cy > 0)
       this._zoom = Math.max(
         0.1,
-        Math.min(
-          (this._surface.clientWidth - 48) / this._width,
-          (this._surface.clientHeight - 48) / ((this._width * this.editor.deck.slideSize.cy) / this.editor.deck.slideSize.cx),
-        ),
+        Math.min((this._surface.clientWidth - 48) / this._width, (this._surface.clientHeight - 48) / ((this._width * cy) / cx)),
       );
     this._layoutCanvas();
   }
@@ -1106,19 +1106,20 @@ export class SlideCanvas {
     this._update((model, deck) => canvasState.selectCells(model, deck, range));
   }
 
-  /** 問題のある要素を選択し、名前と内容をステータスに示す。 */
+  /** Select elements with layout issues and report their names and diagnostics in the status line. */
   private _showInspection(): void {
     const slideId = this._currentSlideId();
+    const generation = this._documentGeneration;
     void this._inspectSlide()
       .then((result) => {
-        if (this._model.slideId !== slideId) return;
+        if (this._disposed || this._documentGeneration !== generation || this._model.slideId !== slideId) return;
         if (!result.issues.length) {
           this._setStatus("はみ出し・スライド外の要素は見つかりませんでした");
           return;
         }
         const ids = [...new Set(result.issues.map((i) => i.elementId))];
         const slide = this.editor.deck.slides.find((s) => s.id === slideId);
-        // 選択できるのはスライド直下の要素。グループ内の要素はグループを選ぶ。
+        // Only top-level slide elements can be selected; select the parent group for nested elements.
         const contains = (el: SlideElement): boolean => ids.includes(el.id) || (el.type === "group" && el.children.some(contains));
         const top = slide?.elements.filter(contains).map((el) => el.id) ?? [];
         this.select(top);
@@ -1131,7 +1132,9 @@ export class SlideCanvas {
           true,
         );
       })
-      .catch((error) => this._setStatus(String(error), true));
+      .catch((error) => {
+        if (!this._disposed && this._documentGeneration === generation) this._setStatus(String(error), true);
+      });
   }
 
   /** Selects elements of the shown slide. A mode bound to another element ends. */

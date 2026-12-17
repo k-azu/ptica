@@ -19,18 +19,24 @@ export function themedDeck(deck: Deck, slideId: string | null): Deck {
   return theme === deck.theme ? deck : { ...deck, theme };
 }
 
-/** 原本から切り離すとき、配色とフォントの参照を具体値にして見た目を維持する。 */
+/** Resolve theme color and font references to concrete values so detached content keeps its appearance. */
 export function resolveThemeReferences<T>(value: T, theme: Theme): T {
-  const resolve = (value: unknown, key = ""): unknown => {
+  const isOpaqueExtensionField = (obj: Record<string, unknown>, key: string): boolean =>
+    key === "metadata" || (key === "data" && typeof obj.extension === "string" && typeof obj.dataVersion === "number");
+  const isBullet = (obj: Record<string, unknown> | undefined): boolean =>
+    obj !== undefined && (obj.kind === "char" || obj.kind === "number");
+  const resolve = (value: unknown, key = "", parent?: Record<string, unknown>): unknown => {
     if (Array.isArray(value)) return value.map((v) => resolve(v, key));
     if (!value || typeof value !== "object") return value;
     const obj = value as Record<string, unknown>;
     if (obj.kind === "theme" && typeof obj.value === "string") {
       if (Object.hasOwn(theme.colors, obj.value)) return { ...obj, kind: "rgb", value: theme.colors[obj.value as keyof Theme["colors"]] };
-      if ((obj.value === "major" || obj.value === "minor") && (key === "latin" || key === "eastAsian"))
-        return { kind: "name", value: theme.fonts[obj.value][key] };
+      if (obj.value === "major" || obj.value === "minor") {
+        if (key === "latin" || key === "eastAsian") return { kind: "name", value: theme.fonts[obj.value][key] };
+        if (key === "font" && isBullet(parent)) return { kind: "name", value: theme.fonts[obj.value].latin };
+      }
     }
-    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, k === "metadata" ? v : resolve(v, k)]));
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, isOpaqueExtensionField(obj, k) ? v : resolve(v, k, obj)]));
   };
   return resolve(value) as T;
 }

@@ -300,12 +300,15 @@ it("Strictの百分率・単位つきの長さ・関係の種類をTransitional�
     "true",
   ]);
   const strict = xml(
-    `<p:sld xmlns:p="http://purl.oclc.org/ooxml/presentationml/main" xmlns:a="http://purl.oclc.org/ooxml/drawingml/main" xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships"><a:off x="1in" y="72pt"/><a:blip r:embed="rId1"/><a:spcPct val="90%"/></p:sld>`,
+    `<p:sld xmlns:p="http://purl.oclc.org/ooxml/presentationml/main" xmlns:a="http://purl.oclc.org/ooxml/drawingml/main" xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships"><a:off x="1in" y="72pt"/><a:blip r:embed="rId1"/><a:spcPct val="90%"/><a:tcPr marL="0.1in" marR="0.1in" marT="0.05in" marB="0.05in"/><p:cNvPr id="2" name="50%" descr="1in" title="72pt"/><a:latin typeface="10mm"/></p:sld>`,
   );
   expect(strict.namespace).toBe(NS.presentation);
   expect(elements(strict).map((n) => [n.namespace, n.attributes])).toEqual([
     [NS.drawing, { x: "914400", y: "914400" }],
     [NS.drawing, { [`{${NS.relationships}}embed`]: "rId1" }],
     [NS.drawing, { val: "90000" }],
+    [NS.drawing, { marL: "91440", marR: "91440", marT: "45720", marB: "45720" }],
+    [NS.presentation, { id: "2", name: "50%", descr: "1in", title: "72pt" }],
+    [NS.drawing, { typeface: "10mm" }],
   ]);
 });

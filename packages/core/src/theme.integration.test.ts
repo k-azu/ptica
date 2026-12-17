@@ -1,13 +1,22 @@
 import { expect, it } from "vitest";
 import {
   applyMasterLayout,
+  type CustomElement,
   createEmptyDeck,
+  createFrame,
+  createGroup,
   createMasterLayout,
+  createParagraph,
   createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
   detachMasterLayout,
   Editor,
   masterPlaceholder,
   pasteElements,
+  resolveThemeReferences,
+  type ShapeElement,
   slideTheme,
   themedDeck,
   upsertSlideMaster,
@@ -91,4 +100,89 @@ it("新規のタイトル枠は見出し、本文枠は本文のテーマフォ�
       eastAsian: { kind: "theme", value: role },
     });
   }
+});
+
+it("leaves opaque extension data untouched while resolving bullet fonts and custom element textSlots", () => {
+  const deck = createEmptyDeck();
+  const theme = {
+    ...deck.theme,
+    colors: { ...deck.theme.colors, accent1: "112233" },
+    fonts: {
+      major: { latin: "Georgia", eastAsian: "Yu Mincho" },
+      minor: { latin: "Verdana", eastAsian: "Meiryo" },
+    },
+  };
+  const opaquePayload = {
+    themeColorLike: { kind: "theme", value: "accent1" },
+    latin: { kind: "theme", value: "major" },
+    font: { kind: "theme", value: "minor" },
+  };
+  const custom: CustomElement = {
+    id: "custom-1",
+    type: "custom",
+    name: "Card",
+    role: "body",
+    description: "",
+    frame: createFrame(0, 0, 1000000, 1000000),
+    extension: "test:card",
+    dataVersion: 1,
+    data: opaquePayload,
+    textSlots: {
+      title: createTextBody([
+        createParagraph([createTextRun("Hello", { color: { kind: "theme", value: "accent1" } })], {
+          bullet: {
+            kind: "char",
+            char: "•",
+            font: { kind: "theme", value: "major" },
+            color: { kind: "theme", value: "accent1" },
+            size: 100000,
+          },
+        }),
+      ]),
+    },
+    references: { assets: {}, elements: {} },
+  };
+  const shape: ShapeElement = {
+    ...createTextBox(
+      "shape-1",
+      createFrame(0, 0, 1000000, 1000000),
+      createTextBody([
+        createParagraph([createTextRun("Item")], {
+          bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1, font: { kind: "theme", value: "minor" } },
+        }),
+      ]),
+    ),
+    fill: {
+      kind: "solid",
+      color: { kind: "theme", value: "accent1" },
+      extension: { extension: "test:fill", dataVersion: 1, data: opaquePayload },
+    },
+    geometryExtension: { extension: "test:geom", dataVersion: 1, data: opaquePayload },
+  };
+  const group = {
+    ...createGroup("group-1", [shape, custom]),
+    binding: { extension: "test:group", dataVersion: 1, data: opaquePayload },
+  };
+
+  const resolved = resolveThemeReferences(group, theme);
+  expect(resolved.binding.data).toEqual(opaquePayload);
+
+  const resolvedShape = resolved.children[0] as ShapeElement;
+  expect(resolvedShape.fill).toEqual({
+    kind: "solid",
+    color: { kind: "rgb", value: "112233" },
+    extension: { extension: "test:fill", dataVersion: 1, data: opaquePayload },
+  });
+  expect(resolvedShape.geometryExtension?.data).toEqual(opaquePayload);
+  expect(resolvedShape.text?.paragraphs[0]?.bullet).toMatchObject({ kind: "number", font: { kind: "name", value: "Verdana" } });
+
+  const resolvedCustom = resolved.children[1] as CustomElement;
+  expect(resolvedCustom.data).toEqual(opaquePayload);
+  const slotParagraph = resolvedCustom.textSlots?.title?.paragraphs[0];
+  expect(slotParagraph?.inlines[0]?.style.color).toEqual({ kind: "rgb", value: "112233" });
+  expect(slotParagraph?.bullet).toMatchObject({
+    kind: "char",
+    font: { kind: "name", value: "Georgia" },
+    color: { kind: "rgb", value: "112233" },
+  });
 });

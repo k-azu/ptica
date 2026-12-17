@@ -219,8 +219,8 @@ export class Editor {
       // 隣り合う同じ書式のテキストをまとめておく。Undo で元と同じ形に戻すための前提。
       this.#deck = freezeSnapshot(resolvePageNumbers(normalizeDeck(copyJson(deck))));
     }
-    // 凍結後の要素で検証し、結果を以後の編集で使い回せるようにする。正規化は独自データを変えない。
-    if (options.extensions) requireValid(this.extensions.diagnostics(this.#deck));
+    // Validate after freezing so cached results can be reused on subsequent edits. Normalization leaves custom data intact.
+    if (options.extensions) requireValid(this.#runHook(() => this.extensions.diagnostics(this.#deck)));
     // 提案は正本を進めない。各版に診断を結び、同じ版からの編集には既存の警告もそのまま返す。
     const drawingDiagnostics = new WeakMap<
       Deck,
@@ -679,7 +679,21 @@ export class Editor {
     // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);
-    diagnostics.push(...this.extensions.check(deck, next, operations));
+    try {
+      diagnostics.push(...this.#runHook(() => this.extensions.check(deck, next, operations)));
+    } catch (error) {
+      return {
+        ok: false,
+        errors: [
+          {
+            severity: "error",
+            code: error instanceof OperationError ? error.code : "extension-check",
+            message: error instanceof OperationError ? error.message : `Extension validation failed: ${String(error)}`,
+            path: [],
+          },
+        ],
+      };
+    }
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length) return { ok: false, errors };
     if (mode === "edit" && this.#deriveOperations) {

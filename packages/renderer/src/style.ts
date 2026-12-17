@@ -42,13 +42,20 @@ export function cssColor(color: Color, theme: Theme): string {
 
 export { gradientDirection };
 
-/** 塗りの領域いっぱいに、切り取りを除いた画像を伸ばす背景。 */
+function escapeCssString(value: string): string {
+  return value.replace(/[\\"\n\r\f]/gu, (ch) => (ch === "\\" || ch === '"' ? `\\${ch}` : `\\${ch.codePointAt(0)!.toString(16)} `));
+}
+
+/** Stretch the uncropped portion of an image across the fill area. */
 function cssImageFill(fill: Extract<Fill, { kind: "image" }>, url: string | undefined, width: number, height: number): string {
   if (!url) return "repeating-linear-gradient(45deg, #ddd 0 8px, #eee 8px 16px)";
   const c = fill.crop;
-  const fullW = width / (1 - (c.left + c.right) / 100000),
-    fullH = height / (1 - (c.top + c.bottom) / 100000);
-  return `url("${url}") ${(-c.left / 100000) * fullW}px ${(-c.top / 100000) * fullH}px / ${fullW}px ${fullH}px no-repeat`;
+  const usableW = 1 - (c.left + c.right) / 100000;
+  const usableH = 1 - (c.top + c.bottom) / 100000;
+  if (usableW <= 0 || usableH <= 0) return "transparent";
+  const fullW = width / usableW,
+    fullH = height / usableH;
+  return `url("${escapeCssString(url)}") ${(-c.left / 100000) * fullW}px ${(-c.top / 100000) * fullH}px / ${fullW}px ${fullH}px no-repeat`;
 }
 
 /** patternPixel は柄の1画素の表示上の大きさ（px）。imageUrl は画像の塗りのアセットのURLを返す。 */
@@ -116,7 +123,7 @@ export function fontName(font: FontRef, script: "latin" | "eastAsian", theme: Th
  */
 export function cssFontFamily(name: string, fallbacks: readonly string[] = []): string {
   return `${[...new Set([name, ...fallbacks].flatMap(fontFamilyNames))]
-    .map((family) => `"${family.replace(/["\\]/g, "\\$&")}"`)
+    .map((family) => `"${escapeCssString(family)}"`)
     .join(", ")}, "Calibri", sans-serif`;
 }
 

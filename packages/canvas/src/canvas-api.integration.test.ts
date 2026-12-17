@@ -180,4 +180,18 @@ describe("facets", () => {
     canvas.view.setZoom(2);
     expect(canvas.state.view).toMatchObject({ zoom: 2, fit: false });
   });
+
+  it("restores the pre-marquee selection when a marquee drag is cancelled", () => {
+    const { canvas, root } = mount();
+    canvas.select(["t"]);
+    const slide = root.querySelector<HTMLElement>(".cx-slide")!;
+    const canvasEl = root.querySelector<HTMLElement>(".pg-canvas")!;
+    const rectSpy = () => ({ x: 0, y: 0, left: 0, top: 0, right: 960, bottom: 540, width: 960, height: 540, toJSON: () => ({}) });
+    canvasEl.getBoundingClientRect = rectSpy as typeof canvasEl.getBoundingClientRect;
+
+    slide.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 10, clientY: 10 }));
+    expect(canvas.state.selection).toEqual([]);
+    canvas.view.layout.surface.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 }));
+    expect(canvas.state.selection).toEqual(["t"]);
+  });
 });

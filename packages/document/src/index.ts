@@ -69,7 +69,7 @@ function saveArchive(
   put("document.json", strToU8(JSON.stringify({ format: "ptica", version: 1, deck })), 6);
   if (template) put("template-set.json", strToU8(JSON.stringify(template)), 6);
   for (const asset of deck.assets) {
-    const bytes = images[asset.id];
+    const bytes = Object.hasOwn(images, asset.id) ? images[asset.id] : undefined;
     if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
     put(checkedAssetPath(asset.id), bytes, 0);
   }
@@ -98,7 +98,9 @@ function loadArchive(data: Uint8Array, maxBytes: number): Record<string, Uint8Ar
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || data.length > maxBytes)
     throw new Error("The document file exceeds the size limit.");
   const archive = new DocumentArchive(data, maxBytes);
-  return Object.fromEntries(archive.names().map((name) => [name, archive.read(name)]));
+  const parts: Record<string, Uint8Array> = Object.create(null);
+  for (const name of archive.names()) parts[name] = archive.read(name);
+  return parts;
 }
 
 function readDocument(parts: Record<string, Uint8Array>): DocumentData {

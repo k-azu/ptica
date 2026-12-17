@@ -1,5 +1,6 @@
 // OPCパッケージ（ZIP内のパーツとリレーションシップ）の組み立て。
 import { type Zippable, zipSync } from "fflate";
+import { partKey } from "./import/paths.ts";
 import { attrs, XML_DECL } from "./xml.ts";
 
 export function zipParts(files: Zippable): Uint8Array {
@@ -68,20 +69,25 @@ const DEFAULT_CONTENT_TYPES: Record<string, string> = {
 /** パーツを登録し、[Content_Types].xml と .rels を生成してファイル一覧にする。 */
 export class PackageBuilder {
   private readonly parts = new Map<string, Part>();
+  private readonly partKeys = new Set<string>();
   private readonly rootRels: Relationship[] = [];
 
   addPart(path: string, contentType: string, data: PartData, rels: Relationship[] = []): void {
-    if (this.parts.has(path)) throw new Error(`Duplicate part: ${path}`);
+    const key = partKey(path);
+    if (this.partKeys.has(key)) throw new Error(`Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
     const coveredByDefault = data instanceof Uint8Array && DEFAULT_CONTENT_TYPES[ext] === contentType;
+    this.partKeys.add(key);
     this.parts.set(path, { contentType: coveredByDefault ? null : contentType, data, rels });
   }
 
-  /** 拡張子から種類が決まるバイナリのパーツ（画像など）を追加する。 */
+  /** Add a binary part (such as an image) whose content type is inferred from its file extension. */
   addBinaryPart(path: string, data: Uint8Array): void {
-    if (this.parts.has(path)) throw new Error(`Duplicate part: ${path}`);
+    const key = partKey(path);
+    if (this.partKeys.has(key)) throw new Error(`Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
     if (!DEFAULT_CONTENT_TYPES[ext]) throw new Error(`Unsupported file extension: ${path}`);
+    this.partKeys.add(key);
     this.parts.set(path, { contentType: null, data, rels: [] });
   }
 
@@ -117,7 +123,7 @@ export class PackageBuilder {
 
 function relsPathOf(path: string): string {
   const i = path.lastIndexOf("/");
-  return `${path.slice(0, i)}/_rels/${path.slice(i + 1)}.rels`;
+  return i < 0 ? `_rels/${path}.rels` : `${path.slice(0, i)}/_rels/${path.slice(i + 1)}.rels`;
 }
 
 function relsXml(rels: Relationship[]): string {

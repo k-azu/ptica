@@ -5,7 +5,7 @@
 //
 //   "ab" | "c"  → 位置 0 a 1 b 2 ¶ 3 c 4
 
-import type { Deck, Inline, Paragraph, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
+import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
 import { mapElementTextBodies } from "./element-traits.ts";
 
 export class TextRangeError extends Error {
@@ -222,8 +222,46 @@ export function styleAt(body: TextBody, pos: number): TextStyle {
   return after ?? p.endStyle;
 }
 
+// Compile-time guards so adding a field to any branch of TextStyle, Color, ColorTransform, FontRef, or link forces sameStyle to update.
+type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+type AssertExactKeys<T, K extends string> = [Exclude<KeysOfUnion<T>, K>, Exclude<K, KeysOfUnion<T>>] extends [never, never] ? true : never;
+type _CheckedStyleKeys = [
+  AssertExactKeys<
+    TextStyle,
+    | "lang"
+    | "size"
+    | "bold"
+    | "italic"
+    | "caps"
+    | "underline"
+    | "strike"
+    | "baseline"
+    | "characterSpacing"
+    | "kerning"
+    | "color"
+    | "fonts"
+    | "link"
+  >,
+  AssertExactKeys<Color, "kind" | "value" | "alpha" | "transforms">,
+  AssertExactKeys<ColorTransform, "kind" | "value">,
+  AssertExactKeys<TextStyle["fonts"], "latin" | "eastAsian">,
+  AssertExactKeys<FontRef, "kind" | "value">,
+  AssertExactKeys<NonNullable<TextStyle["link"]>, "url">,
+];
+const _styleKeysChecked: _CheckedStyleKeys = [true, true, true, true, true, true];
+void _styleKeysChecked;
+
+function sameColorTransforms(a: readonly ColorTransform[] | undefined, b: readonly ColorTransform[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.kind !== b[i]!.kind || a[i]!.value !== b[i]!.value) return false;
+  }
+  return true;
+}
+
 export function sameStyle(a: TextStyle, b: TextStyle): boolean {
-  // 入力はTextStyleのスキーマで検証済み。段落の正規化で毎回JSONを生成・整列する費用を避ける。
+  // Inputs are validated against the TextStyle schema. Compare fields directly to avoid JSON canonicalization on every paragraph normalization.
   return (
     a === b ||
     (a.lang === b.lang &&
@@ -239,6 +277,7 @@ export function sameStyle(a: TextStyle, b: TextStyle): boolean {
       a.color.kind === b.color.kind &&
       a.color.value === b.color.value &&
       a.color.alpha === b.color.alpha &&
+      sameColorTransforms(a.color.transforms, b.color.transforms) &&
       a.fonts.latin.kind === b.fonts.latin.kind &&
       a.fonts.latin.value === b.fonts.latin.value &&
       a.fonts.eastAsian.kind === b.fonts.eastAsian.kind &&

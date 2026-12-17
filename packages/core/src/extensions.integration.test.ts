@@ -4,6 +4,7 @@ import {
   type CustomElement,
   createDeck,
   createFrame,
+  createGroup,
   createSlide,
   customElements,
   duplicateElements,
@@ -240,4 +241,94 @@ it("CommandのJSON Schemaは登録ごとに一度だけ作り、書き換えら�
   expect(first).toMatchObject({ type: "object", properties: { value: { type: "number" } } });
   expect(a.commands()[0]!.inputSchema).toBe(first);
   expect(Object.isFrozen(first)).toBe(true);
+});
+
+it("catches exceptions and rejects editor reentry from custom element and group validators", () => {
+  let shouldThrow = false;
+  let editorRef: Editor | undefined;
+  let shouldReenter = false;
+  const extensions = new ExtensionRegistry({
+    elements: [
+      {
+        id: "test:card",
+        version: 1,
+        schema,
+        validate() {
+          if (shouldThrow) throw new Error("boom");
+          if (shouldReenter && editorRef) {
+            try {
+              editorRef.transact({ operations: [edit(99)] });
+            } catch {
+              // Swallow to verify the editor still rejects the reentrant validation.
+            }
+          }
+          return [];
+        },
+      },
+    ],
+    groups: [
+      {
+        id: "test:group",
+        version: 1,
+        validate() {
+          if (shouldThrow) throw new Error("group boom");
+          return [];
+        },
+      },
+    ],
+  });
+
+  const editor = new Editor(deck(), { extensions });
+  editorRef = editor;
+  const before = editor.deck;
+
+  shouldThrow = true;
+  const txThrown = editor.transact({ operations: [edit(2)] });
+  expect(txThrown.ok).toBe(false);
+  if (!txThrown.ok) expect(txThrown.errors[0]?.code).toBe("extension-check");
+  const propThrown = editor.propose({ baseVersion: editor.version, operations: [edit(2)] });
+  expect(propThrown.operations).toBeNull();
+  expect(propThrown.preview).toBeNull();
+  expect(propThrown.errors[0]?.code).toBe("extension-check");
+  expect(editor.deck).toBe(before);
+
+  shouldThrow = false;
+  shouldReenter = true;
+  const txReentry = editor.transact({ operations: [edit(3)] });
+  expect(txReentry.ok).toBe(false);
+  if (!txReentry.ok) expect(txReentry.errors[0]?.code).toBe("hook-reentry");
+  expect(editor.deck).toBe(before);
+
+  shouldReenter = false;
+  const boundDeck = deck();
+  boundDeck.slides[0]!.elements = [
+    {
+      ...createGroup("g", [element()]),
+      binding: { extension: "test:group", dataVersion: 1, data: { ok: true }, elements: { item: "custom" } },
+    },
+  ];
+  const groupEditor = new Editor(boundDeck, { extensions });
+  shouldThrow = true;
+  const groupTx = groupEditor.transact({ operations: moveBy(groupEditor.deck, ["g"], 10, 10) });
+  expect(groupTx.ok).toBe(false);
+  if (!groupTx.ok) expect(groupTx.errors[0]?.code).toBe("extension-check");
+});
+
+it("handles __proto__ as a custom fallback assetKey without prototype pollution", () => {
+  const source = deck();
+  source.assets.push({ id: "snap", kind: "image", uri: "asset:snap", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  const editor = new Editor(source, { extensions: registry() });
+  const fallback = { assetKey: "__proto__", source: "hash", renderer: "1" };
+  const result = editor.transact({
+    operations: [{ type: "setCustomFallback", elementId: "custom", fallback, assetId: "snap" }],
+  });
+  expect(result.ok).toBe(true);
+  const custom = editor.deck.slides[0]!.elements[0] as CustomElement;
+  expect(Object.hasOwn(custom.references.assets, "__proto__")).toBe(true);
+  expect(Object.getOwnPropertyDescriptor(custom.references.assets, "__proto__")?.value).toBe("snap");
+  expect(Object.getPrototypeOf(custom.references.assets)).toBe(Object.prototype);
+  expect(editor.undo()?.ok).toBe(true);
+  const undone = editor.deck.slides[0]!.elements[0] as CustomElement;
+  expect(Object.hasOwn(undone.references.assets, "__proto__")).toBe(false);
+  expect(undone.fallback).toBeUndefined();
 });

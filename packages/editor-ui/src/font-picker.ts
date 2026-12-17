@@ -45,8 +45,12 @@ export function fontPicker(doc: Document, value: string, options: FontChoiceOpti
     select.title = select.value;
   });
   select.setAttribute("aria-busy", "true");
-  void getFontChoices(doc, [value], options).then((choices) => {
-    if (select.getAttribute("aria-busy") === "true") populate(select, choices);
-  });
+  void getFontChoices(doc, [value], options)
+    .then((choices) => {
+      if (select.getAttribute("aria-busy") === "true") populate(select, choices);
+    })
+    .catch(() => {
+      select.setAttribute("aria-busy", "false");
+    });
   return select;
 }

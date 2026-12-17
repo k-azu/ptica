@@ -158,7 +158,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     const definition = "layoutPart" in entry || "masterPart" in entry;
     const layoutPart = "layoutPart" in entry ? entry.layoutPart : undefined;
     const masterPart = "masterPart" in entry ? entry.masterPart : undefined;
-    if ((layoutPart && layouts.has(layoutPart)) || (masterPart && masters.has(masterPart))) continue;
+    if ((layoutPart && layouts.has(partKey(layoutPart))) || (masterPart && masters.has(partKey(masterPart)))) continue;
     pkg.diagnostics.location = { part: entry.part, ...(!definition ? { slideNumber: slideIndex + 1 } : {}) };
     const root = definition ? { ...pkg.xml(entry.part), name: "sld", children: [] } : pkg.readSlide(entry.part);
     const styles = new Styles(pkg, entry.part, root, layoutPart, masterPart, labels.themeName);
@@ -279,12 +279,20 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (++elementCount > pkg.archive.limits.elements)
         throw new PptxImportError("limit-exceeded", "The number of output elements exceeds the limit.", part);
       const id = `element-${elementCount}`;
-      const chain = inherit ? styles.chain(node).filter((n) => part !== styles.layoutPart || n !== styles.layout || n === node) : [node];
+      const chain = inherit
+        ? styles
+            .chain(node)
+            .filter((n) => (styles.layoutPart ? partKey(part) !== partKey(styles.layoutPart) : true) || n !== styles.layout || n === node)
+        : [node];
       const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
       const meta = p(nv, "cNvPr");
       if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
       const name = meta?.attributes.name ?? node.name;
-      pkg.diagnostics.location = { part, slideNumber: slideIndex + 1, ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}) };
+      pkg.diagnostics.location = {
+        part,
+        ...(!definition && styles.slideNumber !== undefined ? { slideNumber: slideIndex + 1 } : {}),
+        ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}),
+      };
       // The model keeps neither links and actions on elements nor media playback. A clip keeps its poster image.
       if (a(meta, "hlinkClick") || a(meta, "hlinkHover")) warn("unsupported-action", "Omitted a link or action on an element.", "omitted");
       const media = p(nv, "nvPr");
@@ -698,7 +706,9 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       [styles.masterPart, styles.master, true],
       [styles.layoutPart, styles.layout, false],
     ] as const) {
-      if (!part || !xml || (isMaster ? masters : layouts).has(part)) continue;
+      if (!part || !xml) continue;
+      const key = partKey(part);
+      if ((isMaster ? masters : layouts).has(key)) continue;
       hasNumber = false;
       const elements: SlideElement[] = [];
       for (const node of nodes(shapeTree(xml))) {
@@ -722,26 +732,27 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         background: styles.background(xml, isMaster ? [xml] : [styles.master, xml]),
         elements,
       };
-      if (isMaster) masters.set(part, { id: `master-${masters.size + 1}`, ...common, theme: styles.theme });
+      if (isMaster) masters.set(key, { id: `master-${masters.size + 1}`, ...common, theme: styles.theme });
       else {
-        const master = masters.get(styles.masterPart!);
+        const master = styles.masterPart ? masters.get(partKey(styles.masterPart)) : undefined;
         if (master && !elements.some((el) => el.type === "shape" && el.pageNumber)) {
           const number = master.elements.find((el) => el.type === "shape" && el.pageNumber);
           if (number?.type === "shape")
             elements.push({ ...number, id: `element-${++elementCount}`, placeholder: { kind: "slideNumber", sourceId: number.id } });
         }
         if (master)
-          layouts.set(part, {
+          layouts.set(key, {
             id: `layout-${layouts.size + 1}`,
             masterId: master.id,
             ...common,
             ...(!bool(xml.attributes.showMasterSp, true) ? { hideMasterGraphics: true } : {}),
           });
+        else pkg.diagnostics.add("missing-master", "Skipped a slide layout because its slide master was not found.", part, "omitted");
       }
     }
     styles.slideNumber = slideNumber;
     if (definition) continue;
-    const layout = styles.layoutPart && layouts.get(styles.layoutPart);
+    const layout = styles.layoutPart && layouts.get(partKey(styles.layoutPart));
     if (layout) slide.masterLayoutId = layout.id;
     if (!bool(root.attributes.showMasterSp, true)) slide.hideMasterGraphics = true;
     hasNumber = false;
