@@ -103,10 +103,19 @@ function loadArchive(data: Uint8Array, maxBytes: number): Record<string, Uint8Ar
   return parts;
 }
 
+/** Read a JSON part. A part that is not JSON makes the document invalid, and the message says so instead of only the parser's. */
+function readJson(bytes: Uint8Array, part: string): unknown {
+  try {
+    return JSON.parse(strFromU8(bytes));
+  } catch (error) {
+    throw new Error(`Invalid document: ${part} is not valid JSON. ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function readDocument(parts: Record<string, Uint8Array>): DocumentData {
   const manifest = parts["document.json"];
   if (!manifest) throw new Error("Missing document JSON.");
-  const input = JSON.parse(strFromU8(manifest));
+  const input = readJson(manifest, "document.json") as { format?: unknown; version?: unknown; deck?: unknown } | null;
   if (input?.format !== "ptica" || input.version !== 1) throw new Error("Unsupported document file format.");
   const deck = migrateDeck(input.deck) as Deck;
   const images: Record<string, Uint8Array> = Object.create(null);
@@ -139,7 +148,7 @@ export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMEN
   const metadata = parts["template-set.json"];
   if (!metadata) throw new Error("Missing template set information. Select a document containing a template set.");
   const { deck, images } = readDocument(parts);
-  const raw = JSON.parse(strFromU8(metadata));
+  const raw = readJson(metadata, "template-set.json");
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw) throw new Error("Invalid template set information.");
   const template = { ...raw, deck };
   assertTemplateSet(template);

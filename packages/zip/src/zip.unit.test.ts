@@ -108,4 +108,44 @@ describe("ZipReader", () => {
     expect(failure.message).toMatch(/CRC/);
     expect(() => reader.read("b.xml")).toThrow(failure);
   });
+
+  it("fails on damaged archives only with the errors of the format, and reads an archive it accepts as it was written", () => {
+    let seed = 9001;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const files = {
+      "stored.txt": strToU8("stored body"),
+      "a.txt": strToU8("hello world ".repeat(4)),
+      "nested/b.json": strToU8('{"ok":true}'),
+      "c.bin": new Uint8Array(300).map((_, i) => (i * 7) & 255),
+    };
+    const valid = zipSync({ ...files, "stored.txt": [files["stored.txt"], { level: 0 }] });
+    const codes = new Set<ZipErrorCode>();
+    let accepted = 0;
+    const open = (bytes: Uint8Array) => {
+      try {
+        const reader = new ZipReader(bytes, options());
+        const read = Object.fromEntries(reader.names().map((name) => [name, reader.read(name)]));
+        // A damaged archive that still opens gives back what was written: the checks do not let a changed byte through.
+        expect(read).toEqual(files);
+        accepted++;
+      } catch (error) {
+        if (!(error instanceof TestError)) throw error;
+        // The message reads as a sentence: a cause from the decompressor adds its text without its class name.
+        expect(error.message).not.toMatch(/\bError:/);
+        codes.add(error.code);
+      }
+    };
+    for (let i = 0; i < 300; i++) open(new Uint8Array(Math.floor(rand() * 300)).map(() => Math.floor(rand() * 256)));
+    for (let length = 0; length < valid.length; length++) open(valid.subarray(0, length));
+    for (let i = 0; i < 1500; i++) {
+      const damaged = valid.slice();
+      for (let k = 1 + Math.floor(rand() * 4); k > 0; k--) damaged[Math.floor(rand() * damaged.length)] = Math.floor(rand() * 256);
+      open(damaged);
+    }
+    expect(accepted).toBeGreaterThan(0);
+    expect([...codes].sort()).toEqual(["invalid-archive", "limit-exceeded", "unsupported-format"]);
+  });
 });

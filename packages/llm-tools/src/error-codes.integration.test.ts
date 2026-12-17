@@ -120,3 +120,18 @@ it("does not advertise insertAsset, which agents cannot use to register an image
   // Asked for by name, it is still described, with the way to place an image.
   expect(tools.execute("get_edit_schema", { type: "insertAsset" }).isError).toBe(false);
 });
+
+it("answers input that is not an object and tool names that every object has with an input error", () => {
+  const { tools } = setup();
+  const inputs = [0, "", [], JSON.parse('{"__proto__":{"polluted":true}}'), JSON.parse('{"constructor":{"prototype":{"polluted":true}}}')];
+  for (const name of ["read_deck", "get_edit_schema", "get_extensions", "propose_edits", "propose_extension"])
+    for (const input of inputs) expect(errorOf(tools.execute(name, input)).code, `${name} ${JSON.stringify(input)}`).toBe("invalid-input");
+  // A tool that only reads takes missing arguments as none. A proposal needs its arguments.
+  for (const input of [undefined, null]) {
+    expect(tools.execute("read_deck", input).isError).toBe(false);
+    expect(errorOf(tools.execute("propose_edits", input)).code).toBe("invalid-input");
+  }
+  for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"])
+    expect(errorOf(tools.execute(name, {})).code).toBe("unknown-tool");
+  expect(Object.prototype).not.toHaveProperty("polluted");
+});

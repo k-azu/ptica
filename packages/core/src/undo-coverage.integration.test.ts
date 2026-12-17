@@ -1,10 +1,13 @@
 // Randomized undo and redo over every operation type. Each type needs a generator here, so a new operation fails this
 // test until it joins the randomized checks (AGENTS.md: "Add new operations to the randomized undo and redo tests").
+import { isDeepStrictEqual } from "node:util";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import type { CustomElement, TableElement } from "./drawing-view.ts";
+import { isConnectionTarget } from "./element-traits.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import {
+  addConnector,
   applyOperation,
   createEmptyDeck,
   createFrame,
@@ -43,7 +46,7 @@ const picture = (id: string) => ({
 });
 
 function sampleDeck(): Deck {
-  const deck = createEmptyDeck();
+  let deck = createEmptyDeck();
   const custom: CustomElement = {
     type: "custom",
     id: "custom",
@@ -66,10 +69,13 @@ function sampleDeck(): Deck {
         createShape("g2", "rect", createFrame(200000, 500000, 100000, 100000)),
       ]),
       createTable("t", createFrame(0, 1000000, 2000000, 1000000), 2, 2),
+      createShape("a", "rect", createFrame(3000000, 0, 500000, 500000)),
+      createShape("b", "rect", createFrame(5000000, 1500000, 500000, 500000)),
     ]),
     createSlide("s2", [custom]),
   );
   deck.assets.push(picture("picture"));
+  for (const op of addConnector(deck, "connector", "a", "b", "elbow")) deck = applyOperation(deck, op).deck;
   return deck;
 }
 
@@ -154,6 +160,18 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     { type: "setSlideProps", slideId: pick(rand, deck.slides).id, props: { hidden: pick(rand, [true, false, null]) } },
   ],
   insertElement: (deck, rand) => {
+    if (rand() < 0.3) {
+      // A connector between two shapes of a slide. Later steps move and delete its ends.
+      const targets = pick(rand, deck.slides).elements.filter(isConnectionTarget);
+      if (targets.length >= 2) {
+        const start = pick(rand, targets);
+        const end = pick(
+          rand,
+          targets.filter((target) => target !== start),
+        );
+        return addConnector(deck, fresh(rand), start.id, end.id, pick(rand, ["straight", "elbow", "auto"] as const));
+      }
+    }
     const intoGroup = rand() < 0.3 && locateElement(deck, "g");
     return [
       {
@@ -176,6 +194,27 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
       : [];
   },
   setElementProps: (deck, rand) => {
+    const connectorsOf = (slide: Deck["slides"][number]) =>
+      slide.elements.filter((element) => element.type === "shape" && element.connections !== undefined);
+    const linked = deck.slides.filter((slide) => connectorsOf(slide).length);
+    const slide = pick(rand, linked.length && rand() < 0.8 ? linked : deck.slides);
+    const connectors = connectorsOf(slide);
+    if (rand() < 0.5) {
+      // Move or resize a shape, usually one that a connector ends at, so the transaction updates the connector.
+      const ends = new Set(
+        connectors.flatMap((c) => (c.type === "shape" ? Object.values(c.connections ?? {}) : []).map((r) => r.elementId)),
+      );
+      const targets = slide.elements.filter(isConnectionTarget);
+      const connected = targets.filter((target) => ends.has(target.id));
+      if (targets.length) {
+        const frame = createFrame(Math.floor(rand() * 6000000), Math.floor(rand() * 4000000), 100000 + Math.floor(rand() * 900000), 100000);
+        return [
+          { type: "setElementProps", elementId: pick(rand, connected.length && rand() < 0.8 ? connected : targets).id, props: { frame } },
+        ];
+      }
+    }
+    if (rand() < 0.1 && connectors.length)
+      return [{ type: "setElementProps", elementId: pick(rand, connectors).id, props: { connections: null } }];
     const group = locateElement(deck, "g")?.element;
     if (rand() < 0.4 && group?.type === "group") {
       // Replace the whole child list, as a proposal can.
@@ -251,9 +290,14 @@ describe("undo and redo of every operation type", () => {
     expect(Object.keys(generators).sort()).toEqual(Object.keys(OPERATIONS).sort());
   });
 
-  /** Run random steps from one seed and check undo and redo. Returns the operation types that were committed. */
-  function run(seed: number): Set<string> {
+  /**
+   * Run random steps from one seed and check undo and redo. Some steps share a mergeKey, so one undo step can hold several
+   * transactions. Returns the operation types that were committed and what the run exercised.
+   */
+  function run(seed: number) {
     const committed = new Set<string>();
+    let connectorUpdates = 0;
+    let merged = 0;
     const rand = rng(seed);
     const editor = new Editor(sampleDeck(), {
       extensions: new ExtensionRegistry({
@@ -263,28 +307,62 @@ describe("undo and redo of every operation type", () => {
     const initial = editor.deck;
     // Operations delivered to a host as JSON reach the same document.
     let replica = JSON.parse(JSON.stringify(initial)) as Deck;
+    let delivered: readonly Operation[] = [];
     editor.subscribe((event) => {
+      delivered = event.operations;
       for (const op of JSON.parse(JSON.stringify(event.operations)) as Operation[]) replica = applyOperation(replica, op).deck;
     });
+    // The document after each undo step, oldest first.
+    const steps: Deck[] = [initial];
+    let lastKey: string | undefined;
     const types = Object.keys(generators) as (keyof typeof generators)[];
     for (let step = 0; step < 150; step++) {
       const type = pick(rand, types);
       const operations = generators[type](editor.deck, rand);
       if (!operations.length) continue;
-      if (editor.transact({ operations }).ok) committed.add(type);
+      const mergeKey = rand() < 0.3 ? pick(rand, ["drag", "typing"]) : undefined;
+      const version = editor.version;
+      if (editor.transact({ operations, ...(mergeKey ? { mergeKey } : {}) }).ok) committed.add(type);
       expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
+      if (editor.version === version) continue;
+      const requested = new Set(operations.map((op) => ("elementId" in op ? op.elementId : undefined)));
+      if (delivered.some((op) => op.type === "setElementProps" && !requested.has(op.elementId))) connectorUpdates++;
+      if (mergeKey && mergeKey === lastKey) {
+        steps[steps.length - 1] = editor.deck;
+        merged++;
+      } else steps.push(editor.deck);
+      lastKey = mergeKey;
     }
     const final = editor.deck;
-    while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
+    // Compare cheaply, and with toEqual only when the documents differ, to show the difference.
+    const expectDeck = (expected: Deck) => {
+      if (!isDeepStrictEqual(editor.deck, expected)) expect(editor.deck).toEqual(expected);
+    };
+    for (let i = steps.length - 1; i > 0; i--) {
+      expectDeck(steps[i]!);
+      expect(editor.undo()?.ok).toBe(true);
+    }
     expect(editor.deck).toEqual(initial);
-    while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
+    expect(editor.canUndo).toBe(false);
+    for (const expected of steps.slice(1)) {
+      expect(editor.redo()?.ok).toBe(true);
+      expectDeck(expected);
+    }
+    expect(editor.canRedo).toBe(false);
     expect(editor.deck).toEqual(final);
     expect(JSON.stringify(replica)).toBe(JSON.stringify(final));
-    return committed;
+    return { committed, connectorUpdates, merged };
   }
 
-  it("restores the document exactly and commits every operation type", () => {
-    const committed = new Set([1, 2, 3, 4, 5, 6].flatMap((seed) => [...run(seed)]));
+  // Six seeds of 150 random transactions, each validated, then a full undo and redo: about 0.7 s alone and over 1 s
+  // beside other test files. The work is the test, so it has its own timeout.
+  it("restores the document exactly and commits every operation type", { timeout: 15_000 }, () => {
+    const runs = [1, 2, 3, 4, 5, 6].map(run);
+    const committed = new Set(runs.flatMap((r) => [...r.committed]));
     expect(Object.keys(OPERATIONS).filter((type) => !committed.has(type))).toEqual([]);
+    // The seeds also reach connectors that follow their ends and undo steps that hold several transactions. A change to
+    // the generators that stops reaching them fails here.
+    expect(runs.reduce((sum, r) => sum + r.connectorUpdates, 0)).toBeGreaterThan(5);
+    expect(runs.reduce((sum, r) => sum + r.merged, 0)).toBeGreaterThan(5);
   });
 });

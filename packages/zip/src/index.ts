@@ -138,7 +138,7 @@ export class ZipReader {
       this.#failed =
         error instanceof Error && this.#errors.has(error)
           ? error
-          : this.#error("invalid-archive", `Failed to expand the ZIP: ${String(error)}`, name);
+          : this.#error("invalid-archive", `Failed to expand the ZIP: ${error instanceof Error ? error.message : String(error)}`, name);
       throw this.#failed;
     }
     this.#cache.set(key, output);
