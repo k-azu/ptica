@@ -28,6 +28,7 @@ import {
   isPresetGeometry,
   resolvePageNumbers,
 } from "@ptica/core/engine";
+import { MAX_LENGTH_EMU } from "@ptica/drawingml";
 import { isElbowPreset } from "../connector-preset.ts";
 import { readCustomGeometry } from "../custom-geometry.ts";
 import { PAGE_NUMBER_NS } from "../page-numbering.ts";
@@ -287,7 +288,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
       const meta = p(nv, "cNvPr");
       if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
-      const name = meta?.attributes.name ?? node.name;
+      const name = codePoints(meta?.attributes.name ?? node.name, 256);
       pkg.diagnostics.location = {
         part,
         ...(!definition && styles.slideNumber !== undefined ? { slideNumber: slideIndex + 1 } : {}),
@@ -304,13 +305,21 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       const resolved = frameOf(chain);
       if (!resolved) warn("missing-frame", "Used a temporary frame because the element position could not be resolved.", "missing");
       const original = resolved ?? createFrame(0, 0, 914400, 914400);
+      // Group coordinates can exceed document limits before the transform maps them to slide EMUs.
+      const x = Math.round(transform.x + original.x * transform.sx);
+      const y = Math.round(transform.y + original.y * transform.sy);
+      const cx = Math.round(original.cx * transform.sx);
+      const cy = Math.round(original.cy * transform.sy);
+      const limit = MAX_LENGTH_EMU * 4;
       const frame = {
         ...original,
-        x: Math.round(transform.x + original.x * transform.sx),
-        y: Math.round(transform.y + original.y * transform.sy),
-        cx: Math.round(original.cx * transform.sx),
-        cy: Math.round(original.cy * transform.sy),
+        x: Math.max(-limit, Math.min(limit, x)),
+        y: Math.max(-limit, Math.min(limit, y)),
+        cx: Math.max(0, Math.min(MAX_LENGTH_EMU, cx)),
+        cy: Math.max(0, Math.min(MAX_LENGTH_EMU, cy)),
       };
+      if (frame.x !== x || frame.y !== y || frame.cx !== cx || frame.cy !== cy)
+        warn("invalid-frame", "Clamped an out-of-range element coordinate or dimension.");
       if (transform.sx !== transform.sy && frame.rot)
         warn("approximated-group-transform", "Approximated a combination of non-uniform scaling and rotation.");
       const ph = placeholder(node);
@@ -335,7 +344,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         .map((n) => originals.get(n))
         .findLast((el) => el?.placeholder?.kind === kind);
       const slot = ph ? { placeholder: { kind, ...(source ? { sourceId: source.id } : {}) } } : {};
-      const base = { id, name, frame, role, description: meta?.attributes.descr ?? "", ...slot } as const;
+      const base = { id, name, frame, role, description: codePoints(meta?.attributes.descr ?? "", 4096), ...slot } as const;
       const ownBody = p(node, "txBody");
       const emptyBody = nodes(ownBody)
         .filter((n) => n.name === "p")
@@ -378,10 +387,16 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
               !n(effect.attributes.kx) &&
               !n(effect.attributes.ky)
             ) {
+              const rawBlur = n(effect.attributes.blurRad);
+              const rawDist = n(effect.attributes.dist);
+              const blurRadius = Math.max(0, Math.min(MAX_LENGTH_EMU, rawBlur));
+              const distance = Math.max(0, Math.min(MAX_LENGTH_EMU, rawDist));
+              if (blurRadius !== rawBlur || distance !== rawDist)
+                warn("invalid-effect", "Clamped an out-of-range outer shadow radius or distance.");
               shadow = {
                 color: styles.color(effect),
-                blurRadius: n(effect.attributes.blurRad),
-                distance: n(effect.attributes.dist),
+                blurRadius,
+                distance,
                 angle: ((n(effect.attributes.dir) % 21600000) + 21600000) % 21600000,
                 rotateWithShape: bool(effect.attributes.rotWithShape, true),
               };
@@ -574,6 +589,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         const route = connector ? readConnectorPath(customNode, frame) : undefined;
         const connectorPath = route?.path;
         const custom = customNode && !connectorPath ? readCustomGeometry(customNode, part) : undefined;
+        if (customNode && !connectorPath && !custom)
+          warn("unsupported-geometry", "Approximated an invalid or empty custom geometry as a rectangle.");
         let geometry = route?.auto
           ? "line"
           : connectorPath

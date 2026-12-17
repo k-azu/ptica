@@ -51,7 +51,8 @@ export function readTable(
   };
   const columnWidths = fit(widths, frame.cx),
     rowHeights = fit(heights, Math.round(heights.reduce((sum, height) => sum + height, 0) * (original.cy ? frame.cy / original.cy : 1)));
-  if (columnWidths.some((n) => n <= 0) || rowHeights.some((n) => n < 0)) return undefined;
+  if (columnWidths.some((n) => !Number.isSafeInteger(n) || n <= 0) || rowHeights.some((n) => !Number.isSafeInteger(n) || n < 0))
+    return undefined;
   if (widths.reduce((s, n) => s + n, 0) !== original.cx)
     styles.warn("table-size-normalized", "Scaled the table columns to the saved outer frame.");
   // PowerPointは本文に合わせて必要な行だけ広げる。外枠への比例配分では隣の行まで変わる。
@@ -122,7 +123,7 @@ export function readTable(
         ["top", "marT", 45720],
         ["bottom", "marB", 45720],
       ] as const)
-        text.insets[key] = number(props?.attributes[attr], fallback, part);
+        text.insets[key] = Math.max(0, Math.min(51206400, number(props?.attributes[attr], fallback, part)));
       const anchor = props?.attributes.anchor ?? "t";
       text.anchor = anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top";
       if (props?.attributes.vert !== undefined) text.vertical = readTextVertical(props.attributes.vert, styles) ?? "horz";

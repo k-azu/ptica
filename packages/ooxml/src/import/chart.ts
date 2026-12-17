@@ -54,12 +54,24 @@ function points(source: XmlNode | undefined): { values: (string | undefined)[]; 
   return { values, count };
 }
 
-// Coreのラベルは制御文字を許さない。
+// Core chart labels exclude control characters and XML 1.0 non-characters; slice by code points so surrogate pairs are never split.
 const label = (text: string) =>
   [...text]
-    .filter((char) => (char.codePointAt(0) ?? 0) >= 32 && char !== "￾" && char !== "￿")
-    .join("")
-    .slice(0, LIMITS.label);
+    .filter((char) => {
+      const cp = char.codePointAt(0) ?? 0;
+      return cp >= 32 && cp !== 0xfffe && cp !== 0xffff;
+    })
+    .slice(0, LIMITS.label)
+    .join("");
+
+const xmlSeparator = (text: string) =>
+  [...text]
+    .filter((char) => {
+      const cp = char.codePointAt(0) ?? 0;
+      return (cp >= 32 || cp === 9 || cp === 10 || cp === 13) && cp !== 0xfffe && cp !== 0xffff;
+    })
+    .slice(0, LIMITS.label)
+    .join("");
 
 const numberOf = (text: string | undefined) => {
   const value = Number(text);
@@ -110,7 +122,10 @@ function readDataLabels(
   if (flag(property("showLegendKey"))) labels.legendKey = true;
   if (result.kind === "bubble" && flag(property("showBubbleSize"))) labels.bubbleSize = true;
   const separator = property("separator");
-  if (separator && textOf(separator) !== ", ") labels.separator = textOf(separator);
+  if (separator) {
+    const sepText = xmlSeparator(textOf(separator));
+    if (sepText !== ", ") labels.separator = sepText;
+  }
   if (!labels.value && !labels.category && !labels.percent && !labels.seriesName && !labels.legendKey && !labels.bubbleSize)
     return undefined;
   const position = LABEL_POSITIONS[val(property("dLblPos")) ?? ""];

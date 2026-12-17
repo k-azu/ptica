@@ -11,7 +11,7 @@ import {
 } from "@ptica/core/app-api";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
-import { a, bool, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
+import { a, bool, codePoints, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { expandedName, NS, requiredAttribute, type XmlNode } from "./xml.ts";
@@ -32,6 +32,11 @@ export function masterPlaceholderType(type: string | undefined): "title" | "body
   if (type === "dt" || type === "ftr" || type === "sldNum") return type;
   return "body";
 }
+
+const TILE_ALIGNMENTS = new Set(["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"]);
+const TILE_FLIPS = new Set(["none", "x", "y", "xy"]);
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const normalizeAngle = (angle: number) => ((angle % 21600000) + 21600000) % 21600000;
 
 /** スライドに1つしか置かない種類。idx が一致しないときは、この種類に限ってレイアウトを種類で探す。 */
 const SINGLE_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "dt", "ftr", "sldNum"]);
@@ -164,7 +169,7 @@ export class Styles {
   }
   font(value: string | undefined, _eastAsian: boolean, major = false): FontRef {
     const theme = value?.startsWith("+mj-") ? "major" : value?.startsWith("+mn-") ? "minor" : major ? "major" : "minor";
-    return value && !value.startsWith("+") ? { kind: "name", value } : { kind: "theme", value: theme };
+    return value && !value.startsWith("+") ? { kind: "name", value: codePoints(value, 128) } : { kind: "theme", value: theme };
   }
   color(parent: XmlNode | undefined, fallback = "000000", ph?: Color): Color {
     const c = nodes(parent).find(
@@ -234,16 +239,23 @@ export class Styles {
           assetId,
           crop: usable ? crop : { left: 0, top: 0, right: 0, bottom: 0 },
         };
-        if (alpha) image.alpha = Math.round(percentage(alpha.attributes.amt ?? "100000", part) * 100000);
-        if (tile)
+        if (alpha) image.alpha = clamp(Math.round(percentage(alpha.attributes.amt ?? "100000", part) * 100000), 0, 100000);
+        if (tile) {
+          const rawAlgn = tile.attributes.algn ?? "tl";
+          const rawFlip = tile.attributes.flip ?? "none";
+          const alignment = TILE_ALIGNMENTS.has(rawAlgn) ? rawAlgn : "tl";
+          const flip = TILE_FLIPS.has(rawFlip) ? rawFlip : "none";
+          if (alignment !== rawAlgn || flip !== rawFlip)
+            this.warn("unsupported-image-effect", "Replaced unknown image tile alignment or flip with defaults.");
           image.tile = {
             x: number(tile.attributes.tx, 0, part),
             y: number(tile.attributes.ty, 0, part),
-            scaleX: Math.round(percentage(tile.attributes.sx ?? "100000", part) * 100000),
-            scaleY: Math.round(percentage(tile.attributes.sy ?? "100000", part) * 100000),
-            alignment: (tile.attributes.algn ?? "tl") as NonNullable<typeof image.tile>["alignment"],
-            flip: (tile.attributes.flip ?? "none") as NonNullable<typeof image.tile>["flip"],
+            scaleX: clamp(Math.round(percentage(tile.attributes.sx ?? "100000", part) * 100000), 1, 2147483647),
+            scaleY: clamp(Math.round(percentage(tile.attributes.sy ?? "100000", part) * 100000), 1, 2147483647),
+            alignment: alignment as NonNullable<typeof image.tile>["alignment"],
+            flip: flip as NonNullable<typeof image.tile>["flip"],
           };
+        }
         return image;
       }
     }
@@ -267,10 +279,15 @@ export class Styles {
       const stops = list
         ? nodes(list)
             .filter((n) => n.namespace === NS.drawing && n.name === "gs")
-            .map((stop) => ({
-              position: Math.round(percentage(requiredAttribute(stop, "pos", this.part), this.part) * 100000),
-              color: this.color(stop, "000000", ph),
-            }))
+            .map((stop) => {
+              const rawPos = Math.round(percentage(requiredAttribute(stop, "pos", this.part), this.part) * 100000);
+              const position = clamp(rawPos, 0, 100000);
+              if (position !== rawPos) this.warn("approximated-gradient", "Clamped an out-of-range gradient stop position.");
+              return {
+                position,
+                color: this.color(stop, "000000", ph),
+              };
+            })
         : (inherited?.stops ?? [
             { position: 0, color: { kind: "rgb" as const, value: "000000" } },
             { position: 100000, color: { kind: "rgb" as const, value: "FFFFFF" } },
@@ -309,7 +326,7 @@ export class Styles {
         }
         return {
           kind: "gradient",
-          angle: number(lin?.attributes.ang, inherited?.angle ?? 0, this.part),
+          angle: normalizeAngle(number(lin?.attributes.ang, inherited?.angle ?? 0, this.part)),
           scaled: bool(lin?.attributes.scaled, inherited?.scaled ?? false),
           stops: stops.toSorted((a, b) => a.position - b.position),
           ...(tileRect && Object.values(tileRect).some((v) => v !== 0) ? { tileRect } : {}),
@@ -349,10 +366,13 @@ export class Styles {
     };
     if (!["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash))
       this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
+    const rawWidth = number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part);
+    const width = clamp(rawWidth, 0, 20116800);
+    if (width !== rawWidth) this.warn("unsupported-line", "Clamped an out-of-range line width.");
     return {
       kind: "solid",
       color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,
-      width: number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part),
+      width,
       dash: (["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash) ? dash : "solid") as "solid",
       headEnd: end("headEnd"),
       tailEnd: end("tailEnd"),

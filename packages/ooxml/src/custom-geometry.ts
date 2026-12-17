@@ -1,64 +1,119 @@
 import type { CustomGeometry } from "@ptica/core/engine";
-import { PptxImportError } from "./import/diagnostics.ts";
 import { a, nodes } from "./import/helpers.ts";
 import { NS as IMPORT_NS, type XmlNode } from "./import/xml.ts";
 import { attrs, escapeAttr } from "./xml.ts";
 
-export function readCustomGeometry(node: XmlNode, part: string): CustomGeometry {
+const PATH_ATTRIBUTES = ["w", "h", "fill", "stroke", "extrusionOk"] as const;
+const PATH_FILLS = new Set(["none", "norm", "lighten", "lightenLess", "darken", "darkenLess"]);
+const COMMAND_ARITIES = new Map<string, number>([
+  ["moveTo", 2],
+  ["lnTo", 2],
+  ["cubicBezTo", 6],
+  ["quadBezTo", 4],
+  ["arcTo", 4],
+  ["close", 0],
+]);
+
+/** Parse DrawingML `<a:custGeom>` safely, returning undefined on malformed or empty geometry so callers can fall back gracefully. */
+export function readCustomGeometry(node: XmlNode, _part: string): CustomGeometry | undefined {
   const list = (parent: XmlNode | undefined, name: string) =>
     nodes(a(parent, name)).filter((child) => child.namespace === IMPORT_NS.drawing);
-  const guides = (name: string): CustomGeometry["guides"] =>
-    list(node, name).map((guide) => [guide.attributes.name!, guide.attributes.fmla!]);
-  const rect = a(node, "rect")?.attributes;
-  const position = (parent: XmlNode) => {
-    const pos = a(parent, "pos");
-    if (!pos) throw new PptxImportError("invalid-value", "The freeform has no position.", part);
-    return pos.attributes;
+  const readGuides = (name: string): CustomGeometry["guides"] | undefined => {
+    const out: CustomGeometry["guides"] = [];
+    for (const guide of list(node, name)) {
+      const guideName = guide.attributes.name;
+      const fmla = guide.attributes.fmla;
+      if (!guideName || !fmla) return undefined;
+      out.push([guideName, fmla]);
+    }
+    return out;
   };
-  return {
-    adjustments: guides("avLst"),
-    guides: guides("gdLst"),
-    rect: [rect?.l ?? "l", rect?.t ?? "t", rect?.r ?? "r", rect?.b ?? "b"],
-    handles: list(node, "ahLst").map((handle) => {
-      const polar = handle.name === "ahPolar",
-        pos = position(handle);
-      const controls: CustomGeometry["handles"][number]["controls"] = [];
-      for (const [axis, suffix] of (polar
-        ? [
-            ["radius", "R"],
-            ["angle", "Ang"],
-          ]
-        : [
-            ["x", "X"],
-            ["y", "Y"],
-          ]) as ["x" | "y" | "radius" | "angle", string][]) {
-        const name = handle.attributes[`gdRef${suffix}`];
-        if (name)
-          controls.push({
-            axis,
-            name,
-            min: handle.attributes[`min${suffix}`] ?? "-2147483647",
-            max: handle.attributes[`max${suffix}`] ?? "2147483647",
-          });
+  const adjustments = readGuides("avLst");
+  const guides = readGuides("gdLst");
+  if (!adjustments || !guides) return undefined;
+  const rect = a(node, "rect")?.attributes;
+  const readPos = (parent: XmlNode): [string, string] | undefined => {
+    const pos = a(parent, "pos");
+    if (!pos || pos.attributes.x === undefined || pos.attributes.y === undefined) return undefined;
+    return [pos.attributes.x, pos.attributes.y];
+  };
+  const handles: CustomGeometry["handles"] = [];
+  for (const handle of list(node, "ahLst")) {
+    if (handle.name !== "ahXY" && handle.name !== "ahPolar") return undefined;
+    const polar = handle.name === "ahPolar";
+    const pos = readPos(handle);
+    if (!pos) return undefined;
+    const controls: CustomGeometry["handles"][number]["controls"] = [];
+    for (const [axis, suffix] of (polar
+      ? [
+          ["radius", "R"],
+          ["angle", "Ang"],
+        ]
+      : [
+          ["x", "X"],
+          ["y", "Y"],
+        ]) as ["x" | "y" | "radius" | "angle", string][]) {
+      const name = handle.attributes[`gdRef${suffix}`];
+      if (name)
+        controls.push({
+          axis,
+          name,
+          min: handle.attributes[`min${suffix}`] ?? "-2147483647",
+          max: handle.attributes[`max${suffix}`] ?? "2147483647",
+        });
+    }
+    handles.push({ kind: polar ? "polar" : "xy", position: pos, controls });
+  }
+  const connections: CustomGeometry["connections"] = [];
+  for (const connection of list(node, "cxnLst")) {
+    const pos = readPos(connection);
+    if (!pos) return undefined;
+    connections.push([pos[0], pos[1], connection.attributes.ang ?? "0"]);
+  }
+  const paths: CustomGeometry["paths"] = [];
+  for (const path of list(node, "pathLst")) {
+    const commands: CustomGeometry["paths"][number]["commands"] = [];
+    for (const command of nodes(path).filter((c) => c.namespace === IMPORT_NS.drawing)) {
+      const arity = COMMAND_ARITIES.get(command.name);
+      if (arity === undefined) return undefined;
+      let args: string[];
+      if (command.name === "close") {
+        args = [];
+      } else if (command.name === "arcTo") {
+        args = [];
+        for (const key of ["wR", "hR", "stAng", "swAng"]) {
+          const val = command.attributes[key];
+          if (val === undefined) return undefined;
+          args.push(val);
+        }
+      } else {
+        args = [];
+        for (const point of nodes(command).filter((pt) => pt.namespace === IMPORT_NS.drawing && pt.name === "pt")) {
+          if (point.attributes.x === undefined || point.attributes.y === undefined) return undefined;
+          args.push(point.attributes.x, point.attributes.y);
+        }
       }
-      return { kind: polar ? "polar" : "xy", position: [pos.x!, pos.y!], controls };
-    }),
-    connections: list(node, "cxnLst").map((connection) => {
-      const pos = position(connection);
-      return [pos.x!, pos.y!, connection.attributes.ang ?? "0"];
-    }),
-    paths: list(node, "pathLst").map((path) => ({
-      ...path.attributes,
-      commands: nodes(path)
-        .filter((command) => command.namespace === IMPORT_NS.drawing)
-        .map((command) => {
-          const args =
-            command.name === "arcTo"
-              ? ["wR", "hR", "stAng", "swAng"].map((key) => command.attributes[key]!)
-              : nodes(command).flatMap((point) => [point.attributes.x!, point.attributes.y!]);
-          return [command.name, ...args] as CustomGeometry["paths"][number]["commands"][number];
-        }),
-    })),
+      if (args.length !== arity) return undefined;
+      commands.push([command.name, ...args] as CustomGeometry["paths"][number]["commands"][number]);
+    }
+    if (!commands.length) return undefined;
+    const pathAttrs: Record<string, string> = {};
+    for (const key of PATH_ATTRIBUTES) {
+      const val = path.attributes[key];
+      if (val === undefined) continue;
+      if (key === "fill" && !PATH_FILLS.has(val)) continue;
+      pathAttrs[key] = val;
+    }
+    paths.push({ ...pathAttrs, commands });
+  }
+  if (!paths.length) return undefined;
+  return {
+    adjustments,
+    guides,
+    rect: [rect?.l ?? "l", rect?.t ?? "t", rect?.r ?? "r", rect?.b ?? "b"],
+    handles,
+    connections,
+    paths,
   };
 }
 

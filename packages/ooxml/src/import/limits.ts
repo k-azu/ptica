@@ -5,7 +5,7 @@ export const DEFAULT_IMPORT_LIMITS = Object.freeze({
   expandedBytes: 1024 * 1024 * 1024,
   xmlPartBytes: 16 * 1024 * 1024,
   files: 10000,
-  xmlDepth: 64,
+  xmlDepth: 256,
   xmlNodes: 1000000,
   diagnostics: 1000,
   elements: 50000,

@@ -14,6 +14,8 @@ import { masterPlaceholderType, type Styles } from "./styles.ts";
 import type { TableTextDefaults } from "./table-style.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";
 
+const MAX_LENGTH_EMU = 51206400;
+
 export function readText(
   body: XmlNode,
   chain: XmlNode[],
@@ -46,18 +48,24 @@ export function readText(
       base.fonts = { latin: styles.font(undefined, false, ref), eastAsian: styles.font(undefined, true, ref) };
     }
   }
+  const clampAttr = (value: number, min: number, max: number): number => {
+    const clamped = Math.max(min, Math.min(max, value));
+    if (clamped !== value) styles.warn("clamped-text-value", "Clamped an out-of-range text attribute.");
+    return clamped;
+  };
   const applyStyle = (style: TextStyle, node: XmlNode | undefined): TextStyle => {
     if (!node) return style;
     const attr = node.attributes;
     const result: TextStyle = { ...style, fonts: { ...style.fonts } };
-    const ints = { sz: "size", baseline: "baseline", spc: "characterSpacing" } as const;
-    for (const [key, field] of Object.entries(ints)) if (attr[key] !== undefined) result[field] = number(attr[key], 0, part);
+    if (attr.sz !== undefined) result.size = clampAttr(number(attr.sz, 1800, part), 100, 400000);
+    if (attr.baseline !== undefined) result.baseline = clampAttr(number(attr.baseline, 0, part), -100000, 100000);
+    if (attr.spc !== undefined) result.characterSpacing = clampAttr(number(attr.spc, 0, part), -400000, 400000);
     if (attr.kern !== undefined) {
-      const kerning = number(attr.kern, 0, part);
+      const kerning = clampAttr(number(attr.kern, 0, part), 0, 400000);
       if (kerning === 1200) delete result.kerning;
       else result.kerning = kerning;
     }
-    if (attr.lang) result.lang = attr.lang;
+    if (attr.lang && attr.lang.length >= 2 && attr.lang.length <= 35) result.lang = attr.lang;
     if (attr.b !== undefined) result.bold = bool(attr.b);
     if (attr.i !== undefined) result.italic = bool(attr.i);
     if (attr.u !== undefined) {
@@ -76,7 +84,7 @@ export function readText(
     const link = a(node, "hlinkClick");
     if (link) {
       const rel = styles.pkg.relationships(part).get(link.attributes[expandedName(NS.relationships, "id")] ?? "");
-      if (rel?.external && /^https?:|^mailto:/i.test(rel.target)) result.link = { url: rel.target };
+      if (rel?.external && /^https?:|^mailto:/i.test(rel.target) && rel.target.length <= 2048) result.link = { url: rel.target };
       else styles.warn("unsupported-link", "Omitted an unsupported link.");
     }
     if (attr.cap !== undefined) {
@@ -142,7 +150,7 @@ export function readText(
   const paragraphs: Paragraph[] = [];
   for (const para of nodes(body).filter((n) => n.namespace === NS.drawing && n.name === "p")) {
     const direct = a(para, "pPr");
-    const level = number(direct?.attributes.lvl, 0, part);
+    const level = clampAttr(number(direct?.attributes.lvl, 0, part), 0, 8);
     const sources = [...paragraphSources(level), ...(direct ? [direct] : [])];
     let style = base;
     let details: RunDetails = {};
@@ -166,16 +174,17 @@ export function readText(
         props.align = align[attrs.algn as keyof typeof align] ?? "left";
         if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
       }
-      props.marginLeft = number(attrs.marL, props.marginLeft, part);
+      props.marginLeft = clampAttr(number(attrs.marL, props.marginLeft, part), 0, MAX_LENGTH_EMU);
       props.indent = number(attrs.indent, props.indent, part);
       if (attrs.latinLnBrk !== undefined) props.latinLineBreak = bool(attrs.latinLnBrk);
-      if (attrs.defTabSz) props.defaultTabSize = number(attrs.defTabSz, 457200, part);
+      if (attrs.defTabSz) props.defaultTabSize = clampAttr(number(attrs.defTabSz, 457200, part), 1, MAX_LENGTH_EMU);
       const tabs = a(source, "tabLst");
       if (tabs)
         props.tabs = nodes(tabs)
           .filter((t) => t.name === "tab")
+          .slice(0, 32)
           .map((t) => ({
-            position: number(t.attributes.pos, 0, part),
+            position: clampAttr(number(t.attributes.pos, 0, part), 0, MAX_LENGTH_EMU),
             align: ({ l: "left", ctr: "center", r: "right", dec: "decimal" } as const)[t.attributes.algn as "l"] ?? "left",
           }));
       for (const [tag, key] of [
@@ -184,7 +193,13 @@ export function readText(
         ["spcAft", "spaceAfter"],
       ] as const) {
         const n = nodes(a(source, tag))[0];
-        if (n) props[key] = { kind: n.name === "spcPct" ? "percent" : "points", value: number(n.attributes.val, 0, part) };
+        if (n) {
+          const isPercent = n.name === "spcPct";
+          props[key] = {
+            kind: isPercent ? "percent" : "points",
+            value: clampAttr(number(n.attributes.val, 0, part), 0, isPercent ? 13200000 : 158400),
+          };
+        }
       }
       const bf = a(source, "buFont");
       if (bf) bulletFont = bf.attributes.typeface;
@@ -192,17 +207,17 @@ export function readText(
       if (a(source, "buClr")) bulletColor = styles.color(a(source, "buClr"));
       if (a(source, "buClrTx")) bulletColor = undefined;
       if (a(source, "buSzPct")) {
-        bulletSize = number(a(source, "buSzPct")?.attributes.val, 100000, part);
+        bulletSize = clampAttr(number(a(source, "buSzPct")?.attributes.val, 100000, part), 25000, 400000);
         bulletSizePoints = undefined;
       }
       if (a(source, "buSzTx")) {
         bulletSize = 100000;
         bulletSizePoints = undefined;
       }
-      if (a(source, "buSzPts")) bulletSizePoints = number(a(source, "buSzPts")?.attributes.val, 100, part);
+      if (a(source, "buSzPts")) bulletSizePoints = clampAttr(number(a(source, "buSzPts")?.attributes.val, 100, part), 100, 400000);
       if (a(source, "buNone")) bullet = { kind: "none" };
       const char = a(source, "buChar")?.attributes.char;
-      if (char) bullet = { kind: "char", char, size: bulletSize };
+      if (char) bullet = { kind: "char", char: [...char].slice(0, 2).join(""), size: bulletSize };
       const num = a(source, "buAutoNum");
       if (num) {
         const scheme = num.attributes.type ?? "arabicPeriod";
@@ -214,7 +229,7 @@ export function readText(
           bullet = {
             kind: "number",
             scheme: scheme as "arabicPeriod",
-            startAt: number(num.attributes.startAt, 1, part),
+            startAt: clampAttr(number(num.attributes.startAt, 1, part), 1, 32767),
             ...(source === direct && num.attributes.startAt !== undefined ? { restart: true } : {}),
           };
         else {
@@ -281,7 +296,7 @@ export function readText(
     ["right", "rIns"],
     ["bottom", "bIns"],
   ] as const)
-    result.insets[key] = number(bodyAttrs[attr], result.insets[key], part);
+    result.insets[key] = clampAttr(number(bodyAttrs[attr], result.insets[key], part), 0, MAX_LENGTH_EMU);
   result.anchor = bodyAttrs.anchor === "ctr" ? "middle" : bodyAttrs.anchor === "b" ? "bottom" : "top";
   result.wrap = bodyAttrs.wrap !== "none";
   const vertical = readTextVertical(bodyAttrs.vert, styles);
@@ -293,8 +308,8 @@ export function readText(
     )
     .at(-1);
   if (autofit?.name === "normAutofit") {
-    const scale = Math.round(percentage(autofit.attributes.fontScale, part) * 100000);
-    const reduction = Math.round(percentage(autofit.attributes.lnSpcReduction ?? "0", part) * 100000);
+    const scale = clampAttr(Math.round(percentage(autofit.attributes.fontScale, part) * 100000), 1, 100000);
+    const reduction = clampAttr(Math.round(percentage(autofit.attributes.lnSpcReduction ?? "0", part) * 100000), 0, 2147483647);
     result.autofit = {
       kind: "shrinkText",
       fontScale: scale,
