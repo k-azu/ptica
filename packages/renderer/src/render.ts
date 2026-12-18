@@ -138,6 +138,8 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
   // 合成前の文字の座標丸めを避け、SVG経由のPNGと同じ小数位置で描く。
   // 段落ごとのレイヤー指定ではなく、スライド単位で合成を準備する。
   root.style.willChange = "transform";
+  // A host such as a button centers inline content. Custom elements lay out their content from the left, as on a canvas.
+  root.style.textAlign = "left";
   // 通信で参照が失われても同じ内容のDOMを保持する。通常の編集では参照一致で比較を省く。
   let nodes = new Map<string, { element: SlideElement; node: HTMLElement }>();
   let previousSlide: Slide | undefined;

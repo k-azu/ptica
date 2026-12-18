@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { loadDocument } from "../../../packages/document/src/index.ts";
 import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { sampleVegaLiteSpec } from "../../../packages/extension-vega-lite/src/index.ts";
-import { clickEditorButton, revealProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 declare global {
@@ -395,3 +395,47 @@ async function checkComposite(page: Page) {
     "複合図を枠と同じ位置・大きさの画像としてPPTXへ出す",
   );
 }
+
+test("vega-lite-check: a composite chart sits in the slide thumbnail where it sits on the canvas", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const bars = {
+    data: {
+      values: [
+        { 地域: "東", 売上: 3 },
+        { 地域: "西", 売上: 5 },
+      ],
+    },
+    mark: "bar",
+    encoding: { x: { field: "地域", type: "nominal" }, y: { field: "売上", type: "quantitative" } },
+    width: 80,
+    height: 200,
+  };
+  const id = await page.evaluate(
+    (spec) => {
+      const p = window.playground;
+      p.canvas.executeCommand("vegaLite.insert", { slideId: p.canvas.state.slideId, id: "vega-thumbnail", spec });
+      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === "vega-thumbnail")!;
+      // The frame of the deck where the shift was reported. It is wider than the chart, which leaves space at both sides.
+      const frame = { ...chart.frame, x: 731520, y: 1587500, cx: 10728960, cy: 4953000 };
+      p.canvas.execute([{ type: "setElementProps", elementId: chart.id, props: { frame } }], "size");
+      return chart.id;
+    },
+    { hconcat: [bars, bars] },
+  );
+  await pinSlideSidebar(page);
+  // Where the chart lies across the width of its element: 0 is the left edge and 1 the right edge.
+  const span = async (container: string) => {
+    const element = page.locator(`${container} .cx-element[data-element-id="${id}"]`).first();
+    await element.locator('[data-vega-ready="true"]').waitFor();
+    const frame = (await element.boundingBox())!;
+    const chart = (await element.locator("svg").first().boundingBox())!;
+    return [(chart.x - frame.x) / frame.width, (chart.x + chart.width - frame.x) / frame.width] as const;
+  };
+  const canvas = await span(".pg-canvas");
+  assert.ok(canvas[0] > 0.05 && Math.abs(canvas[0] + canvas[1] - 1) < 0.01, `the canvas centers the chart: ${canvas}`);
+  const thumbnail = await span('.pg-thumb[aria-current="true"]');
+  assert.ok(
+    Math.abs(thumbnail[0] - canvas[0]) < 0.01 && Math.abs(thumbnail[1] - canvas[1]) < 0.01,
+    `the thumbnail places the chart as the canvas does: ${JSON.stringify({ canvas, thumbnail })}`,
+  );
+});
