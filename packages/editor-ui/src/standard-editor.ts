@@ -378,7 +378,7 @@ export class StandardEditor {
       if (this._hostFiles) await this._hostFiles.save();
       else {
         const source = this.canvas.editor.deck;
-        const data = await this.saveAsync();
+        const data = this.save();
         if (this._disposed) return;
         this._download(data, `${this.documentTitle}.ptica`, "application/zip");
         this._savedDeck = source;
@@ -404,6 +404,8 @@ export class StandardEditor {
     root.append(this._canvasArea);
     this.canvas = new SlideCanvas(this._canvasArea, {
       adjustments: officeCanvasOptions.adjustments,
+      // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
+      drawStaticImagesAhead: true,
       ...options,
       configureRendering: (base) => {
         const configured = this._sdk.renderOptions(base);
@@ -978,11 +980,6 @@ export class StandardEditor {
     target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
   }
 
-  async saveAsync(): Promise<Uint8Array> {
-    const prepared = await this.canvas.output.prepareDocument();
-    return saveDocument(prepared.deck as StoredDeck, prepared.images);
-  }
-
   save(): Uint8Array {
     return saveDocument(this.canvas.editor.deck as StoredDeck, this.canvas.images.store);
   }
@@ -1029,7 +1026,7 @@ export class StandardEditor {
         this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
         this.canvas.images.store,
         this._options.fonts ? { fonts: this._options.fonts } : {},
-        { document: this._doc },
+        { document: this._doc, drawStaticImages: this.canvas.output.drawStaticImages },
       );
       if (this._disposed) return;
       const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));

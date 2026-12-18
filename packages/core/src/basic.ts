@@ -34,7 +34,6 @@ export {
   ConnectorPath,
   ConnectorRouting,
   Coordinate,
-  CustomFallback,
   type CustomGeometry,
   DateField,
   FlowLayout,

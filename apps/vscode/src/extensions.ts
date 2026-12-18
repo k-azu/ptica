@@ -1,9 +1,8 @@
 import { kpiExtension } from "@ptica/example-kpi";
 import { textCardExtension } from "@ptica/example-text-card";
-import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
-import type { CustomElement, Deck } from "@ptica/extension-office/model";
+import type { Deck } from "@ptica/extension-office/model";
 import type { CustomRendererRegistry } from "@ptica/extension-office/renderer";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
@@ -28,8 +27,4 @@ export function documentSdk(renderers: Readonly<Record<string, CustomRendererReg
 }
 export function documentExtensions(): ExtensionRegistry {
   return documentSdk().extensions;
-}
-
-export function needsCustomSnapshot(element: CustomElement, registry: ExtensionRegistry): boolean {
-  return !(element.extension === CHART_ID && element.dataVersion === 1) && !registry.definition(element.extension)?.toNative;
 }

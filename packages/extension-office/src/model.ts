@@ -38,7 +38,6 @@ export {
   Coordinate,
   type CopiedFormat,
   CustomElement,
-  CustomFallback,
   CustomGeometry,
   changeListLevel,
   changeTableAxis,

@@ -310,13 +310,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
     if (el.type === "group") return;
     if (el.type === "custom") {
       const old = a[i];
-      if (
-        old?.type !== "custom" ||
-        old.extension !== el.extension ||
-        !sameJson(old.references, el.references) ||
-        !sameJson(old.fallback, el.fallback)
-      )
-        return;
+      if (old?.type !== "custom" || old.extension !== el.extension || !sameJson(old.references, el.references)) return;
       if (!sameJson(Object.keys(old.textSlots ?? {}).sort(), Object.keys(el.textSlots ?? {}).sort())) return;
       for (const [textSlot, body] of Object.entries(el.textSlots ?? {})) {
         const previous = old.textSlots![textSlot]!;

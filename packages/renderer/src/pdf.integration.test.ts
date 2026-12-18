@@ -58,9 +58,7 @@ it("非表示ページの描画拡張を要求せず、含める場合は不足�
   };
   deck.slides[1]!.elements.push(custom);
   await expect(exportPdf(deck, { document })).resolves.toBeInstanceOf(Uint8Array);
-  await expect(exportPdf(deck, { document, includeHidden: true })).rejects.toThrow(
-    "No renderer or valid fallback image for the custom element",
-  );
+  await expect(exportPdf(deck, { document, includeHidden: true })).rejects.toThrow("No renderer for the custom element");
 });
 
 it("出力するページがない場合は理由を返す", async () => {

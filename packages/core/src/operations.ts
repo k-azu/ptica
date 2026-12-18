@@ -7,7 +7,6 @@ import {
   Connections,
   ConnectorPath,
   ConnectorRouting,
-  CustomFallback,
   DateField,
   Fill,
   FlowLayout,
@@ -255,16 +254,8 @@ export const SetCustomData = object({
   data: JsonValue,
 });
 
-export const SetCustomFallback = object({
-  type: Type.Literal("setCustomFallback"),
-  elementId: Id,
-  fallback: Type.Union([CustomFallback, Type.Null()]),
-  assetId: Type.Union([Id, Type.Null()]),
-});
-
 export const OPERATIONS = {
   setMetadata: SetMetadata,
-  setCustomFallback: SetCustomFallback,
   setCustomData: SetCustomData,
   insertTableAxis: InsertTableAxis,
   deleteTableAxis: DeleteTableAxis,
@@ -288,7 +279,6 @@ export const OPERATIONS = {
 
 export const Operation = Type.Union([
   SetMetadata,
-  SetCustomFallback,
   SetCustomData,
   InsertTableAxis,
   DeleteTableAxis,

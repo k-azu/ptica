@@ -46,8 +46,6 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
     if (Number(input.schemaVersion) < 3 && item.type === "custom") throw new Error("Legacy documents cannot contain custom elements.");
     if (Number(input.schemaVersion) < 5 && item.type === "custom" && "textSlots" in item)
       throw new Error("Legacy documents cannot contain named text slots.");
-    if (Number(input.schemaVersion) < 4 && item.type === "custom" && "fallback" in item)
-      throw new Error("Legacy documents cannot contain fallback image metadata.");
     if (input.schemaVersion === 1 && item.type === "table") throw new Error("Version 1 cannot contain tables.");
     if (Number(input.schemaVersion) < 3 && item.type === "table") {
       if ("rows" in item || "columns" in item || !Array.isArray(item.rowHeights) || !Array.isArray(item.columnWidths))
@@ -88,7 +86,7 @@ function xmlTexts(value: unknown): void {
       for (const body of Object.values(child)) xmlTexts(body);
       continue;
     }
-    if (key === "metadata" || key === "uri" || ("dataVersion" in item && (key === "data" || key === "fallback"))) continue;
+    if (key === "metadata" || key === "uri" || ("dataVersion" in item && key === "data")) continue;
     if (typeof child === "string") item[key] = toXmlText(child);
     else xmlTexts(child);
   }

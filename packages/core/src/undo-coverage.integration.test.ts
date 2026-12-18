@@ -18,7 +18,6 @@ import {
   createTable,
   createTextBody,
   createTextRun,
-  customRenderSource,
   type Deck,
   Editor,
   insertText,
@@ -94,20 +93,6 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
       metadata: rand() < 0.3 ? null : { note: Math.floor(rand() * 100) },
     },
   ],
-  setCustomFallback: (deck, rand) => {
-    const custom = locateElement(deck, "custom")?.element as CustomElement | undefined;
-    if (!custom) return [];
-    return [
-      rand() < 0.4 || !deck.assets.some((a) => a.id === "picture")
-        ? { type: "setCustomFallback", elementId: custom.id, assetId: null, fallback: null }
-        : {
-            type: "setCustomFallback",
-            elementId: custom.id,
-            assetId: "picture",
-            fallback: { assetKey: "preview", renderer: "1", source: customRenderSource(custom, deck, "1") },
-          },
-    ];
-  },
   setCustomData: (deck, rand) =>
     locateElement(deck, "custom")
       ? [{ type: "setCustomData", elementId: "custom", dataVersion: 1, data: { value: Math.floor(rand() * 1000) } }]

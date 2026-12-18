@@ -915,26 +915,6 @@
         "frame": {
           "$ref": "#/$defs/Frame"
         },
-        "fallback": {
-          "type": "object",
-          "required": [
-            "assetKey",
-            "source",
-            "renderer"
-          ],
-          "properties": {
-            "assetKey": {
-              "type": "string"
-            },
-            "source": {
-              "type": "string"
-            },
-            "renderer": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false
-        },
         "frameConstraint": {
           "type": "string",
           "const": "axisAligned"

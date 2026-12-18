@@ -1,8 +1,8 @@
-import { customAssetOperations, pasteElements } from "@ptica/core/engine";
-import { customFallbackImage } from "@ptica/extension-office/app-api";
-import { type CustomElement, createDeck, createFrame, createSlide, Editor, migrateDeck } from "@ptica/extension-office/model";
+import { type CustomElement, createDeck, createFrame, createGroup, createSlide, migrateDeck } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
+import { prepareCustomAssetSelection } from "./adapter.ts";
+import { StaticImageCache } from "./engine.ts";
 import { type CustomRenderer, CustomRendererRegistry, createSlideView, prepareCustomAssets } from "./index.ts";
 
 function sample() {
@@ -39,46 +39,47 @@ function sample() {
   ]);
   return { deck, element, document, render, options: { document, customRenderers: registry } };
 }
-it("固定した文書版から生成し、原本とUndo履歴を変えず、鮮度と未知拡張を扱う", async () => {
-  const { deck, element, options, render, document } = sample();
+it("replaces the custom elements of a copy of the document with images of them, and leaves the document as it was", async () => {
+  const { deck, element, options } = sample();
   const original = structuredClone(deck);
   const prepared = await prepareCustomAssets(deck, {}, options);
   expect(deck).toEqual(original);
-  const saved = prepared.deck.slides[0]!.elements[0] as CustomElement;
-  expect(customFallbackImage(saved, prepared.deck)?.type).toBe("image");
-  await prepareCustomAssets(prepared.deck, prepared.images, options);
-  expect(render).toHaveBeenCalledTimes(1);
-  const moved = structuredClone(prepared.deck);
-  const movedElement = moved.slides[0]!.elements[0] as CustomElement;
-  movedElement.frame.x += 100;
-  movedElement.frame.rot = 60000;
-  expect(customFallbackImage(movedElement, moved)).toBeDefined();
-  const view = createSlideView({ document, resolveAssetUrl: () => "data:image/png;base64,AA==" });
-  view.update(moved, moved.slides[0]!);
-  expect(view.element.querySelector("[data-custom-fallback] img")).not.toBeNull();
-  view.dispose();
-  movedElement.frame.cx += 100;
-  expect(customFallbackImage(movedElement, moved)).toBeUndefined();
-  await expect(prepareCustomAssets(moved, prepared.images, { document }, "export")).rejects.toThrow(/fallback image/i);
-  expect(element.fallback).toBeUndefined();
+  const image = prepared.deck.slides[0]!.elements[0]!;
+  expect(image).toMatchObject({
+    type: "image",
+    id: element.id,
+    name: element.name,
+    description: element.description,
+    frame: element.frame,
+  });
+  if (image.type !== "image") throw new Error("The element is not an image.");
+  expect(prepared.deck.assets.map((asset) => asset.id)).toEqual([image.assetId]);
+  expect(prepared.images[image.assetId]?.length).toBeGreaterThan(0);
+  expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["custom-rasterized"]);
 });
-it("画像登録と代替画像設定を同じトランザクションで適用しUndo/Redoする", async () => {
-  const { deck, options } = sample();
-  const ed = new Editor(deck);
+it("replaces custom elements in groups and on masters", async () => {
+  const { deck, element, options } = sample();
+  deck.slides[0]!.elements = [createGroup("group", [{ ...structuredClone(element), id: "grouped" }])];
+  deck.masters![0]!.elements.push({ ...structuredClone(element), id: "on-master" });
   const prepared = await prepareCustomAssets(deck, {}, options);
-  expect(ed.transact({ operations: customAssetOperations(deck, prepared.deck) }).ok).toBe(true);
-  expect(ed.deck).toEqual(prepared.deck);
-  expect(ed.undo()?.ok).toBe(true);
-  expect(ed.deck).toEqual(deck);
-  expect(ed.redo()?.ok).toBe(true);
-  expect(ed.deck).toEqual(prepared.deck);
+  const group = prepared.deck.slides[0]!.elements[0]!;
+  expect(group.type === "group" && group.children[0]!.type).toBe("image");
+  expect(prepared.deck.masters![0]!.elements.find((entry) => entry.id === "on-master")?.type).toBe("image");
 });
-it("生成中に元データを変えても取得開始時の内容だけを保存し、失敗を伝える", async () => {
+it("draws with options.drawStaticImages when it is given", async () => {
+  const { deck, options, render } = sample();
+  const drawn = await prepareCustomAssets(deck, {}, options);
+  const drawStaticImages = vi.fn(async () => drawn);
+  expect(await prepareCustomAssetSelection(deck, {}, { ...options, drawStaticImages })).toBe(drawn);
+  expect(drawStaticImages).toHaveBeenCalledWith(deck, {}, new Set(["custom"]));
+  expect(render).toHaveBeenCalledOnce();
+});
+it("draws an element as it was when preparing started, and reports a failure", async () => {
   const { deck, element, options, render } = sample();
   const promise = prepareCustomAssets(deck, {}, options);
   element.data = { value: 999 };
-  const prepared = await promise;
-  expect((prepared.deck.slides[0]!.elements[0] as CustomElement).data).toEqual({ value: 1 });
+  await promise;
+  expect(render.mock.calls[0]![0].data).toEqual({ value: 1 });
   render.mockRejectedValueOnce(new Error("生成失敗"));
   await expect(prepareCustomAssets(deck, {}, options)).rejects.toThrow("生成失敗");
 });
@@ -89,39 +90,13 @@ it("v3の独自データをそのままv4へ移す", () => {
   expect(old.schemaVersion).toBe(3);
 });
 
-it("代替画像を持つ独自要素を別文書へコピーしても未登録ホストで表示できる", async () => {
-  const { deck, options } = sample();
-  const prepared = await prepareCustomAssets(deck, {}, options);
-  const target = createDeck();
-  target.slides.push(createSlide("target"));
-  const copy = pasteElements(target, "target", prepared.deck, ["custom"]);
-  const editor = new Editor(target);
-  expect(editor.transact({ operations: copy.operations }).ok).toBe(true);
-  const copied = editor.deck.slides[0]!.elements[0] as CustomElement;
-  expect(copied.id).not.toBe("custom");
-  expect(customFallbackImage(copied, editor.deck)).toBeDefined();
-  expect(Object.values(copy.assetIds)).toContain(
-    prepared.deck.slides[0]!.elements[0]!.type === "custom"
-      ? (prepared.deck.slides[0]!.elements[0] as CustomElement).references.assets["ptica.snapshot"]
-      : "",
-  );
-});
-
-it("参照先の派生画像を後から生成しても、参照元の画像を古いと判定しない", async () => {
-  const { deck, element, options } = sample();
-  const other = { ...structuredClone(element), id: "other" };
-  element.references.elements.other = other.id;
-  deck.slides[0]!.elements.push(other);
-  const prepared = await prepareCustomAssets(deck, {}, options);
-  for (const entry of prepared.deck.slides[0]!.elements) expect(customFallbackImage(entry as CustomElement, prepared.deck)).toBeDefined();
-});
-
-it("未登録要素の画像がなくても文書保存用の元データは保持する", async () => {
+it("a host without the renderer shows that it cannot draw an element, and cannot export it", async () => {
   const { deck, document } = sample();
-  const prepared = await prepareCustomAssets(deck, {}, { document });
-  expect(prepared.deck).toEqual(deck);
-  expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toContain("custom-image-unavailable");
-  await expect(prepareCustomAssets(deck, {}, { document }, "export")).rejects.toThrow(/fallback image/i);
+  const view = createSlideView({ document });
+  view.update(deck, deck.slides[0]!);
+  expect(view.element.textContent).toContain("未対応の要素: test:static");
+  view.dispose();
+  await expect(prepareCustomAssets(deck, {}, { document })).rejects.toThrow("No renderer for the custom element: custom");
 });
 
 it("警告通知先の例外で画像生成を止めず、reportErrorは失敗にする", async () => {
@@ -145,6 +120,12 @@ it("警告通知先の例外で画像生成を止めず、reportErrorは失敗�
     );
     expect(prepared.diagnostics).toEqual([
       { severity: "warning", code: "custom-render-warning", message: "既定の並び順に補正しました", path: ["elements", "custom"] },
+      {
+        severity: "warning",
+        code: "custom-rasterized",
+        message: "Drew the custom element as a static image.",
+        path: ["elements", "custom"],
+      },
     ]);
     expect(prepared.deck.assets).toHaveLength(1);
     expect(consoleError).toHaveBeenCalledOnce();
@@ -171,7 +152,7 @@ it("単一スライドの画像準備で別スライドの未登録拡張を描�
   deck.slides.push(createSlide("plain"));
   const { prepareStaticRender } = await import("./export.ts");
   await expect(prepareStaticRender(deck, { document }, "plain")).resolves.toMatchObject({ deck });
-  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow(/fallback image/i);
+  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow("No renderer for the custom element");
 });
 
 it("画像出力で非表示のマスターは省き、表示するマスターの拡張は準備する", async () => {
@@ -183,5 +164,95 @@ it("画像出力で非表示のマスターは省き、表示するマスター�
   const { prepareStaticRender } = await import("./export.ts");
   await expect(prepareStaticRender(deck, { document }, "s")).resolves.toMatchObject({ deck });
   deck.slides[0]!.hideMasterGraphics = false;
-  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow(/fallback image/i);
+  await expect(prepareStaticRender(deck, { document }, "s")).rejects.toThrow("No renderer for the custom element");
+});
+
+it("an export uses the images that a cache drew ahead, with their warnings, and a cache draws again only what changed", async () => {
+  const { deck, element, options, render } = sample();
+  const encode = render.getMockImplementation()!;
+  render.mockImplementation(async (drawn, context) => {
+    context.reportWarning?.("Sorted the categories.");
+    return encode(drawn, context);
+  });
+  const cache = new StaticImageCache();
+  await cache.fill(deck, options);
+  expect(render).toHaveBeenCalledTimes(1);
+  const warned = vi.fn();
+  const prepared = await cache.draw(deck, {}, { ...options, onCustomRenderWarning: warned });
+  expect(render).toHaveBeenCalledTimes(1);
+  expect(warned).toHaveBeenCalledWith("custom", "Sorted the categories.");
+  // The document and the images are those an export without a cache makes.
+  expect(prepared).toEqual(await prepareCustomAssets(deck, {}, options));
+  expect(render).toHaveBeenCalledTimes(2);
+
+  const changed = structuredClone(deck);
+  (changed.slides[0]!.elements[0] as CustomElement).data = { value: 2 };
+  await cache.fill(changed, options);
+  expect(render).toHaveBeenCalledTimes(3);
+  await cache.draw(changed, {}, options);
+  expect(render).toHaveBeenCalledTimes(3);
+  // The cache forgets the image of the element as it was.
+  await cache.draw(deck, {}, options);
+  expect(render).toHaveBeenCalledTimes(4);
+  expect(render.mock.calls.map(([drawn]) => drawn.data)).toEqual([element.data, element.data, { value: 2 }, element.data]);
+});
+
+it("a cache draws an element once for each theme that it appears with", async () => {
+  const { deck, element, options, render } = sample();
+  const master = structuredClone(deck.masters![0]!);
+  master.id = "dark";
+  master.elements = [];
+  master.theme = { ...deck.theme, colors: { ...deck.theme.colors, accent1: "000000" } };
+  deck.masters!.push(master);
+  deck.masterLayouts!.push({ ...structuredClone(deck.masterLayouts![0]!), id: "dark-layout", masterId: "dark", elements: [] });
+  deck.slides.push(createSlide("s2", [{ ...structuredClone(element), id: "same-theme" }]), {
+    ...createSlide("s3", [{ ...structuredClone(element), id: "dark-theme" }]),
+    masterLayoutId: "dark-layout",
+  });
+  const cache = new StaticImageCache();
+  await cache.fill(deck, options);
+  expect(render.mock.calls.map(([, context]) => context.theme?.colors.accent1)).toEqual([deck.theme.colors.accent1, "000000"]);
+  await cache.draw(deck, {}, options);
+  expect(render).toHaveBeenCalledTimes(2);
+});
+
+it("a cache stops drawing when its signal aborts, and does not keep an image that failed", async () => {
+  const { deck, options, render } = sample();
+  const cache = new StaticImageCache();
+  await cache.fill(deck, options, AbortSignal.abort());
+  expect(render).not.toHaveBeenCalled();
+  const encode = render.getMockImplementation()!;
+  render.mockImplementationOnce(async (drawn, context) => {
+    context.reportError(new Error("Failed to draw."));
+    return encode(drawn, context);
+  });
+  await cache.fill(deck, options);
+  expect(render).toHaveBeenCalledTimes(1);
+  const prepared = await cache.draw(deck, {}, options);
+  expect(render).toHaveBeenCalledTimes(2);
+  expect(prepared.deck.assets).toHaveLength(1);
+});
+
+it("an export draws several elements at once and adds their images in the order of the document", async () => {
+  const { deck, element, options, render } = sample();
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  deck.slides[0]!.elements = ids.map((id, index) => ({ ...structuredClone(element), id, data: { value: index } }));
+  const encode = render.getMockImplementation()!;
+  let drawing = 0,
+    most = 0;
+  render.mockImplementation(async (drawn, context) => {
+    most = Math.max(most, ++drawing);
+    // Later elements finish first.
+    await new Promise((resolve) => setTimeout(resolve, 30 - 5 * (drawn.data as { value: number }).value));
+    drawing--;
+    return encode(drawn, context);
+  });
+  const prepared = await prepareCustomAssets(deck, {}, options);
+  expect(most).toBeGreaterThan(1);
+  expect(most).toBeLessThanOrEqual(4);
+  const assetOf = (id: string) => {
+    const image = prepared.deck.slides[0]!.elements.find((entry) => entry.id === id);
+    return image?.type === "image" ? image.assetId : undefined;
+  };
+  expect(prepared.deck.assets.map((asset) => asset.id)).toEqual(ids.map(assetOf));
 });

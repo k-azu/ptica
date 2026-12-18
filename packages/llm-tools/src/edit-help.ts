@@ -156,7 +156,6 @@ const examples: { [K in (Command | Op)["type"]]: Extract<Command | Op, { type: K
   fitImage: { type: "fitImage", elementId: "image", mode: "contain" },
   mergeTableCells: { type: "mergeTableCells", elementId: "table", range: { row: 0, column: 0, rowSpan: 1, columnSpan: 2 } },
   splitTableCell: { type: "splitTableCell", elementId: "table", cellId: "table.r0c0" },
-  setCustomFallback: { type: "setCustomFallback", elementId: "custom", fallback: null, assetId: null },
   setMetadata: {
     type: "setMetadata",
     target: { kind: "element", elementId: "body" },
@@ -230,7 +229,6 @@ const summaries: Partial<Record<keyof typeof examples, string>> = {
   reflowSlide: "Remeasure and arrange the elements of a structured slide.",
   updateContent: "Update position and size in points, rotation in degrees, text, color, stroke, or the visible image region.",
   setMetadata: "Set or delete individual metadata keys on a deck, slide, or element.",
-  setCustomFallback: "Update a fallback representation or image for hosts that cannot display a custom element.",
   setCustomData:
     "Change an existing custom element such as a chart. Read custom.data, edit the necessary values, and pass the complete updated value.",
   insertTableAxis: "Insert an empty table row or column. Use insertTableColumn or insertTableRow to include size and values.",

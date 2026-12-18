@@ -1,4 +1,3 @@
-import { customFallbackImage } from "@ptica/extension-office/app-api";
 import { createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { prepareCustomAssets } from "@ptica/extension-office/renderer";
 import { Window } from "happy-dom";
@@ -65,7 +64,7 @@ it("並び順が競合するlayerの警告を保持し、提案反映用の静�
     );
     expect(warning).toHaveBeenCalledWith("chart", expect.stringContaining("Sort will be set to true"));
     expect(error).not.toHaveBeenCalled();
-    expect(customFallbackImage(prepared.deck.slides[0]!.elements[0] as typeof element, prepared.deck)).toBeDefined();
+    expect(prepared.deck.slides[0]!.elements[0]!.type).toBe("image");
     expect(deck).toEqual(original);
   } finally {
     encode.mockRestore();

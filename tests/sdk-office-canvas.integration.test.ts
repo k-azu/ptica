@@ -141,7 +141,6 @@ it("調整ツールを追加しないCanvasでもSDKの星形を描画し、保�
   try {
     const path = (view: Element) => view.querySelector('.cx-element[data-element-id="shape"] path')!.getAttribute("d");
     expect(path(root)).toEqual(path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width })));
-    expect((await canvas.output.prepareDocument()).deck).toEqual(editor.deck);
   } finally {
     canvas.dispose();
   }

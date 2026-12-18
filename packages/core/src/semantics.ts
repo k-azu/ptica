@@ -111,8 +111,6 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
     if (el.type === "custom")
       for (const body of Object.values(el.textSlots ?? {}))
         for (const p of body.paragraphs) if (p.bullet.kind === "image" && svgIds.has(p.bullet.assetId)) reportRasterOnly(path);
-    if (el.type === "custom" && el.fallback && !Object.hasOwn(el.references.assets, el.fallback.assetKey))
-      report("error", "missing-fallback-reference", "Fallback image reference key missing.", path);
     if (el.type === "custom")
       for (const ref of Object.values(el.references.elements))
         if (!elementIds().has(ref)) report("error", "missing-element-reference", `Custom element reference not found: ${ref}`, path);

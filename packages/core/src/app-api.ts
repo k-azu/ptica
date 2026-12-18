@@ -26,7 +26,6 @@ export {
   moveLineEnd,
   resetConnectorRoute,
 } from "./connectors.ts";
-export { customFallbackImage } from "./custom-fallback.ts";
 export * from "./deck.ts";
 export type { Operation } from "./drawing-operations.ts";
 export * from "./drawing-view.ts";

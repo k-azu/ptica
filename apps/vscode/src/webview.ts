@@ -3,7 +3,7 @@ import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
-import { disposeRenderedSlide, prepareCustomAssets, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
+import { disposeRenderedSlide, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
 import type { LayoutCommand } from "@ptica/llm-tools";
 import { base64 } from "./base64.ts";
@@ -236,6 +236,7 @@ function install(state: Snapshot): void {
         ...officeCanvasOptions,
         ...options,
         customRenderers,
+        drawStaticImagesAhead: true,
         editor: documentEditor(state.deck),
         images: receivedImages,
       });
@@ -473,15 +474,18 @@ function installPatch(patch: DocumentPatch): void {
 
 async function handle(request: Request): Promise<unknown> {
   if (request.method === "prepare_custom") {
-    const state = request.args as Snapshot;
+    const state = request.args as Snapshot & { ids: string[] };
     receiveImages(state.images);
-    const prepared = await prepareCustomAssets(state.deck, receivedImages, { document, customRenderers });
+    if (!ui) throw new Error("The slide editor is not ready.");
+    const prepared = await ui.output.drawStaticImages(state.deck, receivedImages, new Set(state.ids));
     const existing = new Set(state.deck.assets.map((asset) => asset.id));
     return {
       version: state.version,
       deck: prepared.deck,
+      diagnostics: prepared.diagnostics,
+      // Send the bytes as they are. As arrays of numbers, the 30 MB of images of 171 charts took 7 seconds.
       images: Object.fromEntries(
-        prepared.deck.assets.filter((asset) => !existing.has(asset.id)).map((asset) => [asset.id, Array.from(prepared.images[asset.id]!)]),
+        prepared.deck.assets.filter((asset) => !existing.has(asset.id)).map((asset) => [asset.id, prepared.images[asset.id]!]),
       ),
     };
   }

@@ -1,7 +1,6 @@
 import {
   checkFonts,
   customElements,
-  customFallbackImage,
   type Deck,
   type Diagnostic,
   ExtensionRegistry,
@@ -175,16 +174,15 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     const def = definitionFor(el.extension);
     return def?.version === el.dataVersion && Boolean(def.toNative);
   };
-  const rasterized = convertedElements.filter((el) => !hasNativeConverter(el) && customFallbackImage(el, deck));
   const nativeDiagnostics: Diagnostic[] = [];
   if (custom.length) {
-    const unsupported = convertedElements.filter((element) => !hasNativeConverter(element) && !customFallbackImage(element, deck));
+    const unsupported = convertedElements.filter((element) => !hasNativeConverter(element));
     if (unsupported.length)
       throw new DeckValidationError(
         unsupported.map((element) => ({
           severity: "error",
           code: "unsupported-custom-export",
-          message: `No converter or valid image for the custom element: ${element.extension}`,
+          message: `No converter for the custom element: ${element.extension}`,
           path: ["elements", element.id],
         })),
       );
@@ -208,12 +206,6 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const diagnostics: Diagnostic[] = [
     ...validation,
     ...metadataWarnings,
-    ...rasterized.map((el) => ({
-      severity: "warning" as const,
-      code: "custom-rasterized",
-      message: "Exported the custom element as a static image.",
-      path: ["elements", el.id],
-    })),
     ...convertedElements.map((el) => ({
       severity: "warning" as const,
       code: "custom-data-not-exported",

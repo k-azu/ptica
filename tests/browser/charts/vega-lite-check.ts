@@ -11,6 +11,7 @@ import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts"
 declare global {
   interface Window {
     basicSdk: typeof import("../../playwright/fixtures/portable-sdk.ts");
+    staticImageCache: typeof import("../../playwright/fixtures/static-image-cache.ts");
   }
 }
 
@@ -18,6 +19,30 @@ test.use({
   viewport: { width: 1800, height: 1400 },
   launchOptions: measurementFonts,
 });
+
+/** The PPTX that the playground exports, as a person downloads it. */
+async function downloadPptx(page: Page): Promise<Uint8Array> {
+  const download = page.waitForEvent("download");
+  await page.evaluate(() => window.playground.downloadPptx());
+  return readFileSync((await (await download).path())!);
+}
+
+/** The image of the picture that sits in the frame, from the slides of a PPTX. */
+function pictureAt(pptx: Uint8Array, frame: { x: number; y: number; cx: number; cy: number }): Uint8Array {
+  const parts = unzipSync(pptx);
+  const xfrm = `<a:off x="${frame.x}" y="${frame.y}"/><a:ext cx="${frame.cx}" cy="${frame.cy}"/>`;
+  for (const [name, data] of Object.entries(parts)) {
+    const slide = /^ppt\/slides\/(slide\d+)\.xml$/.exec(name)?.[1];
+    const picture = slide && (strFromU8(data).match(/<p:pic>[\s\S]*?<\/p:pic>/g) ?? []).find((xml) => xml.includes(xfrm));
+    if (!picture) continue;
+    const id = /r:embed="([^"]+)"/.exec(picture)![1];
+    const relationship = strFromU8(parts[`ppt/slides/_rels/${slide}.xml.rels`]!)
+      .match(/<Relationship [^>]*>/g)!
+      .find((xml) => xml.includes(`Id="${id}"`))!;
+    return parts[`ppt/${/Target="\.\.\/([^"]+)"/.exec(relationship)![1]}`]!;
+  }
+  throw new Error(`No picture sits in the frame: ${xfrm}`);
+}
 
 test("Officeを登録しないSDKで本文・表・Vegaを作り、編集可能な要素とPNGを同じPPTXへ出力する", async ({ page }) => {
   const { build } = await import("esbuild");
@@ -43,6 +68,38 @@ test("Officeを登録しないSDKで本文・表・Vegaを作り、編集可能�
   assert.ok(slide.includes("<a:t>本文</a:t>") && slide.includes("<a:tbl>") && slide.includes("<p:pic>"));
   assert.ok(slide.includes('prst="triangle"') && slide.includes("<a:gradFill") && slide.includes('<a:alpha val="60000"'));
   assert.ok(Object.keys(parts).some((name) => name.startsWith("ppt/media/") && name.endsWith(".png")));
+});
+
+test("an export with chart images drawn ahead gives the images that drawing them again gives, after each kind of edit", async ({
+  page,
+}) => {
+  const { build } = await import("esbuild");
+  const bundled = await build({
+    entryPoints: ["tests/playwright/fixtures/static-image-cache.ts"],
+    bundle: true,
+    format: "iife",
+    globalName: "staticImageCache",
+    write: false,
+    platform: "browser",
+  });
+  await page.addScriptTag({ content: bundled.outputFiles[0]!.text });
+  const report = await page.evaluate(() => window.staticImageCache.run());
+  const changes: Record<string, string[]> = {
+    data: ["a"],
+    size: ["a"],
+    "document theme": ["a"],
+    "master theme": ["b"],
+    "move to master": ["a"],
+    "undo all": ["a", "b"],
+  };
+  for (const step of report) {
+    assert.equal(step.cachedDraws, 0, `${step.name}: the export draws no chart that the cache drew`);
+    for (const chart of step.charts) {
+      assert.ok(chart.same, `${step.name}: chart ${chart.id} matches the image drawn again`);
+      // Each edit changes the image of the charts it affects, so the comparison covers what the edit changed.
+      if (step.name !== "start") assert.equal(chart.changed, changes[step.name]!.includes(chart.id), `${step.name}: chart ${chart.id}`);
+    }
+  }
 });
 
 test("vega-lite-check", async ({ context }) => {
@@ -128,29 +185,26 @@ test("vega-lite-check", async ({ context }) => {
   assert.deepEqual(await state(), filterSaved, "保存状態へ戻す操作は文書を変更しない");
   await range.press("Escape");
   assert.equal(await page.evaluate(() => window.playground.canvas.state.mode.kind), "select");
-  const saved = await page.evaluate(async () => Array.from(await window.playground.saveAsync()));
+  const saved = await page.evaluate(() => Array.from(window.playground.save()));
   const loaded = loadDocument(new Uint8Array(saved));
   const element = loaded.deck.slides.flatMap((slide) => slide.elements).find((element) => element.id === initial.element.id)!;
   assert.equal(element.type, "custom");
   if (element.type !== "custom") throw new Error("独自要素がありません");
-  assert.ok(element.fallback);
-  const image = loaded.images[element.references.assets[element.fallback.assetKey]!]!;
-  assert.ok(image.length > 500);
-  // 未登録ホストでも同じ保存画像からPPTXを生成できる。
-  const a = exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! });
-  const b = exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! });
-  assert.deepEqual(a.data, b.data);
-  assert.ok(a.diagnostics.some((diagnostic) => diagnostic.code === "custom-rasterized"));
+  // Saving keeps the data of the chart and no image of it.
+  assert.ok(!loaded.deck.assets.some((asset) => asset.id.startsWith("snapshot-")));
+  // A host without Vega-Lite reports the chart that it cannot export.
+  assert.throws(
+    () => exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! }),
+    /No converter for the custom element/,
+  );
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/vega-lite.pptx", a.data);
   writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));
-  writeFileSync("out/vega-lite-chart.png", image);
-  const parts = unzipSync(a.data);
-  assert.ok(Object.entries(parts).some(([name, data]) => /^ppt\/slides\/slide\d+.xml$/.test(name) && strFromU8(data).includes("<p:pic>")));
   const download = page.waitForEvent("download");
   await clickEditorButton(page, "PPTX をダウンロード");
   const uiPptx = readFileSync((await (await download).path())!);
-  assert.ok(uiPptx.length > 0);
+  writeFileSync("out/vega-lite.pptx", uiPptx);
+  const parts = unzipSync(uiPptx);
+  assert.ok(Object.entries(parts).some(([name, data]) => /^ppt\/slides\/slide\d+.xml$/.test(name) && strFromU8(data).includes("<p:pic>")));
   const png = await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng()));
   writeFileSync("out/vega-lite-slide.png", new Uint8Array(png));
   const pdf = await page.evaluate(async () => Array.from(await window.playground.canvas.output.exportPdf(960)));
@@ -199,8 +253,7 @@ test("vega-lite-check", async ({ context }) => {
   assert.deepEqual((await state()).element, beforeBrush.element);
   await page.evaluate(() => window.playground.canvas.redo());
   assert.deepEqual((await state()).element, savedBrush.element);
-  const selectionDocument = loadDocument(new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.saveAsync()))));
-  assert.ok(exportPptx(selectionDocument.deck, { resolveAsset: (asset) => selectionDocument.images[asset.id]! }).data.length > 1000);
+  assert.ok((await downloadPptx(page)).length > 1000);
   await chart.dblclick({ position: { x: 150, y: 150 } });
   await clickEditorButton(page, "現在の状態を保存");
   await page.waitForFunction(() => {
@@ -345,13 +398,17 @@ async function checkComposite(page: Page) {
   await page.waitForFunction((el) => el?.style.display === "block", await tooltip.elementHandle());
   assert.match((await tooltip.textContent())!, /値: 7/);
   await clickEditorButton(page, "グラフの操作を終了");
-  // 保存画像は枠と同じ縦横比で、図（不透明な範囲）が同じ位置に描かれる。
-  const saved = loadDocument(new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.saveAsync()))));
-  const element = saved.deck.slides.flatMap((slide) => slide.elements).find((el) => el.id === id)!;
-  assert.ok(element.type === "custom" && element.fallback);
-  const asset = saved.deck.assets.find((asset) => asset.id === element.references.assets[element.fallback!.assetKey])!;
-  assert.ok(asset.kind === "image");
-  assert.ok(Math.abs(asset.pixelWidth / asset.pixelHeight - 874 / 346) < 0.01, "保存画像を枠の縦横比で作る");
+  // The exported image has the aspect ratio of the frame, with the chart (its opaque part) where the canvas places it.
+  const element = await page.evaluate(
+    (id) => window.playground.canvas.editor.deck.slides.flatMap((slide) => slide.elements).find((el) => el.id === id)!,
+    id,
+  );
+  const pptx = await downloadPptx(page);
+  writeFileSync("out/vega-lite-composite.pptx", pptx);
+  // PPTX places the image in the frame, at the same position and size.
+  const image = pictureAt(pptx, element.frame);
+  const header = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  assert.ok(Math.abs(header.getUint32(16) / header.getUint32(20) - 874 / 346) < 0.01, "the image has the aspect ratio of the frame");
   const bounds = await page.evaluate(async (bytes) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -371,28 +428,15 @@ async function checkComposite(page: Page) {
           bottom = Math.max(bottom, y);
         }
     return { width: bitmap.width, height: bitmap.height, left, right: bitmap.width - 1 - right, top, bottom: bitmap.height - 1 - bottom };
-  }, Array.from(saved.images[asset.id]!));
+  }, Array.from(image));
   assert.ok(
     Math.abs(bounds.left - bounds.right) <= 2 && Math.abs(bounds.top - bounds.bottom) <= 2,
-    `保存画像で中央に置かれない: ${JSON.stringify(bounds)}`,
+    `the exported image does not center the chart: ${JSON.stringify(bounds)}`,
   );
-  // 編集画面と保存画像で、枠に対する図の位置の比率が揃う。
+  // The chart takes the same share of the frame on the canvas and in the exported image.
   assert.ok(
     Math.abs(bounds.left / bounds.width - margins.left / frame.width) < 0.01,
-    `編集画面と保存画像の配置が異なる: ${JSON.stringify({ bounds, margins })}`,
-  );
-  // PPTXでは枠と同じ位置・大きさの画像として出し、縦横比を変えない。
-  const pptx = exportPptx(saved.deck, { resolveAsset: (asset) => saved.images[asset.id]! }).data;
-  writeFileSync("out/vega-lite-composite.pptx", pptx);
-  const slides = Object.entries(unzipSync(pptx))
-    .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
-    .map(([, data]) => strFromU8(data));
-  const { x, y, cx, cy } = element.frame;
-  const xfrm = `<a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/>`;
-  const pictures = slides.flatMap((xml) => xml.match(/<p:pic>[\s\S]*?<\/p:pic>/g) ?? []).filter((xml) => xml.includes("Vega-Lite"));
-  assert.ok(
-    pictures.some((xml) => xml.includes(xfrm)),
-    "複合図を枠と同じ位置・大きさの画像としてPPTXへ出す",
+    `the canvas and the exported image place the chart differently: ${JSON.stringify({ bounds, margins })}`,
   );
 }
 

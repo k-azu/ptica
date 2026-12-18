@@ -33,7 +33,7 @@ export {
   moveLineEnd,
   resetConnectorRoute,
 } from "./connectors.ts";
-export * from "./custom-fallback.ts";
+export * from "./custom-render-source.ts";
 export * from "./deck.ts";
 export {
   FormatText,

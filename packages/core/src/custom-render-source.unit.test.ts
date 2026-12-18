@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { applyOperation } from "./apply.ts";
-import { customRenderSource } from "./custom-fallback.ts";
+import { customRenderSource } from "./custom-render-source.ts";
 import type { CustomElement, Deck } from "./drawing-view.ts";
 import { createEmptyDeck, createFrame, createSlide } from "./index.ts";
 import { copyJson, freezeSnapshot } from "./snapshot.ts";
@@ -29,10 +29,9 @@ function sample(): Deck {
 
 const sources = (deck: Deck) => deck.slides[0]!.elements.map((element) => customRenderSource(element as CustomElement, deck, "r1"));
 
-it("keeps the render sources that documents store", () => {
-  // Fallback images record these values. Changing them makes every saved fallback image stale.
-  const expected = ["6cc03a5215d6449492ce054a7b78db00", "6a2387aa78aa183ae95def469221b2ca", "fbee1f80d153561c1fe827940fadaae4"];
-  expect(sources(sample())).toEqual(expected);
+it("gives a frozen document the render sources of the same document unfrozen", () => {
+  const expected = sources(sample());
+  expect(new Set(expected).size).toBe(3);
   const frozen = freezeSnapshot(structuredClone(sample()));
   expect(sources(frozen)).toEqual(expected);
   expect(sources(frozen)).toEqual(expected);

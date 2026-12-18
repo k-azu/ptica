@@ -316,25 +316,6 @@ it("catches exceptions and rejects editor reentry from custom element and group 
   if (!groupTx.ok) expect(groupTx.errors[0]?.code).toBe("extension-check");
 });
 
-it("handles __proto__ as a custom fallback assetKey without prototype pollution", () => {
-  const source = deck();
-  source.assets.push({ id: "snap", kind: "image", uri: "asset:snap", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
-  const editor = new Editor(source, { extensions: registry() });
-  const fallback = { assetKey: "__proto__", source: "hash", renderer: "1" };
-  const result = editor.transact({
-    operations: [{ type: "setCustomFallback", elementId: "custom", fallback, assetId: "snap" }],
-  });
-  expect(result.ok).toBe(true);
-  const custom = editor.deck.slides[0]!.elements[0] as CustomElement;
-  expect(Object.hasOwn(custom.references.assets, "__proto__")).toBe(true);
-  expect(Object.getOwnPropertyDescriptor(custom.references.assets, "__proto__")?.value).toBe("snap");
-  expect(Object.getPrototypeOf(custom.references.assets)).toBe(Object.prototype);
-  expect(editor.undo()?.ok).toBe(true);
-  const undone = editor.deck.slides[0]!.elements[0] as CustomElement;
-  expect(Object.hasOwn(undone.references.assets, "__proto__")).toBe(false);
-  expect(undone.fallback).toBeUndefined();
-});
-
 describe("group bindings on existing groups", () => {
   const registered = () => new ExtensionRegistry({ groups: [{ id: "test:a", version: 1, validate: () => [] }] });
   const binding = (extension: string) => ({ extension, dataVersion: 1, data: {}, elements: { item: `${extension}-child` } });

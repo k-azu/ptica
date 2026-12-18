@@ -1,4 +1,4 @@
-import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/core";
+import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/core";
 import { expect, it } from "vitest";
 import { createSlideSdk } from "./index.ts";
 
@@ -38,4 +38,22 @@ it("ignores Object.prototype keys in plain images objects during exportPptx", as
   );
   expect(resolved).toBe(true);
   expect(result.data.length).toBeGreaterThan(0);
+});
+
+it("reports a custom element that no renderer of the host draws", async () => {
+  const deck = createEmptyDeck();
+  const element: CustomElement = {
+    type: "custom",
+    id: "chart",
+    name: "Chart",
+    role: "none",
+    description: "",
+    frame: createFrame(0, 0, 1000000, 1000000),
+    extension: "test:missing",
+    dataVersion: 1,
+    data: {},
+    references: { assets: {}, elements: {} },
+  };
+  deck.slides.push(createSlide("s1", [element]));
+  await expect(createSlideSdk().exportPptx(deck)).rejects.toThrow("No renderer for the custom element: chart");
 });

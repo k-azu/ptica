@@ -25,6 +25,11 @@ export interface CustomRenderer {
   id: string;
   version: number;
   interactive?: boolean;
+  /**
+   * Draws the image that stands in for the element in an exported file. The image may depend only on the element, apart
+   * from its position and rotation, on the elements and assets that it references, and on the theme. StaticImageCache
+   * reuses an image while these stay the same, until the revision changes.
+   */
   static?: {
     revision: string;
     render(

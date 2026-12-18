@@ -15,7 +15,7 @@ it("同じ文書を標準の表示でグラフとして描画し、基本の表�
   expect(standard.querySelector('[data-element-id="c"] svg')).not.toBeNull();
   const minimal = basic(deck, slide, { onCustomRenderWarning: () => {} });
   expect(minimal.querySelector('[data-element-id="c"] svg')).toBeNull();
-  expect((await prepareCustomAssets(deck, {}, { document }, "export")).diagnostics).toEqual([]);
+  expect((await prepareCustomAssets(deck, {}, { document })).diagnostics).toEqual([]);
   disposeRenderedSlide(standard);
   disposeRenderedSlide(minimal);
 });

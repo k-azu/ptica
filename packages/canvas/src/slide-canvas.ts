@@ -79,9 +79,9 @@ import type { CanvasInternals } from "./canvas-internals.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
 import { CanvasMenu } from "./canvas-menu.ts";
 import {
+  OutputImages,
   type OutputSource,
   outputPdf,
-  outputPreparedDocument,
   outputPrint,
   outputPrintDocument,
   outputSlideInspection,
@@ -134,6 +134,11 @@ export interface SlideCanvasOptions {
   plugins?: readonly CanvasPlugin[];
   onPluginError?: (id: string, error: unknown) => void;
   customRenderers?: CustomRendererRegistry;
+  /**
+   * Draw the static images of custom elements ahead while the user pauses, so that outputs such as a PDF or a PPTX draw
+   * only the elements changed since. It takes work from the page, so turn it on in a host that offers those outputs.
+   */
+  drawStaticImagesAhead?: boolean;
   /** 表示する文言の変換。メニュー・状態の行・検索パネルへ出す前に呼ぶ。動的な値を含む文は全文を渡す。 */
   translate?: (text: string) => string;
   /** 既定の右クリックメニュー。falseで出さず、関数で項目を変更できる。 */
@@ -321,8 +326,9 @@ export class SlideCanvas {
     renderSlidePng: (slideId, width) => this._renderSlidePng(slideId, width),
     inspectSlide: (slideId) => this._inspectSlide(slideId),
     showInspection: () => this._showInspection(),
-    prepareDocument: () => this._prepareDocument(),
+    drawStaticImages: (deck, images, ids) => this._outputImages.draw(deck, images, ids),
   };
+  private _outputImages: OutputImages;
 
   private _plugins: CanvasPlugins | undefined;
   private _root: HTMLElement;
@@ -466,6 +472,7 @@ export class SlideCanvas {
     this._options = options;
     this._doc = root.ownerDocument;
     this._editor = options.editor;
+    this._outputImages = new OutputImages(() => this._renderOptions(), options.drawStaticImagesAhead === true);
     this._store = new CanvasStore(initialModel(options.editor.deck), {
       normalize: (model) => normalize(model, this._decks(model)),
       changed: (previous, next) => this._changed(previous, next),
@@ -1699,6 +1706,7 @@ export class SlideCanvas {
     this._space.setText(undefined);
     this._documentGeneration++;
     this._connection = {};
+    this._outputImages.dispose();
     this._plugins?.dispose();
     this._pointer.onPointerCancel();
     for (const remove of this._removeListeners.splice(0)) remove();
@@ -1728,13 +1736,9 @@ export class SlideCanvas {
       editor: this.editor,
       deck: this.editor.drawingDeck(),
       images: this._images,
-      options: this._renderOptions(),
+      options: { ...this._renderOptions(), drawStaticImages: this._outputImages.draw },
       document: this._doc,
     };
-  }
-
-  private async _prepareDocument() {
-    return outputPreparedDocument(this._outputSource());
   }
 
   private async _inspectSlide(slideId = this._currentSlideId()) {
@@ -1919,7 +1923,12 @@ export class SlideCanvas {
 
   /** Listens to an Editor for as long as the canvas shows it. */
   private _connect(editor: Editor): () => void {
-    return editor.subscribe((event) => this._documentChanged(event));
+    const drawing = () => editor.drawingDeck();
+    this._outputImages.changed(drawing);
+    return editor.subscribe((event) => {
+      this._outputImages.changed(drawing);
+      this._documentChanged(event);
+    });
   }
 
   private _documentChanged(event: ChangeEvent): void {

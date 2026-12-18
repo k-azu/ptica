@@ -483,50 +483,6 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         result.inverse = [{ ...op, size: op.axis === "row" ? table.rows[index]!.height : table.columns[index]!.width }];
       return result;
     }
-    case "setCustomFallback": {
-      const loc = requireElement(deck, op.elementId);
-      const element = loc.element;
-      if (element.type !== "custom") throw new OperationError("invalid-target", "Specify a custom element.");
-      if ((op.fallback === null) !== (op.assetId === null))
-        throw new OperationError("invalid-fallback", "Supply the fallback image and asset together.");
-      if (
-        op.fallback &&
-        op.fallback.assetKey !== element.fallback?.assetKey &&
-        Object.hasOwn(element.references.assets, op.fallback.assetKey)
-      )
-        throw new OperationError("invalid-fallback", "The fallback image reference key conflicts with an existing reference.");
-      const assets = { ...element.references.assets };
-      if (element.fallback) delete assets[element.fallback.assetKey];
-      if (op.fallback && op.assetId) {
-        if (op.fallback.assetKey === "__proto__")
-          Object.defineProperty(assets, op.fallback.assetKey, {
-            value: op.assetId,
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          });
-        else assets[op.fallback.assetKey] = op.assetId;
-      }
-      const { fallback: previous, ...rest } = element;
-      const next = { ...rest, references: { ...rest.references, assets }, ...(op.fallback ? { fallback: op.fallback } : {}) };
-      changes.slides.push(deck.slides[loc.slideIndex]!.id);
-      changes.elements.push(element.id);
-      return {
-        deck: updateElement(deck, loc, () => next),
-        inverse: [
-          {
-            type: "setCustomFallback",
-            elementId: element.id,
-            fallback: previous ?? null,
-            assetId:
-              previous && Object.hasOwn(element.references.assets, previous.assetKey)
-                ? element.references.assets[previous.assetKey]!
-                : null,
-          },
-        ],
-        changes,
-      };
-    }
     case "setCustomData": {
       const loc = requireElement(deck, op.elementId);
       const element = loc.element;

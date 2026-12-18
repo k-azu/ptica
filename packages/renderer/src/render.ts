@@ -1,7 +1,6 @@
 // スライドを DOM / SVG で描く。描くだけで、編集の操作は持たない。
 import {
   type Color,
-  customFallbackImage,
   type ImageAsset,
   type JsonValue,
   type Line,
@@ -42,8 +41,11 @@ export interface RenderOptions {
   customRenderers?: CustomRendererRegistry;
   /** 閲覧時はtrue、編集時は内部操作中の要素だけtrueを返す。 */
   customInteractive?: boolean | ((elementId: string) => boolean);
-  /** 出力時は準備済みの静止画像を優先する。 */
-  staticCustom?: boolean;
+  /**
+   * Draws the static images that an output, such as a PDF or a PPTX, shows in place of custom elements. Without it, the
+   * output draws them on this page.
+   */
+  drawStaticImages?: import("./custom-static.ts").DrawStaticImages;
   onCustomRenderError?: (elementId: string, error: unknown) => void;
   onCustomRenderWarning?: (elementId: string, message: string) => void;
   /** 編集用の作業領域にスライド外の要素も表示する。出力・サムネイルの既定はfalse。 */
@@ -442,21 +444,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
   }
   switch (el.type) {
     case "custom": {
-      const fallback = customFallbackImage(el, ctx.deck);
       const definition = ctx.options.customRenderers?.get(el.extension);
-      if (fallback && (ctx.options.staticCustom || !definition || definition.version !== el.dataVersion)) {
-        const asset = ctx.deck.assets.find((asset) => asset.id === fallback.assetId)!;
-        const image = doc.createElement("img");
-        const url = ctx.options.resolveAssetUrl?.(asset);
-        if (url) {
-          image.src = url;
-          image.alt = el.description || el.name;
-          Object.assign(image.style, { width: "100%", height: "100%" });
-          wrapper.append(image);
-          wrapper.dataset.customFallback = "true";
-          break;
-        }
-      }
       let old = ctx.customInstances.get(el.id);
       try {
         if (!definition || definition.version !== el.dataVersion)

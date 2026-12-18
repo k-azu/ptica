@@ -1,19 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
-import { customElements, customFallbackImage, Editor } from "@ptica/extension-office/app-api";
+import { Editor } from "@ptica/extension-office/app-api";
 import { type DocumentData, loadDocument, storeOfficeDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   type Deck,
+  type Diagnostic,
   type ImageAsset,
   type Operation,
   OperationError,
   type Proposal,
-  validateDeck,
 } from "@ptica/extension-office/model";
-import { ExporterRegistry, exportPptx, importPptx } from "@ptica/extension-office/pptx";
-import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION } from "@ptica/extension-vega-lite";
+import { ExporterRegistry, importPptx } from "@ptica/extension-office/pptx";
+import type { PreparedCustomDocument } from "@ptica/extension-office/renderer";
 import {
   callHostTool,
   DocumentSession,
@@ -29,7 +29,7 @@ import { createDeckTools } from "@ptica/llm-tools";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
-import { documentExtensions, documentSdk, needsCustomSnapshot } from "./extensions.ts";
+import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
@@ -539,51 +539,34 @@ function createModel(document: SlideDocument): OpenDocument {
   return model;
 }
 /**
- * Draw the images that stand in for custom elements, such as Vega-Lite charts, in an exported file. The images are made
- * for each export and are not added to the document, so edits, undo and saving do not wait for them. The export uses
- * the given version of the document and its images, even if the document is edited while the view draws.
+ * Draw the static images of custom elements, such as Vega-Lite charts, in the view, since the extension host has no DOM.
+ * The images are made for each export and are not added to the document, so edits, undo and saving do not wait for them.
+ * The export uses the given version of the document and its images, even if the document is edited while the view draws.
  */
-async function prepareExportImages(
+async function drawInView(
   model: OpenDocument,
   deck: Deck,
-  documentImages: Readonly<Record<string, Uint8Array>>,
-): Promise<{ deck: Deck; images: Record<string, Uint8Array> }> {
-  const images: Record<string, Uint8Array> = Object.create(null);
-  const missing = customElements(deck).filter((element) => {
-    if (!needsCustomSnapshot(element, model.session.editor.extensions)) return false;
-    const image = customFallbackImage(element, deck);
-    return !(
-      image &&
-      documentImages[image.assetId] &&
-      (element.extension !== VEGA_LITE_ID || element.fallback?.renderer === VEGA_LITE_RENDER_REVISION)
-    );
-  });
-  if (!missing.length) return { deck, images };
+  images: Readonly<Record<string, Uint8Array>>,
+  ids: ReadonlySet<string>,
+): Promise<PreparedCustomDocument> {
   if (!model.panels.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
   const panel = viewPanel(model);
   // A chart can take seconds to draw, so the time limit grows with the number of charts.
   const response = (await requestView(
     model,
     "prepare_custom",
-    { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(documentImages) },
+    { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(images), ids: [...ids] },
     panel,
-    VIEW_TIMEOUT_MS * missing.length,
-  )) as { deck: Deck; images: Record<string, number[]> };
-  const errors = validateDeck(response.deck).filter((diagnostic) => diagnostic.severity === "error");
-  if (errors.length) throw new Error("The view returned an invalid document.");
+    VIEW_TIMEOUT_MS * ids.size,
+  )) as { deck: Deck; images: Record<string, unknown>; diagnostics: Diagnostic[] };
+  const prepared: Record<string, Uint8Array> = Object.assign(Object.create(null), images);
   for (const asset of response.deck.assets) {
-    if (deck.assets.some((entry) => entry.id === asset.id)) continue;
+    if (Object.hasOwn(prepared, asset.id)) continue;
     const bytes = response.images[asset.id];
-    if (
-      !Array.isArray(bytes) ||
-      !bytes.length ||
-      bytes.length > 32 * 1024 * 1024 ||
-      bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)
-    )
-      throw new Error("Invalid fallback image data.");
-    images[asset.id] = new Uint8Array(bytes);
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 32 * 1024 * 1024) throw new Error("Invalid static image data.");
+    prepared[asset.id] = bytes;
   }
-  return { deck: response.deck, images };
+  return { deck: response.deck, images: prepared, diagnostics: Array.isArray(response.diagnostics) ? response.diagnostics : [] };
 }
 function imagesFor(model: OpenDocument, deck: Deck): Record<string, Uint8Array> {
   return Object.fromEntries(
@@ -911,13 +894,17 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   let result: { data: Uint8Array; diagnostics: readonly unknown[] };
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.
-    const deck = model.session.editor.deck;
     const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
-    const prepared = await prepareExportImages(model, deck, images);
-    result = exportPptx(model.session.editor.drawingDeck(prepared.deck), {
-      extensions: model.session.editor.extensions,
-      resolveAsset: (asset) => prepared.images[asset.id] ?? images[asset.id]!,
-    });
+    const { sdk } = model.session;
+    // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
+    result = await sdk.exportPptx(
+      sdk.storeDocument(model.session.editor.deck, { validate: false }),
+      images,
+      {},
+      {
+        drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
+      },
+    );
   } else {
     result = { data: encodeArchive({ deck: model.session.editor.deck, images: model.images }), diagnostics: [] };
   }

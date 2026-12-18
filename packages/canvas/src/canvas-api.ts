@@ -17,8 +17,8 @@ import type {
   TextTarget,
 } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
-import type { RenderOptions } from "@ptica/renderer/adapter";
-import type { outputPreparedDocument, outputSlideInspection, PrintOptions } from "./canvas-output.ts";
+import type { DrawStaticImages, RenderOptions } from "@ptica/renderer/adapter";
+import type { outputSlideInspection, PrintOptions } from "./canvas-output.ts";
 
 /** A range of cells in a table, from the anchor cell to the focus cell. */
 export interface CanvasCellRange {
@@ -185,6 +185,9 @@ export interface CanvasOutputApi {
   inspectSlide(slideId?: string): ReturnType<typeof outputSlideInspection>;
   /** Selects the elements that inspectSlide finds on the shown slide and names them on the status line. */
   showInspection(): void;
-  /** The document with the measured text layout, ready to save. */
-  prepareDocument(): ReturnType<typeof outputPreparedDocument>;
+  /**
+   * Draws the static images of custom elements as the outputs of the canvas do, with the images drawn ahead. An export
+   * that the canvas does not make, such as a PPTX, passes it as RenderOptions.drawStaticImages.
+   */
+  drawStaticImages: DrawStaticImages;
 }

@@ -20,12 +20,11 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
     // Edits and saving do not make images of charts. Exporting a PPTX draws them.
     const assertSavedWithoutImage = async (chart: CustomElement) => {
-      const saved = (await readSaved()).deck.slides
-        .flatMap((slide) => slide.elements)
-        .find((element): element is CustomElement => element.id === chart.id);
+      const { deck } = await readSaved();
+      const saved = deck.slides.flatMap((slide) => slide.elements).find((element): element is CustomElement => element.id === chart.id);
       assert.ok(saved);
       assert.deepEqual(saved.data, chart.data);
-      assert.equal(saved.fallback, undefined, "Saving writes the chart without an image of it.");
+      assert.ok(!deck.assets.some((asset) => asset.id.startsWith("snapshot-")), "Saving writes the chart without an image of it.");
     };
     // The PPTX has a picture with the chart's name that shows a drawn PNG.
     const exportsChartImage = async (name: string, chart: CustomElement) => {
@@ -147,7 +146,6 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       );
     const firstGraph = (await graph())!;
     assert.ok(firstGraph);
-    assert.equal(firstGraph.fallback, undefined, "Adding a chart does not wait for an image of it.");
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"] [data-vega-ready="true"]`).waitFor();
     // Moving a chart reaches the document, and one undo moves it back. The move once waited for
     // an image of the chart and did not reach the text within a minute.
@@ -182,7 +180,6 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       await new Promise((resolve) => setTimeout(resolve, 100));
     const savedStateGraph = (await graph())!;
     assert.equal((savedStateGraph.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value, 40);
-    assert.equal(savedStateGraph.fallback, undefined);
     await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), changedGraph, "One undo restores the chart state saved in the view.");

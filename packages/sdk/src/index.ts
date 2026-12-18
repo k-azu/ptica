@@ -183,12 +183,10 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       if (invalid) throw new Error(invalid.message);
       const view = resolve(deck);
       const writers = [...(exportProfile.writers ?? []), ...(options.graphicFrameWriters ?? [])];
+      // An element without a renderer is prepared too, which reports that this host cannot draw it.
       const needsImage = (el: ReturnType<typeof customElements>[number]) => {
-        const renderer = renderers.get(el.extension),
-          model = models.definition(el.extension);
+        const model = models.definition(el.extension);
         return (
-          renderer?.version === el.dataVersion &&
-          renderer.static &&
           !(model?.version === el.dataVersion && model.toNative) &&
           !writers.some((writer) => writer.extension === el.extension && writer.dataVersion === el.dataVersion)
         );
@@ -199,7 +197,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
           .map((el) => el.id),
       );
       const prepared = ids.size
-        ? await prepareCustomAssetSelection(view, images, renderOptions(render), "export", ids)
+        ? await prepareCustomAssetSelection(view, images, renderOptions(render), ids)
         : { deck: view, images, diagnostics: [] };
       const result = writePptx(
         prepared.deck,

@@ -40,18 +40,12 @@ export function prepareCustomAssetSelection(
   deck: Deck,
   images: Record<string, Uint8Array>,
   options: RenderOptions,
-  purpose: "document" | "export",
   ids?: ReadonlySet<string>,
 ) {
-  return prepareSelection(deck, images, officeOptions(options), purpose, ids);
+  return prepareSelection(deck, images, officeOptions(options), ids);
 }
-export function prepareCustomAssets(
-  deck: Deck,
-  images: Record<string, Uint8Array>,
-  options: RenderOptions = {},
-  purpose: "document" | "export" = "document",
-) {
-  return prepareCustomAssetSelection(deck, images, options, purpose);
+export function prepareCustomAssets(deck: Deck, images: Record<string, Uint8Array>, options: RenderOptions = {}) {
+  return prepareCustomAssetSelection(deck, images, options);
 }
 
 export { renderChart } from "@ptica/extension-chart/renderer";

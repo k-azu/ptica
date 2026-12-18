@@ -56,6 +56,7 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/ooxml/basic": "app",
   "@ptica/ooxml/chart": "extension",
   "@ptica/renderer/adapter": "extension",
+  "@ptica/renderer/engine": "internal",
   "@ptica/renderer/basic": "app",
   "@ptica/editor-ui/office": "app",
   "@ptica/extension-office/canvas": "app",

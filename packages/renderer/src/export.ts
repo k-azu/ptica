@@ -79,12 +79,11 @@ export async function prepareStaticRender(deck: Deck, options: RenderOptions, se
     }
   };
   for (const slide of slides) visit([...masterGraphics(deck, slide), ...slide.elements]);
-  const prepared = await prepareCustomAssetSelection(deck, {}, options, "export", ids);
+  const prepared = await prepareCustomAssetSelection(deck, {}, options, ids);
   deck = prepared.deck;
   const originalResolver = options.resolveAssetUrl;
   options = {
     ...options,
-    staticCustom: true,
     customInteractive: false,
     resolveAssetUrl: (asset) => {
       const bytes = prepared.images[asset.id];

@@ -15,7 +15,6 @@ export const drawingPropertyChecks: DrawingCheck = {
   setSlideProps: (op) => op.props.background !== undefined,
   setDeckProps: (op) => op.props.masters !== undefined || op.props.masterLayouts !== undefined,
   setMetadata: () => false,
-  setCustomFallback: () => false,
   setCustomData: () => false,
   insertTableAxis: () => false,
   deleteTableAxis: () => false,

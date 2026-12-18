@@ -1165,53 +1165,6 @@ it("独自データと位置・削除・復元のランダム列を全Undo/Redo�
   expect(editor.deck).toEqual(final);
 });
 
-it("代替画像を含むランダムな独自要素編集列をUndo/Redoで復元する", async () => {
-  const { createDeck, createSlide, createFrame, customRenderSource, locateElement } = await import("./index.ts");
-  const source = createDeck();
-  const element: import("./schema.ts").CustomElement = {
-    type: "custom",
-    id: "custom",
-    name: "独自",
-    role: "none",
-    description: "",
-    frame: createFrame(0, 0, 1000000, 1000000),
-    extension: "test:random-fallback",
-    dataVersion: 1,
-    data: {},
-    references: { assets: {}, elements: {} },
-  };
-  source.slides.push(createSlide("slide", [element]));
-  source.assets.push({ id: "picture", kind: "image", mimeType: "image/png", uri: "asset:picture", pixelWidth: 1, pixelHeight: 1 });
-  const editor = new Editor(source);
-  const initial = editor.deck;
-  let seed = 74321;
-  for (let i = 0; i < 80; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const el = locateElement(editor.deck, "custom")!.element as import("./schema.ts").CustomElement;
-    const operation: Operation =
-      seed % 3 === 0
-        ? { type: "setCustomFallback", elementId: el.id, assetId: null, fallback: null }
-        : seed % 3 === 1
-          ? {
-              type: "setCustomFallback",
-              elementId: el.id,
-              assetId: "picture",
-              fallback: { assetKey: "preview", renderer: "1", source: customRenderSource(el, editor.deck, "1") },
-            }
-          : {
-              type: "setElementProps",
-              elementId: el.id,
-              props: { frame: { ...el.frame, cx: el.frame.cx + (seed % 1000), x: seed % 1000 } },
-            };
-    expect(editor.transact({ operations: [operation] }).ok).toBe(true);
-  }
-  const final = editor.deck;
-  while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);
-  expect(editor.deck).toEqual(initial);
-  while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
-  expect(editor.deck).toEqual(final);
-});
-
 it("メタデータと本文・表構造・削除復元のランダム操作列を全Undo/Redoする", () => {
   for (let seed = 1; seed <= 4; seed++) {
     const source = sampleDeck();

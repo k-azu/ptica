@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { loadDocument } from "../../../packages/document/src/index.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -108,14 +107,18 @@ test("vega-lite-nearest-check", async ({ context }) => {
       await page.evaluate(() => window.playground.canvas.undo());
       await page.evaluate(() => window.playground.canvas.redo());
     } else assert.deepEqual(saved, before, "ホバーは固定保存しない");
-    const bytes = new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.saveAsync())));
+    const bytes = new Uint8Array(await page.evaluate(() => Array.from(window.playground.save())));
     const archive = loadDocument(bytes);
     const graph = archive.deck.slides.flatMap((s) => s.elements).find((e) => e.id === "nearest")!;
-    assert.ok(graph.type === "custom" && graph.fallback);
-    const pptx = exportPptx(archive.deck, { resolveAsset: (asset) => archive.images[asset.id]! });
-    assert.ok(pptx.data.length > 1000);
+    // Saving keeps the chart without an image of it, and an export draws it.
+    assert.equal(graph.type, "custom");
+    assert.ok(!archive.deck.assets.some((asset) => asset.id.startsWith("snapshot-")));
+    const download = page.waitForEvent("download");
+    await page.evaluate(() => window.playground.downloadPptx());
+    const pptx = readFileSync((await (await download).path())!);
+    assert.ok(pptx.length > 1000);
     writeFileSync(`out/vega-nearest-${kind}.ptica`, bytes);
-    writeFileSync(`out/vega-nearest-${kind}.pptx`, pptx.data);
+    writeFileSync(`out/vega-nearest-${kind}.pptx`, pptx);
     await page.evaluate(async (bytes) => {
       const p = window.playground;
       await p.open(new Uint8Array(bytes));

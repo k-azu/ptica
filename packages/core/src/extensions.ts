@@ -1,7 +1,6 @@
 import type { TSchema } from "typebox";
 import { applyOperation, type Changes, OperationError } from "./apply.ts";
 import { checkValue, coreValidation, type ModelValidation } from "./check-schemas.ts";
-import { customFallbackImage } from "./custom-fallback.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement } from "./drawing-view.ts";
 import type { EditorOptions, TransactionCheck } from "./editor.ts";
@@ -515,10 +514,6 @@ export class ExtensionRegistry {
         if (definition?.version === el.dataVersion && (!checkValue(definition.schema, el.data) || definition.validate?.(el.data).length))
           throw new OperationError("invalid-custom-export", `Invalid custom element data: ${el.id}`);
         if (keepCustom(el)) return [el];
-        if (!definition?.toNative || el.dataVersion !== definition.version) {
-          const image = customFallbackImage(el, source);
-          if (image) return [image];
-        }
         if (!definition?.toNative || el.dataVersion !== definition.version || !checkValue(definition.schema, el.data))
           throw new OperationError(
             "unsupported-custom-export",

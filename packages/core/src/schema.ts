@@ -515,12 +515,10 @@ const tableFields = {
 } as const;
 export const TableElement = object({ ...tableFields, cells: Type.Array(TableCell, { minItems: 1, maxItems: 10000 }) });
 
-export const CustomFallback = object({ assetKey: Type.String(), source: Type.String(), renderer: Type.String() });
 export const CustomElement = object({
   type: Type.Literal("custom"),
   ...elementBase,
   frame: Frame,
-  fallback: Type.Optional(CustomFallback),
   /** 回転・反転を表現できない出力先を持つ独自要素の枠。 */
   frameConstraint: Type.Optional(Type.Literal("axisAligned")),
   extension: Id,

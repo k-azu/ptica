@@ -5,12 +5,14 @@ import { type Deck, type Editor, type ImageAsset, inspectSlide, type TextBody, t
 import type { ImageStore } from "@ptica/document";
 import {
   createPrintDocument,
+  type DrawStaticImages,
   exportPdf,
-  prepareCustomAssets,
+  prepareCustomAssetSelection,
   printDeck,
   type RenderOptions,
   renderSlidePng,
 } from "@ptica/renderer/adapter";
+import { StaticImageCache } from "@ptica/renderer/engine";
 
 /** What an output starts with. */
 export interface OutputSource {
@@ -20,6 +22,48 @@ export interface OutputSource {
   readonly images: ImageStore;
   readonly options: RenderOptions;
   readonly document: Document;
+}
+
+// Drawing ahead waits for a second without edits, so that it does not start after each key.
+const DRAW_AHEAD_DELAY_MS = 1000;
+
+/**
+ * The static images of custom elements that the outputs of a canvas show, such as charts in a PDF or a PPTX. When it
+ * draws ahead, it keeps the images and draws the ones that edits need while the user pauses, so that an output draws
+ * only the elements changed since.
+ */
+export class OutputImages {
+  readonly #options: () => RenderOptions;
+  readonly #cache: StaticImageCache | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #filling: AbortController | undefined;
+
+  constructor(options: () => RenderOptions, ahead: boolean) {
+    this.#options = options;
+    this.#cache = ahead ? new StaticImageCache() : undefined;
+  }
+
+  readonly draw: DrawStaticImages = (deck, images, ids) =>
+    this.#cache
+      ? this.#cache.draw(deck, images, this.#options(), ids)
+      : prepareCustomAssetSelection(deck, { ...images }, this.#options(), ids);
+
+  /** The document changed: draw ahead once it stays the same for a while. */
+  changed(deck: () => Deck): void {
+    const cache = this.#cache;
+    if (!cache) return;
+    this.dispose();
+    const filling = new AbortController();
+    this.#filling = filling;
+    this.#timer = setTimeout(() => {
+      cache.fill(deck(), this.#options(), filling.signal).catch((error) => console.error("Cannot draw the static images ahead.", error));
+    }, DRAW_AHEAD_DELAY_MS);
+  }
+
+  dispose(): void {
+    clearTimeout(this.#timer);
+    this.#filling?.abort();
+  }
 }
 
 export interface PrintOptions {
@@ -57,13 +101,6 @@ export function outputPrint(source: OutputSource, options: PrintOptions): Promis
 
 export function outputSlidePng(source: OutputSource, slideId: string, width: number): Promise<Uint8Array> {
   return renderSlidePng(source.deck, slideId, { ...source.options, document: source.document, width, resolveAssetUrl: standalone(source) });
-}
-
-/** The document with the assets of its custom elements prepared, stored the way its editor stores documents. */
-export async function outputPreparedDocument(source: OutputSource) {
-  const { editor } = source;
-  const prepared = await prepareCustomAssets(source.deck, source.images, source.options);
-  return editor.drawing ? { ...prepared, deck: editor.drawing.store(prepared.deck) } : prepared;
 }
 
 /** Measures the text and the elements of a slide once the fonts are loaded. The version is the one measured. */

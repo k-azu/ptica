@@ -63,7 +63,7 @@ it("Office の星形を基本ホストで開いて移動し、保存後に Offic
   expect(
     basic.canvas.execute([{ type: "setElementProps", elementId: shape.id, props: { frame: { ...shape.frame, x: 45000 } } }], "移動"),
   ).toBe(true);
-  await office.open(await basic.saveAsync());
+  await office.open(basic.save());
   expect(office.canvas.editor.drawingDeck().slides[0]!.elements[0]).toMatchObject({ geometry: "star5", frame: { x: 45000 } });
 });
 
