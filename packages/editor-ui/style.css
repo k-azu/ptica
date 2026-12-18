@@ -499,6 +499,16 @@ body {
 .ptica-editor[data-slides-collapsed="true"] .pg-slide-markers {
   display: flex;
 }
+/* Markers that do not fit fade out at the ends past which more slides follow. */
+.pg-slide-markers[data-overflow="start"] {
+  mask-image: linear-gradient(transparent, #000 40px);
+}
+.pg-slide-markers[data-overflow="end"] {
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+.pg-slide-markers[data-overflow="both"] {
+  mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
 .ptica-editor .pg-slide-marker {
   flex: 0 0 12px;
   width: 32px;

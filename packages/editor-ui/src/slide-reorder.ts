@@ -37,6 +37,10 @@ export class SlideReorder {
       ...this.#list.querySelectorAll<HTMLElement>(this.#section ? ".pg-section-header[data-section-id]" : ".pg-thumb[data-slide-id]"),
     ];
   }
+  /** Whether a slide or section is being dragged. */
+  get dragging(): boolean {
+    return this.#id !== undefined;
+  }
   #all() {
     return [...this.#list.querySelectorAll<HTMLElement>(".pg-thumb, .pg-section-header")];
   }

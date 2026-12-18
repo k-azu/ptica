@@ -10,7 +10,7 @@ import {
   createTextBox,
   createTextRun,
 } from "../../../packages/extension-office/src/model.ts";
-import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { hoverSlideSidebar, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1400, height: 900 } });
@@ -161,6 +161,68 @@ test("閉じた一覧でも全件を生成・更新し、展開とスクロー�
   expect(await page.locator('.pg-thumb[data-slide-id="slide-0"] .cx-text').evaluate((node, first) => node === first, first)).toBe(true);
   await page.evaluate(() => window.playground.canvas.selectSlide(19));
   expect(await last.innerHTML()).toBe(await page.locator(".pg-canvas .cx-text").innerHTML());
+});
+
+test("scroll-check: the slide list opens at the current slide and follows moves to other slides", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = Array.from({ length: 40 }, (_, i) => createSlide(`follow-${i}`));
+  await page.evaluate((deck) => {
+    window.playground.replaceDocument(deck, {});
+    window.playground.canvas.selectSlide(30);
+  }, deck);
+  const list = page.locator(".pg-slides");
+  // Where a thumbnail lies in the visible height of the list: 0 is its top edge and 1 its bottom edge.
+  const place = (id: string) =>
+    list.evaluate((node, id) => {
+      const bounds = node.getBoundingClientRect();
+      const thumb = node.querySelector(`.pg-thumb[data-slide-id="${id}"]`)!.getBoundingClientRect();
+      return { top: (thumb.top - bounds.top) / node.clientHeight, bottom: (thumb.bottom - bounds.top) / node.clientHeight };
+    }, id);
+  const centered = async (id: string) => {
+    const { top, bottom } = await place(id);
+    return top > 0.2 && bottom < 0.8;
+  };
+  const scrollTop = () => list.evaluate((node) => node.scrollTop);
+  const toTop = () => list.evaluate((node) => (node.scrollTop = 0));
+
+  await hoverSlideSidebar(page, page.locator(".pg-slide-markers"));
+  await expect.poll(() => centered("follow-30"), { message: "the list opens with the current slide in its middle" }).toBe(true);
+  await pinSlideSidebar(page);
+  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
+  assert.ok(await centered("follow-30"), "pinning keeps the current slide in view");
+
+  await toTop();
+  assert.ok((await place("follow-30")).top > 1);
+  await page.locator(".pg-canvas").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => centered("follow-31"), { message: "a slide far from the shown part comes to the middle" }).toBe(true);
+  for (const id of ["follow-32", "follow-33", "follow-34", "follow-35"]) {
+    const before = await scrollTop();
+    await page.keyboard.press("PageDown");
+    await expect.poll(async () => (await place(id)).bottom <= 1, { message: `${id} comes into view` }).toBe(true);
+    assert.ok((await place(id)).top >= 0);
+    assert.ok((await scrollTop()) - before < 140, "moving to the next slide scrolls the list by at most one thumbnail");
+  }
+  assert.ok((await place("follow-35")).bottom > 0.95, "the next slide stays at the edge the list scrolls toward");
+
+  await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
+  await toTop();
+  const stage = (await page.locator(".pg-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(() => page.evaluate(() => window.playground.canvas.state.slideIndex)).toBe(36);
+  await expect.poll(() => centered("follow-36"), { message: "moving by the wheel also shows the slide" }).toBe(true);
+
+  await toTop();
+  const version = await page.evaluate(() => {
+    const canvas = window.playground.canvas;
+    canvas.execute([{ type: "setSlideProps", slideId: "follow-36", props: { notes: "edited" } }], "notes");
+    return canvas.editor.version;
+  });
+  assert.ok(version > 0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await scrollTop(), 0, "editing the current slide keeps the position the user scrolled to");
 });
 
 test("ドックの高さ変更をスクロール余白に反映し、文書の再描画では高さを読み直さない", async ({ page }) => {

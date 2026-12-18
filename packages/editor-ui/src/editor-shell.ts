@@ -129,6 +129,7 @@ export class EditorShell {
       this.#setPeek(true);
     };
     this.slideMarkers.onkeydown = this.#markerKeys;
+    this.slideMarkers.addEventListener("scroll", () => this.#markOverflow(), { passive: true });
     this.slidePanel = el("aside", "pg-slide-panel");
     this.slidePanel.setAttribute("aria-label", "スライド一覧");
     this.slidePanel.id = `pg-slides-${crypto.randomUUID()}`;
@@ -217,6 +218,9 @@ export class EditorShell {
               this.#dockHeight = height;
               onDockResize?.();
             }
+          } else if (entry.target === this.slideMarkers) {
+            // The markers were hidden while the list was pinned, and the current slide may have changed meanwhile.
+            this.#scrollCurrentMarker();
           } else {
             if (first && entry.contentRect.width > 0) {
               first = false;
@@ -228,7 +232,10 @@ export class EditorShell {
         }
       });
       this.#observer.observe(root);
-      if (!designOnly) this.#observer.observe(this.dock, { box: "border-box" });
+      if (!designOnly) {
+        this.#observer.observe(this.dock, { box: "border-box" });
+        this.#observer.observe(this.slideMarkers);
+      }
     }
   }
   collapseSlides(): void {
@@ -267,13 +274,14 @@ export class EditorShell {
     this.#selectSlide = select;
     const ids = new Set(slides.map((slide) => slide.id));
     let restoreFocus = false;
+    let changed = false;
     for (const [id, marker] of this.#markers) {
       if (ids.has(id)) continue;
       restoreFocus ||= marker.button === this.#doc.activeElement;
       marker.button.remove();
       this.#markers.delete(id);
+      changed = true;
     }
-    let changed = false;
     slides.forEach((slide, index) => {
       let marker = this.#markers.get(slide.id);
       if (!marker) {
@@ -306,14 +314,26 @@ export class EditorShell {
   #focusMarker(): void {
     (this.slideMarkers.querySelector<HTMLElement>('[aria-current="true"]') ?? this.slideMarkers).focus({ preventScroll: true });
   }
+  /**
+   * When the markers do not fit, keep the current one in the middle. Kept at the edge it moved toward, it looked as if
+   * the selection stopped there, since the markers scrolling past are all alike.
+   */
   #scrollCurrentMarker(): void {
     const current = this.slideMarkers.querySelector<HTMLElement>('[aria-current="true"]');
     const height = this.slideMarkers.clientHeight;
-    if (!current || !height) return;
-    const top = current.offsetTop,
-      bottom = top + current.offsetHeight;
-    if (top < this.slideMarkers.scrollTop) this.slideMarkers.scrollTop = top;
-    else if (bottom > this.slideMarkers.scrollTop + height) this.slideMarkers.scrollTop = bottom - height;
+    if (!height) return;
+    if (current) this.slideMarkers.scrollTop = current.offsetTop + current.offsetHeight / 2 - height / 2;
+    this.#markOverflow();
+  }
+  /** Fade the ends past which more markers are scrolled out of view. */
+  #markOverflow(): void {
+    const nav = this.slideMarkers;
+    const start = nav.scrollTop > 1,
+      end = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 1;
+    const overflow = start && end ? "both" : start ? "start" : end ? "end" : undefined;
+    if (nav.dataset.overflow === overflow) return;
+    if (overflow) nav.dataset.overflow = overflow;
+    else delete nav.dataset.overflow;
   }
   #markerKeys = (event: KeyboardEvent): void => {
     if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;

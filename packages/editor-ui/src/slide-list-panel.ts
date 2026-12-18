@@ -28,6 +28,8 @@ import type { StandardEditorOptions } from "./standard-editor.ts";
 const THUMB_WIDTH = 160;
 /** How long one idle callback may spend drawing thumbnails for the first time. Input waits no longer than this. */
 const FIRST_DRAW_SLICE_MS = 8;
+/** Space left between the current slide and the edge of the list when the list scrolls to show it. */
+const REVEAL_MARGIN = 8;
 
 /** スライド一覧が標準UIから受け取るもの。 */
 export interface SlideListPanelHost {
@@ -89,6 +91,16 @@ export class SlideListPanel {
       },
     );
     this.element.addEventListener("contextmenu", this._onSlideListContextMenu);
+    // The list loses its scroll position while it is closed. It opens with the current slide in view.
+    const Observer = this._doc.defaultView?.ResizeObserver;
+    this._resize = Observer
+      ? new Observer((entries) => {
+          const open = (entries.at(-1)?.contentRect.height ?? 0) > 0;
+          if (open && !this._open) this._revealCurrent();
+          this._open = open;
+        })
+      : undefined;
+    this._resize?.observe(this.element);
   }
 
   /** 進行中のドラッグを止める。 */
@@ -100,6 +112,9 @@ export class SlideListPanel {
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     clearTimeout(this._thumbTimer);
     this._stopFirstDraws();
+    this._resize?.disconnect();
+    if (this._revealFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._revealFrame);
+    this._revealFrame = undefined;
     this.element.removeEventListener("contextmenu", this._onSlideListContextMenu);
     this._slideReorder.dispose();
     this._menu.dispose();
@@ -126,6 +141,14 @@ export class SlideListPanel {
   private _undrawn = new Set<string>();
   private _cancelIdle: (() => void) | undefined;
   private _visibility: IntersectionObserver | undefined;
+  /**
+   * The current slide as the list last showed it. The list follows only a move to another slide, so that editing the
+   * current slide does not take away a position the user scrolled to.
+   */
+  private _current: string | undefined;
+  private _revealFrame: number | undefined;
+  private readonly _resize: ResizeObserver | undefined;
+  private _open = false;
 
   reset({ preserveView, imagesChanged }: { preserveView: boolean; imagesChanged: boolean }): void {
     if (preserveView) {
@@ -431,6 +454,52 @@ export class SlideListPanel {
     if (updateContent) for (const id of this._thumbs.keys()) this._thumbQueue.add(id);
     this._scheduleThumbnails();
     this._scheduleFirstDraws();
+    const current = deck.slides[shown.slideIndex]?.id;
+    if (current !== this._current) {
+      this._current = current;
+      this._scheduleReveal();
+    }
+  }
+
+  /**
+   * Bring the current slide into view in the next frame, where the layout of the new slide is read only once. A closed
+   * list reads no layout: it shows the current slide when it opens.
+   */
+  private _scheduleReveal(): void {
+    const view = this._doc.defaultView;
+    if (!this._open || !view?.requestAnimationFrame || this._revealFrame !== undefined) return;
+    this._revealFrame = view.requestAnimationFrame(() => {
+      this._revealFrame = undefined;
+      // Dragging selects the dragged slide. The list keeps its place under the pointer.
+      if (!this._slideReorder.dragging) this._revealCurrent();
+    });
+  }
+
+  /**
+   * Scroll the open list just enough to show the current slide when it is next to the shown part, as when moving one
+   * slide at a time, and put it in the middle when it is farther away. A slide in a collapsed section shows its section.
+   */
+  private _revealCurrent(): void {
+    const list = this.element,
+      height = list.clientHeight;
+    const thumb = this._thumbs.get(this._current ?? "")?.button;
+    const target = thumb?.hidden ? this._sectionHeaders.get(thumb.dataset.sectionId ?? "") : thumb;
+    if (!target || !height) return;
+    const bounds = target.getBoundingClientRect();
+    const top = bounds.top - list.getBoundingClientRect().top - list.clientTop + list.scrollTop,
+      bottom = top + bounds.height;
+    const start = list.scrollTop,
+      end = start + height;
+    if (top >= start && bottom <= end) return;
+    const near = top < end + bounds.height && bottom > start - bounds.height;
+    list.scrollTop =
+      bounds.height + 2 * REVEAL_MARGIN > height
+        ? top - REVEAL_MARGIN
+        : !near
+          ? (top + bottom - height) / 2
+          : top < start
+            ? top - REVEAL_MARGIN
+            : bottom + REVEAL_MARGIN - height;
   }
 
   private _scheduleThumbnails(): void {

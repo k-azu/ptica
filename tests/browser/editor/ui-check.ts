@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import type { StandardEditor } from "../../../packages/editor-ui/src/index.ts";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "../../../packages/extension-office/src/model.ts";
@@ -396,6 +397,78 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
   await page.setViewportSize({ width: 420, height: 600 });
   const compact = (await nav.boundingBox())!;
   assert.ok(compact.y >= 54 && compact.y + compact.height <= 572, "狭い画面でもマーカーがキャンバスに収まる");
+  await page.close();
+});
+
+test("ui-check: markers that do not fit keep the current slide in the middle and fade where more slides follow", async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto(serverURL("playground"));
+  const load = (count: number) => {
+    const deck = createEmptyDeck();
+    deck.slides = Array.from({ length: count }, (_, i) => createSlide(`fade-${i}`));
+    return page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  };
+  const select = (index: number) => page.evaluate((index) => window.playground.canvas.selectSlide(index), index);
+  const nav = page.locator(".pg-slide-markers");
+  const panel = page.locator(".pg-slide-panel");
+  // Where the middle of the current marker lies in the visible height of the column, from 0 at its top to 1 at its bottom.
+  const markers = () =>
+    nav.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const current = node.querySelector('[aria-current="true"]')!.getBoundingClientRect();
+      return {
+        place: ((current.top + current.bottom) / 2 - bounds.top) / node.clientHeight,
+        offset: Math.abs((current.top + current.bottom) / 2 - (bounds.top + bounds.bottom) / 2),
+        overflow: node.dataset.overflow,
+        mask: getComputedStyle(node).maskImage,
+      };
+    });
+  await load(100);
+  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
+  await panel.waitFor({ state: "hidden" });
+  await select(0);
+  let state = await markers();
+  assert.equal(state.overflow, "end", "the first slide fades only the end below it");
+  assert.notEqual(state.mask, "none");
+  assert.ok(state.place < 0.1, "the first slide stays at the top");
+  await select(50);
+  state = await markers();
+  assert.equal(state.overflow, "both");
+  assert.ok(state.offset <= 1, "a slide in the middle of the deck stays in the middle of the column");
+  await select(51);
+  assert.ok((await markers()).offset <= 1, "moving one slide keeps the current marker in the middle");
+  await select(99);
+  state = await markers();
+  assert.equal(state.overflow, "start");
+  assert.ok(state.place > 0.9, "the last slide stays at the bottom");
+
+  await hoverSlideSidebar(page, nav);
+  await page.locator(".pg-slide-pin").click();
+  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
+  await select(60);
+  await page.locator(".pg-slide-pin").click();
+  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
+  await panel.waitFor({ state: "hidden" });
+  await expect
+    .poll(async () => (await markers()).offset <= 1, { message: "a slide chosen while pinned is centered after unpinning" })
+    .toBe(true);
+
+  // At the first slide the column does not scroll when the markers go, so no scroll event clears the fade.
+  await select(0);
+  assert.equal((await markers()).overflow, "end");
+  await page.evaluate(() => {
+    const canvas = window.playground.canvas;
+    canvas.execute(canvas.editor.deck.slides.map((slide) => ({ type: "deleteSlide", slideId: slide.id })));
+  });
+  assert.deepEqual(
+    await nav.evaluate((node) => [node.dataset.overflow, getComputedStyle(node).maskImage]),
+    [undefined, "none"],
+    "an empty deck shows its placeholder without fading",
+  );
+  await load(5);
+  state = await markers();
+  assert.equal(state.overflow, undefined, "markers that fit do not fade");
+  assert.equal(state.mask, "none");
   await page.close();
 });
 
