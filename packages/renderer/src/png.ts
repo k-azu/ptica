@@ -15,7 +15,10 @@ const workerSource = `onmessage = async ({ data: bitmap }) => {
   }
 };`;
 
-/** Workerで圧縮し、メインスレッドのアイドル待機を避ける。 */
+/**
+ * Encodes a canvas as PNG in a Worker. canvas.toBlob waits for the main thread to go idle, and a VS Code webview
+ * gives it none, so each image waits a second there.
+ */
 export async function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   const win = canvas.ownerDocument.defaultView;
   if (win?.Worker && win.OffscreenCanvas && win.createImageBitmap) {

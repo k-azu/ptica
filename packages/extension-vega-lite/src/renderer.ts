@@ -1,5 +1,6 @@
 import type { CustomElement, JsonValue } from "@ptica/core";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
+import { encodePng } from "@ptica/renderer/adapter";
 import { loader, logger, parse, View } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
 import { compile, type TopLevelSpec } from "vega-lite";
@@ -154,10 +155,7 @@ export const vegaLiteRenderer: CustomRenderer = {
           // 描いた解像度のまま整数の位置へ置き、再標本化でぼかさない。
           g.drawImage(plot, Math.round(p.x * ratio), Math.round(p.y * ratio), plot.width, plot.height);
         }
-        const blob = await new Promise<Blob>((resolve, reject) =>
-          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Cannot render chart as PNG."))), "image/png"),
-        );
-        return { data: new Uint8Array(await blob.arrayBuffer()), pixelWidth: canvas.width, pixelHeight: canvas.height };
+        return { data: await encodePng(canvas), pixelWidth: canvas.width, pixelHeight: canvas.height };
       } finally {
         view.finalize();
       }

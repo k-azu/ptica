@@ -93,7 +93,13 @@ describe("複合図の静止画像", () => {
             fillRect: (...rect: number[]) => filled.push({ style: g.fillStyle, rect }),
             drawImage: (_image: unknown, ...rect: number[]) => drawn.push(rect),
           };
-          return { width: 0, height: 0, getContext: () => g, toBlob: (callback: BlobCallback) => callback(new Blob([encoded])) };
+          return {
+            width: 0,
+            height: 0,
+            ownerDocument: doc,
+            getContext: () => g,
+            toBlob: (callback: BlobCallback) => callback(new Blob([encoded])),
+          };
         }) as typeof doc.createElement);
         // PNG符号化だけを置き換え、レイアウトの計算と寸法の測定はVegaの実装を使う。
         // 描いたキャンバスはVegaと同じく、図全体の寸法に解像度を掛けた整数の大きさにする。
@@ -128,7 +134,12 @@ describe("複合図の静止画像", () => {
     const ratios: number[] = [];
     vi.spyOn(View.prototype, "toCanvas").mockImplementation(async (ratio) => {
       ratios.push(ratio ?? 1);
-      return { width: 10, height: 10, toBlob: (callback: BlobCallback) => callback(new Blob([Uint8Array.of(1)])) } as HTMLCanvasElement;
+      return {
+        width: 10,
+        height: 10,
+        ownerDocument: doc,
+        toBlob: (callback: BlobCallback) => callback(new Blob([Uint8Array.of(1)])),
+      } as HTMLCanvasElement;
     });
     for (const spec of [heatmap, { data: heatmap.data, layer: [{ mark: "rect", encoding: heatmap.encoding }] }]) {
       const element = createVegaLite("chart", createFrame(0, 0, 874 * PT, 346 * PT), spec as Record<string, JsonValue>);

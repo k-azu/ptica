@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { loadDocument } from "@ptica/extension-office/document";
-import type { CustomElement, Slide } from "@ptica/extension-office/model";
-import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
+import { loadDocument, saveDocument } from "@ptica/extension-office/document";
+import { type CustomElement, createEmptyDeck, createFrame, createSlide, type Slide } from "@ptica/extension-office/model";
+import { createVegaLite, sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { unzipSync } from "fflate";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
+import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
@@ -298,7 +299,47 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   }
   await config.update("editorLayout", "standard", vscode.ConfigurationTarget.Workspace);
+  await checkChartExportTime(root, browser);
   console.log(
     "VSCode実機: 標準UI/Canvasで挿入ボタン非表示・LLM経由のKPI・Vega-Lite作成・プロパティ・提案・Undo/Redo・保存再読込・警告/nearestを含む図の反映・近傍ホバー・名前付き本文の直接編集とLLM変更・Exporter選択が合格",
   );
+}
+
+/**
+ * Exporting a PPTX draws every chart as an image in the webview. Each image once waited a second for the webview to
+ * go idle before it was encoded, so a deck of 171 charts took three minutes to export.
+ */
+async function checkChartExportTime(root: vscode.Uri, browser: Browser): Promise<void> {
+  const count = 10;
+  const deck = createEmptyDeck();
+  for (let i = 0; i < count; i++)
+    deck.slides.push(
+      createSlide(`charts-${i}`, [createVegaLite(`chart-${i}`, createFrame(731520, 1587500, 10728960, 4953000), sampleVegaLiteSpec)]),
+    );
+  const uri = vscode.Uri.joinPath(root, "slides/charts.ptica");
+  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+  await vscode.commands.executeCommand("vscode.open", uri);
+  let ready = false;
+  for (let i = 0; i < 100 && !ready; i++) {
+    for (const context of browser.contexts())
+      for (const page of context.pages())
+        for (const frame of page.frames())
+          if (
+            await frame
+              .locator('.pg-canvas [data-element-id="chart-0"] [data-vega-ready="true"]')
+              .count()
+              .catch(() => 0)
+          )
+            ready = true;
+    if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(ready, "The editor shows the first chart.");
+  const file = vscode.Uri.joinPath(root, "charts.pptx");
+  const start = performance.now();
+  await vscode.commands.executeCommand("ptica.exportPptx", file);
+  const elapsed = performance.now() - start;
+  const media = Object.keys(unzipSync(await vscode.workspace.fs.readFile(file))).filter((path) => /^ppt\/media\/[^/]+\.png$/.test(path));
+  assert.equal(media.length, count, "The PPTX has an image of each chart.");
+  timeBudget(`PPTX export of ${count} charts in VS Code`, elapsed, 5000);
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
 }

@@ -39,6 +39,7 @@ it("並び順が競合するlayerの警告を保持し、提案反映用の静�
   const encode = vi.spyOn(View.prototype, "toCanvas").mockResolvedValue({
     width: 1,
     height: 1,
+    ownerDocument: document,
     toBlob: (callback: BlobCallback) => callback(new Blob([png], { type: "image/png" })),
   } as HTMLCanvasElement);
   const warning = vi.fn(),
