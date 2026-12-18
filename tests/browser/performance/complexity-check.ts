@@ -10,7 +10,7 @@ import {
   createTextRun,
   points,
 } from "../../../packages/extension-office/src/model.ts";
-import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { closeSlideSidebar, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -138,6 +138,8 @@ test("complexity-check", async ({ context, browser }) => {
       const ui = window.playground;
       ui.replaceDocument(deck, {});
     }, deck);
+    // Count the work with the slide list closed, as before documents opened with it pinned.
+    await closeSlideSidebar(page);
     // 最後の要素の本文を編集する。描き直しが先頭からの走査に頼っていれば、要素数の差が回数に出る。
     const last = `s0e${count - 1}`;
     await page.evaluate((id) => {
@@ -242,7 +244,7 @@ test("complexity-check", async ({ context, browser }) => {
   page.on("pageerror", (error) => console.error(error));
   await page.goto(url);
   await page.locator(".pg-canvas .cx-slide").waitFor();
-  assert.equal(await page.locator(".pg-slide-panel").isVisible(), false, "既定では一覧を折り畳む");
+  await closeSlideSidebar(page);
   const small = await run(browser, page, 20);
   const large = await run(browser, page, 1000);
   const report = {

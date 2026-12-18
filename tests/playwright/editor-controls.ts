@@ -89,6 +89,20 @@ export async function pinSlideSidebar(page: Page): Promise<void> {
   await pin.click();
 }
 
+/** Unpins the slide list, which a wide editor opens pinned, and waits until the list closes. */
+export async function closeSlideSidebar(page: Page): Promise<void> {
+  const editor = page.locator(".ptica-editor").first();
+  const panel = editor.locator(":scope > .pg-slide-panel");
+  const pin = panel.locator(".pg-slide-pin");
+  if ((await pin.getAttribute("aria-pressed")) === "true") await pin.click();
+  // An unpinned list stays shown until the pointer leaves it.
+  if (await panel.isVisible()) {
+    const workspace = (await editor.locator(":scope > .pg-workspace").boundingBox())!;
+    await page.mouse.move(workspace.x + workspace.width / 2, workspace.y + workspace.height / 2);
+  }
+  await panel.waitFor({ state: "hidden" });
+}
+
 /** ホバーするとマーカー自身が一覧に覆われるため、実際の座標へカーソルを移して結果を待つ。 */
 export async function hoverSlideSidebar(page: Page, marker: Locator): Promise<void> {
   await marker.waitFor({ state: "visible" });

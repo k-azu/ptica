@@ -4,7 +4,7 @@ import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import type { StandardEditor } from "../../../packages/editor-ui/src/index.ts";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "../../../packages/extension-office/src/model.ts";
-import { hoverSlideSidebar } from "../../playwright/editor-controls.ts";
+import { closeSlideSidebar, hoverSlideSidebar } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -223,7 +223,8 @@ test("ui-check", async ({ context }) => {
   const marker = markers.locator("button").first();
   const slidePanel = page.getByRole("complementary", { name: "スライド一覧", exact: true });
   const workspace = page.getByRole("region", { name: "編集キャンバス", exact: true });
-  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "false", "初期状態は一覧を固定しない");
+  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "true", "A wide editor opens the slide list pinned.");
+  await closeSlideSidebar(page);
   await workspace.hover();
   await slidePanel.waitFor({ state: "hidden" });
   const wide = await workspace.boundingBox();
@@ -282,7 +283,8 @@ test("ui-check", async ({ context }) => {
   assert.deepEqual(await state(), unchanged, "一覧の表示切替で文書や履歴を変えない");
   for (const width of [900, 600, 420]) {
     await page.setViewportSize({ width, height: 800 });
-    if ((await slidesToggle.getAttribute("aria-pressed")) === "true") await slidesToggle.click();
+    // A window this narrow unpins the list, which would otherwise cover the slide and the menus.
+    await expect.poll(() => slidesToggle.getAttribute("aria-pressed"), { message: `the list unpins at ${width}px` }).toBe("false");
     await workspace.hover();
     await slidePanel.waitFor({ state: "hidden" });
     const inspectorToggle = page.getByRole("button", { name: "プロパティの表示切替", exact: true });
@@ -356,6 +358,7 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
     p.replaceDocument({ ...deck, slides }, {});
     p.canvas.selectSlide(99);
   });
+  await closeSlideSidebar(page);
   const pin = page.locator(".pg-slide-pin");
   const panel = page.locator(".pg-slide-panel");
   const nav = page.locator(".pg-slide-markers");
@@ -403,10 +406,11 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
 test("ui-check: markers that do not fit keep the current slide in the middle and fade where more slides follow", async ({ context }) => {
   const page = await context.newPage();
   await page.goto(serverURL("playground"));
-  const load = (count: number) => {
+  const load = async (count: number) => {
     const deck = createEmptyDeck();
     deck.slides = Array.from({ length: count }, (_, i) => createSlide(`fade-${i}`));
-    return page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+    await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+    await closeSlideSidebar(page);
   };
   const select = (index: number) => page.evaluate((index) => window.playground.canvas.selectSlide(index), index);
   const nav = page.locator(".pg-slide-markers");
@@ -476,6 +480,7 @@ test("ルーラーと浮かぶマーカー・一時表示の一覧が重なら�
   const page = await context.newPage();
   await page.goto(serverURL("playground"));
   await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  await closeSlideSidebar(page);
   const panel = page.locator(".pg-slide-panel");
   const nav = page.locator(".pg-slide-markers");
   const workspace = page.locator(".pg-workspace");
@@ -491,6 +496,7 @@ test("ルーラーと浮かぶマーカー・一時表示の一覧が重なら�
       );
       p.canvas.selectSlide(0);
     }, count);
+    await closeSlideSidebar(page);
     for (const width of [1440, 420]) {
       await page.setViewportSize({ width, height: 600 });
       await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));

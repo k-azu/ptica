@@ -10,7 +10,7 @@ import {
   createTextBox,
   createTextRun,
 } from "../../../packages/extension-office/src/model.ts";
-import { hoverSlideSidebar, pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { closeSlideSidebar, hoverSlideSidebar, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1400, height: 900 } });
@@ -141,6 +141,7 @@ test("閉じた一覧でも全件を生成・更新し、展開とスクロー�
     ]),
   );
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  await closeSlideSidebar(page);
   // Thumbnails are drawn in idle time after opening, even with the list closed, and kept from then on.
   await expect(page.locator(".pg-slide-panel")).toBeHidden();
   await expect(page.locator(".pg-thumb .cx-text")).toHaveCount(20);
@@ -163,7 +164,9 @@ test("閉じた一覧でも全件を生成・更新し、展開とスクロー�
   expect(await last.innerHTML()).toBe(await page.locator(".pg-canvas .cx-text").innerHTML());
 });
 
-test("scroll-check: the slide list opens at the current slide and follows moves to other slides", async ({ page }) => {
+test("scroll-check: the slide list scrolls the current slide in at the edge it scrolls toward, and opens where it was left", async ({
+  page,
+}) => {
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = Array.from({ length: 40 }, (_, i) => createSlide(`follow-${i}`));
@@ -179,32 +182,38 @@ test("scroll-check: the slide list opens at the current slide and follows moves 
       const thumb = node.querySelector(`.pg-thumb[data-slide-id="${id}"]`)!.getBoundingClientRect();
       return { top: (thumb.top - bounds.top) / node.clientHeight, bottom: (thumb.bottom - bounds.top) / node.clientHeight };
     }, id);
-  const centered = async (id: string) => {
+  const atBottom = async (id: string) => {
     const { top, bottom } = await place(id);
-    return top > 0.2 && bottom < 0.8;
+    return top >= 0 && bottom <= 1 && bottom > 0.95;
+  };
+  const atTop = async (id: string) => {
+    const { top, bottom } = await place(id);
+    return top >= 0 && bottom <= 1 && top < 0.05;
   };
   const scrollTop = () => list.evaluate((node) => node.scrollTop);
   const toTop = () => list.evaluate((node) => (node.scrollTop = 0));
+  const select = (index: number) => page.evaluate((index) => window.playground.canvas.selectSlide(index), index);
+  const frames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
-  await hoverSlideSidebar(page, page.locator(".pg-slide-markers"));
-  await expect.poll(() => centered("follow-30"), { message: "the list opens with the current slide in its middle" }).toBe(true);
-  await pinSlideSidebar(page);
-  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
-  assert.ok(await centered("follow-30"), "pinning keeps the current slide in view");
-
+  await expect.poll(() => atBottom("follow-30"), { message: "a slide below the shown part comes in at the bottom edge" }).toBe(true);
   await toTop();
-  assert.ok((await place("follow-30")).top > 1);
   await page.locator(".pg-canvas").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("PageDown");
-  await expect.poll(() => centered("follow-31"), { message: "a slide far from the shown part comes to the middle" }).toBe(true);
+  await expect
+    .poll(() => atBottom("follow-31"), { message: "a slide far below the shown part also comes in at the bottom edge" })
+    .toBe(true);
   for (const id of ["follow-32", "follow-33", "follow-34", "follow-35"]) {
     const before = await scrollTop();
     await page.keyboard.press("PageDown");
     await expect.poll(async () => (await place(id)).bottom <= 1, { message: `${id} comes into view` }).toBe(true);
-    assert.ok((await place(id)).top >= 0);
     assert.ok((await scrollTop()) - before < 140, "moving to the next slide scrolls the list by at most one thumbnail");
   }
-  assert.ok((await place("follow-35")).bottom > 0.95, "the next slide stays at the edge the list scrolls toward");
+  assert.ok(await atBottom("follow-35"), "the next slide stays at the edge the list scrolls toward");
+  await list.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  await select(10);
+  await expect.poll(() => atTop("follow-10"), { message: "a slide above the shown part comes in at the top edge" }).toBe(true);
+  await select(35);
+  await expect.poll(() => atBottom("follow-35")).toBe(true);
 
   await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
   await toTop();
@@ -212,16 +221,36 @@ test("scroll-check: the slide list opens at the current slide and follows moves 
   await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
   await page.mouse.wheel(0, 120);
   await expect.poll(() => page.evaluate(() => window.playground.canvas.state.slideIndex)).toBe(36);
-  await expect.poll(() => centered("follow-36"), { message: "moving by the wheel also shows the slide" }).toBe(true);
+  await expect.poll(() => atBottom("follow-36"), { message: "moving by the wheel also scrolls the slide in at the edge" }).toBe(true);
+
+  // Opening at the place the list was left differs from scrolling in from the top, which would put follow-20 at the bottom.
+  await select(20);
+  await expect.poll(() => atTop("follow-20"), { message: "a slide above the shown part comes in at the top edge" }).toBe(true);
+  await frames();
+  const left = await scrollTop();
+  const markers = page.locator(".pg-slide-markers");
+  await closeSlideSidebar(page);
+  await hoverSlideSidebar(page, markers);
+  await expect.poll(scrollTop, { message: "the list opens where it was left" }).toBeCloseTo(left, 0);
+  await closeSlideSidebar(page);
+  await select(21);
+  await hoverSlideSidebar(page, markers);
+  await expect
+    .poll(scrollTop, { message: "a slide moved to while the list was closed and still in view keeps the place" })
+    .toBeCloseTo(left, 0);
+  await closeSlideSidebar(page);
+  await select(5);
+  await hoverSlideSidebar(page, markers);
+  await expect.poll(() => atTop("follow-5"), { message: "a slide above the place the list was left comes in at the top edge" }).toBe(true);
 
   await toTop();
   const version = await page.evaluate(() => {
     const canvas = window.playground.canvas;
-    canvas.execute([{ type: "setSlideProps", slideId: "follow-36", props: { notes: "edited" } }], "notes");
+    canvas.execute([{ type: "setSlideProps", slideId: "follow-5", props: { notes: "edited" } }], "notes");
     return canvas.editor.version;
   });
   assert.ok(version > 0);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await frames();
   assert.equal(await scrollTop(), 0, "editing the current slide keeps the position the user scrolled to");
 });
 

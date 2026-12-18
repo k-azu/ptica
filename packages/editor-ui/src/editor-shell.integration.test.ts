@@ -3,8 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditorShell } from "./editor-shell.ts";
 
 let shell: EditorShell, root: HTMLElement, toggle: HTMLButtonElement, marker: HTMLButtonElement;
+const viewport = (width: number) =>
+  (window as unknown as { happyDOM: { setViewport(size: object): void } }).happyDOM.setViewport({ width, height: 768 });
 beforeEach(() => {
   vi.useFakeTimers();
+  // A narrow window opens the list closed, which the hover and touch tests start from.
+  viewport(800);
   root = document.createElement("div");
   root.className = "ptica-editor";
   document.body.append(root);
@@ -16,6 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   shell.dispose();
+  viewport(1024);
   vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.replaceChildren();
@@ -187,9 +192,35 @@ it("スライドが0枚でもキーボードで一覧を開ける", () => {
   expect(peek()).toBe(true);
 });
 
-it("初期表示は画面幅にかかわらず一覧を閉じる", () => {
+it("opens the list pinned beside the slide, and closed where a pinned list would cover the slide", () => {
   expect(root.dataset.slidesCollapsed).toBe("true");
   expect(peek()).toBe(false);
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
   expect(toggle.getAttribute("aria-label")).toBe("一覧を固定");
+  viewport(901);
+  for (const designOnly of [false, true]) {
+    const wideRoot = document.createElement("div");
+    document.body.append(wideRoot);
+    const wide = new EditorShell(wideRoot, "資料", designOnly);
+    const pin = wide.slidePanel.querySelector(".pg-slide-pin")!;
+    expect(wideRoot.dataset.slidesCollapsed).toBe(String(designOnly));
+    expect(pin.getAttribute("aria-pressed")).toBe(String(!designOnly));
+    expect(pin.getAttribute("aria-label")).toBe(designOnly ? "一覧を固定" : "一覧の固定を解除");
+    wide.dispose();
+  }
+});
+
+it("narrowing the window unpins the list, and widening it again leaves the list closed", () => {
+  viewport(1280);
+  const wideRoot = document.createElement("div");
+  document.body.append(wideRoot);
+  const wide = new EditorShell(wideRoot, "資料");
+  wideRoot.append(wide.header, wide.slidePanel, wide.workspace, wide.inspector);
+  expect(wideRoot.dataset.slidesCollapsed).toBe("false");
+  viewport(800);
+  expect(wideRoot.dataset.slidesCollapsed).toBe("true");
+  expect(wideRoot.dataset.slidesPeek).toBeUndefined();
+  viewport(1280);
+  expect(wideRoot.dataset.slidesCollapsed).toBe("true");
+  wide.dispose();
 });

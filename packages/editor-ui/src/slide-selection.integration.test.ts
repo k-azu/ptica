@@ -277,16 +277,17 @@ it("浮かぶマーカーで表示スライドを切り替え、追加とUndoに
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
-it("別文書を開くと一覧を閉じ、同じ文書のホスト更新では固定表示を保つ", () => {
+it("opening another document pins the list again, and a host update keeps the list as the user left it", () => {
   const deck = setup();
   const root = document.querySelector<HTMLElement>(".pg-slide-panel")!.parentElement!;
   const pin = root.querySelector<HTMLButtonElement>(".pg-slide-pin")!;
+  expect(root.dataset.slidesCollapsed).toBe("false");
   pin.click();
-  expect(root.dataset.slidesCollapsed).toBe("false");
-  ui.replaceDocument(deck, {}, { preserveView: true });
-  expect(root.dataset.slidesCollapsed).toBe("false");
-  ui.replaceDocument(deck, {});
   expect(root.dataset.slidesCollapsed).toBe("true");
+  ui.replaceDocument(deck, {}, { preserveView: true });
+  expect(root.dataset.slidesCollapsed).toBe("true");
+  ui.replaceDocument(deck, {});
+  expect(root.dataset.slidesCollapsed).toBe("false");
   expect(root.dataset.slidesPeek).toBeUndefined();
 });
 

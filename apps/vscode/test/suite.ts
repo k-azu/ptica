@@ -419,10 +419,12 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   };
   const savedNotes = async (uri: vscode.Uri) =>
     loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides.map((slide) => slide.notes);
-  await frame.locator(".pg-slide-marker").first().focus();
-  await frame.page().keyboard.press("Enter");
-  await frame.locator(".pg-slide-pin").click();
+  assert.equal(await frame.locator(".pg-slide-pin").getAttribute("aria-pressed"), "true", "A wide editor opens the slide list pinned.");
   await frame.locator(".pg-thumb").nth(1).click();
+  // Leave the list unpinned, unlike a newly opened document.
+  await frame.locator(".pg-slide-pin").click();
+  await frame.page().keyboard.press("Escape");
+  await frame.locator(".pg-slide-panel").waitFor({ state: "hidden" });
   await frame.getByLabel("表示倍率", { exact: true }).selectOption("1.5");
   await frame.locator('.pg-canvas [data-element-id="rename-shape"]').first().click();
   await showNotes();
@@ -441,7 +443,11 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     "改名後は先頭スライドから開く",
   );
   assert.equal(await frame.locator(".pg-selection").count(), 0, "図形の選択を復元しない");
-  assert.equal(await frame.locator("#app").getAttribute("data-slides-collapsed"), "true", "一覧の固定を復元しない");
+  assert.equal(
+    await frame.locator("#app").getAttribute("data-slides-collapsed"),
+    "false",
+    "Renaming opens the list pinned, as a new document does, instead of restoring it.",
+  );
   await frame.locator(".pg-slide-marker").first().focus();
   await frame.page().keyboard.press("Enter");
   await frame.locator('.pg-thumb[data-slide-id="rename-second"]').click();

@@ -92,10 +92,16 @@ export class EditorShell {
   #peekHovered = false;
   #peekSuppressed = false;
   #draggingSlides = false;
+  readonly #designOnly: boolean;
+  /** Matches where style.css lays a pinned list over the slide and the menus. */
+  readonly #narrow: MediaQueryList | undefined;
   constructor(root: HTMLElement, title: string, designOnly = false, onDockResize?: () => void) {
     this.#root = root;
     this.#doc = root.ownerDocument;
-    root.dataset.slidesCollapsed = "true";
+    this.#designOnly = designOnly;
+    this.#narrow = this.#doc.defaultView?.matchMedia?.("(max-width: 900px)");
+    this.#narrow?.addEventListener("change", this.#narrowed);
+    root.dataset.slidesCollapsed = String(designOnly || this.#narrow?.matches === true);
     delete root.dataset.slidesPeek;
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = "") => {
       const node = this.#doc.createElement(tag);
@@ -238,14 +244,21 @@ export class EditorShell {
       }
     }
   }
-  collapseSlides(): void {
-    this.#root.dataset.slidesCollapsed = "true";
+  /** Shows the slide list as a newly opened document shows it: pinned, unless the window is narrow. */
+  resetSlides(): void {
+    this.#setSlidesCollapsed(this.#designOnly || this.#narrow?.matches === true);
+  }
+  #setSlidesCollapsed(collapsed: boolean): void {
+    this.#root.dataset.slidesCollapsed = String(collapsed);
     this.#peekSuppressed = false;
     this.#peekHovered = false;
     this.#keyboardPeek = false;
     this.#setPeek(false);
-    if (this.slidePanel.contains(this.#doc.activeElement)) this.#focusMarker();
+    if (collapsed && this.slidePanel.contains(this.#doc.activeElement)) this.#focusMarker();
   }
+  #narrowed = (event: MediaQueryListEvent): void => {
+    if (event.matches) this.#setSlidesCollapsed(true);
+  };
   private toggle(label: string, name: IconName, key: string): HTMLButtonElement {
     const button = this.#doc.createElement("button");
     button.type = "button";
@@ -538,5 +551,6 @@ export class EditorShell {
     this.#doc.removeEventListener("dragend", this.#peekDragEnd);
     this.#doc.removeEventListener("focusout", this.#peekFocusOut);
     this.#doc.defaultView?.removeEventListener("blur", this.#dismissPeek);
+    this.#narrow?.removeEventListener("change", this.#narrowed);
   }
 }

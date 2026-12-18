@@ -91,7 +91,7 @@ export class SlideListPanel {
       },
     );
     this.element.addEventListener("contextmenu", this._onSlideListContextMenu);
-    // The list loses its scroll position while it is closed. It opens with the current slide in view.
+    // A closed list does not follow the current slide. It opens where it was left, with the current slide in view.
     const Observer = this._doc.defaultView?.ResizeObserver;
     this._resize = Observer
       ? new Observer((entries) => {
@@ -161,7 +161,7 @@ export class SlideListPanel {
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     this._thumbs.clear();
     this.element?.replaceChildren();
-    this._host.shell.collapseSlides();
+    this._host.shell.resetSlides();
   }
 
   focus(): void {
@@ -476,8 +476,8 @@ export class SlideListPanel {
   }
 
   /**
-   * Scroll the open list just enough to show the current slide when it is next to the shown part, as when moving one
-   * slide at a time, and put it in the middle when it is farther away. A slide in a collapsed section shows its section.
+   * Scroll the open list just enough to show the current slide, which comes in at the edge the list scrolls toward, as
+   * in thumbnail lists that follow a page. A slide in a collapsed section shows its section.
    */
   private _revealCurrent(): void {
     const list = this.element,
@@ -491,15 +491,7 @@ export class SlideListPanel {
     const start = list.scrollTop,
       end = start + height;
     if (top >= start && bottom <= end) return;
-    const near = top < end + bounds.height && bottom > start - bounds.height;
-    list.scrollTop =
-      bounds.height + 2 * REVEAL_MARGIN > height
-        ? top - REVEAL_MARGIN
-        : !near
-          ? (top + bottom - height) / 2
-          : top < start
-            ? top - REVEAL_MARGIN
-            : bottom + REVEAL_MARGIN - height;
+    list.scrollTop = top < start || bounds.height + 2 * REVEAL_MARGIN > height ? top - REVEAL_MARGIN : bottom + REVEAL_MARGIN - height;
   }
 
   private _scheduleThumbnails(): void {
