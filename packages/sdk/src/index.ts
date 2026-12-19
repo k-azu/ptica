@@ -2,7 +2,8 @@ import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSetting
 import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import type { ExportOptions, ImportDiagnostic, ImportOptions } from "@ptica/ooxml";
-import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
+import { type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
+import { basicDrawing } from "@ptica/ooxml/engine";
 import { CustomRendererRegistry, type RenderOptions, renderSlide } from "@ptica/renderer";
 import { prepareCustomAssetSelection } from "@ptica/renderer/adapter";
 

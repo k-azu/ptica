@@ -8,8 +8,8 @@
   "exports": {
     ".": "./src/basic.ts",
     "./chart": "./src/chart-api.ts",
-    "./basic": "./src/basic.ts",
-    "./adapter": "./src/adapter.ts"
+    "./adapter": "./src/adapter.ts",
+    "./engine": "./src/engine.ts"
   },
   "publishConfig": {
     "exports": {
@@ -21,13 +21,13 @@
         "types": "./dist/chart-api.d.ts",
         "default": "./dist/chart-api.js"
       },
-      "./basic": {
-        "types": "./dist/basic.d.ts",
-        "default": "./dist/basic.js"
-      },
       "./adapter": {
         "types": "./dist/adapter.d.ts",
         "default": "./dist/adapter.js"
+      },
+      "./engine": {
+        "types": "./dist/engine.d.ts",
+        "default": "./dist/engine.js"
       }
     }
   },
