@@ -1077,12 +1077,12 @@ export class SlideCanvas {
 
   /**
    * Inserts a custom element on the shown slide, as insertElement does, and selects it. The definition's create builds it
-   * from input, in the frame that insertionFrame gives for the slide size and the definition's aspect ratio. Invalid input
-   * shows on the status line.
+   * from input, in the frame that insertionFrame gives for the slide size and the definition's aspect ratio and default
+   * width. Invalid input shows on the status line.
    */
   insertCustomElement(extension: string, input: unknown, label = "要素の挿入"): void {
     const { extensions, deck } = this.editor;
-    const frame = insertionFrame(deck.slideSize, extensions.creationAspectRatio(extension));
+    const frame = insertionFrame(deck.slideSize, extensions.definition(extension)?.create);
     const id = `element-${crypto.randomUUID()}`;
     this._insertElement(() => extensions.createElement(extension, id, input, frame), label, this._model.slideId);
   }

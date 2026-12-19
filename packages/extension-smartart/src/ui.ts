@@ -48,7 +48,7 @@ const smartArtUi: EditorUiExtension = {
       title: "3項目のベン図を挿入し、データ欄で項目と書式を編集します",
       available: ({ canvas }) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
       run({ canvas }) {
-        const frame = insertionFrame(canvas.editor.deck.slideSize, 1);
+        const frame = insertionFrame(canvas.editor.deck.slideSize, { aspectRatio: 1 });
         canvas.insertElement(createVennDiagram(`smartart-${crypto.randomUUID()}`, frame), "SmartArtのベン図を挿入");
       },
     },

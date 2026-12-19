@@ -122,19 +122,32 @@ export interface CustomElementDefinition<S extends TSchema = TSchema, I extends 
  * Creating a custom element. The registry sets the common fields (type, ID, frame, extension, version), and the extension
  * returns only the content.
  */
-export interface CustomElementCreation<I extends TSchema = TSchema, D = JsonValue> {
+export type CustomElementCreation<I extends TSchema = TSchema, D = JsonValue> = CreationSize & {
   /** The description shown to the LLM. */
   description: string;
   /** The shape of the input. The registry checks the input against it before calling build. */
   schema: I;
-  /** The aspect ratio (width ÷ height) used when a placement leaves out the height. Without it, the height is required. */
-  aspectRatio?: number;
   /**
    * Builds the content from the input and the frame. The values are frozen. Make it a pure function that returns the
    * same result for the same input.
    */
   build(input: Static<I>, context: { frame: Frame }): CustomElementContent<D>;
-}
+};
+/**
+ * The size of a new custom element. A default width needs an aspect ratio, which gives the height. insertionFrame uses
+ * both for an element inserted without a frame.
+ */
+export type CreationSize =
+  | { aspectRatio?: never; defaultWidth?: never }
+  | {
+      /** The aspect ratio (width ÷ height) used when a placement leaves out the height. Without it, the height is required. */
+      aspectRatio: number;
+      /**
+       * The width in EMU of an element inserted without a frame, such as from a toolbar. Without it, the element takes
+       * the largest frame of its aspect ratio that fits the slide inset by a tenth on each side.
+       */
+      defaultWidth?: number;
+    };
 export interface CustomElementContent<D = JsonValue> {
   data: D;
   name?: string;
@@ -230,6 +243,11 @@ export class ExtensionRegistry {
       const create = definition.create;
       if (create && create.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
         throw new Error(`The creation aspect ratio must be positive: ${definition.id}`);
+      if (
+        create?.defaultWidth !== undefined &&
+        (create.aspectRatio === undefined || !Number.isSafeInteger(create.defaultWidth) || create.defaultWidth <= 0)
+      )
+        throw new Error(`The creation default width must be a positive integer EMU with an aspect ratio: ${definition.id}`);
       add(
         this.#elements,
         definition.id,

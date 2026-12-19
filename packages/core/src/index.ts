@@ -62,6 +62,7 @@ export {
   type TextBodyLocation,
 } from "./element-traits.ts";
 export {
+  type CreationSize,
   type CustomElementContent,
   type CustomElementCreation,
   type CustomElementDefinition,

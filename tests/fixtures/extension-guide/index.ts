@@ -1,6 +1,6 @@
 // The progress bar extension of docs/extensions.md. tests/extension-guide.integration.test.ts checks that the guide quotes
 // this file and runs it.
-import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun } from "@ptica/core";
+import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun, points } from "@ptica/core";
 import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
@@ -25,6 +25,7 @@ export const progressElement = defineCustomElement({
     description: "Progress bar with { label, percent, color }. percent is 0 to 100. color is six uppercase hexadecimal digits.",
     schema: ProgressData,
     aspectRatio: 4,
+    defaultWidth: points(320),
     build: (input) => ({ data: input, name: input.label }),
   },
   toNative(element, { allocateId }) {

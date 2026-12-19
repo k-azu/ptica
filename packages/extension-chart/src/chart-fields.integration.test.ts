@@ -38,7 +38,12 @@ it("inserts a chart of the chosen kind through create at its aspect ratio, addin
   const deck = ui.canvas.editor.deck;
   const [chart] = deck.slides.flatMap((slide) => slide.elements) as ChartElement[];
   expect(deck.slides).toHaveLength(1);
-  expect(chart).toMatchObject({ extension: CHART_ID, name: "グラフ", frame: insertionFrame(deck.slideSize, 1.6), data: { kind: "line" } });
+  expect(chart).toMatchObject({
+    extension: CHART_ID,
+    name: "グラフ",
+    frame: insertionFrame(deck.slideSize, { aspectRatio: 1.6 }),
+    data: { kind: "line" },
+  });
   expect(ui.canvas.state.selection).toEqual([chart!.id]);
 });
 

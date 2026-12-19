@@ -90,7 +90,7 @@ A custom element stores its content in `data`. Describe `data` with a TypeBox sc
 
 ```ts
 // src/index.ts
-import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun } from "@ptica/core";
+import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun, points } from "@ptica/core";
 import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
@@ -122,6 +122,7 @@ export const progressElement = defineCustomElement({
     description: "Progress bar with { label, percent, color }. percent is 0 to 100. color is six uppercase hexadecimal digits.",
     schema: ProgressData,
     aspectRatio: 4,
+    defaultWidth: points(320),
     build: (input) => ({ data: input, name: input.label }),
   },
   toNative(element, { allocateId }) {
@@ -147,8 +148,8 @@ The members do the following:
 
 - `id` and `version` identify the element type and the format of its data. Documents store both. An ID has letters, digits, and the characters `.`, `_`, `:` and `-`. Prefix it with your organization, as in `acme:progress`.
 - `create` builds a new element from input and a frame. The registry sets the common fields (type, ID, frame, extension, and version), and `build` returns only the content. Every insertion of the element calls `build`, so the extension needs no command to insert it:
-  - The standard editor and canvas plugins call `canvas.insertCustomElement(id, input)`. The canvas places the element in the largest frame of `aspectRatio` that fits inside the slide, 10% in from each edge. Without `aspectRatio`, the element fills that area.
-  - AI assistants read `description` and `schema` through the `get_extensions` tool and insert the element with the `addContent` and `composeSlide` edits. Write `description` for a language model. When a placement leaves out the height, the tools take it from `aspectRatio`.
+  - The standard editor and canvas plugins call `canvas.insertCustomElement(id, input)`. The canvas centers the element on the slide at `defaultWidth`, in EMU, and the height that `aspectRatio` gives. When that frame does not fit inside the slide 10% in from each edge, the canvas shrinks it to fit and keeps the ratio. Without `defaultWidth`, the element takes the largest frame of `aspectRatio` that fits that area. Without `aspectRatio`, it fills that area. `defaultWidth` needs `aspectRatio`.
+  - AI assistants read `description` and `schema` through the `get_extensions` tool and insert the element with the `addContent` and `composeSlide` edits. Write `description` for a language model. These edits always give the width. When a placement leaves out the height, the tools take it from `aspectRatio`.
   - A host without a canvas calls `editor.extensions.createElement(id, elementId, input, frame)` and inserts the result with an `insertElement` operation.
 - `toNative` converts the element to built-in elements for the PPTX export. The element's frame is in EMU from the top left of the slide. Give each new element an ID from `allocateId`.
 

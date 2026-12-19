@@ -4,11 +4,13 @@ import { type CanvasChange, SlideCanvas } from "@ptica/canvas";
 import {
   type CustomElement,
   createEmptyDeck,
+  createFrame,
   createSlide,
   defineCustomElement,
   Editor,
   ExtensionRegistry,
   insertionFrame,
+  points,
 } from "@ptica/core/app-api";
 import Type from "typebox";
 import { afterEach, expect, it } from "vitest";
@@ -28,6 +30,12 @@ const extensions = () =>
         version: 1,
         schema: Label,
         create: { description: "Label without a ratio", schema: Label, build: (input) => ({ data: input }) },
+      }),
+      defineCustomElement({
+        id: "test:card",
+        version: 1,
+        schema: Label,
+        create: { description: "Card", schema: Label, aspectRatio: 2, defaultWidth: points(300), build: (input) => ({ data: input }) },
       }),
     ],
   });
@@ -58,7 +66,7 @@ it("builds the element with create at the definition's aspect ratio on the shown
   canvas.insertCustomElement("test:label", { text: "Hello" }, "Insert a label");
   const [element] = editor.deck.slides[1]!.elements as CustomElement[];
   expect(element).toMatchObject({ extension: "test:label", name: "Hello", data: { text: "Hello" } });
-  expect(element!.frame).toEqual(insertionFrame(editor.deck.slideSize, 4));
+  expect(element!.frame).toEqual(insertionFrame(editor.deck.slideSize, { aspectRatio: 4 }));
   expect(editor.deck.slides[0]!.elements).toEqual([]);
   expect(canvas.state.selection).toEqual([element!.id]);
   expect(changes).toHaveLength(1);
@@ -70,6 +78,12 @@ it("fills the inset area of the slide when the definition has no aspect ratio", 
   const { editor, canvas } = mount();
   canvas.insertCustomElement("test:free", { text: "Free" });
   expect(editor.deck.slides[0]!.elements[0]!.frame).toEqual(insertionFrame(editor.deck.slideSize));
+});
+
+it("inserts the element at the definition's default width, centered on the slide", () => {
+  const { editor, canvas } = mount();
+  canvas.insertCustomElement("test:card", { text: "Card" });
+  expect(editor.deck.slides[0]!.elements[0]!.frame).toEqual(createFrame(points(330), points(195), points(300), points(150)));
 });
 
 it("adds the first slide of an empty document in the same undo step", () => {

@@ -20,6 +20,7 @@ import {
   type TextStyle,
   type Theme,
 } from "./drawing-view.ts";
+import type { CreationSize } from "./extensions.ts";
 import { childrenBounds } from "./geometry.ts";
 
 export { createFrame, degrees, EMU_PER_INCH, EMU_PER_POINT, inches, points } from "@ptica/drawingml";
@@ -73,14 +74,16 @@ export function createEmptyDeck(): Deck {
 }
 
 /**
- * The frame of an element inserted without a position: the slide inset by a tenth on each side. With an aspect ratio
- * (width ÷ height), the largest frame of that ratio, centered in the inset area.
+ * The frame of an element inserted without a position, centered on the slide: the default width at the aspect ratio
+ * (width ÷ height), shrunk to fit the slide inset by a tenth on each side. Without a default width, the largest frame of
+ * the ratio in that area, and without a ratio, the whole area.
  */
-export function insertionFrame(slideSize: Deck["slideSize"], aspectRatio?: number): Frame {
+export function insertionFrame(slideSize: Deck["slideSize"], size: CreationSize = {}): Frame {
+  const { aspectRatio, defaultWidth } = size;
   const width = slideSize.cx * 0.8;
   const height = slideSize.cy * 0.8;
-  const cx = aspectRatio === undefined ? width : Math.min(width, height * aspectRatio);
-  const cy = aspectRatio === undefined ? height : Math.min(height, width / aspectRatio);
+  const cx = aspectRatio === undefined ? width : Math.min(defaultWidth ?? width, width, height * aspectRatio);
+  const cy = aspectRatio === undefined ? height : cx / aspectRatio;
   return createFrame(Math.round((slideSize.cx - cx) / 2), Math.round((slideSize.cy - cy) / 2), Math.round(cx), Math.round(cy));
 }
 
