@@ -9,6 +9,7 @@ import {
   customElements,
   type DetachableKind,
   documentElementIds,
+  documentIds,
   isDetachable,
   mapElementReferences,
   mapElements,
@@ -508,13 +509,7 @@ export class ExtensionRegistry {
     convertElement: (element: Readonly<CustomElement>, run: () => SlideElement[]) => SlideElement[] = (_, run) => run(),
   ): { deck: Deck; diagnostics: Diagnostic[] } {
     const source = freezeSnapshot(copyJson(deck));
-    const used = new Set<string>();
-    const collect = (value: unknown): void => {
-      if (!value || typeof value !== "object") return;
-      if ("id" in value && typeof value.id === "string") used.add(value.id);
-      for (const [key, child] of Object.entries(value)) if (key !== "metadata") collect(child);
-    };
-    collect(source);
+    const used = documentIds(source);
     const allocateId = (hint: string) => {
       let n = 1;
       const prefix = hint.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100) || "native";

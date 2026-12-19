@@ -6,6 +6,7 @@ import {
   documentElementIds,
   type ElementReference,
   elementReferences,
+  forEachHeldId,
   isConnectionTarget,
   referenceResolves,
   supportsFlowLayout,
@@ -105,8 +106,10 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
   };
   // This runs for every element on the edited slide at each edit, so build paths only when reporting.
   const visit = (el: SlideElement, path: (string | number)[], siblings: SlideElement[]) => {
-    if (ids.has(el.id)) report("error", "duplicate-id", `Duplicate ID: ${el.id}`, [...path, "id"]);
-    ids.add(el.id);
+    forEachHeldId(el, (id, list, index) => {
+      if (ids.has(id)) report("error", "duplicate-id", `Duplicate ID: ${id}`, list ? [...path, list, index!, "id"] : [...path, "id"]);
+      ids.add(id);
+    });
     if (el.placeholder && (path.length !== 4 || el.type === "group"))
       report("error", "nested-placeholder", "Groups cannot contain placeholders.", path);
     const referenced = el.type === "shape" || el.type === "table" || el.type === "custom" ? referencedAssets(el) : [];
@@ -182,12 +185,7 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
         }
         break;
       case "table": {
-        for (const [i, row] of el.rows.entries()) checkId(row.id, [...path, "rows", i, "id"]);
-        for (const [i, column] of el.columns.entries()) checkId(column.id, [...path, "columns", i, "id"]);
-        for (const [i, cell] of el.cells.entries()) {
-          checkFill(cell.fill, [...path, "cells", i, "fill"]);
-          checkId(cell.id, [...path, "cells", i, "id"]);
-        }
+        for (const [i, cell] of el.cells.entries()) checkFill(cell.fill, [...path, "cells", i, "fill"]);
         const rows = el.rows.map((r) => r.height).length,
           columns = el.columns.map((c) => c.width).length;
         const occupied = new Set<number>();

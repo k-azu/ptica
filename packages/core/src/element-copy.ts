@@ -1,17 +1,11 @@
 import { OperationError } from "./apply.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
-import { isDetachable, mapElementReferences, mapElements, REFERENCE_KINDS } from "./element-traits.ts";
+import { documentIds, isDetachable, mapElementReferences, mapElements, REFERENCE_KINDS } from "./element-traits.ts";
 import { copyJson } from "./snapshot.ts";
-/** 複製したスライド・入れ子の要素・表セルには、文書全体で衝突しないIDを振る。 */
+/** Gives copied slides, the elements in them and the parts of copied tables IDs that no other ID in the document has (documentIds). */
 export function copier(deck: Deck, prefix = "") {
   const mapping = new Map<string, string>();
-  const used = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    if ("id" in value && typeof value.id === "string") used.add(value.id);
-    for (const [key, child] of Object.entries(value)) if (key !== "metadata") visit(child);
-  };
-  visit(deck);
+  const used = documentIds(deck);
   const id = (base: string) => {
     base = `${prefix}${base}`.slice(0, 100);
     let n = 1;

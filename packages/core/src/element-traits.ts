@@ -16,30 +16,54 @@ export function elementIds(element: SlideElement): string[] {
   return out;
 }
 
-/** 要素が持つすべてのID。グループの中の要素と、表の行・列・セルを含む。文書順（要素ごとに自身、子、行、列、セル）。 */
+/**
+ * Calls `visit` with each ID that an element holds itself, in document order: its own, then those of the rows, columns
+ * and cells of a table, with the list and the index of each. The children of a group hold their own.
+ */
+export function forEachHeldId(
+  element: SlideElement,
+  visit: (id: string, list?: "rows" | "columns" | "cells", index?: number) => void,
+): void {
+  visit(element.id);
+  if (element.type === "table")
+    for (const list of ["rows", "columns", "cells"] as const)
+      for (const [index, item] of element[list].entries()) visit(item.id, list, index);
+}
+
+/** All IDs an element holds, with those of the elements in a group, in document order (forEachHeldId, then the children). */
 export function ownedIds(element: SlideElement): string[] {
   const out: string[] = [];
   const visit = (el: SlideElement) => {
-    out.push(el.id);
+    forEachHeldId(el, (id) => out.push(id));
     if (el.type === "group") for (const child of el.children) visit(child);
-    if (el.type === "table") for (const items of [el.rows, el.columns, el.cells]) for (const item of items) out.push(item.id);
   };
   visit(element);
   return out;
 }
 
+/** Remembered for each frozen surface, so that adding or deleting a slide does not walk every other slide. */
+const surfaceIdSets = new WeakMap<object, ReadonlySet<string>>();
+
+/** The IDs of a master, layout or slide and of everything its elements hold (ownedIds). */
+export function surfaceIds(surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> {
+  const cached = surfaceIdSets.get(surface);
+  if (cached) return cached;
+  const ids = new Set<string>([surface.id]);
+  for (const el of surface.elements) for (const id of ownedIds(el)) ids.add(id);
+  if (isSnapshot(surface)) surfaceIdSets.set(surface, ids);
+  return ids;
+}
+
 /**
- * 文書全体で重複してはいけないID。意味の検査（semantics.ts の duplicate-id）と同じ範囲。
- * セクション・アセット・原本・レイアウト・スライドと、それらの中の要素・表の行・列・セル。新しいIDを採番するときに避ける。
+ * The IDs that must be unique across the document: those of the sections and assets, and surfaceIds of every master,
+ * layout and slide. New IDs avoid them. Validation (duplicate-id) and rebasing check the same IDs with forEachHeldId.
  */
 export function documentIds(deck: Deck): Set<string> {
   const ids = new Set<string>();
   for (const section of deck.sections ?? []) ids.add(section.id);
   for (const asset of deck.assets) ids.add(asset.id);
-  for (const surface of [...(deck.masters ?? []), ...(deck.masterLayouts ?? []), ...deck.slides]) {
-    ids.add(surface.id);
-    for (const element of surface.elements) for (const id of ownedIds(element)) ids.add(id);
-  }
+  for (const surface of [...(deck.masters ?? []), ...(deck.masterLayouts ?? []), ...deck.slides])
+    for (const id of surfaceIds(surface)) ids.add(id);
   return ids;
 }
 

@@ -1,6 +1,6 @@
 import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "../asset-references.ts";
 import type { Deck, FlowLayout, Slide, SlideElement } from "../drawing-view.ts";
-import { elementReferences, ownedIds } from "../element-traits.ts";
+import { elementReferences, forEachHeldId, ownedIds } from "../element-traits.ts";
 import type { ImageAsset } from "../schema.ts";
 import { sameJson } from "../snapshot.ts";
 
@@ -82,10 +82,8 @@ export function index(deck: Deck): Index {
     );
     for (const element of list) {
       const target = `element:${element.id}`;
-      claim(element.id, target);
+      forEachHeldId(element, (id) => claim(id, target));
       holders.set(target, { value: element, owner });
-      if (element.type === "table")
-        for (const items of [element.rows, element.columns, element.cells]) for (const item of items) claim(item.id, target);
       if (element.type === "group") visit(element.children, element.id);
     }
   };
