@@ -3,6 +3,7 @@
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
 import { type Deck, isElementVisible, isLineGeometry, locateElement, type SlideElement, visualBounds } from "@ptica/core/engine";
 import { createHandles, type ShapeAdjustments } from "@ptica/interaction";
+import type { ModeState } from "./canvas-state.ts";
 
 export interface OverlayInput {
   readonly doc: Document;
@@ -16,10 +17,8 @@ export interface OverlayInput {
   /** EMU per CSS px of the slide. */
   readonly scale: number;
   readonly zoom: number;
-  readonly cropId: string | null;
-  readonly vertexId: string | null;
-  /** The custom element that takes input. It shows no handles. */
-  readonly customId: string | null;
+  /** What the canvas is doing. A custom element that takes input shows no handles. */
+  readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
   /** The elements that a shown proposal changes, or null when no proposal is shown. A proposal shows no handles. */
   readonly changed: readonly string[] | null;
@@ -29,9 +28,14 @@ type HandledElement = Parameters<typeof createHandles>[1];
 const hasHandles = (element: SlideElement): element is HandledElement =>
   element.type === "table" || element.type === "image" || element.type === "shape" || element.type === "group" || element.type === "custom";
 
+/** The handles that an element shows in the mode: crop handles while it is cropped, vertex handles while its vertices are edited. */
+export function handleMode(mode: ModeState, elementId: string): "normal" | "crop" | "vertices" {
+  return (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === elementId ? mode.kind : "normal";
+}
+
 /** The nodes of the overlay for the state. */
 export function overlayNodes(input: OverlayInput): HTMLElement[] {
-  const { doc, deck, visible, parents, selection, scale } = input;
+  const { doc, deck, visible, parents, selection, scale, mode } = input;
   const frame = (className: string, bounds: { x: number; y: number; cx: number; cy: number }) => {
     const box = doc.createElement("div");
     box.className = className;
@@ -57,8 +61,8 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
     box.dataset.elementId = id;
     if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
     // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
-    if (input.changed === null && !parents.has(id) && input.customId !== id && hasHandles(selected)) {
-      const handles = createHandles(doc, selected, scale, input.cropId === id, input.zoom, input.vertexId === id, input.adjustments);
+    if (input.changed === null && !parents.has(id) && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
+      const handles = createHandles(doc, selected, { scale, zoom: input.zoom, mode: handleMode(mode, id), adjustments: input.adjustments });
       if (selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
       nodes.push(handles);
     }

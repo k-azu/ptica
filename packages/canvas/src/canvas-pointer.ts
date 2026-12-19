@@ -13,14 +13,18 @@ import {
 import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import type { TextEditing } from "@ptica/text-editor";
+import type { CanvasGesture } from "./canvas-api.ts";
+import { handleMode } from "./canvas-overlay.ts";
 import type { CanvasPreview, ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
-import type { CellRange } from "./canvas-state.ts";
+import type { CellRange, ModeState } from "./canvas-state.ts";
 import type { SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
 
+/** A move of elements. */
 interface Drag {
+  readonly kind: "move";
   pointerId: number;
   x: number;
   y: number;
@@ -61,9 +65,7 @@ export interface PointerHost {
   readonly previewId: string | null;
   readonly editing: TextEditing | null;
   readonly formatBrush: "once" | "sticky" | null;
-  readonly customInteractionId: string | null;
-  readonly cropId: string | null;
-  readonly vertexId: string | null;
+  readonly mode: ModeState;
   readonly selection: readonly string[];
   readonly cells: CellRange | null;
   select(ids: readonly string[]): void;
@@ -73,6 +75,8 @@ export interface PointerHost {
   hit(target: EventTarget | null): string | undefined;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
   dragGrid(): { gridSpacing?: number };
+  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
+  editable(): boolean;
   openLink(url: string): void;
   render(): void;
   /** Shows a message on the status line once the canvas has drawn the current change. */
@@ -81,10 +85,9 @@ export interface PointerHost {
   gestureChanged(): void;
 }
 
-/** The pointer gesture in progress: a move of elements, a drag of a handle, a marquee or a range of table cells. */
-export type PointerGesture = "move" | "resize" | "marquee" | "cells";
-
+/** A drag of a handle. */
 type HandleDrag = {
+  readonly kind: "resize";
   pointerId: number;
   id: string;
   session: DragSession;
@@ -92,57 +95,29 @@ type HandleDrag = {
   point?: { x: number; y: number };
   end?: "start" | "end";
 };
-type CellDrag = { pointerId: number; tableId: string; x: number; y: number };
-type Marquee = { pointerId: number; start: { x: number; y: number }; initial: readonly string[]; original: readonly string[] };
+/** A drag over a range of table cells. */
+type CellDrag = { readonly kind: "cells"; pointerId: number; tableId: string; x: number; y: number };
+/** A marquee that selects the elements it encloses. */
+type Marquee = {
+  readonly kind: "marquee";
+  pointerId: number;
+  start: { x: number; y: number };
+  initial: readonly string[];
+  original: readonly string[];
+};
+/** The pointer gesture in progress. There is one at a time: a gesture that starts replaces the one before. */
+type Gesture = Drag | HandleDrag | CellDrag | Marquee;
 
 export class CanvasPointer {
-  #drag: Drag | null = null;
-  #handleDrag: HandleDrag | null = null;
-  #cellDrag: CellDrag | null = null;
-  #marquee: Marquee | null = null;
-  get drag(): Drag | null {
-    return this.#drag;
+  #gesture: Gesture | null = null;
+  /** The kind of pointer gesture in progress. */
+  get gesture(): CanvasGesture | null {
+    return this.#gesture?.kind ?? null;
   }
-  set drag(value: Drag | null) {
-    this.#set(() => {
-      this.#drag = value;
-    });
-  }
-  get handleDrag(): HandleDrag | null {
-    return this.#handleDrag;
-  }
-  set handleDrag(value: HandleDrag | null) {
-    this.#set(() => {
-      this.#handleDrag = value;
-    });
-  }
-  get cellDrag(): CellDrag | null {
-    return this.#cellDrag;
-  }
-  set cellDrag(value: CellDrag | null) {
-    this.#set(() => {
-      this.#cellDrag = value;
-    });
-  }
-  get marquee(): Marquee | null {
-    return this.#marquee;
-  }
-  set marquee(value: Marquee | null) {
-    this.#set(() => {
-      this.#marquee = value;
-    });
-  }
-  get gesture(): PointerGesture | null {
-    if (this.#drag) return "move";
-    if (this.#handleDrag) return "resize";
-    if (this.#marquee) return "marquee";
-    if (this.#cellDrag) return "cells";
-    return null;
-  }
-  /** Changes a gesture and tells the host when the kind of gesture in progress changed. */
-  #set(change: () => void): void {
+  /** Starts, replaces or ends the gesture, and tells the host when the kind of gesture in progress changed. */
+  #setGesture(gesture: Gesture | null): void {
     const before = this.gesture;
-    change();
+    this.#gesture = gesture;
     if (this.gesture !== before) this._h.gestureChanged();
   }
   private readonly _c: SlideCanvas;
@@ -167,8 +142,9 @@ export class CanvasPointer {
 
   readonly onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 || this._h.previewId !== null) return;
-    if (this._h.customInteractionId) {
-      if (this._h.hit(e.target) === this._h.customInteractionId && !(e.target as Element).closest("[data-handle]")) return;
+    const { mode } = this._h;
+    if (mode.kind === "custom") {
+      if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
       this._c.exitMode("custom");
     }
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
@@ -184,7 +160,8 @@ export class CanvasPointer {
       ) {
         e.preventDefault();
         this._h.canvasElement.focus({ preventScroll: true });
-        this.handleDrag = {
+        const drag: HandleDrag = {
+          kind: "resize",
           pointerId: e.pointerId,
           id: element.id,
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
@@ -200,8 +177,9 @@ export class CanvasPointer {
             emuPerPixel: this._h.emuPerPx() / this._h.zoom,
           }),
         };
+        this.#setGesture(drag);
         if (handle.dataset.handle!.startsWith("table:")) this._c.select([element.id]);
-        (this.handleDrag.routePress ? handle : this._h.canvasElement).setPointerCapture?.(e.pointerId);
+        (drag.routePress ? handle : this._h.canvasElement).setPointerCapture?.(e.pointerId);
       }
       return;
     }
@@ -240,17 +218,18 @@ export class CanvasPointer {
       const bounds = this._h.canvasElement.getBoundingClientRect();
       const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
       if (zoom <= 0) return;
-      this.marquee = {
+      this.#setGesture({
+        kind: "marquee",
         pointerId: e.pointerId,
         start: { x: (e.clientX - bounds.x) / zoom, y: (e.clientY - bounds.y) / zoom },
         initial: e.shiftKey ? original : [],
         original,
-      };
+      });
       this._h.surface.setPointerCapture?.(e.pointerId);
       return;
     }
     if (cellId && !e.altKey && locateElement(this._c.editor.deck, id)?.element.type === "table") {
-      this.cellDrag = { pointerId: e.pointerId, tableId: id, x: e.clientX, y: e.clientY };
+      this.#setGesture({ kind: "cells", pointerId: e.pointerId, tableId: id, x: e.clientX, y: e.clientY });
       this._h.selectCells({
         tableId: id,
         anchor: e.shiftKey && this._h.cells?.tableId === id ? this._h.cells.anchor : cellId,
@@ -269,7 +248,8 @@ export class CanvasPointer {
       : wholeTable || !selected
         ? [id]
         : [...this._h.selection];
-    this.drag = {
+    this.#setGesture({
+      kind: "move",
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
@@ -290,14 +270,16 @@ export class CanvasPointer {
         snap: true,
         ...this._h.dragGrid(),
       }),
-    };
+    });
     if (e.shiftKey ? !selected : wholeTable || !selected) this._c.select(ids);
     this._h.canvasElement.setPointerCapture?.(e.pointerId);
   };
 
   readonly onPointerMove = (e: PointerEvent): void => {
-    const marquee = this.marquee;
-    if (marquee?.pointerId === e.pointerId) {
+    const gesture = this.#gesture;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    if (gesture.kind === "marquee") {
+      const marquee = gesture;
       const bounds = this._h.canvasElement.getBoundingClientRect();
       const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
       if (zoom <= 0) return;
@@ -324,8 +306,8 @@ export class CanvasPointer {
       e.preventDefault();
       return;
     }
-    const handle = this.handleDrag;
-    if (handle && handle.pointerId === e.pointerId) {
+    if (gesture.kind === "resize") {
+      const handle = gesture;
       if (handle.routePress) {
         if (Math.hypot(e.clientX - handle.routePress.x, e.clientY - handle.routePress.y) < DRAG_THRESHOLD) return;
         delete handle.routePress;
@@ -335,8 +317,8 @@ export class CanvasPointer {
       e.preventDefault();
       return;
     }
-    const cells = this.cellDrag;
-    if (cells && cells.pointerId === e.pointerId) {
+    if (gesture.kind === "cells") {
+      const cells = gesture;
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
       const node = this._h.doc.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".cx-cell");
       if (node?.parentElement?.dataset.elementId === cells.tableId && this._h.cells && this._h.cells.focus !== node.dataset.cellId)
@@ -344,8 +326,7 @@ export class CanvasPointer {
       e.preventDefault();
       return;
     }
-    const drag = this.drag;
-    if (!drag || e.pointerId !== drag.pointerId) return;
+    const drag = gesture;
     drag.dx = e.clientX - drag.x;
     drag.dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(drag.dx, drag.dy) < DRAG_THRESHOLD) return;
@@ -354,11 +335,7 @@ export class CanvasPointer {
     this._previewMove(drag, this._h.point(e), e);
   };
 
-  private _previewHandle(
-    handle: NonNullable<CanvasPointer["handleDrag"]>,
-    point: { x: number; y: number },
-    keys: { altKey: boolean; shiftKey: boolean },
-  ): void {
+  private _previewHandle(handle: HandleDrag, point: { x: number; y: number }, keys: { altKey: boolean; shiftKey: boolean }): void {
     handle.point = point;
     try {
       const preview = handle.session.preview(point, !keys.altKey, keys.shiftKey);
@@ -370,15 +347,12 @@ export class CanvasPointer {
       this._h.preview.draw(deck, deck.slides[this._h.slideIndex]!);
       const element = locateElement(deck, handle.id)!.element as Parameters<typeof createHandles>[1];
       this._h.preview.handles(
-        createHandles(
-          this._h.doc,
-          element,
-          this._h.emuPerPx(),
-          this._h.cropId === element.id,
-          this._h.zoom,
-          this._h.vertexId === element.id,
-          this._h.adjustments,
-        ),
+        createHandles(this._h.doc, element, {
+          scale: this._h.emuPerPx(),
+          zoom: this._h.zoom,
+          mode: handleMode(this._h.mode, element.id),
+          adjustments: this._h.adjustments,
+        }),
       );
       this._renderSnapGuides(preview);
       if (handle.end && element.type === "shape" && !keys.altKey) {
@@ -460,30 +434,33 @@ export class CanvasPointer {
 
   /** ドラッグ中の Shift・Alt の押し離しを、ポインターを動かさなくても反映する。 */
   onDragModifier(e: KeyboardEvent): void {
-    const drag = this.drag;
-    const handle = this.handleDrag;
-    if (e.key === "Alt" && !e.repeat && handle?.point) this._previewHandle(handle, handle.point, e);
+    const gesture = this.#gesture;
+    if (e.key === "Alt" && !e.repeat && gesture?.kind === "resize" && gesture.point) this._previewHandle(gesture, gesture.point, e);
     // 押し続けたときの自動の繰り返しでは状態が変わらないので、描き直さない。
-    if ((e.key === "Shift" || e.key === "Alt") && !e.repeat && drag?.moved && drag.point) this._previewMove(drag, drag.point, e);
+    if ((e.key === "Shift" || e.key === "Alt") && !e.repeat && gesture?.kind === "move" && gesture.moved && gesture.point)
+      this._previewMove(gesture, gesture.point, e);
   }
 
   readonly onKeyUp = (e: KeyboardEvent): void => {
-    if ((!this.drag && !this.handleDrag) || (e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return;
+    const kind = this.gesture;
+    if ((kind !== "move" && kind !== "resize") || (e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return;
     this.onDragModifier(e);
     e.preventDefault();
   };
 
   readonly onPointerUp = (e: PointerEvent): void => {
-    if (this.marquee?.pointerId === e.pointerId) {
+    const gesture = this.#gesture;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    if (gesture.kind === "marquee") {
       this.onPointerMove(e);
-      this.marquee = null;
+      this.#setGesture(null);
       if (this._h.surface.hasPointerCapture?.(e.pointerId)) this._h.surface.releasePointerCapture(e.pointerId);
       this._h.render();
       return;
     }
-    if (this.handleDrag?.pointerId === e.pointerId) {
-      const drag = this.handleDrag;
-      this.handleDrag = null;
+    if (gesture.kind === "resize") {
+      const drag = gesture;
+      this.#setGesture(null);
       if (drag.routePress) {
         // クリック時はボタンを描き直さず、ブラウザのダブルクリック判定へ渡す。
         drag.session.cancel();
@@ -493,17 +470,16 @@ export class CanvasPointer {
       this._commitDrag(drag.session, e);
       return;
     }
-    if (this.cellDrag?.pointerId === e.pointerId) {
+    if (gesture.kind === "cells") {
       this.onPointerMove(e);
-      this.cellDrag = null;
+      this.#setGesture(null);
       if (this._h.canvasElement.hasPointerCapture?.(e.pointerId)) this._h.canvasElement.releasePointerCapture(e.pointerId);
       this._h.render();
       return;
     }
-    const drag = this.drag;
-    if (!drag || e.pointerId !== drag.pointerId) return;
+    const drag = gesture;
     this.onPointerMove(e);
-    this.drag = null;
+    this.#setGesture(null);
     if (this._h.canvasElement.hasPointerCapture?.(e.pointerId)) this._h.canvasElement.releasePointerCapture(e.pointerId);
     if (!drag.moved) {
       drag.session.cancel();
@@ -518,7 +494,7 @@ export class CanvasPointer {
 
   readonly onRouteDoubleClick = (e: MouseEvent): void => {
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
-    if (!handle || this._h.previewId !== null || this._h.editing?.busy || e.button !== 0) return;
+    if (!handle || !this._h.editable() || e.button !== 0) return;
     e.preventDefault();
     this._c.editStructure(
       () => {
@@ -545,7 +521,7 @@ export class CanvasPointer {
     }
     // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。
     e.preventDefault();
-    this.cellDrag = null;
+    if (this.#gesture?.kind === "cells") this.#setGesture(null);
     if (locateElement(this._c.editor.deck, id)?.element.placeholder?.kind === "picture" && !this._h.options.designMode) {
       this._c.images.choose(id);
       return;
@@ -559,18 +535,12 @@ export class CanvasPointer {
    * not a gesture and goes on.
    */
   cancel(): void {
-    const active = !!(this.marquee || this.handleDrag || this.drag || this.cellDrag);
-    if (this.marquee) {
-      const original = this.marquee.original;
-      this.marquee = null;
-      this._h.select(original);
-    }
-    this.handleDrag?.session.cancel();
-    this.drag?.session.cancel();
-    this.handleDrag = null;
-    this.cellDrag = null;
-    this.drag = null;
-    if (active && this._h.preview.clear()) this._h.render();
+    const gesture = this.#gesture;
+    if (!gesture) return;
+    this.#setGesture(null);
+    if (gesture.kind === "marquee") this._h.select(gesture.original);
+    else if (gesture.kind === "move" || gesture.kind === "resize") gesture.session.cancel();
+    if (this._h.preview.clear()) this._h.render();
   }
 
   readonly onPointerCancel = (): void => {

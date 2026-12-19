@@ -81,7 +81,7 @@ export class CanvasClipboard {
   private readonly _elementOrigins = new WeakMap<Editor, { text: string; slideId: string; cut: boolean }>();
   private _slideClipboard: string | null = null;
   copySlides(cut = false, event?: ClipboardEvent): void {
-    if (this._h.options.designMode || this._c.previewId !== null || this._h.editing()?.busy) return;
+    if (this._h.options.designMode || !this._h.editable()) return;
     const ids = [...this._c.state.slides.ids];
     if (!ids.length) return;
     try {
@@ -104,7 +104,7 @@ export class CanvasClipboard {
     }
   }
   pasteSlides(text: string): void {
-    if (this._h.options.designMode || this._c.previewId !== null || this._h.editing()?.busy) return;
+    if (this._h.options.designMode || !this._h.editable()) return;
     const before = this._c.editor.deck;
     let copiedImages: Record<string, Uint8Array> = {};
     this._c.editStructure(
@@ -136,7 +136,7 @@ export class CanvasClipboard {
    * event. Returns false, and leaves the event alone, when it carries no slides or the document cannot change now.
    */
   pasteSlidesFrom(event: ClipboardEvent): boolean {
-    if (this._h.options.designMode || this._c.previewId !== null || this._h.editing()?.busy) return false;
+    if (this._h.options.designMode || !this._h.editable()) return false;
     const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
     if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX)) return false;
     event.preventDefault();
@@ -245,9 +245,7 @@ export class CanvasClipboard {
     const canvasFocused = event.target === this._h.doc.body && active === this._h.element;
     if (!canvasFocused && (event.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return false;
     return (
-      !this._c.previewId &&
-      (!this._h.editing() || (allowEditing && !this._h.editing()?.busy)) &&
-      !(event.target as Element | null)?.closest?.("input, textarea, select")
+      this._h.editable() && (allowEditing || !this._h.editing()) && !(event.target as Element | null)?.closest?.("input, textarea, select")
     );
   }
 
