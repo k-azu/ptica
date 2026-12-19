@@ -40,7 +40,7 @@ const stops =
 function setup(xml: string) {
   const pkg = openPptxPackage(exportPptx(gradientDeck()).data);
   const part = pkg.slides[0]!.part;
-  const styles = new Styles(pkg, part, pkg.readSlide(part));
+  const styles = new Styles(pkg, part, pkg.readSlide(part), pkg.diagnostics.reporter({ part }));
   const node = readXml(strToU8(`<a:spPr xmlns:a="${NS.drawing}">${xml}</a:spPr>`), part, {
     limits: importLimits({}),
     diagnostics: pkg.diagnostics,

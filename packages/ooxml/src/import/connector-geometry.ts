@@ -127,13 +127,14 @@ export function restoreConnectorRoutes(
   elements: SlideElement[],
   ids: ReadonlyMap<string, string>,
   links: ReadonlyMap<string, ConnectorLink>,
-  warn: (code: string, message: string) => void,
+  warnFor: ReadonlyMap<string, (code: string, message: string) => void>,
 ): void {
   if (!links.size) return;
   const targets = new Map(elements.filter(isConnectionTarget).map((el) => [ids.get(el.id), el]));
   for (const el of elements) {
     const link = links.get(el.id);
     if (el.type !== "shape" || !link) continue;
+    const warn = warnFor.get(el.id)!;
     const native = !el.connectorPath && isElbowPreset(el.geometry);
     const ends = lineEndpoints(el);
     const sites: Partial<Record<"start" | "end", LinePoint>> = {};

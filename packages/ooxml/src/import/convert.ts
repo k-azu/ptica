@@ -34,7 +34,7 @@ import { readCustomGeometry } from "../custom-geometry.ts";
 import { PAGE_NUMBER_NS } from "../page-numbering.ts";
 import { readSections } from "../sections.ts";
 import { type ConnectorLink, connectorMarker, readConnectorPath, restoreConnectorRoutes } from "./connector-geometry.ts";
-import { type ImportDiagnostic, PptxImportError } from "./diagnostics.ts";
+import { type ImportDiagnostic, PptxImportError, type Warn } from "./diagnostics.ts";
 import { ElementReaders, type PptxElementReader } from "./element-readers.ts";
 import {
   copyData,
@@ -120,6 +120,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     pkg,
     pkg.presentationPart,
     { ...presentation, name: "sld", children: [] },
+    pkg.diagnostics.reporter({ part: pkg.presentationPart }),
     undefined,
     undefined,
     labels.themeName,
@@ -160,19 +161,18 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     const layoutPart = "layoutPart" in entry ? entry.layoutPart : undefined;
     const masterPart = "masterPart" in entry ? entry.masterPart : undefined;
     if ((layoutPart && layouts.has(partKey(layoutPart))) || (masterPart && masters.has(partKey(masterPart)))) continue;
-    pkg.diagnostics.location = { part: entry.part, ...(!definition ? { slideNumber: slideIndex + 1 } : {}) };
+    const warn = pkg.diagnostics.reporter({ part: entry.part, ...(!definition ? { slideNumber: slideIndex + 1 } : {}) });
     const root = definition ? { ...pkg.xml(entry.part), name: "sld", children: [] } : pkg.readSlide(entry.part);
-    const styles = new Styles(pkg, entry.part, root, layoutPart, masterPart, labels.themeName);
+    const slideStyles = new Styles(pkg, entry.part, root, warn, layoutPart, masterPart, labels.themeName);
     // 非表示スライドも番号を数える。
-    if (!definition) styles.slideNumber = startNumber + slideIndex;
+    if (!definition) slideStyles.slideNumber = startNumber + slideIndex;
     const slide = createSlide(`slide-${slideIndex + 1}`);
     const drawingIds = new Map<string, string>(),
-      connectorLinks = new Map<string, ConnectorLink>();
+      connectorLinks = new Map<string, ConnectorLink>(),
+      warnFor = new Map<string, Warn>();
     let hasNumber = false;
     const n = (value: string | undefined, fallback = 0) => number(value, fallback, entry.part);
-    const warn = (code: string, message: string, action: ImportDiagnostic["action"] = "approximated") =>
-      pkg.diagnostics.add(code, message, pkg.diagnostics.location?.part ?? entry.part, action);
-    styles.image = (part, rid) => {
+    slideStyles.resolveImage = (part, rid, warn) => {
       const rel = rid ? pkg.relationships(part).get(rid) : undefined;
       if (!rel || rel.external || rel.type !== `${NS.relationships}/image` || !pkg.archive.has(rel.target)) {
         warn("missing-media", "No embedded image is available.", "missing");
@@ -197,10 +197,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       return assetId;
     };
-    // 画像の塗りの背景を解決するので、styles.image を決めた後に読む。
-    slide.background = styles.background(root);
+    // Read after resolveImage is set, since a background can be an image fill.
+    slide.background = slideStyles.background(root);
     /** PowerPointのSVGは代替画像と対で保存される。寸法はヘッダーを読める代替画像に合わせる。 */
-    const vectorImage = (part: string, blip: XmlNode | undefined, rasterId: string): string | undefined => {
+    const vectorImage = (part: string, blip: XmlNode | undefined, rasterId: string, warn: Warn): string | undefined => {
       const svg = nodes(blip)
         .filter((n) => n.name === "extLst")
         .flatMap((list) => nodes(list))
@@ -257,10 +257,9 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         fill: { kind: "solid", color: { kind: "rgb", value: "F4F4F4" } },
         text: createTextBody([createParagraph([createTextRun(text, { size: 1400, color: { kind: "rgb", value: "666666" } })])]),
       });
-    const consumeText = (text: TextBody) => {
+    const consumeText = (text: TextBody, part: string) => {
       for (const para of text.paragraphs)
-        for (const inline of para.inlines)
-          if (inline.type === "text") consumeCharacters(inline.text.length, pkg.diagnostics.location?.part ?? entry.part);
+        for (const inline of para.inlines) if (inline.type === "text") consumeCharacters(inline.text.length, part);
     };
     interface Transform {
       x: number;
@@ -280,20 +279,22 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (++elementCount > pkg.archive.limits.elements)
         throw new PptxImportError("limit-exceeded", "The number of output elements exceeds the limit.", part);
       const id = `element-${elementCount}`;
+      const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
+      const meta = p(nv, "cNvPr");
+      if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
+      const name = codePoints(meta?.attributes.name ?? node.name, 256);
+      const warn = pkg.diagnostics.reporter({
+        part,
+        ...(!definition && slideStyles.slideNumber !== undefined ? { slideNumber: slideIndex + 1 } : {}),
+        ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}),
+      });
+      warnFor.set(id, warn);
+      const styles = slideStyles.reportingTo(warn);
       const chain = inherit
         ? styles
             .chain(node)
             .filter((n) => (styles.layoutPart ? partKey(part) !== partKey(styles.layoutPart) : true) || n !== styles.layout || n === node)
         : [node];
-      const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
-      const meta = p(nv, "cNvPr");
-      if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
-      const name = codePoints(meta?.attributes.name ?? node.name, 256);
-      pkg.diagnostics.location = {
-        part,
-        ...(!definition && styles.slideNumber !== undefined ? { slideNumber: slideIndex + 1 } : {}),
-        ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}),
-      };
       // The model keeps neither links and actions on elements nor media playback. A clip keeps its poster image.
       if (a(meta, "hlinkClick") || a(meta, "hlinkHover")) warn("unsupported-action", "Omitted a link or action on an element.", "omitted");
       const media = p(nv, "nvPr");
@@ -472,7 +473,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         const children = nodes(node)
           .map((c) => convert(c, part, childTransform, false, fill, true))
           .filter((c): c is SlideElement => !!c);
-        restoreConnectorRoutes(children, drawingIds, connectorLinks, warn);
+        restoreConnectorRoutes(children, drawingIds, connectorLinks, warnFor);
         return children.length ? { type: "group", ...base, children } : undefined;
       }
       function image(): SlideElement | undefined {
@@ -480,7 +481,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         const assetId = styles.image(part, blip?.attributes[expandedName(NS.relationships, "embed")]);
         if (!assetId) return fallback(id, name, frame, labels.unreadableImage);
         const image = createImage(id, assetId, frame, { ...base, line, ...(shadow ? { shadow } : {}) });
-        const vectorAssetId = vectorImage(part, blip, assetId);
+        const vectorAssetId = vectorImage(part, blip, assetId, warn);
         if (vectorAssetId) image.vectorAssetId = vectorAssetId;
         const pictureGeometry = chain.map((s) => a(p(s, "spPr"), "prstGeom")).findLast(Boolean);
         const pictureShape = pictureGeometry?.attributes.prst;
@@ -530,7 +531,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             warn,
             fallback,
             labels,
-            consumeText,
+            consumeText: (text) => consumeText(text, part),
             consumeCharacters,
             consumeCells(count) {
               elementCount += count;
@@ -658,7 +659,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             connectorLinks.set(id, { references, marker });
         }
         const { text, dateField } = resolvedText();
-        if (text) consumeText(text);
+        if (text) consumeText(text, part);
         const textBox =
           !properties.customGeometry &&
           (isNumber || bool(p(nv, "cNvSpPr")?.attributes.txBox) || (!!ph && !hasPreset) || (unsupported && !!text));
@@ -717,11 +718,11 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
     };
     // マスター・レイアウトは最初に使うスライドの処理の中で変換する。そのスライドの番号を原本に焼き込まない。
-    const slideNumber = styles.slideNumber;
-    styles.slideNumber = undefined;
+    const slideNumber = slideStyles.slideNumber;
+    slideStyles.slideNumber = undefined;
     for (const [part, xml, isMaster] of [
-      [styles.masterPart, styles.master, true],
-      [styles.layoutPart, styles.layout, false],
+      [slideStyles.masterPart, slideStyles.master, true],
+      [slideStyles.layoutPart, slideStyles.layout, false],
     ] as const) {
       if (!part || !xml) continue;
       const key = partKey(part);
@@ -743,15 +744,17 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         originals.set(node, el);
         elements.push(el);
       }
-      restoreConnectorRoutes(elements, drawingIds, connectorLinks, warn);
+      restoreConnectorRoutes(elements, drawingIds, connectorLinks, warnFor);
       const common = {
         name: codePoints(p(xml, "cSld")?.attributes.name, 120) || (isMaster ? labels.masterName : labels.layoutName),
-        background: styles.background(xml, isMaster ? [xml] : [styles.master, xml]),
+        background: slideStyles
+          .reportingTo(pkg.diagnostics.reporter({ part }))
+          .background(xml, isMaster ? [xml] : [slideStyles.master, xml]),
         elements,
       };
-      if (isMaster) masters.set(key, { id: `master-${masters.size + 1}`, ...common, theme: styles.theme });
+      if (isMaster) masters.set(key, { id: `master-${masters.size + 1}`, ...common, theme: slideStyles.theme });
       else {
-        const master = styles.masterPart ? masters.get(partKey(styles.masterPart)) : undefined;
+        const master = slideStyles.masterPart ? masters.get(partKey(slideStyles.masterPart)) : undefined;
         if (master && !elements.some((el) => el.type === "shape" && el.pageNumber)) {
           const number = master.elements.find((el) => el.type === "shape" && el.pageNumber);
           if (number?.type === "shape")
@@ -764,12 +767,12 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
             ...common,
             ...(!bool(xml.attributes.showMasterSp, true) ? { hideMasterGraphics: true } : {}),
           });
-        else pkg.diagnostics.add("missing-master", "Skipped a slide layout because its slide master was not found.", part, "omitted");
+        else pkg.diagnostics.add("missing-master", "Skipped a slide layout because its slide master was not found.", { part }, "omitted");
       }
     }
-    styles.slideNumber = slideNumber;
+    slideStyles.slideNumber = slideNumber;
     if (definition) continue;
-    const layout = styles.layoutPart && layouts.get(partKey(styles.layoutPart));
+    const layout = slideStyles.layoutPart && layouts.get(partKey(slideStyles.layoutPart));
     if (layout) slide.masterLayoutId = layout.id;
     if (!bool(root.attributes.showMasterSp, true)) slide.hideMasterGraphics = true;
     hasNumber = false;
@@ -782,7 +785,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         // PowerPointでは同じidxの枠を複製できるが、Coreの編集用参照は1対1。本文と解決済み書式は両方残す。
         if (usedSources.has(sourceId)) {
           el.placeholder = { kind: el.placeholder!.kind };
-          warn(
+          warnFor.get(el.id)!(
             "duplicate-placeholder-source",
             "Removed the source references of duplicate placeholders and kept their text and resolved formatting.",
           );
@@ -790,11 +793,11 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       slide.elements.push(el);
     }
-    restoreConnectorRoutes(slide.elements, drawingIds, connectorLinks, warn);
+    restoreConnectorRoutes(slide.elements, drawingIds, connectorLinks, warnFor);
     // 枠の定義だけでは表示を有効にしない。明示したhfだけをスライドへの補完に使う。
-    if (!hasNumber && layout && !slide.hideMasterGraphics && styles.layout?.attributes.type !== "cust") {
+    if (!hasNumber && layout && !slide.hideMasterGraphics && slideStyles.layout?.attributes.type !== "cust") {
       const slot = layout.elements.find((el) => el.type === "shape" && el.pageNumber);
-      const hf = [styles.master, styles.layout, root].map((n) => p(n, "hf")?.attributes.sldNum).findLast((v) => v !== undefined);
+      const hf = [slideStyles.master, slideStyles.layout, root].map((n) => p(n, "hf")?.attributes.sldNum).findLast((v) => v !== undefined);
       if (slot?.type === "shape")
         slide.elements.push({
           ...slot,
@@ -803,7 +806,6 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           pageNumber: { visible: bool(hf, false) && slot.pageNumber!.visible },
         });
     }
-    pkg.diagnostics.location = { part: entry.part, slideNumber: slideIndex + 1 };
     if (!bool(root.attributes.show, true)) slide.hidden = true;
     if (p(root, "timing") || p(root, "transition")) warn("unsupported-animation", "Omitted animations and slide transitions.", "omitted");
     const notesPart = related(pkg, entry.part, "notesSlide");
@@ -817,10 +819,13 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
     deck.slides.push(slide);
     pkg.releaseXml(entry.part);
   }
-  if (pkg.strict) {
-    pkg.diagnostics.location = { part: pkg.presentationPart };
-    pkg.diagnostics.add("strict-format", "Read Strict namespaces and values as Transitional.", pkg.presentationPart, "approximated");
-  }
+  if (pkg.strict)
+    pkg.diagnostics.add(
+      "strict-format",
+      "Read Strict namespaces and values as Transitional.",
+      { part: pkg.presentationPart },
+      "approximated",
+    );
   if (masters.size) deck.masters = [...masters.values()];
   if (layouts.size) deck.masterLayouts = [...layouts.values()];
   const headerFooter = readHeaderFooter(deck);
@@ -847,17 +852,22 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       (surface === "masters" || surface === "masterLayouts" || surface === "slides") && typeof index === "number"
         ? parts[surface][index]
         : undefined;
-    pkg.diagnostics.location = {
-      part: part ?? pkg.presentationPart,
-      ...(surface === "slides" && typeof index === "number" && { slideNumber: index + 1 }),
-    };
-    pkg.diagnostics.add(diagnostic.code, diagnostic.message, part ?? pkg.presentationPart, "approximated");
+    pkg.diagnostics.add(
+      diagnostic.code,
+      diagnostic.message,
+      { part: part ?? pkg.presentationPart, ...(surface === "slides" && typeof index === "number" && { slideNumber: index + 1 }) },
+      "approximated",
+    );
   }
   for (const diagnostic of validation) {
     const index = diagnostic.path[0] === "slides" && typeof diagnostic.path[1] === "number" ? diagnostic.path[1] : undefined;
     const part = index !== undefined ? (pkg.slides[index]?.part ?? pkg.presentationPart) : pkg.presentationPart;
-    pkg.diagnostics.location = { part, ...(index !== undefined ? { slideNumber: index + 1 } : {}) };
-    pkg.diagnostics.add(diagnostic.code, diagnostic.message, part, "approximated");
+    pkg.diagnostics.add(
+      diagnostic.code,
+      diagnostic.message,
+      { part, ...(index !== undefined ? { slideNumber: index + 1 } : {}) },
+      "approximated",
+    );
   }
   return { deck, images, diagnostics: pkg.diagnostics.items };
 }

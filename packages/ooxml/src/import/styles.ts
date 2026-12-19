@@ -11,6 +11,7 @@ import {
 } from "@ptica/core/app-api";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
+import type { Warn } from "./diagnostics.ts";
 import { a, bool, codePoints, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
@@ -61,7 +62,7 @@ export function strokesOpenPath(geometry: XmlNode | undefined): boolean {
 }
 
 export class Styles {
-  image: (part: string, rid: string | undefined) => string | undefined = () => undefined;
+  resolveImage: (part: string, rid: string | undefined, warn: Warn) => string | undefined = () => undefined;
   /** スライドで表示する番号（開始番号から数えた位置）。マスター・レイアウトでは未定義。 */
   slideNumber: number | undefined;
   /** 自動の日付として保持する枠の本文を読む間はtrue。フィールドの文字化を診断しない。 */
@@ -81,17 +82,20 @@ export class Styles {
   private readonly masterByType = new Map<string, XmlNode>();
   readonly pkg: PptxPackage;
   readonly part: string;
+  readonly warn: Warn;
   /** themeName names a theme without a name. */
   constructor(
     pkg: PptxPackage,
     part: string,
     slide: XmlNode,
+    warn: Warn,
     layoutPart?: string,
     masterPart?: string,
     themeName = DEFAULT_IMPORT_LABELS.themeName,
   ) {
     this.pkg = pkg;
     this.part = part;
+    this.warn = warn;
     this.layoutPart = layoutPart ?? related(pkg, part, "slideLayout");
     this.layout = this.layoutPart ? pkg.xml(this.layoutPart) : undefined;
     this.masterPart = masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
@@ -146,8 +150,12 @@ export class Styles {
     sourceParts.set(node, part);
     for (const c of nodes(node)) this.registerSource(c, part);
   }
-  warn(code: string, message: string): void {
-    this.pkg.diagnostics.add(code, message, this.pkg.diagnostics.location?.part ?? this.part, "approximated");
+  /** Returns a copy that reports with warn, for the diagnostics of one element or part. */
+  reportingTo(warn: Warn): Styles {
+    return Object.assign(Object.create(Styles.prototype) as Styles, this, { warn });
+  }
+  image(part: string, rid: string | undefined): string | undefined {
+    return this.resolveImage(part, rid, this.warn);
   }
   chain(node: XmlNode): XmlNode[] {
     const ph = placeholder(node);

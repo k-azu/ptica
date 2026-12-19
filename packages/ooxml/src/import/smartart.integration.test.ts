@@ -74,6 +74,13 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
   expect(JSON.stringify(back.deck.slides)).toContain("本文2");
 });
 
+it("names the SmartArt frame on the slide part, not the last shape of its saved drawing", () => {
+  const { diagnostics } = importPptx(fixture());
+  expect(diagnostics.filter((d) => d.code === "smartart-as-shapes")).toEqual([
+    expect.objectContaining({ source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: "1" }, count: 2 }),
+  ]);
+});
+
 it("描画参照が欠けても他のSmartArtで代用せず、欠落の診断と枠を残す", () => {
   const result = importPptx(
     fixture((parts) => {

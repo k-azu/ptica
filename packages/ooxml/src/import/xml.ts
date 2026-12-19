@@ -1,5 +1,5 @@
 import { SaxesParser } from "saxes";
-import { type ImportDiagnostics, PptxImportError } from "./diagnostics.ts";
+import { type ImportDiagnostics, type ImportSource, PptxImportError } from "./diagnostics.ts";
 import { xmlText } from "./encoding.ts";
 import type { ImportLimits } from "./limits.ts";
 
@@ -110,6 +110,8 @@ export function requiredAttribute(node: XmlNode, name: string, part: string): st
 export interface XmlContext {
   limits: ImportLimits;
   diagnostics: ImportDiagnostics;
+  /** Names the location of a diagnostic in part, such as the slide that a slide part holds. Without it, only the part. */
+  sourceOf?: (part: string) => ImportSource;
   nodes: number;
   supportedNamespaces?: ReadonlySet<string>;
   /** 既知の狭い分岐だけを、分野別の読み取り処理で解決する。名前空間全体の対応とは扱わない。 */
@@ -235,11 +237,21 @@ export function readXml(
       if (resolved) return resolved.flatMap((child) => visit(child, node));
       selected ??= fallback;
       if (!selected) {
-        context.diagnostics.add("unsupported-alternate-content", "No supported compatibility branch or fallback content.", part, "missing");
+        context.diagnostics.add(
+          "unsupported-alternate-content",
+          "No supported compatibility branch or fallback content.",
+          context.sourceOf?.(part) ?? { part },
+          "missing",
+        );
         return [];
       }
       if (selected === fallback)
-        context.diagnostics.add("alternate-content-fallback", "Used the fallback content of an XML extension.", part, "approximated");
+        context.diagnostics.add(
+          "alternate-content-fallback",
+          "Used the fallback content of an XML extension.",
+          context.sourceOf?.(part) ?? { part },
+          "approximated",
+        );
       if (mustUnderstand.get(selected)?.some((uri) => !supported.has(uri)))
         throw new PptxImportError("unsupported-xml", "The selected compatibility branch requires an unsupported extension.", part);
       return selected.children.flatMap((child) => (typeof child === "string" ? [child] : visit(child, selected)));
