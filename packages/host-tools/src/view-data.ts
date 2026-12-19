@@ -9,8 +9,11 @@ export function layoutDeck(deck: Deck, command: LayoutCommand): Deck {
   return { ...deck, theme: slide ? slideTheme(deck, slide) : deck.theme, slides: slide && command.type !== "addContent" ? [slide] : [] };
 }
 
-/** Sends only the slides to draw and the images that they use, including those inside groups. */
-export function viewDeck(deck: Deck, slides: Slide[]): Deck {
+/**
+ * Sends only the slides to draw and the images that they use, including those inside groups. Sections must list every
+ * slide, and drawing does not use them, so the view leaves them out.
+ */
+export function viewDeck({ sections: _, ...deck }: Deck, slides: Slide[]): Deck {
   const assets = new Set<string>();
   const visit = (elements: SlideElement[]): void => {
     for (const element of elements) {
