@@ -142,6 +142,9 @@
     "@ptica/example-text-card": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/sdk": "workspace:*",
+    "@ptica/document": "workspace:*",
+    "@ptica/renderer": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
     "typebox": "1.4.3"
   },
   "devDependencies": {

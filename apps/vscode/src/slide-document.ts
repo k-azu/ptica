@@ -1,8 +1,8 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { type DocumentData, loadDocument, saveDocument } from "@ptica/extension-office/document";
-import type { Deck } from "@ptica/extension-office/model";
+import type { Deck } from "@ptica/core/app-api";
 import type { CancellationToken, CustomDocument, CustomDocumentBackup, Uri } from "vscode";
+import { documentSdk } from "./extensions.ts";
 
 export interface SlideEdit {
   label: string;
@@ -24,6 +24,19 @@ export interface Unsaved {
   outdated?: boolean;
 }
 
+/** A version of a document in the stored form, as the Editor of its DocumentSession holds it, with its images. */
+export interface DocumentData {
+  deck: Deck;
+  images: Record<string, Uint8Array>;
+}
+const sdk = documentSdk();
+/**
+ * Read a .ptica file, whose document goes into the Editor of a DocumentSession. The Editor checks the data of the
+ * extensions and the drawing view, so loading does not check them twice.
+ */
+export function decodeArchive(bytes: Uint8Array): DocumentData {
+  return sdk.loadDocument(bytes, { validate: false });
+}
 /** The largest .ptica file the extension reads and writes. */
 export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
 /** Reject a document file larger than the extension reads. */
@@ -34,7 +47,7 @@ export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES)
 }
 /** A .ptica archive of the data that the extension can open again. */
 export function encodeArchive(data: DocumentData, maxBytes = MAX_DOCUMENT_FILE_BYTES): Uint8Array {
-  const bytes = saveDocument(data.deck, data.images);
+  const bytes = sdk.saveDocument(data.deck, data.images);
   checkFileSize(bytes.length, maxBytes);
   return bytes;
 }
@@ -132,7 +145,7 @@ export class SlideDocument implements CustomDocument {
     let failure: unknown;
     try {
       bytes = await storage.read(uri);
-      saved = { data: loadDocument(bytes), read: 0 };
+      saved = { data: decodeArchive(bytes), read: 0 };
     } catch (error) {
       failure = error;
     }
@@ -216,7 +229,7 @@ export class SlideDocument implements CustomDocument {
     this.#run = undefined;
     const before = { current: this.#current, saved: this.#saved, disk: this.#disk };
     // The same bytes hold the saved version. Other bytes start a new read.
-    const version = before.saved && sameBytes(bytes, before.disk) ? before.saved : { data: loadDocument(bytes), read: this.#read + 1 };
+    const version = before.saved && sameBytes(bytes, before.disk) ? before.saved : { data: decodeArchive(bytes), read: this.#read + 1 };
     // The file state that the restore reports is already the new one.
     this.#current = this.#saved = version;
     this.#disk = bytes;
@@ -341,7 +354,7 @@ export class SlideDocument implements CustomDocument {
       outdated = version.read !== this.#read;
     });
     this.#cancel(token);
-    const bytes = saveDocument(version.data.deck, version.data.images);
+    const bytes = sdk.saveDocument(version.data.deck, version.data.images);
     const hash = this.#hash(disk);
     this.#cancel(token);
     await this.#storage.write(destination, bytes);

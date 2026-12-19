@@ -3,6 +3,7 @@
 // between the two bundles, such as a renamed method, rather than hostile input. Documents and operations pass the check
 // as objects: the Editor that takes them checks them in full.
 import type { FontChoice } from "@ptica/canvas";
+import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
 import type { HostDocument, ProposalPreview } from "@ptica/host-tools";
 import type { LayoutCommand } from "@ptica/llm-tools";
@@ -25,8 +26,8 @@ const None = Type.Undefined();
 const Done = Type.Literal(true);
 const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ args, result });
 
-/** A version of the document with the images that the receiver does not have yet. */
-const DocumentState = { deck: Opaque<Deck>(), version: Type.Number(), images: Images };
+/** A version of the document, in the stored form, with the images that the receiver does not have yet. */
+const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
 const Snapshot = Type.Object({
   ...DocumentState,
   /** The proposal that the extension is accepting, if any. */
@@ -61,7 +62,7 @@ export const hostMethods = {
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
   rename: method(Type.Object({ name: Type.String() }), Type.String()),
   save: method(None, Type.Boolean()),
-  loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<Deck>(), images: Images }), Type.Null()])),
+  loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
   newDocument: method(None, Done),
   importPptx: method(None, Done),
   open: method(None, Done),
@@ -76,8 +77,9 @@ const SlideRequest = Type.Object({ state: Type.Object(DocumentState), slideId: T
 
 /** The requests that the extension host sends and the view handles. */
 export const viewMethods = {
+  /** Draws custom elements of a version in the drawing form as static images, for the PPTX export of the SDK. */
   prepare_custom: method(
-    Type.Object({ ...DocumentState, ids: Type.Array(Type.String()) }),
+    Type.Object({ deck: Opaque<Deck>(), version: Type.Number(), images: Images, ids: Type.Array(Type.String()) }),
     Type.Object({ version: Type.Number(), deck: Opaque<Deck>(), diagnostics: Type.Array(Opaque<Diagnostic>()), images: Images }),
   ),
   decode_image: method(
@@ -93,11 +95,11 @@ export const viewMethods = {
   inspect_slide: method(SlideRequest, Opaque<Awaited<ReturnType<HostDocument["inspect"]>> & { version: number }>()),
   render_slide: method(SlideRequest, Type.Object({ version: Type.Number(), mimeType: Type.Literal("image/png"), data: Type.String() })),
   layout: method(
-    Type.Object({ deck: Opaque<Deck>(), command: Opaque<LayoutCommand>() }),
+    Type.Object({ deck: Opaque<StoredDeck>(), command: Opaque<LayoutCommand>() }),
     Type.Object({ images: Images, operations: Operations }),
   ),
   measure: method(Opaque<ProposalPreview>(), Operations),
-  prepare_imported_tables: method(Opaque<Deck>(), Operations),
+  prepare_imported_tables: method(Opaque<StoredDeck>(), Operations),
 };
 
 /** The messages that the extension host sends to the view on its own. */

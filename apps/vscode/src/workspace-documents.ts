@@ -1,8 +1,8 @@
 import { mkdir, open, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
-import { saveDocument } from "@ptica/extension-office/document";
 import { toolError } from "@ptica/host-tools";
 import { type DocumentTemplate, templateDeck } from "./document-template.ts";
+import { documentSdk } from "./extensions.ts";
 
 /** ワークスペース外と、外部を指すシンボリックリンクは作成・読込の対象にしない。 */
 export async function documentPath(root: string, path: string): Promise<string> {
@@ -41,7 +41,7 @@ export async function createProjectDocument(root: string, path: string, template
     throw error;
   });
   try {
-    await file.writeFile(saveDocument(deck, {}));
+    await file.writeFile(documentSdk().saveDocument(deck, {}));
   } finally {
     await file.close();
   }

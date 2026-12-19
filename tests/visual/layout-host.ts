@@ -1,3 +1,4 @@
+import type { Deck as StoredDeck } from "@ptica/core";
 import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace, textMeasurement, toolErrorBody } from "@ptica/host-tools";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
@@ -25,9 +26,9 @@ const layoutHost = {
           const measurement = textMeasurement(proposal);
           return measurement ? measureView(measurement) : [];
         }),
-      inspect: async (value, slideId, version) => ({ version, ...(await inspectView(value, slideId)) }),
+      inspect: async (value, slideId, version) => ({ version, ...(await inspectView(sdk, value as StoredDeck, slideId)) }),
       layout: async (value, command) => {
-        const { operations, images } = await layoutView(value, command, sdk.extensions as unknown as ExtensionRegistry);
+        const { operations, images } = await layoutView(value as StoredDeck, command, sdk.extensions as unknown as ExtensionRegistry);
         return { operations, staged: Object.keys(images) };
       },
       render: unsupported,
