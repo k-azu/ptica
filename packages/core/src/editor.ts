@@ -183,6 +183,47 @@ export interface EditorCreateOptions extends EditorOptions {
   yieldControl: () => Promise<void>;
 }
 
+/**
+ * What a built-in rule sees besides the documents: the operations it follows, and what they and the rules before it
+ * changed.
+ */
+interface RuleContext {
+  readonly operations: readonly Operation[];
+  readonly changes: Changes;
+}
+
+/**
+ * A built-in rule of the editor. From the document before an edit and the document after its operations and the rules
+ * before this one, it derives the operations that keep the document consistent, such as moving the connectors whose
+ * ends moved.
+ */
+interface Rule {
+  derive(before: Deck, after: Deck, context: RuleContext): Operation[];
+  /**
+   * Set on the rules whose changes the derive hooks do not see: a page number that changed does not reflow the text of
+   * every other slide. The history and the notification include these changes. These rules come last, since the hooks
+   * see the changes up to the last rule without the flag.
+   */
+  hiddenFromHooks?: true;
+}
+
+/**
+ * The built-in rules in the order they apply. An edit applies the operations of each rule before the next one runs, and
+ * runs the derive hooks after the last. Undo and redo run none: the history already holds what the rules added.
+ */
+const RULES: readonly Rule[] = [
+  { derive: (before, after, { operations }) => sectionOperations(before, after, operations) },
+  { derive: masterLayoutOperations },
+  // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
+  { derive: (before, after, { changes }) => attachmentOperations(before, after, changes.slides) },
+  { derive: (before, after, { changes }) => connectionOperations(before, after, changes.slides) },
+  // Both add their placeholders at the end of a new slide. Deriving them from one document keeps the order they had.
+  {
+    derive: (before, after) => [...pageNumberOperations(before, after), ...headerFooterOperations(before, after)],
+    hiddenFromHooks: true,
+  },
+];
+
 export class Editor {
   static readonly validation: ModelValidation = coreValidation;
   get validation(): ModelValidation {
@@ -632,10 +673,10 @@ export class Editor {
   }
 
   /**
-   * Apply operations and what they imply. "edit" runs the built-in rules (sections, layouts, image attachments,
-   * connectors, page numbers, header and footer) and then the derive hooks. "derived" runs only the built-in rules, for
-   * the operations the hooks returned. "replay" applies the operations alone: undo and redo replay a history entry,
-   * which already holds what the rules and hooks added, so that the document returns to exactly its earlier state.
+   * Apply operations and what they imply. "edit" runs the built-in rules (RULES) and then the derive hooks. "derived"
+   * runs only the built-in rules, for the operations the hooks returned. "replay" applies the operations alone: undo
+   * and redo replay a history entry, which already holds what the rules and hooks added, so that the document returns
+   * to exactly its earlier state.
    * Replay skips the checks of extensions too: they passed each step on the way to that state, and a merged entry
    * replays several steps as one, which a check of extension transitions would judge as a single change.
    */
@@ -659,15 +700,13 @@ export class Editor {
         return { ok: false, errors: [{ severity: "error", code: e.code, message: e.message, path: ["operations", i] }] };
       }
     }
-    let layoutChanges = changes;
+    let hookChanges = changes;
     if (mode !== "replay")
       try {
-        applyEach([...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]);
-        // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
-        applyEach(attachmentOperations(deck, next, changes.slides));
-        applyEach(connectionOperations(deck, next, changes.slides));
-        layoutChanges = changes;
-        applyEach([...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]);
+        for (const rule of RULES) {
+          applyEach(rule.derive(deck, next, { operations, changes }));
+          if (!rule.hiddenFromHooks) hookChanges = changes;
+        }
       } catch (error) {
         // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
         if (!(error instanceof OperationError)) throw error;
@@ -705,8 +744,7 @@ export class Editor {
     if (mode === "edit") {
       let extra: Operation[];
       try {
-        // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
-        extra = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
+        extra = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(hookChanges), deck));
         const invalid = validateOperations(extra, this.validation);
         if (invalid.length) return { ok: false, errors: invalid };
         extra = freezeSnapshot(copyJson(extra));
