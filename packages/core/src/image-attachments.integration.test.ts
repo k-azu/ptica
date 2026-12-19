@@ -8,7 +8,7 @@ import { addStandardMaster } from "./masters.ts";
 import { migrateDeck } from "./migrate.ts";
 import { duplicateElements, duplicateSlide } from "./object-commands.ts";
 import { copyJson } from "./snapshot.ts";
-import { validateDeck } from "./validate.ts";
+import { type Diagnostic, validateDeck } from "./validate.ts";
 
 function setup() {
   const deck: Deck = createEmptyDeck();
@@ -199,13 +199,15 @@ describe("a shape attached to an image that is not beside it", () => {
   });
 
   it.each([8, 9].flatMap((version) => targets.map((target) => [version, target] as const)))(
-    "opens a v%i document attached to %s without the attachment and keeps its slide editable",
+    "opens a v%i document attached to %s without the attachment, warns once and keeps its slide editable",
     (version, target) => {
       const { deck, path } = attached(target);
       const input = { ...copyJson(deck), schemaVersion: version };
       const original = copyJson(input);
-      const read = migrateDeck(input);
+      const warnings: Diagnostic[] = [];
+      const read = migrateDeck(input, validateDeck, (warning) => warnings.push(warning));
       expect(input).toEqual(original);
+      expect(warnings).toMatchObject([{ severity: "warning", code: "invalid-attachment", path }]);
       const shape = path.slice(0, -1).reduce<unknown>((node, key) => (node as Record<string | number, unknown>)[key], read) as ShapeElement;
       expect(shape.id).toBe("box");
       expect(shape.attachedTo).toBeUndefined();
