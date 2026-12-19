@@ -1,12 +1,14 @@
 import { connectorPoints } from "@ptica/drawingml/geometry";
 import type { LinePoint } from "./connectors.ts";
 import type { Connection, Frame, ShapeElement, SlideElement } from "./drawing-view.ts";
+import { angleRadians } from "./geometry.ts";
 import { presetConnection, shapeGeometry } from "./preset-geometry.ts";
 
 export function connectorFramePoint(f: Frame, p: LinePoint): LinePoint {
-  const r = (f.rot * Math.PI) / 10800000;
+  const r = angleRadians(f.rot);
   const x = (p.x - f.cx / 2) * (f.flipH ? -1 : 1),
     y = (p.y - f.cy / 2) * (f.flipV ? -1 : 1);
+  // Drop the trigonometric error at right angles so that half EMUs always round the same way.
   const cos = f.rot % 5400000 === 0 ? Math.round(Math.cos(r)) : Math.cos(r),
     sin = f.rot % 5400000 === 0 ? Math.round(Math.sin(r)) : Math.sin(r);
   return { x: f.x + f.cx / 2 + x * cos - y * sin, y: f.y + f.cy / 2 + x * sin + y * cos };
@@ -25,16 +27,8 @@ export function connectorPathPoints(shape: ShapeElement): LinePoint[] {
 }
 
 function transform(frame: Frame, x: number, y: number): LinePoint {
-  const rad = ((frame.rot / 60000) * Math.PI) / 180,
-    dx = (x - frame.cx / 2) * (frame.flipH ? -1 : 1),
-    dy = (y - frame.cy / 2) * (frame.flipV ? -1 : 1);
-  // 直角の三角関数の誤差を除き、半EMUの丸め方向を安定させる。
-  const cos = frame.rot % 5400000 === 0 ? Math.round(Math.cos(rad)) : Math.cos(rad);
-  const sin = frame.rot % 5400000 === 0 ? Math.round(Math.sin(rad)) : Math.sin(rad);
-  return {
-    x: Math.round(frame.x + frame.cx / 2 + dx * cos - dy * sin),
-    y: Math.round(frame.y + frame.cy / 2 + dx * sin + dy * cos),
-  };
+  const p = connectorFramePoint(frame, { x, y });
+  return { x: Math.round(p.x), y: Math.round(p.y) };
 }
 export function lineEndpoints(line: ShapeElement): { start: LinePoint; end: LinePoint } {
   if (line.connectorPath) {

@@ -5,6 +5,7 @@ import { copier } from "./element-copy.ts";
 import { supportsTransform } from "./element-traits.ts";
 import { createImage, createParagraph, createShape, createSlide, createTextBody, createTextBox, createTextRun } from "./factory.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
+import { localRectFrame, normalizeAngle } from "./geometry.ts";
 import { imagePlacement } from "./image.ts";
 import { applyMasterLayout } from "./masters.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
@@ -151,24 +152,8 @@ export function resizeShape(shape: Pick<ShapeElement, "id" | "frame">, direction
   const f = shape.frame;
   const cx = Math.max(1, Math.round(f.cx + (direction.includes("w") ? -dx : direction.includes("e") ? dx : 0)));
   const cy = Math.max(1, Math.round(f.cy + (direction.includes("n") ? -dy : direction.includes("s") ? dy : 0)));
-  const x = ((cx - f.cx) / 2) * (direction.includes("w") ? -1 : 1) * (f.flipH ? -1 : 1);
-  const y = ((cy - f.cy) / 2) * (direction.includes("n") ? -1 : 1) * (f.flipV ? -1 : 1);
-  const rad = ((f.rot / 60000) * Math.PI) / 180;
-  return [
-    {
-      type: "setElementProps",
-      elementId: shape.id,
-      props: {
-        frame: {
-          ...f,
-          cx,
-          cy,
-          x: Math.round(f.x + f.cx / 2 + x * Math.cos(rad) - y * Math.sin(rad) - cx / 2),
-          y: Math.round(f.y + f.cy / 2 + x * Math.sin(rad) + y * Math.cos(rad) - cy / 2),
-        },
-      },
-    },
-  ];
+  const local = { x: direction.includes("w") ? f.cx - cx : 0, y: direction.includes("n") ? f.cy - cy : 0, cx, cy };
+  return [{ type: "setElementProps", elementId: shape.id, props: { frame: localRectFrame(f, local) } }];
 }
 
 export function rotateElement(deck: Deck, id: string, angle: number): Operation[] {
@@ -179,7 +164,7 @@ export function rotateElement(deck: Deck, id: string, angle: number): Operation[
     {
       type: "setElementProps",
       elementId: id,
-      props: { frame: { ...el.frame, rot: ((Math.round(angle) % 21600000) + 21600000) % 21600000 } },
+      props: { frame: { ...el.frame, rot: normalizeAngle(Math.round(angle)) } },
     },
   ];
 }

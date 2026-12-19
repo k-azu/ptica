@@ -6,7 +6,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Connection, Connections, Deck, Frame, ShapeElement, SlideElement } from "./drawing-view.ts";
 import { isConnectionTarget } from "./element-traits.ts";
 import { createShape } from "./factory.ts";
-import { type Rect, visualBounds } from "./geometry.ts";
+import { normalizeAngle, parentVectorToFrame, type Rect, visualBounds } from "./geometry.ts";
 import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 
@@ -19,11 +19,9 @@ export { connectionPoint, lineEndpoints } from "./connector-path.ts";
 function frameBetween(start: LinePoint, end: LinePoint, inverse = false, rotation = 0): Frame {
   // 手動で選んだ折れ線の向きを、端点や接続先の移動でも保つ。
   if (rotation) {
-    const rad = (rotation * Math.PI) / 10800000;
-    const dx = end.x - start.x,
-      dy = end.y - start.y;
-    const x = Math.round(dx * Math.cos(rad) + dy * Math.sin(rad));
-    const y = Math.round(-dx * Math.sin(rad) + dy * Math.cos(rad));
+    const local = parentVectorToFrame({ rot: rotation, flipH: false, flipV: false }, { x: end.x - start.x, y: end.y - start.y });
+    const x = Math.round(local.x),
+      y = Math.round(local.y);
     // 直角では半EMUだけ左上へ寄せると、端点の整数丸めで元の座標に戻る。
     const round = rotation % 5400000 === 0 ? Math.floor : Math.round;
     return {
@@ -64,7 +62,7 @@ export function resetConnectorRoute(shape: ShapeElement, deck?: Deck): Operation
     return [{ type: "setElementProps", elementId: shape.id, props: { frame: frameBetween(start, end), connectorPath: null } }];
   }
   const rotation =
-    shape.geometry === "line" && shape.connectorPath?.axis === "y" ? (shape.frame.rot + 5400000) % 21600000 : shape.frame.rot;
+    shape.geometry === "line" && shape.connectorPath?.axis === "y" ? normalizeAngle(shape.frame.rot + 5400000) : shape.frame.rot;
   if (!shape.connectorPath && !Object.keys(shape.adjustments).length) return [];
   return [
     {

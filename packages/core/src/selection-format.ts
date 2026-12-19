@@ -22,6 +22,7 @@ import type {
   Theme,
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
+import { normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
@@ -283,7 +284,7 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   const el = locateElement(deck, id)?.element;
   if (!el) throw new OperationError("not-found", `Element not found: ${id}`);
   const frame = { ...el.frame, ...patch };
-  if (patch.rot !== undefined) frame.rot = ((patch.rot % 21600000) + 21600000) % 21600000;
+  if (patch.rot !== undefined) frame.rot = normalizeAngle(patch.rot);
   if (el.type === "table") return resizeTable(deck, el.id, frame);
   if (el.type !== "group") return setProps([el], { frame });
   const moved = moveBy(deck, [el.id], frame.x - el.frame.x, frame.y - el.frame.y);

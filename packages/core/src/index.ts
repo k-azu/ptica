@@ -66,8 +66,14 @@ export * from "./font-catalog.ts";
 export { canonicalFontFamily, fontFamilyNames } from "./font-names.ts";
 export * from "./format-copy.ts";
 export {
+  framePointToParent,
+  frameVectorToParent,
   groupFrame,
   localBounds,
+  normalizeAngle,
+  type Point,
+  parentPointToFrame,
+  parentVectorToFrame,
   type Rect,
   visualBounds,
 } from "./geometry.ts";

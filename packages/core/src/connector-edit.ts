@@ -3,6 +3,7 @@ import { connectorFramePoint, connectorLocalPoints } from "./connector-path.ts";
 import type { LinePoint } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { ConnectorPath, ShapeElement } from "./drawing-view.ts";
+import { parentPointToFrame } from "./geometry.ts";
 import { shapeGeometry } from "./preset-geometry.ts";
 
 export function connectorAxis(shape: ShapeElement): "x" | "y" {
@@ -145,19 +146,9 @@ export function connectorEndpointProps(
   shape: ShapeElement,
   ends: { start: LinePoint; end: LinePoint },
 ): ReturnType<typeof connectorPathProps> {
-  const f = shape.frame,
-    r = (-f.rot * Math.PI) / 10800000;
-  const local = (p: LinePoint) => {
-    const x = p.x - f.x - f.cx / 2,
-      y = p.y - f.y - f.cy / 2;
-    return {
-      x: f.cx / 2 + (x * Math.cos(r) - y * Math.sin(r)) * (f.flipH ? -1 : 1),
-      y: f.cy / 2 + (x * Math.sin(r) + y * Math.cos(r)) * (f.flipV ? -1 : 1),
-    };
-  };
   const points = connectorLocalPoints(shape),
-    start = local(ends.start),
-    end = local(ends.end);
+    start = parentPointToFrame(shape.frame, ends.start),
+    end = parentPointToFrame(shape.frame, ends.end);
   const firstNormal = connectorAxis(shape) === "x" ? "y" : "x";
   const lastNormal = (points.length - 2) % 2 === 0 ? firstNormal : firstNormal === "x" ? "y" : "x";
   points[0] = start;

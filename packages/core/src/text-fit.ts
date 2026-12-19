@@ -1,6 +1,7 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, ShapeElement, TextBody } from "./drawing-view.ts";
+import { localRectFrame } from "./geometry.ts";
 import { shapeTextRect } from "./preset-geometry.ts";
 
 export interface TextExtent {
@@ -145,12 +146,8 @@ export function autoFitTextBox(deck: Deck, id: string, measure: TextMeasurer): O
       fromRight = body.vertical === "eaVert" || body.vertical === "vert" || body.vertical === "wordArtVertRtl";
     const ax = vertical ? (fromRight ? 1 - across : across) : along;
     const ay = vertical ? (body.vertical === "vert270" ? 1 - along : along) : across;
-    const dx = (cx - frame.cx) * (0.5 - ax) * (frame.flipH ? -1 : 1),
-      dy = (cy - frame.cy) * (0.5 - ay) * (frame.flipV ? -1 : 1);
-    const rad = ((frame.rot / 60000) * Math.PI) / 180;
-    const x = Math.round(frame.x + (frame.cx - cx) / 2 + dx * Math.cos(rad) - dy * Math.sin(rad));
-    const y = Math.round(frame.y + (frame.cy - cy) / 2 + dx * Math.sin(rad) + dy * Math.cos(rad));
-    return [{ type: "setElementProps", elementId: id, props: { frame: { ...frame, x, y, cx, cy } } }];
+    const local = { x: (frame.cx - cx) * ax, y: (frame.cy - cy) * ay, cx, cy };
+    return [{ type: "setElementProps", elementId: id, props: { frame: localRectFrame(frame, local) } }];
   }
   const measuredSizes = new Map<string, boolean>();
   const fits = (scale: number): boolean => {

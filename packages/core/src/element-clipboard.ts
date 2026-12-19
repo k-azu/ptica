@@ -5,6 +5,7 @@ import type { Deck, SlideElement } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
 import { supportsTransform } from "./element-traits.ts";
 import { createGroup } from "./factory.ts";
+import { localRectFrame, normalizeAngle } from "./geometry.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
@@ -32,8 +33,7 @@ export function ungroupElements(deck: Deck, ids: string[]): Operation[] {
   const operations: Operation[] = [];
   for (const source of elements.toReversed()) {
     if (source.type !== "group") throw new OperationError("invalid-target", "Select a group to ungroup.");
-    const f = source.frame,
-      rad = ((f.rot / 60000) * Math.PI) / 180;
+    const f = source.frame;
     const move = (e: SlideElement, dx: number, dy: number): SlideElement => ({
       ...e,
       frame: { ...e.frame, x: e.frame.x + dx, y: e.frame.y + dy },
@@ -41,18 +41,11 @@ export function ungroupElements(deck: Deck, ids: string[]): Operation[] {
     });
     const children = source.children.map((child) => {
       const c = child.frame,
-        px = c.x + c.cx / 2 - f.x - f.cx / 2,
-        py = c.y + c.cy / 2 - f.y - f.cy / 2;
-      const x = px * (f.flipH ? -1 : 1),
-        y = py * (f.flipV ? -1 : 1);
-      const next = move(
-        copyJson(child),
-        Math.round(f.x + f.cx / 2 + x * Math.cos(rad) - y * Math.sin(rad) - c.cx / 2) - c.x,
-        Math.round(f.y + f.cy / 2 + x * Math.sin(rad) + y * Math.cos(rad) - c.cy / 2) - c.y,
-      );
+        placed = localRectFrame(f, { x: c.x - f.x, y: c.y - f.y, cx: c.cx, cy: c.cy });
+      const next = move(copyJson(child), placed.x - c.x, placed.y - c.y);
       next.frame = {
         ...next.frame,
-        rot: (((f.rot + (f.flipH !== f.flipV ? -c.rot : c.rot)) % 21600000) + 21600000) % 21600000,
+        rot: normalizeAngle(f.rot + (f.flipH !== f.flipV ? -c.rot : c.rot)),
         flipH: f.flipH !== c.flipH,
         flipV: f.flipV !== c.flipV,
       };
