@@ -1,8 +1,9 @@
-import { type Deck, locateElement, type Operation, OperationError, type SlideIssue, type TextMeasurer } from "@ptica/core/app-api";
+import { type Deck, locateElement, type Operation, type SlideIssue, type TextMeasurer } from "@ptica/core/app-api";
 import { expandTextFrames } from "@ptica/core/engine";
 import { type Static, Type } from "typebox";
 import type { Command } from "./definitions.ts";
 import { pt } from "./read-points.ts";
+import { editError } from "./tool-error.ts";
 
 const Id = Type.String({ minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9._:-]+$" });
 
@@ -22,8 +23,7 @@ export type FitText = Static<typeof FitText>;
 
 /** 収まる枠を自動拡張の計算で求め、拡張だけを適用する。計算は Core の expandTextFrames と共有する。 */
 export function fitText(deck: Deck, command: FitText, measure?: TextMeasurer): Operation[] {
-  if (!measure)
-    throw new OperationError("measurement-required", "fitText requires host text measurement. Specify height on hosts without it.");
+  if (!measure) throw editError("measurement-required", "fitText requires host text measurement. Specify height on hosts without it.");
   return expandTextFrames(deck, command.slideId, command.elementIds, measure);
 }
 

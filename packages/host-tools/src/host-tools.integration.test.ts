@@ -8,6 +8,7 @@ import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
+import { TOOL_ERRORS } from "./error-codes.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
 import { ToolError, toolErrorBody } from "./tool-error.ts";
@@ -74,7 +75,9 @@ async function failure(promise: Promise<unknown>) {
     (e: unknown) => e,
   );
   expect(error).toBeInstanceOf(ToolError);
-  return (error as ToolError).body;
+  const { body } = error as ToolError;
+  expect(Object.keys(TOOL_ERRORS), body.error).toContain(body.code);
+  return body;
 }
 
 it("文書の説明以外のツールは対象の文書を必須にし、ホストのツールとllm-toolsの操作を1つの一覧で公開する", () => {

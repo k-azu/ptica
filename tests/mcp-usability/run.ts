@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import { ToolError, toolError } from "@ptica/host-tools";
+import { ToolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
@@ -96,7 +96,8 @@ async function trial(
     async function dispatch(name: string, args: unknown) {
       if (calls.length >= callLimit) {
         controller.abort("call-limit");
-        throw toolError("call-limit", "Trial call limit exceeded.");
+        // The evaluation's own limit, which no shipped host raises, so it is not one of the tools' codes.
+        throw new ToolError({ error: "Trial call limit exceeded.", code: "call-limit" });
       }
       firstCallMs ??= Math.round(performance.now() - actorStarted);
       const call: Call = { name };

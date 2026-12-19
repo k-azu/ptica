@@ -103,7 +103,7 @@ import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts"
 import { readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
-import { DeckToolError } from "./tool-error.ts";
+import { DeckToolError, type DeckToolErrorCode, editError } from "./tool-error.ts";
 import { axisSize, paragraphStyleInput, tableCellInput, tableCellText, textStyleInput } from "./unit-format.ts";
 import { updateContent } from "./update-content.ts";
 
@@ -352,7 +352,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
       unknown: `Unknown proposal ${id}. Check the ID.`,
     }[state.status];
-    return fail(`proposal-${state.status}`, message, { proposal: { id, ...state }, version: editor.version });
+    return fail(PROPOSAL_ERRORS[state.status], message, { proposal: { id, ...state }, version: editor.version });
   };
 
   const proposalTarget = (requested: string, prepared?: Proposal): ProposalTarget | DeckToolError => {
@@ -598,7 +598,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           proposalId === undefined && baseVersion !== editor.version
             ? `. baseVersion ${baseVersion} predates accepted changes. The current version is ${editor.version}. To continue from an accepted proposal, call read_deck and propose with baseVersion ${editor.version}.`
             : "";
-        return fail(error.code, `Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
+        return refusedEdit(error, `Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
           index,
           ...(stale ? { latestVersion: editor.version } : {}),
         });
@@ -618,7 +618,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           }),
         );
       } catch (error) {
-        if (error instanceof OperationError) return fail(error.code, error.message);
+        if (error instanceof OperationError) return refusedEdit(error, error.message);
         throw error;
       }
     }
@@ -778,7 +778,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             ? await resolveLayout(deck, edit)
             : expandEdit(deck, edit);
         if (editor.version !== version)
-          throw new OperationError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
+          throw editError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
         step = task.next(ops);
       } catch (error) {
         step = task.throw(error);
@@ -791,7 +791,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     ok: false,
     errors: [{ severity: "error", code: body.code, message: body.error, path: [] }],
   });
-  const refused = (code: string, message: string) => refusedBy(fail(code, message));
+  const refused = (code: DeckToolErrorCode, message: string) => refusedBy(fail(code, message));
   const sources = new WeakMap<Proposal, Proposal>();
   function prepare(id: string, extra: Operation[]): Proposal {
     const source = tools.proposal(id);
@@ -881,9 +881,24 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
 }
 
 // Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
-function fail(code: string, message: string, details: Record<string, unknown> = {}): DeckToolError {
+function fail(code: DeckToolErrorCode, message: string, details: Record<string, unknown> = {}): DeckToolError {
   return new DeckToolError({ error: message, ...details, code });
 }
+
+/** An edit that core, an extension or the expansion of a command refused, with the code of its error. */
+function refusedEdit(error: OperationError | TextRangeError, message: string, details: Record<string, unknown> = {}): DeckToolError {
+  return new DeckToolError({ error: message, ...details, code: error.code });
+}
+
+/** The code that tells an agent why a proposal it named cannot be used, by the state of the proposal. */
+const PROPOSAL_ERRORS = {
+  pending: "proposal-pending",
+  conflicted: "proposal-conflicted",
+  accepted: "proposal-accepted",
+  rejected: "proposal-rejected",
+  replaced: "proposal-replaced",
+  unknown: "proposal-unknown",
+} as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
 
 /** The JSON of a result for a language model. The only place where a tool error becomes text. */
 function toolResult(result: unknown): ToolResult {
@@ -978,7 +993,7 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
       slide.elements.filter((e) => e.type === "image" && (e.assetId === edit.imageId || !found)).map((e) => `${e.id} (${slide.id})`),
     );
     const asset = deck.assets.some((a) => a.id === edit.imageId) ? `${edit.imageId} identifies a registered image asset. ` : "";
-    throw new OperationError(
+    throw editError(
       "invalid-target",
       `Set imageId to a top-level slide image element ID. ${asset}${candidates.length ? `Image elements: ${candidates.slice(0, 10).join(", ")}` : ""}`,
     );
@@ -986,13 +1001,10 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
   const image = found.element;
   // cropと同じく、SVG原本があれば原本のpxで範囲を受け取る。
   const asset = imageSource(deck, image);
-  if (!asset) throw new OperationError("not-found", "Image is not registered.");
+  if (!asset) throw editError("not-found", "Image is not registered.");
   const { x, y, width, height } = edit.region;
   if (x + width > asset.pixelWidth + 0.5 || y + height > asset.pixelHeight + 0.5)
-    throw new OperationError(
-      "invalid-region",
-      `The outlined region exceeds the original image (${asset.pixelWidth}×${asset.pixelHeight}px).`,
-    );
+    throw editError("invalid-region", `The outlined region exceeds the original image (${asset.pixelWidth}×${asset.pixelHeight}px).`);
   const share = (n: number, total: number) => Math.round((n / total) * 100000);
   const region = {
     x: share(x, asset.pixelWidth),
@@ -1131,8 +1143,7 @@ function connect(deck: Deck, edit: Extract<Command, { type: "addConnector" }>, o
 type ThemeEdit = Pick<Extract<Command, { type: "setTheme" }>, "masterId" | "name" | "colors" | "fonts">;
 function themeOperations(deck: Deck, edit: ThemeEdit): Operation[] {
   const master = edit.masterId === undefined ? undefined : deck.masters?.find((m) => m.id === edit.masterId);
-  if (edit.masterId !== undefined && !master?.theme)
-    throw new OperationError("not-found", `No master with its own theme: ${edit.masterId}`);
+  if (edit.masterId !== undefined && !master?.theme) throw editError("not-found", `No master with its own theme: ${edit.masterId}`);
   const base = master?.theme ?? deck.theme;
   return setTheme(
     deck,
@@ -1190,9 +1201,8 @@ function expand(
       return deleteSlideMaster(deck, edit.masterId);
     case "replaceAllText": {
       const { slideId, elementId, cellId } = edit;
-      if (cellId !== undefined && elementId === undefined)
-        throw new OperationError("invalid-target", "Supply the table elementId with cellId.");
-      if (edit.replacement.includes("\n")) throw new OperationError("invalid-edit", "Replacement text must fit on one line.");
+      if (cellId !== undefined && elementId === undefined) throw editError("invalid-target", "Supply the table elementId with cellId.");
+      if (edit.replacement.includes("\n")) throw editError("invalid-edit", "Replacement text must fit on one line.");
       const matches = findText(deck, edit.query, {
         ...(edit.matchCase !== undefined ? { matchCase: edit.matchCase } : {}),
         ...(edit.wholeWord !== undefined ? { wholeWord: edit.wholeWord } : {}),
@@ -1203,7 +1213,7 @@ function expand(
           (cellId === undefined || match.cellId === cellId),
       );
       if (!matches.length && (slideId !== undefined || elementId !== undefined))
-        throw new OperationError("not-found", "No matching text in the specified scope. Check the target ID and query.");
+        throw editError("not-found", "No matching text in the specified scope. Check the target ID and query.");
       return replaceMatches(deck, matches, edit.replacement);
     }
     case "setHeaderFooter":
@@ -1264,7 +1274,7 @@ function expand(
         const texts = Array.isArray(value) ? value : [value];
         const targets = slide.elements.filter((e) => e.placeholder?.kind === kind && e.type === "shape");
         if (targets.length < texts.length)
-          throw new OperationError(
+          throw editError(
             "placeholder-missing",
             `Requested ${texts.length} ${kind} slots; this layout has ${targets.length}. For multiple paragraphs in one slot, pass one string with newline separators. Available kinds: ${slide.elements.flatMap((e) => (e.placeholder ? [e.placeholder.kind] : [])).join(", ") || "none"}`,
           );
@@ -1307,7 +1317,7 @@ function expand(
       if (!edit.title) return [copy];
       const source = locateElement(deck, edit.title.elementId);
       if (!source || deck.slides[source.slideIndex]?.id !== edit.slideId)
-        throw new OperationError("invalid-target", "Set title.elementId to the title element on the source slide.");
+        throw editError("invalid-target", "Set title.elementId to the title element on the source slide.");
       let elements = copy.slide.elements;
       for (const index of source.path.slice(0, -1)) {
         const group = elements[index]!;
@@ -1356,11 +1366,11 @@ function expand(
     case "setTableCellProps": {
       const table = locateElement(deck, edit.elementId)?.element;
       const cell = table?.type === "table" ? table.cells.find((c) => c.id === edit.cellId) : undefined;
-      if (!cell) throw new OperationError("not-found", "Cell not found.");
+      if (!cell) throw editError("not-found", "Cell not found.");
       const props = tableCellInput(edit.props, cell.borders);
       const text = tableCellText(edit.props, cell.text.insets);
       if (!Object.keys(props).length && !Object.keys(text).length)
-        throw new OperationError("invalid-edit", "Supply a fill, border, vertical alignment, or inset to change.");
+        throw editError("invalid-edit", "Supply a fill, border, vertical alignment, or inset to change.");
       return [
         ...(Object.keys(props).length ? setTableCellProps(deck, edit.elementId, edit.cellId, props) : []),
         ...(Object.keys(text).length
@@ -1375,7 +1385,7 @@ function expand(
       const { target } = edit;
       if (!("cellRange" in target)) return setParagraphStyle(deck, target, props);
       const table = locateElement(deck, target.elementId)?.element;
-      if (table?.type !== "table") throw new OperationError("invalid-target", "Select a table for cellRange.");
+      if (table?.type !== "table") throw editError("invalid-target", "Select a table for cellRange.");
       return tableCellsInRange(table, target.cellRange).flatMap((cell) =>
         setParagraphStyle(deck, { elementId: table.id, cellId: cell.id }, props),
       );

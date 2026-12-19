@@ -1,8 +1,8 @@
 // 元画像のpx範囲で切り抜き、表示する範囲の縦横比を保って枠へ収める。
 // OOXMLのsrcRect（上下左右を削る割合、1/100000）へ換算する。LLMは割合を計算しなくてよい。
-import { OperationError } from "@ptica/core/engine";
 import type { Frame, ImageAsset, ImageElement } from "@ptica/core/schema";
 import { type Static, Type } from "typebox";
+import { editError } from "./tool-error.ts";
 
 const px = (description: string) => Type.Number({ minimum: 0, maximum: 1000000, description });
 export const ImageCropInput = Type.Object(
@@ -31,11 +31,11 @@ export function cropPlacement(
 ): Pick<ImageElement, "frame" | "crop"> {
   const { pixelWidth: W, pixelHeight: H } = asset;
   if (crop.x + crop.width > W + 0.5 || crop.y + crop.height > H + 0.5)
-    throw new OperationError("invalid-crop", `The crop exceeds the original image (${W}×${H}px).`);
+    throw editError("invalid-crop", `The crop exceeds the original image (${W}×${H}px).`);
   const ratio = crop.width / crop.height;
   let width = box.width,
     height = box.height;
-  if (width === undefined && height === undefined) throw new OperationError("invalid-size", "Supply image width or height.");
+  if (width === undefined && height === undefined) throw editError("invalid-size", "Supply image width or height.");
   if (width === undefined) width = Math.max(1, Math.round(height! * ratio));
   if (height === undefined) height = Math.max(1, Math.round(width / ratio));
   const scale = Math.min(width / crop.width, height / crop.height);

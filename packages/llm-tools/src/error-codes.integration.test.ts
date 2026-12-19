@@ -10,7 +10,7 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { createDeckTools, toolDefinitions } from "./index.ts";
+import { createDeckTools, DECK_TOOL_ERRORS, toolDefinitions } from "./index.ts";
 
 function setup() {
   const deck = createEmptyDeck();
@@ -89,6 +89,39 @@ it("names a code for each way a call can fail", async () => {
   cases.push(["edit-conflict", propose([{ type: "setSlideProps", slideId: "s1", props: { notes: "agent" } }], { baseVersion: read })]);
 
   for (const [code, result] of cases) expect(errorOf(result).code, errorOf(result).error).toBe(code);
+  expect(Object.keys(DECK_TOOL_ERRORS)).toEqual(expect.arrayContaining(cases.map(([code]) => code)));
+});
+
+it("names each state of a proposal with its own listed code", () => {
+  const { editor, tools } = setup();
+  const propose = (text: string, extra: object = {}, elementId = "title") =>
+    JSON.parse(
+      tools.execute("propose_edits", {
+        baseVersion: editor.version,
+        label: text,
+        edits: [{ type: "setPlainText", elementId, text }],
+        ...extra,
+      }).content,
+    ).proposalId as string;
+  // Every proposal but this one changes the same title, so the accepted one conflicts with the last.
+  const pending = propose("pending", {}, "other");
+  const replaced = propose("replaced");
+  propose("revision", { proposalId: replaced });
+  const rejected = propose("rejected");
+  tools.reject(rejected);
+  const accepted = propose("accepted");
+  const conflicted = propose("conflicted");
+  expect(tools.accept(accepted).ok).toBe(true);
+  const codes = [pending, conflicted, accepted, rejected, replaced, "p999"].map((id) => tools.proposalError(id).body.code);
+  expect(codes).toEqual([
+    "proposal-pending",
+    "proposal-conflicted",
+    "proposal-accepted",
+    "proposal-rejected",
+    "proposal-replaced",
+    "proposal-unknown",
+  ]);
+  expect(Object.keys(DECK_TOOL_ERRORS)).toEqual(expect.arrayContaining(codes));
 });
 
 it("answers an unknown edit type with the commands and operations an agent can send", () => {

@@ -2,6 +2,7 @@
 // {error, code, ...} of the errors of llm-tools, and no layer between the host and the AI wraps it in a string again, so
 // that the AI can choose its next step by code. The stdio MCP server bundles this module, so it imports only types.
 import type { ToolErrorBody } from "@ptica/llm-tools";
+import type { ToolErrorCode } from "./error-codes.ts";
 
 export type { ToolErrorBody };
 
@@ -18,7 +19,15 @@ export class ToolError extends Error {
   }
 }
 
-export const toolError = (code: string, error: string, details: Record<string, unknown> = {}) => new ToolError({ error, code, ...details });
+/**
+ * A code written in the source must be one of TOOL_ERRORS, so that each has guidance. A code typed as string, which
+ * arrives at run time such as from an editor view, is passed on as it is.
+ */
+export const toolError = <C extends string>(
+  code: C & (string extends C ? unknown : ToolErrorCode),
+  error: string,
+  details: Record<string, unknown> = {},
+) => new ToolError({ error, code, ...details });
 
 /** Turns an exception into the body returned to the AI: a structured error as it is, any other error as its message. */
 export function toolErrorBody(error: unknown): ToolErrorBody {

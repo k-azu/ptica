@@ -1,3 +1,4 @@
+export { TOOL_ERRORS, type ToolErrorCode } from "./error-codes.ts";
 export {
   callHostTool,
   type HostDocument,

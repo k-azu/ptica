@@ -16,7 +16,6 @@ import {
   JsonValue,
   Line,
   type Operation,
-  OperationError,
   points,
   type SlideElement,
   type TextMeasurer,
@@ -37,6 +36,7 @@ import {
 } from "./content-format.ts";
 import { type FitText, fitText } from "./fit-text.ts";
 import { cropPlacement, ImageCropInput } from "./image-crop.ts";
+import { editError } from "./tool-error.ts";
 import { Rotation } from "./unit-format.ts";
 import { type UpdateLayout, updateLayout } from "./update-layout.ts";
 
@@ -318,8 +318,7 @@ function contentTextBody(
   insets: TextBody["insets"],
   options: { autofit: "resizeShape" | "shrinkText" | "none" },
 ): TextBody {
-  if (text !== undefined && node.paragraphs)
-    throw new OperationError("invalid-layout", "Specify either text or paragraphs for shape text.");
+  if (text !== undefined && node.paragraphs) throw editError("invalid-layout", "Specify either text or paragraphs for shape text.");
   const lines =
     node.paragraphs ??
     (text ?? "")
@@ -363,7 +362,7 @@ export function expandLayout(
   if (command.type === "fitText") return fitText(deck, command, measure);
   if (command.type === "reflowSlide") {
     if (!deck.slides.find((s) => s.id === command.slideId)?.layout)
-      throw new OperationError("layout-required", "No layout structure to reflow. Create one with composeSlide or setSlideProps.layout.");
+      throw editError("layout-required", "No layout structure to reflow. Create one with composeSlide or setSlideProps.layout.");
     return reflowSlide(deck, command.slideId, measure);
   }
   const elements: SlideElement[] = [];
@@ -371,7 +370,7 @@ export function expandLayout(
   const contents = new Map<string, Content>();
   let count = 0;
   const convert = (node: LayoutNode, depth = 0): FlowLayout => {
-    if (depth > 12 || ++count > 1000) throw new OperationError("invalid-layout", "Limit the layout to 1000 nodes and 12 levels.");
+    if (depth > 12 || ++count > 1000) throw editError("invalid-layout", "Limit the layout to 1000 nodes and 12 levels.");
     const dims = Object.fromEntries(
       ["x", "y", "width", "height"].flatMap((key) => {
         const value = node[key as "x" | "y" | "width" | "height"];
@@ -379,7 +378,7 @@ export function expandLayout(
       }),
     );
     if (node.type === "text" || node.type === "shape" || node.type === "image" || node.type === "svg" || node.type === "custom") {
-      if (contents.has(node.id)) throw new OperationError("duplicate-id", "Duplicate element ID.");
+      if (contents.has(node.id)) throw editError("duplicate-id", "Duplicate element ID.");
       contents.set(node.id, node);
       return { type: "element", elementId: node.id, ...dims, ...(node.type === "image" ? { imageMode: node.mode ?? "contain" } : {}) };
     }
@@ -394,11 +393,11 @@ export function expandLayout(
     };
   };
   const fail = (message: string): never => {
-    throw new OperationError("invalid-layout", message);
+    throw editError("invalid-layout", message);
   };
   const checkLineSpacing = (id: string, extent: ReturnType<TextMeasurer> | undefined) => {
     if (extent?.lineOverlap)
-      throw new OperationError(
+      throw editError(
         "text-line-overlap",
         `Text lines overlap in ${id}. lineSpacing is fixed in points. Omit it for standard spacing (100%) or specify a point value suitable for the font size.`,
       );
@@ -429,7 +428,7 @@ export function expandLayout(
       checkLineSpacing(node.id, extent);
       if (height === undefined) {
         if (!extent)
-          throw new OperationError(
+          throw editError(
             "measurement-required",
             "Automatic height requires text measurement. Provide measureText on the host or specify height in points.",
           );
