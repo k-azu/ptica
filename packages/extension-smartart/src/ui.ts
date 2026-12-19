@@ -1,4 +1,4 @@
-import { createFrame } from "@ptica/core/app-api";
+import { insertionFrame } from "@ptica/core/app-api";
 import type { EditorExtension, EditorUiExtension } from "@ptica/editor-ui";
 import { createVennDiagram, readSmartArt, SMART_ART_ID, smartArtExtension } from "./index.ts";
 import { smartArtFields } from "./smartart-fields.ts";
@@ -48,15 +48,8 @@ const smartArtUi: EditorUiExtension = {
       title: "3項目のベン図を挿入し、データ欄で項目と書式を編集します",
       available: ({ canvas }) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
       run({ canvas }) {
-        const { cx, cy } = canvas.editor.deck.slideSize;
-        const size = Math.round(Math.min(cx, cy) * 0.8);
-        canvas.insertElement(
-          createVennDiagram(
-            `smartart-${crypto.randomUUID()}`,
-            createFrame(Math.round((cx - size) / 2), Math.round((cy - size) / 2), size, size),
-          ),
-          "SmartArtのベン図を挿入",
-        );
+        const frame = insertionFrame(canvas.editor.deck.slideSize, { aspectRatio: 1 });
+        canvas.insertElement(createVennDiagram(`smartart-${crypto.randomUUID()}`, frame), "SmartArtのベン図を挿入");
       },
     },
   ],

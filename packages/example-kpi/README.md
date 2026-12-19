@@ -8,14 +8,14 @@ To write an extension of your own, follow [Write a Ptica extension](../../docs/e
 
 | Entry | Bundle | The host passes it to | It adds |
 |---|---|---|---|
-| `@ptica/example-kpi` | `kpiExtension` | `createSlideSdk` | The element definition, two commands, and the JSON export. It needs no DOM. |
+| `@ptica/example-kpi` | `kpiExtension` | `createSlideSdk` | The element definition, the update command, and the JSON export. It needs no DOM. |
 | `@ptica/example-kpi/renderer` | `kpiRenderExtension` | `createRenderSdk` | The renderer that draws the card. |
 | `@ptica/example-kpi/ui` | `kpiEditorExtension` | `createEditorSdk` | The format panel of the card. |
 
 ## Where each part is
 
 - [`src/index.ts`](src/index.ts) defines the data schema `KpiData` and the element with `defineCustomElement`.
-	- `create` builds a card from the same fields as `KpiData`. Its `aspectRatio` gives AI placements the height of a card.
+	- `create` builds a card from the same fields as `KpiData`. Every insertion uses it, so the extension has no insert command. Its `aspectRatio` gives the proportions of a card that an AI assistant or the canvas inserts, and its `defaultWidth` makes a card that the canvas inserts 260 pt wide.
 	- `migrate` converts the data of version 0, which named the value `amount`, to version 1.
 	- `toNative` converts the card to a group of a rectangle and a text box for the PPTX export.
 	- `example.kpi.update` checks the card with `findCustomElement` before it writes the new data.

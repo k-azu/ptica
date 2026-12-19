@@ -1,4 +1,4 @@
-import { type CustomElement, createFrame, type Frame, type JsonValue as Json, JsonValue, points } from "@ptica/core";
+import { type CustomElement, type Frame, type JsonValue as Json, JsonValue } from "@ptica/core";
 import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
 import type { SlideExtension } from "@ptica/sdk";
@@ -15,8 +15,6 @@ export const VEGA_LITE_RENDER_REVISION = "vega-lite-6.5.0-ptica-runtime-6.4.0-in
  */
 const VEGA_LITE_SIZING =
   "Single views and layers fit the element frame, ignoring top-level width and height. For concat, facet, and repeat, set child widths and heights as relative sizes. The complete chart, including axes and legends, is scaled proportionally and centered.";
-/** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
-const VEGA_LITE_SIZE = { width: 480, height: 300 };
 export const VegaLiteData = Type.Object({ spec: Type.Record(Type.String(), JsonValue) }, { additionalProperties: false });
 export type VegaLiteData = Static<typeof VegaLiteData>;
 const isVegaLiteData = (data: Json): data is VegaLiteData => checkValue(VegaLiteData, data);
@@ -79,7 +77,7 @@ const vegaLiteElement = defineCustomElement({
   create: {
     description: `Vega-Lite chart. Supply { spec } using Vega-Lite 6 and embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
     schema: VegaLiteData,
-    aspectRatio: VEGA_LITE_SIZE.width / VEGA_LITE_SIZE.height,
+    aspectRatio: 1.6,
     build: (input) => ({ data: input, name: "Vega-Lite chart", description: "Interactive chart" }),
   },
 });
@@ -92,31 +90,6 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
   return new ExtensionRegistry({
     elements: [vegaLiteElement],
     commands: [
-      defineCommand({
-        name: "vegaLite.insert",
-        description: `Insert a Vega-Lite chart using a Vega-Lite 6 spec. Embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
-        schema: Type.Object(
-          { slideId: Type.String(), id: Type.String(), spec: Type.Record(Type.String(), JsonValue) },
-          { additionalProperties: false },
-        ),
-        execute(deck, { slideId, id, spec }) {
-          const slide = deck.slides.find((slide) => slide.id === slideId);
-          if (!slide) throw new Error("Target slide not found.");
-          return [
-            {
-              type: "insertElement",
-              slideId,
-              parentId: null,
-              index: slide.elements.length,
-              element: createVegaLite(
-                id,
-                createFrame(points(80), points(80), points(VEGA_LITE_SIZE.width), points(VEGA_LITE_SIZE.height)),
-                spec,
-              ),
-            },
-          ];
-        },
-      }),
       defineCommand({
         name: "vegaLite.update",
         description: `Replace the Vega-Lite specification while preserving position and size. ${VEGA_LITE_SIZING}`,

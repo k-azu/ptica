@@ -3,7 +3,7 @@
 // quote equal to the file it names, so tsc -p tools checks the guide's code, and run that code as the guide describes.
 
 import { readFileSync } from "node:fs";
-import { type CustomElement, createEmptyDeck, createFrame, createSlide, type Deck } from "@ptica/core";
+import { type CustomElement, createEmptyDeck, createFrame, createSlide, type Deck, points } from "@ptica/core";
 import { createEditorSdk } from "@ptica/editor-ui";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { createRenderSdk } from "@ptica/sdk/render";
@@ -82,6 +82,7 @@ it("inserts a progress bar with the toolbar button and edits it in the format pa
   [...root.querySelectorAll("button")].find((button) => button.textContent === "Progress bar")!.click();
   expect(elements().map((element) => element.data.percent)).toEqual([40, 50]);
   expect(editor.canvas.state.selection).toEqual([elements()[1]!.id]);
+  expect(elements()[1]!.frame).toEqual(createFrame(points(320), points(230), points(320), points(80)));
 
   editor.canvas.select(["p1"]);
   const percent = root.querySelector<HTMLInputElement>('input[aria-label="Percent"]')!;

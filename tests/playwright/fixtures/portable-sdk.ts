@@ -9,7 +9,7 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/core";
-import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
+import { sampleVegaLiteSpec, VEGA_LITE_ID } from "@ptica/extension-vega-lite";
 import { vegaLiteRenderExtension } from "@ptica/extension-vega-lite/renderer";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createRenderSdk } from "@ptica/sdk/render";
@@ -61,7 +61,14 @@ export function start() {
 export async function finish() {
   session.detach();
   if (!sdk.renderSlide(editor.deck, "s").textContent?.includes("本文")) throw new Error("キーボード入力が文書に反映されていません");
-  const result = editor.transact({ operations: editor.command("vegaLite.insert", { slideId: "s", id: "v", spec: sampleVegaLiteSpec }) });
+  const element = sdk.extensions.createElement(
+    VEGA_LITE_ID,
+    "v",
+    { spec: sampleVegaLiteSpec },
+    createFrame(1016000, 1016000, 6096000, 3810000),
+  );
+  const index = editor.deck.slides[0]!.elements.length;
+  const result = editor.transact({ operations: [{ type: "insertElement", slideId: "s", parentId: null, index, element }] });
   if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
   return Array.from((await sdk.exportPptx(editor.deck)).data);
 }

@@ -68,7 +68,7 @@ it("names a code for each way a call can fail", async () => {
     ["invalid-input", tools.execute("get_extensions", { unknown: 1 })],
     ["invalid-input", tools.execute("propose_extension", {})],
     ["base-unavailable", tools.execute("propose_extension", { baseVersion: 99, command: "x", arguments: {}, label: "test" })],
-    ["extension-command-failed", tools.execute("propose_extension", { baseVersion: 0, command: "missing", arguments: {}, label: "test" })],
+    ["unknown-edit", tools.execute("propose_extension", { baseVersion: 0, command: "missing", arguments: {}, label: "test" })],
     ["invalid-input", tools.execute("get_edit_schema", { unknown: 1 })],
     ["invalid-input", tools.execute("get_edit_schema", { query: "title", type: "setPlainText" })],
     ["invalid-input", tools.execute("get_edit_schema", { command: "x", type: "setPlainText" })],

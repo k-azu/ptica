@@ -550,6 +550,11 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       if (revised instanceof DeckToolError) return revised;
       const deck = revised?.deck ?? store.base(value.baseVersion);
       if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
+      const commands = editor.extensions.commands().map(({ name }) => name);
+      if (!commands.includes(value.command)) {
+        const message = `No extension command is named ${value.command}. Add custom elements with addContent in propose_edits.`;
+        return fail("unknown-edit", message, { commands });
+      }
       let edits: Operation[];
       try {
         edits = editor.command(value.command, value.arguments, deck);

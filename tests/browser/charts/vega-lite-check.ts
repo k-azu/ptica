@@ -115,11 +115,11 @@ test("vega-lite-check", async ({ context }) => {
   const proposed = await page.evaluate((spec) => {
     const p = window.playground;
     const before = p.canvas.editor.deck;
-    const result = p.proposals.tools.execute("propose_extension", {
+    const content = { type: "custom", extension: "ptica:vega-lite", id: "vega-test", x: 80, y: 80, width: 480, input: { spec } };
+    const result = p.proposals.tools.execute("propose_edits", {
       baseVersion: p.canvas.editor.version,
-      command: "vegaLite.insert",
       label: "LLMからグラフを追加",
-      arguments: { slideId: p.canvas.state.slideId, id: "vega-test", spec },
+      edits: [{ type: "addContent", slideId: p.canvas.state.slideId, content }],
     });
     return { result, unchanged: p.canvas.editor.deck === before, id: p.proposals.tools.pending()[0]?.id };
   }, sampleVegaLiteSpec);
@@ -358,8 +358,8 @@ async function checkComposite(page: Page) {
   const id = await page.evaluate(
     (spec) => {
       const p = window.playground;
-      p.canvas.executeCommand("vegaLite.insert", { slideId: p.canvas.state.slideId, id: "vega-composite", spec });
-      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === "vega-composite")!;
+      p.canvas.insertCustomElement("ptica:vega-lite", { spec });
+      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === p.canvas.state.selection[0])!;
       // 再現条件の874×346pt。
       const cx = 874 * 12700,
         cy = 346 * 12700,
@@ -458,8 +458,8 @@ test("vega-lite-check: a composite chart sits in the slide thumbnail where it si
   const id = await page.evaluate(
     (spec) => {
       const p = window.playground;
-      p.canvas.executeCommand("vegaLite.insert", { slideId: p.canvas.state.slideId, id: "vega-thumbnail", spec });
-      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === "vega-thumbnail")!;
+      p.canvas.insertCustomElement("ptica:vega-lite", { spec });
+      const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === p.canvas.state.selection[0])!;
       // The frame of the deck where the shift was reported. It is wider than the chart, which leaves space at both sides.
       const frame = { ...chart.frame, x: 731520, y: 1587500, cx: 10728960, cy: 4953000 };
       p.canvas.execute([{ type: "setElementProps", elementId: chart.id, props: { frame } }], "size");

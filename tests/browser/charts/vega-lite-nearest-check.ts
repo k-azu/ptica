@@ -57,12 +57,20 @@ test("vega-lite-nearest-check", async ({ context }) => {
     const proposal = await page.evaluate(
       ({ spec, kind }) => {
         const p = window.playground;
-        const result = p.proposals.tools.execute("propose_extension", {
-          baseVersion: p.canvas.editor.version,
-          command: kind === "hover" ? "vegaLite.insert" : "vegaLite.update",
-          arguments: kind === "hover" ? { slideId: p.canvas.state.slideId, id: "nearest", spec } : { elementId: "nearest", spec },
-          label: "nearestを含む提案",
-        });
+        const content = { type: "custom", extension: "ptica:vega-lite", id: "nearest", x: 80, y: 80, width: 480, input: { spec } };
+        const result =
+          kind === "hover"
+            ? p.proposals.tools.execute("propose_edits", {
+                baseVersion: p.canvas.editor.version,
+                edits: [{ type: "addContent", slideId: p.canvas.state.slideId, content }],
+                label: "nearestを含む提案",
+              })
+            : p.proposals.tools.execute("propose_extension", {
+                baseVersion: p.canvas.editor.version,
+                command: "vegaLite.update",
+                arguments: { elementId: "nearest", spec },
+                label: "nearestを含む提案",
+              });
         return { result, id: p.proposals.tools.pending()[0]?.id };
       },
       { spec, kind },

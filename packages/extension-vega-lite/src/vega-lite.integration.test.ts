@@ -3,7 +3,7 @@ import { createDeck, createFrame, createSlide } from "@ptica/extension-office/mo
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, validateVegaLite } from "./index.ts";
+import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID, validateVegaLite } from "./index.ts";
 
 function editor() {
   const deck = createDeck();
@@ -24,20 +24,22 @@ it("仕様を検証し、文書外データと再現できない式を拒否す�
   );
   expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, data: { values: [{ url: "ただの列名" }] } } })).toEqual([]);
 });
-it("人間とLLMが同じCommandで作成・更新し、Undoと文書保存で仕様を保持する", () => {
+it("an LLM adds a chart with addContent and edits it with a command, and undo and saving keep the spec", () => {
   const ed = editor();
   const tools = createDeckTools(ed);
   const initial = ed.deck;
-  const result = tools.execute("propose_extension", {
+  const content = { type: "custom", extension: VEGA_LITE_ID, id: "chart", x: 80, y: 80, width: 480, input: { spec: sampleVegaLiteSpec } };
+  const result = tools.execute("propose_edits", {
     baseVersion: ed.version,
-    command: "vegaLite.insert",
-    arguments: { slideId: "slide", id: "chart", spec: sampleVegaLiteSpec },
+    edits: [{ type: "addContent", slideId: "slide", content }],
     label: "グラフを追加",
   });
-  expect(result).not.toHaveProperty("error");
+  expect(result.isError, result.content).toBe(false);
   expect(ed.deck).toBe(initial);
   const proposal = tools.pending()[0]!.proposal;
   expect(ed.accept(proposal).ok).toBe(true);
+  // The height comes from the definition's aspect ratio.
+  expect(locateElement(ed.deck, "chart")!.element.frame).toEqual(createFrame(80 * 12700, 80 * 12700, 480 * 12700, 300 * 12700));
   const inserted = ed.deck;
   expect(ed.transact({ operations: ed.command("vegaLite.setParameter", { elementId: "chart", name: "minimum", value: 30 }) }).ok).toBe(
     true,
@@ -75,7 +77,13 @@ it("nearestを含む複数グラフの提案を適用しUndoでまとめて戻�
   const before = ed.deck;
   const proposal = ed.propose({
     baseVersion: ed.version,
-    operations: [1, 2].flatMap((i) => ed.command("vegaLite.insert", { slideId: "slide", id: `retry10-chart-${i}`, spec })),
+    operations: [1, 2].map((i) => ({
+      type: "insertElement" as const,
+      slideId: "slide",
+      parentId: null,
+      index: i - 1,
+      element: ed.extensions.createElement(VEGA_LITE_ID, `retry10-chart-${i}`, { spec }, createFrame(0, 0, 4572000, 2857500)),
+    })),
   });
   expect(proposal.errors).toEqual([]);
   expect(ed.accept(proposal).ok).toBe(true);
@@ -113,14 +121,14 @@ describe("テーマの既定", () => {
   });
 });
 
-it("作成・更新のCommandの説明で、複合図の子グラフの寸法を枠に合わせなくてよいことを伝える", () => {
-  const commands = new Map(
-    createVegaLiteExtensions()
-      .commands()
-      .map((command) => [command.name, command.description]),
-  );
-  for (const name of ["vegaLite.insert", "vegaLite.update"]) {
-    expect(commands.get(name)).toContain("fit the element frame");
-    expect(commands.get(name)).toContain("relative sizes");
+it("tells in the descriptions of creation and update that child charts need not match the frame", () => {
+  const extensions = createVegaLiteExtensions();
+  const descriptions = [
+    extensions.creatable().find((entry) => entry.extension === VEGA_LITE_ID)!.description,
+    extensions.commands().find((command) => command.name === "vegaLite.update")!.description,
+  ];
+  for (const description of descriptions) {
+    expect(description).toContain("fit the element frame");
+    expect(description).toContain("relative sizes");
   }
 });

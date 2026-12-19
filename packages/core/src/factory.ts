@@ -1,5 +1,6 @@
 // 既定値つきで要素を作る関数。既定値はPowerPointの新規作成時の値に合わせる。
 
+import { createFrame } from "@ptica/drawingml";
 import { autoConnectorRoute } from "./connector-auto.ts";
 import { lineEndpoints } from "./connector-path.ts";
 import {
@@ -19,6 +20,7 @@ import {
   type TextStyle,
   type Theme,
 } from "./drawing-view.ts";
+import type { CreationSize } from "./extensions.ts";
 import { childrenBounds } from "./geometry.ts";
 
 export { createFrame, degrees, EMU_PER_INCH, EMU_PER_POINT, inches, points } from "@ptica/drawingml";
@@ -69,6 +71,20 @@ export function createEmptyDeck(): Deck {
     assets: [],
     slides: [],
   };
+}
+
+/**
+ * The frame of an element inserted without a position, centered on the slide: the default width at the aspect ratio
+ * (width ÷ height), shrunk to fit the slide inset by a tenth on each side. Without a default width, the largest frame of
+ * the ratio in that area, and without a ratio, the whole area.
+ */
+export function insertionFrame(slideSize: Deck["slideSize"], size: CreationSize = {}): Frame {
+  const { aspectRatio, defaultWidth } = size;
+  const width = slideSize.cx * 0.8;
+  const height = slideSize.cy * 0.8;
+  const cx = aspectRatio === undefined ? width : Math.min(defaultWidth ?? width, width, height * aspectRatio);
+  const cy = aspectRatio === undefined ? height : cx / aspectRatio;
+  return createFrame(Math.round((slideSize.cx - cx) / 2), Math.round((slideSize.cy - cy) / 2), Math.round(cx), Math.round(cy));
 }
 
 export function createSlide(id: string, elements: SlideElement[] = []): Slide {

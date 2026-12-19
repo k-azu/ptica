@@ -60,11 +60,17 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         0,
         "検証・拡張用の挿入ボタンを表示しない",
       );
-    await call("propose_extension", {
+    const kpi = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
+    await call("propose_edits", {
       baseVersion: (await read()).version,
-      command: "example.kpi.insert",
       label: "検証用KPIを提案から追加",
-      arguments: { slideId: "slide-1", id: "kpi-test", data: { title: "売上", value: 120, unit: "万円", color: "E8F0FF" } },
+      edits: [
+        {
+          type: "addContent",
+          slideId: "slide-1",
+          content: { type: "custom", extension: "example:kpi", id: "kpi-test", x: 80, y: 80, width: 260, input: kpi },
+        },
+      ],
     });
     assert.equal(await card(), undefined);
     // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
@@ -117,11 +123,19 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     const pptx = vscode.Uri.joinPath(root, `kpi-${layout}.pptx`);
     await vscode.commands.executeCommand("ptica.exportWith", "pptx", pptx);
     assert.ok((await vscode.workspace.fs.stat(pptx)).size > 1000);
-    await call("propose_extension", {
+    const vega = {
+      type: "custom",
+      extension: "ptica:vega-lite",
+      id: "vega-test",
+      x: 80,
+      y: 80,
+      width: 480,
+      input: { spec: sampleVegaLiteSpec },
+    };
+    await call("propose_edits", {
       baseVersion: (await read()).version,
-      command: "vegaLite.insert",
       label: "LLMからグラフを追加",
-      arguments: { slideId: "slide-1", id: "vega-test", spec: sampleVegaLiteSpec },
+      edits: [{ type: "addContent", slideId: "slide-1", content: vega }],
     });
     await frame.locator('#proposal [data-vega-ready="true"]').waitFor();
     assert.equal(
@@ -238,11 +252,19 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await vscode.commands.executeCommand("workbench.action.files.save");
     await assertSavedWithoutImage(warningGraph);
     assert.ok(await exportsChartImage(`vega-warning-${layout}.pptx`, warningGraph));
-    const textProposal = (await call("propose_extension", {
+    const textCardContent = {
+      type: "custom",
+      extension: "example:text-card",
+      id: "text-card-test",
+      x: 80,
+      y: 80,
+      width: 320,
+      input: { title: "見出し", body: "本文" },
+    };
+    const textProposal = (await call("propose_edits", {
       baseVersion: (await read()).version,
-      command: "example.textCard.insert",
       label: "本文カードを追加",
-      arguments: { slideId: "slide-1", id: "text-card-test", title: "見出し", body: "本文" },
+      edits: [{ type: "addContent", slideId: "slide-1", content: textCardContent }],
     })) as { proposalId: string };
     await vscode.commands.executeCommand("ptica.acceptProposal", textProposal.proposalId);
     const textCard = async () =>

@@ -774,7 +774,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     definitions.push({
       name: "propose_extension",
       description:
-        "Propose a change through a registered command. The deck changes on acceptance. Get the argument schema with get_extensions.",
+        "Propose a change through a registered command. The deck changes on acceptance. Get the argument schema with get_extensions. Add new custom elements with addContent or composeSlide in propose_edits.",
       input_schema: { ...schema, properties: { ...schema.properties, command: { type: "string", enum: commands.map((c) => c.name) } } },
     });
   }

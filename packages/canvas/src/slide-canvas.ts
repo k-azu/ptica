@@ -24,6 +24,7 @@ import {
   type Editor,
   getTextBody,
   type ImageAsset,
+  insertionFrame,
   locateElement,
   moveBy,
   type Operation,
@@ -1059,7 +1060,7 @@ export class SlideCanvas {
               this._setStatus("作図を始めたスライドが削除されたため、図形を追加しませんでした", true);
               return;
             }
-            this._insertElement(element, label, mode.slideId);
+            this._insertElement(() => element, label, mode.slideId);
           });
         },
       });
@@ -1071,12 +1072,25 @@ export class SlideCanvas {
 
   /** 表示中のスライドへ要素を挿入する。最初のスライド作成も同じUndo単位に含める。 */
   insertElement(element: SlideElement, label = "要素の挿入"): void {
-    this._insertElement(element, label, this._model.slideId);
+    this._insertElement(() => element, label, this._model.slideId);
   }
 
-  private _insertElement(element: SlideElement, label: string, slideId: string | null): void {
+  /**
+   * Inserts a custom element on the shown slide, as insertElement does, and selects it. The definition's create builds it
+   * from input, in the frame that insertionFrame gives for the slide size and the definition's aspect ratio and default
+   * width. Invalid input shows on the status line.
+   */
+  insertCustomElement(extension: string, input: unknown, label = "要素の挿入"): void {
+    const { extensions, deck } = this.editor;
+    const frame = insertionFrame(deck.slideSize, extensions.definition(extension)?.create);
+    const id = `element-${crypto.randomUUID()}`;
+    this._insertElement(() => extensions.createElement(extension, id, input, frame), label, this._model.slideId);
+  }
+
+  private _insertElement(build: () => SlideElement, label: string, slideId: string | null): void {
     this.editStructure(
       () => {
+        const element = build();
         let deck = this.editor.deck;
         const operations: Operation[] = [];
         if (!deck.slides.length) {

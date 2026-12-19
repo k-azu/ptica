@@ -35,7 +35,9 @@ it("同じCommandがLLM提案・承認・Undoを通り、不正値と同時更�
   const editor = new Editor(sample(), { extensions: createKpiExtensions() }),
     tools = createDeckTools(editor);
   expect(tools.definitions.some((t) => t.name === "propose_extension")).toBe(true);
-  expect(JSON.parse(tools.execute("get_extensions", {}).content).commands).toHaveLength(2);
+  expect(JSON.parse(tools.execute("get_extensions", {}).content).commands.map((c: { name: string }) => c.name)).toEqual([
+    "example.kpi.update",
+  ]);
   const input = {
     baseVersion: 0,
     command: "example.kpi.update",

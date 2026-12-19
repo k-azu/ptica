@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
-import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { type CustomElement, createEmptyDeck, createFrame, createSlide, points } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
-import { createKpi } from "./index.ts";
+import { createKpi, KPI_ID } from "./index.ts";
 import { kpiEditorExtension } from "./ui.ts";
 
 let editor: StandardEditor | undefined;
@@ -58,4 +58,13 @@ it("writes a KPI value typed into the value field", () => {
   const { kpi, change } = open();
   change("KPIの値", "-4.5");
   expect(kpi().data).toEqual({ ...data, value: -4.5 });
+});
+
+it("inserts a KPI card at 260 x 140 pt, centered on the slide", () => {
+  const { canvas } = open();
+  canvas.insertCustomElement(KPI_ID, data);
+  const [, inserted] = canvas.editor.deck.slides[0]!.elements as CustomElement[];
+  expect(inserted).toMatchObject({ extension: KPI_ID, data });
+  expect(canvas.editor.deck.slideSize).toEqual({ cx: points(960), cy: points(540) });
+  expect(inserted!.frame).toEqual(createFrame(points(350), points(200), points(260), points(140)));
 });

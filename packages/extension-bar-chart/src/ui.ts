@@ -1,4 +1,3 @@
-import { createFrame } from "@ptica/core";
 import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { BAR_CHART_ID, barChartData } from "./model.ts";
 import { barChartRenderExtension } from "./renderer.ts";
@@ -9,29 +8,17 @@ const barChartUi: EditorUiExtension = {
   insert: {
     label: "一系列の棒グラフを挿入",
     run: ({ canvas }) =>
-      canvas.editStructure(
-        () => {
-          const deck = canvas.editor.deck;
-          const slideId = canvas.state.slideId;
-          if (slideId === null) throw new Error("この操作にはスライドが必要です");
-          const slide = deck.slides[canvas.state.slideIndex]!;
-          const { cx, cy } = deck.slideSize;
-          const element = canvas.editor.extensions.createElement(
-            BAR_CHART_ID,
-            `chart-${crypto.randomUUID()}`,
-            {
-              title: "棒グラフ",
-              seriesName: "系列 A",
-              points: [
-                { label: "項目 A", value: 10 },
-                { label: "項目 B", value: 20 },
-              ],
-            },
-            createFrame(Math.round(cx * 0.1), Math.round(cy * 0.1), Math.round(cx * 0.8), Math.round(cy * 0.8)),
-          );
-          return [{ type: "insertElement", slideId, parentId: null, index: slide.elements.length, element }];
+      canvas.insertCustomElement(
+        BAR_CHART_ID,
+        {
+          title: "棒グラフ",
+          seriesName: "系列 A",
+          points: [
+            { label: "項目 A", value: 10 },
+            { label: "項目 B", value: 20 },
+          ],
         },
-        { label: "棒グラフの挿入" },
+        "棒グラフの挿入",
       ),
   },
   customElement: {
