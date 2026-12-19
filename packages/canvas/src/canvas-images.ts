@@ -200,7 +200,7 @@ export class CanvasImages {
   }
 
   private _assertIdle(): void {
-    if (this._h.canvas.previewId !== null || this._h.editing()?.busy) throw new Error("編集中の変換や提案のプレビューを終えてください");
+    if (!this._h.editable()) throw new Error("編集中の変換や提案のプレビューを終えてください");
   }
 
   /** 画像の内容を登録してから確定する。失敗したら登録を戻し、文書から参照されない内容を残さない。 */

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // What a person can do with the pointer and the keys in each mode and during each pointer gesture, and the calls that
-// the canvas refuses while it shows a proposal or text is being composed.
+// the canvas refuses while it shows a proposal, while text is being composed and after it is disposed.
 import {
   type CustomElement,
   createEmptyDeck,
@@ -276,8 +276,9 @@ describe("pointer gestures", () => {
   });
 });
 
-describe("edits refused while a proposal shows or text is being composed", () => {
-  type Mounted = ReturnType<typeof mount> & { slides: string };
+describe("edits refused while a proposal shows, text is being composed or after dispose", () => {
+  /** slides is a slide clipboard, and image the drawn image, both taken before the canvas stopped editing. */
+  type Mounted = ReturnType<typeof mount> & { slides: string; image: HTMLElement };
   /** Each call changes what a person sees or the document when the canvas can edit, or throws when it cannot. */
   const calls: [string, (mounted: Mounted) => unknown, "returns" | "throws" | "rejects"][] = [
     ["tables.insert", ({ canvas }) => canvas.tables.insert(), "returns"],
@@ -296,8 +297,7 @@ describe("edits refused while a proposal shows or text is being composed", () =>
     ["find.open", ({ canvas }) => canvas.find.open(), "returns"],
     [
       "contextmenu",
-      ({ root }) =>
-        elementNode(root, "img").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })),
+      ({ image }) => image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })),
       "returns",
     ],
     ["insertSlides", ({ canvas, editor }) => canvas.insertSlides({ deck: editor.deck, images: { a: PNG } }, ["A"]), "throws"],
@@ -342,12 +342,14 @@ describe("edits refused while a proposal shows or text is being composed", () =>
       root.querySelector('[data-element-id="t"] .cx-text')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       expect(canvas.state.busy).toBe(true);
     },
+    // A disposed canvas leaves the host's Editor alone.
+    "the canvas is disposed": ({ canvas }) => canvas.dispose(),
   };
   function prepare(condition?: (mounted: Mounted) => void): Mounted {
     const mounted = mount();
     mounted.canvas.select(["t"]);
     mounted.canvas.clipboard.copySlides();
-    const prepared = { ...mounted, slides: mounted.canvas.clipboard.slideClipboard! };
+    const prepared = { ...mounted, slides: mounted.canvas.clipboard.slideClipboard!, image: elementNode(mounted.root, "img") };
     condition?.(prepared);
     return prepared;
   }

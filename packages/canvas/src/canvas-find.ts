@@ -54,8 +54,8 @@ export class CanvasFind {
 
   /** 検索の窓を開く。文字の編集中は選択中の文字を検索語にする。 */
   open(replace = false): void {
+    if (!this._h.editable()) return;
     const editing = this._h.editing();
-    if (this._c.previewId !== null || editing?.busy) return;
     const selection = editing?.selection;
     const body = editing && getTextBody(this._c.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
     const from = selection ? Math.min(selection.anchor, selection.focus) : 0,

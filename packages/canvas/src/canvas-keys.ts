@@ -87,7 +87,7 @@ export class CanvasKeys {
   /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
-    if (e.isComposing || e.keyCode === 229 || h.editing?.busy || h.canvas.previewId !== null || e.key !== "Tab") return;
+    if (e.isComposing || e.keyCode === 229 || !h.canvas.canExecute("edit") || e.key !== "Tab") return;
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);

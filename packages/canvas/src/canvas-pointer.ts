@@ -73,6 +73,8 @@ export interface PointerHost {
   hit(target: EventTarget | null): string | undefined;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
   dragGrid(): { gridSpacing?: number };
+  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
+  editable(): boolean;
   openLink(url: string): void;
   render(): void;
   /** Shows a message on the status line once the canvas has drawn the current change. */
@@ -518,7 +520,7 @@ export class CanvasPointer {
 
   readonly onRouteDoubleClick = (e: MouseEvent): void => {
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
-    if (!handle || this._h.previewId !== null || this._h.editing?.busy || e.button !== 0) return;
+    if (!handle || !this._h.editable() || e.button !== 0) return;
     e.preventDefault();
     this._c.editStructure(
       () => {
