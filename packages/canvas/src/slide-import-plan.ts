@@ -1,10 +1,14 @@
 import { applyOperation, type Deck, insertTemplateSlide, mapElementAssets, mapFillAssets, type Operation } from "@ptica/core/engine";
 
-/** 元の資料順でコピーし、画像を共有する。prefixはUndo後も履歴内の画像と衝突させないために使う。 */
+/**
+ * Copies slides of source in their order there, sharing their images. prefix keeps the new ids apart from those of
+ * images still in the undo history. ids must name slides of source, each once.
+ */
 export function planSlideImport(deck: Deck, source: Deck, ids: string[], index: number, prefix: string) {
   const selected = new Set(ids);
   const slides = source.slides.filter((s) => selected.has(s.id));
-  if (!slides.length || slides.length !== selected.size) throw new Error("追加するスライドを選んでください");
+  if (!slides.length || slides.length !== selected.size)
+    throw new Error(`The slides to insert must be slides of the source, each once: ${ids.join(", ")}`);
   const operations: Operation[] = [],
     slideIds: string[] = [],
     assetIds: Record<string, string> = {},

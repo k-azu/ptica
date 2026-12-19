@@ -30,6 +30,7 @@ import {
 import { basicDocumentCodec, type CanvasDocumentCodec } from "./document-codec.ts";
 import { decodeElements, ELEMENT_CLIPBOARD, encodeElements } from "./element-clipboard.ts";
 import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
+import { Refusal, statusText } from "./refusal.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
 
 /** コピーと貼り付けの操作。 */
@@ -121,7 +122,7 @@ export class CanvasClipboard {
         });
       } else this._h.setStatus("スライドをコピーしました");
     } catch (error) {
-      this._h.setStatus(String(error), true);
+      this._h.setStatus(statusText(error), true);
     }
   }
   pasteSlides(text: string): void {
@@ -166,6 +167,7 @@ export class CanvasClipboard {
     return true;
   }
   copySelection(cut = false): void {
+    if (!this._h.editable()) return;
     try {
       const text = this._copyElements(cut);
       this._elementClipboard = text;
@@ -176,7 +178,7 @@ export class CanvasClipboard {
         });
       else this._h.setStatus("要素をコピーしました");
     } catch (error) {
-      this._h.setStatus(String(error), true);
+      this._h.setStatus(statusText(error), true);
     }
   }
   private _elementClipboardContent(internal: string) {
@@ -193,7 +195,7 @@ export class CanvasClipboard {
     if (this._h.options.writeClipboard) return this._h.options.writeClipboard(content);
     const win = this._h.doc.defaultView;
     if (!win?.navigator.clipboard?.write || !win.ClipboardItem)
-      return Promise.reject(new Error("この環境ではクリップボードへ書き込めません"));
+      return Promise.reject(new Error("The clipboard cannot be written here. Give the canvas a writeClipboard option."));
     return win.navigator.clipboard.write([new win.ClipboardItem(content)]);
   }
   private _writeCopiedText(content: { text: string; html: string }): void {
@@ -204,14 +206,14 @@ export class CanvasClipboard {
   copyImage(target: "selection" | "slide"): void {
     void this.copyAsImage(target).then(
       () => this._h.setStatus("画像をコピーしました"),
-      (error) => this._h.setStatus(String(error), true),
+      (error) => this._h.setStatus(statusText(error), true),
     );
   }
   /** 選択要素は透明背景で枠の範囲、スライドは背景を含めてPNGにする。ユーザー操作から呼ぶ。 */
   async copyAsImage(target: "selection" | "slide" = "selection"): Promise<void> {
     const deck = this._h.editor.drawingDeck();
     const slide = deck.slides[this._h.model.slideIndex];
-    if (!slide) throw new Error("コピーするスライドがありません");
+    if (!slide) throw new Refusal("no-slide-to-copy", "There is no shown slide to copy.");
     const images = { ...this._h.images };
     const options = {
       ...this._h.renderOptions(),
@@ -219,7 +221,7 @@ export class CanvasClipboard {
       width: 1280,
       resolveAssetUrl: (asset: ImageAsset) => {
         const bytes = images[asset.id];
-        if (!bytes) throw new Error(`画像がありません: ${asset.id}`);
+        if (!bytes) throw new Error(`The image store has no bytes for the asset: ${asset.id}`);
         let binary = "";
         for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
         return `data:${asset.mimeType};base64,${btoa(binary)}`;
@@ -234,10 +236,10 @@ export class CanvasClipboard {
     void png.catch(() => {});
     await this._writeClipboard({ "image/png": png });
   }
-  /** The shown slide. Copying and pasting elements needs one; the error refuses the person's action, so it is in Japanese. */
+  /** The shown slide, which copying and pasting elements need. */
   private _slideId(): string {
     const id = this._h.model.slideId;
-    if (!id) throw new Error("この操作にはスライドが必要です");
+    if (!id) throw new Refusal("needs-slide", "Copying and pasting elements need a shown slide.");
     return id;
   }
   private _copyElements(cut: boolean): string {
@@ -285,7 +287,7 @@ export class CanvasClipboard {
         this._elementClipboard = text;
         if (event.type === "cut") this._h.deleteSelection();
       } catch (error) {
-        this._h.setStatus(String(error), true);
+        this._h.setStatus(statusText(error), true);
       }
       return;
     }
@@ -324,7 +326,7 @@ export class CanvasClipboard {
               "セルの貼り付け",
             );
           } catch (error) {
-            this._h.setStatus(String(error), true);
+            this._h.setStatus(statusText(error), true);
           }
         }
         return;

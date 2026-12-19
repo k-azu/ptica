@@ -152,7 +152,7 @@ it("画像欠落や存在しないスライドを拒否し、途中まで文書�
   data.deck.assets.push({ id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 1, pixelHeight: 1 });
   data.deck.slides[1]!.elements.push(createImage("img", "photo", createFrame(0, 0, 100, 100)));
   const before = ui.canvas.editor.deck;
-  expect(() => ui.canvas.insertSlides(data, ["s1", "s2"])).toThrow("画像データ");
-  expect(() => ui.canvas.insertSlides(data, ["missing"])).toThrow("選んでください");
+  expect(() => ui.canvas.insertSlides(data, ["s1", "s2"])).toThrow("The source has no image bytes for the asset: photo");
+  expect(() => ui.canvas.insertSlides(data, ["missing"])).toThrow("The slides to insert must be slides of the source, each once: missing");
   expect(ui.canvas.editor.deck).toBe(before);
 });

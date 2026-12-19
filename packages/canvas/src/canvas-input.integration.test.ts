@@ -287,49 +287,54 @@ describe("pointer gestures", () => {
   });
 });
 
+// Each kind of public method refuses in one way. An edit or a mode entry does nothing while the canvas cannot edit (a
+// proposal shown, text composed, or disposed): no change, no message and no error, and false when it returns a value.
+// A change of the selection or of the shown slide does nothing while text is composed or after dispose.
 describe("edits refused while a proposal shows, text is being composed or after dispose", () => {
   /** slides is a slide clipboard, and image the drawn image, both taken before the canvas stopped editing. */
-  type Mounted = ReturnType<typeof mount> & { slides: string; image: HTMLElement };
-  /** Each call changes what a person sees or the document when the canvas can edit, or throws when it cannot. */
-  const calls: [string, (mounted: Mounted) => unknown, "returns" | "throws" | "rejects"][] = [
-    ["tables.insert", ({ canvas }) => canvas.tables.insert(), "returns"],
-    ["tables.setCellStyle", ({ canvas }) => canvas.tables.setCellStyle("tbl", { fill: { kind: "none" } }), "returns"],
-    ["tables.setBorders", ({ canvas }) => canvas.tables.setBorders("tbl", "all", { kind: "none" }), "returns"],
-    ["editStructure", ({ canvas }) => canvas.editStructure(() => [{ type: "deleteSlide", slideId: "B" }], { label: "delete" }), "returns"],
-    ["deleteSelection", ({ canvas }) => canvas.deleteSelection(), "returns"],
-    ["text.format", ({ canvas }) => canvas.text.format({ bold: true }, { align: "center" }), "returns"],
-    ["text.formatColor", ({ canvas }) => canvas.text.formatColor(() => ({ kind: "rgb", value: "FF0000" })), "returns"],
-    ["startEditing", ({ canvas, editor }) => canvas.startEditing("tbl", { cellId: tableCell(editor) }), "returns"],
-    ["startCropping", ({ canvas }) => canvas.startCropping("img"), "returns"],
-    ["startVertexEditing", ({ canvas }) => canvas.startVertexEditing("s"), "returns"],
-    ["startCustomInteraction", ({ canvas }) => canvas.startCustomInteraction("c"), "returns"],
-    ["clipboard.copySlides", ({ canvas }) => canvas.clipboard.copySlides(true), "returns"],
-    ["clipboard.pasteSlides", ({ canvas, slides }) => canvas.clipboard.pasteSlides(slides), "returns"],
-    ["find.open", ({ canvas }) => canvas.find.open(), "returns"],
+  type Mounted = ReturnType<typeof mount> & { slides: string; image: HTMLElement; pickers: () => number };
+  /**
+   * Each call changes what a person sees or the document when the canvas can edit. The third column is what it returns
+   * when it cannot ("any" for an event that the test dispatches), and the fourth prepares what it works on.
+   */
+  const calls: [string, (mounted: Mounted) => unknown, undefined | false | "any", ((mounted: Mounted) => void)?][] = [
+    ["execute", ({ canvas }) => canvas.execute([{ type: "deleteSlide", slideId: "B" }]), false],
+    ["insertBasic", ({ canvas }) => canvas.insertBasic("rect"), undefined],
+    ["tables.insert", ({ canvas }) => canvas.tables.insert(), undefined],
+    ["tables.setCellStyle", ({ canvas }) => canvas.tables.setCellStyle("tbl", { fill: { kind: "none" } }), undefined],
+    ["tables.setBorders", ({ canvas }) => canvas.tables.setBorders("tbl", "all", { kind: "none" }), undefined],
+    ["editStructure", ({ canvas }) => canvas.editStructure(() => [{ type: "deleteSlide", slideId: "B" }], { label: "delete" }), undefined],
+    ["deleteSelection", ({ canvas }) => canvas.deleteSelection(), undefined],
+    ["text.format", ({ canvas }) => canvas.text.format({ bold: true }, { align: "center" }), undefined],
+    ["text.formatColor", ({ canvas }) => canvas.text.formatColor(() => ({ kind: "rgb", value: "FF0000" })), undefined],
+    ["pasteFormat", ({ canvas }) => canvas.pasteFormat({ elementId: "s" }), false, ({ canvas }) => canvas.copyFormat()],
+    ["startEditing", ({ canvas, editor }) => canvas.startEditing("tbl", { cellId: tableCell(editor) }), undefined],
+    ["startCropping", ({ canvas }) => canvas.startCropping("img"), undefined],
+    ["startVertexEditing", ({ canvas }) => canvas.startVertexEditing("s"), undefined],
+    ["startCustomInteraction", ({ canvas }) => canvas.startCustomInteraction("c"), false],
+    ["clipboard.copySlides", ({ canvas }) => canvas.clipboard.copySlides(true), undefined],
+    ["clipboard.pasteSlides", ({ canvas, slides }) => canvas.clipboard.pasteSlides(slides), undefined],
+    ["clipboard.copySelection", ({ canvas }) => canvas.clipboard.copySelection(), undefined],
+    ["find.open", ({ canvas }) => canvas.find.open(), undefined],
+    ["find.replaceCurrent", ({ canvas }) => canvas.find.replaceCurrent("xyz"), undefined, ({ canvas }) => canvas.find.search("abc", {})],
+    ["find.replaceAll", ({ canvas }) => canvas.find.replaceAll("xyz"), undefined, ({ canvas }) => canvas.find.search("abc", {})],
     [
       "contextmenu",
       ({ image }) => image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })),
-      "returns",
+      "any",
     ],
-    ["insertSlides", ({ canvas, editor }) => canvas.insertSlides({ deck: editor.deck, images: { a: PNG } }, ["A"]), "throws"],
-    [
-      "images.insert",
-      ({ canvas }) => {
-        // happy-dom decodes no images.
-        vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue();
-        vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
-        vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(1);
-        return canvas.images.insert(new File([PNG], "dot.png", { type: "image/png" }));
-      },
-      "rejects",
-    ],
+    ["insertSlides", ({ canvas, editor }) => canvas.insertSlides({ deck: editor.deck, images: { a: PNG } }, ["A"]), false],
+    ["images.insert", ({ canvas }) => canvas.images.insert(new File([PNG], "dot.png", { type: "image/png" })), false],
+    ["images.choose", ({ canvas }) => canvas.images.choose(), undefined],
+    ["images.chooseFill", ({ canvas }) => canvas.images.chooseFill({ cx: 1, cy: 1 }, () => []), undefined],
+    ["images.setLayout", ({ canvas }) => canvas.images.setLayout("img", 500000, { left: 0, top: 0, right: 0, bottom: 0 }), undefined],
   ];
   const tableCell = (editor: Editor) => {
     const table = editor.deck.slides[0]!.elements.find((element) => element.id === "tbl");
     return table?.type === "table" ? table.cells[0]!.id : "";
   };
   /** What a person or a host sees of the canvas. */
-  const seen = ({ canvas }: Mounted) =>
+  const seen = ({ canvas, pickers }: Mounted) =>
     JSON.stringify({
       version: canvas.editor.version,
       mode: canvas.state.mode,
@@ -337,6 +342,8 @@ describe("edits refused while a proposal shows, text is being composed or after 
       proposal: canvas.previewId,
       find: canvas.view.layout.marqueeLayer.querySelector<HTMLElement>(".pg-find")?.hidden === false,
       menu: document.querySelectorAll('[role="menuitem"]').length,
+      copied: canvas.clipboard.elementClipboard,
+      pickers: pickers(),
     });
   const conditions: Record<string, (mounted: Mounted) => void> = {
     "a proposal is shown": ({ editor, canvas }) => {
@@ -356,29 +363,109 @@ describe("edits refused while a proposal shows, text is being composed or after 
     // A disposed canvas leaves the host's Editor alone.
     "the canvas is disposed": ({ canvas }) => canvas.dispose(),
   };
-  function prepare(condition?: (mounted: Mounted) => void): Mounted {
+  function prepare(setup?: (mounted: Mounted) => void, condition?: (mounted: Mounted) => void): Mounted {
+    // happy-dom decodes no images, and a file picker would wait for a person.
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue();
+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
+    vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(1);
+    const picker = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     const mounted = mount();
     mounted.canvas.select(["t"]);
     mounted.canvas.clipboard.copySlides();
-    const prepared = { ...mounted, slides: mounted.canvas.clipboard.slideClipboard!, image: elementNode(mounted.root, "img") };
+    const prepared = {
+      ...mounted,
+      slides: mounted.canvas.clipboard.slideClipboard!,
+      image: elementNode(mounted.root, "img"),
+      pickers: () => picker.mock.contexts.filter((input) => (input as HTMLInputElement).type === "file").length,
+    };
+    setup?.(prepared);
     condition?.(prepared);
     return prepared;
   }
 
-  it.each(calls)("%s changes what the canvas shows when it can edit", async (_name, call) => {
-    const mounted = prepare();
+  it.each(calls)("%s changes what the canvas shows when it can edit", async (_name, call, _refused, setup) => {
+    const mounted = prepare(setup);
     const before = seen(mounted);
     await call(mounted);
     expect(seen(mounted)).not.toBe(before);
   });
 
   for (const [condition, enter] of Object.entries(conditions))
-    it.each(calls)(`%s changes nothing while ${condition}`, async (_name, call, refusal) => {
+    it.each(calls)(`%s changes nothing and does not throw while ${condition}`, async (_name, call, refused, setup) => {
+      const mounted = prepare(setup, enter);
+      const before = seen(mounted);
+      const status = mounted.canvas.view.layout.status.textContent;
+      const result = await call(mounted);
+      if (refused !== "any") expect(result).toBe(refused);
+      expect(seen(mounted)).toBe(before);
+      expect(mounted.canvas.view.layout.status.textContent).toBe(status);
+    });
+});
+
+describe("selection and view changes refused while text is being composed or after dispose", () => {
+  type Mounted = ReturnType<typeof mount>;
+  const calls: [string, (mounted: Mounted) => void][] = [
+    ["select", ({ canvas }) => canvas.select(["s"])],
+    ["selectCells", ({ canvas, editor }) => canvas.selectCells({ tableId: "tbl", anchor: firstCell(editor), focus: firstCell(editor) })],
+    ["selectSlide", ({ canvas }) => canvas.selectSlide(1)],
+    ["selectSlides", ({ canvas }) => canvas.selectSlides(["A", "B"])],
+    ["text.setSelection", ({ canvas }) => canvas.text.setSelection(0, 1)],
+    ["view.setZoom", ({ canvas }) => canvas.view.setZoom(2)],
+  ];
+  const firstCell = (editor: Editor) => {
+    const table = editor.deck.slides[0]!.elements.find((element) => element.id === "tbl");
+    return table?.type === "table" ? table.cells[0]!.id : "";
+  };
+  /** What a person or a host sees of the selection and the view. */
+  const seen = ({ canvas }: Mounted) => {
+    const { slideId, slides, selection, cells, mode, view } = canvas.state;
+    return JSON.stringify({ slideId, slides, selection, cells, mode, zoom: view.zoom });
+  };
+  /** The text box is being edited, with two characters selected. */
+  function prepare(condition?: (mounted: Mounted) => void): Mounted {
+    const mounted = mount();
+    mounted.canvas.startEditing("t");
+    mounted.canvas.text.setSelection(0, 2);
+    condition?.(mounted);
+    return mounted;
+  }
+  const conditions: Record<string, (mounted: Mounted) => void> = {
+    "text is being composed": ({ canvas, root }) => {
+      root.querySelector('[data-element-id="t"] .cx-text')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      expect(canvas.state.busy).toBe(true);
+    },
+    "the canvas is disposed": ({ canvas }) => canvas.dispose(),
+  };
+
+  it.each(calls)("%s changes what the canvas shows otherwise", (_name, call) => {
+    const mounted = prepare();
+    const before = seen(mounted);
+    call(mounted);
+    expect(seen(mounted)).not.toBe(before);
+  });
+
+  for (const [condition, enter] of Object.entries(conditions))
+    it.each(calls)(`%s changes nothing and does not throw while ${condition}`, (_name, call) => {
       const mounted = prepare(enter);
       const before = seen(mounted);
-      if (refusal === "throws") expect(() => call(mounted)).toThrow();
-      else if (refusal === "rejects") await expect(call(mounted)).rejects.toThrow();
-      else await call(mounted);
+      expect(call(mounted)).toBeUndefined();
       expect(seen(mounted)).toBe(before);
     });
+});
+
+it("tells a person on the status line, instead of throwing, why an action that needs a slide or an editable canvas did nothing", async () => {
+  const { canvas, editor, root } = mount();
+  const status = () => canvas.view.layout.status.textContent;
+  const proposal = editor.propose({ baseVersion: editor.version, operations: [{ type: "deleteSlide", slideId: "B" }] });
+  canvas.showProposal({ id: "p", label: "P", proposal });
+  root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
+  expect(status()).toBe("編集中の変換や提案のプレビューを終えてください");
+  canvas.showProposal(null);
+
+  editor.transact({ operations: ["A", "B"].map((slideId) => ({ type: "deleteSlide" as const, slideId })), origin: "user" });
+  expect(canvas.state.slideId).toBeNull();
+  expect(canvas.output.showInspection()).toBeUndefined();
+  expect(status()).toBe("この操作にはスライドが必要です");
+  canvas.clipboard.copyImage("slide");
+  await vi.waitFor(() => expect(status()).toBe("コピーするスライドがありません"));
 });

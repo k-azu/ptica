@@ -132,7 +132,7 @@ export class CanvasFind {
    * changed since then, it finds the matches again and shows the current one instead, since the person has not seen it.
    */
   replaceCurrent(text: string): void {
-    if (this._h.model.preview !== null) return;
+    if (!this._h.editable()) return;
     this._findAgain();
     const match = this._find.matches[this._find.index];
     if (!match || match !== this._shownMatch) {
@@ -144,7 +144,7 @@ export class CanvasFind {
 
   /** Replaces every match, found again first when the document changed since the search. */
   replaceAll(text: string): void {
-    if (this._h.model.preview !== null) return;
+    if (!this._h.editable()) return;
     this._findAgain();
     const { matches } = this._find;
     if (!matches.length) return;

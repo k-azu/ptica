@@ -1,5 +1,6 @@
 import { applyOperation, createEmptyDeck, type Deck, duplicateSlide, type Operation, sameJson, surfaceAssetIds } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
+import { Refusal } from "./refusal.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
 export const SLIDE_CLIPBOARD = "application/x-ptica-slides";
@@ -9,7 +10,7 @@ const MAX_BYTES = 100 * 1024 * 1024;
 export function encodeSlides(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
   const selected = new Set(ids);
   const slides = deck.slides.filter((s) => selected.has(s.id));
-  if (!slides.length || slides.length !== selected.size) throw new Error("コピーするスライドを選んでください");
+  if (!slides.length || slides.length !== selected.size) throw new Refusal("select-slides", "Select the slides to copy.");
   const layouts = (deck.masterLayouts ?? []).filter((l) => slides.some((s) => s.masterLayoutId === l.id));
   const masters = (deck.masters ?? []).filter((m) => layouts.some((l) => l.masterId === m.id));
   const assets = new Set([...slides, ...layouts, ...masters].flatMap((s) => surfaceAssetIds(s)));
@@ -36,9 +37,9 @@ export function decodeSlides(deck: Deck, images: Record<string, Uint8Array>, tex
     Uint8Array.from(atob(text.slice(SLIDE_CLIPBOARD_PREFIX.length)), (c) => c.charCodeAt(0)),
     MAX_BYTES,
   );
-  if (!source.deck.slides.length) throw new Error("貼り付けるスライドがありません");
+  if (!source.deck.slides.length) throw new Refusal("no-slides-to-paste", "The clipboard holds no slides.");
   if (deck.slideSize.cx !== source.deck.slideSize.cx || deck.slideSize.cy !== source.deck.slideSize.cy)
-    throw new Error("スライド寸法が異なるため貼り付けできません");
+    throw new Refusal("slide-size-differs", "The copied slides have another slide size.");
   const compatible =
     sameJson(deck.theme, source.deck.theme) &&
     deck.strictFirstAndLastChars === source.deck.strictFirstAndLastChars &&

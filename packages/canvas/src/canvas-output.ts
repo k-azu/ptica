@@ -74,7 +74,7 @@ export interface PrintOptions {
 /** An image of the document as a data URL, which a standalone output can keep. */
 export function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
   const data = images[asset.id];
-  if (!data) throw new Error(`画像がありません: ${asset.id}`);
+  if (!data) throw new Error(`The image store has no bytes for the asset: ${asset.id}`);
   let binary = "";
   for (const byte of data) binary += String.fromCharCode(byte);
   return `data:${asset.mimeType};base64,${btoa(binary)}`;

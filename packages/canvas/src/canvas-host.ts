@@ -137,5 +137,5 @@ export interface CanvasHost {
   /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
   chooseImage(replaceId?: string): void;
   /** Inserts dropped or pasted image files on the slide and into the picture placeholder selected at the call. */
-  insertImages(files: readonly File[]): Promise<void>;
+  insertImages(files: readonly File[]): Promise<boolean>;
 }

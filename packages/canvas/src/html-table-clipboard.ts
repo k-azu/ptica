@@ -11,6 +11,7 @@ import {
   type TableElement,
 } from "@ptica/core/engine";
 import { clipboardHtmlRoot, parseClipboardHtml } from "@ptica/text-editor";
+import { Refusal } from "./refusal.ts";
 
 /** HTML表の格子を明示してから作る。結合の重なりや上限超過は部分的に取り込まない。 */
 export function parseClipboardTable(
@@ -68,10 +69,10 @@ export function parseClipboardTable(
 export function pasteClipboardTable(deck: Deck, id: string, row: number, column: number, source: TableElement): Operation[] {
   const operations: Operation[] = [];
   let target = locateElement(deck, id)?.element;
-  if (target?.type !== "table") throw new Error("貼り付け先の表がありません");
+  if (target?.type !== "table") throw new Refusal("no-target-table", `The paste target is not a table: ${id}`);
   const bottom = row + source.rows.length,
     right = column + source.columns.length;
-  if (bottom > 100 || right > 100) throw new Error("表の行列は100までです");
+  if (bottom > 100 || right > 100) throw new Refusal("table-too-large", "A table has at most 100 rows and 100 columns.");
   const add = (ops: Operation[]) => {
     for (const op of ops) {
       deck = applyOperation(deck, op).deck;
@@ -89,7 +90,7 @@ export function pasteClipboardTable(deck: Deck, id: string, row: number, column:
   const outside = target.cells.filter((cell) => {
     const intersects = cell.row < bottom && cell.row + cell.rowSpan > row && cell.column < right && cell.column + cell.columnSpan > column;
     if (intersects && (cell.row < row || cell.column < column || cell.row + cell.rowSpan > bottom || cell.column + cell.columnSpan > right))
-      throw new Error("貼り付け範囲外まで結合されたセルがあります。結合を解除してください");
+      throw new Refusal("merged-cells-outside", "A merged cell reaches outside the pasted range.");
     return !intersects;
   });
   const imported = source.cells.map((cell) => ({

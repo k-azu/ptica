@@ -154,20 +154,28 @@ export interface CanvasImagesApi {
   readonly store: ImageStore;
   /** A copy of the bytes of an image. */
   bytes(id: string): Uint8Array | undefined;
-  /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
+  /**
+   * Lets the person choose an image file and inserts it, or replaces the image replaceId with it. While the canvas
+   * cannot edit (see SlideCanvas.canExecute), it does nothing.
+   */
   choose(replaceId?: string): void;
   /**
    * Lets the person choose an image and makes a fill of it that covers size, cropped. An SVG image fills with its PNG
-   * fallback, since a fill in PPTX cannot hold SVG. target turns the fill into the operations that apply it.
+   * fallback, since a fill in PPTX cannot hold SVG. target turns the fill into the operations that apply it. While the
+   * canvas cannot edit, it does nothing.
    */
   chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void;
   /**
    * Inserts an image file, or replaces the image replaceId with it. Without replaceId, a picture placeholder selected
    * when it is called takes the image, and otherwise the image goes on the slide shown then. One undo removes the image
    * and its asset.
+   *
+   * Resolves true when the image is in the document. Resolves false when the canvas cannot edit at the call, or when a
+   * change while the file is read stops the insertion, such as another document or a moved placeholder; the status line
+   * then says why. Rejects when replaceId is neither an image nor a picture placeholder, or the file is not an image.
    */
-  insert(file: File, replaceId?: string): Promise<void>;
-  /** Sets the width and the crop of an image, keeping its aspect ratio. */
+  insert(file: File, replaceId?: string): Promise<boolean>;
+  /** Sets the width and the crop of an image, keeping its aspect ratio. While the canvas cannot edit, does nothing. */
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void;
 }
 

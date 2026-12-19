@@ -127,6 +127,7 @@ import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { refusalText, statusText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
@@ -676,6 +677,10 @@ export class SlideCanvas {
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
+    if (!this._editable()) {
+      this._setStatus(refusalText("not-editable"), true);
+      return;
+    }
     void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => {
       if (!this._disposed) this._setStatus(String(error), true);
     });
@@ -699,9 +704,9 @@ export class SlideCanvas {
   private _insets: CanvasViewportInsets = {};
 
   private _setZoom(value: number | "fit"): void {
-    if (this._busy) return;
     if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
       throw new Error('The zoom must be between 0.1 and 4, or "fit".');
+    if (!this._movable()) return;
     this._batch(() => {
       this._stopEditing();
       this._pointer.cancel();
@@ -750,9 +755,19 @@ export class SlideCanvas {
     const last = this._shown?.view;
     return last && (Object.keys(view) as (keyof StateView)[]).every((key) => view[key] === last[key]) ? last : view;
   }
-  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
+  /**
+   * The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed.
+   * A method that edits or enters a mode does nothing while it is false, and returns false when it returns a value.
+   */
   private _editable(): boolean {
     return !this._disposed && !this._busy && this._previewId === null;
+  }
+  /**
+   * The selection and the shown slide can change: the canvas is not disposed and no text is being composed. A method
+   * that changes them does nothing while it is false. Showing a proposal does not stop them.
+   */
+  private _movable(): boolean {
+    return !this._disposed && !this._busy;
   }
   canExecute(command: "undo" | "redo" | "delete" | "format" | "edit"): boolean {
     if (!this._editable()) return false;
@@ -856,10 +871,10 @@ export class SlideCanvas {
     this._surface.scrollTop += after.top + (point.y - before.top) * ratio - point.y;
   }
 
-  /** The shown slide. The error refuses the person's action, so it is UI text, in Japanese like the rest of the UI. */
+  /** The shown slide, for an output that a host calls without a slide id. */
   private _currentSlideId(): string {
     const id = this._model.slideId;
-    if (!id) throw new Error("この操作にはスライドが必要です");
+    if (!id) throw new Error("There is no shown slide. Pass the id of a slide.");
     return id;
   }
 
@@ -906,7 +921,7 @@ export class SlideCanvas {
       );
       if (ids.length && !keepSlides) this.select(ids);
     } catch (error) {
-      this._setStatus((error as Error).message, true);
+      this._setStatus(statusText(error), true);
     }
   }
 
@@ -1047,24 +1062,29 @@ export class SlideCanvas {
    * a mode. While a proposal is shown, only the shown slide changes.
    */
   selectSlide(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
-    if (this._editing?.busy) return;
+    if (!this._movable()) return;
     this._update((model, deck) => canvasState.selectSlide(model, deck, index, options));
   }
 
   /** Replaces the selection of the slide list. The shown slide stays. */
   selectSlides(ids: readonly string[], anchor?: string): void {
+    if (!this._movable()) return;
     this._update((model) => canvasState.selectSlides(model, ids, anchor));
   }
 
   /** Selects a range of cells in a table of the shown slide, which selects the table. null clears the cell range. */
   selectCells(range: CanvasCellRange | null): void {
-    if (this._editing?.busy) return;
+    if (!this._movable()) return;
     this._update((model, deck) => canvasState.selectCells(model, deck, range));
   }
 
   /** Select elements with layout issues and report their names and diagnostics in the status line. */
   private _showInspection(): void {
-    const slideId = this._currentSlideId();
+    const slideId = this._model.slideId;
+    if (!slideId) {
+      this._setStatus(refusalText("needs-slide"), true);
+      return;
+    }
     const generation = this._documentGeneration;
     void this._inspectSlide()
       .then((result) => {
@@ -1095,7 +1115,7 @@ export class SlideCanvas {
 
   /** Selects elements of the shown slide. A mode bound to another element ends. */
   select(ids: string[]): void {
-    if (this._editing?.busy) return;
+    if (!this._movable()) return;
     this._update((model, deck) => canvasState.selectElements(model, deck, ids));
   }
 
@@ -1126,7 +1146,10 @@ export class SlideCanvas {
     try {
       const data = await this._stage.captureCustomData(id);
       if (!current()) return false;
-      if (editor.version !== version || !this.canExecute("edit")) throw new Error("状態の取得中に文書が更新されました");
+      if (editor.version !== version || !this.canExecute("edit")) {
+        this._setStatus(refusalText("document-changed"), true);
+        return false;
+      }
       if (sameJson(data, element.data)) return true;
       return this.execute([{ type: "setCustomData", elementId: id, dataVersion: element.dataVersion, data }], "グラフの表示状態を保存");
     } catch (error) {
@@ -1166,9 +1189,9 @@ export class SlideCanvas {
     });
   }
 
-  /** 編集中のテキストの選択範囲（テキストの位置）。 */
+  /** Selects positions in the text being edited. */
   private _setEditingSelection(anchor: number, focus: number): void {
-    if (!this._editing) return;
+    if (!this._editing || !this._movable()) return;
     this._editing.selection = { anchor, focus };
     this._render();
   }
@@ -1536,10 +1559,13 @@ export class SlideCanvas {
     if (operations.length) this._commit(operations, "文字書式");
   }
 
-  /** Copies the selected slides of a validated document, in their original order, after the current slide. */
-  insertSlides(source: CanvasDocumentData, slideIds: string[]): void {
+  /**
+   * Copies the selected slides of a validated document, in their original order, after the current slide, and returns
+   * true. Returns false when the canvas cannot edit (see canExecute) or the document refuses the slides; the status line
+   * says why the document refused them. Throws in design mode, and when slideIds or the images of source are wrong.
+   */
+  insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean {
     if (this._options.designMode) throw new Error("Slides cannot be inserted in design mode.");
-    if (!this._editable()) throw new Error("編集中の入力や提案を確定してから追加してください");
     const result = planSlideImport(
       this.editor.deck,
       this.editor.drawing?.store(source.deck) ?? source.deck,
@@ -1550,18 +1576,20 @@ export class SlideCanvas {
     const images = Object.fromEntries(
       Object.entries(result.assetIds).map(([id, original]) => {
         const bytes = source.images[original];
-        if (!bytes?.length) throw new Error(`画像データがありません: ${original}`);
+        if (!bytes?.length) throw new Error(`The source has no image bytes for the asset: ${original}`);
         return [id, bytes.slice()];
       }),
     );
-    this._batch(() => {
+    if (!this._editable()) return false;
+    return this._batch(() => {
       this._stopEditing();
       Object.assign(this._images, images);
       if (!this._commit(result.operations, "別の資料からスライドを追加")) {
         for (const id of Object.keys(images)) delete this._images[id];
-        throw new Error("スライドを追加できませんでした");
+        return false;
       }
       this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === result.slideIds[0]));
+      return true;
     });
   }
 
@@ -1805,9 +1833,9 @@ export class SlideCanvas {
     return true;
   }
 
-  /** 覚えた書式を、選択中の要素・セル・文字へ貼り付ける。 */
+  /** Pastes the copied format on the selected elements, cells or text, or on target. */
   pasteFormat(target = this._formatTarget()): boolean {
-    if (!this._copiedFormat || !target || this._previewId !== null) return false;
+    if (!this._copiedFormat || !target || !this._editable()) return false;
     return this._commit(applyFormat(this.editor.deck, target, this._copiedFormat), "書式の貼り付け");
   }
 
