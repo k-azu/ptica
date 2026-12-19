@@ -5,6 +5,7 @@ import {
   dependencyViolations,
   type FileRole,
   type ImportEdge,
+  INTERNAL_ENTRY_EXCEPTIONS,
   importEdges,
   importSpecifiers,
   internalEntryImports,
@@ -122,6 +123,42 @@ describe("依存の方針の検出", () => {
     expect(found).toContain("packages/sdk/src/index.ts: do not import the extension @ptica/example-kpi");
   });
 
+  it("fails when document depends on ooxml, directly or through another package", () => {
+    const ooxml = pkg("@ptica/ooxml", { runtime: ["@ptica/core"] });
+    const direct = [...base, ooxml, pkg("@ptica/document", { runtime: ["@ptica/core", "@ptica/ooxml"] })];
+    expect(dependencyViolations(direct, [])).toContain("@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/ooxml)");
+    const through = [
+      ...base,
+      ooxml,
+      pkg("@ptica/renderer", { runtime: ["@ptica/ooxml"] }),
+      pkg("@ptica/document", { runtime: ["@ptica/renderer"] }),
+    ];
+    expect(dependencyViolations(through, [])).toContain(
+      "@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/renderer → @ptica/ooxml)",
+    );
+    // Tests may still read and write PPTX through devDependencies.
+    const dev = [...base, ooxml, pkg("@ptica/document", { runtime: ["@ptica/core"], dev: ["@ptica/ooxml"] })];
+    expect(dependencyViolations(dev, []).filter((f) => f.includes("must not depend"))).toEqual([]);
+  });
+
+  it("reports app dependencies that only tests and decks use, or that nothing uses", () => {
+    const app = {
+      ...pkg("@ptica/playground", { runtime: ["@ptica/core", "@ptica/renderer", "@ptica/drawingml"], references: [] }),
+      dir: "apps/playground",
+    };
+    const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"] }), app];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      edge("packages/renderer/src/index.ts", "@ptica/core"),
+      edge("apps/playground/server.ts", "@ptica/core"),
+      edge("apps/playground/src/main.test.ts", "@ptica/renderer", "test"),
+    ];
+    const found = dependencyViolations(packages, edges);
+    expect(found).toContain("@ptica/playground: declares unused workspace dependency @ptica/renderer");
+    expect(found).toContain("@ptica/playground: declares unused workspace dependency @ptica/drawingml");
+    expect(found).not.toContain("@ptica/playground: declares unused workspace dependency @ptica/core");
+  });
+
   it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
     const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"], references: ["@ptica/core", "@ptica/drawingml"] })];
     const edges = [
@@ -185,7 +222,7 @@ describe("依存の方針の検出", () => {
     ]);
   });
 
-  it("reports internal entry points imported by apps, example packages and examples", () => {
+  it("reports internal entry points imported by apps, the source of extension packages, example packages and examples", () => {
     const core = pkg("@ptica/core", { runtime: ["@ptica/drawingml"] }, { "./engine": "src/index.ts" });
     const packages = [base[0]!, core, pkg("@ptica/extension-a"), pkg("@ptica/example-a"), { ...pkg("vscode"), dir: "apps/vscode" }];
     const relative = (file: string, resolved: string): ImportEdge => ({
@@ -197,6 +234,7 @@ describe("依存の方針の検出", () => {
     });
     const edges = [
       edge("packages/extension-a/src/index.ts", "@ptica/core/engine"),
+      edge("packages/extension-a/src/index.unit.test.ts", "@ptica/core/engine", "test"),
       edge("packages/core/src/x.unit.test.ts", "@ptica/core/engine", "test"),
       edge("apps/vscode/src/webview.ts", "@ptica/core/engine"),
       edge("packages/example-a/src/index.ts", "@ptica/core/engine"),
@@ -206,6 +244,7 @@ describe("依存の方針の検出", () => {
       relative("apps/vscode/test/other.ts", "packages/core/src/basic.ts"),
     ];
     expect(internalEntryImports(packages, edges, ["@ptica/core/engine"])).toEqual([
+      "packages/extension-a/src/index.ts: imports the internal entry point @ptica/core/engine",
       "apps/vscode/src/webview.ts: imports the internal entry point @ptica/core/engine",
       "packages/example-a/src/index.ts: imports the internal entry point @ptica/core/engine",
       "packages/extension-a/examples/deck.ts: imports the internal entry point @ptica/core/engine",
@@ -242,9 +281,11 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(dependencyViolations(packages, edges)).toEqual([]);
 });
 
-it("keeps apps, example packages and examples off internal entry points", () => {
+it("keeps apps, extensions, example packages and examples off internal entry points, except the listed files", () => {
   const internal = internalEntries();
   expect(internal).toEqual(expect.arrayContaining(["@ptica/core/engine", "@ptica/zip"]));
   const packages = workspacePackages(root);
-  expect(internalEntryImports(packages, importEdges(root, packages), internal)).toEqual([]);
+  const found = internalEntryImports(packages, importEdges(root, packages), internal);
+  // A new import fails here, and so does an exception whose file no longer imports the entry.
+  expect([...found].sort()).toEqual([...INTERNAL_ENTRY_EXCEPTIONS].sort());
 });

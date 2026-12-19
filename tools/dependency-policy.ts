@@ -1,5 +1,5 @@
-// Compare workspace imports and TypeScript references with the dependencies declared by each package, and keep the
-// apps and examples off internal entry points.
+// Compare workspace imports and TypeScript references with the dependencies declared by each package, enforce the
+// direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
@@ -87,7 +87,8 @@ export function importSpecifiers(text: string): string[] {
 
 function role(path: string): FileRole {
   if (/\.test\.ts$/.test(path) || /\/test\//.test(path)) return "test";
-  if (/^packages\/[^/]+\/examples\//.test(path)) return "example";
+  // The playground's decks are sample documents that its development server can open.
+  if (/^packages\/[^/]+\/examples\//.test(path) || /^apps\/[^/]+\/decks\//.test(path)) return "example";
   return "source";
 }
 
@@ -97,7 +98,7 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
   for (const pkg of packages) {
     // An app may also keep entry files, such as a development server, next to its package.json.
     const patterns = [`${pkg.dir}/src/**/*.{ts,tsx,mts}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`];
-    if (isApp(pkg)) patterns.push(`${pkg.dir}/*.{ts,mts}`);
+    if (isApp(pkg)) patterns.push(`${pkg.dir}/*.{ts,mts}`, `${pkg.dir}/decks/**/*.ts`);
     const files = globSync(patterns, { cwd: root })
       .map((file) => file.replaceAll("\\", "/"))
       .filter((file) => !file.includes("/node_modules/") && !file.endsWith(".d.ts"))
@@ -152,6 +153,9 @@ const EXTENSION_FREE = [
 ];
 // The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
+// Packages that must not depend on others, directly or through their runtime dependencies. The .ptica archive stays
+// independent of the PPTX reader and writer.
+const NEVER_REACHES: Record<string, string[]> = { "@ptica/document": ["@ptica/ooxml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
 // The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
@@ -177,22 +181,26 @@ export function dependencyViolations(
       failures.push(`${pkg.name}: ${UI_ONLY} is a reference implementation. Outside apps, make it an optional peerDependency.`);
     if (EXTENSION_FREE.includes(pkg.name))
       for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: do not depend on the extension ${name}`);
+    for (const name of NEVER_REACHES[pkg.name] ?? []) {
+      const path = runtimePath(byName, pkg.name, name);
+      if (path) failures.push(`${pkg.name}: must not depend on ${name} (${path.join(" → ")})`);
+    }
     // 2. tsc -b references and the runtime workspace dependencies match the packages that source files import (tests
     // excluded). Apps are type-checked with tsc -p, where references only order the builds they need first.
+    const imported = new Set(
+      edges.flatMap((edge) =>
+        edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`) ? [edge.target] : [],
+      ),
+    );
     if (!isApp(pkg)) {
-      const imported = new Set(
-        edges.flatMap((edge) =>
-          edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`) ? [edge.target] : [],
-        ),
-      );
       for (const name of imported)
         if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
       for (const name of pkg.references)
         if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: ${name} in tsconfig.json references is not in dependencies`);
-      // A dependency that no source file imports still installs with the package.
-      if (roles.includes("source"))
-        for (const name of runtime) if (!imported.has(name)) failures.push(`${pkg.name}: declares unused workspace dependency ${name}`);
     }
+    // A dependency that no source file imports still installs with the package. Tests and examples use devDependencies.
+    if (roles.includes("source"))
+      for (const name of runtime) if (!imported.has(name)) failures.push(`${pkg.name}: declares unused workspace dependency ${name}`);
   }
   // 3. import と宣言の一致
   for (const edge of edges) {
@@ -239,10 +247,27 @@ export function dependencyViolations(
   return failures;
 }
 
+/** The runtime dependency path from one workspace package to another, or undefined when it does not reach it. */
+function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: string): string[] | undefined {
+  const seen = new Set<string>();
+  const search = (name: string, path: string[]): string[] | undefined => {
+    if (name === to) return [...path, name];
+    if (seen.has(name)) return undefined;
+    seen.add(name);
+    const pkg = byName.get(name);
+    for (const next of pkg?.runtime ?? []) {
+      const found = !pkg!.optional.has(next) && search(next, [...path, name]);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return search(from, []);
+}
+
 /**
- * Imports of internal entry points (such as @ptica/core/engine) from code that stands for a host: the apps, the
- * example packages and the examples of every package. Only the packages released with an internal entry may use it.
- * A relative import of the entry's file counts as well.
+ * Imports of internal entry points (such as @ptica/core/engine) from code that stands for a host or an extension author:
+ * the apps, the example packages, the source of the extension packages and the examples of every package. Only the other
+ * packages released with an internal entry may use it. A relative import of the entry's file counts as well.
  */
 export function internalEntryImports(packages: WorkspacePackage[], edges: ImportEdge[], internal: readonly string[]): string[] {
   const files = new Map(
@@ -252,12 +277,29 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
       return file ? [[file, specifier] as const] : [];
     }),
   );
-  return edges.flatMap((edge) => {
+  const found = edges.flatMap((edge) => {
     const specifier = internal.includes(edge.specifier) ? edge.specifier : edge.resolved && files.get(edge.resolved);
     if (!specifier) return [];
     const pkg = packages.find((other) => edge.file.startsWith(`${other.dir}/`));
     if (!pkg) return [];
+    // The tests of an extension package may use internal entries like the tests of any other package.
     const host = isApp(pkg) || pkg.name.startsWith("@ptica/example-") || edge.role === "example";
-    return host ? [`${edge.file}: imports the internal entry point ${specifier}`] : [];
+    const extension = isExtension(pkg.name) && edge.role === "source";
+    return host || extension ? [`${edge.file}: imports the internal entry point ${specifier}`] : [];
   });
+  return [...new Set(found)];
 }
+
+/**
+ * The first-party extensions that still import internal entry points, one line per file as internalEntryImports reports
+ * it. Extension authors outside the repository cannot use these entries, so each line is a gap in the extension entries.
+ * Remove a line when its file stops importing the entry; a test fails while a line matches no import.
+ */
+export const INTERNAL_ENTRY_EXCEPTIONS: readonly string[] = [
+  "packages/extension-office/src/custom-geometry.ts: imports the internal entry point @ptica/core/engine",
+  "packages/extension-office/src/freeform.ts: imports the internal entry point @ptica/core/engine",
+  "packages/extension-office/src/shape-adjustments.ts: imports the internal entry point @ptica/core/engine",
+  "packages/extension-office/src/validation.ts: imports the internal entry point @ptica/core/engine",
+  "packages/extension-smartart/src/smartart.ts: imports the internal entry point @ptica/core/engine",
+  "packages/extension-smartart/src/write-smartart.ts: imports the internal entry point @ptica/core/engine",
+];

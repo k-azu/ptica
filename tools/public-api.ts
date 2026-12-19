@@ -3,30 +3,22 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { importSpecifiers } from "./dependency-policy.ts";
 
-const PACKAGES = [
-  "zip",
-  "core",
-  "sdk",
-  "drawingml",
-  "document",
-  "ooxml",
-  "renderer",
-  "llm-tools",
-  "host-tools",
-  "interaction",
-  "text-editor",
-  "canvas",
-  "editor-ui",
-  "extension-smartart",
-  "extension-office",
-  "extension-chart",
-  "extension-bar-chart",
-  "extension-vega-lite",
-];
+/**
+ * Workspace packages that publish no entry points of their own. @ptica/vega-runtime stands in for Vega-Lite's vega peer
+ * through the pnpm override and re-exports Vega's own types.
+ */
+export const NO_PUBLIC_API = ["vega-runtime"];
+/** The directory names under packages/ whose entries are classified and recorded: every package but NO_PUBLIC_API. */
+function apiPackages(): string[] {
+  return readdirSync("packages", { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(`packages/${entry.name}/package.json`) && !NO_PUBLIC_API.includes(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+}
 /**
  * Who each subpath entry point is for. tools/public-api.json records the names of every entry.
  * - app: authors of applications that embed the SDK, the canvas or the standard UI (creating, editing, rendering,
@@ -71,6 +63,10 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-bar-chart/ui": "app",
   "@ptica/extension-vega-lite/renderer": "app",
   "@ptica/extension-vega-lite/ui": "app",
+  "@ptica/example-kpi/renderer": "app",
+  "@ptica/example-kpi/ui": "app",
+  "@ptica/example-text-card/renderer": "app",
+  "@ptica/example-text-card/ui": "app",
 };
 
 /**
@@ -90,7 +86,7 @@ export function internalEntries(): string[] {
 
 /** Code subpath entries from each package's exports (excluding "." and non-TypeScript assets such as CSS or JSON Schema). */
 export function subpathEntries(): [string, string][] {
-  return PACKAGES.flatMap((name) => {
+  return apiPackages().flatMap((name) => {
     const dir = `packages/${name}`;
     const exports = JSON.parse(readFileSync(`${dir}/package.json`, "utf8")).exports as Record<string, unknown>;
     return Object.entries(exports)
@@ -119,7 +115,7 @@ export function internalDeclarationReferences(): string[] {
       else if (internal.has(specifier)) found.add(`${file}: ${specifier}`);
     }
   };
-  for (const name of PACKAGES) {
+  for (const name of apiPackages()) {
     const dir = `packages/${name}`;
     const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
     for (const [path, target] of Object.entries(manifest.publishConfig?.exports ?? {})) {
@@ -146,7 +142,7 @@ const CLASSES: Record<string, string> = {
  */
 export function signatureEntries(): string[] {
   const audiences: Record<string, Audience> = { ...SUBPATH_AUDIENCE, ...MAIN_ENTRY_AUDIENCE };
-  const entries = [...PACKAGES.map((name) => `@ptica/${name}`), ...subpathEntries().map(([path]) => path)];
+  const entries = [...apiPackages().map((name) => `@ptica/${name}`), ...subpathEntries().map(([path]) => path)];
   return entries.filter((entry) => (audiences[entry] ?? "app") !== "internal");
 }
 
@@ -550,7 +546,7 @@ function dtsEntryFor(entrySpecifier: string): string {
 
 export function publicApi(): Record<string, string[]> {
   const api: Record<string, string[]> = {};
-  for (const name of PACKAGES) {
+  for (const name of apiPackages()) {
     const dir = `packages/${name}`;
     const entry = JSON.parse(readFileSync(`${dir}/package.json`, "utf8")).exports["."];
     api[`@ptica/${name}`] = unique(exportsOf(join(dir, typeof entry === "string" ? entry : "./src/index.ts")));
