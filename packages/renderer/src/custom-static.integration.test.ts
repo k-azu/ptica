@@ -66,6 +66,14 @@ it("replaces custom elements in groups and on masters", async () => {
   expect(group.type === "group" && group.children[0]!.type).toBe("image");
   expect(prepared.deck.masters![0]!.elements.find((entry) => entry.id === "on-master")?.type).toBe("image");
 });
+it("draws an element on a master with the theme of the deck", async () => {
+  const { deck, element, options, render } = sample();
+  deck.slides = [];
+  deck.masters![0]!.theme = { ...deck.theme, colors: { ...deck.theme.colors, accent1: "000000" } };
+  deck.masters![0]!.elements.push({ ...structuredClone(element), id: "on-master" });
+  await prepareCustomAssets(deck, {}, options);
+  expect(render.mock.calls.map(([, context]) => context.theme)).toEqual([deck.theme]);
+});
 it("draws with options.drawStaticImages when it is given", async () => {
   const { deck, options, render } = sample();
   const drawn = await prepareCustomAssets(deck, {}, options);
@@ -211,7 +219,7 @@ it("a cache draws an element once for each theme that it appears with", async ()
   });
   const cache = new StaticImageCache();
   await cache.fill(deck, options);
-  expect(render.mock.calls.map(([, context]) => context.theme?.colors.accent1)).toEqual([deck.theme.colors.accent1, "000000"]);
+  expect(render.mock.calls.map(([, context]) => context.theme.colors.accent1)).toEqual([deck.theme.colors.accent1, "000000"]);
   await cache.draw(deck, {}, options);
   expect(render).toHaveBeenCalledTimes(2);
 });

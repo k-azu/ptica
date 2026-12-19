@@ -3,8 +3,8 @@ import type { CustomElement, Deck, JsonValue, Rect } from "@ptica/core/app-api";
 export interface CustomRenderContext {
   document: Document;
   deck: Deck;
-  /** 描画中のスライドに適用されるマスターのテーマ。 */
-  theme?: Deck["theme"];
+  /** The theme of the master of the slide being drawn, or the theme of the deck when no slide is known. */
+  theme: Deck["theme"];
   /** 1EMUに対応するCSS px。 */
   scale: number;
   /** SVG等のIDを付けるときのビュー固有の接頭辞。 */
@@ -13,15 +13,21 @@ export interface CustomRenderContext {
   reportError(error: unknown): void;
   reportWarning?(message: string): void;
 }
-export interface CustomRenderInstance {
+/** `D` is the type of the element's data, such as `Static<typeof Schema>` for the schema of its definition. */
+export interface CustomRenderInstance<D = JsonValue> {
   element: HTMLElement;
-  update(element: CustomElement, context: CustomRenderContext): void;
-  captureData?(): Promise<JsonValue>;
+  update(element: Omit<CustomElement, "data"> & { data: D }, context: CustomRenderContext): void;
+  captureData?(): Promise<D>;
   dispose(): void;
 }
-export interface CustomRenderer {
-  /** 名前付き本文の枠。要素の左上を原点とするEMU。本文の描画・入力は共通処理が担当する。 */
-  textSlotRects?: (element: CustomElement) => Readonly<Record<string, Rect>>;
+/**
+ * `D` is the type of the element's data, such as `Static<typeof Schema>` for the schema of its definition. A renderer with
+ * typed data can be registered in CustomRendererRegistry because the members that take the element use method syntax, and
+ * their element type names `D` without the conditional type of `CustomElement<D>`, which would make `D` invariant.
+ */
+export interface CustomRenderer<D = JsonValue> {
+  /** Frames of the named text slots, in EMU from the top left of the element. The renderer draws and edits their text. */
+  textSlotRects?(element: Omit<CustomElement, "data"> & { data: D }): Readonly<Record<string, Rect>>;
   id: string;
   version: number;
   interactive?: boolean;
@@ -33,11 +39,11 @@ export interface CustomRenderer {
   static?: {
     revision: string;
     render(
-      element: CustomElement,
+      element: Omit<CustomElement, "data"> & { data: D },
       context: CustomRenderContext & { pixelRatio: number },
     ): Promise<{ data: Uint8Array; pixelWidth: number; pixelHeight: number }>;
   };
-  create(element: CustomElement, context: CustomRenderContext): CustomRenderInstance;
+  create(element: Omit<CustomElement, "data"> & { data: D }, context: CustomRenderContext): CustomRenderInstance<D>;
 }
 export class CustomRendererRegistry {
   readonly #definitions = new Map<string, CustomRenderer>();
