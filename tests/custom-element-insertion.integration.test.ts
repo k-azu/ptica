@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+// A UI inserts a custom element by its extension and input. The definition's create builds it at its aspect ratio.
+import { type CanvasChange, SlideCanvas } from "@ptica/canvas";
+import {
+  type CustomElement,
+  createEmptyDeck,
+  createSlide,
+  defineCustomElement,
+  Editor,
+  ExtensionRegistry,
+  insertionFrame,
+} from "@ptica/core/app-api";
+import Type from "typebox";
+import { afterEach, expect, it } from "vitest";
+
+const Label = Type.Object({ text: Type.String({ minLength: 1 }) }, { additionalProperties: false });
+const extensions = () =>
+  new ExtensionRegistry({
+    elements: [
+      defineCustomElement({
+        id: "test:label",
+        version: 1,
+        schema: Label,
+        create: { description: "Label", schema: Label, aspectRatio: 4, build: (input) => ({ data: input, name: input.text }) },
+      }),
+      defineCustomElement({
+        id: "test:free",
+        version: 1,
+        schema: Label,
+        create: { description: "Label without a ratio", schema: Label, build: (input) => ({ data: input }) },
+      }),
+    ],
+  });
+
+const canvases: SlideCanvas[] = [];
+afterEach(() => {
+  for (const canvas of canvases.splice(0)) canvas.dispose();
+  document.body.replaceChildren();
+});
+
+function mount(slides = ["A", "B"]) {
+  const deck = createEmptyDeck();
+  deck.slides.push(...slides.map((id) => createSlide(id)));
+  const editor = new Editor(deck, { extensions: extensions() });
+  const root = document.createElement("div");
+  document.body.append(root);
+  const canvas = new SlideCanvas(root, { editor });
+  canvases.push(canvas);
+  const changes: CanvasChange[] = [];
+  canvas.subscribe((change) => changes.push(change));
+  return { editor, canvas, root, changes };
+}
+
+it("builds the element with create at the definition's aspect ratio on the shown slide and selects it", () => {
+  const { editor, canvas, changes } = mount();
+  canvas.selectSlide(1);
+  changes.length = 0;
+  canvas.insertCustomElement("test:label", { text: "Hello" }, "Insert a label");
+  const [element] = editor.deck.slides[1]!.elements as CustomElement[];
+  expect(element).toMatchObject({ extension: "test:label", name: "Hello", data: { text: "Hello" } });
+  expect(element!.frame).toEqual(insertionFrame(editor.deck.slideSize, 4));
+  expect(editor.deck.slides[0]!.elements).toEqual([]);
+  expect(canvas.state.selection).toEqual([element!.id]);
+  expect(changes).toHaveLength(1);
+  canvas.undo();
+  expect(editor.deck.slides[1]!.elements).toEqual([]);
+});
+
+it("fills the inset area of the slide when the definition has no aspect ratio", () => {
+  const { editor, canvas } = mount();
+  canvas.insertCustomElement("test:free", { text: "Free" });
+  expect(editor.deck.slides[0]!.elements[0]!.frame).toEqual(insertionFrame(editor.deck.slideSize));
+});
+
+it("adds the first slide of an empty document in the same undo step", () => {
+  const { editor, canvas } = mount([]);
+  canvas.insertCustomElement("test:label", { text: "First" });
+  expect(editor.deck.slides.map((slide) => slide.elements.length)).toEqual([1]);
+  canvas.undo();
+  expect(editor.deck.slides).toEqual([]);
+});
+
+it("shows invalid input and an unknown extension on the status line and inserts nothing", () => {
+  const { editor, canvas } = mount();
+  canvas.insertCustomElement("test:label", { text: "" });
+  expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
+  canvas.insertCustomElement("test:missing", {});
+  expect(canvas.view.layout.status.textContent).toContain("No creatable custom element: test:missing");
+  expect(editor.deck.slides.flatMap((slide) => slide.elements)).toEqual([]);
+  expect(editor.canUndo).toBe(false);
+});
