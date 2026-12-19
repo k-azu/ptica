@@ -3,6 +3,7 @@ import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import type { ExportOptions } from "@ptica/ooxml";
 import { CustomRendererRegistry, type RenderOptions, renderSlide } from "@ptica/renderer";
 import { type DrawStaticImages, prepareCustomAssetSelection } from "@ptica/renderer/adapter";
+import { distinctDiagnostics } from "./diagnostics.ts";
 import { createSlideSdk, type SlideExtension, type SlideSdk } from "./index.ts";
 
 /** An extension for createRenderSdk: the extension of createSlideSdk with what rendering adds. */
@@ -41,7 +42,9 @@ export function createRenderSdk<View extends DrawingDeck = Deck>(...extensions: 
   }
   const { drawing } = sdk.editorOptions();
   const validateDocument = (view: DrawingDeck) =>
-    drawing ? [...validateDeck(drawing.store(view) as Deck), ...(drawing.validate?.(view) ?? [])] : validateDeck(view as Deck);
+    drawing
+      ? distinctDiagnostics([...validateDeck(drawing.store(view) as Deck), ...(drawing.validate?.(view) ?? [])])
+      : validateDeck(view as Deck);
   const textIds = extensions.flatMap((e) => (e.diagramTextIds ? [e.diagramTextIds] : []));
   function renderOptions(options: RenderOptions = {}): RenderOptions {
     return {
