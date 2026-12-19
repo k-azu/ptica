@@ -46,7 +46,6 @@ const vscode = acquireVsCodeApi();
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
-const customRenderers = sdk.customRenderers;
 /** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
 function documentEditor(deck: StoredDeck): Editor {
   return createDocumentEditor(deck, {
