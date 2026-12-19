@@ -859,6 +859,11 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
     await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(
+      await frame.locator(".pg-slide-pin").getAttribute("aria-pressed"),
+      "true",
+      "Returning to the tab keeps the slide list pinned.",
+    );
     assert.equal(await frame.getByRole("button", { name: "文書名を変更", exact: true }).textContent(), "presentation");
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
