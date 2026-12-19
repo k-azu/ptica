@@ -141,7 +141,8 @@
     "@ptica/canvas": "workspace:*",
     "@ptica/example-text-card": "workspace:*",
     "@ptica/extension-office": "workspace:*",
-    "@ptica/sdk": "workspace:*"
+    "@ptica/sdk": "workspace:*",
+    "typebox": "1.4.3"
   },
   "devDependencies": {
     "@ptica/extension-chart": "workspace:*",

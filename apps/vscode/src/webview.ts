@@ -5,13 +5,30 @@ import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { disposeRenderedSlide, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
-import type { LayoutCommand } from "@ptica/llm-tools";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
-import { type DocumentPatch, type Reply, type Request, replyError, type Snapshot, viewError } from "./protocol.ts";
+import { showsArrival } from "./proposal-arrival.ts";
+import {
+  type DocumentPatch,
+  type HostArgs,
+  type HostCall,
+  type HostMethod,
+  type HostResult,
+  hostResult,
+  replyError,
+  type Snapshot,
+  type ToHost,
+  type ViewArgs,
+  type ViewCall,
+  type ViewMethod,
+  type ViewResult,
+  viewCall,
+  viewError,
+  viewReceives,
+} from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
 import {
   CHANGED_CLASS,
@@ -42,24 +59,50 @@ function documentEditor(deck: Deck): Editor {
     createEditor: (stored, options) => createEditor(stored, sdk.editorOptions(options)),
   });
 }
-const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-let sequence = 0,
-  version = 0,
-  generation = 0;
-let chain: Promise<void> = Promise.resolve();
-let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined, queued: Snapshot | undefined;
-let renaming = false;
-// The click precedes the host's first message. A command can also start acceptance outside the webview.
-let localAccept: string | null = null;
-let hostAccept: string | null = null;
-const accepting = () => localAccept ?? hostAccept;
-let reviewing: string | undefined;
+/** The requests of the view to the extension host, by their IDs, until they have replies. */
+const calls = {
+  sequence: 0,
+  pending: new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>(),
+};
+/** The editor of the view, which the first document creates. */
+let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined;
+/** The document of the extension host that the view shows, and the edits of the view on their way to it. */
+const sync: {
+  /** The version of the host's document that the view shows. */
+  version: number;
+  /** Counts the documents that the view has installed. An edit made on an earlier one is not sent. */
+  generation: number;
+  /** The edits of the view in their order, and the requests that must come after them. */
+  chain: Promise<void>;
+  /** A document from the host that waits for the composition of text to end. */
+  queued: Snapshot | undefined;
+  /** The edits of the view that the host has not taken yet. */
+  localChanges: number;
+  /** Applies operations from the host to the editor without sending them back. */
+  receivePatch: ((operations: readonly Operation[]) => void) | undefined;
+} = { version: 0, generation: 0, chain: Promise.resolve(), queued: undefined, localChanges: 0, receivePatch: undefined };
+/**
+ * What locks the editor of the view: a rename, or the accept of a proposal. The click comes before the host's first
+ * message, and a command can start an accept outside the view, so the view keeps a mark for each. The host's mark is the
+ * one of `ProposalDecisions`, which the accepting message carries.
+ */
+const lock: { renaming: boolean; localAccept: string | null; hostAccept: string | null } = {
+  renaming: false,
+  localAccept: null,
+  hostAccept: null,
+};
+/** The proposal being accepted, by this view or another way. */
+const accepting = () => lock.localAccept ?? lock.hostAccept;
 /** The width in CSS pixels at which the canvas and the review show a slide at 100%. */
 const SLIDE_WIDTH = 960;
-/** Whether the review outlines the changed elements. The choice lasts while the view is open. */
-let outlineChanges = true;
-/** The open review, which keeps its state across redraws of the same proposal and releases what it drew. */
-let review: ReviewView | undefined;
+const review: {
+  /** The proposal in review, or the one that waits for the document to catch up before the review shows it. */
+  id: string | undefined;
+  /** The open review, which keeps its state across redraws of the same proposal and releases what it drew. */
+  open: ReviewView | undefined;
+  /** Whether the review outlines the changed elements. The choice lasts while the view is open. */
+  outlines: boolean;
+} = { id: undefined, open: undefined, outlines: true };
 interface ReviewView {
   updateButtons(): void;
   /** The scroll position of the list, and the slide shown large, if any. */
@@ -68,9 +111,19 @@ interface ReviewView {
   keydown(event: KeyboardEvent): boolean;
   dispose(): void;
 }
-let proposals: { id: string; label: string }[] = [];
-let localChanges = 0;
-let receivePatch: ((operations: readonly Operation[]) => void) | undefined;
+/** The proposals that wait for the person to accept or discard them. */
+const inbox: {
+  proposals: { id: string; label: string }[];
+  /**
+   * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
+   * The extension sends those and the agent's new proposals in the same message.
+   */
+  requested: Set<string>;
+  /** Proposals that arrived while the person was working and that they have not reviewed yet. */
+  unseen: Set<string>;
+  /** Proposals that this view asked to discard, until the host replies. */
+  rejecting: Set<string>;
+} = { proposals: [], requested: new Set(), unseen: new Set(), rejecting: new Set() };
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
 const encodedImages = new WeakMap<Uint8Array, string>();
 const pngCache = new RenderCache<string>();
@@ -137,15 +190,27 @@ document.addEventListener("keydown", (event) => {
     event.stopPropagation();
     return;
   }
-  if (!review || event.defaultPrevented || !review.keydown(event)) return;
+  if (!review.open || event.defaultPrevented || !review.open.keydown(event)) return;
   event.preventDefault();
   event.stopPropagation();
 });
-function call(method: string, args?: unknown): Promise<unknown> {
-  const id = ++sequence;
+const post = (message: ToHost) => vscode.postMessage(message);
+function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends undefined ? [] : [HostArgs<M>]): Promise<HostResult<M>> {
+  const id = ++calls.sequence;
+  // TypeScript does not relate the arguments of a generic method to the method, so the call takes its type here.
+  const request = { method, args } as HostCall;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    vscode.postMessage({ kind: "request", id, method, args, extensions: extensions.capabilities() });
+    calls.pending.set(id, {
+      resolve: (value) => {
+        try {
+          resolve(hostResult(method, value));
+        } catch (error) {
+          reject(error as Error);
+        }
+      },
+      reject,
+    });
+    post({ kind: "request", id, ...request, extensions: extensions.capabilities() });
   });
 }
 /** 誤りを画面の下に出す。文言だけを示し、閉じるボタンか次の操作の成功で消す。 */
@@ -162,72 +227,64 @@ function showError(error: unknown): void {
 function clearError(): void {
   document.getElementById("error")!.replaceChildren();
 }
-function bytes(images: Record<string, number[]>): Record<string, Uint8Array> {
-  return Object.fromEntries(Object.entries(images).map(([id, data]) => [id, new Uint8Array(data)]));
-}
-function receiveImages(images: Record<string, number[]>): void {
+function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
-  Object.assign(receivedImages, bytes(images));
+  Object.assign(receivedImages, images);
   invalidatePng();
 }
 function install(state: Snapshot): void {
-  if (state.version < version) return;
-  if (state.extensions) extensions.assertCapabilities(state.extensions);
+  if (state.version < sync.version) return;
+  extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
   if (ui?.state.busy) {
-    queued = state;
+    sync.queued = state;
     return;
   }
-  if (state.proposals) proposals = state.proposals;
-  generation++;
-  version = state.version;
+  inbox.proposals = state.proposals;
+  sync.generation++;
+  sync.version = state.version;
   if (ui) {
     ui.setDocument(documentEditor(state.deck), receivedImages, { preserveView: true });
   } else {
     // Only initialize from the snapshot. A queued snapshot may outlive the unlock message.
-    hostAccept = state.accepting ?? null;
+    lock.hostAccept = state.accepting;
     const options: StandardEditorOptions = {
       ...editorUi,
       deck: state.deck,
       images: receivedImages,
       width: SLIDE_WIDTH,
-      title: state.title ?? "プレゼンテーション",
+      title: state.title,
       fitToViewport: true,
       createEditor,
       files: {
-        loadDocumentSource: async () => {
-          const data = (await call("loadDocumentSource")) as { deck: Deck; images: Record<string, number[]> } | null;
-          return data
-            ? { deck: data.deck, images: Object.fromEntries(Object.entries(data.images).map(([id, bytes]) => [id, new Uint8Array(bytes)])) }
-            : undefined;
-        },
+        loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
         newDocument: () => {
-          void chain.then(() => call("newDocument")).catch(showError);
+          void sync.chain.then(() => call("newDocument")).catch(showError);
         },
         importPptx: () => {
           void call("importPptx").catch(showError);
         },
         download: (data, name) => {
-          void chain.then(() => call("download", { data: Array.from(data), name })).catch(showError);
+          void sync.chain.then(() => call("download", { data, name })).catch(showError);
         },
         rename: async (name) => {
           if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
-          renaming = true;
+          lock.renaming = true;
           root.inert = true;
           try {
-            await chain;
-            return (await call("rename", { name })) as string;
+            await sync.chain;
+            return await call("rename", { name });
           } finally {
-            renaming = false;
+            lock.renaming = false;
             updateAcceptance();
           }
         },
-        save: () => chain.then(() => call("save")),
+        save: () => sync.chain.then(() => call("save")),
         open: () => {
           void call("open").catch(showError);
         },
         exportPptx: () => {
-          void chain.then(() => call("exportPptx")).catch(showError);
+          void sync.chain.then(() => call("exportPptx")).catch(showError);
         },
       },
     };
@@ -246,15 +303,11 @@ function install(state: Snapshot): void {
     }
     if (!standardUi)
       mountCanvasToolbar(root, ui, () => {
-        void chain.then(() => call("save")).catch(showError);
+        void sync.chain.then(() => call("save")).catch(showError);
       });
   }
   updateAcceptance();
-  if (standardUi)
-    standardUi.setFileState({
-      ...(state.title === undefined ? {} : { title: state.title }),
-      ...(state.dirty === undefined ? {} : { dirty: state.dirty }),
-    });
+  standardUi?.setFileState({ title: state.title, dirty: state.dirty });
   if (standardUi && !standardUi.aside.querySelector(".pg-ai-welcome")) {
     const card = document.createElement("section");
     card.className = "pg-ai-welcome";
@@ -272,51 +325,43 @@ function install(state: Snapshot): void {
   }
   renderProposalList();
   // 確認中の提案は最新の文書へ載せ直して表示し直す。反映・破棄済みなら確認画面を閉じる。
-  if (reviewing && proposals.some((p) => p.id === reviewing)) requestReview(reviewing);
-  else if (reviewing) closeReview();
+  if (review.id && inbox.proposals.some((p) => p.id === review.id)) requestReview(review.id);
+  else if (review.id) closeReview();
   clearError();
 }
 function closeReview(): void {
-  review?.dispose();
-  review = undefined;
+  review.open?.dispose();
+  review.open = undefined;
   for (const node of document.querySelectorAll<HTMLElement>("#proposal .cx-slide")) disposeRenderedSlide(node);
   document.getElementById("proposal")?.remove();
-  reviewing = undefined;
+  review.id = undefined;
   root.hidden = false;
 }
-/**
- * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
- * The extension sends those and the agent's new proposals in the same message.
- */
-const requested = new Set<string>();
-/** Proposals that arrived while the person was working and that they have not reviewed yet. */
-const unseen = new Set<string>();
 function requestReview(id: string): void {
-  requested.add(id);
-  unseen.delete(id);
+  inbox.requested.add(id);
+  inbox.unseen.delete(id);
   void call("showProposal", { id }).catch((error) => {
-    requested.delete(id);
+    inbox.requested.delete(id);
     showError(error);
   });
 }
-const rejecting = new Set<string>();
 function updateAcceptance(): void {
   const id = accepting();
-  root.inert = renaming || id !== null;
-  review?.updateButtons();
+  root.inert = lock.renaming || id !== null;
+  review.open?.updateButtons();
 }
 function decide(method: "accept" | "reject", id: string, reviewedVersion?: number): void {
-  if (accepting() || rejecting.has(id)) return;
-  if (method === "accept") localAccept = id;
-  else rejecting.add(id);
+  if (accepting() || inbox.rejecting.has(id)) return;
+  if (method === "accept") lock.localAccept = id;
+  else inbox.rejecting.add(id);
   updateAcceptance();
   renderProposalList();
-  void chain
-    .then(() => call(method, { id, reviewedVersion }))
+  void sync.chain
+    .then(() => call(method, { id, ...(reviewedVersion === undefined ? {} : { reviewedVersion }) }))
     .then(clearError, showError)
     .finally(() => {
-      if (method === "accept") localAccept = null;
-      else rejecting.delete(id);
+      if (method === "accept") lock.localAccept = null;
+      else inbox.rejecting.delete(id);
       updateAcceptance();
       renderProposalList();
     });
@@ -325,25 +370,25 @@ function decide(method: "accept" | "reject", id: string, reviewedVersion?: numbe
 function renderProposalList(): void {
   if (!standardUi) return;
   standardUi.aside.querySelector(".pg-ai-proposals")?.remove();
-  standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", proposals.length > 0);
-  for (const id of unseen) if (!proposals.some((p) => p.id === id)) unseen.delete(id);
-  if (!proposals.length) return;
+  standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", inbox.proposals.length > 0);
+  for (const id of inbox.unseen) if (!inbox.proposals.some((p) => p.id === id)) inbox.unseen.delete(id);
+  if (!inbox.proposals.length) return;
   const section = document.createElement("section");
   section.className = "pg-ai-proposals";
   const heading = document.createElement("h3");
-  heading.textContent = `未承認の提案（${proposals.length}件）`;
+  heading.textContent = `未承認の提案（${inbox.proposals.length}件）`;
   section.append(heading);
-  if (unseen.size) {
+  if (inbox.unseen.size) {
     const notice = document.createElement("p");
     notice.className = "pg-ai-notice";
     notice.setAttribute("role", "status");
-    notice.textContent = `新しい提案が ${unseen.size} 件届きました。「確認」で内容を見られます`;
+    notice.textContent = `新しい提案が ${inbox.unseen.size} 件届きました。「確認」で内容を見られます`;
     section.append(notice);
   }
   const list = document.createElement("ul");
-  for (const proposal of proposals) {
+  for (const proposal of inbox.proposals) {
     const item = document.createElement("li");
-    item.toggleAttribute("data-new", unseen.has(proposal.id));
+    item.toggleAttribute("data-new", inbox.unseen.has(proposal.id));
     const label = document.createElement("span");
     label.textContent = proposal.label;
     const show = document.createElement("button");
@@ -351,7 +396,7 @@ function renderProposalList(): void {
     show.className = "pg-primary";
     show.onclick = () => requestReview(proposal.id);
     const reject = document.createElement("button");
-    reject.disabled = rejecting.has(proposal.id);
+    reject.disabled = inbox.rejecting.has(proposal.id);
     reject.textContent = reject.disabled ? "破棄中…" : "破棄";
     reject.dataset.proposal = proposal.id;
     reject.onclick = () => decide("reject", proposal.id);
@@ -363,12 +408,12 @@ function renderProposalList(): void {
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
-  type Batch = { operations: Operation[]; images: Record<string, number[]>; count: number; mergeKey: string | undefined };
+  type Batch = { operations: Operation[]; images: Record<string, Uint8Array>; count: number; mergeKey: string | undefined };
   let waiting: Batch | undefined;
   class MirrorEditor extends BasicEditor {
     override undo(): null {
       waiting = undefined;
-      chain = chain
+      sync.chain = sync.chain
         .then(async () => {
           await call("undo");
         })
@@ -377,7 +422,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     }
     override redo(): null {
       waiting = undefined;
-      chain = chain
+      sync.chain = sync.chain
         .then(async () => {
           await call("redo");
         })
@@ -397,7 +442,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     historyLimit: 0,
     deriveOperations: (next, changes, previous) => (receiving ? [] : (options.deriveOperations?.(next, changes, previous) ?? [])),
   });
-  receivePatch = (operations) => {
+  sync.receivePatch = (operations) => {
     receiving = true;
     try {
       const result = editor.transact({ operations: [...operations], origin: "external" });
@@ -408,13 +453,13 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   };
   editor.subscribe((event) => {
     if (receiving) return;
-    localChanges++;
-    const ownGeneration = generation;
-    const images: Record<string, number[]> = {};
+    sync.localChanges++;
+    const ownGeneration = sync.generation;
+    const images: Record<string, Uint8Array> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
         const data = ui?.images.bytes(op.asset.id);
-        if (data) images[op.asset.id] = Array.from(data);
+        if (data) images[op.asset.id] = data;
       }
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
@@ -427,54 +472,57 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     }
     const batch: Batch = { operations: [...event.operations], images, count: 1, mergeKey };
     waiting = mergeKey ? batch : undefined;
-    chain = chain
+    sync.chain = sync.chain
       .then(async () => {
         if (waiting === batch) waiting = undefined;
-        if (generation !== ownGeneration) return;
+        if (sync.generation !== ownGeneration) return;
         try {
-          const state = (await call("transact", {
-            baseVersion: version,
+          const state = await call("transact", {
+            baseVersion: sync.version,
             operations: batch.operations,
             images: batch.images,
             ...(batch.mergeKey ? { mergeKey: batch.mergeKey } : {}),
-          })) as Pick<Snapshot, "version">;
-          version = state.version;
+          });
+          sync.version = state.version;
         } catch (error) {
-          const state = (await call("state")) as Snapshot;
-          install(state);
+          install(await call("state"));
           showError(error);
         }
       })
       .catch(showError)
       .finally(() => {
-        localChanges -= batch.count;
+        sync.localChanges -= batch.count;
       });
   });
   return editor;
 }
 function installPatch(patch: DocumentPatch): void {
-  if (patch.version <= version) return;
+  if (patch.version <= sync.version) return;
   receiveImages(patch.images);
-  if (!ui || ui.state.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
-    void call("state")
-      .then((state) => install(state as Snapshot))
-      .catch(showError);
+  if (
+    !ui ||
+    ui.state.busy ||
+    sync.queued ||
+    root.hidden ||
+    Object.keys(patch.images).length ||
+    sync.localChanges ||
+    sync.version !== patch.baseVersion
+  ) {
+    void call("state").then(install).catch(showError);
     return;
   }
   try {
-    receivePatch?.(patch.operations);
-    version = patch.version;
+    sync.receivePatch?.(patch.operations);
+    sync.version = patch.version;
   } catch (error) {
-    void call("state")
-      .then((state) => install(state as Snapshot))
-      .catch(showError);
+    void call("state").then(install).catch(showError);
     showError(error);
   }
 }
 
-async function handle(request: Request): Promise<unknown> {
-  if (request.method === "prepare_custom") {
-    const state = request.args as Snapshot & { ids: string[] };
+/** The handler of each request of the extension host, by its method. */
+const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResult<M>> } = {
+  prepare_custom: async (state) => {
     receiveImages(state.images);
     if (!ui) throw new Error("The slide editor is not ready.");
     const prepared = await ui.output.drawStaticImages(state.deck, receivedImages, new Set(state.ids));
@@ -483,82 +531,72 @@ async function handle(request: Request): Promise<unknown> {
       version: state.version,
       deck: prepared.deck,
       diagnostics: prepared.diagnostics,
-      // Send the bytes as they are. As arrays of numbers, the 30 MB of images of 171 charts took 7 seconds.
       images: Object.fromEntries(
         prepared.deck.assets.filter((asset) => !existing.has(asset.id)).map((asset) => [asset.id, prepared.images[asset.id]!]),
       ),
     };
-  }
-  if (request.method === "decode_image") {
-    const { assetId, images } = request.args as { assetId: string; images: Record<string, number[]> };
+  },
+  decode_image: async ({ assetId, images }) => {
     receiveImages(images);
     try {
       const image = await prepareImage(new File([receivedImages[assetId]! as Uint8Array<ArrayBuffer>], assetId), document);
-      return { ...imageMetadata(image), ...(image.vector ? { vector: imageMetadata(image.vector), png: Array.from(image.bytes) } : {}) };
+      return { ...imageMetadata(image), ...(image.vector ? { vector: imageMetadata(image.vector), png: image.bytes } : {}) };
     } catch (error) {
       delete receivedImages[assetId];
       throw error;
     }
-  }
-  if (request.method === "list_fonts")
-    return { fonts: await getFontChoices(document, (request.args as { families?: string[] } | undefined)?.families) };
-  if (request.method === "flush") {
-    await chain;
+  },
+  list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
+  flush: async () => {
+    await sync.chain;
     if (ui?.state.busy)
       throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
     return true;
-  }
-  if (request.method === "auto_save_ready") {
-    await chain;
+  },
+  auto_save_ready: async () => {
+    await sync.chain;
     return Boolean(ui && !ui.state.busy);
-  }
-  if (request.method === "inspect_slide" || request.method === "render_slide") {
-    const { state, slideId, width } = request.args as { state: Snapshot; slideId: string; width: number };
+  },
+  inspect_slide: async ({ state, slideId }) => {
     receiveImages(state.images);
-    if (request.method === "inspect_slide") return { version: state.version, ...(await inspectView(state.deck, slideId)) };
+    return { version: state.version, ...(await inspectView(state.deck, slideId)) };
+  },
+  render_slide: async ({ state, slideId, width }) => {
+    receiveImages(state.images);
     await document.fonts.ready;
     const key = JSON.stringify([state.deck, slideId, width, innerWidth, innerHeight, devicePixelRatio]);
     const data = await pngCache.get(key, async () =>
       base64(await renderView(state.deck, slideId, width, { customRenderers, resolveAssetUrl: assetUrl })),
     );
     return { version: state.version, mimeType: "image/png", data };
-  }
-  if (request.method === "layout") {
-    const { deck, command } = request.args as { deck: Deck; command: LayoutCommand };
+  },
+  layout: async ({ deck, command }) => {
     try {
       return await layoutView(deck, command, extensions);
     } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+      // The extension tells the agent that the edit was refused, as for an invalid operation.
+      throw viewError("invalid-layout", error instanceof Error ? error.message : String(error));
     }
-  }
-  if (request.method === "measure") return measureView(request.args as ProposalPreview);
-  if (request.method === "prepare_imported_tables") {
-    return prepareImportedTables(request.args as Deck, { document });
-  }
-  throw new Error("不明なホスト要求です");
+  },
+  measure: (proposal) => measureView(proposal),
+  prepare_imported_tables: (deck) => prepareImportedTables(deck, { document }),
+};
+function handle(request: ViewCall): Promise<unknown> {
+  // TypeScript does not relate the arguments in the union of requests to the handler of their method.
+  const handler = viewHandlers[request.method] as (args: unknown) => Promise<unknown>;
+  return handler(request.args);
 }
 window.addEventListener("message", (event) => {
-  const message = event.data as
-    | Reply
-    | Request
-    | { kind: "state"; state: Snapshot }
-    | { kind: "accepting"; id: string | null }
-    | { kind: "patch"; patch: DocumentPatch }
-    | { kind: "file_state"; title: string; dirty: boolean }
-    | { kind: "focus_canvas" }
-    | { kind: "release_image"; id: string }
-    | {
-        kind: "proposal";
-        id: string;
-        /** The proposal that this one revises. */
-        replaces?: string;
-        label: string;
-        version: number;
-        proposal: ProposalPreview;
-        images: Record<string, number[]>;
-      };
+  let message: ReturnType<typeof viewReceives>;
+  try {
+    message = viewReceives(event.data);
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  if (!message) return;
   if (message.kind === "accepting") {
-    hostAccept = message.id;
+    lock.hostAccept = message.id;
     updateAcceptance();
   } else if (message.kind === "file_state") {
     standardUi?.setFileState(message);
@@ -567,55 +605,65 @@ window.addEventListener("message", (event) => {
     if (!root.hidden && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
-    const p = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) p?.reject(new Error(message.error));
+    const p = calls.pending.get(message.id);
+    calls.pending.delete(message.id);
+    if (message.error !== undefined) p?.reject(new Error(message.error));
     else p?.resolve(message.value);
   } else if (message.kind === "state") install(message.state);
   else if (message.kind === "patch") installPatch(message.patch);
-  else if (message.kind === "request")
-    void handle(message).then(
-      (value) => vscode.postMessage({ kind: "reply", id: message.id, value }),
-      (error) => vscode.postMessage({ kind: "reply", id: message.id, ...replyError(error) }),
-    );
-  else if (message.kind === "proposal" && ui) {
+  else if (message.kind === "request") {
+    const { id } = message;
+    void Promise.resolve()
+      .then(() => handle(viewCall(message)))
+      .then(
+        (value) => post({ kind: "reply", id, value }),
+        (error) => post({ kind: "reply", id, ...replyError(error) }),
+      );
+  } else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);
     // A revision takes the place of the proposal it revises, in the review and in the list.
     const revises = message.replaces;
     const asked =
-      requested.delete(message.id) ||
-      reviewing === message.id ||
-      (revises !== undefined && (requested.delete(revises) || reviewing === revises));
+      inbox.requested.delete(message.id) ||
+      review.id === message.id ||
+      (revises !== undefined && (inbox.requested.delete(revises) || review.id === revises));
     if (revises !== undefined) {
-      proposals = proposals.filter((p) => p.id !== revises);
-      unseen.delete(revises);
+      inbox.proposals = inbox.proposals.filter((p) => p.id !== revises);
+      inbox.unseen.delete(revises);
     }
-    const followsReview = reviewing !== undefined && (reviewing === message.id || reviewing === revises);
+    const canvas = ui;
     if (
-      (accepting() && reviewing !== message.id) ||
-      (!asked && reviewing !== undefined) ||
-      (!(review && followsReview) && !ui.canShowProposal({ trigger: asked ? "explicit" : "automatic" }))
+      !showsArrival({
+        id: message.id,
+        revises,
+        asked,
+        reviewing: review.id,
+        reviewOpen: review.open !== undefined,
+        accepting: accepting() !== null,
+        canShow: (trigger) => canvas.canShowProposal({ trigger }),
+      })
     ) {
-      if (!review && followsReview) reviewing = undefined;
+      if (!review.open && review.id !== undefined && (review.id === message.id || review.id === revises)) review.id = undefined;
       // A new proposal from the agent does not take over the view while the person works. It waits in the list.
-      if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
-      unseen.add(message.id);
+      if (!inbox.proposals.some((p) => p.id === message.id))
+        inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
+      inbox.unseen.add(message.id);
       renderProposalList();
       return;
     }
-    if (message.version !== version) {
+    if (message.version !== sync.version) {
       // 画面の文書が追いつくまで待つ。install後に載せ直した提案を取り直す。
-      reviewing = message.id;
+      review.id = message.id;
       return;
     }
-    if (!proposals.some((p) => p.id === message.id)) proposals = [...proposals, { id: message.id, label: message.label }];
+    if (!inbox.proposals.some((p) => p.id === message.id)) inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
     renderProposalList();
     showReview(message.id, message.label, message.proposal);
   }
 });
 /** Shows or hides the outlines around the changed elements in the review. */
 function setOutlines(shown: boolean): void {
-  outlineChanges = shown;
+  review.outlines = shown;
   const panel = document.getElementById("proposal");
   if (!panel) return;
   panel.dataset.outlines = shown ? "shown" : "hidden";
@@ -629,18 +677,18 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   if (!ui) return;
   const previous = document.getElementById("proposal");
   // Drawing the same proposal again after a document update keeps the scroll position and the slide shown large.
-  const kept = previous?.dataset.id === id ? review?.keep() : undefined;
+  const kept = previous?.dataset.id === id ? review.open?.keep() : undefined;
   const hadFocus = !!previous?.contains(document.activeElement);
-  review?.dispose();
-  review = undefined;
+  review.open?.dispose();
+  review.open = undefined;
   for (const node of previous?.querySelectorAll<HTMLElement>(".cx-slide") ?? []) disposeRenderedSlide(node);
   previous?.remove();
-  reviewing = id;
-  unseen.delete(id);
+  review.id = id;
+  inbox.unseen.delete(id);
   const panel = document.createElement("section");
   panel.id = "proposal";
   panel.dataset.id = id;
-  panel.dataset.outlines = outlineChanges ? "shown" : "hidden";
+  panel.dataset.outlines = review.outlines ? "shown" : "hidden";
   panel.className = "pg-review";
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "AIの提案を確認");
@@ -676,8 +724,8 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   outlines.className = "pg-review-outlines";
   outlines.textContent = "変更箇所の枠";
   outlines.title = "変更箇所の枠の表示を切り替え (H)";
-  outlines.setAttribute("aria-pressed", String(outlineChanges));
-  outlines.onclick = () => setOutlines(!outlineChanges);
+  outlines.setAttribute("aria-pressed", String(review.outlines));
+  outlines.onclick = () => setOutlines(!review.outlines);
   reviewHeader.append(outlines);
   const action = (run: () => void) => {
     const button = document.createElement("button");
@@ -685,7 +733,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     reviewHeader.append(button);
     return button;
   };
-  const reviewedVersion = version;
+  const reviewedVersion = sync.version;
   const accept = action(() => decide("accept", id, reviewedVersion));
   accept.className = "pg-primary";
   accept.dataset.proposal = id;
@@ -694,10 +742,10 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   const later = action(closeReview);
   later.textContent = "あとで確認";
   function updateButtons(): void {
-    const busy = accepting() !== null || rejecting.has(id);
+    const busy = accepting() !== null || inbox.rejecting.has(id);
     panel.setAttribute("aria-busy", String(busy));
     accept.textContent = accepting() === id ? "反映中…" : "提案を反映";
-    reject.textContent = rejecting.has(id) ? "破棄中…" : "提案を破棄";
+    reject.textContent = inbox.rejecting.has(id) ? "破棄中…" : "提案を破棄";
     accept.disabled = busy || !after;
     reject.disabled = busy;
     later.disabled = busy;
@@ -809,13 +857,13 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     panel.append(row);
   }
   window.addEventListener("resize", layoutList);
-  review = {
+  review.open = {
     updateButtons,
     keep: () => ({ listScroll: focus ? listScroll : (document.scrollingElement?.scrollTop ?? 0), focus: focus?.state }),
     keydown: (event) => {
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
       if ((event.key === "h" || event.key === "H") && !(event.target as Element | null)?.closest?.("input, textarea, select")) {
-        setOutlines(!outlineChanges);
+        setOutlines(!review.outlines);
         return true;
       }
       return focus?.keydown(event) ?? false;
@@ -838,16 +886,15 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
 }
 // 外部更新でIMEを切らず、確定後にホストの結果を表示する。
 setInterval(() => {
-  if (queued && !ui?.state.busy) {
-    const state = queued;
-    queued = undefined;
+  if (sync.queued && !ui?.state.busy) {
+    const state = sync.queued;
+    sync.queued = undefined;
     install(state);
   }
 }, 30);
 void call("state")
   .then(async (state) => {
-    install(state as Snapshot);
-
+    install(state);
     await call("ready");
   })
   .catch(showError);

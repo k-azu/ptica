@@ -3,15 +3,7 @@ import { readFile } from "node:fs/promises";
 import { kpiJsonExporter } from "@ptica/example-kpi";
 import { Editor } from "@ptica/extension-office/app-api";
 import { type DocumentData, loadDocument, storeOfficeDocument } from "@ptica/extension-office/document";
-import {
-  createEmptyDeck,
-  type Deck,
-  type Diagnostic,
-  type ImageAsset,
-  type Operation,
-  OperationError,
-  type Proposal,
-} from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type ImageAsset, OperationError, type Proposal } from "@ptica/extension-office/model";
 import { ExporterRegistry, importPptx } from "@ptica/extension-office/pptx";
 import type { PreparedCustomDocument } from "@ptica/extension-office/renderer";
 import {
@@ -34,7 +26,22 @@ import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
 import { acceptWithImages, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
-import type { Reply, Request, Snapshot } from "./protocol.ts";
+import {
+  type HostArgs,
+  type HostCall,
+  type HostMethod,
+  type HostResult,
+  hostCall,
+  hostReceives,
+  replyError,
+  type Snapshot,
+  type ToView,
+  type ViewArgs,
+  type ViewCall,
+  type ViewMethod,
+  type ViewResult,
+  viewResult,
+} from "./protocol.ts";
 import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, encodeArchive, type SlideDocument } from "./slide-document.ts";
@@ -57,7 +64,7 @@ export interface PticaTestApi {
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
   /** The error messages that the extension has shown. */
   errors(): string[];
-  /** Send a request from the slide editor of an open document, as its view does. */
+  /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
 
@@ -124,7 +131,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     async document(uri) {
       const model = documents.get(uri);
       if (!model) throw toolError("document-not-open", "Open the target document in the VS Code slide editor.");
-      if (model.panels.size) await requestView(model, "flush");
+      if (model.panels.size) await requestView(model, "flush", undefined);
       return documentHost(model);
     },
     proposalDocument(id) {
@@ -223,7 +230,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     model.ready.set(panel, ready);
     model.transfers.set(panel, new ImageTransfer());
     const focusActiveCanvas = () => {
-      if (model.panels.has(panel) && panel.active && panel.visible) void panel.webview.postMessage({ kind: "focus_canvas" });
+      if (model.panels.has(panel) && panel.active && panel.visible) void post(panel, { kind: "focus_canvas" });
     };
     panel.onDidChangeViewState(() => {
       if (panel.active && panel.visible) void ready.promise.then(focusActiveCanvas);
@@ -236,7 +243,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
     panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app" class="ptica-editor"></div><div id="error" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
     panel.webview.onDidReceiveMessage(
-      async (message: Request | Reply) => {
+      async (received: unknown) => {
+        let message: ReturnType<typeof hostReceives>;
+        try {
+          message = hostReceives(received);
+        } catch (error) {
+          showError(error);
+          return;
+        }
         if (message.kind === "reply") {
           const p = model.requests.get(message.id);
           model.requests.delete(message.id);
@@ -244,23 +258,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           else p?.resolve(message.value);
           return;
         }
-        if (message.kind !== "request") return;
         try {
-          if (message.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
-          const value = await dispatch(model, message.method, message.args, panel);
-          if (model.panels.has(panel)) await panel.webview.postMessage({ kind: "reply", id: message.id, value });
-          if (message.method === "ready") {
+          const request = hostCall(message);
+          if (request.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
+          const value = await dispatch(model, request, panel);
+          if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
+          if (request.method === "ready") {
             ready.resolve();
             focusActiveCanvas();
           }
         } catch (error) {
-          // 画面には文言だけを送る。「Error:」を付けると、画面で包み直したときに重なって表示される。
-          if (model.panels.has(panel))
-            await panel.webview.postMessage({
-              kind: "reply",
-              id: message.id,
-              error: error instanceof Error ? error.message : String(error),
-            });
+          // The message only, without "Error:", which the view would show twice when it wraps the message again.
+          if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
         }
       },
       undefined,
@@ -299,8 +308,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (typeof id !== "string") throw new Error("Supply a proposal ID.");
     const model = activeModel();
     // The webview button waits for its edit queue. Commands must also flush edits made before acceptance.
-    if (model.panels.size && !model.decisions.accepting) await requestView(model, "flush");
-    return dispatch(model, "accept", { id });
+    if (model.panels.size && !model.decisions.accepting) await requestView(model, "flush", undefined);
+    return dispatch(model, { method: "accept", args: { id } });
   });
   register("newDocument", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -350,7 +359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!id) return;
     const model = activeModel();
     if (id === "pptx") return exportFile(model, "pptx", output instanceof vscode.Uri ? output : undefined);
-    if (model.panels.size) await requestView(model, "flush");
+    if (model.panels.size) await requestView(model, "flush", undefined);
     const registry = new ExporterRegistry([kpiJsonExporter]);
     if (!registry.list().some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
     const target = output instanceof vscode.Uri ? output : await vscode.window.showSaveDialog({ filters: { JSON: ["json"] } });
@@ -390,7 +399,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
-    const operations = (await requestView(model, "prepare_imported_tables", model.session.editor.deck)) as Operation[];
+    const operations = await requestView(model, "prepare_imported_tables", model.session.editor.deck);
     if (operations.length) {
       await model.session.apply(operations, baseVersion);
       broadcast(model);
@@ -433,10 +442,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         }
       );
     },
-    viewRequest(uri, method, args) {
+    async viewRequest(uri, method, args) {
       const model = documents.get(uri.toString());
       if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
-      return dispatch(model, method, args, viewPanel(model));
+      return dispatch(model, hostCall({ method, args }), viewPanel(model));
     },
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());
@@ -446,7 +455,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       if (!operations.length) return;
       model.document.edit(model.session.editor.deck, model.images);
       for (const panel of model.panels)
-        void panel.webview.postMessage({
+        void post(panel, {
           kind: "patch",
           patch: { baseVersion, version: model.session.editor.version, operations, images: model.transfers.get(panel)!.take(model.images) },
         });
@@ -462,30 +471,28 @@ function documentHost(model: OpenDocument): HostDocument {
     prepareProposal: (id) => model.session.prepareProposal(id, model.measure),
     async inspect(deck, slideId, version) {
       const panel = viewPanel(model);
-      const state: Snapshot = { deck, version, images: model.transfers.get(panel)!.take({}) };
-      return (await requestView(model, "inspect_slide", { state, slideId, width: 1280 }, panel)) as Awaited<
-        ReturnType<HostDocument["inspect"]>
-      >;
+      const state = { deck, version, images: model.transfers.get(panel)!.take({}) };
+      return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, panel);
     },
     async render(deck, slideId, version, width) {
       const panel = viewPanel(model);
-      const state: Snapshot = { deck, version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
-      return (await requestView(model, "render_slide", { state, slideId, width }, panel)) as Awaited<ReturnType<HostDocument["render"]>>;
+      const state = { deck, version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
+      return requestView(model, "render_slide", { state, slideId, width }, panel);
     },
-    listFonts: (families) => requestView(model, "list_fonts", { families }),
+    listFonts: (families) => requestView(model, "list_fonts", families ? { families } : {}),
     async layout(deck, command) {
-      const result = (await requestView(model, "layout", { deck, command })) as {
-        images?: Record<string, number[]>;
-        operations?: Operation[];
-        error?: string;
-      };
-      if (result.error) throw new OperationError("invalid-layout", result.error);
+      const result = await requestView(model, "layout", { deck, command }).catch((error: unknown) => {
+        // The view could not lay out the command. The agent learns it as a refused edit, as for an invalid operation.
+        throw error instanceof ToolError && error.body.code === "invalid-layout"
+          ? new OperationError("invalid-layout", error.message)
+          : error;
+      });
       const staged: string[] = [];
-      for (const [id, bytes] of Object.entries(result.images ?? {})) {
-        model.stagedImages[id] = Uint8Array.from(bytes);
+      for (const [id, bytes] of Object.entries(result.images)) {
+        model.stagedImages[id] = bytes;
         staged.push(id);
       }
-      return { operations: result.operations!, staged };
+      return { operations: result.operations, staged };
     },
     stageImage: (path, baseVersion) => stageWorkspaceImage(model, path, baseVersion),
     releaseImage: (id) => releaseStagedImage(model, id),
@@ -529,11 +536,11 @@ function createModel(document: SlideDocument): OpenDocument {
     transfers: new WeakMap(),
     requests: new Map(),
     decisions: new ProposalDecisions((id) => {
-      for (const panel of model.panels) void panel.webview.postMessage({ kind: "accepting", id });
+      for (const panel of model.panels) void post(panel, { kind: "accepting", id });
     }),
     measure: async (proposal) => {
       const measurement = textMeasurement(proposal);
-      return measurement ? ((await requestView(model, "measure", measurement)) as Operation[]) : [];
+      return measurement ? requestView(model, "measure", measurement) : [];
     },
   };
   return model;
@@ -552,21 +559,21 @@ async function drawInView(
   if (!model.panels.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
   const panel = viewPanel(model);
   // A chart can take seconds to draw, so the time limit grows with the number of charts.
-  const response = (await requestView(
+  const response = await requestView(
     model,
     "prepare_custom",
     { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(images), ids: [...ids] },
     panel,
     VIEW_TIMEOUT_MS * ids.size,
-  )) as { deck: Deck; images: Record<string, unknown>; diagnostics: Diagnostic[] };
+  );
   const prepared: Record<string, Uint8Array> = Object.assign(Object.create(null), images);
   for (const asset of response.deck.assets) {
     if (Object.hasOwn(prepared, asset.id)) continue;
     const bytes = response.images[asset.id];
-    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 32 * 1024 * 1024) throw new Error("Invalid static image data.");
+    if (!bytes?.length || bytes.length > 32 * 1024 * 1024) throw new Error("Invalid static image data.");
     prepared[asset.id] = bytes;
   }
-  return { deck: response.deck, images: prepared, diagnostics: Array.isArray(response.diagnostics) ? response.diagnostics : [] };
+  return { deck: response.deck, images: prepared, diagnostics: response.diagnostics };
 }
 function imagesFor(model: OpenDocument, deck: Deck): Record<string, Uint8Array> {
   return Object.fromEntries(
@@ -590,7 +597,7 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
   const assetId = `image-${randomUUID()}`;
   const panel = viewPanel(model);
   type Metadata = Pick<ImageAsset, "mimeType" | "pixelWidth" | "pixelHeight">;
-  const { vector, png, ...metadata } = (await requestView(
+  const { vector, png, ...metadata } = await requestView(
     model,
     "decode_image",
     { assetId, images: model.transfers.get(panel)!.take({ [assetId]: bytes }) },
@@ -599,7 +606,7 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
     releaseStagedImage(model, assetId);
     // 画面側で読めない画像（形式・SVGの内容）は画像の誤りにする。応答の時間切れなどはその種類のまま返す。
     throw error instanceof ToolError ? error : toolError("invalid-image", error instanceof Error ? error.message : String(error));
-  })) as Metadata & { vector?: Metadata; png?: number[] };
+  });
   if (baseVersion !== model.session.editor.version) {
     releaseStagedImage(model, assetId);
     throw toolError("stale-base", "The document changed while reading images. Read it again with read_deck.", {
@@ -610,7 +617,7 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
   const asset = (id: string, info: Metadata): ImageAsset => ({ id, kind: "image", uri: `asset:${id}`, ...info });
   if (!vector || !png) return { raster: asset(assetId, metadata) };
   const rasterId = `image-${randomUUID()}`;
-  model.stagedImages[rasterId] = Uint8Array.from(png);
+  model.stagedImages[rasterId] = png;
   return { raster: asset(rasterId, metadata), vector: asset(assetId, vector) };
 }
 
@@ -624,7 +631,7 @@ function releaseStagedImage(model: OpenDocument, id: string): void {
   if (model.images[id]) return;
   for (const panel of model.panels) {
     model.transfers.get(panel)!.forget(id);
-    void panel.webview.postMessage({ kind: "release_image", id });
+    void post(panel, { kind: "release_image", id });
   }
 }
 
@@ -645,7 +652,7 @@ function showVersion(model: OpenDocument, data: DocumentData): void {
   if (!operations.length) broadcast(model);
   else
     for (const panel of model.panels)
-      void panel.webview.postMessage({
+      void post(panel, {
         kind: "patch",
         patch: {
           baseVersion,
@@ -656,7 +663,7 @@ function showVersion(model: OpenDocument, data: DocumentData): void {
       });
 }
 function postFileState(model: OpenDocument): void {
-  for (const panel of model.panels) void panel.webview.postMessage({ kind: "file_state", ...fileState(model) });
+  for (const panel of model.panels) void post(panel, { kind: "file_state", ...fileState(model) });
 }
 function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages = false): Snapshot {
   return {
@@ -686,7 +693,7 @@ async function postProposal(
     proposal = { preview: null, changes: pending.proposal.changes };
   }
   for (const panel of panels)
-    void panel.webview.postMessage({
+    void post(panel, {
       kind: "proposal",
       id,
       ...(replaces ? { replaces } : {}),
@@ -697,7 +704,7 @@ async function postProposal(
     });
 }
 function broadcast(model: OpenDocument): void {
-  for (const panel of model.panels) void panel.webview.postMessage({ kind: "state", state: snapshot(model, panel) });
+  for (const panel of model.panels) void post(panel, { kind: "state", state: snapshot(model, panel) });
 }
 function viewPanel(model: OpenDocument): vscode.WebviewPanel {
   const panel = [...model.panels].find((panel) => panel.visible) ?? [...model.panels][0];
@@ -705,14 +712,19 @@ function viewPanel(model: OpenDocument): vscode.WebviewPanel {
   return panel;
 }
 const VIEW_TIMEOUT_MS = 10000;
-function requestView(
+function post(panel: vscode.WebviewPanel, message: ToView): Thenable<boolean> {
+  return panel.webview.postMessage(message);
+}
+function requestView<M extends ViewMethod>(
   model: OpenDocument,
-  method: string,
-  args?: unknown,
+  method: M,
+  args: ViewArgs<M>,
   panel = viewPanel(model),
   timeoutMs = VIEW_TIMEOUT_MS,
-): Promise<unknown> {
+): Promise<ViewResult<M>> {
   const id = ++requestId;
+  // TypeScript does not relate the arguments of a generic method to the method, so the call takes its type here.
+  const call = { method, args } as ViewCall;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       model.requests.delete(id);
@@ -721,7 +733,11 @@ function requestView(
     model.requests.set(id, {
       resolve: (value) => {
         clearTimeout(timeout);
-        resolve(value);
+        try {
+          resolve(viewResult(method, value));
+        } catch (error) {
+          reject(error);
+        }
       },
       reject: (error) => {
         clearTimeout(timeout);
@@ -733,7 +749,7 @@ function requestView(
       model.requests.delete(id);
     };
     void (model.ready.get(panel)?.promise ?? Promise.resolve())
-      .then(() => (model.requests.has(id) ? panel.webview.postMessage({ kind: "request", id, method, args }) : false))
+      .then(() => (model.requests.has(id) ? post(panel, { kind: "request", id, ...call }) : false))
       .then(
         (sent) => {
           if (!sent) failed(new Error(`Cannot send the request to the editor (${method}).`));
@@ -742,55 +758,59 @@ function requestView(
       );
   });
 }
-async function dispatch(model: OpenDocument, method: string, args: unknown, panel?: vscode.WebviewPanel): Promise<unknown> {
-  if (method === "transact" || method === "undo" || method === "redo" || method === "rename") model.decisions.assertEditable();
-  if (method === "ready") return true;
-  if (method === "showProposal") {
-    await postProposal(model, (args as { id: string }).id, panel ? [panel] : model.panels);
+/** The requests of the view that change the document. They fail while a proposal is accepted. */
+const EDITS: ReadonlySet<HostMethod> = new Set(["transact", "undo", "redo", "rename"]);
+async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
+  if (EDITS.has(request.method)) model.decisions.assertEditable();
+  // TypeScript does not relate the arguments in the union of requests to the handler of their method.
+  const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, panel?: vscode.WebviewPanel) => Promise<unknown>;
+  return handle(model, request.args, panel);
+}
+/** The handler of each request of the view, by its method. */
+const hostHandlers: {
+  [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, panel?: vscode.WebviewPanel) => Promise<HostResult<M>>;
+} = {
+  ready: async () => true,
+  showProposal: async (model, { id }, panel) => {
+    await postProposal(model, id, panel ? [panel] : model.panels);
     return true;
-  }
-  if (method === "state") return snapshot(model, panel ?? viewPanel(model), true);
-  if (method === "transact") {
-    const input = args as { baseVersion: number; operations: Operation[]; images: Record<string, number[]>; mergeKey?: unknown };
+  },
+  state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
+  transact: async (model, input) => {
     if (input.baseVersion !== model.session.editor.version) throw new Error("The document changed.");
     const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
     if (!proposal.preview) throw new Error("Invalid operation.");
-    const images = Object.fromEntries(Object.entries(input.images ?? {}).map(([id, data]) => [id, new Uint8Array(data)]));
-    for (const [id, data] of Object.entries(images)) {
+    for (const [id, data] of Object.entries(input.images)) {
       if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
       if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
     }
     // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
-    const mergeKey = typeof input.mergeKey === "string" && input.mergeKey ? { mergeKey: input.mergeKey } : {};
+    const mergeKey = input.mergeKey ? { mergeKey: input.mergeKey } : {};
     try {
-      await acceptWithImages(model, images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
+      await acceptWithImages(model, input.images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
     } catch (error) {
       if (error instanceof ToolError && error.body.code === "resync-required") showVersion(model, model.document.data);
       throw error;
     }
     return { version: model.session.editor.version };
-  }
-  if (method === "undo" || method === "redo") {
-    await vscode.commands.executeCommand(method);
+  },
+  undo: async () => {
+    await vscode.commands.executeCommand("undo");
     return true;
-  }
-  if (method === "download") {
-    const input = args as { data: number[]; name: string };
-    if (
-      !["template.ptica", "template-set.ptica", "slide.png", "slides.pdf"].includes(input.name) ||
-      !Array.isArray(input.data) ||
-      input.data.length > 100 * 1024 * 1024 ||
-      input.data.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
-    )
+  },
+  redo: async () => {
+    await vscode.commands.executeCommand("redo");
+    return true;
+  },
+  download: async (model, { data, name }) => {
+    if (!["template.ptica", "template-set.ptica", "slide.png", "slides.pdf"].includes(name) || data.length > 100 * 1024 * 1024)
       throw new Error("Invalid output data.");
-    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", input.name) });
-    if (target) await vscode.workspace.fs.writeFile(target, new Uint8Array(input.data));
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", name) });
+    if (target) await vscode.workspace.fs.writeFile(target, data);
     return Boolean(target);
-  }
-  if (method === "rename") {
-    const name = (args as { name?: unknown } | undefined)?.name;
+  },
+  rename: async (model, { name }) => {
     if (
-      typeof name !== "string" ||
       !name.trim() ||
       name !== name.trim() ||
       /[\\/:*?"<>|]/.test(name) ||
@@ -813,10 +833,10 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     edit.renameFile(source, target, { overwrite: false, ignoreIfExists: false });
     if (!(await vscode.workspace.applyEdit(edit))) throw new Error("Could not rename the file. Check the filename and permissions.");
     return name;
-  }
+  },
   // By its URI, since another editor may be active by the time the view's edits have arrived.
-  if (method === "save") return saveThroughVsCode(model.document);
-  if (method === "loadDocumentSource") {
+  save: (model) => saveThroughVsCode(model.document),
+  loadDocumentSource: async () => {
     const [uri] =
       (await vscode.window.showOpenDialog({
         title: "Select a presentation to import",
@@ -826,21 +846,32 @@ async function dispatch(model: OpenDocument, method: string, args: unknown, pane
     if (!uri) return null;
     if (!uri.path.toLowerCase().endsWith(".ptica")) throw new Error("Select a .ptica file.");
     checkFileSize((await vscode.workspace.fs.stat(uri)).size);
-    const data = loadDocument(await vscode.workspace.fs.readFile(uri));
-    return { deck: data.deck, images: Object.fromEntries(Object.entries(data.images).map(([id, bytes]) => [id, Array.from(bytes)])) };
-  }
-  if (method === "newDocument") return vscode.commands.executeCommand("ptica.newDocument");
-  if (method === "importPptx") return vscode.commands.executeCommand("ptica.importPptx");
-  if (method === "open") return vscode.commands.executeCommand("ptica.open");
-  if (method === "exportPptx") {
+    const { deck, images } = loadDocument(await vscode.workspace.fs.readFile(uri));
+    return { deck, images };
+  },
+  newDocument: async () => {
+    await vscode.commands.executeCommand("ptica.newDocument");
+    return true;
+  },
+  importPptx: async () => {
+    await vscode.commands.executeCommand("ptica.importPptx");
+    return true;
+  },
+  open: async () => {
+    await vscode.commands.executeCommand("ptica.open");
+    return true;
+  },
+  exportPptx: async (model) => {
     await exportFile(model, "pptx");
     return true;
-  }
-  if (method === "accept" || method === "reject") {
-    const { id, reviewedVersion } = args as { id: string; reviewedVersion?: number };
-    return model.decisions.run(id, method, () => decideProposal(model, method, id, reviewedVersion));
-  }
-  throw new Error("Unsupported operation.");
+  },
+  accept: (model, { id, reviewedVersion }) => decide(model, "accept", id, reviewedVersion),
+  reject: (model, { id }) => decide(model, "reject", id),
+};
+/** Accepts or discards a proposal. Overlapping requests for one proposal, such as repeated clicks, share one. */
+async function decide(model: OpenDocument, method: "accept" | "reject", id: string, reviewedVersion?: number): Promise<true> {
+  await model.decisions.run(id, method, () => decideProposal(model, method, id, reviewedVersion));
+  return true;
 }
 /**
  * 利用者が画面で反映・破棄する。すでに同じ結果になっている提案は、誤りにせずそのまま終える（利用者の意図は満たされている）。
@@ -872,7 +903,7 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   return true;
 }
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
-  if (model.panels.size) await requestView(model, "flush");
+  if (model.panels.size) await requestView(model, "flush", undefined);
   const target =
     output ??
     (await vscode.window.showSaveDialog({

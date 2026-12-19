@@ -177,6 +177,9 @@ importers:
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
     devDependencies:
       '@ptica/extension-chart':
         specifier: workspace:*

@@ -29,7 +29,7 @@ export async function layoutView(
   deck: Deck,
   command: LayoutCommand,
   extensions: ExtensionRegistry,
-): Promise<{ images: Record<string, number[]>; operations: Operation[] }> {
+): Promise<{ images: Record<string, Uint8Array>; operations: Operation[] }> {
   await document.fonts.ready;
   const { images, prepareSvg } = await prepareLayoutImages(command, document);
   return {
