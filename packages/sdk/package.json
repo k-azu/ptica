@@ -15,6 +15,9 @@
     "@ptica/ooxml": "workspace:*",
     "@ptica/renderer": "workspace:*"
   },
+  "devDependencies": {
+    "fflate": "0.8.3"
+  },
   "publishConfig": {
     "exports": {
       ".": {

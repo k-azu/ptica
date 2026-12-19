@@ -625,6 +625,10 @@ importers:
       '@ptica/renderer':
         specifier: workspace:*
         version: link:../renderer
+    devDependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   packages/text-editor:
     dependencies:
