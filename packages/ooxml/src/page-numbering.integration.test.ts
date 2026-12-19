@@ -148,3 +148,24 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   expect(slide1Guid).toMatch(guidPattern);
   expect(sectionGuid).not.toBe(slide1Guid);
 });
+
+it("shows the slide's number in its own text and keeps the saved text in the layout that the slide reads first", async () => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("first"), createSlide("second")];
+  const parts = unzipSync((await exportPptx(deck)).data);
+  const box = (id: number) =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Page"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Page </a:t></a:r><a:fld id="{00000000-0000-4000-8000-00000000000${id - 89}}" type="slidenum"><a:t>‹#›</a:t></a:fld></a:p></p:txBody></p:sp>`;
+  for (const [path, id] of [
+    ["ppt/slideLayouts/slideLayout1.xml", 90],
+    ["ppt/slides/slide2.xml", 91],
+  ] as const)
+    parts[path] = strToU8(strFromU8(parts[path]!).replace("</p:spTree>", `${box(id)}</p:spTree>`));
+  const result = importPptx(zipSync(parts));
+  const text = (el: unknown) => (el as { text: { paragraphs: { inlines: { text?: string }[] }[] } }).text.paragraphs[0]!.inlines;
+  expect(text(result.deck.masterLayouts![0]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "‹#›"]);
+  expect(text(result.deck.slides[1]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "2"]);
+  expect(result.diagnostics.filter((d) => d.code === "field-as-text").map((d) => [d.source.part, d.source.slideNumber])).toEqual([
+    ["ppt/slideLayouts/slideLayout1.xml", undefined],
+    ["ppt/slides/slide2.xml", 2],
+  ]);
+});

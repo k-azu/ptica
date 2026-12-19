@@ -73,12 +73,22 @@ export function strokesOpenPath(geometry: XmlNode | undefined): boolean {
   );
 }
 
+/** What one slide, master or layout reads with, besides its part. */
+export interface StylesOptions {
+  layoutPart?: string | undefined;
+  masterPart?: string | undefined;
+  /** Names a theme without a name. */
+  themeName?: string;
+  /** The number that the slide shows, counted from the starting number. Masters and layouts have none. */
+  slideNumber?: number;
+  /** Returns the asset ID of the image that rid of part names, or undefined after reporting why with warn. */
+  resolveImage?: (part: string, rid: string | undefined, warn: Warn) => string | undefined;
+}
+
 export class Styles {
-  resolveImage: (part: string, rid: string | undefined, warn: Warn) => string | undefined = () => undefined;
-  /** スライドで表示する番号（開始番号から数えた位置）。マスター・レイアウトでは未定義。 */
-  slideNumber: number | undefined;
-  /** 自動の日付として保持する枠の本文を読む間はtrue。フィールドの文字化を診断しない。 */
-  dateFieldSlot = false;
+  /** The number that slide-number fields in the text of the slide show. Masters and layouts have none. */
+  readonly slideNumber: number | undefined;
+  private readonly resolveImage: NonNullable<StylesOptions["resolveImage"]>;
   sourcePart(node: XmlNode): string {
     return sourceParts.get(node) ?? this.part;
   }
@@ -95,22 +105,15 @@ export class Styles {
   readonly pkg: PptxPackage;
   readonly part: string;
   readonly warn: Warn;
-  /** themeName names a theme without a name. */
-  constructor(
-    pkg: PptxPackage,
-    part: string,
-    slide: XmlNode,
-    warn: Warn,
-    layoutPart?: string,
-    masterPart?: string,
-    themeName = DEFAULT_IMPORT_LABELS.themeName,
-  ) {
+  constructor(pkg: PptxPackage, part: string, slide: XmlNode, warn: Warn, options: StylesOptions = {}) {
     this.pkg = pkg;
     this.part = part;
     this.warn = warn;
-    this.layoutPart = layoutPart ?? related(pkg, part, "slideLayout");
+    this.slideNumber = options.slideNumber;
+    this.resolveImage = options.resolveImage ?? (() => undefined);
+    this.layoutPart = options.layoutPart ?? related(pkg, part, "slideLayout");
     this.layout = this.layoutPart ? pkg.xml(this.layoutPart) : undefined;
-    this.masterPart = masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
+    this.masterPart = options.masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
     this.master = this.masterPart ? pkg.xml(this.masterPart) : undefined;
     const themePart = (this.masterPart && related(pkg, this.masterPart, "theme")) || related(pkg, pkg.presentationPart, "theme");
     this.themeRoot = themePart ? pkg.xml(themePart) : undefined;
@@ -131,7 +134,7 @@ export class Styles {
       const rgb = c?.name === "sysClr" ? (c.attributes.lastClr ?? systemColor(c.attributes.val)) : c?.attributes.val;
       if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) this.theme.colors[n.name as ThemeColorName] = rgb.toUpperCase();
     }
-    this.theme.name = this.themeRoot?.attributes.name ?? themeName;
+    this.theme.name = this.themeRoot?.attributes.name ?? options.themeName ?? DEFAULT_IMPORT_LABELS.themeName;
     for (const [key, tag] of [
       ["major", "majorFont"],
       ["minor", "minorFont"],
@@ -165,6 +168,13 @@ export class Styles {
   /** Returns a copy for the content of part, such as one element of it, that names part in errors and reports with warn. */
   reportingTo(part: string, warn: Warn): Styles {
     return Object.assign(Object.create(Styles.prototype) as Styles, this, { part, warn });
+  }
+  /**
+   * Returns a copy for the master and layout that a slide reads with its styles. Their text does not show the number of
+   * the first slide that uses them.
+   */
+  withoutSlideNumber(): Styles {
+    return Object.assign(Object.create(Styles.prototype) as Styles, this, { slideNumber: undefined });
   }
   image(part: string, rid: string | undefined): string | undefined {
     return this.resolveImage(part, rid, this.warn);
