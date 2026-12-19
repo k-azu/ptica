@@ -2,7 +2,11 @@ import type { ProposalStatus } from "@ptica/llm-tools";
 
 export type Decision = "accept" | "reject";
 
-/** One instance per document. A duplicate accept shares the result. Never queue a discard behind a failed accept. */
+/**
+ * One instance per document. A duplicate accept shares the result. Never queue a discard behind a failed accept. The
+ * proposal being accepted locks the edits of the document. The views learn it from the accepting message. A view that
+ * asked for the accept also marks it itself from the click to the reply (`lock` in webview.ts).
+ */
 export class ProposalDecisions {
   #running: { id: string; done: Promise<unknown> } | undefined;
   readonly #changed: (id: string | null) => void;
