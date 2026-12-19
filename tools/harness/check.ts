@@ -1,8 +1,9 @@
 // Run the unit or full verification sequence and record its logs and step timings in .harness/.
 // Run `pnpm check` for full verification. The agent Stop hook invokes unit mode.
+// In GitHub Actions it also prints each step's output, so that a failed run shows the failures and their annotations.
 
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { slowTestAnnotations, slowTestSection } from "../slow-test-reporter.ts";
 import { verificationEnvironment } from "./git-env.ts";
@@ -14,7 +15,13 @@ export interface Verification {
   /** Tests that used more than a fifth of their timeout in a passing full check. Read while the lock is held. */
   slowTests?: string;
 }
-export function verify(root: string, mode: "unit" | "full", options: { run?: Runner } = {}): Verification {
+export interface Step {
+  script: string;
+  ok: boolean;
+  /** What the step wrote to the log. */
+  output: string;
+}
+export function verify(root: string, mode: "unit" | "full", options: { run?: Runner; onStep?: (step: Step) => void } = {}): Verification {
   const dir = resolve(root, ".harness");
   mkdirSync(dir, { recursive: true });
   const release = lock(dir);
@@ -39,7 +46,9 @@ export function verify(root: string, mode: "unit" | "full", options: { run?: Run
       const start = performance.now();
       const remaining = Math.floor(budget - (start - started));
       if (!options.run) console.error(`Check: ${script}`);
+      const offset = statSync(log).size;
       const ok = remaining > 0 && (options.run ?? runPnpm)(root, script, log, args, remaining);
+      options.onStep?.({ script, ok, output: readFileSync(log).subarray(offset).toString("utf8") });
       steps.push({ script, milliseconds: Math.round(performance.now() - start), ok });
       writeFileSync(resolve(dir, `${mode}-timings.json`), `${JSON.stringify({ mode, steps }, null, 2)}\n`);
       if (!ok)
@@ -120,20 +129,25 @@ export function runPnpm(root: string, script: string, log: string, args: string[
     closeSync(fd);
   }
 }
+/** Prints a step's output in GitHub Actions, folding the output of a passing step. */
+function printStep({ script, ok, output }: Step): void {
+  process.stdout.write(ok ? `::group::pnpm ${script}\n${output.trim()}\n::endgroup::\n` : output);
+}
 function tail(log: string): string {
   return readFileSafe(log).trimEnd().split("\n").slice(-40).join("\n").slice(-4000);
 }
 if (import.meta.main) {
   const mode = process.argv[2];
   if (mode !== "unit" && mode !== "full") throw new Error("Specify unit or full as the check scope.");
-  const result = verify(process.cwd(), mode);
+  // In GitHub Actions, workflow commands on standard output become annotations and groups on the run.
+  const github = process.env.GITHUB_ACTIONS === "true";
+  const result = verify(process.cwd(), mode, github ? { onStep: printStep } : {});
   if (!result.ok) {
     console.error(result.reason);
     process.exitCode = 1;
   } else if (result.slowTests) {
-    // The test output is only in the log, so show the slow test list after a successful full check. In GitHub Actions,
-    // workflow commands on this step's standard output become warnings on the run.
-    console.error(result.slowTests);
-    if (process.env.GITHUB_ACTIONS === "true") for (const line of slowTestAnnotations(result.slowTests)) console.log(line);
+    // Locally the test output is only in the log, so show the slow test list after a successful full check.
+    if (github) for (const line of slowTestAnnotations(result.slowTests)) console.log(line);
+    else console.error(result.slowTests);
   }
 }

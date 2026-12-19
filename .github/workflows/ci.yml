@@ -23,3 +23,10 @@ jobs:
       - if: matrix.suite != 'sdk'
         run: pnpm exec playwright install --with-deps chromium-headless-shell
       - run: pnpm verify ${{ matrix.suite }}
+      # pnpm check, which the sdk suite runs, writes each step's whole output to .harness/.
+      - if: always() && matrix.suite == 'sdk'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-logs
+          path: .harness/*.log
+          include-hidden-files: true
