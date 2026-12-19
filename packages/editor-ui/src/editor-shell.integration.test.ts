@@ -218,9 +218,26 @@ it("narrowing the window unpins the list, and widening it again leaves the list 
   wideRoot.append(wide.header, wide.slidePanel, wide.workspace, wide.inspector);
   expect(wideRoot.dataset.slidesCollapsed).toBe("false");
   viewport(800);
+  vi.advanceTimersByTime(1000);
   expect(wideRoot.dataset.slidesCollapsed).toBe("true");
   expect(wideRoot.dataset.slidesPeek).toBeUndefined();
   viewport(1280);
   expect(wideRoot.dataset.slidesCollapsed).toBe("true");
+  wide.dispose();
+});
+
+it("a window that is narrow for a moment, as when VS Code shows a hidden tab, keeps the list pinned", () => {
+  viewport(1280);
+  const wideRoot = document.createElement("div");
+  document.body.append(wideRoot);
+  const wide = new EditorShell(wideRoot, "資料");
+  wideRoot.append(wide.header, wide.slidePanel, wide.workspace, wide.inspector);
+  // VS Code lays out a webview it shows again at the default iframe size, 300 by 150, for a frame.
+  viewport(300);
+  vi.advanceTimersByTime(20);
+  viewport(1280);
+  vi.advanceTimersByTime(1000);
+  expect(wideRoot.dataset.slidesCollapsed).toBe("false");
+  expect(wide.slidePanel.querySelector(".pg-slide-pin")!.getAttribute("aria-pressed")).toBe("true");
   wide.dispose();
 });
