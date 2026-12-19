@@ -61,3 +61,8 @@ export class DeckToolError extends Error {
     this.body = body;
   }
 }
+
+// Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
+export function fail(code: DeckToolErrorCode, message: string, details: Record<string, unknown> = {}): DeckToolError {
+  return new DeckToolError({ error: message, ...details, code });
+}

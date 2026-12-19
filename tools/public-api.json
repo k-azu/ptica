@@ -440,6 +440,7 @@
     "expandLayout",
     "fitText",
     "outline",
+    "proposalDisplay",
     "toolDefinitions",
     "withEditSuggestions"
   ],
