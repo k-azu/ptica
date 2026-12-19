@@ -10,7 +10,9 @@ import {
   chartSeriesKind,
 } from "@ptica/drawingml/chart";
 import { strToU8, type Zippable } from "fflate";
+import { columnName } from "./chart-workbook.ts";
 import { colorXml } from "./color.ts";
+import { CHART_LABEL_POSITION, LEGEND_POSITION } from "./enums.ts";
 import { type PptxGraphicData, type PptxGraphicFrameContext, type PptxGraphicPart, sdkPart } from "./graphic-frames.ts";
 import { DEFAULT_GENERATED_LANGUAGE } from "./language.ts";
 import { zipParts } from "./package.ts";
@@ -67,32 +69,13 @@ const cache = (values: (number | string)[], numeric = false) =>
 type Series = ChartData["series"][number];
 type SeriesKind = ChartData["kind"];
 
-const sheetColumn = (index: number) => {
-  let result = "",
-    value = index + 1;
-  while (value > 0) {
-    result = String.fromCharCode(65 + ((value - 1) % 26)) + result;
-    value = Math.floor((value - 1) / 26);
-  }
-  return result;
-};
-const column = (i: number) => sheetColumn(i + 1);
+/** The workbook column of series i. Column A holds the categories. */
+const column = (i: number) => columnName(i + 2);
 const marker = (symbol: string, c?: Color) =>
   symbol === "none"
     ? '<c:marker><c:symbol val="none"/></c:marker>'
     : `<c:marker><c:symbol val="${symbol}"/><c:size val="${CHART_STYLE.markerSize}"/><c:spPr>${fill(c!)}<a:ln w="9525">${fill(c!)}</a:ln></c:spPr></c:marker>`;
 const lineStyle = (c: Color) => `<a:ln w="${CHART_STYLE.lineWidth}" cap="rnd">${fill(c)}<a:round/></a:ln>`;
-
-const LABEL_POSITION = {
-  center: "ctr",
-  insideEnd: "inEnd",
-  insideBase: "inBase",
-  outsideEnd: "outEnd",
-  above: "t",
-  below: "b",
-  left: "l",
-  right: "r",
-} as const;
 
 const numFmt = (code: string, linked: boolean) => `<c:numFmt formatCode="${escapeText(code)}" sourceLinked="${linked ? 1 : 0}"/>`;
 
@@ -109,7 +92,7 @@ function labelsXml(chart: ChartData, kind: SeriesKind, lang: string, series?: Se
   return (
     `<c:dLbls>${labels.numberFormat ? numFmt(labels.numberFormat, false) : ""}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>` +
     `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.textSize}" b="0">${color}${fonts}</a:defRPr></a:pPr><a:endParaRPr${attrs({ lang })}/></a:p></c:txPr>` +
-    (position ? `<c:dLblPos val="${LABEL_POSITION[position]}"/>` : "") +
+    (position ? `<c:dLblPos val="${CHART_LABEL_POSITION.xml(position)}"/>` : "") +
     flag("showLegendKey", !!labels.legendKey) +
     flag("showVal", labels.value) +
     flag("showCatName", labels.category) +
@@ -260,10 +243,7 @@ export function chartXml(chart: ChartData, workbookRelId = "rId1", lang = DEFAUL
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${CHART_STYLE.titleSize}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:r><a:rPr${attrs({ lang })} sz="${CHART_STYLE.titleSize}" b="0"/><a:t>${escapeText(chart.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : "";
   const legend = chart.legend ?? (round ? "right" : "bottom");
-  const legendXml =
-    legend === "none"
-      ? ""
-      : `<c:legend><c:legendPos val="${{ top: "t", bottom: "b", left: "l", right: "r" }[legend]}"/><c:overlay val="0"/></c:legend>`;
+  const legendXml = legend === "none" ? "" : `<c:legend><c:legendPos val="${LEGEND_POSITION.xml(legend)}"/><c:overlay val="0"/></c:legend>`;
   const style = chart.style;
   const styleXml = !style
     ? ""
@@ -296,7 +276,7 @@ export function chartWorkbook(chart: ChartData): Uint8Array {
     "_rels/.rels": `${XML_DECL}<Relationships xmlns="${R}"><Relationship Id="rId1" Type="${NS.r}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `${XML_DECL}<workbook xmlns="${S}" xmlns:r="${NS.r}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `${XML_DECL}<Relationships xmlns="${R}"><Relationship Id="rId1" Type="${NS.r}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${sheetColumn(c)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
+    "xl/worksheets/sheet1.xml": `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${columnName(c + 1)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
   };
   const zipped: Zippable = {};
   for (const [path, xml] of Object.entries(files)) zipped[path] = strToU8(xml);

@@ -1,5 +1,6 @@
 // スライド以外の固定的なパーツ（テーマ、マスター、レイアウト、プロパティ）。
 import type { Deck, Theme } from "@ptica/core/app-api";
+import { COLOR_MAP } from "./enums.ts";
 import { PAGE_NUMBER_EXT, PAGE_NUMBER_NS } from "./page-numbering.ts";
 import { sectionsXml } from "./sections.ts";
 import { attrs, escapeText, NS, PML_NS, XML_DECL } from "./xml.ts";
@@ -12,9 +13,9 @@ export const SP_TREE_ROOT =
   '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
   '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
 
-const CLR_MAP =
-  '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" ' +
-  'accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
+export const CLR_MAP = `<p:clrMap ${COLOR_MAP.entries()
+  .map(([theme, name]) => `${name}="${theme}"`)
+  .join(" ")}/>`;
 
 const THEME_COLOR_ORDER = [
   "dk1",

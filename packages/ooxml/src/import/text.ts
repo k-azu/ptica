@@ -9,6 +9,7 @@ import {
   type TextBody,
   type TextStyle,
 } from "@ptica/core/engine";
+import { isStruck, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
 import { masterPlaceholderType, type Styles } from "./styles.ts";
 import type { TableTextDefaults } from "./table-style.ts";
@@ -69,10 +70,11 @@ export function readText(
     if (attr.b !== undefined) result.bold = bool(attr.b);
     if (attr.i !== undefined) result.italic = bool(attr.i);
     if (attr.u !== undefined) {
-      result.underline = attr.u === "none" ? "none" : attr.u === "dbl" ? "double" : "single";
-      if (!["none", "sng", "dbl"].includes(attr.u)) styles.warn("unsupported-underline", "Simplified the underline style.");
+      const underline = UNDERLINE.value(attr.u);
+      result.underline = underline ?? "single";
+      if (!underline) styles.warn("unsupported-underline", "Simplified the underline style.");
     }
-    if (attr.strike !== undefined) result.strike = attr.strike !== "noStrike";
+    if (attr.strike !== undefined) result.strike = isStruck(attr.strike);
     if (a(node, "solidFill")) result.color = styles.color(a(node, "solidFill"));
     for (const [tag, key] of [
       ["latin", "latin"],
@@ -170,9 +172,9 @@ export function readText(
     for (const source of sources) {
       const attrs = source.attributes;
       if (attrs.algn) {
-        const align = { l: "left", ctr: "center", r: "right", just: "justify" } as const;
-        props.align = align[attrs.algn as keyof typeof align] ?? "left";
-        if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
+        const align = PARAGRAPH_ALIGN.value(attrs.algn);
+        props.align = align ?? "left";
+        if (!align) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
       }
       props.marginLeft = clampAttr(number(attrs.marL, props.marginLeft, part), 0, MAX_LENGTH_EMU);
       props.indent = number(attrs.indent, props.indent, part);
@@ -185,7 +187,7 @@ export function readText(
           .slice(0, 32)
           .map((t) => ({
             position: clampAttr(number(t.attributes.pos, 0, part), 0, MAX_LENGTH_EMU),
-            align: ({ l: "left", ctr: "center", r: "right", dec: "decimal" } as const)[t.attributes.algn as "l"] ?? "left",
+            align: TAB_ALIGN.value(t.attributes.algn) ?? "left",
           }));
       for (const [tag, key] of [
         ["lnSpc", "lineSpacing"],
@@ -297,7 +299,7 @@ export function readText(
     ["bottom", "bIns"],
   ] as const)
     result.insets[key] = clampAttr(number(bodyAttrs[attr], result.insets[key], part), 0, MAX_LENGTH_EMU);
-  result.anchor = bodyAttrs.anchor === "ctr" ? "middle" : bodyAttrs.anchor === "b" ? "bottom" : "top";
+  result.anchor = TEXT_ANCHOR.value(bodyAttrs.anchor) ?? "top";
   result.wrap = bodyAttrs.wrap !== "none";
   const vertical = readTextVertical(bodyAttrs.vert, styles);
   if (vertical !== undefined) result.vertical = vertical;

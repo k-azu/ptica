@@ -1,4 +1,5 @@
 import type { Frame, Line, TableBorder, TableCell, TableElement, TextBody } from "@ptica/core/engine";
+import { TEXT_ANCHOR } from "../enums.ts";
 import { PptxImportError } from "./diagnostics.ts";
 import { a, bool, nodes, number, textOf } from "./helpers.ts";
 import type { Styles } from "./styles.ts";
@@ -124,10 +125,10 @@ export function readTable(
         ["bottom", "marB", 45720],
       ] as const)
         text.insets[key] = Math.max(0, Math.min(51206400, number(props?.attributes[attr], fallback, part)));
-      const anchor = props?.attributes.anchor ?? "t";
-      text.anchor = anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top";
+      const anchor = TEXT_ANCHOR.value(props?.attributes.anchor ?? "t");
+      text.anchor = anchor ?? "top";
       if (props?.attributes.vert !== undefined) text.vertical = readTextVertical(props.attributes.vert, styles) ?? "horz";
-      if (!["t", "ctr", "b"].includes(anchor) || bool(props?.attributes.anchorCtr))
+      if (!anchor || bool(props?.attributes.anchorCtr))
         styles.warn("unsupported-table-text-layout", "Distributed cell alignment is not supported.");
       if (a(props, "lnTlToBr") || a(props, "lnBlToTr")) styles.warn("unsupported-table-border", "Diagonal cell borders are not supported.");
       consumeText(text);

@@ -2,6 +2,7 @@ import { type Deck, type MasterLayout, masterPlaceholder, type Slide, type Slide
 import { REL, type Relationship } from "./package.ts";
 import { FOOTER_PLACEHOLDERS } from "./placeholders.ts";
 import { commonSlideXml, type SlideContext, textListStyleXml } from "./slide.ts";
+import { CLR_MAP } from "./templates.ts";
 import { attrs, PML_NS, XML_DECL } from "./xml.ts";
 
 const TYPES = { title: "title", body: "body", picture: "pic", slideNumber: "sldNum", footer: "ftr", date: "dt" } as const;
@@ -32,8 +33,6 @@ export function inheritDesign(ctx: SlideContext, elements: SlideElement[], sourc
   }
 }
 
-const COLOR_MAP =
-  '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
 export function designMasterXml(
   master: SlideMaster,
   ctx: SlideContext,
@@ -62,7 +61,7 @@ export function designMasterXml(
     `<p:txStyles><p:titleStyle>${textListStyleXml(style("title").paragraphs, ctx)}</p:titleStyle>` +
     `<p:bodyStyle>${textListStyleXml(style("body").paragraphs, ctx)}</p:bodyStyle>` +
     `<p:otherStyle>${textListStyleXml(style("body").paragraphs.slice(0, 1), ctx)}</p:otherStyle></p:txStyles>`;
-  return `${XML_DECL}<p:sldMaster ${PML_NS}>${body}${COLOR_MAP}${ids}<p:hf sldNum="1"/>${styles}</p:sldMaster>`;
+  return `${XML_DECL}<p:sldMaster ${PML_NS}>${body}${CLR_MAP}${ids}<p:hf sldNum="1"/>${styles}</p:sldMaster>`;
 }
 export function designLayoutXml(layout: MasterLayout, masterNumber: number, ctx: SlideContext): string {
   ctx.design = true;

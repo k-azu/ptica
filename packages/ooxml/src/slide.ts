@@ -30,6 +30,7 @@ import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
+import { PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
 import { writingElement } from "./errors.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
@@ -458,7 +459,7 @@ function tableXml(table: TableElement, ctx: SlideContext, path: (string | number
               vMerge: row !== cell.row || undefined,
             })}>` +
             textBodyXml(body, ctx, [...path, "cells", table.cells.indexOf(cell), "text"], true) +
-            `<a:tcPr${attrs({ marL: insets.left, marR: insets.right, marT: insets.top, marB: insets.bottom, anchor: ANCHOR[cell.text.anchor], vert: cell.text.vertical })}>${borders}${fillXml(cell.fill, ctx)}</a:tcPr></a:tc>`
+            `<a:tcPr${attrs({ marL: insets.left, marR: insets.right, marT: insets.top, marB: insets.bottom, anchor: TEXT_ANCHOR.xml(cell.text.anchor), vert: cell.text.vertical })}>${borders}${fillXml(cell.fill, ctx)}</a:tcPr></a:tc>`
           );
         })
         .join("");
@@ -527,10 +528,6 @@ function lineXml(line: Line): string {
 // ---------------------------------------------------------------------------
 // テキスト
 
-const ANCHOR = { top: "t", middle: "ctr", bottom: "b" } as const;
-const ALIGN = { left: "l", center: "ctr", right: "r", justify: "just" } as const;
-const UNDERLINE = { none: "none", single: "sng", double: "dbl" } as const;
-
 /** 本文全体を1つのフィールドとして書く枠（ページ番号・自動の日付）。 */
 interface TextField {
   id: string;
@@ -555,7 +552,7 @@ export function textBodyXml(
     tIns: tableCell ? 0 : body.insets.top,
     rIns: tableCell ? 0 : body.insets.right,
     bIns: tableCell ? 0 : body.insets.bottom,
-    anchor: tableCell ? undefined : ANCHOR[body.anchor],
+    anchor: tableCell ? undefined : TEXT_ANCHOR.xml(body.anchor),
     rtlCol: false,
   });
   let autofit = placeholder ? "<a:noAutofit/>" : "";
@@ -630,7 +627,7 @@ function paragraphPropertiesXml(tag: string, p: Paragraph, ctx: SlideContext, de
       indent: different("indent") ? p.indent : undefined,
       lvl: tag === "a:pPr" ? p.level || undefined : undefined,
       defTabSz: p.defaultTabSize ?? (p.inlines.some((i) => i.type === "text" && i.text.includes("\t")) ? 457200 : undefined),
-      algn: different("align") ? ALIGN[p.align] : undefined,
+      algn: different("align") ? PARAGRAPH_ALIGN.xml(p.align) : undefined,
     })}>` +
     (different("lineSpacing") ? spacingXml("lnSpc", p.lineSpacing) : "") +
     (different("spaceBefore") ? spacingXml("spcBef", p.spaceBefore) : "") +
@@ -639,7 +636,7 @@ function paragraphPropertiesXml(tag: string, p: Paragraph, ctx: SlideContext, de
     (p.tabs || inherited?.tabs
       ? `<a:tabLst>${[...(p.tabs ?? [])]
           .sort((a, b) => a.position - b.position)
-          .map((t) => `<a:tab pos="${t.position}" algn="${{ left: "l", center: "ctr", right: "r", decimal: "dec" }[t.align]}"/>`)
+          .map((t) => `<a:tab pos="${t.position}" algn="${TAB_ALIGN.xml(t.align)}"/>`)
           .join("")}</a:tabLst>`
       : "") +
     (defaults ? rPrXml("a:defRPr", p.inlines[0]?.style ?? p.endStyle, ctx, inherited?.inlines[0]?.style ?? inherited?.endStyle) : "") +
@@ -686,8 +683,8 @@ function rPrXml(tag: string, s: TextStyle, ctx: SlideContext, inherited?: TextSt
     b: value("bold"),
     i: value("italic"),
     cap: s.caps !== undefined ? value("caps") : inherited?.caps && inherited.caps !== "none" ? "none" : undefined,
-    u: value("underline", UNDERLINE[s.underline]),
-    strike: value("strike", s.strike ? "sngStrike" : "noStrike"),
+    u: value("underline", UNDERLINE.xml(s.underline)),
+    strike: value("strike", strikeXml(s.strike)),
     baseline: value("baseline"),
     spc: value("characterSpacing"),
     kern: s.kerning ?? 1200,
@@ -707,6 +704,5 @@ function rPrXml(tag: string, s: TextStyle, ctx: SlideContext, inherited?: TextSt
 }
 
 function fontTypeface(font: FontRef, script: "lt" | "ea"): string {
-  if (font.kind === "name") return font.value;
-  return `+${font.value === "major" ? "mj" : "mn"}-${script}`;
+  return font.kind === "name" ? font.value : themeTypeface(font.value, script);
 }

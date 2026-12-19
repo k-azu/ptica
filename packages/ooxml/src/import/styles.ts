@@ -11,6 +11,7 @@ import {
 } from "@ptica/core/app-api";
 import { normalizeAngle } from "@ptica/core/engine";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
+import { COLOR_MAP, typefaceTheme } from "../enums.ts";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import type { Warn } from "./diagnostics.ts";
 import { a, bool, codePoints, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
@@ -35,6 +36,8 @@ export function masterPlaceholderType(type: string | undefined): "title" | "body
   return "body";
 }
 
+/** Slides name theme colors through the color map. A master without one uses PowerPoint's. */
+const DEFAULT_COLOR_MAP: Readonly<Record<string, string>> = Object.fromEntries(COLOR_MAP.entries().map(([theme, name]) => [name, theme]));
 const TILE_ALIGNMENTS = new Set(["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"]);
 const TILE_FLIPS = new Set(["none", "x", "y", "xy"]);
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -105,7 +108,7 @@ export class Styles {
     for (const source of [pkg.presentationPart, this.masterPart, this.layoutPart, part])
       if (source) this.registerSource(pkg.xml(source), source);
     this.theme = createEmptyDeck().theme;
-    this.colorMap = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2", ...p(this.master, "clrMap")?.attributes };
+    this.colorMap = { ...DEFAULT_COLOR_MAP, ...p(this.master, "clrMap")?.attributes };
     const masterMap = { ...this.colorMap };
     for (const root of [this.layout, slide]) {
       if (a(p(root, "clrMapOvr"), "masterClrMapping")) Object.assign(this.colorMap, masterMap);
@@ -176,7 +179,7 @@ export class Styles {
     return [...new Set([master, layout, node].filter((n): n is XmlNode => !!n))];
   }
   font(value: string | undefined, _eastAsian: boolean, major = false): FontRef {
-    const theme = value?.startsWith("+mj-") ? "major" : value?.startsWith("+mn-") ? "minor" : major ? "major" : "minor";
+    const theme = typefaceTheme(value) ?? (major ? "major" : "minor");
     return value && !value.startsWith("+") ? { kind: "name", value: codePoints(value, 128) } : { kind: "theme", value: theme };
   }
   color(parent: XmlNode | undefined, fallback = "000000", ph?: Color): Color {
