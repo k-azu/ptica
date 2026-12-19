@@ -7,16 +7,20 @@ import { linePicker } from "./line-picker.ts";
 import { decoratePropertyInput, propertyNumber } from "./property-controls.ts";
 
 /**
- * 普段は使わない設定をまとめる折りたたみ。閉じていても入力欄はDOMに残し、変更は元の節の処理で受ける。
- * data-details に要約の文言を持たせ、編集画面が開閉の状態を覚えるときの鍵にする。
+ * A fold for settings that are rarely used. Its fields stay in the DOM while it is closed, and the section that holds it
+ * handles their changes. data-details names it by its summary.
+ *
+ * @param key The key by which the format panel remembers whether the user left the fold open. Give one that does not
+ * depend on the wording, such as the index of a chart series whose name can repeat. It defaults to the summary.
  */
-export function detailsBlock(parent: HTMLElement, summary: string): HTMLElement {
+export function detailsBlock(parent: HTMLElement, summary: string, key = summary): HTMLElement {
   const doc = parent.ownerDocument;
   const details = doc.createElement("details");
   details.className = "pg-details";
   details.dataset.details = summary;
   const head = doc.createElement("summary");
   head.textContent = summary;
+  head.dataset.fieldKey = key;
   const body = doc.createElement("div");
   body.className = "pg-details-body";
   details.append(head, body);
@@ -38,7 +42,11 @@ export function keepsPanel(target: EventTarget | null): boolean {
   return !!target && keepPanel.has(target);
 }
 
-/** プロパティの値と変更済み項目を保持し、部分変更だけを文書へ渡す。 */
+/**
+ * The fields of one section, with their values and the keys of the fields that changed, so that a change passes only
+ * those to the document. The format panel finds a field again after it redraws by its key, not by its label, so a key
+ * needs to be unique only in its section, and two fields may share a label.
+ */
 export class PropertyFields {
   readonly dirty = new Set<string>();
   readonly fields = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
@@ -61,9 +69,9 @@ export class PropertyFields {
     parent.append(this.parent);
     this.#target = this.parent;
   }
-  /** 以降の欄を、折りたたみの中に追加する。 */
-  details(summary: string): HTMLElement {
-    this.#target = detailsBlock(this.parent, summary);
+  /** Add the next fields to a fold. key is as for detailsBlock. */
+  details(summary: string, key?: string): HTMLElement {
+    this.#target = detailsBlock(this.parent, summary, key);
     return this.#target;
   }
   /** run の間だけ、欄を target へ追加する。選択に応じて一部の欄を作り直すときに使う。 */
@@ -143,6 +151,7 @@ export class PropertyFields {
     if (options.wide) wrap.classList.add("pg-field-wide");
     if (options.rebuildOnChange === false) keepPanel.add(node);
     node.setAttribute("aria-label", label);
+    node.dataset.fieldKey = key;
     node.addEventListener("input", () => this.dirty.add(key));
     node.addEventListener("change", () => this.dirty.add(key));
     wrap.append(node);

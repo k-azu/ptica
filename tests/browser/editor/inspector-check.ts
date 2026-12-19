@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import { type ChartElement, createChart } from "@ptica/extension-chart";
 import {
   createEmptyDeck,
   createFrame,
@@ -191,4 +192,57 @@ test("keeps the details that the user opened when the panel redraws before the n
     assert.equal(await isOpen(), true, redraw);
     await details.locator("summary").click();
   }
+});
+
+// Two series of a chart share a name, so their fields and details have the same wording. Changing a field of the
+// second series from the keyboard keeps the focus on that field, and only its details open, after the panel redraws.
+test("returns the focus and the open details to the field that changed when two fields share a name", async ({ context }) => {
+  const deck = createEmptyDeck();
+  const color = { kind: "theme", value: "accent1" } as const;
+  deck.slides.push(
+    createSlide("chart", [
+      createChart("c", createFrame(444444, 555555, 6000000, 4000000), {
+        kind: "bar",
+        title: "",
+        categories: ["A"],
+        series: [
+          { name: "売上", values: [1], color },
+          { name: "売上", values: [2], color },
+        ],
+      }),
+    ]),
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(serverURL("playground"));
+  await page.evaluate((deck) => {
+    window.playground.replaceDocument(deck, {});
+    window.playground.canvas.select(["c"]);
+  }, deck);
+  const settle = () =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const series = page.locator(".pg-properties details.pg-details").filter({ has: page.locator("summary", { hasText: /^売上の設定$/ }) });
+  const secondary = () => series.nth(1).getByRole("checkbox", { name: "売上を第2軸に表示", exact: true });
+  const opened = () => series.evaluateAll((nodes) => nodes.map((node) => (node as HTMLDetailsElement).open));
+  const axes = () =>
+    page.evaluate(() =>
+      (window.playground.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data.series.map((s) => !!s.secondaryAxis),
+    );
+  await settle();
+  assert.deepEqual(await opened(), [false, false]);
+  await series.nth(1).locator("summary").click();
+  await secondary().focus();
+  await page.keyboard.press("Space");
+  await settle();
+  assert.deepEqual(await axes(), [false, true]);
+  assert.deepEqual(await opened(), [false, true], "only the details of the second series stay open");
+  assert.equal(await secondary().evaluate((node) => node === document.activeElement), true, "the focus returns to the second series");
+  // The next key press goes to the same field, not to the first series that has the same name.
+  await page.keyboard.press("Space");
+  await settle();
+  assert.deepEqual(await axes(), [false, false]);
+  assert.equal(await secondary().evaluate((node) => node === document.activeElement), true);
+  assert.deepEqual(errors, []);
 });

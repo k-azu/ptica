@@ -77,9 +77,9 @@ function axisFields(
   title: boolean,
   grid: boolean | undefined,
 ) {
-  fields.details(heading);
-  // Every axis has the same fields. Their accessible names include the axis, so that the focus returns to the field of
-  // the same axis after the panel redraws. The section heading names the axis on the screen.
+  fields.details(heading, `${prefix}AxisDetails`);
+  // Every axis has the same fields. Their accessible names include the axis, so that a screen reader tells the axes
+  // apart. The section heading names the axis on the screen.
   const name = (label: string) => `${heading}の${label}`;
   const input = (key: string, label: string, value: string | number | boolean, type: string) =>
     fields.input(`${prefix}${key}`, name(label), value, type, { caption: label });
@@ -165,7 +165,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
   if (chart.kind === "scatter") fields.input("scatterLines", "点を線でつなぐ", !!chart.scatterLines, "checkbox");
   const circular = chart.kind === "pie" || chart.kind === "doughnut";
   fields.select("legend", "凡例", LEGEND_OPTIONS, chart.legend ?? (circular ? "right" : "bottom"));
-  const styleBody = detailsBlock(fields.parent, "PowerPointのスタイル");
+  const styleBody = detailsBlock(fields.parent, "PowerPointのスタイル", "styleDetails");
   fields.within(styleBody, () => {
     const note = parent.ownerDocument.createElement("p");
     note.className = "pg-field-help";
@@ -196,7 +196,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     note.className = "pg-field-help";
     note.textContent = "プレビューの大きさは目安です。倍率・立体表示・負の値の塗りの反転はプレビューに反映されません。";
     fields.parent.append(note);
-    fields.within(detailsBlock(fields.parent, "バブルの設定"), () => {
+    fields.within(detailsBlock(fields.parent, "バブルの設定", "bubbleDetails"), () => {
       const scale = fields.input("bubbleScale", "バブルの倍率(%)", chart.bubbleScale ?? 100, "number");
       scale.min = "0";
       scale.max = "300";
@@ -213,7 +213,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
       fields.input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox", { wide: true });
     });
   }
-  fields.within(detailsBlock(fields.parent, "データラベル"), () => {
+  fields.within(detailsBlock(fields.parent, "データラベル", "labelDetails"), () => {
     const labels = chart.dataLabels;
     fields.input("labelValue", "値を表示", !!labels?.value, "checkbox");
     fields.input("labelCategory", chart.kind === "scatter" || bubble ? "X値を表示" : "項目名を表示", !!labels?.category, "checkbox");
@@ -241,7 +241,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     radar = chart.kind === "radar";
   for (const [i, series] of chart.series.entries()) {
     const name = series.name || `系列${i + 1}`;
-    const seriesBody = detailsBlock(fields.parent, `${name}の設定`);
+    const seriesBody = detailsBlock(fields.parent, `${name}の設定`, `seriesDetails${i}`);
     fields.within(seriesBody, () => {
       if (bubble) {
         fields.input(`bubble3D${i}`, `${name}を立体表示`, !!series.bubble3D, "checkbox");

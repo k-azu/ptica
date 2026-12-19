@@ -250,6 +250,9 @@ export function gradientFields(
     const active = index === selected;
     handle.toggleAttribute("data-selected", active);
     handle.setAttribute("aria-label", active ? SELECTED_LABEL : `分岐点${index + 1}`);
+    // The selected handle is a field of its own, so that the focus follows the selected stop when a change reorders stops.
+    if (active) handle.dataset.fieldKey = "selectedStop";
+    else delete handle.dataset.fieldKey;
   };
 
   /** 数値欄と同じ経路で確定する。変更のイベントが、描き直しとフォーカスの復元を受け持つ。 */
@@ -344,11 +347,11 @@ export function gradientFields(
   fields.parent.append(box);
   renderStop();
   if (!fill.path)
-    fields.within(detailsBlock(fields.parent, "グラデーションの詳細"), () =>
+    fields.within(detailsBlock(fields.parent, "グラデーションの詳細", "gradientDetails"), () =>
       fields.input("gradientScaled", "図形の縦横比に合わせる", fill.scaled, "checkbox").closest("label")!.classList.add("pg-field-wide"),
     );
   if (profile === "office") {
-    const range = detailsBlock(fields.parent, "グラデーションの範囲");
+    const range = detailsBlock(fields.parent, "グラデーションの範囲", "gradientRange");
     fields.within(range, () => {
       for (const [side, label] of [
         ["left", "左"],

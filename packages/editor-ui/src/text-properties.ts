@@ -55,6 +55,7 @@ export function textProperties(
       field.dataset.increment = "0.1";
     }
     wrap.className = type === "checkbox" ? "pg-field pg-check" : "pg-field";
+    field.dataset.fieldKey = key;
     field.addEventListener("input", () => dirty.add(key));
     field.addEventListener("change", () => dirty.add(key));
     wrap.append(field);
@@ -73,6 +74,7 @@ export function textProperties(
       field.append(option);
     }
     field.value = value;
+    field.dataset.fieldKey = key;
     field.addEventListener("change", () => dirty.add(key));
     wrap.append(field);
     parent.append(wrap);
@@ -95,6 +97,7 @@ export function textProperties(
       field = fontPicker(doc, font(key === "fonts" ? "eastAsian" : key), options.fonts);
     wrap.className = "pg-field pg-field-wide";
     wrap.textContent = label;
+    field.dataset.fieldKey = key;
     field.setAttribute("aria-label", label);
     field.addEventListener("change", () => dirty.add(key));
     wrap.append(field);
@@ -194,7 +197,7 @@ export function textProperties(
     );
   fields.get("vertical")?.closest("label")?.classList.add("pg-field-wide");
   // 文字方向は常に見せ、装飾や間隔の細かい指定を折りたたむ。
-  parent = detailsBlock(section, "文字の詳細");
+  parent = detailsBlock(section, "文字の詳細", "textDetails");
   select(
     "underline",
     "下線の種類",

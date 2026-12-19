@@ -117,7 +117,7 @@ export function bulletProperties(
       images.map((a) => [a.id, a.uri.startsWith("asset:") ? a.id : a.uri]),
       b.assetId,
     );
-  fields.details("記号の詳細");
+  fields.details("記号の詳細", "bulletDetails");
   if (b.kind === "char") {
     const char = fields.input("char", "独自の記号", wingdingsCircle ? "●" : b.char);
     char.required = true;
@@ -178,7 +178,7 @@ export function bulletProperties(
   }
   if (importImage) fields.button("画像を箇条書きに使う…", importImage);
   // 段落の間隔・インデント・タブは、同じ節の別の詳細にまとめる（記号と本文の位置は箇条書きと一緒に調整するため）。
-  const paragraphs = new PropertyFields(detailsBlock(fields.parent, "段落の間隔・インデント・タブ"));
+  const paragraphs = new PropertyFields(detailsBlock(fields.parent, "段落の間隔・インデント・タブ", "paragraphDetails"));
   numeric("marginLeft", "本文位置 (pt)", p.marginLeft / 12700, 0, 4032, "any", paragraphs);
   numeric("marker", "記号・1行目の位置 (pt)", (p.marginLeft + p.indent) / 12700, -12096, 16128, "any", paragraphs);
   for (const [key, label] of [

@@ -37,7 +37,7 @@ export function themeProperties(
         `${role === "major" ? "見出し" : "本文"} ${script === "latin" ? "欧文" : "日本語"}フォント`,
         theme.fonts[role][script],
       );
-  fields.details("テーマの詳細");
+  fields.details("テーマの詳細", "themeDetails");
   fields.input("name", "テーマ名", theme.name);
   fields.onChange(() => {
     const next: Theme = {
