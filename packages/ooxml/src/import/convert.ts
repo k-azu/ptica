@@ -26,6 +26,7 @@ import {
   headerFooterElement,
   isLineGeometry,
   isPresetGeometry,
+  normalizeAngle,
   resolvePageNumbers,
 } from "@ptica/core/engine";
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
@@ -244,7 +245,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (!off || !ext) return undefined;
       return {
         ...createFrame(n(off.attributes.x), n(off.attributes.y), n(ext.attributes.cx), n(ext.attributes.cy)),
-        rot: ((n(attributes.rot) % 21600000) + 21600000) % 21600000,
+        rot: normalizeAngle(n(attributes.rot)),
         flipH: bool(attributes.flipH),
         flipV: bool(attributes.flipV),
       };
@@ -398,7 +399,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
                 color: styles.color(effect),
                 blurRadius,
                 distance,
-                angle: ((n(effect.attributes.dir) % 21600000) + 21600000) % 21600000,
+                angle: normalizeAngle(n(effect.attributes.dir)),
                 rotateWithShape: bool(effect.attributes.rotWithShape, true),
               };
             } else warn("unsupported-effects", "Omitted effects such as inner shadows and transformed shadows.", "omitted");

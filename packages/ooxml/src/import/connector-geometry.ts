@@ -9,6 +9,7 @@ import {
   isConnectionTarget,
   type LinePoint,
   lineEndpoints,
+  normalizeAngle,
   points,
   presetConnection,
   type ShapeElement,
@@ -242,7 +243,7 @@ function joinConnector(pieces: ShapeElement[], marker: XmlNode["attributes"]): S
   // 元のプリセットのローカル軸を保ち、PPTX往復後の初期化でも同じ向きのL字に戻す。
   const base = isElbowPreset(marker.base) ? marker.base : "line";
   const axis = base !== "line" && (marker.axis === "x" || marker.axis === "y") ? marker.axis : first.connectorPath!.axis;
-  const rotation = (first.frame.rot + (axis === first.connectorPath!.axis ? 0 : 5400000)) % 21600000;
+  const rotation = normalizeAngle(first.frame.rot + (axis === first.connectorPath!.axis ? 0 : 5400000));
   const origin = connectorPathPoints(first)[0]!;
   const angle = (rotation * Math.PI) / 10800000,
     cos = Math.cos(angle),

@@ -9,6 +9,7 @@ import {
   type Theme,
   type ThemeColorName,
 } from "@ptica/core/app-api";
+import { normalizeAngle } from "@ptica/core/engine";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import type { Warn } from "./diagnostics.ts";
@@ -37,7 +38,6 @@ export function masterPlaceholderType(type: string | undefined): "title" | "body
 const TILE_ALIGNMENTS = new Set(["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"]);
 const TILE_FLIPS = new Set(["none", "x", "y", "xy"]);
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const normalizeAngle = (angle: number) => ((angle % 21600000) + 21600000) % 21600000;
 
 /** スライドに1つしか置かない種類。idx が一致しないときは、この種類に限ってレイアウトを種類で探す。 */
 const SINGLE_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "dt", "ftr", "sldNum"]);

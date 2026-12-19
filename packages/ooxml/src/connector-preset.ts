@@ -1,4 +1,4 @@
-import { connectorLocalPoints, createFrame, lineEndpoints, points, type ShapeElement } from "@ptica/core/engine";
+import { connectorLocalPoints, createFrame, lineEndpoints, normalizeAngle, points, type ShapeElement } from "@ptica/core/engine";
 import { attrs } from "./xml.ts";
 
 export const CONNECTOR_NS = "urn:ptica:ooxml:connector:1";
@@ -124,7 +124,7 @@ export function nativeConnector(shape: ShapeElement) {
   const { cx, cy } = presetDimensions(width, height, bends);
   const frame = {
     ...createFrame(0, 0, cx, cy),
-    rot: (shape.frame.rot + (vertical ? 5400000 : 0)) % 21600000,
+    rot: normalizeAngle(shape.frame.rot + (vertical ? 5400000 : 0)),
     flipH: du < 0 !== (vertical ? shape.frame.flipV : shape.frame.flipH),
     flipV: dv < 0 !== (vertical ? !shape.frame.flipH : shape.frame.flipV),
   };
