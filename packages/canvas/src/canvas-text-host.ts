@@ -1,4 +1,5 @@
 // The element that shows the text being edited in the drawn slide, and its measured extent.
+import { drawnElement, drawnElementId, drawnText } from "@ptica/renderer/engine";
 
 /** Where the edited text is: an element, a cell of a table, or a named text slot of an element. */
 export interface TextHostTarget {
@@ -20,19 +21,10 @@ export interface EmuBox {
  * host found last time: the renderer keeps it while the person types, so it is checked before the slide is searched.
  */
 export function findTextHost(content: HTMLElement, target: TextHostTarget, kept: HTMLElement | undefined): HTMLElement | undefined {
-  const id = target.elementId;
   const parent = kept?.parentElement;
   const element =
-    parent?.dataset.elementId === id && content.contains(parent)
-      ? parent
-      : content.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(id)}"]`);
-  const cell = target.cellId
-    ? [...(element?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])].find((node) => node.dataset.cellId === target.cellId)
-    : undefined;
-  const text = target.textSlot
-    ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(target.textSlot)}"]`)
-    : (target.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
-  return text ?? undefined;
+    parent && drawnElementId(parent) === target.elementId && content.contains(parent) ? parent : drawnElement(content, target.elementId);
+  return (element && drawnText(element, target)) ?? undefined;
 }
 
 /**

@@ -3,6 +3,7 @@
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
 import { type Deck, isElementVisible, isLineGeometry, locateElement, type SlideElement, visualBounds } from "@ptica/core/engine";
 import { createHandles, type ShapeAdjustments } from "@ptica/interaction";
+import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
 export interface OverlayInput {
@@ -93,13 +94,14 @@ export class CellHighlight {
     }
     this.#nodes.clear();
     if (!tableId || !cellIds.size) return;
-    const table = content.querySelector(`[data-element-id="${CSS.escape(tableId)}"]`);
-    for (const node of table?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])
-      if (cellIds.has(node.dataset.cellId!)) {
-        node.setAttribute("data-cell-selected", "");
-        node.style.outline = "2px solid #1677ff";
-        node.style.outlineOffset = "-2px";
-        this.#nodes.add(node);
-      }
+    const table = drawnElement(content, tableId);
+    for (const cellId of cellIds) {
+      const node = table && drawnCell(table, cellId);
+      if (!node) continue;
+      node.setAttribute("data-cell-selected", "");
+      node.style.outline = "2px solid #1677ff";
+      node.style.outlineOffset = "-2px";
+      this.#nodes.add(node);
+    }
   }
 }

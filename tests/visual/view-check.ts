@@ -118,10 +118,8 @@ test("view-check", async ({ page }) => {
       const before = p.style.getPropertyValue("--cx-baseline-offset");
       const y = () => api.measureTextLayout(slide).find((box) => box.elementId === "b")!.paragraphs[0]![0]!.y;
       const beforeY = y();
-      for (const options of [{}, { fontsChanged: true }]) {
-        api.refreshTextLayout(slide, options);
-        check(p.style.getPropertyValue("--cx-baseline-offset") === before && y() === beforeY, "再計測で指定のフォント寸法が失われました");
-      }
+      api.refreshTextLayout(slide);
+      check(p.style.getPropertyValue("--cx-baseline-offset") === before && y() === beforeY, "Measuring again lost the given font metrics");
       const editing = new api.TextEditing({ editor, elementId: "b" });
       editing.attach(p.parentElement!);
       check(p.style.getPropertyValue("--cx-baseline-offset") === before && y() === beforeY, "編集開始で文字の縦位置が変わりました");

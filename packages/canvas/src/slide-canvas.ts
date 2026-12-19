@@ -60,7 +60,15 @@ import {
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
-import { measureTableCellHeights } from "@ptica/renderer/engine";
+import {
+  drawnCellAt,
+  drawnElement,
+  drawnSlideElementAt,
+  inInteractiveCustom,
+  interactiveCustomFocusTarget,
+  measureTableCellHeights,
+  onFontsChange,
+} from "@ptica/renderer/engine";
 import { TextEditing } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
@@ -454,10 +462,6 @@ export class SlideCanvas {
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
   private _copiedFormat: CopiedFormat | null = null;
   private _status: HTMLElement;
-  private _tableHeights = new WeakMap<TableElement["cells"], { widths: string; theme: Deck["theme"]; heights: Record<string, number> }>();
-  private _fontsLoaded = (): void => {
-    this._tableHeights = new WeakMap();
-  };
 
   constructor(root: HTMLElement, options: SlideCanvasOptions) {
     validateCanvasPlugins(options.plugins ?? []);
@@ -684,7 +688,16 @@ export class SlideCanvas {
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
     this._listen(this._doc, "paste", this._clipboard.onPaste);
-    this._doc.fonts?.addEventListener("loadingdone", this._fontsLoaded);
+    // Text drawn before a web font loaded keeps the widths of the fallback font until it is drawn again.
+    this._removeListeners.push(
+      onFontsChange(this._doc, () =>
+        this._batch(() => {
+          this._stage.invalidate();
+          this._round.draw = true;
+          this._store.invalidate();
+        }),
+      ),
+    );
     this._unsubscribe = this._connect(this.editor);
     this._render();
     if (options.plugins?.length) {
@@ -871,7 +884,7 @@ export class SlideCanvas {
 
   private _onContextMenu = (event: MouseEvent): void => {
     if (this._options.contextMenu === false) return;
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     const target = event.target as Element;
     if (target.closest("[data-slide-editor]") !== this._root) return;
     if (target.closest('[contenteditable="true"]')) return;
@@ -885,7 +898,7 @@ export class SlideCanvas {
       else if (!id) this.select([]);
       if (id && this._selection.length === 1) {
         const table = locateElement(this.editor.deck, id)?.element,
-          cellId = target.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+          cellId = drawnCellAt(target)?.cellId;
         if (table?.type === "table" && cellId && !this._selectedCells(table).some((c) => c.id === cellId))
           this._update((model, deck) => canvasState.selectCells(model, deck, { tableId: id, anchor: cellId, focus: cellId }));
       }
@@ -1157,7 +1170,7 @@ export class SlideCanvas {
     this._batch(() => {
       this._pointer.cancel();
       this._update((model, deck) => enterMode(model, deck, { kind: "custom", elementId: id }));
-      this._afterCommit(() => this._canvas.querySelector<HTMLElement>('[data-custom-interactive="true"] > [tabindex]')?.focus());
+      this._afterCommit(() => interactiveCustomFocusTarget(this._canvas)?.focus());
     });
     return true;
   }
@@ -1187,13 +1200,7 @@ export class SlideCanvas {
   /** 編集中の文字へフォーカスと文字範囲を戻す（書式パネルで値を選んだ後など）。 */
   private _focusEditing(): void {
     if (!this._editing || this._editing.busy) return;
-    const element = this._canvas.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(this._editing.elementId)}"]`);
-    const cell = this._editing.cellId
-      ? [...(element?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])].find((c) => c.dataset.cellId === this._editing!.cellId)
-      : undefined;
-    const text = this._editing.textSlot
-      ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(this._editing.textSlot)}"]`)
-      : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
+    const text = findTextHost(this._canvas, this._editing, this._editingHost);
     if (text) this._editing.attach(text);
   }
   /**
@@ -1351,10 +1358,7 @@ export class SlideCanvas {
 
   /** 要素の位置を示すDOM。周辺UIの部品を要素の近くへ置くときに使う。 */
   private _elementAnchor(id: string): HTMLElement | null {
-    return (
-      this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ??
-      this._canvas.querySelector<HTMLElement>(`.cx-slide [data-element-id="${CSS.escape(id)}"]`)
-    );
+    return this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ?? drawnElement(this._canvas, id);
   }
 
   /** 選択枠の移動ハンドルの位置。 */
@@ -1509,14 +1513,7 @@ export class SlideCanvas {
   }
 
   private _measureTable(table: TableElement): Record<string, number> {
-    const widths = table.columns.map((c) => c.width).join(","),
-      theme = themedDeck(this.editor.deck, this._model.slideId).theme;
-    const cached = this._tableHeights.get(table.cells);
-    if (cached?.widths === widths && cached.theme === theme) return cached.heights;
-    const heights = measureTableCellHeights(themedDeck(this.editor.deck, this._model.slideId), table, { document: this._doc });
-    // Coreの不変スナップショットのセルだけをキーにする。行高・位置を変えても必要高は変わらない。
-    this._tableHeights.set(table.cells, { widths, theme, heights });
-    return heights;
+    return measureTableCellHeights(themedDeck(this.editor.deck, this._model.slideId), table, { document: this._doc });
   }
 
   private _designLevels = new Map<string, number>();
@@ -1709,7 +1706,6 @@ export class SlideCanvas {
     this._rulers.dispose();
     this._marqueeLayer.remove();
     this._status.remove();
-    this._doc.fonts?.removeEventListener("loadingdone", this._fontsLoaded);
     this._contextMenu.dispose();
     this._canvasZoom.dispose();
     this._canvasScroll.dispose();
@@ -2178,10 +2174,7 @@ export class SlideCanvas {
   private _hit(target: EventTarget | null): string | undefined {
     const handle = (target as Element | null)?.closest<HTMLElement>("[data-table-move], [data-element-move]");
     if (handle) return handle.dataset.tableMove ?? handle.dataset.elementMove;
-    const slideRoot = this._canvas.querySelector(".cx-slide");
-    let node = (target as Element | null)?.closest?.<HTMLElement>(".cx-element") ?? null;
-    while (node && node.parentElement !== slideRoot) node = node.parentElement?.closest<HTMLElement>(".cx-element") ?? null;
-    return node?.dataset.masterGraphic ? undefined : node?.dataset.elementId;
+    return drawnSlideElementAt(this._stage.element, target);
   }
 
   private _openLink(url: string): void {

@@ -1,3 +1,4 @@
+import { inInteractiveCustom } from "@ptica/renderer/engine";
 /** スライド内のスクロールを優先し、上下端からの追加操作で前後のスライドへ移る。 */
 export class CanvasScroll {
   readonly #surface: HTMLElement;
@@ -35,7 +36,8 @@ export class CanvasScroll {
       event.shiftKey ||
       Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
       !this.#allowed() ||
-      target?.closest?.('input, textarea, select, button, summary, [contenteditable="true"], [data-custom-interactive="true"]')
+      target?.closest?.('input, textarea, select, button, summary, [contenteditable="true"]') ||
+      inInteractiveCustom(target)
     ) {
       this.#reset();
       return;

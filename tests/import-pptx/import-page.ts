@@ -88,7 +88,7 @@ const api = {
       await document.fonts.ready;
       await Promise.all([...staging.querySelectorAll("img")].map((img) => img.decode()));
       await yieldControl();
-      refreshTextLayout(view.element, { fontsChanged: true });
+      refreshTextLayout(view.element);
       await frame();
       check();
       editing?.detach();

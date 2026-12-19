@@ -1,17 +1,11 @@
-import type { Deck, TableElement, TextBody } from "@ptica/core/app-api";
+import type { Deck, TableElement } from "@ptica/core/app-api";
 import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
+import { fontCaches } from "./font-caches.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
 import { createUnits } from "./style.ts";
 import { renderTextBody } from "./text.ts";
 import { measureTextBody } from "./text-measure.ts";
 
-interface Measurement {
-  theme: Deck["theme"];
-  assets: Deck["assets"];
-  metrics: FontMetricsProvider | undefined;
-  height: number;
-  strictFirstAndLastChars: boolean;
-}
 const immutable = new WeakSet<object>();
 function isDeeplyFrozen(value: unknown): boolean {
   if (!value || typeof value !== "object") return true;
@@ -19,22 +13,6 @@ function isDeeplyFrozen(value: unknown): boolean {
   if (!Object.isFrozen(value) || !Object.values(value).every(isDeeplyFrozen)) return false;
   immutable.add(value);
   return true;
-}
-const caches = new WeakMap<Document, { cells: WeakMap<TextBody, Map<number, Measurement>> }>();
-function cacheFor(doc: Document) {
-  let cache = caches.get(doc);
-  if (!cache) {
-    cache = { cells: new WeakMap() };
-    caches.set(doc, cache);
-    const state = cache;
-    doc.fonts?.addEventListener("loadingdone", () => {
-      state.cells = new WeakMap();
-    });
-    doc.fonts?.addEventListener("loadingerror", () => {
-      state.cells = new WeakMap();
-    });
-  }
-  return cache;
 }
 
 /** DOMの書込と高さの読取をバッチ内で分離する。凍結済み本文だけを差分計測に利用する。 */
@@ -48,7 +26,7 @@ export function measureTableCellHeights(
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000)
     throw new Error("The measurement batch size must be an integer from 1 to 10000.");
   const scale = 1 / 9525;
-  const cache = cacheFor(doc);
+  const cache = fontCaches(doc);
   const cacheable = options.cache !== false && isDeeplyFrozen(deck.theme) && isDeeplyFrozen(deck.assets) && doc.fonts?.status !== "loading";
   const host = doc.createElement("div");
   Object.assign(host.style, { position: "absolute", visibility: "hidden", pointerEvents: "none", left: "-100000px", top: "0" });

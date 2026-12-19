@@ -1,4 +1,5 @@
-// スライドを DOM / SVG で描く。描くだけで、編集の操作は持たない。
+// Draws a slide with DOM and SVG. It has no editing operations: when it draws the text being edited again, it keeps the
+// editable node and replaces only what it holds, so that the caret and the composition stay.
 import {
   type Color,
   type ImageAsset,

@@ -6,6 +6,7 @@
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
 import type { TableElement, TableRange } from "@ptica/core/app-api";
+import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { TextEditing } from "@ptica/text-editor";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
@@ -74,7 +75,8 @@ export class CanvasKeys {
     if (
       !h.surface.contains(element) ||
       element?.closest?.("[data-slide-editor]") !== h.root ||
-      element?.closest?.('input, textarea, select, button, [data-custom-interactive="true"]') ||
+      element?.closest?.("input, textarea, select, button") ||
+      inInteractiveCustom(element) ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
@@ -142,7 +144,7 @@ export class CanvasKeys {
   /** Keys in a custom element that takes input belong to it. Escape gives the input back to the canvas. */
   #customElement(e: KeyboardEvent): true | undefined {
     const canvas = this.#h.canvas;
-    if (canvas.state.mode.kind !== "custom" || !target(e)?.closest?.('[data-custom-interactive="true"]')) return undefined;
+    if (canvas.state.mode.kind !== "custom" || !inInteractiveCustom(target(e))) return undefined;
     if (e.key === "Escape") {
       canvas.exitMode("custom");
       e.preventDefault();
