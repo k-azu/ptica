@@ -2,11 +2,11 @@
 // Run `pnpm check` for full verification. The agent Stop hook invokes unit mode.
 // In GitHub Actions it also prints each step's output, so that a failed run shows the failures and their annotations.
 
-import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { slowTestAnnotations, slowTestSection } from "../slow-test-reporter.ts";
 import { verificationEnvironment } from "./git-env.ts";
+import { runInGroup } from "./process.ts";
 
 export type Runner = (root: string, script: string, log: string, args?: string[], timeout?: number) => boolean;
 export interface Verification {
@@ -103,28 +103,11 @@ export function runPnpm(root: string, script: string, log: string, args: string[
   const fd = openSync(log, "a");
   try {
     writeFileSync(fd, `\n$ pnpm ${script} ${args.join(" ")}\n`);
-    // Nodeの同期版もdetachedを扱うが、SpawnSyncOptionsには宣言がない。
-    const options: SpawnSyncOptions & { detached: boolean } = {
-      cwd: root,
-      // pnpmの子・孫も同じグループに置き、終了処理をこの検証だけに限定する。
-      detached: true,
-      env: verificationEnvironment(),
-      stdio: ["ignore", fd, fd],
-      timeout,
-      killSignal: "SIGKILL",
-    };
-    const run = spawnSync("pnpm", [script, ...args], options);
-    // タイムアウトでpnpmだけが終了しても、子孫は残り得る。
-    // 正常終了・失敗時の残留も止めてから、呼び出し元が検証ロックを解放する。
-    if (run.pid) {
-      try {
-        process.kill(-run.pid, "SIGKILL");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-      }
-    }
+    // The agent Stop hook starts this outside any pnpm script, so find pnpm on PATH instead of through npm_execpath.
+    // Every descendant has stopped when this returns, before the caller releases the check lock.
+    const run = runInGroup("pnpm", [script, ...args], { cwd: root, env: verificationEnvironment(), stdio: ["ignore", fd, fd], timeout });
     if (run.error) writeFileSync(fd, `${run.error.message}\n`);
-    return run.status === 0 && !run.error;
+    return run.ok;
   } finally {
     closeSync(fd);
   }
