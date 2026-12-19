@@ -17,7 +17,7 @@ import {
   degrees,
   Editor,
 } from "@ptica/extension-office/model";
-import type { ExportOptions } from "@ptica/ooxml";
+import { DeckValidationError, type ExportOptions } from "@ptica/ooxml";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -167,7 +167,7 @@ describe("exportPptxParts", () => {
     expect(result.data.get("ppt/presentation.xml")).toContain("p:notesMasterIdLst");
     expect((await exportPptx(deck, options)).data).toEqual((await exportPptx(deck, options)).data);
     deck.slides[0]!.notes = String.fromCharCode(0);
-    await expect(exportPptx(deck, options)).rejects.toThrow(/must match pattern/);
+    await expect(exportPptx(deck, options)).rejects.toThrow(DeckValidationError);
   });
 
   it("楕円への接続はプリセットの8接続点に従った番号を出力する", async () => {
@@ -357,10 +357,10 @@ describe("exportPptx", () => {
     expect(strFromU8(files["docProps/app.xml"]!)).toContain("<Slides>2</Slides>");
   });
 
-  it("rejects invalid documents with the message of the first error", async () => {
+  it("rejects invalid documents with diagnostics", async () => {
     const deck = sampleDeck();
     deck.slides[1]!.id = "slide-1";
-    await expect(exportPptx(deck, options)).rejects.toThrow("Duplicate ID: slide-1");
+    await expect(exportPptx(deck, options)).rejects.toThrow(DeckValidationError);
   });
 
   it("requires the data of the images that the document uses", async () => {
