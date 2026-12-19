@@ -6,6 +6,7 @@ import {
   defineCommand,
   defineCustomElement,
   ExtensionRegistry,
+  findCustomElement,
   type JsonValue,
 } from "@ptica/core/app-api";
 import Type from "typebox";
@@ -128,4 +129,15 @@ it("gives a typed element the stored form and the untyped element JSON data", ()
   expect(stored.data).toEqual({ title: "Sales" });
   expectTypeOf<CustomElement["data"]>().toEqualTypeOf<JsonValue>();
   expectTypeOf<CustomElement<unknown>["data"]>().toEqualTypeOf<JsonValue>();
+});
+
+it("finds a custom element of the definition's extension and version with the data typed by its schema", () => {
+  const registry = new ExtensionRegistry({ elements: [kpi] });
+  const card = registry.createElement("test:kpi", "card", { title: "Sales" }, createFrame(0, 0, 1000, 1000));
+  const deck = createDeck();
+  deck.slides.push(createSlide("s", [card, { ...card, id: "old", dataVersion: 1 }, { ...card, id: "other", extension: "test:other" }]));
+  const found = findCustomElement(deck, "card", kpi);
+  expectTypeOf(found).toEqualTypeOf<CustomElement<{ title: string; value: number }> | undefined>();
+  expect(found?.data.title).toBe("Sales");
+  expect(["old", "other", "missing"].map((id) => findCustomElement(deck, id, kpi))).toEqual([undefined, undefined, undefined]);
 });
