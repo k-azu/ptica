@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import { addSlide, createDeck, Editor } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -48,9 +48,9 @@ test("sections-check", async ({ context }) => {
   assert.equal(await page.locator(".pg-thumb[hidden]").count(), 2);
   mkdirSync("out", { recursive: true });
   await page.screenshot({ path: "out/sections.png" });
-  const bytes = saveDocument(moved, {});
+  const bytes = officeSdk.saveDocument(moved, {});
   assert.deepEqual(loadDocument(bytes).deck, moved);
-  const pptx = exportPptx(moved);
+  const pptx = await exportPptx(moved);
   const imported = importPptx(pptx.data);
   assert.deepEqual(
     imported.deck.sections!.map((s) => [s.name, s.slideIds.length]),

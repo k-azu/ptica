@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide, type Slide } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
+import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
@@ -104,10 +103,10 @@ async function checkImportOverOpenDocument(root: vscode.Uri): Promise<void> {
   imported.slides.push(createSlide("imported-slide"));
   const pptx = vscode.Uri.joinPath(root, "over-open.pptx");
   const target = vscode.Uri.joinPath(root, "slides", "over-open.ptica");
-  await vscode.workspace.fs.writeFile(pptx, exportPptx(imported).data);
+  await vscode.workspace.fs.writeFile(pptx, (await exportPptx(imported)).data);
   const open = createEmptyDeck();
   open.slides.push(createSlide("open-slide"));
-  const bytes = saveDocument(open, {});
+  const bytes = officeSdk.saveDocument(open, {});
   await vscode.workspace.fs.writeFile(target, bytes);
   await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
   const errors = api.errors().length;

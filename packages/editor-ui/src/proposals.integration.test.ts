@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { createDocumentEditor, SlideCanvas } from "@ptica/canvas";
-import { createImageStore } from "@ptica/extension-office/document";
+import { createImageStore } from "@ptica/document";
 import {
   createEmptyDeck,
   createFrame,

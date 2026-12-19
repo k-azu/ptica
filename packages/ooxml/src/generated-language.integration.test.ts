@@ -11,8 +11,8 @@ import {
   createTextStyle,
   type Deck,
 } from "@ptica/extension-office/model";
-import { exportPptxParts } from "@ptica/extension-office/pptx";
 import { describe, expect, it } from "vitest";
+import { exportPptxParts } from "../../../tests/fixtures/office-sdk.ts";
 import { documentLanguage } from "./language.ts";
 
 const chart = () =>
@@ -45,9 +45,9 @@ function deck(lang?: string, endLang?: string): Deck {
   return deck;
 }
 /** Every language written into the package: lang attributes and the chart's c:lang. */
-function languages(deck: Deck) {
+async function languages(deck: Deck) {
   const found = new Map<string, Set<string>>();
-  for (const [path, data] of exportPptxParts(deck).data) {
+  for (const [path, data] of (await exportPptxParts(deck)).data) {
     if (typeof data !== "string") continue;
     for (const [, lang] of data.matchAll(/(?:\blang="|<c:lang val=")([^"]*)"/g)) {
       if (!found.has(path)) found.set(path, new Set());
@@ -64,8 +64,8 @@ const generated = (found: Map<string, Set<string>>) =>
   );
 
 describe("the language of generated text", () => {
-  it("is the language of an en-US deck in the chart, notes, master and layout placeholders", () => {
-    const found = generated(languages(deck("en-US")));
+  it("is the language of an en-US deck in the chart, notes, master and layout placeholders", async () => {
+    const found = generated(await languages(deck("en-US")));
     expect(Object.keys(found)).toEqual(
       expect.arrayContaining([
         "ppt/charts/chart1.xml",
@@ -79,14 +79,14 @@ describe("the language of generated text", () => {
     for (const langs of Object.values(found)) expect(langs).toEqual(["en-US"]);
   });
 
-  it("is ja-JP for a deck without text", () => {
-    const found = generated(languages(deck()));
+  it("is ja-JP for a deck without text", async () => {
+    const found = generated(await languages(deck()));
     expect(Object.keys(found)).toEqual(expect.arrayContaining(["ppt/charts/chart1.xml", "ppt/notesSlides/notesSlide1.xml"]));
     for (const langs of Object.values(found)) expect(langs).toEqual(["ja-JP"]);
   });
 
-  it("is the language of the runs when each paragraph keeps the default ja-JP end style", () => {
-    for (const langs of Object.values(generated(languages(deck("en-US", "ja-JP"))))) expect(langs).toEqual(["en-US"]);
+  it("is the language of the runs when each paragraph keeps the default ja-JP end style", async () => {
+    for (const langs of Object.values(generated(await languages(deck("en-US", "ja-JP"))))) expect(langs).toEqual(["en-US"]);
   });
 });
 

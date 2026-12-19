@@ -1,5 +1,5 @@
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -21,10 +21,10 @@ const paragraph = (text: string, props = "", style = "") => `<a:p>${props ? `<a:
 const body = (paragraphs: string, attrs = "", list = "") => `<a:bodyPr ${attrs}/><a:lstStyle>${list}</a:lstStyle>${paragraphs}`;
 
 /** 仕様から組み立てた合成資料。PowerPointが作成・描画した原本とは区別する。 */
-export function inheritanceCase(slideCount = 4, completeTransforms = false): Uint8Array {
+export async function inheritanceCase(slideCount = 4, completeTransforms = false): Promise<Uint8Array> {
   const deck = createEmptyDeck();
   for (let i = 0; i < slideCount; i++) deck.slides.push(createSlide(`s${i}`));
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   const baseTheme = parts.get("ppt/theme/theme1.xml") as string;
   for (const variant of [1, 2]) {
     const font = variant === 1 ? "Yu Gothic" : "Meiryo";

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { CHART_ID } from "@ptica/extension-chart";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { ToolError } from "@ptica/host-tools";
 import * as vscode from "vscode";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 
@@ -20,7 +20,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const uriC = vscode.Uri.joinPath(root, "slides/未表示.ptica");
   const closedArchive = vscode.Uri.joinPath(root, "slides/unopened.ptica");
   const internalArchive = vscode.Uri.joinPath(root, ".ptica/internal.ptica");
-  const archiveBytes = saveDocument(raw, {});
+  const archiveBytes = officeSdk.saveDocument(raw, {});
   await vscode.workspace.fs.writeFile(uriC, archiveBytes);
   await vscode.workspace.fs.writeFile(closedArchive, archiveBytes);
   await vscode.workspace.fs.writeFile(internalArchive, archiveBytes);
@@ -237,7 +237,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const onDisk = parseDeck(unopened.getText());
   onDisk.slides[0]!.notes = "Changed on disk";
   const reloads = unopened.reloads;
-  await vscode.workspace.fs.writeFile(uriC, saveDocument(onDisk, {}));
+  await vscode.workspace.fs.writeFile(uriC, officeSdk.saveDocument(onDisk, {}));
   await unopened.reloaded(reloads);
   assert.deepEqual(parseDeck(unopened.getText()), onDisk);
   assert.equal(unopened.isDirty, false);

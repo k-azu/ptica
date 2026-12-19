@@ -4,9 +4,9 @@ import { createEditorSdk } from "@ptica/editor-ui";
 import { BAR_CHART_ID } from "@ptica/extension-bar-chart";
 import { barChartEditorExtension } from "@ptica/extension-bar-chart/ui";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { importPptx } from "@ptica/extension-office/pptx";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { expect, it, vi } from "vitest";
+import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { playgroundExtensions } from "./extensions.ts";
 import { createPlayground } from "./playground.ts";
 

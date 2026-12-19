@@ -13,7 +13,7 @@ import {
   points,
   setParagraphStyle,
 } from "../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 
 export interface DefaultCase {
   id: string;
@@ -108,6 +108,6 @@ if (import.meta.main) {
   if (!output) throw new Error("合成資料の保存先を指定してください");
   mkdirSync(output, { recursive: true });
   writeFileSync(resolve(output, "cases.json"), caseSource);
-  writeFileSync(resolve(output, "ptica.pptx"), exportPptx(deck).data);
+  writeFileSync(resolve(output, "ptica.pptx"), (await exportPptx(deck)).data);
   console.log(`${cases.length}条件の操作入力とPticaのPPTXを保存しました`);
 }

@@ -12,7 +12,7 @@ import {
   points,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -196,7 +196,7 @@ test("connector-check", async ({ context }) => {
     console.log(`${kind}: 端点・経路調整・吸着・追従・Alt解除・Escape・Undo/Redoが合格`);
   }
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/connectors.pptx", exportPptx(examples).data);
+  writeFileSync("out/connectors.pptx", (await exportPptx(examples)).data);
   await select("c");
   await page.screenshot({ path: "out/connectors.png", fullPage: true });
 });

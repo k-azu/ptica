@@ -1,20 +1,20 @@
 import { unzipSync } from "fflate";
 import { expect, it } from "vitest";
-import { importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { importPptx } from "../fixtures/office-sdk.ts";
 import { verifyPublishedImport, verifyRoundTrip } from "./conversion-check.ts";
 import { generateFixture, manifest, verifyBytes } from "./fixtures.ts";
 import { generate } from "./generate.ts";
 
 for (const fixture of (await manifest()).filter((input) => input.functional)) {
-  it(`preserves the pinned ${fixture.id} content through edit and re-export`, () => {
-    const bytes = generateFixture(fixture.source);
+  it(`preserves the pinned ${fixture.id} content through edit and re-export`, async () => {
+    const bytes = await generateFixture(fixture.source);
     verifyBytes(fixture, bytes);
-    verifyRoundTrip(fixture, bytes);
+    await verifyRoundTrip(fixture, bytes);
   });
 }
 
-it("detects lost cell paragraphs even when the slide's text shape survives", () => {
-  const bytes = generate({ slides: 1, media: "shared", table: true, compact: true });
+it("detects lost cell paragraphs even when the slide's text shape survives", async () => {
+  const bytes = await generate({ slides: 1, media: "shared", table: true, compact: true });
   const result = importPptx(bytes);
   const slide = result.deck.slides[0]!;
   slide.elements = slide.elements.filter((element) => element.type !== "table");
@@ -23,13 +23,13 @@ it("detects lost cell paragraphs even when the slide's text shape survives", () 
 
 for (const media of ["shared", "unique"] as const) {
   for (const table of [false, true]) {
-    it(`keeps each slide's image and cell text with ${media} media, table=${table}`, () => {
+    it(`keeps each slide's image and cell text with ${media} media, table=${table}`, async () => {
       // Two slides distinguish reuse from swapping or collapsing independent images.
-      const bytes = generate({ slides: 2, media, table, compact: true });
+      const bytes = await generate({ slides: 2, media, table, compact: true });
       const files = unzipSync(bytes, { filter: (f) => f.name.startsWith("ppt/media/") });
       const result = importPptx(bytes);
       const parts = media === "shared" ? 1 : 2;
-      verifyRoundTrip(
+      await verifyRoundTrip(
         {
           id: `${media}-table-${table}`,
           expected: { slides: 2, pictures: 2, shapes: 2, tables: table ? 2 : 0, cells: table ? 8 : 0 },

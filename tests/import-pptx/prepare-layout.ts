@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { build } from "esbuild";
-import { saveDocument } from "../../packages/extension-office/src/document.ts";
 import { Editor, type Operation } from "../../packages/extension-office/src/model.ts";
-import { importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { importPptx, officeSdk } from "../fixtures/office-sdk.ts";
+
 import { openPage } from "../visual/browser.ts";
 import { fileFontMetrics, hash } from "../visual/environment.ts";
 
@@ -35,7 +35,7 @@ try {
     { deck: editor.deck, metrics: fileFontMetrics(editor.deck, resolve("tests/visual/fonts.conf")) },
   );
   if (operations.length) assert.ok(editor.transact({ operations }).ok, "表の行高を確定できませんでした");
-  const bytes = saveDocument(editor.deck, imported.images);
+  const bytes = officeSdk.saveDocument(editor.deck, imported.images);
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, bytes);
   writeFileSync(

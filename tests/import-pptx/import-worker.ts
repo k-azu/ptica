@@ -1,5 +1,6 @@
+import type { ImportResult } from "@ptica/ooxml";
 import type { Slide } from "../../packages/extension-office/src/model.ts";
-import { type ImportResult, importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { importPptx } from "../fixtures/office-sdk.ts";
 
 export type ImportWorkerMessage =
   | { type: "start"; result: ImportResult }

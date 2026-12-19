@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateDeck } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import * as fidelity from "./fidelity-deck.ts";
 import { anchors, caseIds, deck } from "./fonts-deck.ts";
 import * as punctuation from "./punctuation-deck.ts";
@@ -45,9 +45,9 @@ describe("メイリオ・Meiryo UIの参照コーパス", () => {
       expect(deck.slides.find((s) => s.id === anchor.slideId)?.elements.some((el) => el.id === anchor.elementId)).toBe(true);
     }
   });
-  it("PPTXに両フォントを明示し、編集可能なテキストとして出力する", () => {
+  it("PPTXに両フォントを明示し、編集可能なテキストとして出力する", async () => {
     // Windowsの参照環境で開く資料なので、macOSでの置き換わりは診断しない。
-    const { data, diagnostics } = exportPptxParts(deck, { fonts: { targets: ["windows"] } });
+    const { data, diagnostics } = await exportPptxParts(deck, { fonts: { targets: ["windows"] } });
     expect(diagnostics).toEqual([]);
     for (const [i, slide] of deck.slides.entries()) {
       const xml = data.get(`ppt/slides/slide${i + 1}.xml`) as string;

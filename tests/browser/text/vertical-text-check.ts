@@ -15,11 +15,11 @@ import {
   type TableElement,
   TEXT_VERTICAL_MODES,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import type { refreshTextLayout, renderSlide } from "../../../packages/extension-office/src/renderer.ts";
 import type { measureTextLayout } from "../../../packages/renderer/src/measure.ts";
 import type { measureTableCellHeights } from "../../../packages/renderer/src/table-measure.ts";
 import type { measureTextBody } from "../../../packages/renderer/src/text-measure.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -291,7 +291,7 @@ test("vertical-text-check", async ({ page }) => {
     await ui.open(ui.save());
   });
   assert.deepEqual(await state(), before);
-  const exported = exportPptx(before),
+  const exported = await exportPptx(before),
     imported = importPptx(exported.data);
   // 検証用のIPAGothicは標準カタログにない。mainで追加したフォント診断も確認する。
   assert.deepEqual(

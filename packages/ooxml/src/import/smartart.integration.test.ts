@@ -1,15 +1,15 @@
 import { insertText } from "@ptica/core/engine";
 import { createEmptyDeck, createSlide, Editor, validateDeck } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { DIAGRAM_DRAWING_NS, DIAGRAM_NS } from "./smartart.ts";
 import { NS } from "./xml.ts";
 
-function fixture(change: (parts: Record<string, string | Uint8Array>) => void = () => {}) {
+async function fixture(change: (parts: Record<string, string | Uint8Array>) => void = () => {}) {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("s")];
-  const parts = Object.fromEntries(exportPptxParts(deck).data);
+  const parts = Object.fromEntries((await exportPptxParts(deck)).data);
   const relation = (id: string, type: string, target: string) => `<Relationship Id="${id}" Type="${type}" Target="${target}"/>`;
   const graph = (n: number) =>
     `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${n}" name="図${n}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${n * 1000000}" y="200000"/><a:ext cx="1000000" cy="1000000"/></p:xfrm><a:graphic><a:graphicData uri="${DIAGRAM_NS}"><dgm:relIds r:dm="model${n}"/></a:graphicData></a:graphic></p:graphicFrame>`;
@@ -39,8 +39,8 @@ function fixture(change: (parts: Record<string, string | Uint8Array>) => void = 
   return zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
 }
 
-it("複数SmartArtの参照・位置・本文を区別し、通常図形として編集・Undo・再出力できる", () => {
-  const result = importPptx(fixture());
+it("複数SmartArtの参照・位置・本文を区別し、通常図形として編集・Undo・再出力できる", async () => {
+  const result = importPptx(await fixture());
   expect(validateDeck(result.deck)).toEqual([]);
   for (const [i, el] of result.deck.slides[0]!.elements.entries()) {
     expect(el.type).toBe("group");
@@ -64,18 +64,18 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(result.deck);
     expect(editor.transact({ operations: insertText(editor.deck, body.id, 0, "編集した") }).ok).toBe(true);
-    expect(JSON.stringify(importPptx(exportPptx(editor.deck).data).deck.slides)).toContain(`編集した本文${i + 1}`);
+    expect(JSON.stringify(importPptx((await exportPptx(editor.deck)).data).deck.slides)).toContain(`編集した本文${i + 1}`);
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(result.deck);
   }
   expect(result.diagnostics.some((d) => d.code === "smartart-as-shapes")).toBe(true);
-  const back = importPptx(exportPptx(result.deck).data);
+  const back = importPptx((await exportPptx(result.deck)).data);
   expect(JSON.stringify(back.deck.slides)).toContain("本文1");
   expect(JSON.stringify(back.deck.slides)).toContain("本文2");
 });
 
-it("names the SmartArt frame on the slide part, not the last shape of its saved drawing", () => {
-  const { deck, diagnostics } = importPptx(fixture());
+it("names the SmartArt frame on the slide part, not the last shape of its saved drawing", async () => {
+  const { deck, diagnostics } = importPptx(await fixture());
   expect(diagnostics.filter((d) => d.code === "smartart-as-shapes")).toEqual([
     expect.objectContaining({
       source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: deck.slides[0]!.elements[0]!.id },
@@ -84,9 +84,9 @@ it("names the SmartArt frame on the slide part, not the last shape of its saved 
   ]);
 });
 
-it("描画参照が欠けても他のSmartArtで代用せず、欠落の診断と枠を残す", () => {
+it("描画参照が欠けても他のSmartArtで代用せず、欠落の診断と枠を残す", async () => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       parts["ppt/diagrams/data1.xml"] = (parts["ppt/diagrams/data1.xml"] as string).replace("drawing1", "absent");
     }),
   );
@@ -95,15 +95,15 @@ it("描画参照が欠けても他のSmartArtで代用せず、欠落の診断�
   expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported-smartart", action: "missing" }));
 });
 
-it("SmartArtの展開も要素数と文字数の上限に含める", () => {
-  const data = fixture();
+it("SmartArtの展開も要素数と文字数の上限に含める", async () => {
+  const data = await fixture();
   expect(() => importPptx(data, { limits: { elements: 3 } })).toThrow(/exceeds the limit/);
   expect(() => importPptx(data, { limits: { textCharacters: 2 } })).toThrow(/exceeds the limit/);
 });
 
-it("保存済みの文字矩形に明示した余白を失わない", () => {
+it("保存済みの文字矩形に明示した余白を失わない", async () => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       parts["ppt/diagrams/drawing1.xml"] = String(parts["ppt/diagrams/drawing1.xml"]).replace(
         "<a:bodyPr/>",
         '<a:bodyPr lIns="2500" tIns="3500" rIns="4500" bIns="5500"/>',
@@ -116,9 +116,9 @@ it("保存済みの文字矩形に明示した余白を失わない", () => {
   });
 });
 
-it("保存済み描画はスライドの文字色を継承せずfontRefを使い、部品内の関係も解決する", () => {
+it("保存済み描画はスライドの文字色を継承せずfontRefを使い、部品内の関係も解決する", async () => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       parts["ppt/diagrams/_rels/data1.xml.rels"] =
         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="drawing1" Type="http://schemas.microsoft.com/office/2007/relationships/diagramDrawing" Target="drawing1.xml"/></Relationships>`;
       parts["ppt/slides/_rels/slide1.xml.rels"] = (parts["ppt/slides/_rels/slide1.xml.rels"] as string).replace(
@@ -138,9 +138,9 @@ it("保存済み描画はスライドの文字色を継承せずfontRefを使い
   });
 });
 
-it("保存済み描画のルートの子座標変換を適用する", () => {
+it("保存済み描画のルートの子座標変換を適用する", async () => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       parts["ppt/diagrams/drawing1.xml"] = (parts["ppt/diagrams/drawing1.xml"] as string).replace(
         "<dsp:grpSpPr/>",
         `<dsp:grpSpPr><a:xfrm><a:off x="100000" y="200000"/><a:ext cx="2000000" cy="3000000"/><a:chOff x="10000" y="20000"/><a:chExt cx="1000000" cy="1000000"/></a:xfrm></dsp:grpSpPr>`,
@@ -152,9 +152,9 @@ it("保存済み描画のルートの子座標変換を適用する", () => {
   expect(group.children[0].children[0]).toMatchObject({ frame: { x: 1100000, y: 400000, cx: 1600000, cy: 1800000 } });
 });
 
-it.each(["external", "wrong-type", "missing-part"])("不正な描画参照（%s）を読み込まない", (mode) => {
+it.each(["external", "wrong-type", "missing-part"])("不正な描画参照（%s）を読み込まない", async (mode) => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       const path = "ppt/slides/_rels/slide1.xml.rels";
       if (mode === "missing-part") delete parts["ppt/diagrams/drawing1.xml"];
       else
@@ -166,9 +166,9 @@ it.each(["external", "wrong-type", "missing-part"])("不正な描画参照（%s�
   expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported-smartart", action: "missing" }));
 });
 
-it("入力枠に置かれたSmartArtも本文と描画を保持し、通常グループとして取り込む", () => {
+it("入力枠に置かれたSmartArtも本文と描画を保持し、通常グループとして取り込む", async () => {
   const result = importPptx(
-    fixture((parts) => {
+    await fixture((parts) => {
       const path = "ppt/slides/slide1.xml";
       parts[path] = (parts[path] as string).replace("<p:nvPr/>", '<p:nvPr><p:ph idx="1"/></p:nvPr>');
     }),
@@ -179,5 +179,5 @@ it("入力枠に置かれたSmartArtも本文と描画を保持し、通常グ�
   expect(group).not.toHaveProperty("placeholder");
   expect(JSON.stringify(group)).toContain("本文1");
   expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "smartart-placeholder-detached" }));
-  expect(JSON.stringify(importPptx(exportPptx(result.deck).data).deck.slides)).toContain("本文1");
+  expect(JSON.stringify(importPptx((await exportPptx(result.deck)).data).deck.slides)).toContain("本文1");
 });

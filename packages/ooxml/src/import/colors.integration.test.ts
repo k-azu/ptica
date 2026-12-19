@@ -1,6 +1,6 @@
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { expect, it } from "vitest";
+import { exportPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { PptxImportError } from "./diagnostics.ts";
 import { openPptxPackage } from "./index.ts";
 import { Styles } from "./styles.ts";
@@ -12,10 +12,10 @@ const node = (name: string, attributes: Record<string, string> = {}, children: X
   children,
   namespace: NS.drawing,
 });
-function setup() {
+async function setup() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const pkg = openPptxPackage(exportPptx(deck).data),
+  const pkg = openPptxPackage((await exportPptx(deck)).data),
     part = pkg.slides[0]!.part;
   return { pkg, styles: new Styles(pkg, part, pkg.readSlide(part), pkg.diagnostics.reporter({ part })) };
 }
@@ -95,14 +95,14 @@ it.each([
     ],
     "DB0000",
   ],
-] as [string, [string, string][], string][])("色%sの変換%sを%sへ解決する", (hex, transforms, expected) => {
-  const { styles, pkg } = setup();
+] as [string, [string, string][], string][])("色%sの変換%sを%sへ解決する", async (hex, transforms, expected) => {
+  const { styles, pkg } = await setup();
   expect(styles.color(color(hex, transforms))).toEqual({ kind: "rgb", value: expected });
   expect(pkg.diagnostics.items).toEqual([]);
 });
 
-it("透明度は順序を保って変換し、各段階で範囲へ収める", () => {
-  const { styles } = setup();
+it("透明度は順序を保って変換し、各段階で範囲へ収める", async () => {
+  const { styles } = await setup();
   expect(
     styles.color(
       color("123456", [
@@ -122,13 +122,13 @@ it("透明度は順序を保って変換し、各段階で範囲へ収める", (
   ).toEqual({ kind: "rgb", value: "123456", alpha: 75000 });
 });
 
-it.each(["NaN", "Infinity", "50x", "1e5", `${"9".repeat(400)}%`])("既知の変換の不正値%sを拒否する", (value) => {
-  const { styles } = setup();
+it.each(["NaN", "Infinity", "50x", "1e5", `${"9".repeat(400)}%`])("既知の変換の不正値%sを拒否する", async (value) => {
+  const { styles } = await setup();
   expect(() => styles.color(color("123456", [["lumMod", value]]))).toThrow(PptxImportError);
 });
 
-it("スタイル行列のphClrは参照色の透明度も引き継ぐ", () => {
-  const { styles } = setup();
+it("スタイル行列のphClrは参照色の透明度も引き継ぐ", async () => {
+  const { styles } = await setup();
   expect(
     styles.color(node("solidFill", {}, [node("schemeClr", { val: "phClr" }, [node("alphaMod", { val: "50000" })])]), "000000", {
       kind: "rgb",
@@ -138,8 +138,8 @@ it("スタイル行列のphClrは参照色の透明度も引き継ぐ", () => {
   ).toEqual({ kind: "rgb", value: "123456", alpha: 20000 });
 });
 
-it("未知の変換と別名前空間の同名要素は診断し、既知の変換へ混入させない", () => {
-  const { styles, pkg } = setup();
+it("未知の変換と別名前空間の同名要素は診断し、既知の変換へ混入させない", async () => {
+  const { styles, pkg } = await setup();
   const input = node("solidFill", {}, [
     node("srgbClr", { val: "123456" }, [
       { ...node("alpha", { val: "0" }), namespace: "urn:unknown" },
@@ -162,8 +162,8 @@ it.each([
   ["FF0000", [["greenOff", "50000"]], "FFBC00"],
   ["FF8000", [["redMod", "0"]], "008000"],
   ["000000", [["blue", "100000"]], "0000FF"],
-] as [string, [string, string][], string][])("色%sの色相・反転・成分の変換%sを%sへ解決する", (hex, transforms, expected) => {
-  const { styles, pkg } = setup();
+] as [string, [string, string][], string][])("色%sの色相・反転・成分の変換%sを%sへ解決する", async (hex, transforms, expected) => {
+  const { styles, pkg } = await setup();
   const input = node("solidFill", {}, [
     node(
       "srgbClr",
@@ -175,8 +175,8 @@ it.each([
   expect(pkg.diagnostics.items).toEqual([]);
 });
 
-it("テーマ色の色相・反転の変換は、テーマとの結び付きを保ったまま持つ", () => {
-  const { styles } = setup();
+it("テーマ色の色相・反転の変換は、テーマとの結び付きを保ったまま持つ", async () => {
+  const { styles } = await setup();
   const input = node("solidFill", {}, [node("schemeClr", { val: "accent1" }, [node("hueOff", { val: "600000" }), node("inv")])]);
   expect(styles.color(input)).toEqual({
     kind: "theme",
@@ -198,14 +198,14 @@ it.each([
   [node("scrgbClr", { r: "100000", g: "50000", b: "0" }), "FFBC00"],
   [node("sysClr", { val: "window" }), "FFFFFF"],
   [node("sysClr", { val: "windowText", lastClr: "123456" }), "123456"],
-])("色の指定%oを%sへ解決する", (spec, expected) => {
-  const { styles, pkg } = setup();
+])("色の指定%oを%sへ解決する", async (spec, expected) => {
+  const { styles, pkg } = await setup();
   expect(styles.color(node("solidFill", {}, [spec]))).toEqual({ kind: "rgb", value: expected });
   expect(pkg.diagnostics.items).toEqual([]);
 });
 
-it("未知の名前付きの色は既定色にして診断する", () => {
-  const { styles, pkg } = setup();
+it("未知の名前付きの色は既定色にして診断する", async () => {
+  const { styles, pkg } = await setup();
   expect(styles.color(node("solidFill", {}, [node("prstClr", { val: "unknownColor" })]), "112233")).toEqual({
     kind: "rgb",
     value: "112233",

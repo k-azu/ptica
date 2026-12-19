@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   addSlide,
   createDeck,
@@ -15,7 +14,8 @@ import {
   createTextRun,
   Editor,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -68,7 +68,7 @@ test("slide-import-check", async ({ context }) => {
     return page.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
   };
   let dialog = await open();
-  const bytes = saveDocument(editor.deck, { photo: png });
+  const bytes = officeSdk.saveDocument(editor.deck, { photo: png });
   await dialog
     .locator('input[type="file"]')
     .setInputFiles({ name: "slides.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
@@ -100,9 +100,11 @@ test("slide-import-check", async ({ context }) => {
   await history("undo");
   dialog = await open();
   const mismatch = { ...editor.deck, slideSize: { ...editor.deck.slideSize, cx: editor.deck.slideSize.cx + 1 } };
-  await dialog
-    .locator('input[type="file"]')
-    .setInputFiles({ name: "different.ptica", mimeType: "application/zip", buffer: Buffer.from(saveDocument(mismatch, { photo: png })) });
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: "different.ptica",
+    mimeType: "application/zip",
+    buffer: Buffer.from(officeSdk.saveDocument(mismatch, { photo: png })),
+  });
   await dialog.getByRole("alert").filter({ hasText: "寸法" }).waitFor();
   assert.equal(await dialog.getByRole("button", { name: "選択したスライドを追加", exact: true }).isDisabled(), true);
   await dialog
@@ -123,7 +125,7 @@ test("slide-import-check", async ({ context }) => {
   assert.equal(all.slides.length, 5);
   assert.ok(all.slides.flatMap((s) => s.elements).some((e) => e.type === "table"));
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/slide-import.pptx", exportPptx(all, { resolveAsset: () => png }).data);
+  writeFileSync("out/slide-import.pptx", (await exportPptx(all, { resolveAsset: () => png })).data);
   await page.screenshot({ path: "out/slide-import.png", fullPage: true });
   dialog = await open();
   await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { masterDeck } from "../../../packages/ooxml/examples/master-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -133,9 +132,9 @@ test("masters-check", async ({ context }) => {
     };
   });
   const media = Object.fromEntries(Object.entries(result.images).map(([id, bytes]) => [id, Uint8Array.from(bytes)]));
-  const bytes = saveDocument(result.deck, media);
+  const bytes = officeSdk.saveDocument(result.deck, media);
   assert.deepEqual(loadDocument(bytes).deck, result.deck);
-  const pptx = exportPptx(result.deck, { resolveAsset: (a) => media[a.id]! });
+  const pptx = await exportPptx(result.deck, { resolveAsset: (a) => media[a.id]! });
   const imported = importPptx(pptx.data);
   assert.deepEqual(imported.diagnostics, []);
   assert.equal(imported.deck.sections!.length, 2);
@@ -144,7 +143,7 @@ test("masters-check", async ({ context }) => {
   writeFileSync("out/masters.pptx", pptx.data);
   const withNotes = structuredClone(result.deck);
   withNotes.slides[0]!.notes = "マスターとノートの接続確認\n日本語 & <説明> 😀";
-  writeFileSync("out/masters-notes.pptx", exportPptx(withNotes, { resolveAsset: (a) => media[a.id]! }).data);
+  writeFileSync("out/masters-notes.pptx", (await exportPptx(withNotes, { resolveAsset: (a) => media[a.id]! })).data);
   await page.screenshot({ path: "out/masters.png" });
   await clickEditorButton(page, "マスター編集");
   await edit.locator(".pg-master-manage > summary").click();
@@ -157,7 +156,7 @@ test("masters-check", async ({ context }) => {
   const comparison = configured.masterLayouts!.find((l) => l.name === "左右比較")!;
   assert.deepEqual(configured.slides, result.deck.slides);
   assert.equal(configured.defaultMasterLayoutId, comparison.id);
-  assert.equal(loadDocument(saveDocument(configured, media)).deck.defaultMasterLayoutId, comparison.id);
+  assert.equal(loadDocument(officeSdk.saveDocument(configured, media)).deck.defaultMasterLayoutId, comparison.id);
   await clickEditorButton(page, "レイアウトから追加");
   const add = page.getByRole("dialog", { name: "レイアウトから追加", exact: true });
   assert.equal(await add.locator("select").count(), 0);
@@ -180,9 +179,9 @@ test("masters-check", async ({ context }) => {
     explicit.slides.filter((s) => explicit.masterLayouts!.find((l) => l.id === s.masterLayoutId)?.name === "画像と説明").length,
     1,
   );
-  writeFileSync("out/layout-defaults.ptica", saveDocument(explicit, media));
+  writeFileSync("out/layout-defaults.ptica", officeSdk.saveDocument(explicit, media));
   // 上でテーマに選んだフォントは描画環境で変わるので、フォントの置き換わりの診断はここでは見ない。
-  const exported = exportPptx(explicit, { resolveAsset: (a) => media[a.id]!, fonts: false });
+  const exported = await exportPptx(explicit, { resolveAsset: (a) => media[a.id]!, fonts: false });
   assert.deepEqual(
     exported.diagnostics.map((d) => d.code),
     ["default-layout-not-exported"],
@@ -214,8 +213,8 @@ test("masters-check", async ({ context }) => {
   assert.equal(copied.deck.masterLayouts!.length, explicit.masterLayouts!.length + 2);
   assert.equal(copied.deck.assets.length, explicit.assets.length + 1);
   const copiedImages = Object.fromEntries(Object.entries(copied.images).map(([id, data]) => [id, Uint8Array.from(data)]));
-  assert.deepEqual(loadDocument(saveDocument(copied.deck, copiedImages)).deck, copied.deck);
-  const native = exportPptx(copied.deck, { resolveAsset: (a) => copiedImages[a.id]! });
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(copied.deck, copiedImages)).deck, copied.deck);
+  const native = await exportPptx(copied.deck, { resolveAsset: (a) => copiedImages[a.id]! });
   writeFileSync("out/master-import.pptx", native.data);
   const reloaded = importPptx(native.data);
   assert.deepEqual(reloaded.diagnostics, []);

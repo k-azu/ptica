@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { ChartElement } from "@ptica/extension-chart";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -37,14 +36,14 @@ test("bubble-data-check", async ({ page }) => {
   assert.deepEqual(chart.series[0]!.values, [2.7, 3.2, 0.8]);
   assert.equal(chart.series[0]!.bubble3D, true);
   assert.equal(chart.series[0]!.bubbleInvertIfNegative, true);
-  const output = exportPptx(changed),
+  const output = await exportPptx(changed),
     back = importPptx(output.data);
   assert.deepEqual((back.deck.slides[0]!.elements[0] as ChartElement).data, chart);
   assert.deepEqual(
     back.diagnostics.map((d) => d.code),
     ["approximated-bubble-rendering"],
   );
-  assert.deepEqual(loadDocument(saveDocument(changed, {})).deck, changed);
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(changed, {})).deck, changed);
   for (let i = 0; i < 6; i++) await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
   mkdirSync("out", { recursive: true });

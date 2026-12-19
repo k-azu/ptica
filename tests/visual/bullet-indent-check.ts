@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PNG } from "pngjs";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 import { checkArgs, measurementFonts, test } from "../playwright/fixtures.ts";
 import { preparePage } from "./browser.ts";
 import { cases, deck, requiredFonts } from "./bullet-indent-deck.ts";
@@ -86,7 +86,7 @@ test("bullet-indent-check", async ({ page }) => {
   assert.ok(referenceDirectory && output, "PowerPointのPNG出力先と比較結果の保存先を指定してください");
   const reference = JSON.parse(readFileSync(resolve(referenceDirectory, "positions.json"), "utf8").replace(/^\uFEFF/u, "")) as Reference;
   assert.equal(reference.kind, "powerpoint-slide-export-png", "PowerPointのPNG出力を比較基準にしてください");
-  assert.equal(reference.pptxSha256, hash(exportPptx(deck).data), "基準PNGと比較するPPTXが異なります");
+  assert.equal(reference.pptxSha256, hash((await exportPptx(deck)).data), "基準PNGと比較するPPTXが異なります");
   assert.equal(reference.slides.length, deck.slides.length, "基準PNGのスライド数が異なります");
   const fonts = fontEnvironment(deck, resolve("tests/visual/fonts.conf"));
   assertRequiredFonts(fonts, requiredFonts);

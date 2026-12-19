@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { type DocumentData, loadDocument } from "@ptica/extension-office/document";
+import type { DocumentData } from "@ptica/extension-office/document";
 import {
   addSlide,
   createDeck,
@@ -15,6 +15,7 @@ import {
   upsertSlideMaster,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
+import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;

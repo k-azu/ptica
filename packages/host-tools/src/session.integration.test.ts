@@ -17,9 +17,9 @@ import {
   setPageNumbering,
   setPlainText,
 } from "@ptica/extension-office/model";
-import { importPptx } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
+import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { DocumentSession } from "./session.ts";
 
 const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);

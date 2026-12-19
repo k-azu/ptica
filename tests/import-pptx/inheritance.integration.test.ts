@@ -1,6 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
-import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,24 +11,25 @@ import {
   slideTheme,
   validateDeck,
 } from "../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
+
 import { inheritanceCase } from "./inheritance-case.ts";
 
-const bytes = inheritanceCase();
+const bytes = await inheritanceCase();
 const result = importPptx(bytes);
 
-it("通常図形の0×0と水平線の0高さは継承扱いにしない", () => {
+it("通常図形の0×0と水平線の0高さは継承扱いにしない", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [createShape("zero", "rect", createFrame(0, 0, 0, 0)), createShape("line", "line", createFrame(0, 0, 1000000, 0))]),
   );
-  const imported = importPptx(exportPptx(deck).data).deck;
+  const imported = importPptx((await exportPptx(deck)).data).deck;
   expect(imported.slides[0]!.elements.map((el) => el.frame)).toEqual(deck.slides[0]!.elements.map((el) => el.frame));
 });
 
-it("完全なxfrmを持つ再確認用資料も、元の継承と同じ解決済み文書になる", () => {
-  expect(importPptx(inheritanceCase(4, true)).deck).toEqual(result.deck);
-  expect(inheritanceCase(4, true)).not.toEqual(bytes);
+it("完全なxfrmを持つ再確認用資料も、元の継承と同じ解決済み文書になる", async () => {
+  expect(importPptx(await inheritanceCase(4, true)).deck).toEqual(result.deck);
+  expect(await inheritanceCase(4, true)).not.toEqual(bytes);
 });
 
 it.each([
@@ -107,7 +107,7 @@ it("線端の部分指定は未指定のサイズを継承し、明示noFillは�
   expect(result.deck.slides[2]!.elements[1]).toMatchObject({ line: { kind: "none" } });
 });
 
-it("継承を解決した文書を編集・Undo/Redo・保存し、再出力できる", () => {
+it("継承を解決した文書を編集・Undo/Redo・保存し、再出力できる", async () => {
   const editor = new Editor(result.deck);
   const original = editor.deck;
   const elementId = original.slides[1]!.elements[1]!.id;
@@ -119,15 +119,15 @@ it("継承を解決した文書を編集・Undo/Redo・保存し、再出力で�
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(original);
   expect(editor.redo()?.ok).toBe(true);
-  const loaded = loadDocument(saveDocument(editor.deck, {}));
+  const loaded = loadDocument(officeSdk.saveDocument(editor.deck, {}));
   expect(loaded.deck).toEqual(editor.deck);
   // Windowsで作った資料（メイリオ）なので、macOSでの置き換わりは診断しない。
-  const exported = exportPptx(loaded.deck, { fonts: { targets: ["windows"] } });
+  const exported = await exportPptx(loaded.deck, { fonts: { targets: ["windows"] } });
   // 取り込んだ役割はプレースホルダーとして出力され、再度取り込んでも同じ役割になる。
   expect(exported.diagnostics.map((d) => d.code)).toEqual([]);
   const roles = (deck: typeof loaded.deck) => deck.slides.map((slide) => slide.elements.map((el) => el.role).filter((r) => r !== "none"));
   const reimported = importPptx(exported.data).deck;
   expect(reimported.slides).toHaveLength(4);
   expect(roles(reimported)).toEqual(roles(loaded.deck));
-  expect(inheritanceCase()).toEqual(bytes);
+  expect(await inheritanceCase()).toEqual(bytes);
 });

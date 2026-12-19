@@ -13,21 +13,22 @@ import {
   type ShapeElement,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
+import { PptxImportError } from "@ptica/ooxml";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { images, deck as sample } from "../../examples/sample-deck.ts";
 import { imageHeader } from "./media.ts";
 import { NS } from "./xml.ts";
 
-function modified(change: (parts: Record<string, string | Uint8Array>) => void) {
+async function modified(change: (parts: Record<string, string | Uint8Array>) => void) {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("slide", [
       createTextBox("text", createFrame(100, 200, 1000000, 2000000), createTextBody([createParagraph([createTextRun("本文")])])),
     ]),
   );
-  const parts = Object.fromEntries(exportPptxParts(deck).data);
+  const parts = Object.fromEntries((await exportPptxParts(deck)).data);
   change(parts);
   return zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
 }
@@ -37,8 +38,8 @@ const text = (element: ReturnType<typeof importPptx>["deck"]["slides"][number]["
     : undefined;
 
 describe("編集用文書へのインポート", () => {
-  it("本文・改行・位置・図形・共有画像を保持し、入力を変更しない", () => {
-    const bytes = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data,
+  it("本文・改行・位置・図形・共有画像を保持し、入力を変更しない", async () => {
+    const bytes = (await exportPptx(sample, { resolveAsset: (a) => images[a.id]! })).data,
       copy = bytes.slice();
     const result = importPptx(bytes);
     expect(result.diagnostics).toEqual([]);
@@ -60,8 +61,8 @@ describe("編集用文書へのインポート", () => {
     expect(bytes).toEqual(copy);
     expect(importPptx(bytes)).toEqual(result);
   });
-  it("idxでレイアウトを選び、typeでマスターを選んで位置と段落書式を解決する", () => {
-    const bytes = modified((parts) => {
+  it("idxでレイアウトを選び、typeでマスターを選んで位置と段落書式を解決する", async () => {
+    const bytes = await modified((parts) => {
       parts["ppt/slides/slide1.xml"] =
         `<p:sld xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="タイトル"/><p:cNvSpPr/><p:nvPr><p:ph idx="7"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr b="0"/><a:t>継承した本文</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`;
       parts["ppt/slideLayouts/slideLayout1.xml"] =
@@ -97,9 +98,9 @@ describe("編集用文書へのインポート", () => {
       },
     });
   });
-  it("一部だけ指定した変形で、未指定の位置と回転をレイアウトから継承する", () => {
+  it("一部だけ指定した変形で、未指定の位置と回転をレイアウトから継承する", async () => {
     const result = importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/slides/slide1.xml"] =
           `<p:sld xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph idx="0"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm flipH="1"><a:ext cx="3000000" cy="4000000"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sld>`;
         parts["ppt/slideLayouts/slideLayout1.xml"] =
@@ -108,20 +109,20 @@ describe("編集用文書へのインポート", () => {
     );
     expect(result.deck.slides[0]!.elements[0]!.frame).toEqual({ ...createFrame(100, 200, 3000000, 4000000), rot: 60000, flipH: true });
   });
-  it("明示なしの塗り・線を継承値で上書きせず、背景のテーマ参照を解決する", () => {
+  it("明示なしの塗り・線を継承値で上書きせず、背景のテーマ参照を解決する", async () => {
     const deck = createEmptyDeck();
     deck.slides.push(
       createSlide("s", [createShape("e", "rect", createFrame(0, 0, 1000000, 1000000), { fill: { kind: "none" }, line: { kind: "none" } })]),
     );
-    const result = importPptx(exportPptx(deck).data);
+    const result = importPptx((await exportPptx(deck)).data);
     expect(result.deck.slides[0]).toMatchObject({
       background: { kind: "solid", color: { kind: "theme", value: "lt1" } },
       elements: [{ fill: { kind: "none" }, line: { kind: "none" } }],
     });
   });
-  it("保存済みの文字縮小率と元の書式を保持し、描画時に一度だけ反映する", () => {
+  it("保存済みの文字縮小率と元の書式を保持し、描画時に一度だけ反映する", async () => {
     const result = importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace(
           "</a:bodyPr>",
           '<a:normAutofit fontScale="50000"/></a:bodyPr>',
@@ -133,16 +134,16 @@ describe("編集用文書へのインポート", () => {
     });
     expect(resolvedTextBody((result.deck.slides[0]!.elements[0] as ShapeElement).text!).paragraphs[0]!.inlines[0]!.style.size).toBe(900);
   });
-  it("元の行間と削減値を保持し、描画時に割合の行間だけから差し引く", () => {
-    const withAutofit = (pPr: string) =>
+  it("元の行間と削減値を保持し、描画時に割合の行間だけから差し引く", async () => {
+    const withAutofit = async (pPr: string) =>
       importPptx(
-        modified((parts) => {
+        await modified((parts) => {
           parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string)
             .replace("</a:bodyPr>", '<a:normAutofit fontScale="92500" lnSpcReduction="20000"/></a:bodyPr>')
             .replace(/<a:p>(<a:pPr[^>]*\/>|<a:pPr[^>]*>.*?<\/a:pPr>)?/, `<a:p>${pPr}`);
         }),
       );
-    const percent = withAutofit('<a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>');
+    const percent = await withAutofit('<a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>');
     expect(percent.deck.slides[0]!.elements[0]).toMatchObject({
       text: {
         autofit: { kind: "shrinkText", fontScale: 92500, lineSpacingReduction: 20000 },
@@ -153,13 +154,13 @@ describe("編集用文書へのインポート", () => {
       paragraphs: [{ lineSpacing: { kind: "percent", value: 130000 }, inlines: [{ style: { size: 1700 } }] }],
     });
     expect(percent.diagnostics.map((d) => d.code)).not.toContain("approximated-autofit-spacing");
-    const points = withAutofit('<a:pPr><a:lnSpc><a:spcPts val="2400"/></a:lnSpc></a:pPr>');
+    const points = await withAutofit('<a:pPr><a:lnSpc><a:spcPts val="2400"/></a:lnSpc></a:pPr>');
     expect(points.deck.slides[0]!.elements[0]).toMatchObject({ text: { paragraphs: [{ lineSpacing: { kind: "points", value: 2400 } }] } });
     expect(points.diagnostics.map((d) => d.code)).not.toContain("approximated-autofit-spacing");
   });
-  it("未対応要素は元の枠の代替表示と診断を返す", () => {
+  it("未対応要素は元の枠の代替表示と診断を返す", async () => {
     const result = importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string)
           .replace("<p:sp>", "<p:graphicFrame>")
           .replace("</p:sp>", "</p:graphicFrame>");
@@ -168,20 +169,20 @@ describe("編集用文書へのインポート", () => {
     expect(result.diagnostics).toMatchObject([{ code: "unsupported-element", action: "missing" }]);
     expect(result.deck.slides[0]!.elements[0]).toMatchObject({ frame: { x: 100, y: 200, cx: 1000000, cy: 2000000 } });
   });
-  it("fails past the output element and character limits, and on a result that the document model rejects", () => {
-    const bytes = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data;
+  it("fails past the output element and character limits, and on a result that the document model rejects", async () => {
+    const bytes = (await exportPptx(sample, { resolveAsset: (a) => images[a.id]! })).data;
     expect(() => importPptx(bytes, { limits: { elements: 1 } })).toThrow(/output elements/);
     expect(() => importPptx(bytes, { limits: { textCharacters: 1 } })).toThrow(/output characters/);
-    expect(() =>
+    expect(async () =>
       importPptx(
-        modified((parts) => {
+        await modified((parts) => {
           parts["ppt/presentation.xml"] = (parts["ppt/presentation.xml"] as string).replace('cx="12192000"', 'cx="10"');
         }),
       ),
     ).toThrow(/does not satisfy the document model/);
   });
-  it("取り込んだ文書をEditorで編集してUndo・Redoできる", () => {
-    const result = importPptx(modified(() => {})),
+  it("取り込んだ文書をEditorで編集してUndo・Redoできる", async () => {
+    const result = importPptx(await modified(() => {})),
       editor = new Editor(result.deck);
     const element = editor.deck.slides[0]!.elements[0]!;
     expect(
@@ -223,9 +224,9 @@ describe("入力枠の継承の規則", () => {
   const txStyles = `<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1000"/></a:lvl1pPr></p:otherStyle></p:txStyles>`;
   const master = tree("sldMaster", sp('<p:ph type="title"/>', "", xfrm(111)) + sp('<p:ph type="body" idx="1"/>', "", xfrm(222)), txStyles);
   const run = "<a:p><a:r><a:t>本文</a:t></a:r></a:p>";
-  const imported = (slideShapes: string, layoutShapes = "") =>
+  const imported = async (slideShapes: string, layoutShapes = "") =>
     importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/slideMasters/slideMaster1.xml"] = master;
         parts["ppt/slideLayouts/slideLayout1.xml"] = tree("sldLayout", layoutShapes);
         parts["ppt/slides/slide1.xml"] = tree("sld", slideShapes);
@@ -234,8 +235,8 @@ describe("入力枠の継承の規則", () => {
   const size = (el: ReturnType<typeof imported>) =>
     el.type === "shape" && el.text?.paragraphs[0]?.inlines[0]?.type === "text" ? el.text.paragraphs[0].inlines[0].style.size : undefined;
 
-  it("同じレイアウト枠を使う複数の入力枠も本文と解決済みの書式を保持する", () => {
-    const bytes = modified((parts) => {
+  it("同じレイアウト枠を使う複数の入力枠も本文と解決済みの書式を保持する", async () => {
+    const bytes = await modified((parts) => {
       parts["ppt/slideMasters/slideMaster1.xml"] = master;
       parts["ppt/slideLayouts/slideLayout1.xml"] = tree("sldLayout", sp('<p:ph type="subTitle" idx="1"/>', "", xfrm(333)));
       parts["ppt/slides/slide1.xml"] = tree(
@@ -257,31 +258,31 @@ describe("入力枠の継承の規則", () => {
         source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: second!.id },
       }),
     );
-    const reimported = importPptx(exportPptx(result.deck).data);
+    const reimported = importPptx((await exportPptx(result.deck)).data);
     expect(reimported.deck.slides[0]!.elements.map(text)).toEqual(["本文", "二つ目"]);
   });
 
-  it("副題と内容の入力枠は、マスターの本文の位置と bodyStyle を継承する", () => {
+  it("副題と内容の入力枠は、マスターの本文の位置と bodyStyle を継承する", async () => {
     for (const type of ["subTitle", "pic", "tbl", "chart", "obj"]) {
-      const el = imported(sp(`<p:ph type="${type}" idx="9"/>`, run));
+      const el = await imported(sp(`<p:ph type="${type}" idx="9"/>`, run));
       expect([type, el.frame.x, size(el)]).toEqual([type, 222, 2800]);
     }
   });
 
-  it("タイトルは titleStyle、テキストボックスは otherStyle を使う", () => {
-    expect(size(imported(sp('<p:ph type="ctrTitle"/>', run)))).toBe(4400);
+  it("タイトルは titleStyle、テキストボックスは otherStyle を使う", async () => {
+    expect(size(await imported(sp('<p:ph type="ctrTitle"/>', run)))).toBe(4400);
     const box = `<p:sp><p:nvSpPr><p:cNvPr id="3" name="文字"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(5)}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>${run}</p:txBody></p:sp>`;
-    expect(size(imported(box))).toBe(1000);
+    expect(size(await imported(box))).toBe(1000);
   });
 
-  it("idx が一致しない ctrTitle は、レイアウトの title を同じ枠として継承する", () => {
-    const el = imported(sp('<p:ph type="ctrTitle" idx="4294967295"/>', run), sp('<p:ph type="title"/>', "", xfrm(333)));
+  it("idx が一致しない ctrTitle は、レイアウトの title を同じ枠として継承する", async () => {
+    const el = await imported(sp('<p:ph type="ctrTitle" idx="4294967295"/>', run), sp('<p:ph type="title"/>', "", xfrm(333)));
     expect([el.frame.x, size(el)]).toEqual([333, 4400]);
   });
 
-  it("idx が一致しない本文は、種類でレイアウトを選ばず、マスターの本文を継承する", () => {
+  it("idx が一致しない本文は、種類でレイアウトを選ばず、マスターの本文を継承する", async () => {
     const layout = sp('<p:ph type="body" idx="1"/>', "", xfrm(444)) + sp('<p:ph type="body" idx="2"/>', "", xfrm(555));
-    const el = imported(sp('<p:ph type="body" idx="7"/>', run), layout);
+    const el = await imported(sp('<p:ph type="body" idx="7"/>', run), layout);
     expect([el.frame.x, size(el)]).toEqual([222, 2800]);
   });
 });
@@ -292,9 +293,9 @@ describe("ページ番号のフィールド", () => {
     `<p:sp><p:nvSpPr><p:cNvPr id="3" name="文字"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="500000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${body}</a:p></p:txBody></p:sp>`;
   const mixed = '<a:r><a:t>ページ </a:t></a:r><a:fld id="{1}" type="slidenum"><a:t>99</a:t></a:fld>';
 
-  it("文字と混在する番号は、保存値ではなく firstSlideNum から数えた位置を表示し、原本には焼き込まない", () => {
+  it("文字と混在する番号は、保存値ではなく firstSlideNum から数えた位置を表示し、原本には焼き込まない", async () => {
     const result = importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"]!.toString().replace(
           "<p:presentation ",
           '<p:presentation firstSlideNum="5" ',
@@ -311,9 +312,9 @@ describe("ページ番号のフィールド", () => {
     expect(result.diagnostics.some((d) => d.code === "field-as-text")).toBe(true);
   });
 
-  it("番号以外のフィールドは保存済みの表示文字列を使う", () => {
+  it("番号以外のフィールドは保存済みの表示文字列を使う", async () => {
     const result = importPptx(
-      modified((parts) => {
+      await modified((parts) => {
         parts["ppt/slides/slide1.xml"] =
           `<p:sld ${P}><p:cSld><p:spTree>${box('<a:fld id="{2}" type="datetime1"><a:t>2026/11/04</a:t></a:fld>')}</p:spTree></p:cSld></p:sld>`;
       }),
@@ -323,8 +324,8 @@ describe("ページ番号のフィールド", () => {
 });
 
 describe("壊れた入力と決定性", () => {
-  it("空・ZIPでない・途中で切れた入力は、理由を示す PptxImportError にする", () => {
-    const valid = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data;
+  it("空・ZIPでない・途中で切れた入力は、理由を示す PptxImportError にする", async () => {
+    const valid = (await exportPptx(sample, { resolveAsset: (a) => images[a.id]! })).data;
     for (const bytes of [new Uint8Array(), strToU8("これはPPTXではありません"), valid.slice(0, Math.floor(valid.length / 2))]) {
       let error: unknown;
       try {
@@ -337,14 +338,14 @@ describe("壊れた入力と決定性", () => {
     }
   });
 
-  it("同じ入力から同じ文書のJSONと、同じPPTXのバイト列を出す", () => {
-    const bytes = exportPptx(sample, { resolveAsset: (a) => images[a.id]! }).data;
+  it("同じ入力から同じ文書のJSONと、同じPPTXのバイト列を出す", async () => {
+    const bytes = (await exportPptx(sample, { resolveAsset: (a) => images[a.id]! })).data;
     const first = importPptx(bytes),
       second = importPptx(bytes);
     expect(JSON.stringify(second.deck)).toBe(JSON.stringify(first.deck));
     expect(second.diagnostics).toEqual(first.diagnostics);
-    const out = (r: typeof first) => exportPptx(r.deck, { resolveAsset: (a) => r.images[a.id]! }).data;
-    expect(out(second)).toEqual(out(first));
+    const out = async (r: typeof first) => (await exportPptx(r.deck, { resolveAsset: (a) => r.images[a.id]! })).data;
+    expect(await out(second)).toEqual(await out(first));
   });
 });
 
@@ -353,18 +354,18 @@ describe("発表者ノート", () => {
   const ph = (type: string, body: string) =>
     `<p:sp><p:nvSpPr><p:cNvPr id="2" name="${type}"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 
-  it("書き出したノートを同じ文字で取り込む", () => {
+  it("書き出したノートを同じ文字で取り込む", async () => {
     const deck = createEmptyDeck();
     deck.slides.push({ ...createSlide("s"), notes: "一行目\n\t二行目\n\n四行目" });
-    const result = importPptx(exportPptx(deck).data);
+    const result = importPptx((await exportPptx(deck)).data);
     expect(result.deck.slides[0]!.notes).toBe("一行目\n\t二行目\n\n四行目");
     expect(result.diagnostics.filter((d) => d.code.startsWith("notes"))).toEqual([]);
   });
 
-  it("本文の枠だけを読み、改行・フィールドを文字にし、書式が失われることを診断する", () => {
+  it("本文の枠だけを読み、改行・フィールドを文字にし、書式が失われることを診断する", async () => {
     const deck = createEmptyDeck();
     deck.slides.push({ ...createSlide("s"), notes: "仮" });
-    const parts = Object.fromEntries(exportPptxParts(deck).data);
+    const parts = Object.fromEntries((await exportPptxParts(deck)).data);
     parts["ppt/notesSlides/notesSlide1.xml"] =
       `<p:notes ${P}><p:cSld><p:spTree>${ph("sldNum", '<a:p><a:fld id="{1}" type="slidenum"><a:t>1</a:t></a:fld></a:p>')}${ph(
         "body",
@@ -397,24 +398,24 @@ describe("グラフ", () => {
     return deck;
   };
 
-  it.each(["bar", "line", "pie"] as const)("書き出した%sグラフを同じデータで取り込む", (kind) => {
+  it.each(["bar", "line", "pie"] as const)("書き出した%sグラフを同じデータで取り込む", async (kind) => {
     const deck = chartDeck(kind);
-    const result = importPptx(exportPptx(deck).data);
+    const result = importPptx((await exportPptx(deck)).data);
     const el = result.deck.slides[0]!.elements[0]!;
     expect(isChartElement(el)).toBe(true);
     expect(isChartElement(el) && el.data).toEqual((deck.slides[0]!.elements[0] as ChartElement).data);
     expect(result.diagnostics.filter((d) => d.code.includes("chart"))).toEqual([]);
   });
 
-  const withChart = (edit: (xml: string) => string) => {
-    const parts = Object.fromEntries(exportPptxParts(chartDeck("bar")).data);
+  const withChart = async (edit: (xml: string) => string) => {
+    const parts = Object.fromEntries((await exportPptxParts(chartDeck("bar"))).data);
     const name = Object.keys(parts).find((k) => /charts\/chart\d+\.xml$/.test(k))!;
     parts[name] = edit(parts[name]!.toString());
     return importPptx(zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]))));
   };
 
-  it("横棒・3D・値のない点は近似して診断する", () => {
-    const result = withChart((xml) =>
+  it("横棒・3D・値のない点は近似して診断する", async () => {
+    const result = await withChart((xml) =>
       xml
         .replace("<c:barChart>", "<c:bar3DChart>")
         .replace("</c:barChart>", "</c:bar3DChart>")
@@ -426,9 +427,9 @@ describe("グラフ", () => {
     expect(result.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["approximated-chart-kind", "approximated-chart-value"]));
   });
 
-  it("円グラフの負の値は絶対値にし、合計が0なら代替表示にする", () => {
-    const pie = (values: string[]) =>
-      withChart((xml) =>
+  it("円グラフの負の値は絶対値にし、合計が0なら代替表示にする", async () => {
+    const pie = async (values: string[]) =>
+      await withChart((xml) =>
         xml
           .replace(/<c:barChart>[\s\S]*<\/c:barChart>/, (bar) =>
             bar
@@ -442,19 +443,19 @@ describe("グラフ", () => {
           )
           .replace(/<c:catAx>[\s\S]*<\/c:valAx>/, ""),
       );
-    const negative = pie(["1", "-2", "3"]);
+    const negative = await pie(["1", "-2", "3"]);
     const el = negative.deck.slides[0]!.elements[0]!;
     expect(isChartElement(el) && [el.data.kind, el.data.series[0]!.values]).toEqual(["pie", [1, 2, 3]]);
-    expect(pie(["0", "0", "0"]).deck.slides[0]!.elements[0]).toMatchObject({ type: "shape" });
+    expect((await pie(["0", "0", "0"])).deck.slides[0]!.elements[0]).toMatchObject({ type: "shape" });
   });
 
-  it("組み合わせられない種類は省略し、バブルは散布図で近似し、マーカーのないレーダーは線にする", () => {
-    const stock = withChart((xml) => xml.replace("</c:barChart>", "</c:barChart><c:stockChart/>"));
+  it("組み合わせられない種類は省略し、バブルは散布図で近似し、マーカーのないレーダーは線にする", async () => {
+    const stock = await withChart((xml) => xml.replace("</c:barChart>", "</c:barChart><c:stockChart/>"));
     const bar = stock.deck.slides[0]!.elements[0]!;
     expect(isChartElement(bar) && bar.data.kind).toBe("bar");
     expect(stock.diagnostics.map((d) => d.code)).toContain("approximated-chart-kind");
-    const kind = (name: string, edit: (group: string) => string = (g) => g) =>
-      withChart((xml) =>
+    const kind = async (name: string, edit: (group: string) => string = (g) => g) =>
+      await withChart((xml) =>
         xml.replace(/<c:barChart>[\s\S]*<\/c:barChart>/, (group) =>
           edit(
             group
@@ -464,7 +465,7 @@ describe("グラフ", () => {
           ),
         ),
       );
-    const bubble = kind("bubbleChart", (g) =>
+    const bubble = await kind("bubbleChart", (g) =>
       g
         .replace(/<c:cat>/g, "<c:xVal>")
         .replace(/<\/c:cat>/g, "</c:xVal>")
@@ -478,7 +479,7 @@ describe("グラフ", () => {
     expect(bubble.diagnostics.map((d) => d.code)).toEqual(
       expect.arrayContaining(["approximated-bubble-rendering", "approximated-chart-value"]),
     );
-    const radar = kind("radarChart", (g) =>
+    const radar = await kind("radarChart", (g) =>
       g
         .replace("<c:radarChart>", '<c:radarChart><c:radarStyle val="marker"/>')
         .replace(/<\/c:spPr>/g, '</c:spPr><c:marker><c:symbol val="none"/></c:marker>'),
@@ -487,29 +488,29 @@ describe("グラフ", () => {
     expect(isChartElement(element) && [element.data.kind, element.data.radarStyle]).toEqual(["radar", "standard"]);
   });
 
-  it("Coreで表せないグラフは、元の枠に代替表示して診断する", () => {
-    const result = withChart((xml) => xml.replace(/<c:barChart>[\s\S]*<\/c:barChart>/, "<c:radarChart/>"));
+  it("Coreで表せないグラフは、元の枠に代替表示して診断する", async () => {
+    const result = await withChart((xml) => xml.replace(/<c:barChart>[\s\S]*<\/c:barChart>/, "<c:radarChart/>"));
     expect(result.deck.slides[0]!.elements[0]).toMatchObject({ type: "shape" });
     expect(result.diagnostics.map((d) => d.code)).toContain("unsupported-chart");
   });
 });
 
-it.each(["1", "true", "0", "false", undefined])("本文の端の段落余白を取り込み・再出力で保持する（%s）", (value) => {
-  const input = modified((parts) => {
+it.each(["1", "true", "0", "false", undefined])("本文の端の段落余白を取り込み・再出力で保持する（%s）", async (value) => {
+  const input = await modified((parts) => {
     const key = "ppt/slides/slide1.xml";
     parts[key] = (parts[key] as string).replace("<a:bodyPr", value === undefined ? "<a:bodyPr" : `<a:bodyPr spcFirstLastPara="${value}"`);
   });
   const imported = importPptx(input);
   const expected = value === undefined ? undefined : value === "1" || value === "true";
-  for (const deck of [imported.deck, importPptx(exportPptx(imported.deck).data).deck]) {
+  for (const deck of [imported.deck, importPptx((await exportPptx(imported.deck)).data).deck]) {
     const el = deck.slides[0]!.elements[0]!;
     if (el.type !== "shape") throw new Error("本文がありません");
     expect(el.text?.paragraphSpacingAtEdges).toBe(expected);
   }
 });
 
-it("画像外の余白を含むトリミングも原本の枠と割合を保持して再出力する", () => {
-  const parts = exportPptxParts(sample, { resolveAsset: (a) => images[a.id]! }).data;
+it("画像外の余白を含むトリミングも原本の枠と割合を保持して再出力する", async () => {
+  const parts = (await exportPptxParts(sample, { resolveAsset: (a) => images[a.id]! })).data;
   const path = "ppt/slides/slide2.xml";
   parts.set(path, (parts.get(path) as string).replace(/<a:srcRect[^>]*\/>/, '<a:srcRect t="-210" b="89621"/>'));
   const bytes = zipSync(Object.fromEntries([...parts].map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
@@ -517,24 +518,24 @@ it("画像外の余白を含むトリミングも原本の枠と割合を保持�
   const image = imported.deck.slides[1]!.elements[8]!;
   expect(image).toMatchObject({ crop: { left: 0, right: 0, top: -210, bottom: 89621 } });
   expect(imported.diagnostics).toEqual([]);
-  const out = exportPptx(imported.deck, { resolveAsset: (a) => imported.images[a.id]! });
+  const out = await exportPptx(imported.deck, { resolveAsset: (a) => imported.images[a.id]! });
   expect(importPptx(out.data).deck.slides[1]!.elements[8]).toMatchObject({ frame: image.frame, crop: { top: -210, bottom: 89621 } });
 });
 
-it.each([true, false])("欧文単語内の改行指定%sを取り込み・再出力で保持する", (value) => {
-  const bytes = modified((parts) => {
+it.each([true, false])("欧文単語内の改行指定%sを取り込み・再出力で保持する", async (value) => {
+  const bytes = await modified((parts) => {
     parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace("<a:pPr ", `<a:pPr latinLnBrk="${value ? 1 : 0}" `);
   });
   const imported = importPptx(bytes);
   const element = imported.deck.slides[0]!.elements[0]!;
   expect(element).toMatchObject({ text: { paragraphs: [{ latinLineBreak: value }] } });
-  expect(importPptx(exportPptx(imported.deck).data).deck.slides[0]!.elements[0]).toMatchObject({
+  expect(importPptx((await exportPptx(imported.deck)).data).deck.slides[0]!.elements[0]).toMatchObject({
     text: { paragraphs: [{ latinLineBreak: value }] },
   });
 });
 
-it("外側の影の色・ぼかし・方向・距離を編集可能な値で保持して再出力する", () => {
-  const bytes = modified((parts) => {
+it("外側の影の色・ぼかし・方向・距離を編集可能な値で保持して再出力する", async () => {
+  const bytes = await modified((parts) => {
     parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace(
       "</p:spPr>",
       '<a:effectLst><a:outerShdw blurRad="292100" dist="139700" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="333333"><a:alpha val="65000"/></a:srgbClr></a:outerShdw></a:effectLst></p:spPr>',
@@ -550,12 +551,12 @@ it("外側の影の色・ぼかし・方向・距離を編集可能な値で保�
   };
   expect(imported.deck.slides[0]!.elements[0]).toMatchObject({ shadow });
   expect(imported.diagnostics).toEqual([]);
-  const exported = exportPptx(imported.deck);
+  const exported = await exportPptx(imported.deck);
   expect(importPptx(exported.data).deck.slides[0]!.elements[0]).toMatchObject({ shadow });
 });
 
-it.each([true, false, undefined])("文書の厳密な禁則設定%sを保持して再出力する", (value) => {
-  const bytes = modified((parts) => {
+it.each([true, false, undefined])("文書の厳密な禁則設定%sを保持して再出力する", async (value) => {
+  const bytes = await modified((parts) => {
     if (value !== undefined)
       parts["ppt/presentation.xml"] = (parts["ppt/presentation.xml"] as string).replace(
         "<p:presentation ",
@@ -564,11 +565,11 @@ it.each([true, false, undefined])("文書の厳密な禁則設定%sを保持し�
   });
   const imported = importPptx(bytes);
   expect(imported.deck.strictFirstAndLastChars).toBe(value);
-  expect(importPptx(exportPptx(imported.deck).data).deck.strictFirstAndLastChars).toBe(value);
+  expect(importPptx((await exportPptx(imported.deck)).data).deck.strictFirstAndLastChars).toBe(value);
 });
 
-it.each([undefined, 0, 1200, 1800])("カーニングの継承と未指定時の無効を保持する（%s）", (value) => {
-  const bytes = modified((parts) => {
+it.each([undefined, 0, 1200, 1800])("カーニングの継承と未指定時の無効を保持する（%s）", async (value) => {
+  const bytes = await modified((parts) => {
     for (const [key, data] of Object.entries(parts)) if (typeof data === "string") parts[key] = data.replace(/ kern="[^"]*"/g, "");
     if (value !== undefined)
       parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace("<a:rPr ", `<a:rPr kern="${value}" `);
@@ -580,5 +581,5 @@ it.each([undefined, 0, 1200, 1800])("カーニングの継承と未指定時の�
     expect(el.text!.paragraphs[0]!.inlines[0]!.style.kerning ?? 1200).toBe(value ?? 0);
   };
   check(imported.deck);
-  check(importPptx(exportPptx(imported.deck).data).deck);
+  check(importPptx((await exportPptx(imported.deck)).data).deck);
 });

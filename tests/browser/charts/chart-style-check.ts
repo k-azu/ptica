@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { type ChartElement, chartFromTsv, createChart } from "@ptica/extension-chart";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import { createEmptyDeck, createFrame, createSlide } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -43,8 +43,8 @@ test("chart-style-check", async ({ page }) => {
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), changed);
-  assert.deepEqual(loadDocument(saveDocument(changed, {})).deck, changed);
-  const output = exportPptx(changed),
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(changed, {})).deck, changed);
+  const output = await exportPptx(changed),
     back = importPptx(output.data);
   assert.deepEqual((back.deck.slides[0]!.elements[0] as ChartElement).data, (changed.slides[0]!.elements[0] as ChartElement).data);
   assert.deepEqual(

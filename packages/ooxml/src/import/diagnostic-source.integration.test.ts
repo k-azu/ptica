@@ -1,19 +1,20 @@
 // A diagnostic names the part and element that caused it, so a host can point a document author at the right element. Each
 // case reports after other elements were converted, where a location left over from the last element would show.
 import { createEmptyDeck, createSlide, type SlideElement } from "@ptica/extension-office/model";
-import { exportPptxParts, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
+import { PptxImportError } from "@ptica/ooxml";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { NS } from "./xml.ts";
 
 const SLIDE = "ppt/slides/slide1.xml";
 const MASTER = "ppt/slideMasters/slideMaster1.xml";
 const LAYOUT = "ppt/slideLayouts/slideLayout1.xml";
 
-function fixture(shapes: string, change: (parts: Map<string, string | Uint8Array>) => void = () => {}) {
+async function fixture(shapes: string, change: (parts: Map<string, string | Uint8Array>) => void = () => {}) {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   parts.set(SLIDE, `<p:sld xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:sld>`);
   change(parts);
   return zipSync(Object.fromEntries([...parts].map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
@@ -26,8 +27,8 @@ const brokenConnector = (id: number) =>
 
 const named = (elements: SlideElement[], name: string) => elements.find((el) => el.name === name)!;
 
-it("names the connector whose target is missing, not the element converted after it", () => {
-  const { deck, diagnostics } = importPptx(fixture(rect(2) + brokenConnector(3) + rect(4, 3000000)));
+it("names the connector whose target is missing, not the element converted after it", async () => {
+  const { deck, diagnostics } = importPptx(await fixture(rect(2) + brokenConnector(3) + rect(4, 3000000)));
   expect(diagnostics).toEqual([
     expect.objectContaining({
       code: "unresolved-connection",
@@ -37,9 +38,9 @@ it("names the connector whose target is missing, not the element converted after
   ]);
 });
 
-it("names a grouped connector after the later children of its group", () => {
+it("names a grouped connector after the later children of its group", async () => {
   const group = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="5" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="4000000" cy="1000000"/></a:xfrm></p:grpSpPr>${rect(6)}${brokenConnector(7)}${rect(8, 3000000)}</p:grpSp>`;
-  const { deck, diagnostics } = importPptx(fixture(group + rect(9)));
+  const { deck, diagnostics } = importPptx(await fixture(group + rect(9)));
   const children = deck.slides[0]!.elements[0]!.type === "group" ? deck.slides[0]!.elements[0]!.children : [];
   expect(diagnostics).toEqual([
     expect.objectContaining({
@@ -50,8 +51,8 @@ it("names a grouped connector after the later children of its group", () => {
   ]);
 });
 
-it("reports an inherited background on each part that resolves it, without an element", () => {
-  const bytes = fixture(rect(2), (parts) => {
+it("reports an inherited background on each part that resolves it, without an element", async () => {
+  const bytes = await fixture(rect(2), (parts) => {
     const master = parts.get(MASTER) as string;
     parts.set(
       MASTER,
@@ -69,17 +70,17 @@ it("reports an inherited background on each part that resolves it, without an el
   ]);
 });
 
-it("names the slide of a slide part that falls back from an XML extension", () => {
+it("names the slide of a slide part that falls back from an XML extension", async () => {
   const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const content = `<mc:AlternateContent xmlns:mc="${mc}"><mc:Choice xmlns:x="urn:example:unknown" Requires="x">${rect(2)}</mc:Choice><mc:Fallback>${rect(3)}</mc:Fallback></mc:AlternateContent>`;
-  const { diagnostics } = importPptx(fixture(content + rect(4, 3000000)));
+  const { diagnostics } = importPptx(await fixture(content + rect(4, 3000000)));
   expect(diagnostics).toEqual([expect.objectContaining({ code: "alternate-content-fallback", source: { part: SLIDE, slideNumber: 1 } })]);
 });
 
-it("keeps diagnostics with the same code but different messages apart", () => {
+it("keeps diagnostics with the same code but different messages apart", async () => {
   const effects = (id: number) =>
     `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(0)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:effectLst><a:innerShdw blurRad="0" dist="0" dir="0"><a:srgbClr val="000000"/></a:innerShdw></a:effectLst><a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d></p:spPr></p:sp>`;
-  const { diagnostics } = importPptx(fixture(effects(2) + effects(3)));
+  const { diagnostics } = importPptx(await fixture(effects(2) + effects(3)));
   expect(diagnostics.map(({ code, message, count }) => ({ code, message, count }))).toEqual([
     { code: "unsupported-effects", message: "Omitted effects such as inner shadows and transformed shadows.", count: 2 },
     { code: "unsupported-effects", message: "Omitted 3-D effects.", count: 2 },
@@ -89,9 +90,9 @@ it("keeps diagnostics with the same code but different messages apart", () => {
 it.each([
   ["a frame", '<a:off x="0.5" y="0"/>', ""],
   ["a color", '<a:off x="0" y="0"/>', '<a:solidFill><a:srgbClr val="FF0000"><a:lumMod val="half"/></a:srgbClr></a:solidFill>'],
-])("names the master part for an invalid value in %s of a master element", (_, offset, fill) => {
+])("names the master part for an invalid value in %s of a master element", async (_, offset, fill) => {
   const shape = `<p:sp><p:nvSpPr><p:cNvPr id="90" name="Broken"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>${offset}<a:ext cx="1000000" cy="1000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}</p:spPr></p:sp>`;
-  const bytes = fixture(rect(2), (parts) => {
+  const bytes = await fixture(rect(2), (parts) => {
     const master = parts.get(MASTER) as string;
     parts.set(MASTER, master.replace("</p:spTree>", `${shape}</p:spTree>`));
   });

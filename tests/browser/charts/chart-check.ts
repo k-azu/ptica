@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isChartElement } from "@ptica/extension-chart";
 import { strFromU8, unzipSync } from "fflate";
 import { loadDocument } from "../../../packages/document/src/index.ts";
-import { importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { importPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, panelField, revealEditorControl } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { loadDocument } from "@ptica/extension-office/document";
 import type { Deck, Slide } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { ToolError } from "@ptica/host-tools";
 import { strFromU8, unzipSync } from "fflate";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { exportPptx, loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { parseDeck, testApi } from "./scenario-document.ts";
 import { editorFrame, until } from "./wait.ts";
@@ -221,7 +220,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     assert.equal(Buffer.from(images[element.vectorAssetId]!).toString(), svg);
     assert.deepEqual([...images[element.assetId]!.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   }
-  const exported = exportPptx(deck, { resolveAsset: (asset) => images[asset.id]! });
+  const exported = await exportPptx(deck, { resolveAsset: (asset) => images[asset.id]! });
   assert.equal(exported.diagnostics.filter((d) => d.severity === "error").length, 0);
   const parts = unzipSync(exported.data);
   assert.match(strFromU8(parts["ppt/slides/slide1.xml"]!), /svgBlip/u);

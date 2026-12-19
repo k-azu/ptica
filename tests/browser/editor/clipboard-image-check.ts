@@ -12,7 +12,7 @@ import {
   createTextBox,
   createTextRun,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -65,7 +65,7 @@ test("clipboard-image-check", async ({ context }) => {
   assert.ok(
     text.type === "shape" && text.text!.paragraphs[0]!.inlines[0]!.type === "text" && text.text!.paragraphs[0]!.inlines[0]!.text === "本文",
   );
-  const pptx = exportPptx(saved.deck, { resolveAsset: (asset) => saved.images[asset.id]! }).data;
+  const pptx = (await exportPptx(saved.deck, { resolveAsset: (asset) => saved.images[asset.id]! })).data;
   assert.ok(Object.keys(unzipSync(pptx)).some((name) => name.startsWith("ppt/media/")));
   await page.evaluate(async (data) => window.playground.open(new Uint8Array(data)), data);
   await page.evaluate(async () => {

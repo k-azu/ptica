@@ -1,13 +1,13 @@
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { chartDeck } from "../examples/chart-deck.ts";
 import { CHART_STYLE } from "./chart.ts";
 
-it("グラフのデータキャッシュと編集用ワークブックを決定的に出力する", () => {
+it("グラフのデータキャッシュと編集用ワークブックを決定的に出力する", async () => {
   const deck = chartDeck(),
-    first = exportPptx(deck),
-    second = exportPptx(deck);
+    first = await exportPptx(deck),
+    second = await exportPptx(deck);
   expect(first.data).toEqual(second.data);
   const files = unzipSync(first.data);
   expect(strFromU8(files["ppt/charts/chart1.xml"]!)).toContain("<c:barChart>");
@@ -20,8 +20,8 @@ it("グラフのデータキャッシュと編集用ワークブックを決定�
   expect(first.diagnostics.filter((d) => d.code === "chart-layout-approximation")).toHaveLength(3);
 });
 
-it("PowerPointの既定値に頼らず、描画と同じ文字の大きさ・色・線と負の値の塗りを明示する", () => {
-  const files = unzipSync(exportPptx(chartDeck()).data);
+it("PowerPointの既定値に頼らず、描画と同じ文字の大きさ・色・線と負の値の塗りを明示する", async () => {
+  const files = unzipSync((await exportPptx(chartDeck())).data);
   const bar = strFromU8(files["ppt/charts/chart1.xml"]!),
     line = strFromU8(files["ppt/charts/chart2.xml"]!);
   // 負の値の棒は、指定がないとPowerPointが白抜きで描く。

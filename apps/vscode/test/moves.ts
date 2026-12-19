@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { chmod } from "node:fs/promises";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 import { sleep, until, untilEqual } from "./wait.ts";
 
@@ -44,7 +44,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   deck.assets.push({ id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 });
   deck.slides.push(createSlide("slide-1", [createImage("picture", "photo", createFrame(0, 0, 1000000, 1000000))]));
   await vscode.workspace.fs.createDirectory(folder);
-  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, { photo: png }));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, { photo: png }));
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
   const doc = await open(uri);
   edit(doc, "Unsaved before the folder is renamed");
@@ -89,7 +89,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   const external = structuredClone((await onDisk(alone)).deck);
   external.slides[0]!.notes = "Changed on disk";
   const reloads = moved.reloads;
-  await vscode.workspace.fs.writeFile(alone, saveDocument(external, { photo: png }));
+  await vscode.workspace.fs.writeFile(alone, officeSdk.saveDocument(external, { photo: png }));
   await moved.reloaded(reloads);
   assert.equal(notes(moved), "Unsaved over a change on disk");
   const errors = api.errors().length;
@@ -118,7 +118,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     const again = structuredClone((await onDisk(conflict)).deck);
     again.slides[0]!.notes = "Changed on disk again";
     const beforeChange = carried.reloads;
-    await vscode.workspace.fs.writeFile(conflict, saveDocument(again, { photo: png }));
+    await vscode.workspace.fs.writeFile(conflict, officeSdk.saveDocument(again, { photo: png }));
     await carried.reloaded(beforeChange);
     const locked = vscode.Uri.joinPath(root, "locked");
     await vscode.workspace.fs.createDirectory(locked);
@@ -134,7 +134,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     await until(() => tabDirty(conflict), "VS Code shows the document as unsaved after its rename failed");
     const own = structuredClone(again);
     own.slides[0]!.notes = "Its own content";
-    await vscode.workspace.fs.writeFile(later, saveDocument(own, { photo: png }));
+    await vscode.workspace.fs.writeFile(later, officeSdk.saveDocument(own, { photo: png }));
     await vscode.commands.executeCommand("vscode.openWith", later, "ptica.archive");
     const opened = await open(later);
     assert.equal(notes(opened), "Its own content", "a file that appears at the new path later opens with its own content");

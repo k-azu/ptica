@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { loadDocument } from "../../packages/document/src/index.ts";
-import { importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { importPptx } from "../fixtures/office-sdk.ts";
 import { fontEnvironment, fontEvidence, hash } from "../visual/environment.ts";
 import { sourceInventory } from "../visual/source-inventory.ts";
 import { verifyPublishedImport, verifyRoundTrip } from "./conversion-check.ts";
@@ -100,7 +100,7 @@ for (const entry of entries) {
     result.content = verifyPublishedImport(entry.id, entry.slides, bytes, imported);
     if (entry.contract) {
       stage = "edit-round-trip";
-      verifyRoundTrip({ id: entry.id, ...entry.contract }, bytes);
+      await verifyRoundTrip({ id: entry.id, ...entry.contract }, bytes);
     }
     if (comparison === "import") {
       result.completed = true;

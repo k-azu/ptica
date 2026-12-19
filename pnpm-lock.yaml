@@ -53,6 +53,9 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:packages/llm-tools
+      '@ptica/ooxml':
+        specifier: workspace:*
+        version: link:packages/ooxml
       '@ptica/renderer':
         specifier: workspace:*
         version: link:packages/renderer

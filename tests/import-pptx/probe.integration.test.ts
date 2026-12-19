@@ -43,8 +43,8 @@ describe("Source XML inventory", () => {
   });
 });
 
-it("Counts source XML content without expanding media", () => {
-  const data = generate({ slides: 2, media: "unique", table: true });
+it("Counts source XML content without expanding media", async () => {
+  const data = await generate({ slides: 2, media: "unique", table: true });
   expect(sourceInventory(data)).toMatchObject({ slides: 2, shapes: 60, pictures: 2, cells: 100, runs: 280 });
   expect(Object.keys(extract(data)).some((path) => path.includes("/media/"))).toBe(false);
 });
@@ -60,11 +60,11 @@ it("圧縮サイズ・宣言展開サイズ・部品サイズ・ファイル数�
 it("固定したmanifestの資料に改変があれば拒否し、内容の欠落も検出する", async () => {
   const fixtures = await manifest();
   expect(() => verifyBytes(fixtures[0]!, new Uint8Array([1]))).toThrow(/SHA-256/);
-  const inventory = sourceInventory(generate({ slides: 1, media: "shared", table: false }));
+  const inventory = sourceInventory(await generate({ slides: 1, media: "shared", table: false }));
   expect(() => verifyInventory({ ...fixtures[0]!, expected: { slides: 2 } }, inventory)).toThrow(/slides/);
 });
 
-it("合成資料の生成を再現できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
+it("合成資料の生成を再現できる", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const config = { slides: 1, media: "shared", table: false } as const;
-  expect(generate(config)).toEqual(generate(config));
+  expect(await generate(config)).toEqual(await generate(config));
 });

@@ -12,7 +12,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { importPptx, PptxImportError } from "../../packages/extension-office/src/pptx.ts";
+import { PptxImportError } from "@ptica/ooxml";
+import { importPptx } from "../fixtures/office-sdk.ts";
 import { compareCorpus, type Outcome } from "./corpus-baseline.ts";
 import { readAsset } from "./external.ts";
 import { hash, ROOT } from "./fixtures.ts";

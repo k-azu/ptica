@@ -1,8 +1,9 @@
 import { chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide, type Deck, Editor } from "@ptica/extension-office/model";
-import { exportPptx, importPptx, type PptxGraphicFrameReader, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
+import type { PptxGraphicFrameReader, PptxGraphicFrameWriter } from "@ptica/ooxml";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { tableDeck } from "../../examples/table-deck.ts";
 import { writePptx } from "../export.ts";
 import { type ImportOptions, readPptx } from "./convert.ts";
@@ -60,7 +61,7 @@ const writer: PptxGraphicFrameWriter = {
 const deck = createEmptyDeck();
 const sourceFrame = createFrame(450000, 700000, 2500000, 1700000);
 deck.slides.push(createSlide("s", [createChart("sales", sourceFrame, chartFromTsv("項目\t件数\nA\t2\nB\t5", "bar", "件数"))]));
-const bytes = exportPptx(deck).data;
+const bytes = (await exportPptx(deck)).data;
 it("棒グラフを登録拡張として読み、Editorで移動して元の系列・編集用ブックを書き戻す", () => {
   const input = importWith(bytes, [reader]);
   const element = input.deck.slides[0]!.elements[0]!;
@@ -119,8 +120,8 @@ it("独自のURIを登録して本文と診断を読み、未登録なら代替�
   expect(result.deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: "example:caption", data: { items: ["集計"] } });
   expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "caption-style", action: "omitted" }));
 });
-it("表もURIから選択し、辞退時は標準の結合範囲・行高とセル数上限を保つ", () => {
-  const input = exportPptx(tableDeck()).data;
+it("表もURIから選択し、辞退時は標準の結合範囲・行高とセル数上限を保つ", async () => {
+  const input = (await exportPptx(tableDeck())).data;
   const uri = "http://schemas.openxmlformats.org/drawingml/2006/table";
   const tableReader: PptxGraphicFrameReader = {
     ...reader,

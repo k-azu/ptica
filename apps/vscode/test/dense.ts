@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,6 +11,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
@@ -41,7 +41,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
       ),
     );
   const uri = vscode.Uri.joinPath(root, `slides/${name}-input.ptica`);
-  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
   const call = (name: string) => bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString() } });
   const start = performance.now();
   await call("open_document");

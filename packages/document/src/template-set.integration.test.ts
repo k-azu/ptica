@@ -1,7 +1,7 @@
 import { createEmptyDeck, createFrame, createImage, createSlide, createTemplateSet } from "@ptica/core";
-import { storeOfficeDocument } from "@ptica/extension-office/document";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { loadDocument, loadTemplateSet, saveDocument, saveTemplateSet } from "./index.ts";
 
 function sample() {
@@ -13,7 +13,7 @@ function sample() {
     { slideId: "body", name: "画像" },
   ]);
   return {
-    template: { ...template, deck: storeOfficeDocument(template.deck) },
+    template: { ...template, deck: officeSdk.storeDocument(template.deck) },
     images: { image: new Uint8Array([137, 80, 78, 71]) },
   };
 }

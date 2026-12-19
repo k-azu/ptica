@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
 import type { CancellationToken, Uri } from "vscode";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import {
   checkFileSize,
   encodeArchive,
@@ -18,7 +18,7 @@ async function setup() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const path = uri("/document.ptica");
-  const bytes = saveDocument(deck, {});
+  const bytes = officeSdk.saveDocument(deck, {});
   const files = new Map([[path.toString(), bytes]]);
   const storage = {
     read: vi.fn(async (key: Uri) => {
@@ -41,7 +41,7 @@ async function setup() {
   doc.onEdit = (edit, joined) => (joined ? merged : edits).push(edit);
   const changed = (notes: string) => ({ ...doc.data.deck, slides: doc.data.deck.slides.map((s) => ({ ...s, notes })) });
   /** The file as another program writes it. */
-  const writeOutside = (notes: string) => files.set(path.toString(), saveDocument(changed(notes), {}));
+  const writeOutside = (notes: string) => files.set(path.toString(), officeSdk.saveDocument(changed(notes), {}));
   const onDisk = (file = path) => loadDocument(files.get(file.toString())!).deck.slides[0]!.notes;
   /** The unsaved edits of a backup, as the editor reads them from the ID that VS Code passes back. */
   const fromBackup = (id: string): Unsaved => {

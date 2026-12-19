@@ -5,8 +5,8 @@ import { parseArgs } from "node:util";
 import type { Page } from "playwright";
 import { PNG } from "pngjs";
 import type { Deck } from "../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
 import type { MeasuredTextBox } from "../../packages/renderer/src/engine.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 import type { TextAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";
 import {
@@ -124,19 +124,19 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     powerpoint?: string;
   }
 
-  function powerPointReference(mod: DeckModule, reference: PowerPointReference): Reference {
+  async function powerPointReference(mod: DeckModule, reference: PowerPointReference): Promise<Reference> {
     // 別の資料・別の版の出力と比べないよう、同じPPTXから出力したことを確かめる。
-    const pptx = mod.originalPptx?.sha256 ?? hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data);
+    const pptx = mod.originalPptx?.sha256 ?? hash((await exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! })).data);
     if (reference.pptxSha256 !== pptx) throw new Error("PowerPointの出力と比較するPPTXが異なります。出力し直してください");
     const expected = [WIDTH, Math.round((WIDTH * mod.deck.slideSize.cy) / mod.deck.slideSize.cx)];
     assertSameSize([reference.width, reference.height], expected, "PowerPointのPNGの寸法");
     return { pdf: readFileSync(reference.pdf), pngs: reference.pngs, powerpoint: reference.powerpoint };
   }
 
-  function loadReference(mod: DeckModule, path: string): Reference {
+  async function loadReference(mod: DeckModule, path: string): Promise<Reference> {
     const directory = statSync(path).isDirectory();
     checkReferenceFormat(policy, directory);
-    return directory ? powerPointReference(mod, readPowerPointReference(resolve(path))) : { pdf: readFileSync(path) };
+    return directory ? await powerPointReference(mod, readPowerPointReference(resolve(path))) : { pdf: readFileSync(path) };
   }
 
   function pixelDiff(a: string, b: string, out: string) {
@@ -359,7 +359,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       webPdfSha256: hash(webPdf),
       deckSha256: hash(JSON.stringify(mod.deck)),
       pptxOrigin: mod.originalPptx ? "import-source" : "ptica-export",
-      pptxSha256: mod.originalPptx?.sha256 ?? hash(exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! }).data),
+      pptxSha256: mod.originalPptx?.sha256 ?? hash((await exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! })).data),
       node: process.version,
       platform: process.platform,
       chromium: page.context().browser()?.version(),
@@ -398,7 +398,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
 
   if (command === "pptx") {
     const out = rest[0] ?? `out/${basename(deckPath, ".ts")}.pptx`;
-    const { data, diagnostics } = exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
+    const { data, diagnostics } = await exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
     for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`);
     mkdirSync(resolve(out, ".."), { recursive: true });
     writeFileSync(out, data);
@@ -412,20 +412,20 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       const { pngs } = await renderOurs(page, mod, outDir);
       console.log(`wrote ${pngs.length} slides to ${outDir}`);
     } else if (command === "compare") {
-      await compare(mod, () => loadReference(mod, rest[0]!), outDir, page, limits);
+      await compare(mod, async () => await loadReference(mod, rest[0]!), outDir, page, limits);
     } else if (command === "powerpoint") {
       const pptx = mod.originalPptx?.path ?? resolve(outDir, "deck.pptx");
       if (mod.originalPptx) {
         if (hash(readFileSync(pptx)) !== mod.originalPptx.sha256) throw new Error("The original PPTX changed after import.");
       } else {
-        const { data, diagnostics } = exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
+        const { data, diagnostics } = await exportPptx(mod.deck, { resolveAsset: (a) => mod.images[a.id]! });
         for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`);
         writeFileSync(pptx, data);
       }
       // 前回の出力と混ざらないよう、PowerPointの出力先は毎回作り直す。
       const directory = resolve(outDir, "powerpoint");
       rmSync(directory, { recursive: true, force: true });
-      await compare(mod, () => powerPointReference(mod, exportPowerPoint(pptx, directory, WIDTH)), outDir, page, limits);
+      await compare(mod, async () => await powerPointReference(mod, exportPowerPoint(pptx, directory, WIDTH)), outDir, page, limits);
     } else if (command === "self-test") {
       // 自分の描画を Chromium で PDF にし、それを参照として比べる。比較の仕組み自体の確認用。
       await renderOurs(page, mod, outDir);

@@ -1,5 +1,5 @@
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 
 const xfrm = (cx: number, cy: number) =>
@@ -12,10 +12,10 @@ const font = '<a:latin typeface="Meiryo"/><a:ea typeface="Meiryo"/>';
 const frame = (y: number, cy: number) => `<a:xfrm><a:off x="200000" y="${y}"/><a:ext cx="3600000" cy="${cy}"/></a:xfrm>`;
 
 /** 座標倍率と文字・線の保存値を独立に指定し、二重拡縮を検出する資料。 */
-export function groupTextCase(slideCount = 6): Uint8Array {
+export async function groupTextCase(slideCount = 6): Promise<Uint8Array> {
   const deck = createEmptyDeck();
   for (let i = 0; i < slideCount; i++) deck.slides.push(createSlide(`s${i}`));
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   for (let i = 0; i < slideCount; i++) {
     const variant = i % 6;
     const [cx, cy] =

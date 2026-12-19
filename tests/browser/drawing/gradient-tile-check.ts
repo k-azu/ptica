@@ -10,8 +10,8 @@ import {
   type Fill,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -100,7 +100,7 @@ test("gradient-tile-check", async ({ page }) => {
   assert.equal(((changed.slides[0]!.elements[0] as ShapeElement).fill as typeof fill).tileRect!.right, -50000);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  const exported = exportPptx(changed),
+  const exported = await exportPptx(changed),
     back = importPptx(exported.data);
   assert.deepEqual(exported.diagnostics, []);
   assert.deepEqual(back.diagnostics, []);

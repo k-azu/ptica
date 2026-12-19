@@ -9,9 +9,9 @@ import {
   type SlideElement,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 import { readChart } from "./chart.ts";
 import { ImportDiagnostics } from "./diagnostics.ts";
 import { importLimits } from "./limits.ts";
@@ -23,15 +23,15 @@ function zipMap(parts: Map<string, string | Uint8Array>): Uint8Array {
 
 const loneSurrogate = (text: string) => /[\uD800-\uDFFF]/.test(text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ""));
 
-function baseParts(): Map<string, string | Uint8Array> {
+async function baseParts(): Promise<Map<string, string | Uint8Array>> {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("box", "rect", createFrame(0, 0, 2000000, 1000000))]));
-  return exportPptxParts(deck).data;
+  return (await exportPptxParts(deck)).data;
 }
 
 describe("PPTX importer hardening and graceful degradation", () => {
-  it("applies group scaling and translation before limiting child coordinates", () => {
-    const parts = baseParts();
+  it("applies group scaling and translation before limiting child coordinates", async () => {
+    const parts = await baseParts();
     const path = "ppt/slides/slide1.xml";
     const xml = parts.get(path) as string;
     parts.set(
@@ -54,8 +54,8 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(result.diagnostics.some((d) => d.code === "invalid-frame")).toBe(false);
   });
 
-  it("clamps negative frame extents, negative shadow values, line width, gradient stop positions, and invalid tile attributes", () => {
-    const parts = baseParts();
+  it("clamps negative frame extents, negative shadow values, line width, gradient stop positions, and invalid tile attributes", async () => {
+    const parts = await baseParts();
     let slide = String(parts.get("ppt/slides/slide1.xml"));
     slide = slide.replace(/cx="2000000" cy="1000000"/, 'cx="-500" cy="-100"');
     slide = slide.replace(
@@ -79,7 +79,7 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(imported.diagnostics.length).toBeGreaterThan(0);
   });
 
-  it("clamps out-of-range text attributes and rejects unknown blipFill tile alignment/flip", () => {
+  it("clamps out-of-range text attributes and rejects unknown blipFill tile alignment/flip", async () => {
     const png = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f,
       0x15, 0xc4, 0x89,
@@ -146,7 +146,7 @@ describe("PPTX importer hardening and graceful degradation", () => {
         }),
       ]),
     );
-    const parts = exportPptxParts(deck, { resolveAsset: () => png }).data;
+    const parts = (await exportPptxParts(deck, { resolveAsset: () => png })).data;
     let slide = String(parts.get("ppt/slides/slide1.xml"));
     slide = slide.replace(/algn="tl"/, 'algn="invalid"').replace(/flip="none"/, 'flip="bogus"');
     slide = slide
@@ -164,8 +164,8 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(shape.text!.paragraphs[0]!.inlines[0]!.style.size).toBe(100);
   });
 
-  it("degrades malformed custom geometry gracefully to a rectangle instead of failing import", () => {
-    const parts = baseParts();
+  it("degrades malformed custom geometry gracefully to a rectangle instead of failing import", async () => {
+    const parts = await baseParts();
     const badCustom =
       '<a:custGeom><a:avLst/><a:gdLst/><a:ahLst><a:ahXY/></a:ahLst><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="100" h="100" unknownAttr="1"><a:moveTo><a:pt x="0"/></a:moveTo></a:path></a:pathLst></a:custGeom>';
     parts.set(
@@ -179,9 +179,9 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(imported.diagnostics.some((d) => d.code === "unsupported-geometry")).toBe(true);
   });
 
-  it("shortens a long element name and description by code points without splitting surrogate pairs", () => {
+  it("shortens a long element name and description by code points without splitting surrogate pairs", async () => {
     // OOXML sets no length on cNvPr name and descr, and alternative text can be long.
-    const parts = baseParts();
+    const parts = await baseParts();
     const longEmoji = "😀".repeat(300);
     const description = `a${"😀".repeat(5000)}`;
     parts.set(
@@ -227,8 +227,8 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(loneSurrogate(parsed!.categories[0]!) || loneSurrogate(parsed!.series[0]!.name)).toBe(false);
   });
 
-  it("imports a slide whose values are all out of range", () => {
-    const parts = baseParts();
+  it("imports a slide whose values are all out of range", async () => {
+    const parts = await baseParts();
     const slide = String(parts.get("ppt/slides/slide1.xml")).replace(
       /<p:sp>.*?<\/p:sp>/s,
       '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Extreme"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' +
@@ -245,12 +245,12 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(imported.diagnostics.some((d) => d.code === "invalid-frame")).toBe(true);
   });
 
-  it("imports again what it exported for groups nested 100 levels deep", () => {
+  it("imports again what it exported for groups nested 100 levels deep", async () => {
     let element: SlideElement = createShape("leaf", "rect", createFrame(0, 0, 1000000, 1000000));
     for (let i = 0; i < 100; i++) element = createGroup(`g${i}`, [element]);
     const deck = createEmptyDeck();
     deck.slides.push(createSlide("s", [element]));
-    const imported = importPptx(exportPptx(deck).data);
+    const imported = importPptx((await exportPptx(deck)).data);
     let depth = 0;
     for (let el = imported.deck.slides[0]!.elements[0]; el?.type === "group"; el = el.children[0]) depth++;
     expect(depth).toBe(100);

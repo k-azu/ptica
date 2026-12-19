@@ -10,8 +10,8 @@ import {
   points,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -84,7 +84,7 @@ test("shape-adjustments-check", async ({ context }) => {
   });
   assert.deepEqual(await state(), saved);
   mkdirSync("out", { recursive: true });
-  const pptx = exportPptx(saved);
+  const pptx = await exportPptx(saved);
   assert.deepEqual(pptx.diagnostics, []);
   writeFileSync("out/shape-adjustments.pptx", pptx.data);
   const imported = importPptx(pptx.data);

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it, vi } from "vitest";
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 import { catalog, readAsset, selectExternal } from "./external.ts";
 import { hash } from "./fixtures.ts";
 import { publicPairPages, selectPublicPairPages } from "./public-pairs.ts";
@@ -15,17 +15,17 @@ import { publicPairPages, selectPublicPairPages } from "./public-pairs.ts";
 // It takes over a second in a full run, so give it room under concurrent load.
 const HEAVY_TEST_TIMEOUT = 15_000;
 
-function fixture(show: string) {
+async function fixture(show: string) {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("one"), createSlide("hidden"), createSlide("three")];
-  const files = unzipSync(exportPptx(deck).data);
+  const files = unzipSync((await exportPptx(deck)).data);
   const path = "ppt/slides/slide2.xml";
   files[path] = strToU8(strFromU8(files[path]!).replace("<p:sld ", `<p:sld show="${show}" `));
   return { deck, bytes: zipSync(files) };
 }
 
-it.each(["0", "false"])("show=%sのスライドだけを除き、原本のページ順序を固定する", (show) => {
-  const { deck, bytes } = fixture(show);
+it.each(["0", "false"])("show=%sのスライドだけを除き、原本のページ順序を固定する", async (show) => {
+  const { deck, bytes } = await fixture(show);
   const pages = publicPairPages(bytes, { slides: 3, hiddenSlides: [2], pages: 2 });
   expect(pages).toEqual([1, 3]);
   const selected = selectPublicPairPages(deck, pages);
@@ -34,8 +34,8 @@ it.each(["0", "false"])("show=%sのスライドだけを除き、原本のペー
   expect(deck.slides).toHaveLength(3);
 });
 
-it("枚数や非表示位置が変わった資料を同じ参照へ割り当てない", () => {
-  const { bytes } = fixture("0");
+it("枚数や非表示位置が変わった資料を同じ参照へ割り当てない", async () => {
+  const { bytes } = await fixture("0");
   for (const record of [
     { slides: 4, hiddenSlides: [2], pages: 3 },
     { slides: 3, hiddenSlides: [1], pages: 2 },

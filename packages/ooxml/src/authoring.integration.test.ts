@@ -1,8 +1,8 @@
 import { type ChartElement, isChartElement } from "@ptica/extension-chart";
 import { type ImageElement, type ShapeElement, validateDeck } from "@ptica/extension-office/model";
-import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { exportPptx, importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { authoringDeck, authoringImages, CHART_OPTIONS } from "../examples/authoring-deck.ts";
 
 // Exports the authoring sample twice to compare the bytes.
@@ -10,33 +10,33 @@ import { authoringDeck, authoringImages, CHART_OPTIONS } from "../examples/autho
 const HEAVY_TEST_TIMEOUT = 15_000;
 
 const resolveAsset = (asset: { id: string }) => authoringImages[asset.id]!;
-const roundTrip = () => {
+const roundTrip = async () => {
   const deck = authoringDeck();
-  const data = exportPptx(deck, { resolveAsset }).data;
+  const data = (await exportPptx(deck, { resolveAsset })).data;
   return { deck, data, imported: importPptx(data) };
 };
 const xml = (data: Uint8Array, path: string) => strFromU8(unzipSync(data)[path]!);
-const secondRoundTrip = () => {
-  const { imported } = roundTrip();
-  const again = exportPptx(imported.deck, { resolveAsset: (asset) => imported.images[asset.id]! });
+const secondRoundTrip = async () => {
+  const { imported } = await roundTrip();
+  const again = await exportPptx(imported.deck, { resolveAsset: (asset) => imported.images[asset.id]! });
   return { imported, reimported: importPptx(again.data) };
 };
 
 describe("資料作成の機能の入出力", () => {
-  it("同じ入力から同じバイト列を出す", { timeout: HEAVY_TEST_TIMEOUT }, () => {
+  it("同じ入力から同じバイト列を出す", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
     const deck = authoringDeck();
     expect(validateDeck(deck).filter((d) => d.severity === "error")).toEqual([]);
-    expect(exportPptx(deck, { resolveAsset }).data).toEqual(exportPptx(deck, { resolveAsset }).data);
+    expect((await exportPptx(deck, { resolveAsset })).data).toEqual((await exportPptx(deck, { resolveAsset })).data);
   });
 
-  it.each(CHART_OPTIONS.map(([name], i) => [name, i] as const))("グラフの指定が往復する: %s", (_, i) => {
-    const { deck, imported } = roundTrip();
+  it.each(CHART_OPTIONS.map(([name], i) => [name, i] as const))("グラフの指定が往復する: %s", async (_, i) => {
+    const { deck, imported } = await roundTrip();
     const chart = (d: typeof deck) => (d.slides[i]!.elements.find((el) => isChartElement(el)) as ChartElement).data;
     expect(chart(imported.deck)).toEqual(chart(deck));
   });
 
-  it("データラベルは種類ごとのXSDの順序で書き、積み上げの棒に外側を書かない", () => {
-    const { data } = roundTrip();
+  it("データラベルは種類ごとのXSDの順序で書き、積み上げの棒に外側を書かない", async () => {
+    const { data } = await roundTrip();
     const bar = xml(data, "ppt/charts/chart1.xml");
     expect(bar).toMatch(/<\/c:ser><c:dLbls>.*<c:dLblPos val="outEnd"\/>.*<\/c:dLbls><c:gapWidth/);
     expect(bar).toContain('<c:max val="3000"/><c:min val="0"/>');
@@ -46,8 +46,8 @@ describe("資料作成の機能の入出力", () => {
     expect(xml(data, "ppt/charts/chart5.xml")).not.toContain("<c:dLblPos");
   });
 
-  it("非表示スライドを show=0 で往復する", () => {
-    const { deck, data, imported } = roundTrip();
+  it("非表示スライドを show=0 で往復する", async () => {
+    const { deck, data, imported } = await roundTrip();
     const index = deck.slides.findIndex((s) => s.id === "hidden");
     expect(xml(data, `ppt/slides/slide${index + 1}.xml`)).toContain('show="0"');
     expect(imported.deck.slides[index]!.hidden).toBe(true);
@@ -55,8 +55,8 @@ describe("資料作成の機能の入出力", () => {
     expect(imported.diagnostics.map((d) => d.code)).not.toContain("hidden-slide");
   });
 
-  it("フッターと日付を入力枠とフィールドで往復し、原本にも枠を置く", () => {
-    const { data, imported } = roundTrip();
+  it("フッターと日付を入力枠とフィールドで往復し、原本にも枠を置く", async () => {
+    const { data, imported } = await roundTrip();
     const slide = xml(data, "ppt/slides/slide1.xml");
     expect(slide).toContain('<p:ph type="ftr" sz="quarter" idx="11"/>');
     expect(slide).toContain('<p:ph type="dt" sz="half" idx="10"/>');
@@ -76,8 +76,8 @@ describe("資料作成の機能の入出力", () => {
     expect(imported.diagnostics.map((d) => d.code)).not.toContain("field-as-text");
   });
 
-  it("画像の塗り・切り抜き・SVGを往復する", () => {
-    const { deck, data, imported } = roundTrip();
+  it("画像の塗り・切り抜き・SVGを往復する", async () => {
+    const { deck, data, imported } = await roundTrip();
     const index = deck.slides.findIndex((s) => s.id === "images");
     const part = xml(data, `ppt/slides/slide${index + 1}.xml`);
     expect(part).toContain('<a:prstGeom prst="heart">');
@@ -97,8 +97,8 @@ describe("資料作成の機能の入出力", () => {
     expect(validateDeck(imported.deck).filter((d) => d.severity === "error")).toEqual([]);
   });
 
-  it("exports the imported document again and imports the same document", () => {
-    const { imported, reimported } = secondRoundTrip();
+  it("exports the imported document again and imports the same document", async () => {
+    const { imported, reimported } = await secondRoundTrip();
     expect(reimported.deck).toEqual(imported.deck);
     expect(reimported.images).toEqual(imported.images);
     expect(reimported.diagnostics).toEqual(imported.diagnostics);

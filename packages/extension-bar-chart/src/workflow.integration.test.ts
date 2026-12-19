@@ -1,11 +1,10 @@
 import { officeExtension } from "@ptica/extension-office";
 import { Editor } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { importPptx } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { BAR_CHART_ID, barChartExtension } from "./index.ts";
 
 const frame = createFrame(500000, 700000, 4000000, 2800000);
@@ -37,7 +36,7 @@ it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存�
   expect(editor.deck).toEqual(initial);
   expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(revised);
-  const saved = loadDocument(saveDocument(revised, {})).deck;
+  const saved = loadDocument(officeSdk.saveDocument(revised, {})).deck;
   const sdk = createSlideSdk(officeExtension, barChartExtension);
   const { data } = await sdk.exportPptx(sdk.storeDocument(saved));
   expect(data).toEqual((await sdk.exportPptx(sdk.storeDocument(saved))).data);

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +10,8 @@ import {
   createTextBox,
   points,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, exportPptxParts, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -135,16 +135,16 @@ test("bullet-check", async ({ context }) => {
     ["char", "none"],
   );
   assert.equal(getTextBody(result, "table", table.cells[1]!.id).paragraphs[0]!.bullet.kind, "none");
-  const saved = saveDocument(result, {});
+  const saved = officeSdk.saveDocument(result, {});
   assert.deepEqual(loadDocument(saved).deck, result);
-  const { data: parts } = exportPptxParts(result);
+  const { data: parts } = await exportPptxParts(result);
   const xml = String(parts.get("ppt/slides/slide1.xml"));
   assert.match(xml, /<a:buAutoNum[^>]+type="arabicPeriod"/);
   assert.match(xml, /<a:buChar[^>]+char="•"/);
   assert.match(xml, /<a:pPr[^>]+lvl="1"/);
   assert.match(xml, /日本語/);
   mkdirSync("out", { recursive: true });
-  const pptx = exportPptx(result).data;
+  const pptx = (await exportPptx(result)).data;
   const imported = importPptx(pptx).deck.slides[0]!.elements[0]!;
   assert.equal(imported.type, "shape");
   if (imported.type === "shape") {

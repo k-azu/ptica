@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { tableCellFrame } from "../../../packages/core/src/index.ts";
 import type { TableElement } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -17,7 +17,7 @@ test("table-check", async ({ context }) => {
   // 表の操作・結合セルのDOM座標・IME入力・文書保存・PPTX出力を実ブラウザで検証する。
 
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/tables.pptx", exportPptx(deck).data);
+  writeFileSync("out/tables.pptx", (await exportPptx(deck)).data);
   const url = serverURL("table");
 
   const page = await context.newPage();
@@ -82,7 +82,7 @@ test("table-check", async ({ context }) => {
   assert.deepEqual(await state(), initialTable, "空セルの初期書式・行列寸法を保存再読込で保持");
   await tableLocator.screenshot({ path: "out/table-defaults.png" });
   const insertedDeck = await page.evaluate(() => window.playground.canvas.editor.deck);
-  writeFileSync("out/table-defaults.pptx", exportPptx(insertedDeck).data);
+  writeFileSync("out/table-defaults.pptx", (await exportPptx(insertedDeck)).data);
   console.log("新規表の文字サイズに合った寸法・透明背景・ヘッダー書式を確認");
   const first = table.cells[0]!.id,
     other = table.cells[4]!.id;

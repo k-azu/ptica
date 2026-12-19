@@ -4,13 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { officeExtension } from "@ptica/extension-office";
 import { Editor } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type CustomElement, createDeck, createFrame, createSlide, moveBy } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { createKpi, createKpiExtensions, kpiExtension } from "./index.ts";
 
 // Runs the .NET Open XML SDK validator in a child process.
@@ -26,9 +25,9 @@ function sample() {
 }
 it("KPIを保存・未登録で移動・再保存しても独自データを保持する", () => {
   const initial = sample(),
-    unknown = new Editor(loadDocument(saveDocument(initial, {})).deck);
+    unknown = new Editor(loadDocument(officeSdk.saveDocument(initial, {})).deck);
   expect(unknown.transact({ operations: moveBy(unknown.deck, ["kpi"], 100, 200) }).ok).toBe(true);
-  const loaded = loadDocument(saveDocument(unknown.deck, {}));
+  const loaded = loadDocument(officeSdk.saveDocument(unknown.deck, {}));
   const restored = new Editor(loaded.deck, { extensions: createKpiExtensions() });
   expect((restored.deck.slides[0]!.elements[0] as CustomElement).data).toEqual(data);
 });
@@ -67,7 +66,7 @@ it("独自データをネイティブ文字・図形へ決定的に出力し、�
   expect(xml).toContain("120 万円");
   expect(xml).toContain("売上");
   expect(exported.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
-  expect(() => exportPptx(deck)).toThrow(/unsupported-custom-export/);
+  await expect(exportPptx(deck)).rejects.toThrow(/unsupported-custom-export/);
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {
   const deck = sdk.storeDocument(sample());

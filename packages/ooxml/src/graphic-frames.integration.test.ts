@@ -11,9 +11,11 @@ import {
   type Deck,
   JsonValue,
 } from "@ptica/extension-office/model";
-import { chartGraphicFrame, DeckValidationError, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
+import { DeckValidationError, type PptxGraphicFrameWriter } from "@ptica/ooxml";
+import { chartGraphicFrame } from "@ptica/ooxml/chart";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { type PptxExportProfile, writePptx } from "./export.ts";
 import { openPptxPackage } from "./import/index.ts";
 

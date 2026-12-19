@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 
-import { loadDocument } from "@ptica/extension-office/document";
 import {
   addSlide,
   createDeck,
@@ -18,6 +17,7 @@ import {
 } from "@ptica/extension-office/model";
 import { createProposalSession } from "@ptica/llm-tools";
 import { afterEach, expect, it } from "vitest";
+import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "../../canvas/src/slide-clipboard.ts";
 import { StandardEditor } from "./standard-editor.ts";
 

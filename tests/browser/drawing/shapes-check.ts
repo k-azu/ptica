@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createSlide, type ShapeElement } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 import { deck as shapes } from "../../visual/shapes-deck.ts";
@@ -10,7 +10,7 @@ test.use({ viewport: { width: 1400, height: 960 } });
 
 test("shapes-check", async ({ context }) => {
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/preset-shapes.pptx", exportPptx(shapes).data);
+  writeFileSync("out/preset-shapes.pptx", (await exportPptx(shapes)).data);
   const url = serverURL("playground");
 
   const page = await context.newPage(),

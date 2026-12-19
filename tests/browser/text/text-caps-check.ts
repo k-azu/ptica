@@ -13,8 +13,8 @@ import {
   type Deck,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -110,7 +110,7 @@ test("text-caps-check", async ({ page }) => {
   assert.equal(run.text, "Abc");
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  const exported = exportPptx(changed),
+  const exported = await exportPptx(changed),
     back = importPptx(exported.data);
   assert.deepEqual(exported.diagnostics, []);
   assert.deepEqual(back.diagnostics, []);
