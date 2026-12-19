@@ -21,7 +21,7 @@ import {
 } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { ToolError } from "@ptica/host-tools";
-import { chromium, type Frame } from "playwright";
+import { chromium, type Frame, type Page } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
@@ -347,6 +347,20 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   console.log(`VSCode実機: ${viaHost ? "ホストコマンド" : "キー入力"}経由の要素・文字のコピー・切り取り・貼り付けとUndoが合格`);
 }
 
+/**
+ * Type a path into VS Code's simple file dialog and accept it. When the dialog first lists its starting folder, it
+ * writes that folder into the input, and text typed before then can be replaced or end up after the folder. So type
+ * only after the list appears.
+ */
+async function enterFileDialogPath(page: Page, path: string): Promise<void> {
+  const dialog = page.locator(".quick-input-widget");
+  const input = dialog.locator("input").first();
+  await dialog.getByRole("option").first().waitFor();
+  await input.fill(path);
+  await input.press("Enter");
+  await dialog.waitFor({ state: "hidden" }).catch(async () => assert.fail(`The file dialog stays open with ${await input.inputValue()}`));
+}
+
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
   const api = await testApi();
   const find = (title: string) => editorFrame(browser, title);
@@ -517,10 +531,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   const copy = vscode.Uri.joinPath(root, "slides", "別名.ptica");
   await frame.locator(".pg-canvas").focus();
   const savingAs = vscode.commands.executeCommand("workbench.action.files.saveAs");
-  const pathInput = frame.page().locator(".quick-input-widget input").first();
-  await pathInput.waitFor();
-  await pathInput.fill(copy.fsPath);
-  await pathInput.press("Enter");
+  await enterFileDialogPath(frame.page(), copy.fsPath);
   await savingAs;
   frame = await find("別名");
   assert.equal((await savedNotes(copy))[0], "別名で保存する編集", "別名で保存は未保存の編集を新しいファイルへ書く");
@@ -687,9 +698,7 @@ export async function run(): Promise<void> {
     await frame.locator(".pg-master-manage > summary").click();
     await frame.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
     await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
-    const filePathInput = frame.page().locator(".quick-input-widget input").first();
-    await filePathInput.fill(sourceUri.fsPath);
-    await filePathInput.press("Enter");
+    await enterFileDialogPath(frame.page(), sourceUri.fsPath);
     await frame.getByRole("checkbox", { name: "取り込む: 別ファイルの原本", exact: true }).check();
     await frame.getByRole("button", { name: "選択したマスターを取り込む", exact: true }).click();
     await frame.locator(".pg-master-import").waitFor({ state: "detached" });
