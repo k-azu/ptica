@@ -1,5 +1,6 @@
 import type { Color } from "@ptica/core/app-api";
-import { AXIS_CHART_KINDS, type ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import { nodes, textOf } from "./helpers.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
@@ -30,6 +31,7 @@ const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> 
   scatterChart: { kind: "scatter" },
   bubbleChart: { kind: "bubble" },
 };
+const SERIES_KINDS = literals(ChartData.properties.series.items.properties.kind);
 const UNSUPPORTED_GROUPS = new Set(["stockChart", "surfaceChart", "surface3DChart"]);
 const LIMITS = { categories: 100, series: 10, label: 256, value: 1e12 };
 
@@ -83,17 +85,6 @@ const drawing = (node: XmlNode | undefined, name: string) => nodes(node).find((n
 // c:CT_Booleanは、要素がありvalを省略したときtrue。要素自体の省略とは区別する。
 const flag = (node: XmlNode | undefined) => !!node && (val(node) === undefined || val(node) === "1" || val(node) === "true");
 const CHART_FORMAT = /^(General|[¥$]?(#,##0|0)(\.0{1,6})?%?)$/;
-const LABEL_POSITIONS: Record<string, NonNullable<NonNullable<ChartData["dataLabels"]>["position"]>> = {
-  ctr: "center",
-  inEnd: "insideEnd",
-  inBase: "insideBase",
-  outEnd: "outsideEnd",
-  t: "above",
-  b: "below",
-  l: "left",
-  r: "right",
-};
-const LEGEND_POSITIONS: Record<string, "top" | "bottom" | "left" | "right"> = { t: "top", b: "bottom", l: "left", r: "right", tr: "right" };
 
 function formatOf(node: XmlNode | undefined, warn: (code: string, message: string) => void): string | undefined {
   const format = c(node, "numFmt");
@@ -128,7 +119,7 @@ function readDataLabels(
   }
   if (!labels.value && !labels.category && !labels.percent && !labels.seriesName && !labels.legendKey && !labels.bubbleSize)
     return undefined;
-  const position = LABEL_POSITIONS[val(property("dLblPos")) ?? ""];
+  const position = CHART_LABEL_POSITION.value(val(property("dLblPos")));
   const usable = result.series.map((s) => chartLabelPositions(result, chartSeriesKind(result, s)));
   if (position && usable.every((list) => list.includes(position)) && !usable.every((list) => list[0] === position))
     labels.position = position;
@@ -300,7 +291,7 @@ export function readChart(
       if (xs.some((v, i) => v !== common[i])) series.xValues = xs;
     }
     if (AXIS_CHART_KINDS.has(kind)) {
-      if (groupKind !== kind) series.kind = groupKind as "bar" | "line" | "area";
+      if (groupKind !== kind && isOneOf(SERIES_KINDS, groupKind)) series.kind = groupKind;
       if (primaryAxis !== undefined && valueAxisOf(group) !== undefined && valueAxisOf(group) !== primaryAxis) series.secondaryAxis = true;
     }
     result.series.push(series);
@@ -357,7 +348,7 @@ export function readChart(
 
   const legend = c(chart, "legend");
   const circular = kind === "pie" || kind === "doughnut";
-  const position = legend ? (LEGEND_POSITIONS[val(c(legend, "legendPos")) ?? "r"] ?? "right") : "none";
+  const position = legend ? (LEGEND_POSITION.value(val(c(legend, "legendPos")) ?? "r") ?? "right") : "none";
   if (position !== (circular ? "right" : "bottom")) result.legend = position;
 
   const defaults = elements.map(({ group }, index) =>

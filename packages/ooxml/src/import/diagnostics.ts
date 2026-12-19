@@ -3,6 +3,7 @@ import type { Diagnostic } from "@ptica/core/app-api";
 export interface ImportSource {
   part: string;
   slideNumber?: number;
+  /** The ID of the imported element that the diagnostic is about. */
   elementId?: string;
 }
 
@@ -35,8 +36,9 @@ export class ImportDiagnostics {
     this.limit = limit;
   }
 
-  add(code: string, message: string, source: ImportSource, action: ImportDiagnostic["action"]): void {
-    const key = JSON.stringify([code, source.part, action]);
+  /** path locates the diagnostic in the imported document when the caller knows it, as document checks do. */
+  add(code: string, message: string, source: ImportSource, action: ImportDiagnostic["action"], path: Diagnostic["path"] = []): void {
+    const key = JSON.stringify([code, source.part, action, message]);
     const existing = this.groups.get(key);
     if (existing) {
       existing.count++;
@@ -45,11 +47,12 @@ export class ImportDiagnostics {
     if (this.items.length >= this.limit) {
       const last = this.items.at(-1)!;
       if (last.code !== "diagnostics-truncated") {
-        this.groups.delete(JSON.stringify([last.code, last.source.part, last.action]));
+        this.groups.delete(JSON.stringify([last.code, last.source.part, last.action, last.message]));
         last.code = "diagnostics-truncated";
         last.message = "Aggregated further diagnostics because the diagnostic limit was reached.";
         last.source = { part: "" };
         last.action = "omitted";
+        last.path = [];
       }
       last.count++;
       return;
@@ -58,7 +61,7 @@ export class ImportDiagnostics {
       severity: "warning",
       code,
       message,
-      path: [],
+      path,
       source: { ...source },
       action,
       count: 1,

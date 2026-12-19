@@ -7,12 +7,23 @@ import { children, expandedName, NS, readXml, type XmlNode } from "./import/xml.
 
 const sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+/** The letters that name a sheet column, from its number counted from 1: A for 1, AA for 27. */
+export function columnName(number: number): string {
+  let result = "";
+  for (let value = number; value > 0; value = Math.floor((value - 1) / 26)) result = String.fromCharCode(65 + ((value - 1) % 26)) + result;
+  return result;
+}
+/** The number, counted from 1, of the sheet column that letters name. */
+export function columnNumber(letters: string): number {
+  let number = 0;
+  for (const letter of letters) number = number * 26 + letter.charCodeAt(0) - 64;
+  return number;
+}
+
 function address(ref: string) {
   const match = /^\$?([A-Z]{1,3})\$?([1-9][0-9]{0,6})$/.exec(ref);
   if (!match) throw new Error("Cannot determine the sheet cell range.");
-  let col = 0;
-  for (const letter of match[1]!) col = col * 26 + letter.charCodeAt(0) - 64;
-  return { col, row: Number(match[2]) };
+  return { col: columnNumber(match[1]!), row: Number(match[2]) };
 }
 
 /** 埋め込みブックの指定した数値セルだけを更新する。数式や他のシートは再生成しない。 */

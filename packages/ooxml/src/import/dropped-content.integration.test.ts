@@ -36,9 +36,10 @@ describe("character properties", () => {
     ["unsupported-highlight", run("", '<a:highlight><a:srgbClr val="FFFF00"/></a:highlight>')],
     ["unsupported-symbol-font", run("", '<a:sym typeface="Wingdings"/>')],
   ])("reports %s with the element", (code, xml) => {
-    const { diagnostics } = importPptx(fixture(xml));
+    const { deck, diagnostics } = importPptx(fixture(xml));
+    const elementId = deck.slides[0]!.elements[0]!.id;
     expect(diagnostics).toEqual([
-      expect.objectContaining({ code, action: "approximated", source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: "2" } }),
+      expect.objectContaining({ code, action: "approximated", source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId } }),
     ]);
   });
 
@@ -105,18 +106,21 @@ describe("media and actions", () => {
       '<a:videoFile r:link=""/>',
       '<a:audioFile r:link=""/>',
       '<p:extLst><p:ext uri="{DAA4B4D4-6D30-4E5A-9F57-1AF77E8ED4F2}"><p14:media r:embed=""/></p:ext></p:extLst>',
-    ])
-      expect(importPptx(fixture(picture(nvPr))).diagnostics).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ code: "unsupported-media", source: expect.objectContaining({ elementId: "3" }) }),
-        ]),
+    ]) {
+      const { deck, diagnostics } = importPptx(fixture(picture(nvPr)));
+      const elementId = deck.slides[0]!.elements[0]!.id;
+      expect(diagnostics).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: "unsupported-media", source: expect.objectContaining({ elementId }) })]),
       );
+    }
   });
 
   it("reports a link or action on an element", () => {
     const action = '<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>';
-    expect(importPptx(fixture(shape(2, { cNvPr: action }))).diagnostics).toEqual([
-      expect.objectContaining({ code: "unsupported-action", action: "omitted", source: expect.objectContaining({ elementId: "2" }) }),
+    const { deck, diagnostics } = importPptx(fixture(shape(2, { cNvPr: action })));
+    const elementId = deck.slides[0]!.elements[0]!.id;
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: "unsupported-action", action: "omitted", source: expect.objectContaining({ elementId }) }),
     ]);
     expect(codes(fixture(shape(2, { cNvPr: '<a:hlinkHover r:id=""/>' })))).toEqual(["unsupported-action"]);
   });

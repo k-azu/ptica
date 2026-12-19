@@ -9,12 +9,16 @@ import {
   type TextBody,
   type TextStyle,
 } from "@ptica/core/engine";
+import { Bullet as BulletSchema } from "@ptica/core/schema";
+import { isOneOf, isStruck, literals, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
 import { masterPlaceholderType, type Styles } from "./styles.ts";
 import type { TableTextDefaults } from "./table-style.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";
 
 const MAX_LENGTH_EMU = 51206400;
+const NUMBER_SCHEMES = literals(BulletSchema.anyOf[2].properties.scheme);
+const TEXT_DIRECTIONS = new Set(TEXT_VERTICAL_MODES);
 
 export function readText(
   body: XmlNode,
@@ -69,10 +73,11 @@ export function readText(
     if (attr.b !== undefined) result.bold = bool(attr.b);
     if (attr.i !== undefined) result.italic = bool(attr.i);
     if (attr.u !== undefined) {
-      result.underline = attr.u === "none" ? "none" : attr.u === "dbl" ? "double" : "single";
-      if (!["none", "sng", "dbl"].includes(attr.u)) styles.warn("unsupported-underline", "Simplified the underline style.");
+      const underline = UNDERLINE.value(attr.u);
+      result.underline = underline ?? "single";
+      if (!underline) styles.warn("unsupported-underline", "Simplified the underline style.");
     }
-    if (attr.strike !== undefined) result.strike = attr.strike !== "noStrike";
+    if (attr.strike !== undefined) result.strike = isStruck(attr.strike);
     if (a(node, "solidFill")) result.color = styles.color(a(node, "solidFill"));
     for (const [tag, key] of [
       ["latin", "latin"],
@@ -170,9 +175,9 @@ export function readText(
     for (const source of sources) {
       const attrs = source.attributes;
       if (attrs.algn) {
-        const align = { l: "left", ctr: "center", r: "right", just: "justify" } as const;
-        props.align = align[attrs.algn as keyof typeof align] ?? "left";
-        if (!(attrs.algn in align)) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
+        const align = PARAGRAPH_ALIGN.value(attrs.algn);
+        props.align = align ?? "left";
+        if (!align) styles.warn("unsupported-paragraph", "Approximated paragraph alignment as left aligned.");
       }
       props.marginLeft = clampAttr(number(attrs.marL, props.marginLeft, part), 0, MAX_LENGTH_EMU);
       props.indent = number(attrs.indent, props.indent, part);
@@ -185,7 +190,7 @@ export function readText(
           .slice(0, 32)
           .map((t) => ({
             position: clampAttr(number(t.attributes.pos, 0, part), 0, MAX_LENGTH_EMU),
-            align: ({ l: "left", ctr: "center", r: "right", dec: "decimal" } as const)[t.attributes.algn as "l"] ?? "left",
+            align: TAB_ALIGN.value(t.attributes.algn) ?? "left",
           }));
       for (const [tag, key] of [
         ["lnSpc", "lineSpacing"],
@@ -221,14 +226,10 @@ export function readText(
       const num = a(source, "buAutoNum");
       if (num) {
         const scheme = num.attributes.type ?? "arabicPeriod";
-        if (
-          ["arabicPeriod", "arabicParenR", "romanUcPeriod", "romanLcPeriod", "alphaUcPeriod", "alphaLcPeriod", "circleNumDbPlain"].includes(
-            scheme,
-          )
-        )
+        if (isOneOf(NUMBER_SCHEMES, scheme))
           bullet = {
             kind: "number",
-            scheme: scheme as "arabicPeriod",
+            scheme,
             startAt: clampAttr(number(num.attributes.startAt, 1, part), 1, 32767),
             ...(source === direct && num.attributes.startAt !== undefined ? { restart: true } : {}),
           };
@@ -297,7 +298,7 @@ export function readText(
     ["bottom", "bIns"],
   ] as const)
     result.insets[key] = clampAttr(number(bodyAttrs[attr], result.insets[key], part), 0, MAX_LENGTH_EMU);
-  result.anchor = bodyAttrs.anchor === "ctr" ? "middle" : bodyAttrs.anchor === "b" ? "bottom" : "top";
+  result.anchor = TEXT_ANCHOR.value(bodyAttrs.anchor) ?? "top";
   result.wrap = bodyAttrs.wrap !== "none";
   const vertical = readTextVertical(bodyAttrs.vert, styles);
   if (vertical !== undefined) result.vertical = vertical;
@@ -324,7 +325,7 @@ export function readText(
 
 export function readTextVertical(value: string | undefined, styles: Styles): TextBody["vertical"] {
   if (value === undefined) return;
-  if (TEXT_VERTICAL_MODES.includes(value as NonNullable<TextBody["vertical"]>)) return value as TextBody["vertical"];
+  if (isOneOf(TEXT_DIRECTIONS, value)) return value;
   styles.warn("unsupported-text-layout", "Imported an unknown text direction as horizontal.");
   return "horz";
 }

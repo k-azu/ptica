@@ -30,6 +30,7 @@ import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
+import { PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
 import { writingElement } from "./errors.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
@@ -37,54 +38,67 @@ import { type GuidScope, PAGE_NUMBER_EXT, PAGE_NUMBER_NS, scopedGuid } from "./p
 import { SP_TREE_ROOT } from "./templates.ts";
 import { attrs, escapeText, PML_NS, XML_DECL, xmlError } from "./xml.ts";
 
-function inferGuidScope(path: (string | number)[]): { scope: GuidScope; index: number } {
-  const index = typeof path[1] === "number" && Number.isInteger(path[1]) && path[1] >= 0 ? path[1] : 0;
-  if (path[0] === "masters") return { scope: "master", index };
-  if (path[0] === "masterLayouts") return { scope: "layout", index };
-  if (path[0] === "slides") return { scope: "slide", index };
-  return { scope: "drawing", index };
+/** What every part of one export writes with. */
+export interface PartWriters {
+  /** The path of an image asset's media part, relative to the part that refers to it. */
+  readonly mediaTarget: (assetId: string) => string;
+  readonly diagnostics: Diagnostic[];
+  readonly elements: ElementWriters;
+  readonly frames: GraphicFrameWriters;
+  /** The graphic frame of a group that an extension binds, or undefined to write the group's children. */
+  group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined;
 }
 
-/** スライド1枚を書き出す間の状態。リレーションシップと図形IDを払い出す。 */
-export class SlideContext {
-  elementWriters: ElementWriters = defaultElementWriters;
-  groupGraphic?: (group: GroupElement, ctx: SlideContext) => PptxGraphicData | undefined;
-  pageNumberingEnabled = true;
-  inherited = new Map<string, SlideElement>();
-  inheritedBackground?: Fill;
-  design = false;
+/** What placeholders inherit from their master or layout, which they then leave out. */
+export interface InheritedDesign {
+  background: Fill;
+  /** Element IDs to the elements of the master or layout that they inherit from. */
+  elements: ReadonlyMap<string, SlideElement>;
+}
+
+/** One part that holds slide content: a slide, master or layout, or a drawing part of an extension. */
+export interface PartOptions {
+  readonly path: (string | number)[];
+  readonly guidScope: { scope: GuidScope; index: number };
+  /** The relationships of the part before its content adds its own, such as the one to its layout. */
   readonly rels: Relationship[];
-  /** 要素IDから、その要素の `<p:ph>`（planPlaceholders で決めたもの）。 */
+  /** Element IDs to the p:ph of each placeholder. */
+  readonly placeholders?: ReadonlyMap<string, string>;
+  /** A master or layout, which writes the list styles of its placeholders. */
+  readonly design?: boolean;
+  /** false hides the slide numbers of a deck whose page numbering is off. */
+  readonly pageNumbering?: boolean;
+  readonly inherited?: InheritedDesign;
+}
+
+/** The state of writing one part, built complete for it. It allocates the part's relationships and shape IDs. */
+export class SlideContext {
+  readonly writers: PartWriters;
+  readonly diagnostics: Diagnostic[];
+  readonly path: (string | number)[];
+  readonly guidScope: { scope: GuidScope; index: number };
+  readonly rels: Relationship[];
   readonly placeholders: ReadonlyMap<string, string>;
+  readonly design: boolean;
+  readonly pageNumbering: boolean;
+  readonly inherited: ReadonlyMap<string, SlideElement>;
+  readonly inheritedBackground: Fill | undefined;
   private readonly geometries = new Map<string, ShapeElement>();
   private readonly drawingIds = new Map<string, number>();
   private nextDrawingId = 2; // 1 は spTree 自身
   private readonly linkRels = new Map<string, string>();
-  /** アセットIDから、スライドから見たメディアパーツへの相対パスを返す。 */
-  private readonly mediaTarget: (assetId: string) => string;
-  readonly diagnostics: Diagnostic[];
-  readonly path: (string | number)[];
-  readonly guidScope: { scope: GuidScope; index: number };
-  private readonly graphicFrames: GraphicFrameWriters | undefined;
 
-  constructor(
-    mediaTarget: (assetId: string) => string,
-    diagnostics: Diagnostic[],
-    path: (string | number)[],
-    graphicFrames?: GraphicFrameWriters,
-    layout: { layoutTarget: string; placeholders: ReadonlyMap<string, string> } = {
-      layoutTarget: "../slideLayouts/slideLayout1.xml",
-      placeholders: new Map(),
-    },
-    guidScope?: { scope: GuidScope; index: number },
-  ) {
-    this.rels = [{ id: "rId1", type: REL.slideLayout, target: layout.layoutTarget }];
-    this.placeholders = layout.placeholders;
-    this.graphicFrames = graphicFrames;
-    this.mediaTarget = mediaTarget;
-    this.diagnostics = diagnostics;
-    this.path = path;
-    this.guidScope = guidScope ?? inferGuidScope(path);
+  constructor(writers: PartWriters, part: PartOptions) {
+    this.writers = writers;
+    this.diagnostics = writers.diagnostics;
+    this.path = part.path;
+    this.guidScope = part.guidScope;
+    this.rels = [...part.rels];
+    this.placeholders = part.placeholders ?? new Map();
+    this.design = part.design ?? false;
+    this.pageNumbering = part.pageNumbering ?? true;
+    this.inherited = part.inherited?.elements ?? new Map();
+    this.inheritedBackground = part.inherited?.background;
   }
 
   fieldGuid(drawingId: number): string {
@@ -114,11 +128,10 @@ export class SlideContext {
   }
 
   graphicData(el: CustomElement): PptxGraphicData {
-    if (!this.graphicFrames) throw new Error(`No PPTX writer for the graphic frame: ${el.id}`);
-    return this.graphicFrames.write(el, (type, target) => this.addRel(type, target), this.diagnostics);
+    return this.writers.frames.write(el, (type, target) => this.addRel(type, target), this.diagnostics);
   }
   imageRel(assetId: string): string {
-    return this.addRel(REL.image, this.mediaTarget(assetId));
+    return this.addRel(REL.image, this.writers.mediaTarget(assetId));
   }
 
   linkRel(url: string): string {
@@ -213,13 +226,11 @@ export class ElementWriters {
     return standard();
   }
 }
-const defaultElementWriters = new ElementWriters([]);
-
 function elementXml(el: SlideElement, ctx: SlideContext, path: (string | number)[]): string {
-  return ctx.elementWriters.write(el.type, el, ctx, path);
+  return ctx.writers.elements.write(el.type, el, ctx, path);
 }
 function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]): string {
-  const graphic = el.binding && ctx.groupGraphic?.(el, ctx);
+  const graphic = el.binding && ctx.writers.group(el, ctx);
   if (graphic) return graphicFrameXml(el, ctx, graphic);
   if (el.binding)
     ctx.diagnostics.push({
@@ -356,7 +367,7 @@ export function shapeXml(el: ShapeElement, ctx: SlideContext, path: (string | nu
   const inherited = source?.type === "shape" ? source : undefined;
   return (
     "<p:sp>" +
-    `<p:nvSpPr>${cNvPr(id, el, ctx.pageNumberingEnabled)}${nv}</p:nvSpPr>` +
+    `<p:nvSpPr>${cNvPr(id, el, ctx.pageNumbering)}${nv}</p:nvSpPr>` +
     `<p:spPr>${sameJson(el.frame, inherited?.frame) ? "" : xfrmXml(el.frame)}${el.customGeometry ? customGeometryXml(el.customGeometry, el.adjustments) : `<a:prstGeom prst="${el.geometry}"><a:avLst>${guides}</a:avLst></a:prstGeom>`}` +
     `${sameJson(el.fill, inherited?.fill) ? "" : fillXml(el.fill, ctx)}${sameJson(el.line, inherited?.line) ? "" : lineXml(el.line)}${shadowXml(el.shadow, Boolean(inherited?.shadow))}</p:spPr>` +
     (el.text
@@ -458,7 +469,7 @@ function tableXml(table: TableElement, ctx: SlideContext, path: (string | number
               vMerge: row !== cell.row || undefined,
             })}>` +
             textBodyXml(body, ctx, [...path, "cells", table.cells.indexOf(cell), "text"], true) +
-            `<a:tcPr${attrs({ marL: insets.left, marR: insets.right, marT: insets.top, marB: insets.bottom, anchor: ANCHOR[cell.text.anchor], vert: cell.text.vertical })}>${borders}${fillXml(cell.fill, ctx)}</a:tcPr></a:tc>`
+            `<a:tcPr${attrs({ marL: insets.left, marR: insets.right, marT: insets.top, marB: insets.bottom, anchor: TEXT_ANCHOR.xml(cell.text.anchor), vert: cell.text.vertical })}>${borders}${fillXml(cell.fill, ctx)}</a:tcPr></a:tc>`
           );
         })
         .join("");
@@ -527,10 +538,6 @@ function lineXml(line: Line): string {
 // ---------------------------------------------------------------------------
 // テキスト
 
-const ANCHOR = { top: "t", middle: "ctr", bottom: "b" } as const;
-const ALIGN = { left: "l", center: "ctr", right: "r", justify: "just" } as const;
-const UNDERLINE = { none: "none", single: "sng", double: "dbl" } as const;
-
 /** 本文全体を1つのフィールドとして書く枠（ページ番号・自動の日付）。 */
 interface TextField {
   id: string;
@@ -555,7 +562,7 @@ export function textBodyXml(
     tIns: tableCell ? 0 : body.insets.top,
     rIns: tableCell ? 0 : body.insets.right,
     bIns: tableCell ? 0 : body.insets.bottom,
-    anchor: tableCell ? undefined : ANCHOR[body.anchor],
+    anchor: tableCell ? undefined : TEXT_ANCHOR.xml(body.anchor),
     rtlCol: false,
   });
   let autofit = placeholder ? "<a:noAutofit/>" : "";
@@ -630,7 +637,7 @@ function paragraphPropertiesXml(tag: string, p: Paragraph, ctx: SlideContext, de
       indent: different("indent") ? p.indent : undefined,
       lvl: tag === "a:pPr" ? p.level || undefined : undefined,
       defTabSz: p.defaultTabSize ?? (p.inlines.some((i) => i.type === "text" && i.text.includes("\t")) ? 457200 : undefined),
-      algn: different("align") ? ALIGN[p.align] : undefined,
+      algn: different("align") ? PARAGRAPH_ALIGN.xml(p.align) : undefined,
     })}>` +
     (different("lineSpacing") ? spacingXml("lnSpc", p.lineSpacing) : "") +
     (different("spaceBefore") ? spacingXml("spcBef", p.spaceBefore) : "") +
@@ -639,7 +646,7 @@ function paragraphPropertiesXml(tag: string, p: Paragraph, ctx: SlideContext, de
     (p.tabs || inherited?.tabs
       ? `<a:tabLst>${[...(p.tabs ?? [])]
           .sort((a, b) => a.position - b.position)
-          .map((t) => `<a:tab pos="${t.position}" algn="${{ left: "l", center: "ctr", right: "r", decimal: "dec" }[t.align]}"/>`)
+          .map((t) => `<a:tab pos="${t.position}" algn="${TAB_ALIGN.xml(t.align)}"/>`)
           .join("")}</a:tabLst>`
       : "") +
     (defaults ? rPrXml("a:defRPr", p.inlines[0]?.style ?? p.endStyle, ctx, inherited?.inlines[0]?.style ?? inherited?.endStyle) : "") +
@@ -686,8 +693,8 @@ function rPrXml(tag: string, s: TextStyle, ctx: SlideContext, inherited?: TextSt
     b: value("bold"),
     i: value("italic"),
     cap: s.caps !== undefined ? value("caps") : inherited?.caps && inherited.caps !== "none" ? "none" : undefined,
-    u: value("underline", UNDERLINE[s.underline]),
-    strike: value("strike", s.strike ? "sngStrike" : "noStrike"),
+    u: value("underline", UNDERLINE.xml(s.underline)),
+    strike: value("strike", strikeXml(s.strike)),
     baseline: value("baseline"),
     spc: value("characterSpacing"),
     kern: s.kerning ?? 1200,
@@ -707,6 +714,5 @@ function rPrXml(tag: string, s: TextStyle, ctx: SlideContext, inherited?: TextSt
 }
 
 function fontTypeface(font: FontRef, script: "lt" | "ea"): string {
-  if (font.kind === "name") return font.value;
-  return `+${font.value === "major" ? "mj" : "mn"}-${script}`;
+  return font.kind === "name" ? font.value : themeTypeface(font.value, script);
 }

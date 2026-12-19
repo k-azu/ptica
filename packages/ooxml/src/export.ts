@@ -23,7 +23,15 @@ import {
   writtenXml,
 } from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
-import { customSlidePlaceholders, designLayoutXml, designMasterXml, designPlaceholders, inheritDesign } from "./masters.ts";
+import {
+  customSlidePlaceholders,
+  designLayoutXml,
+  designMasterXml,
+  designPlaceholders,
+  inheritedDesign,
+  layoutRels,
+  masterRels,
+} from "./masters.ts";
 import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
 import {
   footerKinds,
@@ -34,7 +42,7 @@ import {
   masterPlaceholders,
   planPlaceholders,
 } from "./placeholders.ts";
-import { ElementWriters, type PptxElementWriter, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
+import { ElementWriters, type PartWriters, type PptxElementWriter, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
 import {
   appPropsXml,
   corePropsXml,
@@ -146,6 +154,88 @@ export interface PptxExportProfile {
   groupWriter?: PptxDiagramGroupWriter;
 }
 
+/** A writer of the groups that one extension binds. */
+interface GroupWriter {
+  dataVersion: number;
+  write(group: GroupElement, ctx: SlideContext): PptxGraphicData;
+}
+
+/**
+ * The writers of one export, read once from both places that writers come from: the extension profile and the host's
+ * options. A writer in the options replaces the profile's writer for the same extension.
+ */
+function exportWriters(pkg: PackageBuilder, options: ExportOptions, profile: PptxExportProfile, lang: string) {
+  const registered = options.graphicFrameWriters ?? [];
+  const frames = new GraphicFrameWriters(
+    pkg,
+    [...(profile.writers ?? []).filter((standard) => !registered.some((writer) => writer.extension === standard.extension)), ...registered],
+    lang,
+  );
+  const elements = new ElementWriters(options.elementWriters ?? []);
+  const groups = new Map<string, GroupWriter>();
+  if (profile.groupWriter) groups.set(profile.groupWriter.extension, drawingGroupWriter(profile.groupWriter, pkg, frames));
+  const own = new Set<string>();
+  for (const writer of options.groupFrameWriters ?? []) {
+    if (own.has(writer.extension)) throw new Error(`Duplicate group writer: ${writer.extension}`);
+    own.add(writer.extension);
+    groups.set(writer.extension, {
+      dataVersion: writer.dataVersion,
+      write(group, ctx) {
+        const graphic = writer.write(
+          group,
+          frames.context(group, (type, target) => ctx.addRel(type, target), ctx.diagnostics),
+        );
+        writtenXml(graphic.xml, true);
+        return graphic;
+      },
+    });
+  }
+  return {
+    frames,
+    elements,
+    group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined {
+      const binding = group.binding!;
+      const writer = groups.get(binding.extension);
+      return writer?.dataVersion === binding.dataVersion ? writingElement(group, () => writer.write(group, ctx)) : undefined;
+    },
+  };
+}
+
+/** Writes a diagram group as parts whose shapes and text use the same drawing XML as slides. */
+function drawingGroupWriter(writer: PptxDiagramGroupWriter, pkg: PackageBuilder, frames: GraphicFrameWriters): GroupWriter {
+  let drawings = 0;
+  return {
+    dataVersion: writer.dataVersion,
+    write: (group, ctx) =>
+      writer.write(group, (parts, render) => {
+        const targets = parts.map((part) => {
+          const path = frames.allocatePartName({ ...part, extension: "xml" });
+          return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
+        });
+        const drawing = new SlideContext(ctx.writers, {
+          path: ["elements", group.id],
+          guidScope: { scope: "drawing", index: drawings++ },
+          rels: [],
+        });
+        const result = render(
+          (key) => {
+            const target = targets.find((t) => t.part.key === key);
+            if (!target) throw new Error(`Unregistered drawing part: ${key}`);
+            return target.id;
+          },
+          {
+            shape: (el, path) => shapeXml(el, drawing, path),
+            text: (body, path) => textBodyXml(body, drawing, path),
+          },
+        );
+        for (const { part, path } of targets)
+          pkg.addPart(`ppt/${path}`, part.contentType, writtenXml(result.parts[part.key], false), part.usesDrawing ? drawing.rels : []);
+        writtenXml(result.graphic.xml, true);
+        return result.graphic;
+      }),
+  };
+}
+
 /** パッケージ内の各パーツを返す。テストや診断用。 */
 export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExportProfile): ExportResult<Map<string, PartData>> {
   const validate = profile.validateDocument ?? validateDeck;
@@ -161,21 +251,10 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const metadataWarnings = metadataDiagnostics(deck);
   const pkg = new PackageBuilder();
   const lang = documentLanguage(deck);
-  const registered = options.graphicFrameWriters ?? [];
-  const writers = new GraphicFrameWriters(
-    pkg,
-    [...(profile.writers ?? []).filter((standard) => !registered.some((writer) => writer.extension === standard.extension)), ...registered],
-    lang,
-  );
-  const elementWriters = new ElementWriters(options.elementWriters ?? []);
-  const groupWriters = new Map<string, PptxGroupFrameWriter>();
-  for (const writer of options.groupFrameWriters ?? []) {
-    if (groupWriters.has(writer.extension)) throw new Error(`Duplicate group writer: ${writer.extension}`);
-    groupWriters.set(writer.extension, writer);
-  }
+  const hooks = exportWriters(pkg, options, profile, lang);
   const custom = customElements(deck);
   const definitionFor = (id: string) => options.extensions?.definition(id) ?? profile.extensions?.definition(id);
-  const convertedElements = custom.filter((el) => !writers.has(el));
+  const convertedElements = custom.filter((el) => !hooks.frames.has(el));
   const hasNativeConverter = (el: (typeof custom)[number]) => {
     const def = definitionFor(el.extension);
     return def?.version === el.dataVersion && Boolean(def.toNative);
@@ -201,7 +280,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
             }),
           })
         : (options.extensions ?? profile.extensions ?? new ExtensionRegistry());
-    const converted = activeExtensions.prepareForExport(deck, (el) => writers.has(el), validate, writingElement);
+    const converted = activeExtensions.prepareForExport(deck, (el) => hooks.frames.has(el), validate, writingElement);
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }
@@ -251,53 +330,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     return `../media/${name}`;
   };
 
-  const standardGroup = profile.groupWriter;
-  let drawingGroupIndex = 0;
-  const groupGraphic = (group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined => {
-    const binding = group.binding!;
-    const writer = groupWriters.get(binding.extension);
-    if (writer)
-      return writer.dataVersion === binding.dataVersion
-        ? writingElement(group, () => {
-            const graphic = writer.write(
-              group,
-              writers.context(group, (type, target) => ctx.addRel(type, target), diagnostics),
-            );
-            writtenXml(graphic.xml, true);
-            return graphic;
-          })
-        : undefined;
-    if (standardGroup?.extension === binding.extension && standardGroup.dataVersion === binding.dataVersion)
-      return writingElement(group, () =>
-        standardGroup.write(group, (parts, render) => {
-          const targets = parts.map((part) => {
-            const path = writers.allocatePartName({ ...part, extension: "xml" });
-            return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
-          });
-          const drawing = new SlideContext(mediaTarget, diagnostics, ["elements", group.id], undefined, undefined, {
-            scope: "drawing",
-            index: drawingGroupIndex++,
-          });
-          drawing.rels.length = 0;
-          const result = render(
-            (key) => {
-              const target = targets.find((t) => t.part.key === key);
-              if (!target) throw new Error(`Unregistered drawing part: ${key}`);
-              return target.id;
-            },
-            {
-              shape: (el, path) => shapeXml(el, drawing, path),
-              text: (body, path) => textBodyXml(body, drawing, path),
-            },
-          );
-          for (const { part, path } of targets)
-            pkg.addPart(`ppt/${path}`, part.contentType, writtenXml(result.parts[part.key], false), part.usesDrawing ? drawing.rels : []);
-          writtenXml(result.graphic.xml, true);
-          return result.graphic;
-        }),
-      );
-    return undefined;
-  };
+  const writers: PartWriters = { ...hooks, mediaTarget, diagnostics };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);
   const masterOffset = fallbackMaster ? 1 : 0;
   // マスターとレイアウトの数値IDは共通の空間を使い、自動生成するマスターも含めて範囲を分ける。
@@ -332,17 +365,18 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     const rid = `rId${presRels.length + 1}`;
     presRels.push({ id: rid, type: REL.slideMaster, target: `slideMasters/slideMaster${i + 1 + masterOffset}.xml` });
     masterRelIds.push(rid);
-    const ctx = new SlideContext(mediaTarget, diagnostics, ["masters", i], writers, {
-      layoutTarget: "",
-      placeholders: designPlaceholders(master),
-    });
-    ctx.elementWriters = elementWriters;
-    ctx.groupGraphic = groupGraphic;
     const numbers = (deck.masterLayouts ?? []).flatMap((l, j) => (l.masterId === master.id ? [layouts.length + j + 1] : []));
+    const ctx = new SlideContext(writers, {
+      path: ["masters", i],
+      guidScope: { scope: "master", index: i },
+      rels: masterRels(numbers, i + 2),
+      placeholders: designPlaceholders(master),
+      design: true,
+    });
     pkg.addPart(
       `ppt/slideMasters/slideMaster${i + 1 + masterOffset}.xml`,
       CONTENT_TYPE.slideMaster,
-      designMasterXml(master, ctx, numbers, firstLayoutId, i + 2),
+      designMasterXml(master, ctx, numbers, firstLayoutId),
       ctx.rels,
     );
   }
@@ -352,17 +386,18 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   for (const [i, layout] of (deck.masterLayouts ?? []).entries()) {
     const masterIndex = deck.masters!.findIndex((m) => m.id === layout.masterId);
     const master = deck.masters![masterIndex]!;
-    const ctx = new SlideContext(mediaTarget, diagnostics, ["masterLayouts", i], writers, {
-      layoutTarget: "",
+    const ctx = new SlideContext(writers, {
+      path: ["masterLayouts", i],
+      guidScope: { scope: "layout", index: i },
+      rels: layoutRels(masterIndex + 1 + masterOffset),
       placeholders: designPlaceholders(layout, master),
+      design: true,
+      inherited: inheritedDesign(layout.elements, master),
     });
-    ctx.elementWriters = elementWriters;
-    ctx.groupGraphic = groupGraphic;
-    inheritDesign(ctx, layout.elements, master);
     pkg.addPart(
       `ppt/slideLayouts/slideLayout${layouts.length + i + 1}.xml`,
       CONTENT_TYPE.slideLayout,
-      designLayoutXml(layout, masterIndex + 1 + masterOffset, ctx),
+      designLayoutXml(layout, ctx),
       ctx.rels,
     );
   }
@@ -379,18 +414,24 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     presRels.push({ id: rid, type: REL.slide, target: `slides/slide${i + 1}.xml` });
     slideRelIds.push(rid);
     const plan = plans[i]!;
-    const ctx = new SlideContext(mediaTarget, diagnostics, ["slides", i], writers, {
-      layoutTarget: `../slideLayouts/slideLayout${slide.masterLayoutId ? layouts.length + deck.masterLayouts!.findIndex((l) => l.id === slide.masterLayoutId) + 1 : layoutNumber(plan.layout)}.xml`,
-      placeholders: plan.placeholders,
-    });
-    ctx.elementWriters = elementWriters;
-    ctx.groupGraphic = groupGraphic;
     const customLayout = deck.masterLayouts?.find((l) => l.id === slide.masterLayoutId);
-    if (customLayout) inheritDesign(ctx, slide.elements, customLayout);
-    ctx.pageNumberingEnabled = !!deck.pageNumbering?.enabled;
+    const ctx = new SlideContext(writers, {
+      path: ["slides", i],
+      guidScope: { scope: "slide", index: i },
+      rels: [
+        {
+          id: "rId1",
+          type: REL.slideLayout,
+          target: `../slideLayouts/slideLayout${slide.masterLayoutId ? layouts.length + deck.masterLayouts!.findIndex((l) => l.id === slide.masterLayoutId) + 1 : layoutNumber(plan.layout)}.xml`,
+        },
+      ],
+      placeholders: plan.placeholders,
+      pageNumbering: !!deck.pageNumbering?.enabled,
+      ...(customLayout && { inherited: inheritedDesign(slide.elements, customLayout) }),
+    });
     const xml = slideXml(slide, ctx);
     if (slide.notes !== "") {
-      ctx.rels.push({ id: `rId${ctx.rels.length + 1}`, type: REL.notesSlide, target: `../notesSlides/notesSlide${i + 1}.xml` });
+      ctx.addRel(REL.notesSlide, `../notesSlides/notesSlide${i + 1}.xml`);
       pkg.addPart(`ppt/notesSlides/notesSlide${i + 1}.xml`, CONTENT_TYPE.notesSlide, notesSlideXml(slide.notes, lang), [
         { id: "rId1", type: REL.slide, target: `../slides/slide${i + 1}.xml` },
         { id: "rId2", type: REL.notesMaster, target: "../notesMasters/notesMaster1.xml" },

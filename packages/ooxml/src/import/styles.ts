@@ -5,11 +5,14 @@ import {
   type FontRef,
   type Line,
   PATTERN_PRESETS,
-  type PatternPreset,
   type Theme,
   type ThemeColorName,
 } from "@ptica/core/app-api";
+import { normalizeAngle } from "@ptica/core/engine";
+import * as schema from "@ptica/core/schema";
 import { isPresetGeometry, presetDefinition } from "@ptica/drawingml/geometry";
+import { GradientFill } from "@ptica/drawingml/paint";
+import { COLOR_MAP, isOneOf, literals, oneOf, typefaceTheme } from "../enums.ts";
 import { hslColor, presetColor, scrgbColor, systemColor, transformColor } from "./colors.ts";
 import type { Warn } from "./diagnostics.ts";
 import { a, bool, codePoints, nodes, number, p, percentage, placeholder, shapeTree } from "./helpers.ts";
@@ -34,10 +37,19 @@ export function masterPlaceholderType(type: string | undefined): "title" | "body
   return "body";
 }
 
-const TILE_ALIGNMENTS = new Set(["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"]);
-const TILE_FLIPS = new Set(["none", "x", "y", "xy"]);
+/** Slides name theme colors through the color map. A master without one uses PowerPoint's. */
+const DEFAULT_COLOR_MAP: Readonly<Record<string, string>> = Object.fromEntries(COLOR_MAP.entries().map(([theme, name]) => [name, theme]));
+const PATTERNS = new Set(PATTERN_PRESETS);
+const TILE = schema.Fill.anyOf[4].properties.tile;
+const TILE_ALIGNMENTS = literals(TILE.properties.alignment);
+const TILE_FLIPS = literals(TILE.properties.flip);
+const GRADIENT_PATHS = literals(GradientFill.properties.path.properties.kind);
+const GRADIENT_FLIPS = literals(GradientFill.properties.flip);
+const DASHES = literals(schema.Line.anyOf[1].properties.dash);
+const END_TYPES = literals(schema.LineEnd.properties.type);
+const END_WIDTHS = literals(schema.LineEnd.properties.width);
+const END_LENGTHS = literals(schema.LineEnd.properties.length);
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const normalizeAngle = (angle: number) => ((angle % 21600000) + 21600000) % 21600000;
 
 /** スライドに1つしか置かない種類。idx が一致しないときは、この種類に限ってレイアウトを種類で探す。 */
 const SINGLE_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "dt", "ftr", "sldNum"]);
@@ -105,7 +117,7 @@ export class Styles {
     for (const source of [pkg.presentationPart, this.masterPart, this.layoutPart, part])
       if (source) this.registerSource(pkg.xml(source), source);
     this.theme = createEmptyDeck().theme;
-    this.colorMap = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2", ...p(this.master, "clrMap")?.attributes };
+    this.colorMap = { ...DEFAULT_COLOR_MAP, ...p(this.master, "clrMap")?.attributes };
     const masterMap = { ...this.colorMap };
     for (const root of [this.layout, slide]) {
       if (a(p(root, "clrMapOvr"), "masterClrMapping")) Object.assign(this.colorMap, masterMap);
@@ -150,9 +162,9 @@ export class Styles {
     sourceParts.set(node, part);
     for (const c of nodes(node)) this.registerSource(c, part);
   }
-  /** Returns a copy that reports with warn, for the diagnostics of one element or part. */
-  reportingTo(warn: Warn): Styles {
-    return Object.assign(Object.create(Styles.prototype) as Styles, this, { warn });
+  /** Returns a copy for the content of part, such as one element of it, that names part in errors and reports with warn. */
+  reportingTo(part: string, warn: Warn): Styles {
+    return Object.assign(Object.create(Styles.prototype) as Styles, this, { part, warn });
   }
   image(part: string, rid: string | undefined): string | undefined {
     return this.resolveImage(part, rid, this.warn);
@@ -176,7 +188,7 @@ export class Styles {
     return [...new Set([master, layout, node].filter((n): n is XmlNode => !!n))];
   }
   font(value: string | undefined, _eastAsian: boolean, major = false): FontRef {
-    const theme = value?.startsWith("+mj-") ? "major" : value?.startsWith("+mn-") ? "minor" : major ? "major" : "minor";
+    const theme = typefaceTheme(value) ?? (major ? "major" : "minor");
     return value && !value.startsWith("+") ? { kind: "name", value: codePoints(value, 128) } : { kind: "theme", value: theme };
   }
   color(parent: XmlNode | undefined, fallback = "000000", ph?: Color): Color {
@@ -251,8 +263,8 @@ export class Styles {
         if (tile) {
           const rawAlgn = tile.attributes.algn ?? "tl";
           const rawFlip = tile.attributes.flip ?? "none";
-          const alignment = TILE_ALIGNMENTS.has(rawAlgn) ? rawAlgn : "tl";
-          const flip = TILE_FLIPS.has(rawFlip) ? rawFlip : "none";
+          const alignment = oneOf(TILE_ALIGNMENTS, rawAlgn, "tl");
+          const flip = oneOf(TILE_FLIPS, rawFlip, "none");
           if (alignment !== rawAlgn || flip !== rawFlip)
             this.warn("unsupported-image-effect", "Replaced unknown image tile alignment or flip with defaults.");
           image.tile = {
@@ -260,8 +272,8 @@ export class Styles {
             y: number(tile.attributes.ty, 0, part),
             scaleX: clamp(Math.round(percentage(tile.attributes.sx ?? "100000", part) * 100000), 1, 2147483647),
             scaleY: clamp(Math.round(percentage(tile.attributes.sy ?? "100000", part) * 100000), 1, 2147483647),
-            alignment: alignment as NonNullable<typeof image.tile>["alignment"],
-            flip: flip as NonNullable<typeof image.tile>["flip"],
+            alignment,
+            flip,
           };
         }
         return image;
@@ -269,14 +281,14 @@ export class Styles {
     }
     if (fill.name === "pattFill") {
       const preset = fill.attributes.prst ?? "pct5";
-      if (!(PATTERN_PRESETS as readonly string[]).includes(preset)) {
+      if (!isOneOf(PATTERNS, preset)) {
         this.warn("unsupported-fill", "Filled an unknown pattern with its foreground color.");
         return { kind: "solid", color: this.color(a(fill, "fgClr"), "000000", ph) };
       }
       // 色の省略時は前景が黒、背景が白（ECMA-376 20.1.8.47）。
       return {
         kind: "pattern",
-        preset: preset as PatternPreset,
+        preset,
         foreground: this.color(a(fill, "fgClr"), "000000", ph),
         background: this.color(a(fill, "bgClr"), "FFFFFF", ph),
       };
@@ -308,7 +320,8 @@ export class Styles {
         };
         const tileRect = tile ? relativeRect(tile.attributes) : inherited?.tileRect;
         const rotWithShape = bool(fill.attributes.rotWithShape, inherited?.rotWithShape ?? true);
-        const flip = fill.attributes.flip ?? inherited?.flip ?? "none";
+        const rawFlip = fill.attributes.flip ?? inherited?.flip ?? "none";
+        const flip = oneOf(GRADIENT_FLIPS, rawFlip, "none");
         if (!rotWithShape)
           this.warn("approximated-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
         if (tileRect && (tileRect.left + tileRect.right >= 100000 || tileRect.top + tileRect.bottom >= 100000))
@@ -316,8 +329,7 @@ export class Styles {
             "approximated-gradient",
             "Kept a gradient reference rectangle with a size of zero or less, but drawing approximates it as the whole shape.",
           );
-        if (!["none", "x", "y", "xy"].includes(flip))
-          this.warn("approximated-gradient", "Approximated an unknown gradient flip as no flip.");
+        if (flip !== rawFlip) this.warn("approximated-gradient", "Approximated an unknown gradient flip as no flip.");
         const lin = a(fill, "lin");
         const pathNode = a(fill, "path");
         // lin・path のどちらもないときは参照元の形を引き継ぐ。
@@ -325,12 +337,8 @@ export class Styles {
         if (pathNode) {
           const kind = pathNode.attributes.path ?? "circle";
           const rect = a(pathNode, "fillToRect")?.attributes ?? {};
-          path = {
-            kind: (["circle", "rect", "shape"].includes(kind) ? kind : "circle") as "circle",
-            focus: relativeRect(rect),
-          };
-          if (!["circle", "rect", "shape"].includes(kind))
-            this.warn("approximated-gradient", "Approximated an unknown gradient type as circular.");
+          path = { kind: oneOf(GRADIENT_PATHS, kind, "circle"), focus: relativeRect(rect) };
+          if (path.kind !== kind) this.warn("approximated-gradient", "Approximated an unknown gradient type as circular.");
         }
         return {
           kind: "gradient",
@@ -338,7 +346,7 @@ export class Styles {
           scaled: bool(lin?.attributes.scaled, inherited?.scaled ?? false),
           stops: stops.toSorted((a, b) => a.position - b.position),
           ...(tileRect && Object.values(tileRect).some((v) => v !== 0) ? { tileRect } : {}),
-          ...(flip !== "none" && ["x", "y", "xy"].includes(flip) ? { flip: flip as "x" | "y" | "xy" } : {}),
+          ...(flip !== "none" ? { flip } : {}),
           ...(!rotWithShape ? { rotWithShape: false } : {}),
           ...(path ? { path } : {}),
         };
@@ -366,14 +374,9 @@ export class Styles {
       const type = attr?.type ?? (fallback.kind === "solid" ? fallback[tag].type : "none");
       const width = attr?.w ?? (fallback.kind === "solid" ? fallback[tag].width : "med");
       const length = attr?.len ?? (fallback.kind === "solid" ? fallback[tag].length : "med");
-      return {
-        type: (["none", "triangle", "arrow", "stealth", "diamond", "oval"].includes(type) ? type : "none") as "none",
-        width: (["sm", "med", "lg"].includes(width) ? width : "med") as "med",
-        length: (["sm", "med", "lg"].includes(length) ? length : "med") as "med",
-      };
+      return { type: oneOf(END_TYPES, type, "none"), width: oneOf(END_WIDTHS, width, "med"), length: oneOf(END_LENGTHS, length, "med") };
     };
-    if (!["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash))
-      this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
+    if (!isOneOf(DASHES, dash)) this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
     const rawWidth = number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part);
     const width = clamp(rawWidth, 0, 20116800);
     if (width !== rawWidth) this.warn("unsupported-line", "Clamped an out-of-range line width.");
@@ -381,7 +384,7 @@ export class Styles {
       kind: "solid",
       color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,
       width,
-      dash: (["solid", "dash", "sysDot", "sysDash", "dashDot", "lgDash"].includes(dash) ? dash : "solid") as "solid",
+      dash: oneOf(DASHES, dash, "solid"),
       headEnd: end("headEnd"),
       tailEnd: end("tailEnd"),
     };
