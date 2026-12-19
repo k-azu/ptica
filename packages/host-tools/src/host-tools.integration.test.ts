@@ -172,6 +172,29 @@ it("render_slide draws one slide of a document with sections", async () => {
   ]);
 });
 
+it("propose_edits sends the layout host a valid document when the deck has sections", async () => {
+  const { call, host } = setup({
+    sections: [
+      { id: "first", name: "First", slideIds: ["s1"] },
+      { id: "second", name: "Second", slideIds: ["s2"] },
+    ],
+  });
+  // The layout host of an app checks the document it receives before it measures, as the SDK does.
+  const sent: string[][] = [];
+  host.layout = async (deck) => {
+    sdk.storeDocument(deck);
+    sent.push(deck.slides.map((slide) => slide.id));
+    return { operations: [], staged: [] };
+  };
+  await call("propose_edits", { baseVersion: 0, label: "Reflow", edits: [{ type: "reflowSlide", slideId: "s2" }] });
+  await call("propose_edits", {
+    baseVersion: 0,
+    label: "Text",
+    edits: [{ type: "addContent", slideId: "s1", content: { type: "text", id: "t", text: "Title", width: 100 } }],
+  });
+  expect(sent).toEqual([["s2"], []]);
+});
+
 it("画像の提案に失敗したら取り込んだ画像を破棄し、提案後の画面通知の失敗では破棄しない", async () => {
   const failing = setup();
   expect(

@@ -3,8 +3,11 @@ import type { LayoutCommand } from "@ptica/llm-tools";
 
 export type ProposalPreview = Pick<Proposal, "preview" | "changes">;
 
-/** Keeps the fonts and colors of the target slide even when the view receives the deck without its existing content. */
-export function layoutDeck(deck: Deck, command: LayoutCommand): Deck {
+/**
+ * Keeps the fonts and colors of the target slide even when the view receives the deck without its existing content.
+ * Sections must list every slide, so the view leaves them out.
+ */
+export function layoutDeck({ sections: _, ...deck }: Deck, command: LayoutCommand): Deck {
   const slide = "slideId" in command ? deck.slides.find((s) => s.id === command.slideId) : undefined;
   return { ...deck, theme: slide ? slideTheme(deck, slide) : deck.theme, slides: slide && command.type !== "addContent" ? [slide] : [] };
 }

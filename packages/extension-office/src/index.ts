@@ -3,7 +3,7 @@ import { chartExtension } from "@ptica/extension-chart";
 import { smartArtExtension } from "@ptica/extension-smartart";
 import type { SlideExtension } from "@ptica/sdk";
 import Type from "typebox";
-import { validateDeck } from "./app-api.ts";
+import { type Deck, validateDeck } from "./app-api.ts";
 import { geometryOptions, geometryProperties, officeFill, resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { Fill } from "./schema.ts";
 import { validation } from "./validation.ts";
@@ -44,11 +44,17 @@ const officeModel = ExtensionRegistry.combine(
     ],
   }),
 );
+// The type of the bundle names the SDK's types. An inferred type would spell out those of @ptica/ooxml in the
+// declarations, which a host that installs only this package and the SDK cannot resolve.
+type Drawing = NonNullable<SlideExtension<Deck>["drawing"]>;
+type Complete<T> = { [K in keyof T]-?: Exclude<T[K], undefined> };
 /**
  * The Office extension for createSlideSdk, without rendering: Node.js hosts use it as it is. A host that renders slides
  * passes officeRenderExtension of @ptica/extension-office/renderer to createRenderSdk instead.
  */
-export const officeExtension = {
+export const officeExtension: SlideExtension<Deck> & {
+  drawing: Complete<Drawing> & { diagnosticReuse: Complete<NonNullable<Drawing["diagnosticReuse"]>> };
+} = {
   id: "ptica.office",
   model: officeModel,
   import: { ...chartExtension.import, ...smartArtExtension.import },
@@ -67,4 +73,4 @@ export const officeExtension = {
     store: storeOfficeDrawing,
     resolve: resolveOfficeDrawing,
   },
-} satisfies SlideExtension;
+};

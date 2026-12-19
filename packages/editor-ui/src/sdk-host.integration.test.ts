@@ -36,6 +36,16 @@ function starDeck() {
   return deck;
 }
 
+it("gives the root the class that the style sheet lays out, keeping the classes that the host added", () => {
+  const { root } = mount({ deck: createEmptyDeck() });
+  expect([...root.classList]).toEqual(["ptica-editor"]);
+  const styled = document.createElement("div");
+  styled.className = "host-frame ptica-editor";
+  document.body.append(styled);
+  editors.push(new StandardEditor(styled, { deck: createEmptyDeck() }));
+  expect([...styled.classList]).toEqual(["host-frame", "ptica-editor"]);
+});
+
 it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
   const sdk = createEditorSdk(officeRenderExtension);
   const { ui, root } = mount({ deck: starDeck(), sdk });

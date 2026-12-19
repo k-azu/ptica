@@ -1,8 +1,10 @@
-// Check the exports, licenses and compiled files in package tarballs and test an installed SDK and UI consumer.
+// Check the exports, licenses, compiled files and declaration imports in package tarballs, and test an installed SDK
+// and UI consumer.
 // Run `pnpm package-check` to build the packages before packing and inspecting them.
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -21,11 +23,19 @@ function verifyContents(packs: Packed[]): void {
     const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     const files = contents.get(manifest.name);
     if (!files?.has("LICENSE")) throw new Error(`${manifest.name}: missing package LICENSE`);
+    // A strict installation, such as pnpm with hoist: false, resolves only the packages that a package declares.
+    const declared = new Set([manifest.name, ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })]);
     for (const path of exportPaths(manifest.publishConfig?.exports ?? manifest.exports)) {
       if (!files.has(path.replace(/^\.\//, ""))) throw new Error(`${manifest.name}: missing export ${path}`);
     }
     for (const path of files) {
       if (/(?:\.test\.(?:ts|js)(?:\.map)?$|\.tsbuildinfo$)/u.test(path)) throw new Error(`${manifest.name}: unexpected file ${path}`);
+      if (path.endsWith(".d.ts"))
+        for (const [, specifier] of readFileSync(join(directory, path), "utf8").matchAll(/(?:\bfrom|\bimport\()\s*"([^".][^"]*)"/gu)) {
+          const name = specifier!.split("/", specifier!.startsWith("@") ? 2 : 1).join("/");
+          if (!declared.has(name) && !specifier!.startsWith("node:") && !builtinModules.includes(name))
+            throw new Error(`${manifest.name}: ${path} refers to ${specifier}, which the package does not declare as a dependency`);
+        }
       const output = /^dist\/(.+?)(?:\.d\.ts|\.js)(?:\.map)?$/u.exec(path);
       if (output && ![".ts", ".tsx", ".js", ".d.ts"].some((ext) => existsSync(join(directory, "src", output[1] + ext)))) {
         throw new Error(`${manifest.name}: stale compiler output ${path}. Remove the package's dist directory and rebuild.`);

@@ -133,6 +133,20 @@ type ElementPanels = {
   [K in Exclude<SlideElement["type"], "custom">]: ElementPanel<Extract<SlideElement, { type: K }>>;
 };
 
+/**
+ * The key that remembers whether the user left each details open: its summary, numbered from the second time a panel
+ * repeats it, as for two chart series with the same name.
+ */
+function detailsKeys(root: HTMLElement): [HTMLDetailsElement, string][] {
+  const seen = new Map<string, number>();
+  return [...root.querySelectorAll<HTMLDetailsElement>("details[data-details]")].map((details) => {
+    const summary = details.dataset.details!;
+    const count = seen.get(summary) ?? 0;
+    seen.set(summary, count + 1);
+    return [details, count ? `${summary}\n${count}` : summary];
+  });
+}
+
 export class FormatPanel {
   readonly element: HTMLElement;
   private readonly _host: FormatPanelHost;
@@ -508,9 +522,9 @@ export class FormatPanel {
     if (blocked) return;
     // Read the details that the user opened or closed from the details themselves. A browser sends their toggle event
     // only after the next frame, and a redraw can come first.
-    for (const details of this.element.querySelectorAll<HTMLDetailsElement>("details[data-details]"))
-      if (details.open) this._openDetails.add(details.dataset.details!);
-      else this._openDetails.delete(details.dataset.details!);
+    for (const [details, key] of detailsKeys(this.element))
+      if (details.open) this._openDetails.add(key);
+      else this._openDetails.delete(key);
     if (this.canvas.state.selection.length) this._documentScope = false;
     const scope = this.inspectorScope;
     const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;
@@ -567,8 +581,7 @@ export class FormatPanel {
       decoratePropertyControls(this.element);
       this._host.renderBubble();
       // The details start closed, and only the user opens or closes them, so the panel opens those the user left open.
-      for (const details of this.element.querySelectorAll("details"))
-        if (details.dataset.details && this._openDetails.has(details.dataset.details)) details.open = true;
+      for (const [details, key] of detailsKeys(this.element)) if (this._openDetails.has(key)) details.open = true;
       this._shell.design.scrollTop = scroll;
     }
   }

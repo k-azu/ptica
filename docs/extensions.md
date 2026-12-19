@@ -398,7 +398,7 @@ export function drawSlide(deck: Deck, slideId: string): HTMLElement {
 }
 ```
 
-A page with the standard editor or a canvas uses `createEditorSdk`. Load the style sheet `@ptica/canvas/canvas.css`. For the standard editor, also load `@ptica/editor-ui/style.css` and give the root element the class `ptica-editor`.
+A page with the standard editor or a canvas uses `createEditorSdk`. Load the style sheet `@ptica/canvas/canvas.css`. For the standard editor, also load `@ptica/editor-ui/style.css`.
 
 ```ts
 // host.ts
