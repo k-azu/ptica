@@ -168,6 +168,8 @@
     "export declare function queryLocalFontFamilies(win: Window): Promise< { family: string; aliases: string[] }[]>",
     "export declare function readImageFile(file: File, doc: Document, options?: { allowSvg?: boolean }): Promise< { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/svg+xml\"; pixelWidth: number; pixelHeight: number }| { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/gif\" | \"image/jpeg\" | \"image/png\"; pixelWidth: number; pixelHeight: number }>",
     "export declare function readInsertableImage(file: File, doc: Document, validateSvg?: (bytes: Uint8Array)=> void): Promise< { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/gif\" | \"image/jpeg\" | \"image/png\"; pixelWidth: number; pixelHeight: number; vector: undefined }| { bytes: Uint8Array<ArrayBufferLike>; mimeType: \"image/png\"; pixelWidth: number; pixelHeight: number; vector: { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/svg+xml\"; pixelWidth: number; pixelHeight: number } }>",
+    "export interface ShapeAdjustments { handles(shape: ShapeElement): readonly ShapeHandle[]; move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[] }",
+    "export interface ShapeHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: readonly { axis: \"x\" | \"y\" | \"radius\" | \"angle\" }[] }",
     "export declare class SlideCanvas",
     "export interface SlideCanvasOptions { adjustments?: ShapeAdjustments; configureRendering?: (options: RenderOptions)=> RenderOptions; documentCodec?: CanvasDocumentCodec; plugins?: readonly CanvasPlugin[]; onPluginError?: (id: string, error: unknown)=> void; customRenderers?: CustomRendererRegistry; drawStaticImagesAhead?: boolean; translate?: (text: string)=> string; contextMenu?: false |((items: (MenuItem | null)[])=>(MenuItem | null)[]); findPanel?: boolean; editor: Editor; designMode?: boolean; images?: ImageStore; width?: number; title?: string; fitToViewport?: boolean; writeClipboard?: (content: ClipboardContent)=> Promise<void> }",
     "export interface ViewGuides { rulers: boolean; grid: boolean; snapToGrid: boolean; gridSpacing: number }"
@@ -547,16 +549,6 @@
     "export type ToolErrorBody = { error: string; code: string }& Record<string, unknown>",
     "export type ToolErrorCode = keyof typeof TOOL_ERRORS"
   ],
-  "@ptica/interaction": [
-    "export declare function createHandles(doc: Document, element: ImageElement | TableElement | ShapeElement | GroupElement | CustomElement, scale: number, crop?: boolean, zoom?: number, vertices?: boolean, adjustments?: ShapeAdjustments): HTMLElement",
-    "export interface DragOptions { adjustments?: ShapeAdjustments | undefined; editor: Editor; elementIds: string[]; handle?: string; start: Point; emuPerPixel: number; threshold?: number; snap?: boolean; gridSpacing?: number }",
-    "export declare class DragSession",
-    "export declare class ElementSelection",
-    "export interface Point { x: number; y: number }",
-    "export interface ShapeAdjustments { handles(shape: ShapeElement): readonly ShapeHandle[]; move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[] }",
-    "export interface ShapeHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: readonly { axis: \"x\" | \"y\" | \"radius\" | \"angle\" }[] }",
-    "export declare function tableSelectionRange(table: TableElement, anchorId: string, focusId: string): TableRange | undefined"
-  ],
   "@ptica/llm-tools": [
     "export type AcceptResult = { ok: true }| { ok: false; errors: Diagnostic[] }",
     "export declare const AddDesignContent: TypeBox schema d3841f87c59f",
@@ -654,16 +646,6 @@
     "export declare function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: SlideExtension<View>[]): SlideSdk<View>",
     "export interface SlideExtension<View extends DrawingDeck = DrawingDeck> { id: string; model?: ExtensionRegistry; renderers?: CustomRendererRegistry; diagramTextIds?: RenderOptions[\"diagramTextIds\"]; import?: Pick<PptxImportProfile, \"readers\" | \"fallbackReaders\" | \"diagramBindingReader\"> & Pick<ImportOptions, \"elementReaders\">; export?: Pick<PptxExportProfile, \"writers\" | \"groupWriter\"> & Pick<ExportOptions, \"elementWriters\" | \"groupFrameWriters\">; drawing?: Pick<EditorDrawing, \"store\" | \"profile\" | \"validate\" | \"diagnosticReuse\"> & { resolve(deck: DrawingDeck): View } }",
     "export interface SlideSdk<View extends DrawingDeck = DrawingDeck> { readonly extensions: ExtensionRegistry; readonly customRenderers: CustomRendererRegistry; renderOptions(options: RenderOptions): RenderOptions; storeDocument(deck: View | Deck, options?: { validate?: boolean }): Deck; drawingDocument(deck: Deck): View; editorOptions(options?: EditorSettings): EditorOptions; createEditor(deck: Deck, options?: EditorSettings): Editor; renderSlide(deck: Deck, slideId: string, options?: RenderOptions): HTMLElement; importPptx(bytes: Uint8Array, options?: ImportOptions): { deck: Deck; images: Record<string, Uint8Array>; diagnostics: ImportDiagnostic[] }; exportPptx(deck: Deck, images?: Record<string, Uint8Array>, options?: ExportOptions, render?: RenderOptions): Promise< { data: Uint8Array; diagnostics: Diagnostic[] }> }"
-  ],
-  "@ptica/text-editor": [
-    "export declare function clipboardHtmlRoot(doc: Document, html: string): DocumentFragment | undefined",
-    "export declare function clipboardText(paragraphs: readonly Paragraph[]): string",
-    "export declare const escapeHtml: (text: string)=> string",
-    "export declare function parseClipboardHtml(doc: Document, html: string, base?: { kerning?: number; lang: string; size: number; bold: boolean; italic: boolean; caps?: \"all\" | \"none\" | \"small\"; underline: \"double\" | \"none\" | \"single\"; strike: boolean; baseline: number; characterSpacing: number; color: { kind: \"rgb\"; value: string; alpha?: number; transforms?: { kind: \"blue\" | \"blueMod\" | \"blueOff\" | \"comp\" | \"gamma\" | \"gray\" | \"green\" | \"greenMod\" | \"greenOff\" | \"hue\" | \"hueMod\" | \"hueOff\" | \"inv\" | \"invGamma\" | \"lum\" | \"lumMod\" | \"lumOff\" | \"red\" | \"redMod\" | \"redOff\" | \"sat\" | \"satMod\" | \"satOff\" | \"shade\" | \"tint\"; value: number }[] }| { kind: \"theme\"; value: \"accent1\" | \"accent2\" | \"accent3\" | \"accent4\" | \"accent5\" | \"accent6\" | \"dk1\" | \"dk2\" | \"folHlink\" | \"hlink\" | \"lt1\" | \"lt2\"; alpha?: number; transforms?: { kind: \"blue\" | \"blueMod\" | \"blueOff\" | \"comp\" | \"gamma\" | \"gray\" | \"green\" | \"greenMod\" | \"greenOff\" | \"hue\" | \"hueMod\" | \"hueOff\" | \"inv\" | \"invGamma\" | \"lum\" | \"lumMod\" | \"lumOff\" | \"red\" | \"redMod\" | \"redOff\" | \"sat\" | \"satMod\" | \"satOff\" | \"shade\" | \"tint\"; value: number }[] }; fonts: { latin: { kind: \"theme\"; value: \"major\" | \"minor\" }| { kind: \"name\"; value: string }; eastAsian: { kind: \"theme\"; value: \"major\" | \"minor\" }| { kind: \"name\"; value: string } }; link?: { url: string } }): Paragraph[]",
-    "export declare function serializeClipboardHtml(paragraphs: readonly Paragraph[], theme: Theme): string",
-    "export declare class TextEditing",
-    "export interface TextEditingOptions { editor: Editor; elementId: string; cellId?: string; textSlot?: string; selection?: TextSelection; onSettled?: ()=> void; onExit?: ()=> void; onSelectionChange?: ()=> void }",
-    "export interface TextSelection { anchor: number; focus: number }"
   ],
   "@ptica/core/basic": [
     "export declare function addConnector(deck: Deck, id: string, startId: string, endId: string, routing?: NonNullable<ShapeElement[\"routing\"]>, options?: ConnectorOptions): Operation[]",
@@ -1432,19 +1414,12 @@
     "export interface CustomRenderInstance { element: HTMLElement; update(element: CustomElement, context: CustomRenderContext): void; captureData?(): Promise<JsonValue>; dispose(): void }",
     "export declare function deriveTextLayout(deck: Deck, changes: Changes, options?: Pick<RenderOptions, \"document\" | \"fontMetrics\"> & { previous?: Deck }): Operation[]",
     "export declare function disposeRenderedSlide(element: HTMLElement): void",
-    "export declare function domFromTextPosition(textRoot: Element, pos: number): { node: Node; offset: number }",
     "export type DrawStaticImages =(deck: Deck, images: Readonly<Record<string, Uint8Array>>, ids: ReadonlySet<string>)=> Promise<PreparedCustomDocument>",
     "export declare function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array>",
     "export declare function exportPdf(deck: Deck, options?: RenderOptions & { includeHidden?: boolean }): Promise<Uint8Array<ArrayBufferLike>>",
     "export interface FontMetrics { ascent: number; descent: number; lineGap?: number; lineHeight?: number }",
     "export type FontMetricsProvider =(family: string)=> FontMetrics | undefined",
-    "export declare function isAvoidedPosition(node: Node): boolean",
-    "export declare const LINE_HEIGHT_FACTOR = 1.2",
-    "export interface MeasuredLine { text: string; x: number; y: number; width: number; height: number }",
-    "export interface MeasuredTextBox { elementId: string; cellId?: string; paragraphs: MeasuredLine[][]; overflow: boolean }",
-    "export declare function measureTableCellHeights(deck: Deck, table: TableElement, options?: { document?: Document; fontMetrics?: FontMetricsProvider; batchSize?: number; cache?: boolean }): Record<string, number>",
     "export declare function measureTextBody(deck: Deck, body: TextBody, width: number, options?: { document?: Document; fontMetrics?: FontMetricsProvider }): TextExtent",
-    "export declare function measureTextLayout(slide: HTMLElement): MeasuredTextBox[]",
     "export declare function officeOptions(options: RenderOptions): RenderOptions",
     "export declare function prepareCustomAssets(deck: Deck, images: Record<string, Uint8Array>, options?: RenderOptions): Promise<standard.PreparedCustomDocument>",
     "export declare function prepareCustomAssetSelection(deck: Deck, images: Record<string, Uint8Array>, options: RenderOptions, ids?: ReadonlySet<string>): Promise<standard.PreparedCustomDocument>",
@@ -1459,9 +1434,7 @@
     "export interface RenderOptions { validateDocument?: (deck: Deck)=> import(\"@ptica/core\").Diagnostic[]; diagramTextIds?: (group: import(\"@ptica/core/drawing\").GroupElement)=> ReadonlySet<string> | undefined; customRenderers?: CustomRendererRegistry; customInteractive?: boolean |((elementId: string)=> boolean); drawStaticImages?: import(\"./custom-static.ts\").DrawStaticImages; onCustomRenderError?: (elementId: string, error: unknown)=> void; onCustomRenderWarning?: (elementId: string, message: string)=> void; showOutsideSlide?: boolean; showPlaceholders?: boolean; now?: ()=> Date; width?: number; resolveAssetUrl?: (asset: ImageAsset)=> string; document?: Document; fontMetrics?: FontMetricsProvider }",
     "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): HTMLElement",
     "export declare function renderSlidePng(deck: Deck, slideId: string, options?: RenderOptions): Promise<Uint8Array<ArrayBufferLike>>",
-    "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }",
-    "export declare function splitByScript(text: string): { text: string; script: \"latin\" | \"eastAsian\" }[]",
-    "export declare function textPositionFromDom(textRoot: Element, node: Node, offset: number): number"
+    "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }"
   ],
   "@ptica/extension-office/model": [
     "export declare function addConnector(deck: Deck, id: string, startId: string, endId: string, routing?: NonNullable<ShapeElement[\"routing\"]>, options?: ConnectorOptions): Operation[]",
@@ -2021,19 +1994,6 @@
     "export declare const xmlNamespaces: { readonly presentation: \"http: //schemas.openxmlformats.org/presentationml/2006/main\"; readonly drawing: \"http: //schemas.openxmlformats.org/drawingml/2006/main\"; readonly relationships: \"http: //schemas.openxmlformats.org/officeDocument/2006/relationships\"; readonly packageRelationships: \"http: //schemas.openxmlformats.org/package/2006/relationships\"; readonly contentTypes: \"http: //schemas.openxmlformats.org/package/2006/content-types\"; readonly compatibility: \"http: //schemas.openxmlformats.org/markup-compatibility/2006\" }",
     "export interface XmlNode { name: string; namespace: string; attributes: Record<string, string>; children: (XmlNode | string)[] }"
   ],
-  "@ptica/renderer/basic": [
-    "export declare function createSlideView(options?: RenderOptions): SlideView",
-    "export interface CustomRenderContext { document: Document; deck: Deck; theme?: Deck[\"theme\"]; scale: number; viewId: string; interactive: boolean; reportError(error: unknown): void; reportWarning?(message: string): void }",
-    "export interface CustomRenderer { textSlotRects?: (element: CustomElement)=> Readonly<Record<string, Rect>>; id: string; version: number; interactive?: boolean; static?: { revision: string; render(element: CustomElement, context: CustomRenderContext & { pixelRatio: number }): Promise< { data: Uint8Array; pixelWidth: number; pixelHeight: number }> }; create(element: CustomElement, context: CustomRenderContext): CustomRenderInstance }",
-    "export declare class CustomRendererRegistry",
-    "export interface CustomRenderInstance { element: HTMLElement; update(element: CustomElement, context: CustomRenderContext): void; captureData?(): Promise<JsonValue>; dispose(): void }",
-    "export declare function disposeRenderedSlide(element: HTMLElement): void",
-    "export declare function prepareCustomAssets(deck: Deck, images: Record<string, Uint8Array>, options?: RenderOptions): Promise<PreparedCustomDocument>",
-    "export interface PreparedCustomDocument { deck: Deck; images: Record<string, Uint8Array>; diagnostics: Diagnostic[] }",
-    "export interface RenderOptions { validateDocument?: (deck: Deck)=> import(\"@ptica/core\").Diagnostic[]; diagramTextIds?: (group: import(\"@ptica/core/drawing\").GroupElement)=> ReadonlySet<string> | undefined; customRenderers?: CustomRendererRegistry; customInteractive?: boolean |((elementId: string)=> boolean); drawStaticImages?: import(\"./custom-static.ts\").DrawStaticImages; onCustomRenderError?: (elementId: string, error: unknown)=> void; onCustomRenderWarning?: (elementId: string, message: string)=> void; showOutsideSlide?: boolean; showPlaceholders?: boolean; now?: ()=> Date; width?: number; resolveAssetUrl?: (asset: ImageAsset)=> string; document?: Document; fontMetrics?: FontMetricsProvider }",
-    "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): HTMLElement",
-    "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }"
-  ],
   "@ptica/renderer/adapter": [
     "export declare function createPrintDocument(deck: Deck, options?: PrintDocumentOptions): Promise<string>",
     "export declare function createSlideView(options?: RenderOptions): SlideView",
@@ -2045,19 +2005,12 @@
     "export interface CustomRenderInstance { element: HTMLElement; update(element: CustomElement, context: CustomRenderContext): void; captureData?(): Promise<JsonValue>; dispose(): void }",
     "export declare function deriveTextLayout(deck: Deck, changes: Changes, options?: Pick<RenderOptions, \"document\" | \"fontMetrics\"> & { previous?: Deck }): Operation[]",
     "export declare function disposeRenderedSlide(element: HTMLElement): void",
-    "export declare function domFromTextPosition(textRoot: Element, pos: number): { node: Node; offset: number }",
     "export type DrawStaticImages =(deck: Deck, images: Readonly<Record<string, Uint8Array>>, ids: ReadonlySet<string>)=> Promise<PreparedCustomDocument>",
     "export declare function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array>",
     "export declare function exportPdf(deck: Deck, options?: RenderOptions & { includeHidden?: boolean }): Promise<Uint8Array>",
     "export interface FontMetrics { ascent: number; descent: number; lineGap?: number; lineHeight?: number }",
     "export type FontMetricsProvider =(family: string)=> FontMetrics | undefined",
-    "export declare function isAvoidedPosition(node: Node): boolean",
-    "export declare const LINE_HEIGHT_FACTOR = 1.2",
-    "export interface MeasuredLine { text: string; x: number; y: number; width: number; height: number }",
-    "export interface MeasuredTextBox { elementId: string; cellId?: string; paragraphs: MeasuredLine[][]; overflow: boolean }",
-    "export declare function measureTableCellHeights(deck: Deck, table: TableElement, options?: { document?: Document; fontMetrics?: FontMetricsProvider; batchSize?: number; cache?: boolean }): Record<string, number>",
     "export declare function measureTextBody(deck: Deck, body: TextBody, width: number, options?: { document?: Document; fontMetrics?: FontMetricsProvider }): TextExtent",
-    "export declare function measureTextLayout(slide: HTMLElement): MeasuredTextBox[]",
     "export declare function prepareCustomAssets(deck: Deck, images: Record<string, Uint8Array>, options?: RenderOptions): Promise<PreparedCustomDocument>",
     "export declare function prepareCustomAssetSelection(deck: Deck, images: Record<string, Uint8Array>, options: RenderOptions, ids?: ReadonlySet<string>): Promise<PreparedCustomDocument>",
     "export interface PreparedCustomDocument { deck: Deck; images: Record<string, Uint8Array>; diagnostics: Diagnostic[] }",
@@ -2070,8 +2023,6 @@
     "export interface RenderOptions { validateDocument?: (deck: Deck)=> import(\"@ptica/core\").Diagnostic[]; diagramTextIds?: (group: import(\"@ptica/core/drawing\").GroupElement)=> ReadonlySet<string> | undefined; customRenderers?: CustomRendererRegistry; customInteractive?: boolean |((elementId: string)=> boolean); drawStaticImages?: import(\"./custom-static.ts\").DrawStaticImages; onCustomRenderError?: (elementId: string, error: unknown)=> void; onCustomRenderWarning?: (elementId: string, message: string)=> void; showOutsideSlide?: boolean; showPlaceholders?: boolean; now?: ()=> Date; width?: number; resolveAssetUrl?: (asset: ImageAsset)=> string; document?: Document; fontMetrics?: FontMetricsProvider }",
     "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): HTMLElement",
     "export declare function renderSlidePng(deck: Deck, slideId: string, options?: RenderOptions): Promise<Uint8Array>",
-    "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }",
-    "export declare function splitByScript(text: string): { text: string; script: \"latin\" | \"eastAsian\" }[]",
-    "export declare function textPositionFromDom(textRoot: Element, node: Node, offset: number): number"
+    "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }"
   ]
 }

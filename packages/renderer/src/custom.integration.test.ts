@@ -1,7 +1,7 @@
 import { type CustomElement, createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { CustomRendererRegistry, createSlideView } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
-import { CustomRendererRegistry, createSlideView } from "./index.ts";
 
 it("独自描画はビューごとに生成・更新・破棄し、未知要素は代替枠を表示する", () => {
   const doc = new Window().document as unknown as Document;

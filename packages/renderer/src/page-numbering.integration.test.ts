@@ -11,9 +11,9 @@ import {
   pageNumberElement,
   setPageNumbering,
 } from "@ptica/extension-office/model";
+import { createSlideView } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
-import { createSlideView } from "./index.ts";
 
 it("40枚の並べ替えで本文と画像のDOMを保持し、番号だけ更新する。非表示は描画しない", () => {
   const deck = createEmptyDeck();

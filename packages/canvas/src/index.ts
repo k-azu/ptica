@@ -7,6 +7,8 @@ export type {
   CanvasTableApi,
   CanvasTextApi,
   CanvasViewApi,
+  ShapeAdjustments,
+  ShapeHandle,
 } from "./canvas-api.ts";
 export type { CanvasClipboardApi } from "./canvas-clipboard.ts";
 export type { CanvasFindApi } from "./canvas-find.ts";

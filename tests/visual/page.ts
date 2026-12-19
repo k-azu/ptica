@@ -6,12 +6,11 @@ import {
   createPrintDocument,
   deriveTextLayout,
   type FontMetrics,
-  type MeasuredTextBox,
-  measureTextLayout,
   printDeck,
   refreshTextLayout,
   renderSlide,
 } from "../../packages/extension-office/src/renderer.ts";
+import { type MeasuredTextBox, measureTextLayout } from "../../packages/renderer/src/engine.ts";
 import type { PdfTextItem } from "./compare.ts";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs";

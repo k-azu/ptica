@@ -1,5 +1,5 @@
+import { splitByScript } from "@ptica/renderer/engine";
 import { describe, expect, it } from "vitest";
-import { splitByScript } from "./index.ts";
 
 describe("splitByScript", () => {
   it("補助漢字を東アジア用フォントに割り当て、絵文字とは区別する", () => {

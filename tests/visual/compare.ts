@@ -3,7 +3,7 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { isElementVisible, tableCellFrame } from "../../packages/core/src/index.ts";
 import type { Deck, Frame, SlideElement, TextBody } from "../../packages/extension-office/src/model.ts";
-import type { MeasuredTextBox } from "../../packages/extension-office/src/renderer.ts";
+import type { MeasuredTextBox } from "../../packages/renderer/src/engine.ts";
 import { compareAnchor, type TextAnchor } from "./anchors.ts";
 import type { RegionReport } from "./regions.ts";
 

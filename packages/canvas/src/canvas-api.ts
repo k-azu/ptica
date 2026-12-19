@@ -6,6 +6,7 @@ import type {
   ImageElement,
   Operation,
   Paragraph,
+  ShapeElement,
   TableBorder,
   TableBorderTarget,
   TableCell,
@@ -19,6 +20,21 @@ import type {
 import type { ImageStore } from "@ptica/document";
 import type { DrawStaticImages, RenderOptions } from "@ptica/renderer/adapter";
 import type { outputSlideInspection, PrintOptions } from "./canvas-output.ts";
+
+/** An adjustment handle of a shape. x and y are in EMU from the top left of the shape before rotation and flips. */
+export interface ShapeHandle {
+  index: number;
+  kind: "xy" | "polar" | "vertex";
+  x: number;
+  y: number;
+  controls: readonly { axis: "x" | "y" | "radius" | "angle" }[];
+}
+
+/** Places the adjustment handles of shapes and turns a moved handle into operations. Points are in EMU within the shape. */
+export interface ShapeAdjustments {
+  handles(shape: ShapeElement): readonly ShapeHandle[];
+  move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[];
+}
 
 /** A range of cells in a table, from the anchor cell to the focus cell. */
 export interface CanvasCellRange {

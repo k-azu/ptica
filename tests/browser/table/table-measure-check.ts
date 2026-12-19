@@ -17,7 +17,8 @@ test("table-measure-check", async ({ context }) => {
     import { createDeck, createSlide, createTextRun, createTable, createFrame, Editor, setPlainText, mergeTableCells } from './packages/extension-office/src/model.ts';
     import { loadDocument, saveDocument } from './packages/document/src/index.ts';
     import { exportPptx, importPptx } from './packages/extension-office/src/pptx.ts';
-    import { measureTableCellHeights, prepareImportedTables } from './packages/extension-office/src/renderer.ts';
+    import { prepareImportedTables } from './packages/extension-office/src/renderer.ts';
+    import { measureTableCellHeights } from './packages/renderer/src/engine.ts';
     globalThis.tableMeasurementDone=(async()=>{
     const results=[]; const equal=(a,b)=>Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>a[k]===b[k]);
     for (const [rows, columns] of [[4,5],[20,20],[30,40]]) {

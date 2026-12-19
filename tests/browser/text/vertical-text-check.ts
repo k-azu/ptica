@@ -178,7 +178,7 @@ test("vertical-text-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
       contents:
-        'import { measureTextBody, measureTableCellHeights, measureTextLayout } from "./packages/extension-office/src/renderer.ts"; import { inspectSlide } from "./packages/extension-office/src/model.ts"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
+        'import { measureTextBody } from "./packages/extension-office/src/renderer.ts"; import { measureTableCellHeights, measureTextLayout } from "./packages/renderer/src/engine.ts"; import { inspectSlide } from "./packages/extension-office/src/model.ts"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
       resolveDir: process.cwd(),
     },
     bundle: true,

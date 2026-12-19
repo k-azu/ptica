@@ -9,9 +9,10 @@ import {
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
+import { renderSlide } from "@ptica/renderer";
+import { domFromTextPosition, isAvoidedPosition, textPositionFromDom } from "@ptica/renderer/engine";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { domFromTextPosition, isAvoidedPosition, renderSlide, textPositionFromDom } from "./index.ts";
 
 const doc = new Window().document as unknown as Document;
 

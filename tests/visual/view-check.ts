@@ -3,12 +3,13 @@ import { build } from "esbuild";
 import type * as Engine from "../../packages/core/src/index.ts";
 import type * as Core from "../../packages/extension-office/src/model.ts";
 import type * as Renderer from "../../packages/extension-office/src/renderer.ts";
+import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
 import type * as TextEditor from "../../packages/text-editor/src/index.ts";
 import { preparePage } from "./browser.ts";
 
 declare global {
   interface Window {
-    viewTest: Omit<typeof Engine, keyof typeof Core> & typeof Core & typeof Renderer & typeof TextEditor;
+    viewTest: Omit<typeof Engine, keyof typeof Core> & typeof Core & typeof Renderer & typeof RendererEngine & typeof TextEditor;
   }
 }
 
@@ -24,8 +25,9 @@ test("view-check", async ({ page }) => {
       contents: `import * as engine from "./packages/core/src/index.ts";
         import * as core from "./packages/extension-office/src/model.ts";
         import * as renderer from "./packages/extension-office/src/renderer.ts";
+        import * as rendererEngine from "./packages/renderer/src/engine.ts";
         import * as editor from "./packages/text-editor/src/index.ts";
-        window.viewTest = { ...engine, ...core, ...renderer, ...editor };`,
+        window.viewTest = { ...engine, ...core, ...renderer, ...rendererEngine, ...editor };`,
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

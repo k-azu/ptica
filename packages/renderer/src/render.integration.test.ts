@@ -16,9 +16,9 @@ import {
   degrees,
   type SlideElement,
 } from "@ptica/extension-office/model";
+import { createSlideView, renderSlide } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createSlideView, renderSlide } from "./index.ts";
 
 const doc = new Window().document as unknown as Document;
 
