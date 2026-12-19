@@ -482,46 +482,25 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
 
   const expandEdit = (deck: Deck, edit: ExpandableCommand | Operation): Operation[] =>
     isCommand(edit) ? expand(deck, edit, options, editor.extensions, editor.validation) : [edit];
-  /** The result of a tool, or the DeckToolError of a call that failed. */
-  function call(name: string, input: unknown): unknown {
-    if (name === "get_extensions") {
-      const parsed = parse(GetExtensionsInput, input ?? {});
-      if (parsed instanceof DeckToolError) return parsed;
-      return {
-        elements: editor.extensions.capabilities(),
-        creatable: editor.extensions.creatable(),
-        commands: editor.extensions.commands(),
-        diagnostics: editor.extensions.diagnostics(editor.deck),
-      };
-    }
-    if (name === "propose_extension") {
-      const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
-      if (value instanceof DeckToolError) return value;
-      // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
-      const revised = value.proposalId === undefined ? undefined : store.revision(value.proposalId, value.baseVersion);
-      if (revised instanceof DeckToolError) return revised;
-      const deck = revised?.deck ?? store.base(value.baseVersion);
-      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
-      let edits: Operation[];
-      try {
-        edits = editor.command(value.command, value.arguments, deck);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
-      }
-      if (!edits.length) return fail("no-changes", "The extension command made no changes with these arguments.");
-      return call("propose_edits", {
-        baseVersion: value.baseVersion,
-        ...(value.proposalId !== undefined ? { proposalId: value.proposalId } : {}),
-        label: value.label,
-        edits,
-      });
-    }
-    if (name === "read_deck") {
+  /** The tools by name. Each returns its result, or the DeckToolError of a call that failed. */
+  const handlers: Record<string, (input: unknown) => unknown> = {
+    read_deck(input) {
       const parsed = parse(ReadDeckInput, input ?? {});
       return parsed instanceof DeckToolError ? parsed : readDeck(parsed);
-    }
-    if (name === "get_edit_schema") {
+    },
+    propose_edits(input) {
+      const task = proposeEdits(input);
+      let step = task.next();
+      while (!step.done) {
+        try {
+          step = task.next(expandEdit(step.value.deck, step.value.edit));
+        } catch (error) {
+          step = task.throw(error);
+        }
+      }
+      return step.value;
+    },
+    get_edit_schema(input) {
       const parsed = parse(GetEditSchemaInput, input ?? {});
       if (parsed instanceof DeckToolError) return parsed;
       const { type, extension, command, query } = parsed;
@@ -552,19 +531,45 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         recovery.alternatives ? "Unknown operation. See alternatives for examples." : "Unknown operation. Omit type to list operations.",
         recovery,
       );
-    }
-    if (name !== "propose_edits") return fail("unknown-tool", `Unknown tool: ${name}`, { tools: definitions().map((t) => t.name) });
-    const task = proposeEdits(input);
-    let step = task.next();
-    while (!step.done) {
+    },
+    get_extensions(input) {
+      const parsed = parse(GetExtensionsInput, input ?? {});
+      if (parsed instanceof DeckToolError) return parsed;
+      return {
+        elements: editor.extensions.capabilities(),
+        creatable: editor.extensions.creatable(),
+        commands: editor.extensions.commands(),
+        diagnostics: editor.extensions.diagnostics(editor.deck),
+      };
+    },
+    propose_extension(input) {
+      const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
+      if (value instanceof DeckToolError) return value;
+      // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
+      const revised = value.proposalId === undefined ? undefined : store.revision(value.proposalId, value.baseVersion);
+      if (revised instanceof DeckToolError) return revised;
+      const deck = revised?.deck ?? store.base(value.baseVersion);
+      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
+      let edits: Operation[];
       try {
-        step = task.next(expandEdit(step.value.deck, step.value.edit));
+        edits = editor.command(value.command, value.arguments, deck);
       } catch (error) {
-        step = task.throw(error);
+        const message = error instanceof Error ? error.message : String(error);
+        return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
       }
-    }
-    return step.value;
-  }
+      if (!edits.length) return fail("no-changes", "The extension command made no changes with these arguments.");
+      return call("propose_edits", {
+        baseVersion: value.baseVersion,
+        ...(value.proposalId !== undefined ? { proposalId: value.proposalId } : {}),
+        label: value.label,
+        edits,
+      });
+    },
+  };
+  const call = (name: string, input: unknown): unknown =>
+    Object.hasOwn(handlers, name)
+      ? handlers[name]!(input)
+      : fail("unknown-tool", `Unknown tool: ${name}`, { tools: definitions().map((t) => t.name) });
   /** call, measuring layouts with resolveLayout and reading proposals that resolveProposal prepares. */
   async function callAsync(
     name: string,
@@ -588,14 +593,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     while (!step.done) {
       try {
         const { deck, edit } = step.value;
-        const ops =
-          edit.type === "composeSlide" ||
-          edit.type === "addContent" ||
-          edit.type === "reflowSlide" ||
-          edit.type === "updateLayout" ||
-          edit.type === "fitText"
-            ? await resolveLayout(deck, edit)
-            : expandEdit(deck, edit);
+        const ops = isLayoutCommand(edit) ? await resolveLayout(deck, edit) : expandEdit(deck, edit);
         if (editor.version !== version)
           throw editError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
         step = task.next(ops);
@@ -650,6 +648,19 @@ function check(schema: TSchema, input: unknown, prefix: (string | number)[] = []
 function parse<T extends TSchema>(schema: T, input: unknown, message = "Invalid input."): Static<T> | DeckToolError {
   const diagnostics = check(schema, input);
   return diagnostics ? fail("invalid-input", message, { diagnostics }) : (input as Static<T>);
+}
+
+/** The commands whose text a host measures in executeAsync. The type makes every LayoutCommand one of them. */
+const LAYOUT_COMMANDS: Record<LayoutCommand["type"], true> = {
+  composeSlide: true,
+  addContent: true,
+  reflowSlide: true,
+  updateLayout: true,
+  fitText: true,
+};
+
+function isLayoutCommand(edit: ExpandableCommand | Operation): edit is LayoutCommand {
+  return Object.hasOwn(LAYOUT_COMMANDS, edit.type);
 }
 
 function isCommand(edit: unknown): edit is Command {
