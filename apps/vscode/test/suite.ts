@@ -568,7 +568,7 @@ export async function run(): Promise<void> {
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
       await checkMoves(root);
-      await checkSavePoint(root);
+      await checkSavePoint(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "archive") {
@@ -1911,7 +1911,7 @@ export async function run(): Promise<void> {
     await checkTypingUndo(root, browser);
     await checkRename(root, browser);
     await checkMoves(root);
-    await checkSavePoint(root);
+    await checkSavePoint(root, browser);
   } finally {
     await browser.close();
   }

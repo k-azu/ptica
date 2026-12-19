@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { sleep, until, untilEqual } from "./wait.ts";
@@ -8,7 +9,7 @@ import { sleep, until, untilEqual } from "./wait.ts";
  * when an edit drops the edits after the current one, so a later edit at that position made VS Code show a document with
  * unsaved edits as saved. It shows a document as saved after a revert that failed too.
  */
-export async function checkSavePoint(root: vscode.Uri): Promise<void> {
+export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promise<void> {
   const api = await testApi();
   const uri = vscode.Uri.joinPath(root, "save-point", "deck.ptica");
   await createDocument(uri);
@@ -81,6 +82,32 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   assert.ok(await doc.save());
   await until(() => tab()?.isDirty === false, "VS Code shows the saved document as saved");
   assert.equal(doc.isDirty, false);
+
+  // VS Code takes an edit in a moment after the extension reports it, and until then its tab shows the state before the
+  // edit. Here its window is busy past the moment when the extension compares a moment after the save. The extension
+  // once took the tab for saved while the document had the edit, and reported a change of content, which kept the
+  // document unsaved in VS Code after an undo back to the saved version.
+  const workbench = browser
+    .contexts()
+    .flatMap((context) => context.pages())
+    .find((page) => page.url().includes("workbench"));
+  assert.ok(workbench, "the test finds the page of the VS Code window");
+  const busy = workbench.evaluate(() => {
+    const end = Date.now() + 1000;
+    while (Date.now() < end);
+  });
+  // Let the busy loop start before the edit.
+  await sleep(100);
+  const late = doc.deck;
+  late.slides[0]!.notes = "Taken in late";
+  doc.replace(late);
+  await busy;
+  await until(() => tab()?.isDirty === true, "VS Code shows the edit that it took in late as unsaved");
+  await vscode.commands.executeCommand("undo");
+  await settle();
+  assert.equal(notes(), "F");
+  assert.equal(doc.isDirty, false);
+  assert.equal(tab()?.isDirty, false, "VS Code shows the saved version as saved after an undo of an edit that it took in late");
 
   // Another custom editor can show the same file in a tab of its own, here the Markdown preview in the first group. The
   // extension once took the state of that tab for the state of the slides, which then stayed unsaved after an undo.
