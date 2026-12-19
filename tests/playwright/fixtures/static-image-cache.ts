@@ -1,6 +1,6 @@
 import { type CustomElement, createDeck, createFrame, createSlide, type Deck } from "@ptica/extension-office/model";
 import { createVegaLite, sampleVegaLiteSpec, VEGA_LITE_ID } from "@ptica/extension-vega-lite";
-import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
+import { vegaLiteRenderExtension } from "@ptica/extension-vega-lite/renderer";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { prepareCustomAssets } from "@ptica/renderer/adapter";
 import { StaticImageCache } from "@ptica/renderer/engine";
@@ -10,7 +10,7 @@ import { StaticImageCache } from "@ptica/renderer/engine";
  * each step and chart, whether the two images are the same and whether the step changed the image.
  */
 export async function run() {
-  const base = createVegaLiteRenderers().get(VEGA_LITE_ID)!;
+  const base = vegaLiteRenderExtension.renderers.get(VEGA_LITE_ID)!;
   let draws = 0;
   const customRenderers = new CustomRendererRegistry([
     {

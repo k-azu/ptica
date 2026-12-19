@@ -23,7 +23,8 @@
     "@ptica/ooxml": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
-    "@ptica/canvas": "workspace:*"
+    "@ptica/canvas": "workspace:*",
+    "@ptica/sdk": "workspace:*"
   },
   "publishConfig": {
     "exports": {
@@ -42,10 +43,14 @@
     }
   },
   "peerDependencies": {
-    "@ptica/editor-ui": "workspace:*"
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/sdk": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@ptica/editor-ui": {
+      "optional": true
+    },
+    "@ptica/sdk": {
       "optional": true
     }
   },

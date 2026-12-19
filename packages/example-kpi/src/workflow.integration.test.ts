@@ -6,12 +6,12 @@ import { officeExtension } from "@ptica/extension-office";
 import { Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type CustomElement, createDeck, createFrame, createSlide, moveBy } from "@ptica/extension-office/model";
-import { ExporterRegistry, exportPptx } from "@ptica/extension-office/pptx";
+import { exportPptx } from "@ptica/extension-office/pptx";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
-import { createKpi, createKpiExtensions, kpiExtension, kpiJsonExporter } from "./index.ts";
+import { createKpi, createKpiExtensions, kpiExtension } from "./index.ts";
 
 // Runs the .NET Open XML SDK validator in a child process.
 // It takes over four seconds in a full run, so give it room under concurrent load.
@@ -70,22 +70,26 @@ it("独自データをネイティブ文字・図形へ決定的に出力し、�
   expect(() => exportPptx(deck)).toThrow(/unsupported-custom-export/);
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {
-  const deck = sample(),
-    registry = new ExporterRegistry([kpiJsonExporter]);
+  const deck = sdk.storeDocument(sample());
   const before = JSON.stringify(deck);
-  expect(strFromU8((await registry.export("example.kpi.json", deck)).data)).toContain("売上");
+  expect(sdk.exporters.map((exporter) => exporter.id)).toEqual(["example.kpi.json"]);
+  expect(strFromU8((await sdk.exportAs("example.kpi.json", deck)).data)).toContain("売上");
   expect(JSON.stringify(deck)).toBe(before);
-  expect(() => new ExporterRegistry([kpiJsonExporter, kpiJsonExporter])).toThrow(/duplicate/);
-  const bad = new ExporterRegistry([
-    {
-      ...kpiJsonExporter,
-      export: (d) => {
-        d.slides.length = 0;
-        return { data: new Uint8Array(), diagnostics: [] };
+  const exporter = kpiExtension.exporters[0]!;
+  expect(() => createSlideSdk(kpiExtension, { id: "copy", exporters: [exporter] })).toThrow(/duplicate/);
+  const bad = createSlideSdk({
+    ...kpiExtension,
+    exporters: [
+      {
+        ...exporter,
+        export: (d) => {
+          d.slides.length = 0;
+          return { data: new Uint8Array(), diagnostics: [] };
+        },
       },
-    },
-  ]);
-  await expect(bad.export("example.kpi.json", deck)).rejects.toThrow();
+    ],
+  });
+  await expect(bad.exportAs("example.kpi.json", deck)).rejects.toThrow(TypeError);
   expect(JSON.stringify(deck)).toBe(before);
 });
 it("KPIのPPTXがOpen XML SDKの検証を通る", { timeout: HEAVY_TEST_TIMEOUT }, async () => {

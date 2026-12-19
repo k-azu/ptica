@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { GroupElement } from "@ptica/core/engine";
-import { readSmartArt } from "@ptica/extension-smartart";
+import { bindSmartArt, readSmartArt } from "@ptica/extension-smartart";
 import { expect, it } from "vitest";
 import { smartArtDeck } from "../../ooxml/examples/smartart-deck.ts";
 import { readSmartArtCompositeLayout } from "./read-smartart.ts";
@@ -34,7 +34,7 @@ it("serializes namespaced attributes on SmartArt points without duplicating xmln
   const nodePt = ptLst.children.find((n) => typeof n !== "string" && n.attributes.modelId === art.nodes[0]!.modelId);
   assert.ok(nodePt && typeof nodePt !== "string");
   nodePt.attributes["{urn:example:ext}customAttr"] = "ok";
-  (group.binding!.data as Record<string, unknown>).source = art.source;
+  group.binding = bindSmartArt(art);
 
   const parts = smartArtParts(
     group,

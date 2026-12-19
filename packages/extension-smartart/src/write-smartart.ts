@@ -1,4 +1,4 @@
-import type { GroupElement, ShapeElement } from "@ptica/core/engine";
+import type { GroupElement, ShapeElement } from "@ptica/core/app-api";
 import type { SmartArtXml } from "@ptica/drawingml/diagram";
 import {
   attrs,

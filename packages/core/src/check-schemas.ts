@@ -67,6 +67,11 @@ export interface ModelValidation {
   slide: TSchema;
 }
 export const coreValidation: ModelValidation = { schemas: checkSchemas, checks: schemaChecks, deck: Core.Deck, slide: Core.Slide };
+/**
+ * The JSON Schema writer of a model that replaces core types, such as the drawing form of the Office extension, and the
+ * core types that its documents share by name. ModelValidation.commandSchema can use the writer.
+ */
+export { commonSchemaNames, createSchemaWriter } from "./json-schema.ts";
 
 /**
  * Whether the value is a JsonValue. It accepts and rejects the same values as Value.Check(JsonValue, value), with a

@@ -104,7 +104,7 @@ export function captureVegaLiteData(data: VegaLiteData, view: View): VegaLiteDat
     if (object(spec.spec)) visit(spec.spec, faceted);
   };
   visit(next.spec);
-  const errors = validateVegaLite(next as unknown as JsonValue);
+  const errors = validateVegaLite(next);
   if (errors.length) throw new Error(errors.join(" / "));
   return next;
 }

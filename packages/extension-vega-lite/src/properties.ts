@@ -1,5 +1,5 @@
-import type { JsonValue } from "@ptica/core";
-import { type EditorUiCustomElement, PropertyFields } from "@ptica/editor-ui";
+import type { CustomElement, JsonValue } from "@ptica/core";
+import { type EditorUiContext, PropertyFields } from "@ptica/editor-ui";
 import { isDeeplyFrozen } from "./frozen.ts";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
@@ -28,7 +28,12 @@ function specText(spec: VegaLiteData["spec"]): string {
  * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
  * 状態は見出しの短い表示（配置中・操作中）で、補足はツールチップと読み上げで示す。
  */
-export const vegaLiteProperties: EditorUiCustomElement["properties"] = (host, element, { canvas }, tabs) => {
+export const vegaLiteProperties = (
+  host: HTMLElement,
+  element: CustomElement<VegaLiteData>,
+  { canvas }: EditorUiContext,
+  tabs: Readonly<Record<string, HTMLElement>>,
+) => {
   const doc = host.ownerDocument;
   const chartTab = tabs?.chart ?? host,
     dataTab = tabs?.data ?? host;
@@ -136,7 +141,7 @@ export const vegaLiteProperties: EditorUiCustomElement["properties"] = (host, el
   };
 
   // データ: 再表示したときのパラメーターの値と、グラフ全体の仕様。
-  const spec = (element.data as unknown as VegaLiteData).spec;
+  const spec = element.data.spec;
   const params = Array.isArray(spec.params)
     ? spec.params.filter(
         (param): param is Record<string, JsonValue> =>

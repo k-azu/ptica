@@ -5,7 +5,6 @@ import {
   dependencyViolations,
   type FileRole,
   type ImportEdge,
-  INTERNAL_ENTRY_EXCEPTIONS,
   importEdges,
   importSpecifiers,
   internalEntryImports,
@@ -281,11 +280,10 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(dependencyViolations(packages, edges)).toEqual([]);
 });
 
-it("keeps apps, extensions, example packages and examples off internal entry points, except the listed files", () => {
+it("keeps apps, extensions, example packages and examples off internal entry points", () => {
   const internal = internalEntries();
   expect(internal).toEqual(expect.arrayContaining(["@ptica/core/engine", "@ptica/zip"]));
   const packages = workspacePackages(root);
-  const found = internalEntryImports(packages, importEdges(root, packages), internal);
-  // A new import fails here, and so does an exception whose file no longer imports the entry.
-  expect([...found].sort()).toEqual([...INTERNAL_ENTRY_EXCEPTIONS].sort());
+  // Extension authors outside the repository cannot use these entries, so the first-party extensions do without them too.
+  expect(internalEntryImports(packages, importEdges(root, packages), internal)).toEqual([]);
 });

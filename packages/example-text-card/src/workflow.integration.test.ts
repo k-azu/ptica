@@ -10,8 +10,7 @@ import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, expect, it } from "vitest";
 import { createTextCard, createTextCardExtensions, textCardExtension } from "./index.ts";
-import { createTextCardRenderers } from "./renderer.ts";
-import { textCardPlugin } from "./ui.ts";
+import { textCardEditorExtension } from "./ui.ts";
 
 const mounted: SlideCanvas[] = [];
 afterEach(() => {
@@ -27,7 +26,8 @@ function setup() {
   const editor = new Editor(sample(), { extensions: createTextCardExtensions() });
   const root = document.createElement("div");
   document.body.append(root);
-  const canvas = new SlideCanvas(root, { editor, customRenderers: createTextCardRenderers(), plugins: [textCardPlugin] });
+  const { renderers, canvas: options } = textCardEditorExtension;
+  const canvas = new SlideCanvas(root, { editor, customRenderers: renderers, plugins: options.plugins });
   mounted.push(canvas);
   return { editor, root, canvas, tools: createDeckTools(editor) };
 }

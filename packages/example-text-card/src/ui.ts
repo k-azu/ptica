@@ -1,7 +1,9 @@
 import type { CanvasPlugin } from "@ptica/canvas";
+import type { EditorExtension } from "@ptica/editor-ui";
+import { textCardRenderExtension } from "./renderer.ts";
 
 /** ホストは登録するだけ。文書側と同じCommandでカードを作る。 */
-export const textCardPlugin: CanvasPlugin = {
+const textCardPlugin: CanvasPlugin = {
   id: "example.textCard.keys",
   create({ canvas }) {
     return {
@@ -17,3 +19,6 @@ export const textCardPlugin: CanvasPlugin = {
     };
   },
 };
+
+/** The text card extension for createEditorSdk: textCardRenderExtension with the canvas key that inserts a card. */
+export const textCardEditorExtension = { ...textCardRenderExtension, canvas: { plugins: [textCardPlugin] } } satisfies EditorExtension;

@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 import { View } from "vega";
 import { expect, it, vi } from "vitest";
 import { createVegaLite } from "./index.ts";
-import { createVegaLiteRenderers } from "./renderer.ts";
+import { vegaLiteRenderExtension } from "./renderer.ts";
 
 it("並び順が競合するlayerの警告を保持し、提案反映用の静止画像を生成できる", async () => {
   const deck = createDeck();
@@ -49,7 +49,7 @@ it("並び順が競合するlayerの警告を保持し、提案反映用の静�
       {},
       {
         document,
-        customRenderers: createVegaLiteRenderers(),
+        customRenderers: vegaLiteRenderExtension.renderers,
         onCustomRenderWarning: warning,
         onCustomRenderError: error,
       },
@@ -85,5 +85,5 @@ it("式の構文エラーは警告に変えず、静止画像の生成を失敗�
   );
   const document = new Window().document as unknown as Document;
   Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
-  await expect(prepareCustomAssets(deck, {}, { document, customRenderers: createVegaLiteRenderers() })).rejects.toThrow();
+  await expect(prepareCustomAssets(deck, {}, { document, customRenderers: vegaLiteRenderExtension.renderers })).rejects.toThrow();
 });

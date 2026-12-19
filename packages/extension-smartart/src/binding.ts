@@ -16,10 +16,12 @@ export function bindSmartArt(art: SmartArt): GroupBinding {
   return { extension: SMART_ART_ID, dataVersion: 1, data: { ...art, nodes }, elements };
 }
 
+const isDiagramData = (data: unknown): data is DiagramData => schemaChecks.diagram(data);
+
 export function readSmartArt(group: GroupElement): SmartArt | undefined {
   const binding = group.binding;
-  if (binding?.extension !== SMART_ART_ID || binding.dataVersion !== 1 || !schemaChecks.diagram(binding.data)) return undefined;
-  const data = binding.data as DiagramData;
+  if (binding?.extension !== SMART_ART_ID || binding.dataVersion !== 1 || !isDiagramData(binding.data)) return undefined;
+  const data = binding.data;
   const nodes: SmartArt["nodes"] = [];
   for (const node of data.nodes) {
     const shapeId = binding.elements[`shape:${node.modelId}`],
