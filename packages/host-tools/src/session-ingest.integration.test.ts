@@ -20,8 +20,8 @@ const sdk = createSlideSdk(officeExtension);
 
 // Counts the checks of whole documents. The model is otherwise unchanged.
 const checks = vi.hoisted(() => ({ count: 0 }));
-vi.mock("@ptica/extension-office/model", async (importOriginal) => {
-  const model = await importOriginal<typeof import("@ptica/extension-office/model")>();
+vi.mock("@ptica/core/app-api", async (importOriginal) => {
+  const model = await importOriginal<typeof import("@ptica/core/app-api")>();
   return {
     ...model,
     validateDeck: (...args: Parameters<typeof model.validateDeck>) => {

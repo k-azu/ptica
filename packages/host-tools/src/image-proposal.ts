@@ -1,6 +1,6 @@
 // The published definition, which is also the input check, and the default placement of propose_image. It reads no
 // files, so every host shares it, including the headless page of the evaluation.
-import { createFrame, type Deck, type ImageAsset, points } from "@ptica/extension-office/model";
+import { createFrame, type Deck, type ImageAsset, points } from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
 import { publicSchema } from "./tool-input.ts";
 

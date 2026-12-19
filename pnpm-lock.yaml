@@ -512,9 +512,9 @@ importers:
 
   packages/host-tools:
     dependencies:
-      '@ptica/extension-office':
+      '@ptica/core':
         specifier: workspace:*
-        version: link:../extension-office
+        version: link:../core
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../llm-tools
@@ -525,9 +525,6 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/example-kpi':
         specifier: workspace:*
         version: link:../example-kpi
@@ -537,6 +534,9 @@ importers:
       '@ptica/extension-chart':
         specifier: workspace:*
         version: link:../extension-chart
+      '@ptica/extension-office':
+        specifier: workspace:*
+        version: link:../extension-office
       ajv:
         specifier: 8.20.0
         version: 8.20.0

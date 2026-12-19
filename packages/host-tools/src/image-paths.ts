@@ -1,7 +1,7 @@
 // Replaces the workspace paths in the image contents of propose_edits with the assetIds of the imported images. The
 // import, the placement, the deletion of an old image and a change of stacking order then form one proposal, so that the
 // user never approves an intermediate state.
-import type { ImageAsset } from "@ptica/extension-office/model";
+import type { ImageAsset } from "@ptica/core/app-api";
 import { toolError } from "./tool-error.ts";
 
 export interface ImportedImage {
