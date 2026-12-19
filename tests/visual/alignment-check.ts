@@ -16,6 +16,7 @@ import {
 } from "../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
 import type * as Renderer from "../../packages/extension-office/src/renderer.ts";
+import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
 import { compareAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";
 import type { PdfTextItem } from "./compare.ts";
@@ -26,7 +27,7 @@ import { referencePolicy } from "./reference-policy.ts";
 
 declare global {
   interface Window {
-    alignmentTest: typeof Renderer;
+    alignmentTest: typeof Renderer & typeof RendererEngine;
   }
 }
 
@@ -80,7 +81,8 @@ test("alignment-check", async ({ page }) => {
   await preparePage(page);
   const bridge = await build({
     stdin: {
-      contents: 'import * as renderer from "./packages/extension-office/src/renderer.ts"; window.alignmentTest = renderer;',
+      contents:
+        'import * as renderer from "./packages/extension-office/src/renderer.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

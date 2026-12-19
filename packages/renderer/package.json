@@ -7,17 +7,12 @@
   "type": "module",
   "exports": {
     ".": "./src/basic.ts",
-    "./basic": "./src/basic.ts",
     "./adapter": "./src/adapter.ts",
     "./engine": "./src/engine.ts"
   },
   "publishConfig": {
     "exports": {
       ".": {
-        "types": "./dist/basic.d.ts",
-        "default": "./dist/basic.js"
-      },
-      "./basic": {
         "types": "./dist/basic.d.ts",
         "default": "./dist/basic.js"
       },

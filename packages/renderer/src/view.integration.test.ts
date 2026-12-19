@@ -19,9 +19,9 @@ import {
   type Operation,
   type ShapeElement,
 } from "@ptica/extension-office/model";
+import { createSlideView, renderSlide } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createSlideView, renderSlide } from "./index.ts";
 
 // Renders and compares the view after every step of a random edit sequence.
 // It takes over a second in a full run, so give it room under concurrent load.

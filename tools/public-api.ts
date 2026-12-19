@@ -49,7 +49,6 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/ooxml/engine": "internal",
   "@ptica/renderer/adapter": "extension",
   "@ptica/renderer/engine": "internal",
-  "@ptica/renderer/basic": "app",
   "@ptica/editor-ui/office": "app",
   "@ptica/extension-office/canvas": "app",
   "@ptica/extension-office/document": "app",
@@ -71,9 +70,12 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
 
 /**
  * Who a package's main entry is for, when it is not for applications. The audiences mean the same as above.
- * @ptica/zip holds the ZIP checks that @ptica/document and @ptica/ooxml share.
+ * @ptica/zip holds the ZIP checks that @ptica/document and @ptica/ooxml share. @ptica/interaction and @ptica/text-editor
+ * are the drag and text input parts of @ptica/canvas.
  */
 export const MAIN_ENTRY_AUDIENCE: Record<string, Audience> = {
+  "@ptica/interaction": "internal",
+  "@ptica/text-editor": "internal",
   "@ptica/zip": "internal",
 };
 

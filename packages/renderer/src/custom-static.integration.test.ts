@@ -1,9 +1,9 @@
 import { type CustomElement, createDeck, createFrame, createGroup, createSlide, migrateDeck } from "@ptica/extension-office/model";
+import { type CustomRenderer, CustomRendererRegistry, createSlideView } from "@ptica/renderer";
+import { prepareCustomAssetSelection, prepareCustomAssets } from "@ptica/renderer/adapter";
+import { StaticImageCache } from "@ptica/renderer/engine";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
-import { prepareCustomAssetSelection } from "./adapter.ts";
-import { StaticImageCache } from "./engine.ts";
-import { type CustomRenderer, CustomRendererRegistry, createSlideView, prepareCustomAssets } from "./index.ts";
 
 function sample() {
   const deck = createDeck();

@@ -17,7 +17,7 @@ import {
   themedDeck,
   ungroupElements,
 } from "@ptica/core/engine";
-import { measureTableCellHeights } from "@ptica/renderer/adapter";
+import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import type { MenuItem } from "./context-menu.ts";
 import type { SlideCanvas } from "./slide-canvas.ts";

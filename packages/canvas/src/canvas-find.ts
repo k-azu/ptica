@@ -1,5 +1,5 @@
 import { type Deck, extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
-import { domFromTextPosition } from "@ptica/renderer/adapter";
+import { domFromTextPosition } from "@ptica/renderer/engine";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import { FindPanel } from "./find-panel.ts";
 import type { SlideCanvas } from "./slide-canvas.ts";

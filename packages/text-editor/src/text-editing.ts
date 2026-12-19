@@ -38,7 +38,8 @@ import {
   resolvePosition,
   styleAt,
 } from "@ptica/core/engine";
-import { domFromTextPosition, isAvoidedPosition, refreshTextLayout, textPositionFromDom } from "@ptica/renderer/adapter";
+import { refreshTextLayout } from "@ptica/renderer/adapter";
+import { domFromTextPosition, isAvoidedPosition, textPositionFromDom } from "@ptica/renderer/engine";
 import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
 
 /** 選択範囲（テキストの位置）。anchor は選択を始めた側、focus はカーソルの側。 */

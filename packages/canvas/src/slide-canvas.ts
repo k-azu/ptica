@@ -57,8 +57,9 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { type ShapeAdjustments, tableSelectionRange } from "@ptica/interaction";
-import { createSlideView, measureTableCellHeights, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
+import { tableSelectionRange } from "@ptica/interaction";
+import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
+import { measureTableCellHeights } from "@ptica/renderer/engine";
 import { TextEditing } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
@@ -70,6 +71,7 @@ import type {
   CanvasTextApi,
   CanvasViewApi,
   CanvasViewportInsets,
+  ShapeAdjustments,
   ViewGuides,
 } from "./canvas-api.ts";
 import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts";

@@ -10,7 +10,7 @@ import {
   type TableElement,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { DragSession, ElementSelection, tableSelectionRange } from "./index.ts";
+import { DragSession, tableSelectionRange } from "./index.ts";
 
 function editor() {
   const deck = createEmptyDeck();
@@ -88,16 +88,6 @@ it("無効な座標とハンドルを拒否し、選択範囲を結合セルの�
   const t = e.deck.slides[0]!.elements[0] as TableElement;
   expect(tableSelectionRange(t, "t.r0c0", "t.r0c2")).toEqual({ row: 0, column: 0, rowSpan: 2, columnSpan: 3 });
   expect(tableSelectionRange(t, "missing", "t.r0c2")).toBeUndefined();
-  const selection = new ElementSelection();
-  selection.set(["t", "t"]);
-  expect(selection.ids).toEqual(["t"]);
-  selection.ids.push("other");
-  expect(selection.ids).toEqual(["t"]);
-  selection.toggle("t");
-  expect(selection.ids).toEqual([]);
-  selection.toggle("s");
-  selection.clear();
-  expect(selection.ids).toEqual([]);
 });
 
 it("回転・反転した図形の調整をプレビューし、確定だけを一度のUndoにする", async () => {

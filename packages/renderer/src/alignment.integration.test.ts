@@ -10,10 +10,10 @@ import {
   createTextRun,
   Editor,
 } from "@ptica/extension-office/model";
+import { createSlideView } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { refreshTextLayout } from "./alignment.ts";
-import { createSlideView } from "./index.ts";
 import { createUnits } from "./style.ts";
 import { renderTextBody } from "./text.ts";
 

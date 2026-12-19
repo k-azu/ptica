@@ -6,7 +6,7 @@ import type { Page } from "playwright";
 import { PNG } from "pngjs";
 import type { Deck } from "../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
-import type { MeasuredTextBox } from "../../packages/extension-office/src/renderer.ts";
+import type { MeasuredTextBox } from "../../packages/renderer/src/engine.ts";
 import type { TextAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";
 import {
