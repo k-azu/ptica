@@ -412,6 +412,7 @@ export class StandardEditor {
     this._doc = root.ownerDocument;
     // The canvas owns only its own area: its keys, clipboard and menus. The editor decides what its other parts do.
     root.dataset.slideEditor = "true";
+    root.classList.add("ptica-editor");
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
