@@ -40,6 +40,7 @@ import { checkReviewFocus } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
+import { editorFrame, sleep, until } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -98,8 +99,7 @@ async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promi
       ),
     );
     if (handled)
-      for (let i = 0; i < 50 && parseDeck(doc.getText()).slides[0]!.elements.length === before; i++)
-        await new Promise((resolve) => setTimeout(resolve, 100));
+      await until(() => parseDeck(doc.getText()).slides[0]!.elements.length !== before, `${label}: the paste reaches the document`);
     const events = await frame.evaluate(
       () => (window as unknown as { clipboardRecords: { type: string; prevented: boolean }[] }).clipboardRecords,
     );
@@ -141,14 +141,12 @@ async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promi
   await frame.page().keyboard.press("ControlOrMeta+a");
   await vscode.env.clipboard.writeText("文字コピー前");
   await vscode.commands.executeCommand("editor.action.clipboardCopyAction");
-  for (let i = 0; i < 50 && !(await vscode.env.clipboard.readText()).includes("初期化確認"); i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  await until(async () => (await vscode.env.clipboard.readText()).includes("初期化確認"), "The copied text reaches the clipboard");
   await frame.page().keyboard.press("Escape");
   await element.click();
   await probe("after-text-copy");
   await vscode.commands.executeCommand("undo");
-  for (let i = 0; i < 50 && doc.getText() !== original; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(doc.getText(), original, "起動直後の検査前へ戻る");
+  await until(() => doc.getText() === original, "Undo returns to the document before the clipboard checks after startup");
   await frame.evaluate(() => (window as unknown as { stopClipboardProbe: () => void }).stopClipboardProbe());
   console.log("VSCode実機: 起動直後・DOM範囲の作成と消去・文字編集後・文字コピー後の5条件で要素のコピペが合格");
 }
@@ -179,8 +177,7 @@ async function checkPasteStyle(frame: Frame, doc: ScenarioDocument): Promise<voi
   await keyboard.press("ControlOrMeta+a");
   await keyboard.press("ControlOrMeta+c");
   const clipboardText = async () => (await vscode.env.clipboard.readText()).replaceAll("\u200b", "");
-  for (let i = 0; i < 50 && (await clipboardText()) !== source.text; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(await clipboardText(), source.text);
+  await until(async () => (await clipboardText()) === source.text, "The copied text reaches the clipboard");
   await keyboard.press("Escape");
 
   for (const mode of ["文字の貼り付け", "貼り付け先の書式", "図形の書式"] as const) {
@@ -200,7 +197,7 @@ async function checkPasteStyle(frame: Frame, doc: ScenarioDocument): Promise<voi
       );
       await keyboard.press("Escape");
     }
-    for (let i = 0; i < 50 && doc.getText() === fixture; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => doc.getText() !== fixture, `${mode}: the paste reaches the document`);
     const result = parseDeck(doc.getText());
     assert.equal(result.slides[0]!.elements.length, 2, mode);
     const inlines = getTextBody(result, "destination").paragraphs[0]!.inlines;
@@ -234,10 +231,8 @@ async function checkSlideClipboard(frame: Frame, doc: ScenarioDocument, viaHost:
   const slides = () => parseDeck(doc.getText()).slides;
   const initialCount = slides().length;
   const thumb = (id: string) => frame.locator(`.pg-thumb[data-slide-id="${id}"]`);
-  const waitCount = async (count: number) => {
-    for (let i = 0; i < 50 && slides().length !== count; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(slides().length, count, "サムネイルのコピペをホスト文書へ反映する");
-  };
+  const waitCount = (count: number) =>
+    until(() => slides().length === count, `The document has ${count} slides after a clipboard operation on thumbnails`);
   const clipboard = async (key: "c" | "x" | "v") => {
     if (viaHost) await vscode.commands.executeCommand(`editor.action.clipboard${{ c: "Copy", x: "Cut", v: "Paste" }[key]}Action`);
     else await frame.page().keyboard.press(`ControlOrMeta+${key}`);
@@ -250,9 +245,7 @@ async function checkSlideClipboard(frame: Frame, doc: ScenarioDocument, viaHost:
   await thumb(source[0]!.id).click({ modifiers: ["ControlOrMeta"] });
   await vscode.env.clipboard.writeText("スライドのコピー前");
   await clipboard("c");
-  for (let i = 0; i < 50 && (await vscode.env.clipboard.readText()) === "スライドのコピー前"; i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.notEqual(await vscode.env.clipboard.readText(), "スライドのコピー前");
+  await until(async () => (await vscode.env.clipboard.readText()) !== "スライドのコピー前", "Copied slides reach the clipboard");
   assert.ok(!(await vscode.env.clipboard.readText()).includes("ptica-slides:"), "外部アプリには読める文字を渡す");
   await thumb(slides().at(-1)!.id).click();
   await clipboard("v");
@@ -294,10 +287,8 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   const original = doc.getText();
   const count = () => parseDeck(doc.getText()).slides[0]!.elements.length;
   const initialCount = count();
-  const waitCount = async (expected: number) => {
-    for (let i = 0; i < 50 && count() !== expected; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(count(), expected, "クリップボード操作をホスト文書へ反映する");
-  };
+  const waitCount = (expected: number) =>
+    until(() => count() === expected, `The slide has ${expected} elements after a clipboard operation`);
   await frame.getByRole("button", { name: "テキストを挿入", exact: true }).click();
   await frame.page().keyboard.insertText("コピー対象");
   await frame.page().keyboard.press("Escape");
@@ -306,9 +297,7 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await frame.locator(`.pg-canvas [data-element-id="${id}"]`).first().click();
   await vscode.env.clipboard.writeText("コピー前");
   await clipboard("c");
-  for (let i = 0; i < 50 && (await vscode.env.clipboard.readText()) !== "コピー対象"; i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(await vscode.env.clipboard.readText(), "コピー対象", "外部アプリには読める文字を渡す");
+  await until(async () => (await vscode.env.clipboard.readText()) === "コピー対象", "Other applications get readable text");
   await clipboard("v");
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
@@ -338,8 +327,7 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await frame.page().keyboard.press("ControlOrMeta+a");
   await vscode.env.clipboard.writeText("文字のコピー前");
   await clipboard("c");
-  for (let i = 0; i < 50 && !(await vscode.env.clipboard.readText()).startsWith("コピー対象"); i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  await until(async () => (await vscode.env.clipboard.readText()).startsWith("コピー対象"), "The copied text reaches the clipboard");
   assert.equal((await vscode.env.clipboard.readText()).replaceAll("\u200b", ""), "コピー対象", "文字編集中は文字だけをコピーする");
   await vscode.env.clipboard.writeText("貼り付け文字");
   await clipboard("v");
@@ -347,16 +335,13 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
     () => document.querySelector('[contenteditable="true"]')?.textContent?.replaceAll("\u200b", "") === "貼り付け文字",
   );
   assert.equal(count(), initialCount + 1, "文字の貼り付けでは要素を増やさない");
-  for (let i = 0; i < 50 && !doc.getText().includes("貼り付け文字"); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(doc.getText().includes("貼り付け文字"), "貼り付け文字のホスト同期を待ってからUndoする");
+  await until(() => doc.getText().includes("貼り付け文字"), "The pasted text reaches the document before the undo");
   await frame.page().keyboard.press("ControlOrMeta+a");
   await clipboard("x");
-  for (let i = 0; i < 50 && doc.getText().includes("貼り付け文字"); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(!doc.getText().includes("貼り付け文字"), "文字の切り取りをホスト文書へ反映する");
+  await until(() => !doc.getText().includes("貼り付け文字"), "Cutting text reaches the document");
   assert.equal((await vscode.env.clipboard.readText()).replaceAll("\u200b", ""), "貼り付け文字");
   await vscode.commands.executeCommand("undo");
-  for (let i = 0; i < 50 && !doc.getText().includes("貼り付け文字"); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(doc.getText().includes("貼り付け文字"), "文字の切り取りを1回のUndoで戻せる");
+  await until(() => doc.getText().includes("貼り付け文字"), "One undo reverses cutting text");
   await frame.page().keyboard.press("Escape");
   for (let i = 0; i < 3 && doc.getText() !== original; i++) await vscode.commands.executeCommand("undo");
   assert.equal(doc.getText(), original, "コピー・貼り付けの検査前へ戻る");
@@ -364,31 +349,8 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
 }
 
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
-  const find = async (title: string): Promise<Frame> => {
-    for (let i = 0; i < 100; i++) {
-      for (const context of browser.contexts())
-        for (const page of context.pages())
-          for (const frame of page.frames())
-            if (
-              await frame
-                .locator(".pg-document-title > button")
-                .evaluateAll((nodes, name) => nodes.some((node) => node.textContent === name), title)
-                .catch(() => false)
-            ) {
-              try {
-                await frame.waitForFunction(() => {
-                  const app = document.getElementById("app");
-                  return app && !app.inert && app.style.visibility !== "hidden";
-                });
-                return frame;
-              } catch (error) {
-                if (!frame.isDetached()) throw error;
-              }
-            }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error(`文書名が見つかりません: ${title}`);
-  };
+  const api = await testApi();
+  const find = (title: string) => editorFrame(browser, title);
   const oldName = "改名前";
   const newName = `${oldName}-改名後`;
   const source = vscode.Uri.joinPath(root, "slides", `${oldName}.ptica`);
@@ -403,10 +365,11 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive");
   let frame = await find(oldName);
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
-  const waitForTab = async (dirty: boolean) => {
-    for (let i = 0; i < 100 && Boolean(activeTab()?.isDirty) !== dirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-    return Boolean(activeTab()?.isDirty);
-  };
+  const shownUnsaved = () => until(() => activeTab()?.isDirty, "VS Code shows the document as unsaved");
+  // When a tab shows as saved while its document has unsaved edits, the extension marks the tab unsaved 300 ms later. A
+  // document without unsaved edits in the extension stays saved, so the check needs no wait for that.
+  const saved = (uri: vscode.Uri, message: string) =>
+    until(() => api.document(uri)?.dirty === false && activeTab()?.isDirty === false, message);
   const showNotes = async () => {
     if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
       await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
@@ -430,7 +393,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("名前変更前の未保存の編集");
   await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
-  assert.ok(await waitForTab(true), "改名前のVSCodeも未保存");
+  await shownUnsaved();
   await frame.getByRole("button", { name: "文書名を変更" }).click();
   await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill(newName);
   // フォーカス離脱で確定しても、VSCodeの改名後は通常の初期表示から開く。
@@ -451,18 +414,13 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await frame.locator(".pg-slide-marker").first().focus();
   await frame.page().keyboard.press("Enter");
   await frame.locator('.pg-thumb[data-slide-id="rename-second"]').click();
-  for (let i = 0; i < 100; i++) {
-    const tab = activeTab();
-    if (tab?.input instanceof vscode.TabInputCustom && tab.input.uri.toString() === target.toString()) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  const tab = activeTab()!;
-  assert.ok(tab.input instanceof vscode.TabInputCustom);
-  assert.equal(tab.input.uri.toString(), target.toString());
+  await until(() => {
+    const input = activeTab()?.input;
+    return input instanceof vscode.TabInputCustom && input.uri.toString() === target.toString();
+  }, "VS Code shows the renamed document in the tab");
   // VS Code opens the renamed document again from its file, so the rename saves the unsaved edits first.
   assert.deepEqual(await savedNotes(target), ["", "名前変更前の未保存の編集"], "改名の前に未保存の編集を保存する");
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(await waitForTab(false), false, "改名後は保存済み");
+  await saved(target, "The renamed document is saved");
   await showNotes();
   assert.equal(await frame.getByLabel("発表者ノート本文").inputValue(), "名前変更前の未保存の編集");
   await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
@@ -485,17 +443,16 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   frame = await find(nextName);
   const nextPath = vscode.Uri.joinPath(root, "slides", `${nextName}.ptica`);
   assert.deepEqual(await savedNotes(nextPath), ["", "保存後の追加編集"], "改名のたびに未保存の編集を保存する");
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(await waitForTab(false), false);
+  await saved(nextPath, "The document renamed again is saved");
   // Undo back to the saved version shows the document as saved in VS Code too.
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("改名後の編集");
   await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
-  assert.ok(await waitForTab(true));
+  await shownUnsaved();
   await frame.locator(".pg-canvas").focus();
   await vscode.commands.executeCommand("undo");
   await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
-  assert.equal(await waitForTab(false), false, "保存位置までUndoするとVSCodeも保存済みになる");
+  await saved(nextPath, "Undo back to the saved version shows the document as saved in VS Code too");
   await vscode.commands.executeCommand("redo");
   await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
   // The save button saves its own document, also when another editor is active by the time the request arrives. A
@@ -514,7 +471,6 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   // A text diff of the archive, which Source Control opens with a git: URI, has no text copy that VS Code would save,
   // so the slides save.
-  const api = await testApi();
   const edited = parseDeck(api.document(nextPath)!.text);
   edited.slides[0]!.notes = "Edited while a diff is open";
   api.replaceDocument(nextPath, edited);
@@ -525,8 +481,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   });
   assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some(({ input }) => input instanceof vscode.TabInputTextDiff)));
   await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
-  for (let i = 0; i < 100 && api.document(nextPath)?.dirty; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(api.document(nextPath)?.dirty, false, "The slides save while a diff of the archive is open");
+  await until(() => api.document(nextPath)?.dirty === false, "The slides save while a diff of the archive is open");
   // The diff saves nothing, which VS Code reports as a failure of the save, but the slides are saved.
   edited.slides[0]!.notes = "Saved again while a diff is open";
   api.replaceDocument(nextPath, edited);
@@ -541,7 +496,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   const cleanName = `${nextName}-保存済み`;
   await renameTo(cleanName);
   frame = await find(cleanName);
-  assert.equal(await waitForTab(false), false, "保存済みの文書を改名しても未保存にしない");
+  await saved(vscode.Uri.joinPath(root, "slides", `${cleanName}.ptica`), "Renaming a saved document keeps it saved");
   // Undo right after a rename reverses the rename, as for other files, and the document opens again at its old path.
   await frame.locator(".pg-canvas").focus();
   await vscode.commands.executeCommand("undo");
@@ -558,7 +513,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("別名で保存する編集");
   await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
-  assert.ok(await waitForTab(true));
+  await shownUnsaved();
   const beforeSaveAs = new Uint8Array(await vscode.workspace.fs.readFile(nextPath));
   const copy = vscode.Uri.joinPath(root, "slides", "別名.ptica");
   await frame.locator(".pg-canvas").focus();
@@ -571,10 +526,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   frame = await find("別名");
   assert.equal((await savedNotes(copy))[0], "別名で保存する編集", "別名で保存は未保存の編集を新しいファイルへ書く");
   assert.deepEqual(new Uint8Array(await vscode.workspace.fs.readFile(nextPath)), beforeSaveAs, "元のファイルは変えない");
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(await waitForTab(false), false, "別名で保存した文書は保存済み");
+  await saved(copy, "The document saved under another name is saved");
   assert.equal(api.document(nextPath), undefined, "元の文書は閉じる");
-  assert.equal(api.document(copy)?.dirty, false);
   console.log("VSCode実機: 改名・未保存内容の保存・Undo/Redo・保存・名前の衝突が合格");
 }
 
@@ -590,16 +543,15 @@ export async function run(): Promise<void> {
       proposalId?: string;
       followedFrom?: string;
     };
-  let initial: { version: number; proposalId?: string } | undefined;
-  for (let i = 0; i < 40; i++) {
-    try {
-      initial = await tool("read_deck");
-      break;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  }
-  assert.ok(initial, "Webviewと文書セッションが起動する");
+  let initial: { version: number; proposalId?: string };
+  await until(
+    () =>
+      tool("read_deck").then(
+        () => true,
+        () => false,
+      ),
+    "The webview and the document session start",
+  );
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.PTICA_DEBUG_PORT}`);
   try {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.setViewportSize({ width: 1600, height: 1000 });
@@ -641,24 +593,7 @@ export async function run(): Promise<void> {
       await checkTypingUndo(root, browser);
       return;
     }
-    let frame: Frame | undefined;
-    for (let i = 0; i < 40 && !frame; i++) {
-      for (const context of browser.contexts())
-        for (const page of context.pages())
-          for (const candidate of page.frames()) {
-            if (
-              await candidate
-                .locator("#app.ptica-editor")
-                .count()
-                .catch(() => 0)
-            ) {
-              frame = candidate;
-              break;
-            }
-          }
-      if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    assert.ok(frame, "実際のWebviewを操作する");
+    const frame = await editorFrame(browser, "presentation");
     if (process.env.PTICA_TEST_ONLY === "accept-history") {
       await checkHistoryDuringAccept(frame, doc, api, tool);
       return;
@@ -691,9 +626,7 @@ export async function run(): Promise<void> {
         await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
       await frame.getByLabel("発表者ノート本文").fill(`禁則設定: ${String(strict)}`);
-      for (let i = 0; i < 100 && parseDeck(doc.getText()).slides[0]!.notes !== `禁則設定: ${String(strict)}`; i++)
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.equal(parseDeck(doc.getText()).slides[0]!.notes, `禁則設定: ${String(strict)}`);
+      await until(() => parseDeck(doc.getText()).slides[0]!.notes === `禁則設定: ${String(strict)}`, "Typed notes reach the document");
       assert.ok(await doc.save());
       const saved = loadDocument(await vscode.workspace.fs.readFile(uri)).deck;
       assert.equal(saved.strictFirstAndLastChars, strict);
@@ -716,7 +649,7 @@ export async function run(): Promise<void> {
     const beforeEnter = doc.getText();
     await frame.locator(".pg-thumb").first().click();
     await frame.page().keyboard.press("Enter");
-    for (let i = 0; i < 50 && parseDeck(doc.getText()).slides.length !== 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).slides.length === 2, "Enter on a thumbnail adds a slide to the document");
     const enterSlides = parseDeck(doc.getText()).slides;
     assert.equal(enterSlides.length, 2, "サムネイルのEnterで追加した1枚をホストへ同期する");
     assert.equal(enterSlides[1]!.masterLayoutId, enterSlides[0]!.masterLayoutId);
@@ -858,7 +791,8 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Longer than the 250 ms after which a narrow window unpins the list, so that the check below can see it unpin.
+    await sleep(500);
     assert.equal(
       await frame.locator(".pg-slide-pin").getAttribute("aria-pressed"),
       "true",
@@ -878,8 +812,7 @@ export async function run(): Promise<void> {
     await slideImport.getByLabel("1枚目を選択", { exact: true }).check();
     assert.equal(doc.getText(), uiBefore, "追加元の読み込み・選択は文書を書き換えない");
     await slideImport.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();
-    for (let i = 0; i < 50 && parseDeck(doc.getText()).slides.length !== 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(parseDeck(doc.getText()).slides.length, 2, "別の資料から追加したスライドをホストへ同期する");
+    await until(() => parseDeck(doc.getText()).slides.length === 2, "A slide added from another document reaches the host");
     const withLayout = doc.getText();
     await vscode.commands.executeCommand("undo");
     await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
@@ -909,7 +842,7 @@ export async function run(): Promise<void> {
     await frame.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
     await frame.getByRole("menuitem", { name: "追加時の既定に設定", exact: true }).click();
     await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-    for (let i = 0; i < 50 && !parseDeck(doc.getText()).masters?.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).masters?.length, "The saved masters reach the document");
     assert.equal(parseDeck(doc.getText()).masterLayouts?.length, 1);
     const withMaster = doc.getText();
     assert.equal(parseDeck(withMaster).defaultMasterLayoutId, parseDeck(withMaster).masterLayouts![0]!.id);
@@ -1124,8 +1057,7 @@ export async function run(): Promise<void> {
     }
     assert.deepEqual(await readShape(), humanText);
     await keyboard.press("Control+s");
-    for (let i = 0; i < 50 && doc.isDirty; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(doc.isDirty, false, "Ctrl+SはVSCodeへ渡して保存する");
+    await until(() => !doc.isDirty, "Ctrl+S goes to VS Code, which saves the document");
     await vscode.window.showTextDocument(other, { preview: false });
     await keyboard.press("Control+b");
     await sidebar.waitFor({ state: "visible" });
@@ -1160,8 +1092,7 @@ export async function run(): Promise<void> {
     });
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0);
     await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    for (let i = 0; i < 50 && !parseDeck(doc.getText()).slides[0]!.elements.length; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted text boxes reach the document");
     const textBoxes = parseDeck(doc.getText()).slides[0]!.elements;
     const autoText = textBoxes.find((element) => element.id === "fit-text")!;
     const fixedText = textBoxes.find((element) => element.id === "fixed-text")!;
@@ -1218,8 +1149,7 @@ export async function run(): Promise<void> {
     });
     assert.deepEqual(locked, { labels: ["反映中…", "提案を破棄", "あとで確認"], inert: true, escape: true });
     await frame.waitForFunction(() => !document.getElementById("proposal") && !document.getElementById("app")!.inert);
-    for (let i = 0; i < 50 && !parseDeck(doc.getText()).slides[0]!.elements.length; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted table reaches the document");
     const changed = parseDeck(doc.getText());
     assert.equal(changed.slides[0]!.elements[0]!.type, "table");
     assert.ok(changed.slides[0]!.elements[0]!.frame.cy > 200000, "Webviewの計測結果を同じ編集に含める");
@@ -1243,7 +1173,7 @@ export async function run(): Promise<void> {
     const choosing = frame.page().waitForEvent("filechooser");
     await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
     await (await choosing).setFiles({ name: "sample.png", mimeType: "image/png", buffer: png });
-    for (let i = 0; i < 50 && !parseDeck(doc.getText()).assets.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).assets.length, "The inserted image reaches the document");
     await tool("read_deck");
     const withImage = parseDeck(doc.getText());
     assert.equal(withImage.assets.length, 1, "画面で挿入した画像を文書に登録する");
@@ -1437,9 +1367,7 @@ export async function run(): Promise<void> {
         reused: table === document.querySelector('.pg-canvas [data-element-id="dense-table"]'),
       };
     });
-    for (let i = 0; i < 100 && parseDeck(doc.getText()).slides.at(-1)?.id !== "slide-1"; i++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(parseDeck(doc.getText()).slides.at(-1)?.id, "slide-1");
+    await until(() => parseDeck(doc.getText()).slides.at(-1)?.id === "slide-1", "Moving the first slide to the end reaches the document");
     assert.equal(moveTime.reused, true);
     timeBudget("40枚の並べ替えの表示処理", moveTime.layout, 100);
     console.log(`VSCode実機: 40枚の並べ替え ${JSON.stringify(moveTime)} ホスト反映 ${Math.round(performance.now() - moveStarted)} ms`);
@@ -1459,9 +1387,7 @@ export async function run(): Promise<void> {
         document.querySelector(".pg-canvas")!.getBoundingClientRect();
         return performance.now() - start;
       }, label);
-      for (let i = 0; i < 100 && parseDeck(doc.getText()).slides.length !== expectedCount; i++)
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      assert.equal(parseDeck(doc.getText()).slides.length, expectedCount);
+      await until(() => parseDeck(doc.getText()).slides.length === expectedCount, `${label} reaches the document`);
       timeBudget(`40枚で${label}の表示処理`, layout, 100);
       console.log(`VSCode実機: ${label} 表示 ${Math.round(layout)} ms / ホスト反映 ${Math.round(performance.now() - started)} ms`);
     }
@@ -1713,31 +1639,14 @@ export async function run(): Promise<void> {
     const fromDisk = parseDeck(valid);
     fromDisk.slides[0]!.notes = "Changed on disk";
     await vscode.workspace.fs.writeFile(uri, saveDocument(fromDisk, loadDocument(disk).images));
-    for (let i = 0; i < 100 && parseDeck(doc.getText()).slides[0]!.notes !== "Changed on disk"; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => parseDeck(doc.getText()).slides[0]!.notes === "Changed on disk", "A change on disk reaches the document");
     assert.deepEqual(parseDeck(doc.getText()), fromDisk, "A change on disk appears while the document has no unsaved edits");
     assert.equal(doc.isDirty, false);
     await vscode.workspace.fs.writeFile(uri, disk);
-    for (let i = 0; i < 100 && doc.getText() !== valid; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(doc.getText(), valid);
+    await until(() => doc.getText() === valid, "The restored file reaches the document");
     // Notes typed just before a change on disk reach the document first and stay unsaved. Undo back to the saved version
     // then reads the change.
-    let view: Frame | undefined;
-    for (let i = 0; i < 40 && !view; i++) {
-      for (const context of browser.contexts())
-        for (const page of context.pages())
-          for (const candidate of page.frames())
-            if (
-              !view &&
-              (await candidate
-                .locator("#app.ptica-editor")
-                .count()
-                .catch(() => 0))
-            )
-              view = candidate;
-      if (!view) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    assert.ok(view);
+    const view = await editorFrame(browser, "presentation");
     if (!(await view.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
       await view.getByRole("button", { name: "プロパティの表示切替" }).click();
     await view.getByRole("tab", { name: "ノート", exact: true }).click();
@@ -1754,15 +1663,16 @@ export async function run(): Promise<void> {
     assert.ok(doc.isDirty);
     for (let i = 0; i < 5 && doc.isDirty; i++) {
       await vscode.commands.executeCommand("undo");
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await sleep(200);
     }
-    for (let i = 0; i < 100 && parseDeck(doc.getText()).slides[0]!.notes !== afterTyping.slides[0]!.notes; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(
+      () => parseDeck(doc.getText()).slides[0]!.notes === afterTyping.slides[0]!.notes,
+      "Undo back to the saved version reads the change on disk",
+    );
     assert.deepEqual(parseDeck(doc.getText()), afterTyping, "Undo back to the saved version reads the change on disk");
     assert.equal(doc.isDirty, false);
     await vscode.workspace.fs.writeFile(uri, disk);
-    for (let i = 0; i < 100 && doc.getText() !== valid; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(doc.getText(), valid);
+    await until(() => doc.getText() === valid, "The restored file reaches the document");
     const fresh = await tool("read_deck");
     const installedSkill = await readFile(join(root.fsPath, agentSkill), "utf8");
     const chartExample = [...installedSkill.matchAll(/^```json\r?\n([\s\S]*?)\r?\n```$/gm)]

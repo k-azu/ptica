@@ -10,12 +10,12 @@ import {
   createTextBody,
   createTextRun,
 } from "@ptica/extension-office/model";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { findFrame, hasElement, sleep, until } from "./wait.ts";
 
 const ELEMENT = "typing-undo-text";
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * The view sends typing to the extension in as many calls as the timing of its calls gives, and VS Code made one undo step
@@ -32,23 +32,9 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
   await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
-  for (let i = 0; i < 100 && !api.document(uri); i++) await sleep(100);
+  await until(() => api.document(uri), "the extension opens the document");
   const doc = new ScenarioDocument(api, uri);
-  let frame: Frame | undefined;
-  for (let i = 0; i < 100 && !frame; i++) {
-    for (const context of browser.contexts())
-      for (const page of context.pages())
-        for (const candidate of page.frames())
-          if (
-            await candidate
-              .locator(`.pg-canvas [data-element-id="${ELEMENT}"]`)
-              .count()
-              .catch(() => 0)
-          )
-            frame = candidate;
-    if (!frame) await sleep(100);
-  }
-  assert.ok(frame, "the view of the document opens");
+  const frame = await findFrame(browser, hasElement(`.pg-canvas [data-element-id="${ELEMENT}"]`), "the view of the document opens");
   const keyboard = frame.page().keyboard;
   const tab = () =>
     vscode.window.tabGroups.all
@@ -58,10 +44,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
     getTextBody(doc.deck, ELEMENT)
       .paragraphs.flatMap((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")))
       .join("");
-  const waitForText = async (expected: string, message: string) => {
-    for (let i = 0; i < 50 && text() !== expected; i++) await sleep(50);
-    assert.equal(text(), expected, message);
-  };
+  const waitForText = (expected: string, message: string) => until(() => text() === expected, message);
   const edit = async () => {
     if (await frame.locator('[contenteditable="true"]').count()) await keyboard.press("Escape");
     await frame.locator(`.pg-canvas [data-element-id="${ELEMENT}"]`).first().dblclick();
@@ -99,17 +82,15 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   await keyboard.press("Control+z");
   await waitForText("Startabcde", "undo after a save removes only the typing after the save");
   assert.equal(doc.isDirty, false);
-  for (let i = 0; i < 100 && tab()?.isDirty !== false; i++) await sleep(20);
-  assert.equal(tab()?.isDirty, false, "VS Code shows the saved version as saved");
+  await until(() => tab()?.isDirty === false, "VS Code shows the saved version as saved");
   await keyboard.press("Control+z");
   await waitForText("Startabc", "the next undo removes the typing before the save");
   assert.equal(doc.isDirty, true);
   await keyboard.press("Control+Shift+z");
   await waitForText("Startabcde", "redo returns to the saved version");
   await keyboard.press("Escape");
-  for (let i = 0; i < 100 && tab()?.isDirty !== false; i++) await sleep(20);
+  await until(() => tab()?.isDirty === false, "VS Code shows the version after redo to the save as saved");
   assert.equal(doc.isDirty, false);
-  assert.equal(tab()?.isDirty, false);
   await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   console.log("VS Code: one undo removes typing sent in several calls, and a save ends the step");
 }

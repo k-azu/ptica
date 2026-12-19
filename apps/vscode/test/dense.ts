@@ -10,11 +10,12 @@ import {
   createTextRun,
   points,
 } from "@ptica/extension-office/model";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { editorFrame } from "./wait.ts";
 
 interface Measured {
   initial: number;
@@ -64,20 +65,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
     throw error;
   }
   const initial = performance.now() - start;
-  let frame: Frame | undefined;
-  for (const context of browser.contexts())
-    for (const page of context.pages())
-      for (const candidate of page.frames()) {
-        if (
-          await candidate
-            .locator(".pg-document-title")
-            .filter({ hasText: `${name}-input` })
-            .count()
-            .catch(() => 0)
-        )
-          frame = candidate;
-      }
-  assert.ok(frame);
+  const frame = await editorFrame(browser, `${name}-input`);
   await frame.locator(`.pg-canvas [data-element-id="${name}-0-${count - 1}"]`).dblclick({ force: true });
   await frame.locator('[contenteditable="true"]').waitFor();
   const started = performance.now();

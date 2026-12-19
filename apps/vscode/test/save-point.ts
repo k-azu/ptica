@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import * as vscode from "vscode";
 import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { sleep, until } from "./wait.ts";
 
 /**
  * VS Code decides from its own undo stack whether a document has unsaved edits. It keeps the position of its save point
@@ -11,7 +12,7 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const uri = vscode.Uri.joinPath(root, "save-point", "deck.ptica");
   await createDocument(uri);
-  for (let i = 0; i < 100 && !api.document(uri); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  await until(() => api.document(uri), "The extension opens the document");
   const doc = new ScenarioDocument(api, uri);
   const tab = () =>
     vscode.window.tabGroups.all
@@ -20,13 +21,9 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
         ({ input }) =>
           input instanceof vscode.TabInputCustom && input.viewType === "ptica.archive" && input.uri.toString() === uri.toString(),
       );
-  const waitForTab = async (dirty: boolean) => {
-    for (let i = 0; i < 100 && tab()?.isDirty !== dirty; i++) await new Promise((resolve) => setTimeout(resolve, 20));
-    return tab()?.isDirty;
-  };
   // VS Code takes the edits that the extension reports a moment later, and the extension compares its state with the tab
   // a moment after that.
-  const settle = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));
+  const settle = (ms = 700) => sleep(ms);
   const notes = () => doc.deck.slides[0]!.notes;
   const edit = async (text: string) => {
     const deck = doc.deck;
@@ -37,7 +34,7 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await edit("A");
   await edit("B");
   assert.ok(await doc.save());
-  assert.equal(await waitForTab(false), false);
+  await until(() => tab()?.isDirty === false, "VS Code shows the saved document as saved");
   // Undo to the saved version and redo keep the document and VS Code in step.
   await vscode.commands.executeCommand("undo");
   await settle();
@@ -64,12 +61,11 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await settle(1000);
   assert.equal(notes(), "D");
   assert.match(api.errors().slice(errors).join("\n"), /Cannot revert deck\.ptica/);
-  assert.equal(await waitForTab(true), true, "VS Code keeps a document unsaved when its revert fails");
+  await until(() => tab()?.isDirty === true, "VS Code keeps a document unsaved when its revert fails");
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VS Code shows the document as saved before the extension has read the file.
-  for (let i = 0; i < 100 && notes() !== "B"; i++) await settle(20);
-  assert.equal(notes(), "B");
+  await until(() => notes() === "B", "The revert reads the file");
   await settle();
   assert.equal(doc.isDirty, false);
   assert.equal(tab()?.isDirty, false, "VS Code shows a reverted document as saved");
@@ -83,7 +79,7 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await edit("F");
   assert.equal(tab()?.isDirty, true, "VS Code shows an edit after a revert to a dropped save point as unsaved");
   assert.ok(await doc.save());
-  assert.equal(await waitForTab(false), false);
+  await until(() => tab()?.isDirty === false, "VS Code shows the saved document as saved");
   assert.equal(doc.isDirty, false);
 
   // Another custom editor can show the same file in a tab of its own, here the Markdown preview in the first group. The
@@ -91,7 +87,7 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   await vscode.commands.executeCommand("vscode.openWith", uri, "vscode.markdown.preview.editor", vscode.ViewColumn.One);
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", vscode.ViewColumn.Two);
-  for (let i = 0; i < 100 && !api.document(uri); i++) await settle(100);
+  await until(() => api.document(uri), "The extension opens the document again");
   const preview = () =>
     vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)

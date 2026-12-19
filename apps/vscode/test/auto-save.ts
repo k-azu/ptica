@@ -12,18 +12,11 @@ import {
   type Slide,
 } from "@ptica/extension-office/model";
 import { ToolError } from "@ptica/host-tools";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
+import { editorFrame, sleep, until } from "./wait.ts";
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-async function waitFor(check: () => Promise<boolean>, message: string): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    if (await check()) return;
-    await sleep(100);
-  }
-  assert.fail(message);
-}
 export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise<void> {
   const settings = vscode.workspace.getConfiguration();
   const keys = ["files.autoSave", "files.autoSaveDelay", "ptica.autoSave", "ptica.autoSaveDelay"];
@@ -83,7 +76,8 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
             tab.input.uri.toString() === uri.toString(),
         )?.isDirty;
     // 保存中のZIPを読まず、保存完了後の内容と未保存表示を照合する。
-    const saved = (value: string) => waitFor(async () => clean() && (await notes()) === value, "自動保存して未保存表示を消す");
+    const saved = (value: string) =>
+      until(async () => clean() && (await notes()) === value, "The document saves by itself and shows as saved");
     await editNotes("無効な間の変更");
     await sleep(800);
     assert.equal(await notes(), "", "専用設定がoffなら保存しない");
@@ -101,19 +95,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     );
     for (let i = 0; i < others.length; i++) assert.deepEqual(await vscode.workspace.fs.readFile(others[i]!.uri), otherBytes[i]);
 
-    let frame: Frame | undefined;
-    for (const context of browser.contexts())
-      for (const page of context.pages())
-        for (const candidate of page.frames()) {
-          if (
-            await candidate
-              .locator('.pg-canvas [data-element-id="text"]')
-              .count()
-              .catch(() => 0)
-          )
-            frame = candidate;
-        }
-    assert.ok(frame);
+    const frame = await editorFrame(browser, "自動保存");
     await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
     await editNotes("IME確定待ち");
     await frame.locator('.pg-canvas [data-element-id="text"]').first().dblclick();
