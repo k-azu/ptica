@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
+import { officeExtension } from "@ptica/extension-office";
 import { Editor, getTextBody } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide, setPlainText } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { createDeckTools } from "@ptica/llm-tools";
+import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, expect, it } from "vitest";
-import { createTextCard, createTextCardExtensions } from "./index.ts";
+import { createTextCard, createTextCardExtensions, textCardExtension } from "./index.ts";
 import { createTextCardRenderers } from "./renderer.ts";
 import { textCardPlugin } from "./ui.ts";
 
@@ -83,14 +84,14 @@ it("入力プラグインのCommandがLLMと同じRegistryを使い、Undoでき
   canvas.undo();
   expect(editor.deck.slides[0]!.elements).toHaveLength(1);
 });
-it("保存と未登録での再読込を保ち、PPTXへネイティブ文字を決定的に出力する", () => {
+it("保存と未登録での再読込を保ち、PPTXへネイティブ文字を決定的に出力する", async () => {
   const { editor } = setup();
   editor.transact({ operations: setPlainText(editor.deck, "card", "保存した見出し", undefined, "title") });
   const loaded = new Editor(loadDocument(saveDocument(editor.deck, {})).deck);
   expect(loaded.deck).toEqual(editor.deck);
-  const options = { extensions: createTextCardExtensions() };
-  const first = exportPptx(loaded.deck, options),
-    second = exportPptx(loaded.deck, options);
+  const sdk = createSlideSdk(officeExtension, textCardExtension);
+  const first = await sdk.exportPptx(sdk.storeDocument(loaded.deck)),
+    second = await sdk.exportPptx(sdk.storeDocument(loaded.deck));
   expect(first.data).toEqual(second.data);
   const xml = strFromU8(unzipSync(first.data)["ppt/slides/slide1.xml"]!);
   expect(xml).toContain("保存した見出し");

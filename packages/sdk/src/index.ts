@@ -2,8 +2,17 @@ import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSetting
 import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
-import { ExporterRegistry, type ExportOptions, type ExportResult, type ImportDiagnostic, type ImportOptions } from "@ptica/ooxml";
-import { type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
+import {
+  ExporterRegistry,
+  type ExportOptions,
+  type ExportResult,
+  type ImportDiagnostic,
+  type ImportOptions,
+  type PptxDiagramBindingReader,
+  type PptxGraphicFrameReader,
+  type PptxGraphicFrameWriter,
+} from "@ptica/ooxml";
+import { type PptxDiagramGroupWriter, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
 import { basicDrawing } from "@ptica/ooxml/engine";
 import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
@@ -23,8 +32,16 @@ import { replaceWithUnsupported } from "./unsupported-elements.ts";
 export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   id: string;
   model?: ExtensionRegistry;
-  import?: Pick<PptxImportProfile, "readers" | "fallbackReaders" | "diagramBindingReader"> & Pick<ImportOptions, "elementReaders">;
-  export?: Pick<PptxExportProfile, "writers" | "groupWriter"> & Pick<ExportOptions, "elementWriters" | "groupFrameWriters">;
+  /**
+   * PPTX import. A reader of an extension registered later takes precedence, and a reader that declines passes the
+   * frame to the reader before it. Fallback readers come before the readers of every extension.
+   */
+  import?: {
+    readers?: readonly PptxGraphicFrameReader[];
+    fallbackReaders?: readonly PptxGraphicFrameReader[];
+    diagramBindingReader?: PptxDiagramBindingReader;
+  };
+  export?: { writers?: readonly PptxGraphicFrameWriter[]; groupWriter?: PptxDiagramGroupWriter };
   /** Exports to formats other than PPTX, such as JSON. The SDK checks the document and gives each a frozen copy. */
   exporters?: readonly DocumentExporter[];
   /**
@@ -149,9 +166,6 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     writers: plugins.flatMap((p) => p.export?.writers ?? []),
     ...(groupWriter && { groupWriter }),
   };
-  const elementReaders = plugins.flatMap((p) => p.import?.elementReaders ?? []);
-  const elementWriters = plugins.flatMap((p) => p.export?.elementWriters ?? []);
-  const groupFrameWriters = plugins.flatMap((p) => p.export?.groupFrameWriters ?? []);
   const exporters = new ExporterRegistry(plugins.flatMap((p) => p.exporters ?? []));
   // The checks of an Editor beyond those of the core, which reading and writing a .ptica file already make.
   const extensionChecks = (document: DrawingDeck) => [...models.diagnostics(document as Deck), ...validateView(resolve(document))];
@@ -188,14 +202,14 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       return saveArchive(document as Deck, images, options);
     },
     importPptx(bytes, options = {}) {
-      const result = readPptx(bytes, { ...options, elementReaders: [...elementReaders, ...(options.elementReaders ?? [])] }, importProfile);
+      const result = readPptx(bytes, options, importProfile);
       return { ...result, deck: result.deck as Deck };
     },
     async exportPptx(deck, images = {}, { drawStaticImages, ...options } = {}) {
       const invalid = validateDeck(deck).find((d) => d.severity === "error");
       if (invalid) throw new Error(invalid.message);
       const view = resolve(deck);
-      const writers = [...(exportProfile.writers ?? []), ...(options.graphicFrameWriters ?? [])];
+      const writers = exportProfile.writers ?? [];
       const needsImage = (el: ReturnType<typeof customElements>[number]) => {
         const model = models.definition(el.extension);
         return (
@@ -217,9 +231,6 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
         prepared.deck,
         {
           ...options,
-          extensions: models,
-          elementWriters: [...elementWriters, ...(options.elementWriters ?? [])],
-          groupFrameWriters: [...groupFrameWriters, ...(options.groupFrameWriters ?? [])],
           resolveAsset: (asset) => {
             const bytes =
               (Object.hasOwn(prepared.images, asset.id) ? prepared.images[asset.id] : undefined) ?? options.resolveAsset?.(asset);

@@ -2,15 +2,16 @@ import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { DEFAULT_IMPORT_LIMITS, exportPptx, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
+import { DEFAULT_IMPORT_LIMITS, exportPptx, type ImportOptions, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
-import { BAR_CHART_ID, barChartExtension, barChartReader, barChartWriter } from "./index.ts";
+import { BAR_CHART_ID, barChartExtension } from "./index.ts";
 
 const extensions = barChartExtension.model;
-const read = (data: Uint8Array) => importPptx(data, { graphicFrameReaders: [barChartReader] });
-const write = (deck: ReturnType<typeof createEmptyDeck>) => exportPptx(deck, { extensions, graphicFrameWriters: [barChartWriter] }).data;
+const sdk = createSlideSdk(officeExtension, barChartExtension);
+const read = (data: Uint8Array, options?: ImportOptions) => sdk.importPptx(data, options);
+const write = async (deck: ReturnType<typeof createEmptyDeck>) => (await sdk.exportPptx(sdk.storeDocument(deck))).data;
 function chartPptx(kind: "bar" | "line" = "bar") {
   const deck = createEmptyDeck();
   deck.slides.push(
@@ -50,7 +51,7 @@ function withWorkbook(formula = "<f>1+1</f>") {
   parts[name] = zipSync(book);
   return zipSync(parts);
 }
-it("取り込んだExcelは移動でバイト一致し、値の編集は対象セルだけを変更する", () => {
+it("取り込んだExcelは移動でバイト一致し、値の編集は対象セルだけを変更する", async () => {
   const bytes = withWorkbook(),
     book = bookIn(bytes);
   const result = read(bytes);
@@ -71,7 +72,7 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
       operations: [{ type: "setElementProps", elementId: el.id, props: { frame: { ...el.frame, x: el.frame.x + 127000 } } }],
     }).ok,
   ).toBe(true);
-  expect(bookIn(write(editor.deck))).toEqual(book);
+  expect(bookIn(await write(editor.deck))).toEqual(book);
   const initial = editor.deck;
   expect(() => extensions.command("barChart.setValues", initial, { elementId: el.id, values: [7, 5] })).toThrow(/formula/);
   const operations = extensions.command("barChart.setValues", initial, { elementId: el.id, values: [2, 8] });
@@ -82,8 +83,8 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
   expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(revised);
   const doc = loadDocument(saveDocument(editor.deck, {})).deck;
-  const out = write(doc);
-  expect(write(doc)).toEqual(out);
+  const out = await write(doc);
+  expect(await write(doc)).toEqual(out);
   const after = unzipSync(bookIn(out)),
     before = unzipSync(book);
   const sheet = "xl/worksheets/sheet1.xml";
@@ -117,7 +118,7 @@ it("折れ線を標準処理に戻す際、確認したグラフXMLを二重に�
       lo = mid + 1;
     }
   }
-  expect(importPptx(bytes, { limits: { xmlNodes: lo }, graphicFrameReaders: [barChartReader] }).deck.slides[0]!.elements[0]).toMatchObject({
+  expect(read(bytes, { limits: { xmlNodes: lo } }).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
     extension: "ptica.chart",
   });
@@ -148,7 +149,7 @@ it("SDKの登録順にかかわらず専用の棒グラフを優先し、折れ�
   }
 });
 
-it("rejects renaming a category of a chart with an original workbook, since export could not write it", () => {
+it("rejects renaming a category of a chart with an original workbook, since export could not write it", async () => {
   const deck = read(withWorkbook()).deck;
   const el = deck.slides[0]!.elements[0]!;
   if (el.type !== "custom") throw new Error("Expected a bar chart.");
@@ -161,5 +162,5 @@ it("rejects renaming a category of a chart with an original workbook, since expo
   // Changing only the values still exports.
   const operations = extensions.command("barChart.setValues", deck, { elementId: el.id, values: [2, 8] });
   expect(editor.transact({ operations }).ok).toBe(true);
-  expect(() => write(editor.deck)).not.toThrow();
+  await expect(write(editor.deck)).resolves.toBeInstanceOf(Uint8Array);
 });

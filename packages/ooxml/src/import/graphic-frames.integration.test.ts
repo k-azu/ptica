@@ -1,9 +1,16 @@
-import { chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
+import { chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
+import { createEmptyDeck, createFrame, createSlide, type Deck, Editor } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, type PptxGraphicFrameReader, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { tableDeck } from "../../examples/table-deck.ts";
+import { writePptx } from "../export.ts";
+import { type ImportOptions, readPptx } from "./convert.ts";
+
+/** Import with the chart extension's readers and, after them, readers that take precedence over them. */
+const importWith = (data: Uint8Array, readers: readonly PptxGraphicFrameReader[], options: ImportOptions = {}) =>
+  readPptx(data, options, { ...chartExtension.import, readerGroups: [readers] });
+const exportWith = (deck: Deck, writers: readonly PptxGraphicFrameWriter[]) => writePptx(deck, {}, { writers });
 
 const chartUri = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -55,15 +62,14 @@ const sourceFrame = createFrame(450000, 700000, 2500000, 1700000);
 deck.slides.push(createSlide("s", [createChart("sales", sourceFrame, chartFromTsv("項目\t件数\nA\t2\nB\t5", "bar", "件数"))]));
 const bytes = exportPptx(deck).data;
 it("棒グラフを登録拡張として読み、Editorで移動して元の系列・編集用ブックを書き戻す", () => {
-  const input = importPptx(bytes, { graphicFrameReaders: [reader] });
+  const input = importWith(bytes, [reader]);
   const element = input.deck.slides[0]!.elements[0]!;
   expect(element).toMatchObject({ type: "custom", extension: reader.extension, dataVersion: 1, frame: sourceFrame });
   const editor = new Editor(input.deck);
   const frame = { ...sourceFrame, x: sourceFrame.x + 127000 };
   expect(editor.transact({ operations: [{ type: "setElementProps", elementId: element.id, props: { frame } }] }).ok).toBe(true);
-  const opts = { graphicFrameWriters: [writer] };
-  const out = exportPptx(editor.deck, opts);
-  expect(out.data).toEqual(exportPptx(editor.deck, opts).data);
+  const out = exportWith(editor.deck, [writer]);
+  expect(out.data).toEqual(exportWith(editor.deck, [writer]).data);
   expect(importPptx(out.data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
     extension: "ptica.chart",
@@ -72,25 +78,25 @@ it("棒グラフを登録拡張として読み、Editorで移動して元の系�
   });
   const book = (data: Uint8Array) => Object.entries(unzipSync(data)).find(([name]) => name.endsWith(".xlsx"))![1];
   expect(book(out.data)).toEqual(book(bytes));
-  expect(importPptx(out.data, { graphicFrameReaders: [reader] }).deck.slides[0]!.elements[0]).toMatchObject({
+  expect(importWith(out.data, [reader]).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
     data: element.type === "custom" && element.data,
   });
 });
 it("未登録と辞退は標準の読み取りを使い、同じURIの登録を拒否する", () => {
-  for (const graphicFrameReaders of [[], [{ ...reader, read: () => undefined }]])
-    expect(importPptx(bytes, { graphicFrameReaders }).deck.slides[0]!.elements[0]).toMatchObject({
+  for (const readers of [[], [{ ...reader, read: () => undefined }]])
+    expect(importWith(bytes, readers).deck.slides[0]!.elements[0]).toMatchObject({
       type: "custom",
       extension: "ptica.chart",
     });
-  expect(() => importPptx(bytes, { graphicFrameReaders: [reader, reader] })).toThrow(/Duplicate/);
+  expect(() => importWith(bytes, [reader, reader])).toThrow(/Duplicate/);
 });
 it("独自のURIを登録して本文と診断を読み、未登録なら代替枠を返す", () => {
   const uri = "urn:example:caption";
-  const { deck } = importPptx(bytes, { graphicFrameReaders: [reader] });
-  const custom = exportPptx(deck, {
-    graphicFrameWriters: [{ ...writer, write: () => ({ uri, xml: '<s:caption xmlns:s="urn:example:caption">集計</s:caption>' }) }],
-  }).data;
+  const { deck } = importWith(bytes, [reader]);
+  const custom = exportWith(deck, [
+    { ...writer, write: () => ({ uri, xml: '<s:caption xmlns:s="urn:example:caption">集計</s:caption>' }) },
+  ]).data;
   const fallback = importPptx(custom);
   expect(fallback.deck.slides[0]!.elements[0]).toMatchObject({ type: "shape", frame: sourceFrame });
   expect(fallback.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported-element" }));
@@ -108,7 +114,7 @@ it("独自のURIを登録して本文と診断を読み、未登録なら代替�
       return payload;
     },
   };
-  const result = importPptx(custom, { graphicFrameReaders: [customReader] });
+  const result = importWith(custom, [customReader]);
   payload.items[0] = "変更";
   expect(result.deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: "example:caption", data: { items: ["集計"] } });
   expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "caption-style", action: "omitted" }));
@@ -127,13 +133,13 @@ it("表もURIから選択し、辞退時は標準の結合範囲・行高とセ�
     },
   };
   const standard = importPptx(input);
-  const fallback = importPptx(input, { graphicFrameReaders: [tableReader] });
+  const fallback = importWith(input, [tableReader]);
   expect(fallback.deck).toEqual(standard.deck);
   expect(fallback.diagnostics).toEqual(standard.diagnostics);
   const table = fallback.deck.slides[0]!.elements[0]!;
   expect(table).toMatchObject({ type: "table", cells: expect.arrayContaining([expect.objectContaining({ columnSpan: 3 })]) });
-  expect(() => importPptx(input, { graphicFrameReaders: [tableReader], limits: { elements: 4 } })).toThrow(/output elements/);
-  const claimed = importPptx(input, { graphicFrameReaders: [{ ...tableReader, read: () => null }] });
+  expect(() => importWith(input, [tableReader], { limits: { elements: 4 } })).toThrow(/output elements/);
+  const claimed = importWith(input, [{ ...tableReader, read: () => null }]);
   expect(claimed.deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: "example:table", data: null, frame: table.frame });
 });
 it("関係とcontent typeを検査し、拡張の文字列にも取り込み上限を適用する", () => {
@@ -149,5 +155,5 @@ it("関係とcontent typeを検査し、拡張の文字列にも取り込み上�
       return "あ".repeat(40);
     },
   };
-  expect(() => importPptx(bytes, { graphicFrameReaders: [probe], limits: { textCharacters: 20 } })).toThrow(/output characters/);
+  expect(() => importWith(bytes, [probe], { limits: { textCharacters: 20 } })).toThrow(/output characters/);
 });

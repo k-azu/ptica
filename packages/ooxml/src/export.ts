@@ -15,13 +15,7 @@ import {
 import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
 import { DeckValidationError, writingElement } from "./errors.ts";
-import {
-  GraphicFrameWriters,
-  type PptxGraphicData,
-  type PptxGraphicFrameWriter,
-  type PptxGroupFrameWriter,
-  writtenXml,
-} from "./graphic-frames.ts";
+import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, writtenXml } from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
 import {
   customSlidePlaceholders,
@@ -42,7 +36,7 @@ import {
   masterPlaceholders,
   planPlaceholders,
 } from "./placeholders.ts";
-import { ElementWriters, type PartWriters, type PptxElementWriter, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
+import { type PartWriters, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
 import {
   appPropsXml,
   corePropsXml,
@@ -62,11 +56,6 @@ import {
 export { DeckValidationError };
 
 export interface ExportOptions {
-  elementWriters?: readonly PptxElementWriter[];
-  extensions?: ExtensionRegistry;
-  /** 拡張IDとデータ版が一致する要素をgraphicFrameとして直接出力する。 */
-  graphicFrameWriters?: readonly PptxGraphicFrameWriter[];
-  groupFrameWriters?: readonly PptxGroupFrameWriter[];
   properties?: DocumentProperties;
   /** 画像アセットのバイト列を返す。uri の解決方法はSDKの利用者が決める。 */
   resolveAsset?: (asset: ImageAsset) => Uint8Array;
@@ -160,39 +149,13 @@ interface GroupWriter {
   write(group: GroupElement, ctx: SlideContext): PptxGraphicData;
 }
 
-/**
- * The writers of one export, read once from both places that writers come from: the extension profile and the host's
- * options. A writer in the options replaces the profile's writer for the same extension.
- */
-function exportWriters(pkg: PackageBuilder, options: ExportOptions, profile: PptxExportProfile, lang: string) {
-  const registered = options.graphicFrameWriters ?? [];
-  const frames = new GraphicFrameWriters(
-    pkg,
-    [...(profile.writers ?? []).filter((standard) => !registered.some((writer) => writer.extension === standard.extension)), ...registered],
-    lang,
-  );
-  const elements = new ElementWriters(options.elementWriters ?? []);
+/** The writers of one export, from the extensions in the profile. */
+function exportWriters(pkg: PackageBuilder, profile: PptxExportProfile, lang: string) {
+  const frames = new GraphicFrameWriters(pkg, profile.writers ?? [], lang);
   const groups = new Map<string, GroupWriter>();
   if (profile.groupWriter) groups.set(profile.groupWriter.extension, drawingGroupWriter(profile.groupWriter, pkg, frames));
-  const own = new Set<string>();
-  for (const writer of options.groupFrameWriters ?? []) {
-    if (own.has(writer.extension)) throw new Error(`Duplicate group writer: ${writer.extension}`);
-    own.add(writer.extension);
-    groups.set(writer.extension, {
-      dataVersion: writer.dataVersion,
-      write(group, ctx) {
-        const graphic = writer.write(
-          group,
-          frames.context(group, (type, target) => ctx.addRel(type, target), ctx.diagnostics),
-        );
-        writtenXml(graphic.xml, true);
-        return graphic;
-      },
-    });
-  }
   return {
     frames,
-    elements,
     group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined {
       const binding = group.binding!;
       const writer = groups.get(binding.extension);
@@ -242,21 +205,18 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const initialValidation = validate(deck);
   const initialErrors = initialValidation.filter((d) => d.severity === "error");
   if (initialErrors.length) throw new DeckValidationError(initialErrors);
-  for (const registry of new Set([options.extensions, profile.extensions])) {
-    const errors = registry?.diagnostics(deck).filter((d) => d.severity === "error");
-    if (errors?.length) throw new DeckValidationError(errors);
-  }
+  const extensionErrors = profile.extensions?.diagnostics(deck).filter((d) => d.severity === "error");
+  if (extensionErrors?.length) throw new DeckValidationError(extensionErrors);
   const drawingErrors = profile.validateDrawing?.(deck);
   if (drawingErrors?.length) throw new DeckValidationError(drawingErrors);
   const metadataWarnings = metadataDiagnostics(deck);
   const pkg = new PackageBuilder();
   const lang = documentLanguage(deck);
-  const hooks = exportWriters(pkg, options, profile, lang);
+  const hooks = exportWriters(pkg, profile, lang);
   const custom = customElements(deck);
-  const definitionFor = (id: string) => options.extensions?.definition(id) ?? profile.extensions?.definition(id);
   const convertedElements = custom.filter((el) => !hooks.frames.has(el));
   const hasNativeConverter = (el: (typeof custom)[number]) => {
-    const def = definitionFor(el.extension);
+    const def = profile.extensions?.definition(el.extension);
     return def?.version === el.dataVersion && Boolean(def.toNative);
   };
   const nativeDiagnostics: Diagnostic[] = [];
@@ -271,16 +231,12 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
           path: ["elements", element.id],
         })),
       );
-    const activeExtensions =
-      options.extensions && profile.extensions && options.extensions !== profile.extensions
-        ? new ExtensionRegistry({
-            elements: [...new Set(custom.map((el) => el.extension))].flatMap((id) => {
-              const def = definitionFor(id);
-              return def ? [def] : [];
-            }),
-          })
-        : (options.extensions ?? profile.extensions ?? new ExtensionRegistry());
-    const converted = activeExtensions.prepareForExport(deck, (el) => hooks.frames.has(el), validate, writingElement);
+    const converted = (profile.extensions ?? new ExtensionRegistry()).prepareForExport(
+      deck,
+      (el) => hooks.frames.has(el),
+      validate,
+      writingElement,
+    );
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }

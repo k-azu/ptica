@@ -1,5 +1,15 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextRun,
+} from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { createVennDiagram } from "@ptica/extension-smartart";
 import { expect, it } from "vitest";
@@ -42,32 +52,6 @@ it("turns diagrams into editable shapes in basic PPTX import and export, and the
   expect(importPptx(native.data).deck.slides[0]?.elements[0]).toHaveProperty("binding.extension", "ptica.smartArt");
 });
 
-it("利用側が登録したグループの出力器へ枠と子を渡し、未登録の版は子図形に戻す", () => {
-  const deck = createEmptyDeck(),
-    group = createGroup("g", [createShape("a", "rect", createFrame(0, 0, 1000, 1000))]);
-  group.binding = { extension: "example.group", dataVersion: 1, data: null, elements: { first: "a" } };
-  deck.slides.push(createSlide("s", [group]));
-  const writer = {
-    extension: "example.group",
-    dataVersion: 1,
-    write: () => ({ uri: "urn:example:group", xml: '<g xmlns="urn:example:group"/>' }),
-  };
-  const options = { groupFrameWriters: [writer] };
-  const out = exportBasic(deck, options);
-  expect(out.data).toEqual(exportBasic(deck, options).data);
-  expect(
-    importBasic(out.data, {
-      graphicFrameReaders: [{ uri: "urn:example:group", extension: "example.group", dataVersion: 1, read: () => 42 }],
-    }).deck.slides[0]?.elements[0],
-  ).toMatchObject({ type: "custom", data: 42 });
-  expect(
-    exportBasic(deck, { groupFrameWriters: [{ ...writer, dataVersion: 2 }] }).diagnostics.some(
-      (d) => d.code === "group-binding-not-exported",
-    ),
-  ).toBe(true);
-  expect(() => exportBasic(deck, { groupFrameWriters: [writer, writer] })).toThrow(/Duplicate/);
-});
-
 it("ネイティブ出力の前に登録されたモデルで系列と図解の内容を検証する", () => {
   const deck = createEmptyDeck(),
     diagram = createVennDiagram("v", createFrame(0, 0, 2000000, 2000000), ["甲"]);
@@ -83,4 +67,32 @@ it("ネイティブ出力の前に登録されたモデルで系列と図解の�
   expect(
     exportBasic({ ...deck, slides: [createSlide("s", [diagram])] }).diagnostics.some((d) => d.code === "group-binding-not-exported"),
   ).toBe(true);
+});
+
+it("基本の入出力は枠と本文を保って変換を通知し、Officeの入出力は複雑な図形を保持する", () => {
+  const frame = createFrame(0, 0, 2000000, 1000000);
+  const item = (id: string) =>
+    createShape(id, id === "inside" ? "triangle" : "rect", frame, {
+      name: id,
+      text: createTextBody([createParagraph([createTextRun(id)])]),
+    });
+  const deck = createEmptyDeck();
+  deck.masters = [{ id: "m", name: "M", background: { kind: "none" }, elements: [item("master-shape")] }];
+  deck.masterLayouts = [{ id: "l", masterId: "m", name: "L", background: { kind: "none" }, elements: [item("layout-shape")] }];
+  deck.slides.push({ ...createSlide("s", [createGroup("g", [item("inside")]), createTable("table", frame, 1, 1)]), masterLayoutId: "l" });
+  deck.slides[0]!.elements.push(createShape("star", "star5", frame, { text: createTextBody([createParagraph([createTextRun("星")])]) }));
+  expect(() => exportBasic(deck)).toThrow();
+  const out = exportPptx(deck).data;
+  const office = importPptx(out),
+    basic = importBasic(out);
+  expect(office.deck.slides[0]?.elements.at(-1)).toMatchObject({ geometry: "star5" });
+  expect(basic.deck.slides[0]?.elements.at(-1)).toMatchObject({
+    geometry: "rect",
+    frame,
+    text: { paragraphs: [{ inlines: [{ text: "星" }] }] },
+  });
+  expect(basic.diagnostics).toContainEqual(
+    expect.objectContaining({ code: "basic-geometry", action: "approximated", source: { slideNumber: 1, part: "ppt/slides/slide1.xml" } }),
+  );
+  expect(importBasic(exportBasic(basic.deck).data).deck.slides[0]?.elements.at(-1)).toMatchObject({ geometry: "rect" });
 });

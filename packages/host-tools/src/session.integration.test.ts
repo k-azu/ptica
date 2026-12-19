@@ -16,7 +16,7 @@ import {
   setPageNumbering,
   setPlainText,
 } from "@ptica/extension-office/model";
-import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
+import { importPptx } from "@ptica/extension-office/pptx";
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { DocumentSession } from "./session.ts";
@@ -344,7 +344,7 @@ it("表示を開かず拡張の棒グラフの値を確定し、ネイティブP
     ],
     1,
   );
-  const result = exportPptx(session.editor.deck, { extensions: session.editor.extensions });
+  const result = await sdk.exportPptx(sdk.storeDocument(session.editor.deck));
   expect(importPptx(result.data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
     extension: "ptica.chart",

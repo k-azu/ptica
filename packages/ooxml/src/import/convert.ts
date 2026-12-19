@@ -22,7 +22,6 @@ import {
 } from "@ptica/core/app-api";
 import {
   connectorPathProps,
-  copyJson,
   headerFooterElement,
   isLineGeometry,
   isPresetGeometry,
@@ -36,15 +35,7 @@ import { PAGE_NUMBER_NS } from "../page-numbering.ts";
 import { readSections } from "../sections.ts";
 import { type ConnectorLink, connectorMarker, readConnectorPath, restoreConnectorRoutes } from "./connector-geometry.ts";
 import { type ImportDiagnostic, PptxImportError, type Warn } from "./diagnostics.ts";
-import { ElementReaders, type PptxElementReader } from "./element-readers.ts";
-import {
-  copyData,
-  GraphicFrameReaders,
-  type PptxDiagramBindingReader,
-  type PptxGraphicFrameReader,
-  partRelations,
-  readDiagramBinding,
-} from "./graphic-frames.ts";
+import { GraphicFrameReaders, type PptxDiagramBindingReader, type PptxGraphicFrameReader, readDiagramBinding } from "./graphic-frames.ts";
 import { a, bool, codePoints, nodes, number, p, placeholder, shapeTree } from "./helpers.ts";
 import { PptxPackage } from "./index.ts";
 import { type ImportLabels, importLabels } from "./labels.ts";
@@ -83,9 +74,7 @@ function readHeaderFooter(deck: Deck): Deck["headerFooter"] {
 }
 
 export interface ImportOptions {
-  elementReaders?: readonly PptxElementReader[];
   limits?: Partial<ImportLimits>;
-  graphicFrameReaders?: readonly PptxGraphicFrameReader[];
   /** Replaces the Japanese text that import writes into the document for unsupported content and missing names. */
   labels?: Partial<ImportLabels>;
 }
@@ -98,7 +87,6 @@ export interface ImportResult {
 export interface PptxImportProfile {
   validateDocument?: (deck: Deck) => ReturnType<typeof validateDeck>;
   projectDrawing?: typeof import("../basic-drawing.ts").basicDrawing;
-  readers?: readonly PptxGraphicFrameReader[];
   fallbackReaders?: readonly PptxGraphicFrameReader[];
   readerGroups?: readonly (readonly PptxGraphicFrameReader[])[];
   /** After the saved drawing of a diagram is grouped, matches the original diagram data to the children. */
@@ -107,12 +95,7 @@ export interface PptxImportProfile {
 /** PPTXを解決済みの編集用文書へ変換する。I/O・画像の画素復号は利用側が行う。 */
 export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: PptxImportProfile): ImportResult {
   const labels = importLabels(options.labels);
-  const elementsByName = new ElementReaders(options.elementReaders ?? []);
-  const readers = new GraphicFrameReaders(options.graphicFrameReaders ?? [], [
-    profile.fallbackReaders ?? [],
-    profile.readers ?? [],
-    ...(profile.readerGroups ?? []),
-  ]);
+  const readers = new GraphicFrameReaders([profile.fallbackReaders ?? [], ...(profile.readerGroups ?? [])]);
   const pkg = new PptxPackage(bytes, options.limits, true);
   let deck = createEmptyDeck();
   const presentation = pkg.xml(pkg.presentationPart);
@@ -413,45 +396,20 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       let shapeGeometry: ReturnType<typeof parseGeometry> | undefined, connectorGeometry: ReturnType<typeof parseGeometry> | undefined;
       let textResult: ReturnType<typeof parseText> | undefined;
-      const reader = elementsByName.get(node);
-      if (!reader) return unsupported();
-      const opened = new Set<string>();
-      try {
-        const representation = reader(node, {
-          id,
-          name,
-          get frame() {
-            return { ...frame };
-          },
-          get fill() {
-            return copyJson(fill);
-          },
-          get line() {
-            return copyJson(line);
-          },
-          ...partRelations(pkg, part, opened),
-          color: (parent) => styles.color(parent),
-          labels,
-          geometry: () => copyJson(geometryOf(node.name === "cxnSp").properties),
-          text: () => copyJson(resolvedText().text ?? undefined),
-          image: (rel) => styles.image(part, rel),
-          warn,
-        });
-        if (!representation) return unsupported();
-        if ("native" in representation) {
-          const native = { shape, connector: () => shape(true), group, image, graphicFrame };
-          return native[representation.native]();
-        }
-        return {
-          type: "custom",
-          ...base,
-          extension: representation.extension,
-          dataVersion: representation.dataVersion,
-          data: copyData(representation.data, { part, consumeCharacters }),
-          references: copyJson(representation.references ?? { assets: {}, elements: {} }),
-        };
-      } finally {
-        for (const part of opened) pkg.releaseXml(part);
+      if (node.namespace !== NS.presentation) return unsupported();
+      switch (node.name) {
+        case "sp":
+          return shape();
+        case "cxnSp":
+          return shape(true);
+        case "pic":
+          return image();
+        case "grpSp":
+          return group();
+        case "graphicFrame":
+          return graphicFrame();
+        default:
+          return unsupported();
       }
       function group(): SlideElement | undefined {
         const xfrm = a(p(node, "grpSpPr"), "xfrm");

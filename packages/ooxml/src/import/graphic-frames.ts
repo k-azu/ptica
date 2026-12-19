@@ -92,7 +92,7 @@ export function relatedTarget(pkg: PptxPackage, owner: string, id: string, type:
     return rel.target;
 }
 
-export function copyXml(node: XmlNode): XmlNode {
+function copyXml(node: XmlNode): XmlNode {
   return {
     ...node,
     attributes: Object.assign(Object.create(null), node.attributes),
@@ -100,7 +100,7 @@ export function copyXml(node: XmlNode): XmlNode {
   };
 }
 
-export function partRelations(pkg: PptxPackage, owner: string, opened: Set<string>): PptxPartRelations {
+function partRelations(pkg: PptxPackage, owner: string, opened: Set<string>): PptxPartRelations {
   return {
     related(id, type, contentType) {
       const part = relatedTarget(pkg, owner, id, type, contentType);
@@ -121,7 +121,7 @@ export function partRelations(pkg: PptxPackage, owner: string, opened: Set<strin
 }
 
 /** 拡張が結果を再利用しても取り込み済みの文書を変更できないよう、文字数を検査しながら写す。 */
-export function copyData(value: JsonValue, source: Pick<FrameSource, "consumeCharacters" | "part">): JsonValue {
+function copyData(value: JsonValue, source: Pick<FrameSource, "consumeCharacters" | "part">): JsonValue {
   if (Array.isArray(value)) return value.map((child) => copyData(child, source));
   if (value !== null && typeof value === "object")
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, copyData(child, source)]));
@@ -147,9 +147,10 @@ const tableReader: ReadFrame = (data, source) => {
 
 export class GraphicFrameReaders {
   readonly #byUri = new Map<string, ReadFrame>([["http://schemas.openxmlformats.org/drawingml/2006/table", tableReader]]);
-  constructor(readers: readonly PptxGraphicFrameReader[], defaults: readonly (readonly PptxGraphicFrameReader[])[]) {
+  /** Later lists take precedence. A reader that declines passes the frame to the reader of an earlier list. */
+  constructor(lists: readonly (readonly PptxGraphicFrameReader[])[]) {
     const seen = new Set<string>();
-    for (const list of [...defaults, readers]) {
+    for (const list of lists) {
       seen.clear();
       for (const reader of list) {
         if (seen.has(reader.uri)) throw new PptxImportError("invalid-options", `Duplicate graphic frame reader URI: ${reader.uri}`);

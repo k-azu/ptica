@@ -8,12 +8,16 @@ import {
   createGroup,
   createShape,
   createSlide,
+  type Deck,
   JsonValue,
 } from "@ptica/extension-office/model";
-import { chartGraphicFrame, DeckValidationError, exportPptx, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
+import { chartGraphicFrame, DeckValidationError, importPptx, type PptxGraphicFrameWriter } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { type PptxExportProfile, writePptx } from "./export.ts";
 import { openPptxPackage } from "./import/index.ts";
+
+const exportPptx = (deck: Deck, profile: PptxExportProfile = {}) => writePptx(deck, {}, profile);
 
 const extension = "example:bars";
 function bars(id: string, tsv: string): CustomElement {
@@ -60,7 +64,7 @@ it("登録した拡張を優先して、各スライド・グループに編集�
     ],
   });
   const deck = chartDocument();
-  const options = { graphicFrameWriters: [writer], extensions };
+  const options = { writers: [writer], extensions };
   const result = exportPptx(deck, options);
   expect(result.data).toEqual(exportPptx(deck, options).data);
   expect(result.diagnostics.map((d) => d.code)).not.toContain("custom-rasterized");
@@ -93,7 +97,7 @@ it("マスターとレイアウトで各原本が所有するグラフへの関�
   master.elements.push(first);
   layout.elements.push(second);
   deck.slides.push({ ...createSlide("s"), masterLayoutId: layout.id });
-  const result = exportPptx(deck, { graphicFrameWriters: [writer] });
+  const result = exportPptx(deck, { writers: [writer] });
   const pkg = openPptxPackage(result.data);
   for (const surface of ["ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml"]) {
     const rel = [...pkg.relationships(surface).values()].find((r) => r.type.endsWith("/chart"))!;
@@ -104,13 +108,13 @@ it("マスターとレイアウトで各原本が所有するグラフへの関�
 
 it("出力登録の重複を拒否し、版の異なる要素は登録済みの通常の変換へ戻す", () => {
   const deck = chartDocument();
-  expect(() => exportPptx(deck, { graphicFrameWriters: [writer, writer] })).toThrow(/Duplicate/);
-  const graphicFrameWriters = [{ ...writer, dataVersion: 2 }];
-  expect(() => exportPptx(deck, { graphicFrameWriters })).toThrow(/unsupported-custom-export/);
+  expect(() => exportPptx(deck, { writers: [writer, writer] })).toThrow(/Duplicate/);
+  const writers = [{ ...writer, dataVersion: 2 }];
+  expect(() => exportPptx(deck, { writers })).toThrow(/unsupported-custom-export/);
   const extensions = new ExtensionRegistry({
     elements: [{ id: extension, version: 1, schema: JsonValue, toNative: (el) => [createShape(el.id, "ellipse", el.frame)] }],
   });
-  const result = exportPptx(deck, { graphicFrameWriters, extensions });
+  const result = exportPptx(deck, { writers, extensions });
   expect(importPptx(result.data).deck.slides[0]!.elements[0]?.type).toBe("shape");
   expect(result.diagnostics.map((d) => d.code)).toContain("custom-data-not-exported");
 });
@@ -128,7 +132,7 @@ it("reports a writer's failure as a DeckValidationError with the element, inside
   const registry = new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] });
   let error: unknown;
   try {
-    exportPptx(deck, { extensions: registry, graphicFrameWriters: [failing] });
+    exportPptx(deck, { extensions: registry, writers: [failing] });
   } catch (e) {
     error = e;
   }
@@ -193,7 +197,7 @@ it.each([
   const registry = new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] });
   let error: unknown;
   try {
-    exportPptx(deck, { extensions: registry, graphicFrameWriters: [{ extension, dataVersion: 1, write: write() }] });
+    exportPptx(deck, { extensions: registry, writers: [{ extension, dataVersion: 1, write: write() }] });
   } catch (e) {
     error = e;
   }

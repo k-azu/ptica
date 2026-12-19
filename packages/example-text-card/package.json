@@ -20,7 +20,8 @@
     "@ptica/document": "workspace:*",
     "@ptica/ooxml": "workspace:*",
     "fflate": "0.8.3",
-    "@ptica/extension-office": "workspace:*"
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/sdk": "workspace:*"
   },
   "files": [
     "dist"

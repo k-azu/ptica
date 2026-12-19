@@ -2,19 +2,22 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
+import { officeExtension } from "@ptica/extension-office";
+import { Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type CustomElement, createDeck, createFrame, createSlide, moveBy } from "@ptica/extension-office/model";
 import { ExporterRegistry, exportPptx } from "@ptica/extension-office/pptx";
 import { createDeckTools } from "@ptica/llm-tools";
+import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
-import { createKpi, createKpiExtensions, kpiJsonExporter } from "./index.ts";
+import { createKpi, createKpiExtensions, kpiExtension, kpiJsonExporter } from "./index.ts";
 
 // Runs the .NET Open XML SDK validator in a child process.
 // It takes over four seconds in a full run, so give it room under concurrent load.
 const HEAVY_TEST_TIMEOUT = 30_000;
 
+const sdk = createSlideSdk(officeExtension, kpiExtension);
 const data = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
 function sample() {
   const deck = createDeck();
@@ -55,18 +58,16 @@ it("同じCommandがLLM提案・承認・Undoを通り、不正値と同時更�
     }).isError,
   ).toBe(true);
 });
-it("独自データをネイティブ文字・図形へ決定的に出力し、未登録時は失敗する", () => {
-  const deck = sample(),
-    options = { extensions: createKpiExtensions() };
-  const exported = exportPptx(deck, options);
-  expect(exportPptx(deck, options).data).toEqual(exported.data);
+it("独自データをネイティブ文字・図形へ決定的に出力し、未登録時は失敗する", async () => {
+  const deck = sample();
+  const exported = await sdk.exportPptx(sdk.storeDocument(deck));
+  expect((await sdk.exportPptx(sdk.storeDocument(deck))).data).toEqual(exported.data);
   const xml = strFromU8(unzipSync(exported.data)["ppt/slides/slide1.xml"]!);
   expect(xml).toContain("<p:grpSp>");
   expect(xml).toContain("120 万円");
   expect(xml).toContain("売上");
   expect(exported.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
   expect(() => exportPptx(deck)).toThrow(/unsupported-custom-export/);
-  expect(() => exportPptx(deck, { extensions: new ExtensionRegistry() })).toThrow(/convert/);
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {
   const deck = sample(),
@@ -87,11 +88,11 @@ it("Exporterの選択・入力の不変性・重複登録を保証する", async
   await expect(bad.export("example.kpi.json", deck)).rejects.toThrow();
   expect(JSON.stringify(deck)).toBe(before);
 });
-it("KPIのPPTXがOpen XML SDKの検証を通る", { timeout: HEAVY_TEST_TIMEOUT }, () => {
+it("KPIのPPTXがOpen XML SDKの検証を通る", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "ptica-kpi-")),
     file = join(dir, "kpi.pptx");
   try {
-    writeFileSync(file, exportPptx(sample(), { extensions: createKpiExtensions() }).data);
+    writeFileSync(file, (await sdk.exportPptx(sdk.storeDocument(sample()))).data);
     execFileSync(
       "dotnet",
       ["run", "--no-build", "--project", new URL("../../../tools/ooxml-validate", import.meta.url).pathname, "--", file],
