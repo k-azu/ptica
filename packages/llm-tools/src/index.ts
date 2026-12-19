@@ -8,6 +8,7 @@ export {
   type ProposalSessionEvent,
   type ProposalSessionOptions,
   type ProposalView,
+  proposalDisplay,
 } from "./proposal-session.ts";
 export type {
   AcceptResult,

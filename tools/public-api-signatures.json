@@ -583,6 +583,7 @@
     "export declare function outline(deck: Deck, version: number, options?: { palette?: boolean; extensions?: ExtensionRegistry }): DeckOutline",
     "export interface PendingProposal { readonly id: string; readonly label: string; readonly proposal: Proposal }",
     "export interface ProposalAcceptance { commit(proposal: Proposal): AcceptResult; reconcile(proposal: Proposal): void; release(): void }",
+    "export declare function proposalDisplay(arrival: { relation?: \"shown\" | \"revision\" | \"other\"; asked?: boolean; accepting?: boolean }): \"replace\" | \"explicit\" | \"automatic\" | \"wait\"",
     "export interface ProposalSession<D extends Deck = Deck> { readonly tools: DeckTools; readonly createEditor: (deck: D, options?: EditorOptions)=> Editor; attach(view: ProposalView): void; preview(id: string | null): boolean; accept(id: string): ReturnType<DeckTools[\"accept\"]>; reject(id: string): void; subscribe(listener: (event: ProposalSessionEvent)=> void): ()=> void }",
     "export type ProposalSessionEvent = { kind: \"proposal\"; id: string; label: string; shown: boolean }| { kind: \"closed\"; id: string; status: ClosedProposalStatus }",
     "export interface ProposalSessionOptions<D extends Deck = Deck> extends Omit<DeckToolsOptions, \"measureText\" | \"onProposal\" | \"onProposalClosed\"> { createEditor?: (deck: D, options: EditorOptions)=> Editor }",

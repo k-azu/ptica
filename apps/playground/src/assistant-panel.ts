@@ -1,4 +1,5 @@
 // AI に依頼するパネル。会話の記録と、承認を待っている提案（プレビュー・承認・破棄）を表示する。
+import { proposalDisplay } from "@ptica/llm-tools";
 import { type AssistantEvent, runAssistant, type SendTurn } from "./assistant.ts";
 import type { Playground } from "./playground.ts";
 
@@ -63,12 +64,13 @@ export class AssistantPanel {
 
     playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, el("h2", "", "提案"), this.#proposals, manual);
     playground.canvas.subscribe(() => this.#renderProposals());
-    // A proposal that arrives while the person works waits in the list instead of taking over the canvas. One that this
-    // panel asked for shows while the focus is still in the panel, as after sending the request with Ctrl+Enter.
+    // The session shows a proposal that arrives while the person is idle. One that a request of this panel made counts
+    // as asked for while the focus is still in the panel, as after sending the request with Ctrl+Enter. Any other one
+    // waits in the list instead of taking over the canvas.
     playground.proposals.subscribe((event) => {
       if (event.kind === "proposal" && !event.shown) {
         const asked = this.#executingTool && playground.aside.contains(this.#doc.activeElement);
-        if (!(asked && playground.proposals.preview(event.id))) this.#unseen.add(event.id);
+        if (!(proposalDisplay({ asked }) === "explicit" && playground.proposals.preview(event.id))) this.#unseen.add(event.id);
       }
       if (event.kind === "closed") this.#unseen.delete(event.id);
       this.#renderProposals();

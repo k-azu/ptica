@@ -24,6 +24,36 @@ export interface ProposalView {
   setStatus?(text: string, error?: boolean): void;
 }
 
+/**
+ * How a view shows a proposal that arrives, so that a proposal from an agent does not interrupt the person:
+ *
+ * - "replace": it is the proposal that the view shows, on a newer version or revised. It takes the place of that one.
+ * - "explicit": the person asked to see it. The view shows it unless it refuses an explicit request, as
+ *   `SlideCanvas.canShowProposal({ trigger: "explicit" })` does during composition, a pointer operation or a modal dialog.
+ * - "automatic": an agent made it on its own. The view shows it only while the person is idle, as
+ *   `SlideCanvas.canShowProposal({ trigger: "automatic" })` tells.
+ * - "wait": the view is accepting a proposal. Until the accept ends, only the proposal that it shows is updated.
+ *
+ * A proposal that the view does not show waits with the pending ones until the person opens it.
+ */
+export function proposalDisplay(arrival: {
+  /** It is the proposal that the view shows, on a newer version; a revision that replaces that one; or another proposal. */
+  relation?: "shown" | "revision" | "other";
+  /**
+   * The person asked to see it or the proposal that it revises: they chose it in a list, or the request that made it
+   * came from the app and the focus stayed there.
+   */
+  asked?: boolean;
+  /** The view is accepting a proposal. */
+  accepting?: boolean;
+}): "replace" | "explicit" | "automatic" | "wait" {
+  const { relation = "other", asked = false, accepting = false } = arrival;
+  if (relation === "shown") return "replace";
+  if (accepting) return "wait";
+  if (relation === "revision") return "replace";
+  return asked ? "explicit" : "automatic";
+}
+
 /** A proposal that arrived and whether the view showed it, or a proposal that left the pending ones and why. */
 export type ProposalSessionEvent =
   | { kind: "proposal"; id: string; label: string; shown: boolean }
@@ -114,13 +144,13 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
         // The tools of an earlier editor may still report their proposals. They no longer belong to the view.
         onProposal: (pending) => {
           if (tools !== own) return;
-          const revision = following === pending.id;
+          // The session cannot tell whether the person asked for the proposal. A host that can tell calls preview.
+          const display = proposalDisplay({ relation: following === pending.id ? "revision" : "other" });
           following = undefined;
           let shown = false;
           if (view) {
-            // A revision of the shown proposal takes its place. Any other proposal waits until the person is idle.
-            shown = view.showProposal(pending, revision ? {} : { whenIdle: true }) !== false;
-            if (revision && !shown) view.showProposal(null);
+            shown = view.showProposal(pending, display === "automatic" ? { whenIdle: true } : {}) !== false;
+            if (display === "replace" && !shown) view.showProposal(null);
           }
           emit({ kind: "proposal", id: pending.id, label: pending.label, shown });
         },
