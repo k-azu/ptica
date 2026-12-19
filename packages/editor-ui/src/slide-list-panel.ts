@@ -20,6 +20,7 @@ import { editSectionName } from "./sections.ts";
 import { ContextMenu, type MenuItem, type SlideCanvas } from "@ptica/canvas";
 import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
+import { onFontsChange } from "@ptica/renderer/engine";
 import type { EditorShell } from "./editor-shell.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 
@@ -101,6 +102,14 @@ export class SlideListPanel {
         })
       : undefined;
     this._resize?.observe(this.element);
+    // Thumbnails drawn before a web font loaded keep the widths of the fallback font until they are drawn again.
+    this._stopFontWatch = onFontsChange(this._doc, () => {
+      for (const [id, thumb] of this._thumbs) {
+        thumb.view.invalidate();
+        this._thumbQueue.add(id);
+      }
+      this._scheduleThumbnails();
+    });
   }
 
   /** 進行中のドラッグを止める。 */
@@ -109,6 +118,7 @@ export class SlideListPanel {
   }
 
   dispose(): void {
+    this._stopFontWatch();
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     clearTimeout(this._thumbTimer);
     this._stopFirstDraws();
@@ -148,6 +158,7 @@ export class SlideListPanel {
   private _current: string | undefined;
   private _revealFrame: number | undefined;
   private readonly _resize: ResizeObserver | undefined;
+  private readonly _stopFontWatch: () => void;
   private _open = false;
 
   reset({ preserveView, imagesChanged }: { preserveView: boolean; imagesChanged: boolean }): void {
