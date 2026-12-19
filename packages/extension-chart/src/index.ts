@@ -19,7 +19,8 @@ export {
 
 /**
  * The chart extension for createSlideSdk, without rendering. The Office extension includes it. A host that renders
- * slides adds the renderers of @ptica/extension-chart/renderer: { ...chartExtension, renderers: createChartRenderers() }.
+ * slides passes createRenderSdk of @ptica/sdk/render the extension with the renderers of
+ * @ptica/extension-chart/renderer: { ...chartExtension, renderers: createChartRenderers() }.
  */
 export const chartExtension = {
   id: CHART_ID,

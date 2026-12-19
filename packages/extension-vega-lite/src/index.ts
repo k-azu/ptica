@@ -180,7 +180,8 @@ export const sampleVegaLiteSpec: VegaLiteData["spec"] = {
 };
 
 /**
- * The Vega-Lite extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
- * @ptica/extension-vega-lite/renderer: { ...vegaLiteExtension, renderers: createVegaLiteRenderers() }.
+ * The Vega-Lite extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
+ * @ptica/sdk/render the extension with the renderers of @ptica/extension-vega-lite/renderer:
+ * { ...vegaLiteExtension, renderers: createVegaLiteRenderers() }.
  */
 export const vegaLiteExtension = { id: VEGA_LITE_ID, model: createVegaLiteExtensions() };

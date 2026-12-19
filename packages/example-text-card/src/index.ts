@@ -143,7 +143,8 @@ export function createTextCardExtensions(): ExtensionRegistry {
 }
 
 /**
- * The text card extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
- * @ptica/example-text-card/renderer: { ...textCardExtension, renderers: createTextCardRenderers() }.
+ * The text card extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
+ * @ptica/sdk/render the extension with the renderers of @ptica/example-text-card/renderer:
+ * { ...textCardExtension, renderers: createTextCardRenderers() }.
  */
 export const textCardExtension = { id: TEXT_CARD_ID, model: createTextCardExtensions() };

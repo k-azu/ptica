@@ -148,7 +148,8 @@ export const kpiJsonExporter: DocumentExporter = {
 };
 
 /**
- * The KPI card extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
- * @ptica/example-kpi/renderer: { ...kpiExtension, renderers: createKpiRenderers() }.
+ * The KPI card extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
+ * @ptica/sdk/render the extension with the renderers of @ptica/example-kpi/renderer:
+ * { ...kpiExtension, renderers: createKpiRenderers() }.
  */
 export const kpiExtension = { id: KPI_ID, model: createKpiExtensions() };
