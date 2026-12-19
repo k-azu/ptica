@@ -153,7 +153,7 @@ it("画像IDを振り直し、寸法違い・存在しないレイアウトは�
 
 it("空欄・名前重複・参照重複・不明な版・余分な属性を拒否する", () => {
   const deck = source();
-  for (const [layouts, code] of [
+  const rejected: [{ slideId: string; name: string }[], string][] = [
     [[], "invalid-template-set"],
     [[{ slideId: "cover", name: " " }], "invalid-template-set"],
     [[{ slideId: "missing", name: "表紙" }], "not-found"],
@@ -171,7 +171,8 @@ it("空欄・名前重複・参照重複・不明な版・余分な属性を拒�
       ],
       "invalid-template-set",
     ],
-  ] as const)
+  ];
+  for (const [layouts, code] of rejected)
     expect(() => createTemplateSet(deck, "セット", layouts)).toThrow(expect.objectContaining({ code }));
   const set = createTemplateSet(deck, "セット", [{ slideId: "cover", name: "表紙" }]);
   for (const invalid of [
