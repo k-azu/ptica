@@ -39,7 +39,7 @@ import {
   styleAt,
 } from "@ptica/core/engine";
 import { refreshTextLayout } from "@ptica/renderer/adapter";
-import { domFromTextPosition, isAvoidedPosition, textPositionFromDom } from "@ptica/renderer/engine";
+import { domFromTextPosition, isAvoidedPosition, markComposing, prepareTextForEditing, textPositionFromDom } from "@ptica/renderer/engine";
 import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
 
 /** 選択範囲（テキストの位置）。anchor は選択を始めた側、focus はカーソルの側。 */
@@ -276,12 +276,12 @@ export class TextEditing {
     if (this.#typingAt !== null) this.#typingAt = edge(this.#typingAt, 1);
   }
 
-  /** 描き直したテキストの要素（renderTextBody の .cx-text）を編集できるようにし、選択範囲を戻す。 */
   #clampSelection(): void {
     const length = textLength(getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot));
     this.selection = { anchor: Math.min(this.selection.anchor, length), focus: Math.min(this.selection.focus, length) };
   }
 
+  /** Makes a text box the renderer drew editable and puts the selection back. Call it again each time the text is drawn. */
   attach(root: HTMLElement): void {
     this.#clampSelection();
     if (this.#root !== root) {
@@ -298,17 +298,7 @@ export class TextEditing {
       root.addEventListener("keydown", this.#onKeyDown);
       root.ownerDocument.addEventListener("selectionchange", this.#onSelectionChange);
     }
-    // ぶら下げの句読点・空白と箇条書きの記号は、ブラウザが入力を足せないようにする（IME の文字が詰まったり、
-    // 大きさ 0 の空白に入って見えなくなったりするため）。描き直すたびに新しい DOM になるので、毎回付ける。
-    for (const el of root.querySelectorAll<HTMLElement>("[data-hang-mark], [data-hang], .cx-bullet, [data-tab]"))
-      el.contentEditable = "false";
-    // 前進幅0の句読点は、選択すると文字が消え、背景も実際の字形を覆わない。
-    // 編集中は通常の文字幅に戻し、幅を補う空白を隠して、ネイティブの選択描画を使う。
-    for (const mark of root.querySelectorAll<HTMLElement>("[data-hang-mark]")) {
-      mark.style.letterSpacing = "";
-      const spacer = mark.nextElementSibling as HTMLElement | null;
-      if (spacer?.hasAttribute("data-hang")) spacer.style.display = "none";
-    }
+    prepareTextForEditing(root);
     refreshTextLayout(root);
     root.focus({ preventScroll: true });
     this.#restoreSelection();
@@ -345,7 +335,7 @@ export class TextEditing {
     root.removeEventListener("keydown", this.#onKeyDown);
     root.ownerDocument.removeEventListener("selectionchange", this.#onSelectionChange);
     root.contentEditable = "false";
-    delete root.dataset.composing;
+    markComposing(root, false);
     this.#root = null;
   }
 
@@ -447,7 +437,7 @@ export class TextEditing {
   };
 
   #onCompositionStart = (): void => {
-    if (this.#root) this.#root.dataset.composing = "true";
+    if (this.#root) markComposing(this.#root, true);
     const { anchor, focus } = this.#readSelection() ?? this.selection;
     this.#composition = { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
   };
@@ -461,7 +451,7 @@ export class TextEditing {
   }
 
   #onCompositionEnd = (e: CompositionEvent): void => {
-    if (this.#root) delete this.#root.dataset.composing;
+    if (this.#root) markComposing(this.#root, false);
     const range = this.#composition;
     this.#composition = null;
     if (!range) return;

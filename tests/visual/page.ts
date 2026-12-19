@@ -56,7 +56,7 @@ const api = {
     document.body.getBoundingClientRect();
     await document.fonts.ready;
     await Promise.all([...document.images].map((img) => img.decode()));
-    for (const slide of slides) refreshTextLayout(slide, { fontsChanged: true, ...(fontMetrics ? { fontMetrics } : {}) });
+    for (const slide of slides) refreshTextLayout(slide, fontMetrics ? { fontMetrics } : {});
     return slides.map(measureTextLayout);
   },
 

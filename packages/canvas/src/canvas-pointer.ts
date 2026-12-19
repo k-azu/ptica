@@ -12,6 +12,7 @@ import {
 } from "@ptica/core/engine";
 import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
+import { drawnCellAt, drawnElementId, drawnTextSlotAt } from "@ptica/renderer/engine";
 import type { TextEditing } from "@ptica/text-editor";
 import type { CanvasGesture } from "./canvas-api.ts";
 import { handleMode } from "./canvas-overlay.ts";
@@ -184,7 +185,7 @@ export class CanvasPointer {
       return;
     }
     const id = this._h.hit(e.target);
-    const cellId = (e.target as Element | null)?.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+    const cellId = drawnCellAt(e.target)?.cellId;
     if (this._h.formatBrush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
       e.preventDefault();
       if (id) {
@@ -320,9 +321,9 @@ export class CanvasPointer {
     if (gesture.kind === "cells") {
       const cells = gesture;
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
-      const node = this._h.doc.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".cx-cell");
-      if (node?.parentElement?.dataset.elementId === cells.tableId && this._h.cells && this._h.cells.focus !== node.dataset.cellId)
-        this._h.selectCells({ ...this._h.cells, focus: node.dataset.cellId! });
+      const cell = drawnCellAt(this._h.doc.elementFromPoint(e.clientX, e.clientY));
+      if (cell?.tableId === cells.tableId && this._h.cells && this._h.cells.focus !== cell.cellId)
+        this._h.selectCells({ ...this._h.cells, focus: cell.cellId });
       e.preventDefault();
       return;
     }
@@ -409,9 +410,7 @@ export class CanvasPointer {
           el === shown.elements[i] ||
           (drag.ids.includes(el.id) && translated(el, shown.elements[i]!, after.x - before.x, after.y - before.y)),
       );
-    drag.nodes ??= [...this._h.stage.element.querySelectorAll<HTMLElement>(":scope > .cx-element")].filter((node) =>
-      drag.ids.includes(node.dataset.elementId!),
-    );
+    drag.nodes ??= [...this._h.stage.element.children].filter((node): node is HTMLElement => drag.ids.includes(drawnElementId(node) ?? ""));
     if (drag.composited) this._h.preview.translate(drag.nodes, drag.ids, offset);
     else {
       const drawing = this._c.editor.drawingDeck(preview.deck);
@@ -514,7 +513,7 @@ export class CanvasPointer {
     if (e.detail < 2 || e.button !== 0 || this._h.editing) return;
     const id = this._h.hit(e.target);
     if (!id) return;
-    const textSlot = (e.target as Element | null)?.closest<HTMLElement>("[data-text-slot]")?.dataset.textSlot;
+    const textSlot = drawnTextSlotAt(e.target);
     if (!textSlot && this._c.startCustomInteraction(id)) {
       e.preventDefault();
       return;
@@ -526,7 +525,7 @@ export class CanvasPointer {
       this._c.images.choose(id);
       return;
     }
-    const cellId = (e.target as Element | null)?.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+    const cellId = drawnCellAt(e.target)?.cellId;
     this._c.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
   };
 

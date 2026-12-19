@@ -13,6 +13,7 @@ import {
   type TableElement,
 } from "@ptica/core/engine";
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
+import { inInteractiveCustom } from "@ptica/renderer/engine";
 import { parseClipboardHtml } from "@ptica/text-editor";
 import type { CanvasInternals } from "./canvas-internals.ts";
 import {
@@ -250,7 +251,7 @@ export class CanvasClipboard {
   }
 
   onCopy = (event: ClipboardEvent): void => {
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     if (!this._clipboardTarget(event) || !event.clipboardData) return;
     const selected = this._h.selectedTable();
     if (!selected) {
@@ -275,7 +276,7 @@ export class CanvasClipboard {
   };
 
   onPaste = (event: ClipboardEvent): void => {
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     if (!event.clipboardData || !this._clipboardTarget(event, true)) return;
     const elementText = readInternalClipboard(event.clipboardData, ELEMENT_CLIPBOARD, "ptica-elements:");
     if (!this._h.editing() && elementText.startsWith("ptica-elements:")) {

@@ -62,7 +62,7 @@ for (const vertical of ["vert", "vert270"] as const)
       const node = tools.renderSlide(deck, deck.slides[0]!, { width: 1280, fontMetrics });
       document.body.append(node);
       await document.fonts.ready;
-      tools.refreshTextLayout(node, { fontsChanged: true });
+      tools.refreshTextLayout(node);
       const p = node.querySelector<HTMLElement>(".cx-p")!;
       const marker = document.createElement("span");
       Object.assign(marker.style, { display: "inline-block", width: "0", height: "0" });
@@ -142,7 +142,7 @@ for (const vertical of ["wordArtVert", "wordArtVertRtl"] as const)
         return out;
       };
       return nodes.map((node) => {
-        tools.refreshTextLayout(node, { fontsChanged: true, fontMetrics });
+        tools.refreshTextLayout(node, { fontMetrics });
         const before = positions(node);
         for (let i = 0; i < 3; i++) tools.refreshTextLayout(node);
         const after = positions(node);

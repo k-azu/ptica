@@ -1,6 +1,7 @@
 import { type Deck, extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
 import { domFromTextPosition } from "@ptica/renderer/engine";
 import type { CanvasInternals } from "./canvas-internals.ts";
+import { findTextHost } from "./canvas-text-host.ts";
 import { FindPanel } from "./find-panel.ts";
 import type { SlideCanvas } from "./slide-canvas.ts";
 
@@ -184,11 +185,7 @@ export class CanvasFind {
 
   /** 検索の窓に入力を続けられるよう、文字の編集を始めず、一致の範囲に印を重ねる。 */
   private _drawMatch(match: Extract<TextMatch, { elementId: string }>): void {
-    const element = this._h.element.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(match.elementId)}"]`);
-    const owner = match.cellId ? element?.querySelector<HTMLElement>(`[data-cell-id="${CSS.escape(match.cellId)}"]`) : element;
-    const root = match.textSlot
-      ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(match.textSlot)}"]`)
-      : owner?.querySelector<HTMLElement>(":scope > .cx-text");
+    const root = findTextHost(this._h.element, match, undefined);
     if (!root) return;
     const start = domFromTextPosition(root, match.from),
       end = domFromTextPosition(root, match.to);

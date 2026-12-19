@@ -1,3 +1,5 @@
+import { inInteractiveCustom } from "@ptica/renderer/engine";
+
 type Point = { x: number; y: number };
 /**
  * Turns zoom gestures on an element into zoom factors around a point in client coordinates. Chromium delivers a
@@ -31,7 +33,7 @@ export class CanvasZoom {
     surface.ownerDocument.defaultView?.addEventListener("blur", this.#cancel);
   }
   #wheel = (event: WheelEvent) => {
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     if (!event.ctrlKey || event.deltaY === 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -45,7 +47,7 @@ export class CanvasZoom {
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
   }
   #down = (event: PointerEvent) => {
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     if (event.pointerType !== "touch") return;
     this.#touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.#touches.size < 2) return;

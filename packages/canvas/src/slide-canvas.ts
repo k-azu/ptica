@@ -60,7 +60,15 @@ import {
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
-import { measureTableCellHeights, onFontsChange } from "@ptica/renderer/engine";
+import {
+  drawnCellAt,
+  drawnElement,
+  drawnSlideElementAt,
+  inInteractiveCustom,
+  interactiveCustomFocusTarget,
+  measureTableCellHeights,
+  onFontsChange,
+} from "@ptica/renderer/engine";
 import { TextEditing } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
@@ -876,7 +884,7 @@ export class SlideCanvas {
 
   private _onContextMenu = (event: MouseEvent): void => {
     if (this._options.contextMenu === false) return;
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]')) return;
+    if (inInteractiveCustom(event.target)) return;
     const target = event.target as Element;
     if (target.closest("[data-slide-editor]") !== this._root) return;
     if (target.closest('[contenteditable="true"]')) return;
@@ -890,7 +898,7 @@ export class SlideCanvas {
       else if (!id) this.select([]);
       if (id && this._selection.length === 1) {
         const table = locateElement(this.editor.deck, id)?.element,
-          cellId = target.closest<HTMLElement>(".cx-cell")?.dataset.cellId;
+          cellId = drawnCellAt(target)?.cellId;
         if (table?.type === "table" && cellId && !this._selectedCells(table).some((c) => c.id === cellId))
           this._update((model, deck) => canvasState.selectCells(model, deck, { tableId: id, anchor: cellId, focus: cellId }));
       }
@@ -1162,7 +1170,7 @@ export class SlideCanvas {
     this._batch(() => {
       this._pointer.cancel();
       this._update((model, deck) => enterMode(model, deck, { kind: "custom", elementId: id }));
-      this._afterCommit(() => this._canvas.querySelector<HTMLElement>('[data-custom-interactive="true"] > [tabindex]')?.focus());
+      this._afterCommit(() => interactiveCustomFocusTarget(this._canvas)?.focus());
     });
     return true;
   }
@@ -1192,13 +1200,7 @@ export class SlideCanvas {
   /** 編集中の文字へフォーカスと文字範囲を戻す（書式パネルで値を選んだ後など）。 */
   private _focusEditing(): void {
     if (!this._editing || this._editing.busy) return;
-    const element = this._canvas.querySelector<HTMLElement>(`[data-element-id="${CSS.escape(this._editing.elementId)}"]`);
-    const cell = this._editing.cellId
-      ? [...(element?.querySelectorAll<HTMLElement>(".cx-cell") ?? [])].find((c) => c.dataset.cellId === this._editing!.cellId)
-      : undefined;
-    const text = this._editing.textSlot
-      ? element?.querySelector<HTMLElement>(`:scope > [data-text-slot="${CSS.escape(this._editing.textSlot)}"]`)
-      : (this._editing.cellId ? cell : element)?.querySelector<HTMLElement>(":scope > .cx-text");
+    const text = findTextHost(this._canvas, this._editing, this._editingHost);
     if (text) this._editing.attach(text);
   }
   /**
@@ -1356,10 +1358,7 @@ export class SlideCanvas {
 
   /** 要素の位置を示すDOM。周辺UIの部品を要素の近くへ置くときに使う。 */
   private _elementAnchor(id: string): HTMLElement | null {
-    return (
-      this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ??
-      this._canvas.querySelector<HTMLElement>(`.cx-slide [data-element-id="${CSS.escape(id)}"]`)
-    );
+    return this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ?? drawnElement(this._canvas, id);
   }
 
   /** 選択枠の移動ハンドルの位置。 */
@@ -2175,10 +2174,7 @@ export class SlideCanvas {
   private _hit(target: EventTarget | null): string | undefined {
     const handle = (target as Element | null)?.closest<HTMLElement>("[data-table-move], [data-element-move]");
     if (handle) return handle.dataset.tableMove ?? handle.dataset.elementMove;
-    const slideRoot = this._canvas.querySelector(".cx-slide");
-    let node = (target as Element | null)?.closest?.<HTMLElement>(".cx-element") ?? null;
-    while (node && node.parentElement !== slideRoot) node = node.parentElement?.closest<HTMLElement>(".cx-element") ?? null;
-    return node?.dataset.masterGraphic ? undefined : node?.dataset.elementId;
+    return drawnSlideElementAt(this._stage.element, target);
   }
 
   private _openLink(url: string): void {

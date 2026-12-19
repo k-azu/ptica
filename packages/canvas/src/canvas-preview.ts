@@ -41,8 +41,8 @@ export class CanvasPreview {
   }
 
   /**
-   * Moves drawn nodes by an offset without laying out the slide again: only compositing changes. Overlay nodes of the
-   * same elements move with them.
+   * Moves the drawn nodes of the elements with ids by an offset without laying out the slide again: only compositing
+   * changes. Overlay nodes of the same elements move with them.
    */
   translate(nodes: Iterable<HTMLElement>, ids: readonly string[], offset: string): void {
     const move = (node: HTMLElement) => {
@@ -50,7 +50,7 @@ export class CanvasPreview {
       node.style.translate = offset;
       this.#translated.add(node);
     };
-    for (const node of nodes) if (ids.includes(node.dataset.elementId ?? "")) move(node);
+    for (const node of nodes) move(node);
     for (const node of this.#overlay.children as unknown as HTMLElement[]) if (ids.includes(node.dataset.elementId ?? "")) move(node);
   }
 
