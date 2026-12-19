@@ -2,10 +2,28 @@ import { elementAssetIds, fillAssetIds } from "./asset-references.ts";
 import type { ModelValidation } from "./check-schemas.ts";
 import { connectionPoint, lineEndpoints } from "./connectors.ts";
 import type { Deck, Fill, FlowLayout, SlideElement } from "./drawing-view.ts";
-import { isConnectionTarget, supportsFlowLayout } from "./element-traits.ts";
+import {
+  documentElementIds,
+  type ElementReference,
+  elementReferences,
+  forEachHeldId,
+  isConnectionTarget,
+  referenceResolves,
+  supportsFlowLayout,
+} from "./element-traits.ts";
 import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
 import { isSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
+
+type Path = (string | number)[];
+
+/** The error of a reference whose element is not where the reference needs it: its code, message and path. */
+const MISSING_REFERENCE: Record<ElementReference["kind"], (reference: ElementReference, path: Path) => [string, string, Path]> = {
+  connection: (_, path) => ["invalid-connection", "Connect shapes at the same level.", path],
+  attachment: ({ id }, path) => ["invalid-attachment", `Attached image not found at the same level: ${id}`, [...path, "attachedTo"]],
+  customReference: ({ id }, path) => ["missing-element-reference", `Custom element reference not found: ${id}`, path],
+  binding: (reference, path) => ["missing-group-child", "The group extension references a missing child.", [...path, ...reference.path]],
+};
 
 /** Asset references of frozen elements. An edit keeps the unchanged elements, so each check collects only the changed ones. */
 const elementAssets = new WeakMap<SlideElement, readonly string[]>();
@@ -54,20 +72,7 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
   // A custom element can reference an element on any slide or template, even when only some slides are checked. Collect
   // the IDs only when an element has such a reference, since a move of a chart is checked on every step of a drag.
   let allElements: Set<string> | undefined;
-  const collectElements = (elements: SlideElement[], into: Set<string>) => {
-    for (const el of elements) {
-      into.add(el.id);
-      if (el.type === "group") collectElements(el.children, into);
-    }
-  };
-  const elementIds = () => {
-    if (!allElements) {
-      allElements = new Set();
-      for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
-        collectElements(surface.elements, allElements);
-    }
-    return allElements;
-  };
+  const documentElements = () => (allElements ??= documentElementIds(deck));
   const ids = new Set<string>();
   const checkId = (id: string, path: (string | number)[]) => {
     if (ids.has(id)) report("error", "duplicate-id", `Duplicate ID: ${id}`, path);
@@ -101,8 +106,10 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
   };
   // This runs for every element on the edited slide at each edit, so build paths only when reporting.
   const visit = (el: SlideElement, path: (string | number)[], siblings: SlideElement[]) => {
-    if (ids.has(el.id)) report("error", "duplicate-id", `Duplicate ID: ${el.id}`, [...path, "id"]);
-    ids.add(el.id);
+    forEachHeldId(el, (id, list, index) => {
+      if (ids.has(id)) report("error", "duplicate-id", `Duplicate ID: ${id}`, list ? [...path, list, index!, "id"] : [...path, "id"]);
+      ids.add(id);
+    });
     if (el.placeholder && (path.length !== 4 || el.type === "group"))
       report("error", "nested-placeholder", "Groups cannot contain placeholders.", path);
     const referenced = el.type === "shape" || el.type === "table" || el.type === "custom" ? referencedAssets(el) : [];
@@ -111,9 +118,9 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
     if (el.type === "custom")
       for (const body of Object.values(el.textSlots ?? {}))
         for (const p of body.paragraphs) if (p.bullet.kind === "image" && svgIds.has(p.bullet.assetId)) reportRasterOnly(path);
-    if (el.type === "custom")
-      for (const ref of Object.values(el.references.elements))
-        if (!elementIds().has(ref)) report("error", "missing-element-reference", `Custom element reference not found: ${ref}`, path);
+    for (const reference of elementReferences(el))
+      if (!referenceResolves(reference, el, siblings, documentElements))
+        report("error", ...MISSING_REFERENCE[reference.kind](reference, path));
     switch (el.type) {
       case "shape":
         if (el.routing === "auto" && !el.connectorPath)
@@ -147,22 +154,14 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
             report("error", "invalid-connection", "Set a connection on a line or connector without text.", path);
           for (const side of ["start", "end"] as const) {
             const ref = el.connections[side];
-            if (!ref) continue;
-            const target = siblings.find((target) => target.id === ref.elementId && isConnectionTarget(target));
-            if (!target) report("error", "invalid-connection", "Connect shapes at the same level.", path);
-            else {
-              const expected = connectionPoint(target, ref.side),
-                actual = lineEndpoints(el)[side];
-              if (Math.abs(expected.x - actual.x) > 1 || Math.abs(expected.y - actual.y) > 1)
-                report("error", "connection-position", "The line endpoint differs from the connection target position.", path);
-            }
+            const target = ref && siblings.find((target) => target.id === ref.elementId && isConnectionTarget(target));
+            if (!target) continue;
+            const expected = connectionPoint(target, ref.side),
+              actual = lineEndpoints(el)[side];
+            if (Math.abs(expected.x - actual.x) > 1 || Math.abs(expected.y - actual.y) > 1)
+              report("error", "connection-position", "The line endpoint differs from the connection target position.", path);
           }
         }
-        if (el.attachedTo && !siblings.some((target) => target.id === el.attachedTo!.elementId && target.type === "image"))
-          report("error", "invalid-attachment", `Attached image not found at the same level: ${el.attachedTo.elementId}`, [
-            ...path,
-            "attachedTo",
-          ]);
         if (el.textBox && el.geometry !== "rect") {
           report("error", "textbox-geometry", "A text box requires rect geometry.", [...path, "geometry"]);
         }
@@ -186,12 +185,7 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
         }
         break;
       case "table": {
-        for (const [i, row] of el.rows.entries()) checkId(row.id, [...path, "rows", i, "id"]);
-        for (const [i, column] of el.columns.entries()) checkId(column.id, [...path, "columns", i, "id"]);
-        for (const [i, cell] of el.cells.entries()) {
-          checkFill(cell.fill, [...path, "cells", i, "fill"]);
-          checkId(cell.id, [...path, "cells", i, "id"]);
-        }
+        for (const [i, cell] of el.cells.entries()) checkFill(cell.fill, [...path, "cells", i, "fill"]);
         const rows = el.rows.map((r) => r.height).length,
           columns = el.columns.map((c) => c.width).length;
         const occupied = new Set<number>();
@@ -225,17 +219,6 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
           report("error", "invalid-element-transform", "This custom element frame does not support rotation or reflection.", path);
         break;
       case "group":
-        if (el.binding) {
-          const children = new Set(el.children.map((child) => child.id));
-          for (const [role, id] of Object.entries(el.binding.elements))
-            if (!children.has(id))
-              report("error", "missing-group-child", "The group extension references a missing child.", [
-                ...path,
-                "binding",
-                "elements",
-                role,
-              ]);
-        }
         for (const [i, child] of el.children.entries()) visit(child, [...path, "children", i], el.children);
         break;
     }

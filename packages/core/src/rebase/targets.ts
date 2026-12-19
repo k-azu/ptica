@@ -1,6 +1,6 @@
 import { elementAssetIds, fillAssetIds, surfaceAssetIds } from "../asset-references.ts";
 import type { Deck, FlowLayout, Slide, SlideElement } from "../drawing-view.ts";
-import { ownedIds } from "../element-traits.ts";
+import { elementReferences, forEachHeldId, ownedIds } from "../element-traits.ts";
 import type { ImageAsset } from "../schema.ts";
 import { sameJson } from "../snapshot.ts";
 
@@ -82,10 +82,8 @@ export function index(deck: Deck): Index {
     );
     for (const element of list) {
       const target = `element:${element.id}`;
-      claim(element.id, target);
+      forEachHeldId(element, (id) => claim(id, target));
       holders.set(target, { value: element, owner });
-      if (element.type === "table")
-        for (const items of [element.rows, element.columns, element.cells]) for (const item of items) claim(item.id, target);
       if (element.type === "group") visit(element.children, element.id);
     }
   };
@@ -228,8 +226,8 @@ function flowLayoutElementIds(node: FlowLayout): string[] {
 }
 
 /**
- * The holder targets that one depends on: owner, assets, connector/attachment targets, custom element references,
- * bound group children, flow-layout elements, and assets used by masters or master layouts.
+ * The holder targets that one depends on: owner, assets, the elements it references (elementReferences), flow-layout
+ * elements, and assets used by masters or master layouts.
  */
 export function dependencies(target: Target, at: Index): Target[] {
   const holder = at.holders.get(target);
@@ -239,15 +237,7 @@ export function dependencies(target: Target, at: Index): Target[] {
     const owner = at.holders.has(`element:${holder.owner}`) ? `element:${holder.owner}` : `slide:${holder.owner}`;
     const deps: Target[] = [owner];
     if (element.type !== "group") for (const id of elementAssetIds(element)) deps.push(`asset:${id}`);
-    if (element.type === "shape") {
-      if (element.connections?.start) deps.push(`element:${element.connections.start.elementId}`);
-      if (element.connections?.end) deps.push(`element:${element.connections.end.elementId}`);
-      if (element.attachedTo) deps.push(`element:${element.attachedTo.elementId}`);
-    } else if (element.type === "custom") {
-      for (const id of Object.values(element.references.elements)) deps.push(`element:${id}`);
-    } else if (element.type === "group" && element.binding) {
-      for (const id of Object.values(element.binding.elements)) deps.push(`element:${id}`);
-    }
+    for (const reference of elementReferences(element)) deps.push(`element:${reference.id}`);
     return deps;
   }
   if (target.startsWith("slide:")) {

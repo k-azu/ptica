@@ -1,16 +1,11 @@
 import { OperationError } from "./apply.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
+import { documentIds, isDetachable, mapElementReferences, mapElements, REFERENCE_KINDS } from "./element-traits.ts";
 import { copyJson } from "./snapshot.ts";
-/** 複製したスライド・入れ子の要素・表セルには、文書全体で衝突しないIDを振る。 */
+/** Gives copied slides, the elements in them and the parts of copied tables IDs that no other ID in the document has (documentIds). */
 export function copier(deck: Deck, prefix = "") {
   const mapping = new Map<string, string>();
-  const used = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    if ("id" in value && typeof value.id === "string") used.add(value.id);
-    for (const [key, child] of Object.entries(value)) if (key !== "metadata") visit(child);
-  };
-  visit(deck);
+  const used = documentIds(deck);
   const id = (base: string) => {
     base = `${prefix}${base}`.slice(0, 100);
     let n = 1;
@@ -40,38 +35,21 @@ export function copier(deck: Deck, prefix = "") {
     }
     return next;
   };
-  const reconnect = (elements: SlideElement[], allowExternalReferences = true): void => {
-    for (const el of elements) {
-      if (el.type === "group") {
-        reconnect(el.children, allowExternalReferences);
-        if (el.binding)
-          el.binding.elements = Object.fromEntries(Object.entries(el.binding.elements).map(([role, id]) => [role, mapping.get(id) ?? id]));
-      }
-      if (el.type === "custom")
-        el.references.elements = Object.fromEntries(
-          Object.entries(el.references.elements).map(([key, id]) => {
-            const target = mapping.get(id);
-            if (!target && !allowExternalReferences)
-              throw new OperationError("external-element-reference", `Copy the custom element's referenced target as well: ${id}`);
-            return [key, target ?? id];
-          }),
-        );
-      if (el.type === "shape" && el.attachedTo) {
-        const imageId = mapping.get(el.attachedTo.elementId);
-        if (imageId) el.attachedTo.elementId = imageId;
-        else delete el.attachedTo;
-      }
-      if (el.type === "shape" && el.connections) {
-        for (const end of ["start", "end"] as const) {
-          const ref = el.connections[end];
-          if (!ref) continue;
-          const id = mapping.get(ref.elementId);
-          if (id) ref.elementId = id;
-          else delete el.connections[end];
-        }
-        if (!Object.keys(el.connections).length) delete el.connections;
-      }
-    }
-  };
+  /**
+   * Points the references of the copied elements at the copies of their targets. A reference whose target was not copied
+   * is detached when its kind allows it, and kept otherwise. Without external references, a reference that can name any
+   * element must have its target copied too.
+   */
+  const reconnect = (elements: readonly SlideElement[], allowExternalReferences = true): SlideElement[] =>
+    mapElements(elements, (el) =>
+      mapElementReferences(el, (reference) => {
+        const target = mapping.get(reference.id);
+        if (target) return target;
+        if (isDetachable(reference)) return undefined;
+        if (REFERENCE_KINDS[reference.kind].target === "any element" && !allowExternalReferences)
+          throw new OperationError("external-element-reference", `Copy the custom element's referenced target as well: ${reference.id}`);
+        return reference.id;
+      }),
+    );
   return { id, element, reconnect, mapping };
 }

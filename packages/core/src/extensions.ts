@@ -4,7 +4,17 @@ import { checkValue, coreValidation, type ModelValidation } from "./check-schema
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement } from "./drawing-view.ts";
 import type { EditorOptions, TransactionCheck } from "./editor.ts";
-import { boundGroups, customElements, isConnectionTarget } from "./element-traits.ts";
+import {
+  boundGroups,
+  customElements,
+  type DetachableKind,
+  documentElementIds,
+  documentIds,
+  isDetachable,
+  mapElementReferences,
+  mapElements,
+  referenceResolves,
+} from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { CustomElement as CustomElementSchema } from "./schema.ts";
@@ -137,6 +147,14 @@ export interface ExtensionOptions {
   commands?: readonly ExtensionCommand[];
   hooks?: readonly ExtensionHook[];
 }
+/** The code and message of the warning when an export detaches a reference whose element the conversion took away. */
+const DETACHED: Record<DetachableKind, (id: string) => [string, string]> = {
+  connection: (id) => [
+    "custom-connection-detached",
+    `Exported the connector without its connection because the converted custom element ${id} has no element with the connected ID.`,
+  ],
+  attachment: (id) => ["invalid-attachment", `Exported the shape without its attachment to an image not found at the same level: ${id}`],
+};
 const problem = (code: string, message: string, id: string, severity: "warning" | "error" = "error"): Diagnostic => ({
   severity,
   code,
@@ -491,13 +509,7 @@ export class ExtensionRegistry {
     convertElement: (element: Readonly<CustomElement>, run: () => SlideElement[]) => SlideElement[] = (_, run) => run(),
   ): { deck: Deck; diagnostics: Diagnostic[] } {
     const source = freezeSnapshot(copyJson(deck));
-    const used = new Set<string>();
-    const collect = (value: unknown): void => {
-      if (!value || typeof value !== "object") return;
-      if ("id" in value && typeof value.id === "string") used.add(value.id);
-      for (const [key, child] of Object.entries(value)) if (key !== "metadata") collect(child);
-    };
-    collect(source);
+    const used = documentIds(source);
     const allocateId = (hint: string) => {
       let n = 1;
       const prefix = hint.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100) || "native";
@@ -528,38 +540,30 @@ export class ExtensionRegistry {
           throw new OperationError("invalid-custom-export", "Conversion must return at least one built-in element.");
         return converted;
       });
+    const surfaces = (deck: Deck, map: (elements: SlideElement[]) => SlideElement[]): Deck => {
+      const surface = <T extends { elements: SlideElement[] }>(s: T): T => ({ ...s, elements: map(s.elements) });
+      return {
+        ...deck,
+        slides: deck.slides.map(surface),
+        ...(deck.masters ? { masters: deck.masters.map(surface) } : {}),
+        ...(deck.masterLayouts ? { masterLayouts: deck.masterLayouts.map(surface) } : {}),
+      };
+    };
+    const converted = surfaces(source, convert);
+    let convertedElements: ReadonlySet<string> | undefined;
+    const elementsAfter = () => (convertedElements ??= documentElementIds(converted));
     const diagnostics: Diagnostic[] = [];
-    // 変換後に接続先のIDが無い、または接続先になれない要素（グループなど）に変わったら、接続を外す。線は変換前と同じ位置に残る。
-    const detach = (elements: SlideElement[]): SlideElement[] => {
-      const targets = new Set(elements.filter(isConnectionTarget).map((el) => el.id));
-      return elements.map((el) => {
-        if (el.type === "group") return { ...el, children: detach(el.children) };
-        if (el.type !== "shape" || !el.connections) return el;
-        const connections = { ...el.connections };
-        for (const side of ["start", "end"] as const) {
-          const ref = connections[side];
-          if (!ref || targets.has(ref.elementId)) continue;
-          delete connections[side];
-          diagnostics.push(
-            problem(
-              "custom-connection-detached",
-              `Exported the connector without its connection because the converted custom element ${ref.elementId} has no element with the connected ID.`,
-              el.id,
-              "warning",
-            ),
-          );
-        }
-        const { connections: _, ...rest } = el;
-        return Object.keys(connections).length ? { ...el, connections } : rest;
-      });
-    };
-    const surface = <T extends { elements: SlideElement[] }>(s: T): T => ({ ...s, elements: detach(convert(s.elements)) });
-    const next = {
-      ...source,
-      slides: source.slides.map(surface),
-      ...(source.masters ? { masters: source.masters.map(surface) } : {}),
-      ...(source.masterLayouts ? { masterLayouts: source.masterLayouts.map(surface) } : {}),
-    };
+    // A reference whose element the conversion took away is detached when its kind allows it, and validation refuses the
+    // others. A connector or an attached shape stays where it was.
+    const next = surfaces(converted, (elements) =>
+      mapElements(elements, (el, siblings) =>
+        mapElementReferences(el, (reference) => {
+          if (!isDetachable(reference) || referenceResolves(reference, el, siblings, elementsAfter)) return reference.id;
+          diagnostics.push(problem(...DETACHED[reference.kind](reference.id), el.id, "warning"));
+          return undefined;
+        }),
+      ),
+    );
     const errors = validate(next).filter((d) => d.severity === "error");
     if (errors.length) throw new OperationError("invalid-custom-export", errors.map((d) => d.message).join(" / "));
     return { deck: next, diagnostics };

@@ -3,7 +3,16 @@ import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, GroupElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
-import { documentIds, elementIds, elementTextBodies, mapElementTextBodies, ownedIds, supportsTransform } from "./element-traits.ts";
+import {
+  documentIds,
+  elementIds,
+  elementReferences,
+  elementTextBodies,
+  mapElementReferences,
+  mapElementTextBodies,
+  ownedIds,
+  supportsTransform,
+} from "./element-traits.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -130,4 +139,32 @@ it("表とグラフだけは要素自体の回転・反転を持てない", () =
   expect(supportsTransform(group)).toBe(true);
   expect(supportsTransform((group as GroupElement).children[1]!)).toBe(false);
   expect(supportsTransform(deck.slides[0]!.elements[1]!)).toBe(true);
+});
+
+describe("element references", () => {
+  const line = createShape("line", "line", createFrame(0, 0, 1000, 0), {
+    connections: { start: { elementId: "a", side: "right" }, end: { elementId: "b", side: "left" } },
+    attachedTo: { elementId: "photo", region: { x: 0, y: 0, width: 1000, height: 1000 } },
+  });
+
+  it("lists the references of an element in a fixed order, with the keys that lead to each ID", () => {
+    expect(elementReferences(line)).toEqual([
+      { kind: "connection", id: "a", path: ["connections", "start", "elementId"] },
+      { kind: "connection", id: "b", path: ["connections", "end", "elementId"] },
+      { kind: "attachment", id: "photo", path: ["attachedTo", "elementId"] },
+    ]);
+    const card = { ...custom("c"), references: { assets: {}, elements: { anchor: "a" } } };
+    expect(elementReferences(card)).toEqual([{ kind: "customReference", id: "a", path: ["references", "elements", "anchor"] }]);
+    expect(elementReferences(createShape("plain", "rect", createFrame(0, 0, 10, 10)))).toEqual([]);
+  });
+
+  it("keeps an element whose references do not change, and removes what loses every reference", () => {
+    expect(mapElementReferences(line, (reference) => reference.id)).toBe(line);
+    const moved = mapElementReferences(line, (reference) => (reference.id === "a" ? "a2" : reference.id));
+    expect(moved).toEqual({ ...line, connections: { ...line.connections, start: { elementId: "a2", side: "right" } } });
+    const detached = mapElementReferences(line, () => undefined);
+    expect(detached).not.toHaveProperty("connections");
+    expect(detached).not.toHaveProperty("attachedTo");
+    expect({ ...detached, connections: line.connections, attachedTo: line.attachedTo }).toEqual(line);
+  });
 });

@@ -2,14 +2,13 @@ import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
-import { customElements, elementIds, ownedIds } from "./element-traits.ts";
+import { customElements, elementIds, ownedIds, surfaceIds } from "./element-traits.ts";
 import { checkSlideSchema } from "./initialize.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { OPERATIONS } from "./operations.ts";
 
 import { semanticChecks } from "./semantics.ts";
-import { isSnapshot } from "./snapshot.ts";
 
 export interface Diagnostic {
   severity: "error" | "warning";
@@ -105,17 +104,6 @@ export function updateDeckDiagnostics(
   const slides = [...previous.slides];
   for (const i of indexes) slides[i] = groups.next().value ?? [];
   return { schema: [], document: previous.document, slides };
-}
-
-/** 凍結済みのスライド・原本ごとの、文書全体で一意であるべきID。スライドの追加・削除のたびに全スライドを辿らない。 */
-const surfaceIdSets = new WeakMap<object, ReadonlySet<string>>();
-function surfaceIds(surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> {
-  const cached = surfaceIdSets.get(surface);
-  if (cached) return cached;
-  const ids = new Set<string>([surface.id]);
-  for (const el of surface.elements) for (const id of ownedIds(el)) ids.add(id);
-  if (isSnapshot(surface)) surfaceIdSets.set(surface, ids);
-  return ids;
 }
 
 /**

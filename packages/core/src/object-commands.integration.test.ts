@@ -229,3 +229,26 @@ it("他文書の画像・表セルIDを更新し、異なるテーマでは元�
   e.undo();
   expect(e.deck).toEqual(before);
 });
+
+it("gives a copy the first suffix that no document ID has, even when extension data holds that string", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createShape("a", "rect", createFrame(0, 0, 1000, 1000)),
+      createShape("a-copy-1", "rect", createFrame(0, 0, 1000, 1000)),
+      {
+        type: "custom",
+        id: "card",
+        name: "Card",
+        role: "none",
+        description: "",
+        frame: createFrame(0, 0, 1000, 1000),
+        extension: "test:card",
+        dataVersion: 1,
+        data: { item: { id: "a-copy-2" } },
+        references: { assets: {}, elements: {} },
+      },
+    ]),
+  );
+  expect(duplicateElements(deck, ["a"])).toMatchObject([{ type: "insertElement", element: { id: "a-copy-2" } }]);
+});

@@ -481,8 +481,7 @@ export function detachMasterLayout(deck: Deck, slideId: string): Operation[] {
   const theme = slideTheme(deck, slide);
   const materialize = <T>(value: T): T => (sameJson(theme, deck.theme) ? value : resolveThemeReferences(value, theme));
   const copy = copier(deck),
-    graphics = masterGraphics(deck, slide).map((el) => materialize(copy.element(el)));
-  copy.reconnect(graphics);
+    graphics = copy.reconnect(masterGraphics(deck, slide).map((el) => materialize(copy.element(el))));
   return [
     {
       type: "setSlideProps",

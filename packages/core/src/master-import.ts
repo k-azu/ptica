@@ -61,7 +61,7 @@ export function importMasters(
     surface.background = mapFillAssets(surface.background, mapAsset);
     surface.elements = surface.elements.map((el) => mapElementAssets(el, mapAsset));
     remap(surface.elements);
-    copy.reconnect(surface.elements, deck === source);
+    surface.elements = copy.reconnect(surface.elements, deck === source);
   }
   operations.push({
     type: "setDeckProps",

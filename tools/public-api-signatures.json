@@ -1244,7 +1244,7 @@
     "export declare const MoveSlide: Type.TObject< { type: Type.TLiteral<\"moveSlide\">; slideId: Type.TString; index: Type.TInteger }>",
     "export declare const Operation: TypeBox schema c8a590c116fa export type Operation = Static<typeof Operation>",
     "export type OperationOf<T extends OperationType> = Extract<Operation, { type: T }>",
-    "export declare const OPERATIONS: TypeBox schema 7ff7652725cd",
+    "export declare const OPERATIONS: { readonly[S in(typeof Operation.anyOf)[number]as S[\"properties\"][\"type\"][\"const\"]]: S }",
     "export type OperationType = Operation[\"type\"]",
     "export declare const ReplaceText: TypeBox schema d76cf1104c1c",
     "export declare const ResizeTableAxis: Type.TObject< { type: Type.TLiteral<\"setTableAxisSize\">; elementId: Type.TString; axis: Type.TUnion<[Type.TLiteral<\"row\">, Type.TLiteral<\"column\">]>; axisId: Type.TString; size: Type.TInteger }>",
