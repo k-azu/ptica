@@ -27,7 +27,7 @@ it("turns diagrams into editable shapes in basic PPTX import and export, and the
     children: Array(4).fill(expect.objectContaining({ type: "shape" })),
   });
   expect(imported.deck.slides[0]?.elements[0]).not.toHaveProperty("binding");
-  expect(imported.diagnostics.some((d) => d.code === "smartart-as-shapes")).toBe(true);
+  expect(imported.diagnostics.some((d) => d.code === "unsupported-smartart-layout")).toBe(true);
   const rebound = readPptx(
     native.data,
     {},

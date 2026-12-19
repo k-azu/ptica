@@ -15,7 +15,7 @@ export const chartReader: PptxGraphicFrameReader = {
     const chart = chartPart && readChartData(chartPart.xml(), context, context.warn, context.labels.seriesName);
     if (!chart) context.warn("unsupported-chart", "Cannot read the chart series or cached values.", "missing");
     if (chart && (context.frame.rot || context.frame.flipH || context.frame.flipV))
-      context.warn("approximated-chart-transform", "Removed the chart rotation or flip.");
+      context.warn("unsupported-chart-transform", "Removed the chart rotation or flip.");
     return chart;
   },
 };

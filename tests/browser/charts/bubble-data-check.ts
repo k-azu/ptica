@@ -41,7 +41,7 @@ test("bubble-data-check", async ({ page }) => {
   assert.deepEqual((back.deck.slides[0]!.elements[0] as ChartElement).data, chart);
   assert.deepEqual(
     back.diagnostics.map((d) => d.code),
-    ["approximated-bubble-rendering"],
+    ["unsupported-bubble-chart"],
   );
   assert.deepEqual(loadDocument(officeSdk.saveDocument(changed, {})).deck, changed);
   for (let i = 0; i < 6; i++) await page.getByRole("button", { name: "元に戻す", exact: true }).click();

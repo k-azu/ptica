@@ -37,7 +37,7 @@ it("原本の拡張番号と旧形式向けの番号を読み、ネイティブ�
       ),
     );
     expect(chart(imported.deck).style).toEqual({ legacy, modern });
-    expect(imported.diagnostics.map((d) => d.code)).toEqual(["approximated-chart-style"]);
+    expect(imported.diagnostics.map((d) => d.code)).toEqual(["unsupported-chart-style"]);
     expect(validateDeck(imported.deck)).toEqual([]);
     expect(loadDocument(officeSdk.saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
     const output = await exportPptx(imported.deck),
@@ -69,7 +69,7 @@ it("未知の機能・属性・条件を含むc14分岐は対応済みと扱わ�
   ]) {
     const imported = importPptx(await raw(branch));
     expect(chart(imported.deck).style).toEqual({ legacy: 18 });
-    expect(imported.diagnostics.map((d) => d.code)).toContain("alternate-content-fallback");
+    expect(imported.diagnostics.map((d) => d.code)).toContain("unsupported-alternate-content");
   }
 });
 

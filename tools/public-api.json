@@ -457,6 +457,7 @@
     "DocumentProperties",
     "ExportOptions",
     "ExportResult",
+    "ImportCode",
     "ImportDiagnostic",
     "ImportLabels",
     "ImportLimits",

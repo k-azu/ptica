@@ -40,7 +40,7 @@ it.each(["horzAlign", "vertAlign"])("compositeの%sが中央以外なら、保�
   const group = back.deck.slides[0]!.elements[0] as GroupElement;
   expect(readSmartArt(group)).toBeUndefined();
   expect(group.children).toHaveLength(2);
-  expect(back.diagnostics.some((d) => d.code === "smartart-as-shapes")).toBe(true);
+  expect(back.diagnostics.some((d) => d.code === "unsupported-smartart-layout")).toBe(true);
 });
 
 it("SmartArtをネイティブなグラフ・配置・色・スタイル・表示の部品として決定的に出力する", async () => {
@@ -131,7 +131,7 @@ it("ベン図に対応付けられない装飾があっても、全図形を通�
   expect(readSmartArt(group)).toBeUndefined();
   expect(group.children).toHaveLength(3);
   expect(group.children[2]).toMatchObject({ name: "追加の装飾", geometry: "rect", fill: { kind: "solid", color: { value: "FF0000" } } });
-  expect(back.diagnostics.map((d) => d.code)).toEqual(["smartart-as-shapes"]);
+  expect(back.diagnostics.map((d) => d.code)).toEqual(["unsupported-smartart-layout"]);
   expect(validateDeck(back.deck)).toEqual([]);
   expect((importPptx((await exportPptx(back.deck)).data).deck.slides[0]!.elements[0] as GroupElement).children).toHaveLength(3);
 });

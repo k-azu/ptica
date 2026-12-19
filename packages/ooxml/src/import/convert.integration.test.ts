@@ -197,17 +197,22 @@ describe("編集用文書へのインポート", () => {
   });
 });
 
-it("PNGとJPEGの寸法を復号せず読み、不正・過大なヘッダーを拒否する", () => {
-  expect(imageHeader(images.gradient!)).toEqual({ mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 });
-  expect(imageHeader(new Uint8Array([255, 216, 255, 192, 0, 11, 8, 0, 12, 0, 34, 1, 1, 17, 0, 255, 217]))).toEqual({
+it("reads PNG and JPEG dimensions without decoding and reports a malformed or oversized header", () => {
+  const codes: string[] = [];
+  const warn = (code: string) => void codes.push(code);
+  expect(imageHeader(images.gradient!, warn)).toEqual({ mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 });
+  expect(imageHeader(new Uint8Array([255, 216, 255, 192, 0, 11, 8, 0, 12, 0, 34, 1, 1, 17, 0, 255, 217]), warn)).toEqual({
     mimeType: "image/jpeg",
     pixelWidth: 34,
     pixelHeight: 12,
   });
-  expect(() => imageHeader(new Uint8Array([255, 216, 255, 192, 0, 11, 8]))).toThrow(PptxImportError);
+  expect(codes).toEqual([]);
+  expect(imageHeader(new Uint8Array([255, 216, 255, 192, 0, 11, 8]), warn)).toBeUndefined();
+  expect(imageHeader(new Uint8Array([0, 1, 2, 3]), warn)).toBeUndefined();
   const huge = images.gradient!.slice();
   new DataView(huge.buffer).setUint32(16, 1000001);
-  expect(() => imageHeader(huge)).toThrow(/image dimensions/);
+  expect(imageHeader(huge, warn)).toBeUndefined();
+  expect(codes).toEqual(["invalid-media", "unsupported-media", "invalid-media"]);
 });
 
 describe("入力枠の継承の規則", () => {
@@ -251,7 +256,7 @@ describe("入力枠の継承の規則", () => {
     expect([first!.frame.x, second!.frame.x, size(first!), size(second!)]).toEqual([333, 444, 2800, 2800]);
     expect(result.diagnostics).toContainEqual(
       expect.objectContaining({
-        code: "duplicate-placeholder-source",
+        code: "unsupported-duplicate-placeholder",
         source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: second!.id },
       }),
     );
@@ -306,7 +311,7 @@ describe("ページ番号のフィールド", () => {
     );
     expect(text(result.deck.slides[0]!.elements[0]!)).toBe("ページ 5");
     expect(result.deck.masters![0]!.elements.map(text)).toContain("ページ 99");
-    expect(result.diagnostics.some((d) => d.code === "field-as-text")).toBe(true);
+    expect(result.diagnostics.some((d) => d.code === "unsupported-field")).toBe(true);
   });
 
   it("番号以外のフィールドは保存済みの表示文字列を使う", async () => {
@@ -372,7 +377,7 @@ describe("発表者ノート", () => {
       zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]))),
     );
     expect(result.deck.slides[0]!.notes).toBe("太字\n改行の後\n2026/11/04");
-    expect(result.diagnostics.map((d) => d.code)).toContain("notes-formatting");
+    expect(result.diagnostics.map((d) => d.code)).toContain("unsupported-notes-formatting");
   });
 });
 
@@ -421,7 +426,7 @@ describe("グラフ", () => {
     );
     const el = result.deck.slides[0]!.elements[0]!;
     expect(isChartElement(el) && el.data.series[0]!.values).toEqual([1, 0, -3]);
-    expect(result.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["approximated-chart-kind", "approximated-chart-value"]));
+    expect(result.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["unsupported-chart-kind", "unsupported-chart-value"]));
   });
 
   it("円グラフの負の値は絶対値にし、合計が0なら代替表示にする", async () => {
@@ -450,7 +455,7 @@ describe("グラフ", () => {
     const stock = await withChart((xml) => xml.replace("</c:barChart>", "</c:barChart><c:stockChart/>"));
     const bar = stock.deck.slides[0]!.elements[0]!;
     expect(isChartElement(bar) && bar.data.kind).toBe("bar");
-    expect(stock.diagnostics.map((d) => d.code)).toContain("approximated-chart-kind");
+    expect(stock.diagnostics.map((d) => d.code)).toContain("unsupported-chart-kind");
     const kind = async (name: string, edit: (group: string) => string = (g) => g) =>
       await withChart((xml) =>
         xml.replace(/<c:barChart>[\s\S]*<\/c:barChart>/, (group) =>
@@ -473,9 +478,7 @@ describe("グラフ", () => {
     expect(isChartElement(scatter) && [scatter.data.kind, scatter.data.categories]).toEqual(["bubble", ["一月", "二月", "三月"]]);
     expect(isChartElement(scatter) && scatter.data.xValues).toBeUndefined();
     expect(isChartElement(scatter) && scatter.data.series[0]!.bubbleSizes).toEqual([0, 0, 0]);
-    expect(bubble.diagnostics.map((d) => d.code)).toEqual(
-      expect.arrayContaining(["approximated-bubble-rendering", "approximated-chart-value"]),
-    );
+    expect(bubble.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["unsupported-bubble-chart", "unsupported-chart-value"]));
     const radar = await kind("radarChart", (g) =>
       g
         .replace("<c:radarChart>", '<c:radarChart><c:radarStyle val="marker"/>')

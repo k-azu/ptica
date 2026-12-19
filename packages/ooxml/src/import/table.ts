@@ -55,7 +55,7 @@ export function readTable(
   if (columnWidths.some((n) => !Number.isSafeInteger(n) || n <= 0) || rowHeights.some((n) => !Number.isSafeInteger(n) || n < 0))
     return undefined;
   if (widths.reduce((s, n) => s + n, 0) !== original.cx)
-    styles.warn("table-size-normalized", "Scaled the table columns to the saved outer frame.");
+    styles.warn("invalid-table-size", "Scaled the table columns to the saved outer frame.");
   // PowerPointは本文に合わせて必要な行だけ広げる。外枠への比例配分では隣の行まで変わる。
   if (heights.reduce((s, n) => s + n, 0) !== original.cy)
     styles.warn(

@@ -205,7 +205,7 @@ describe("PPTXに埋め込まれた表スタイル", () => {
     );
     expect(result.table.cells).toHaveLength(11);
     expect(result.table.cells[0]!.fill).toMatchObject({ color: { kind: "theme", value: "accent1" } });
-    expect(result.diagnostics).toMatchObject([{ code: "approximated-merged-table-style" }]);
+    expect(result.diagnostics).toMatchObject([{ code: "unsupported-merged-table-style" }]);
   });
   it("インライン定義のオン・オフ・継承を分ける", async () => {
     const inline = TABLE_STYLE_XML.replaceAll("a:tblStyle", "a:tableStyle").replace(

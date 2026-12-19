@@ -111,14 +111,14 @@ it("独自のURIを登録して本文と診断を読み、未登録なら代替�
       const node = data.children.find((n) => typeof n !== "string" && n.namespace === uri && n.name === "caption");
       if (!node || typeof node === "string" || typeof node.children[0] !== "string") return undefined;
       payload.items[0] = node.children[0];
-      ctx.warn("caption-style", "見出しの書式を省略しました", "omitted");
+      ctx.warn("unsupported-caption-style", "Omitted the caption formatting.", "omitted");
       return payload;
     },
   };
   const result = importWith(custom, [customReader]);
   payload.items[0] = "変更";
   expect(result.deck.slides[0]!.elements[0]).toMatchObject({ type: "custom", extension: "example:caption", data: { items: ["集計"] } });
-  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "caption-style", action: "omitted" }));
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported-caption-style", action: "omitted" }));
 });
 it("表もURIから選択し、辞退時は標準の結合範囲・行高とセル数上限を保つ", async () => {
   const input = (await exportPptx(tableDeck())).data;

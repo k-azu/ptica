@@ -44,7 +44,7 @@ it("グラフだけを登録したSDKで描画し、再取り込み後に編集�
   deck.slides.push(createSlide("s", [chart]));
   expect(sdk.renderSlide(deck, "s", { document }).textContent).toContain("集計");
   const result = await sdk.exportPptx(deck);
-  expect(result.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-approximation" }]);
+  expect(result.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-not-exported" }]);
   const files = unzipSync(result.data);
   expect(strFromU8(files["ppt/charts/chart1.xml"]!)).toContain("<c:barChart>");
   expect(Object.keys(files).some((name) => name.startsWith("ppt/embeddings/") && name.endsWith(".xlsx"))).toBe(true);
@@ -56,7 +56,7 @@ it("グラフだけを登録したSDKで描画し、再取り込み後に編集�
   const data = chartFromTsv("項目\t件数\n甲\t5", "bar", "集計");
   expect(editor.transact({ operations: [{ type: "setCustomData", elementId: native.id, dataVersion: 1, data }] }).ok).toBe(true);
   const saved = await sdk.exportPptx(editor.deck);
-  expect(saved.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-approximation" }]);
+  expect(saved.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-not-exported" }]);
   const again = sdk.importPptx(saved.data);
   expect(again.diagnostics).toEqual([]);
   expect(again.deck.slides[0]!.elements[0]).toMatchObject({ data: { series: [{ name: "件数", values: [5] }] } });

@@ -1,4 +1,4 @@
-import type { PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXmlNode } from "@ptica/ooxml";
+import type { ImportCode, PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXmlNode } from "@ptica/ooxml";
 import { chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
 import { strFromU8, strToU8 } from "fflate";
 import { BAR_CHART_ID, type BarChartData, barChartData, barChartErrors, toNativeChart } from "./model.ts";
@@ -55,7 +55,7 @@ export const barChartReader: PptxGraphicFrameReader = {
     const series = groups[0]!.children.filter(inChart).filter((n) => n.name === "ser");
     if (series.length !== 1) return undefined;
     const ser = series[0]!;
-    const warnings: { code: string; message: string }[] = [];
+    const warnings: { code: ImportCode; message: string }[] = [];
     const chart = readChartData(root, ctx, (code, message) => warnings.push({ code, message }), ctx.labels.seriesName);
     if (chart?.kind !== "bar" || chart.series.length !== 1) return undefined;
     const first = chart.series[0]!;
@@ -73,7 +73,7 @@ export const barChartReader: PptxGraphicFrameReader = {
       formula(ser, "val", "numRef") !== `Sheet1!$B$2:$B$${count}`
     ) {
       ctx.warn(
-        "bar-chart-workbook-layout",
+        "unsupported-bar-chart-workbook",
         "Used the standard chart import. References to ranges in the original workbook are not kept.",
         "omitted",
       );

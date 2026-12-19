@@ -66,7 +66,7 @@ it("外部XMLの位置順・百分率・透明度・省略値を解決する", a
 it("固定方向は保持し、未対応の描画を診断する", async () => {
   const { styles, node, pkg } = await setup(`<a:gradFill rotWithShape="0">${stops}<a:lin ang="5400000"/></a:gradFill>`);
   expect(styles.fill(node)).toMatchObject({ kind: "gradient", rotWithShape: false });
-  expect(pkg.diagnostics.items.map((d) => d.code)).toContain("approximated-gradient");
+  expect(pkg.diagnostics.items.map((d) => d.code)).toContain("unsupported-gradient");
 });
 
 it.each(["none", "x", "y", "xy"] as const)("外部XMLの基準矩形と反転%sを保持しネイティブに再出力する", async (flip) => {
@@ -92,7 +92,7 @@ it.each(["none", "x", "y", "xy"] as const)("外部XMLの基準矩形と反転%s�
 it("退化した基準矩形は保持して描画の近似を診断する", async () => {
   const { styles, node, pkg } = await setup(`<a:gradFill>${stops}<a:lin/><a:tileRect l="100000"/></a:gradFill>`);
   expect(styles.fill(node)).toMatchObject({ tileRect: { left: 100000, right: 0, top: 0, bottom: 0 } });
-  expect(pkg.diagnostics.items.map((d) => d.code)).toContain("approximated-gradient");
+  expect(pkg.diagnostics.items.map((d) => d.code)).toContain("unsupported-gradient");
 });
 
 it.each(["circle", "rect", "shape"])("焦点から広がる種類 %s を取り込む", async (kind) => {

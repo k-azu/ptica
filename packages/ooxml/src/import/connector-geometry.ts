@@ -18,6 +18,7 @@ import {
 } from "@ptica/core/engine";
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
 import { CONNECTOR_NS, isElbowPreset, presetAdjustments, presetDimensions } from "../connector-preset.ts";
+import type { ImportCode } from "./diagnostics.ts";
 import { a, child, nodes } from "./helpers.ts";
 import { NS, type XmlNode } from "./xml.ts";
 
@@ -128,7 +129,7 @@ export function restoreConnectorRoutes(
   elements: SlideElement[],
   ids: ReadonlyMap<string, string>,
   links: ReadonlyMap<string, ConnectorLink>,
-  warnFor: ReadonlyMap<string, (code: string, message: string) => void>,
+  warnFor: ReadonlyMap<string, (code: ImportCode, message: string) => void>,
 ): void {
   if (!links.size) return;
   const targets = new Map(elements.filter(isConnectionTarget).map((el) => [ids.get(el.id), el]));
@@ -162,7 +163,7 @@ export function restoreConnectorRoutes(
         el.connections ??= {};
         el.connections[end] = { elementId: target.id, side };
         sites[end] = connectionPoint(target, side);
-      } else warn("unresolved-connection", "Kept the end point positions because the connector targets could not be determined.");
+      } else warn("unsupported-connection", "Kept the end point positions because the connector targets could not be determined.");
     }
     const mode = link.marker?.attributes.mode;
     if (
@@ -181,7 +182,7 @@ export function restoreConnectorRoutes(
         const p = sites[end];
         if (p && (Math.abs(p.x - ends[end].x) > 1 || Math.abs(p.y - ends[end].y) > 1)) delete el.connections?.[end];
       }
-      warn("connector-path-limit", "Kept the standard connector adjustments because a bend position exceeds the path dimension limit.");
+      warn("invalid-connector-path", "Kept the standard connector adjustments because a bend position exceeds the path dimension limit.");
     }
   }
   if (!elements.some((el) => links.get(el.id)?.marker?.attributes.chain)) return;

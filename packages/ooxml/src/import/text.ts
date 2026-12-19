@@ -60,7 +60,7 @@ export function readText(
   }
   const clampAttr = (value: number, min: number, max: number): number => {
     const clamped = Math.max(min, Math.min(max, value));
-    if (clamped !== value) styles.warn("clamped-text-value", "Clamped an out-of-range text attribute.");
+    if (clamped !== value) styles.warn("invalid-text-value", "Clamped an out-of-range text attribute.");
     return clamped;
   };
   const applyStyle = (style: TextStyle, node: XmlNode | undefined): TextStyle => {
@@ -284,9 +284,9 @@ export function readText(
         }
         if (text.trim()) reportRun(runDetails(details, a(run, "rPr")));
         if (slideNumber !== undefined)
-          styles.warn("field-as-text", "Converted a page number mixed with text to the text of the current number.");
+          styles.warn("unsupported-field", "Converted a page number mixed with text to the text of the current number.");
         else if (run.name === "fld" && !(keptField === "slideNumber" && run.attributes.type === "slidenum") && keptField !== "date")
-          styles.warn("field-as-text", "Converted a field to its saved display text.");
+          styles.warn("unsupported-field", "Converted a field to its saved display text.");
       }
     }
     props.inlines = inlines;

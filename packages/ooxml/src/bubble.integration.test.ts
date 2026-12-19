@@ -29,7 +29,7 @@ it("外部XMLのサイズ・倍率・対応量・負の表示・立体設定を�
     showNegativeBubbles: true,
     series: [{ values: [2.7, 3.2, 0.8], bubbleSizes: [25, 0, -9], bubble3D: true, bubbleInvertIfNegative: true }],
   });
-  expect(imported.diagnostics.map((d) => d.code)).toEqual(["approximated-bubble-rendering"]);
+  expect(imported.diagnostics.map((d) => d.code)).toEqual(["unsupported-bubble-chart"]);
   expect(validateDeck(imported.deck)).toEqual([]);
   expect(loadDocument(officeSdk.saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
   const output = await exportPptx(imported.deck),

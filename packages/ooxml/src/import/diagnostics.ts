@@ -7,14 +7,31 @@ export interface ImportSource {
   elementId?: string;
 }
 
+/**
+ * What the import could not keep as the PPTX has it. The code names what the PPTX holds, and action names what the
+ * import did with it, so one code can be omitted in one place and approximated in another:
+ *
+ * - unsupported-*: content that is valid but that the document model cannot keep, such as an unknown value or a
+ *   combination of settings.
+ * - invalid-*: content outside what the format allows, such as an out-of-range value that the import clamped.
+ * - missing-*: content that the PPTX needs but does not hold, such as a part that a relationship names or the position
+ *   of an element.
+ *
+ * Two codes ask the host to act and are named for that: table-row-height-pending (call prepareImportedTables) and
+ * diagnostics-truncated (the import stopped recording diagnostics at its limit). The import also reports what the
+ * document checks of core find in the imported document, under their own codes, such as line-with-text.
+ */
 export interface ImportDiagnostic extends Diagnostic {
   source: ImportSource;
   action: "omitted" | "approximated" | "image" | "missing";
   count: number;
 }
 
+/** A code that a reader reports, named as ImportDiagnostic describes. */
+export type ImportCode = `unsupported-${string}` | `invalid-${string}` | `missing-${string}` | "table-row-height-pending";
+
 /** Reports a diagnostic at the location the reporter was made for. */
-export type Warn = (code: string, message: string, action?: ImportDiagnostic["action"]) => void;
+export type Warn = (code: ImportCode, message: string, action?: ImportDiagnostic["action"]) => void;
 
 export class PptxImportError extends Error {
   readonly code: string;

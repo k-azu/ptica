@@ -74,7 +74,7 @@ it("登録した拡張を優先して、各スライド・グループに編集�
   const result = exportPptx(deck, options);
   expect(result.data).toEqual(exportPptx(deck, options).data);
   expect(result.diagnostics.map((d) => d.code)).not.toContain("custom-rasterized");
-  expect(result.diagnostics.filter((d) => d.code === "chart-layout-approximation")).toHaveLength(2);
+  expect(result.diagnostics.filter((d) => d.code === "chart-layout-not-exported")).toHaveLength(2);
   const slides = importPptx(result.data).deck.slides;
   expect(slides[0]!.elements[0]).toMatchObject({
     type: "custom",

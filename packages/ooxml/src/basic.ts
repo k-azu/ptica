@@ -16,7 +16,7 @@ export type {
   PptxPartContext,
 } from "./graphic-frames.ts";
 export type { ImportOptions, ImportResult } from "./import/convert.ts";
-export { type ImportDiagnostic, type ImportSource, PptxImportError } from "./import/diagnostics.ts";
+export { type ImportCode, type ImportDiagnostic, type ImportSource, PptxImportError } from "./import/diagnostics.ts";
 export type {
   PptxDiagramBindingContext,
   PptxDiagramBindingReader,

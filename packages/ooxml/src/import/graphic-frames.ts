@@ -1,5 +1,5 @@
 import type { Color, Frame, GroupBinding, JsonValue, SlideElement, TextBody } from "@ptica/core/app-api";
-import { type ImportDiagnostic, PptxImportError } from "./diagnostics.ts";
+import { type ImportCode, type ImportDiagnostic, PptxImportError } from "./diagnostics.ts";
 import { a } from "./helpers.ts";
 import type { PptxPackage } from "./index.ts";
 import type { ImportLabels } from "./labels.ts";
@@ -21,7 +21,7 @@ export interface PptxGraphicFrameReadContext extends PptxPartRelations {
   readonly labels: Readonly<ImportLabels>;
   /** 描画中の原本の色マップでDrawingMLの色を解決する。 */
   color(parent: XmlNode): Color;
-  warn(code: string, message: string, action?: ImportDiagnostic["action"]): void;
+  warn(code: ImportCode, message: string, action?: ImportDiagnostic["action"]): void;
 }
 export interface PptxGraphicFrameReader {
   uri: string;

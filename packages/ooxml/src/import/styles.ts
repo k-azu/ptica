@@ -312,7 +312,7 @@ export class Styles {
             .map((stop) => {
               const rawPos = Math.round(percentage(requiredAttribute(stop, "pos", this.part), this.part) * 100000);
               const position = clamp(rawPos, 0, 100000);
-              if (position !== rawPos) this.warn("approximated-gradient", "Clamped an out-of-range gradient stop position.");
+              if (position !== rawPos) this.warn("invalid-gradient", "Clamped an out-of-range gradient stop position.");
               return {
                 position,
                 color: this.color(stop, "000000", ph),
@@ -333,13 +333,13 @@ export class Styles {
         const rawFlip = fill.attributes.flip ?? inherited?.flip ?? "none";
         const flip = oneOf(GRADIENT_FLIPS, rawFlip, "none");
         if (!rotWithShape)
-          this.warn("approximated-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
+          this.warn("unsupported-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
         if (tileRect && (tileRect.left + tileRect.right >= 100000 || tileRect.top + tileRect.bottom >= 100000))
           this.warn(
-            "approximated-gradient",
+            "unsupported-gradient",
             "Kept a gradient reference rectangle with a size of zero or less, but drawing approximates it as the whole shape.",
           );
-        if (flip !== rawFlip) this.warn("approximated-gradient", "Approximated an unknown gradient flip as no flip.");
+        if (flip !== rawFlip) this.warn("unsupported-gradient", "Approximated an unknown gradient flip as no flip.");
         const lin = a(fill, "lin");
         const pathNode = a(fill, "path");
         // lin・path のどちらもないときは参照元の形を引き継ぐ。
@@ -348,7 +348,7 @@ export class Styles {
           const kind = pathNode.attributes.path ?? "circle";
           const rect = a(pathNode, "fillToRect")?.attributes ?? {};
           path = { kind: oneOf(GRADIENT_PATHS, kind, "circle"), focus: relativeRect(rect) };
-          if (path.kind !== kind) this.warn("approximated-gradient", "Approximated an unknown gradient type as circular.");
+          if (path.kind !== kind) this.warn("unsupported-gradient", "Approximated an unknown gradient type as circular.");
         }
         return {
           kind: "gradient",
@@ -389,7 +389,7 @@ export class Styles {
     if (!isOneOf(DASHES, dash)) this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
     const rawWidth = number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part);
     const width = clamp(rawWidth, 0, 20116800);
-    if (width !== rawWidth) this.warn("unsupported-line", "Clamped an out-of-range line width.");
+    if (width !== rawWidth) this.warn("invalid-line", "Clamped an out-of-range line width.");
     return {
       kind: "solid",
       color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,

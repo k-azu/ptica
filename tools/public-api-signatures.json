@@ -606,6 +606,7 @@
     "export declare function exportPptx(deck: Deck, options?: ExportOptions): import(\"./export.ts\").ExportResult<Uint8Array<ArrayBufferLike>>",
     "export declare function exportPptxParts(deck: Deck, options?: ExportOptions): import(\"./export.ts\").ExportResult<Map<string, import(\"./package.ts\").PartData>>",
     "export interface ExportResult<T> { data: T; diagnostics: Diagnostic[] }",
+    "export type ImportCode = `unsupported-$ { string }` | `invalid-$ { string }` | `missing-$ { string }` | \"table-row-height-pending\"",
     "export interface ImportDiagnostic extends Diagnostic { source: ImportSource; action: \"omitted\" | \"approximated\" | \"image\" | \"missing\"; count: number }",
     "export interface ImportLabels { unsupportedTable: string; unsupportedGroup: string; unreadableImage: string; unsupportedSmartArt: string; unsupportedShape: string; unsupportedElement: string; seriesName(index: number): string; themeName: string; masterName: string; layoutName: string; smartArtText: string }",
     "export type ImportLimits = { [K in keyof typeof DEFAULT_IMPORT_LIMITS]: number }",
@@ -617,7 +618,7 @@
     "export interface PptxDiagramBindingReader { extension: string; dataVersion: number; read(data: XmlNode, context: PptxDiagramBindingContext): Pick<GroupBinding, \"data\" | \"elements\"> | undefined }",
     "export interface PptxGraphicData { uri: string; xml: string }",
     "export interface PptxGraphicFrameContext { relate(type: string, part: PptxGraphicPart): string; warn(code: string, message: string): void; readonly lang: string }",
-    "export interface PptxGraphicFrameReadContext extends PptxPartRelations { readonly frame: Readonly<Frame>; readonly labels: Readonly<ImportLabels>; color(parent: XmlNode): Color; warn(code: string, message: string, action?: ImportDiagnostic[\"action\"]): void }",
+    "export interface PptxGraphicFrameReadContext extends PptxPartRelations { readonly frame: Readonly<Frame>; readonly labels: Readonly<ImportLabels>; color(parent: XmlNode): Color; warn(code: ImportCode, message: string, action?: ImportDiagnostic[\"action\"]): void }",
     "export interface PptxGraphicFrameReader { uri: string; extension: string; dataVersion: number; frameConstraint?: \"axisAligned\"; read(data: XmlNode, context: PptxGraphicFrameReadContext): JsonValue | undefined }",
     "export interface PptxGraphicFrameWriter { extension: string; dataVersion: number; write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData }",
     "export interface PptxGraphicPart { directory: string; nameHint?: string; extension: string; contentType: string; data: PartData |((part: PptxPartContext)=> string) }",
@@ -1685,7 +1686,7 @@
     "export declare const CHART_URI = \"http: //schemas.openxmlformats.org/drawingml/2006/chart\"",
     "export declare function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameContext, workbook?: Uint8Array): PptxGraphicData",
     "export declare function chartWorkbook(chart: ChartData): Uint8Array",
-    "export declare function readChartData(root: XmlNode, styles: { color(parent: XmlNode): Color }, warn: (code: string, message: string)=> void, seriesName?: (index: number)=> string): ChartData | undefined",
+    "export declare function readChartData(root: XmlNode, styles: { color(parent: XmlNode): Color }, warn: (code: ImportCode, message: string)=> void, seriesName?: (index: number)=> string): ChartData | undefined",
     "export declare function updateChartWorkbook(bytes: Uint8Array, sheetName: string, changes: ReadonlyMap<string, number>): Uint8Array"
   ],
   "@ptica/ooxml/adapter": [

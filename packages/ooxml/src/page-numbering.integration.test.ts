@@ -28,7 +28,7 @@ it("ネイティブの番号・開始値・非表示を決定的に出力し、�
   }
   expect(new Set(ids).size).toBe(3);
   const imported = importPptx(result.data);
-  expect(imported.diagnostics.filter((d) => ["field-as-text", "hidden-element"].includes(d.code))).toEqual([]);
+  expect(imported.diagnostics.filter((d) => ["unsupported-field", "unsupported-hidden-element"].includes(d.code))).toEqual([]);
   expect(imported.deck.pageNumbering).toEqual({ enabled: true, start: 0 });
   expect(imported.deck.slides.map((s) => isElementVisible(imported.deck, pageNumberElement(s)!))).toEqual([false, true, true]);
   const copy = new Editor(imported.deck);
@@ -69,7 +69,7 @@ it("未対応の日付・文字列混在フィールドを番号枠に誤認せ�
   const result = importPptx(zipSync(parts));
   expect(pageNumberElement(result.deck.slides[0]!)).toBeUndefined();
   expect(pageNumberElement(result.deck.slides[1]!)).toBeUndefined();
-  expect(result.diagnostics.filter((d) => d.code === "field-as-text")).toHaveLength(2);
+  expect(result.diagnostics.filter((d) => d.code === "unsupported-field")).toHaveLength(2);
 });
 
 it.each([undefined, "0", "1"])("マスターの番号枠はhf=%sの明示表示だけを補い、本文の箇条書きを継承しない", async (hf) => {
@@ -163,7 +163,7 @@ it("shows the slide's number in its own text and keeps the saved text in the lay
   const text = (el: unknown) => (el as { text: { paragraphs: { inlines: { text?: string }[] }[] } }).text.paragraphs[0]!.inlines;
   expect(text(result.deck.masterLayouts![0]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "‹#›"]);
   expect(text(result.deck.slides[1]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "2"]);
-  expect(result.diagnostics.filter((d) => d.code === "field-as-text").map((d) => [d.source.part, d.source.slideNumber])).toEqual([
+  expect(result.diagnostics.filter((d) => d.code === "unsupported-field").map((d) => [d.source.part, d.source.slideNumber])).toEqual([
     ["ppt/slideLayouts/slideLayout1.xml", undefined],
     ["ppt/slides/slide2.xml", 2],
   ]);
