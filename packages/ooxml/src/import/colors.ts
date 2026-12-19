@@ -1,48 +1,31 @@
 import { type Color, type ColorTransform, transformRgb, VALUELESS_COLOR_TRANSFORMS } from "@ptica/core/engine";
+import { ColorTransform as ColorTransformSchema } from "@ptica/drawingml";
+import { isOneOf, literals } from "../enums.ts";
 import { nodes, number, percentage } from "./helpers.ts";
 import { NS, type XmlNode } from "./xml.ts";
 
-const supported = new Set<string>([
-  "tint",
-  "shade",
-  "lum",
-  "lumMod",
-  "lumOff",
-  "sat",
-  "satMod",
-  "satOff",
-  "hue",
-  "hueMod",
-  "hueOff",
-  "red",
-  "redMod",
-  "redOff",
-  "green",
-  "greenMod",
-  "greenOff",
-  "blue",
-  "blueMod",
-  "blueOff",
-  ...VALUELESS_COLOR_TRANSFORMS,
-]);
+const TRANSFORMS = literals(ColorTransformSchema.properties.kind);
+const ALPHA_TRANSFORMS = new Set(["alpha", "alphaMod", "alphaOff"]);
 const clamp = (value: number) => Math.max(0, Math.min(100000, value));
 
 export function transformColor(value: string, alpha: number, node: XmlNode, part: string, unsupported: () => void, base?: Color): Color {
   const transforms: ColorTransform[] = [...(base?.transforms ?? [])];
   for (const transform of nodes(node)) {
     const name = transform.name;
-    if (transform.namespace !== NS.drawing || (!supported.has(name) && !["alpha", "alphaMod", "alphaOff"].includes(name))) {
+    const kind = isOneOf(TRANSFORMS, name) ? name : undefined;
+    if (transform.namespace !== NS.drawing || (!kind && !ALPHA_TRANSFORMS.has(name))) {
       unsupported();
       continue;
     }
     // hue・hueOff は角度（1/60000度）、値を持たない変換は0、それ以外は百分率。
-    const value = VALUELESS_COLOR_TRANSFORMS.has(name as ColorTransform["kind"])
-      ? 0
-      : name === "hue" || name === "hueOff"
-        ? number(transform.attributes.val, 0, part)
-        : Math.round(percentage(transform.attributes.val, part) * 100000);
-    if (name.startsWith("alpha")) alpha = clamp(name === "alpha" ? value : name === "alphaMod" ? (alpha * value) / 100000 : alpha + value);
-    else if (transforms.length < 64) transforms.push({ kind: name as ColorTransform["kind"], value });
+    const value =
+      kind && VALUELESS_COLOR_TRANSFORMS.has(kind)
+        ? 0
+        : name === "hue" || name === "hueOff"
+          ? number(transform.attributes.val, 0, part)
+          : Math.round(percentage(transform.attributes.val, part) * 100000);
+    if (!kind) alpha = clamp(name === "alpha" ? value : name === "alphaMod" ? (alpha * value) / 100000 : alpha + value);
+    else if (transforms.length < 64) transforms.push({ kind, value });
     else unsupported();
   }
   return {

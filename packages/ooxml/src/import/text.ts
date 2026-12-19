@@ -9,13 +9,16 @@ import {
   type TextBody,
   type TextStyle,
 } from "@ptica/core/engine";
-import { isStruck, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
+import { Bullet as BulletSchema } from "@ptica/core/schema";
+import { isOneOf, isStruck, literals, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
 import { masterPlaceholderType, type Styles } from "./styles.ts";
 import type { TableTextDefaults } from "./table-style.ts";
 import { expandedName, NS, type XmlNode } from "./xml.ts";
 
 const MAX_LENGTH_EMU = 51206400;
+const NUMBER_SCHEMES = literals(BulletSchema.anyOf[2].properties.scheme);
+const TEXT_DIRECTIONS = new Set(TEXT_VERTICAL_MODES);
 
 export function readText(
   body: XmlNode,
@@ -223,14 +226,10 @@ export function readText(
       const num = a(source, "buAutoNum");
       if (num) {
         const scheme = num.attributes.type ?? "arabicPeriod";
-        if (
-          ["arabicPeriod", "arabicParenR", "romanUcPeriod", "romanLcPeriod", "alphaUcPeriod", "alphaLcPeriod", "circleNumDbPlain"].includes(
-            scheme,
-          )
-        )
+        if (isOneOf(NUMBER_SCHEMES, scheme))
           bullet = {
             kind: "number",
-            scheme: scheme as "arabicPeriod",
+            scheme,
             startAt: clampAttr(number(num.attributes.startAt, 1, part), 1, 32767),
             ...(source === direct && num.attributes.startAt !== undefined ? { restart: true } : {}),
           };
@@ -326,7 +325,7 @@ export function readText(
 
 export function readTextVertical(value: string | undefined, styles: Styles): TextBody["vertical"] {
   if (value === undefined) return;
-  if (TEXT_VERTICAL_MODES.includes(value as NonNullable<TextBody["vertical"]>)) return value as TextBody["vertical"];
+  if (isOneOf(TEXT_DIRECTIONS, value)) return value;
   styles.warn("unsupported-text-layout", "Imported an unknown text direction as horizontal.");
   return "horz";
 }

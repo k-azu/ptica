@@ -1,6 +1,6 @@
 import type { Color } from "@ptica/core/app-api";
-import { AXIS_CHART_KINDS, type ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
-import { CHART_LABEL_POSITION, LEGEND_POSITION } from "../enums.ts";
+import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import { nodes, textOf } from "./helpers.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
@@ -31,6 +31,7 @@ const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> 
   scatterChart: { kind: "scatter" },
   bubbleChart: { kind: "bubble" },
 };
+const SERIES_KINDS = literals(ChartData.properties.series.items.properties.kind);
 const UNSUPPORTED_GROUPS = new Set(["stockChart", "surfaceChart", "surface3DChart"]);
 const LIMITS = { categories: 100, series: 10, label: 256, value: 1e12 };
 
@@ -290,7 +291,7 @@ export function readChart(
       if (xs.some((v, i) => v !== common[i])) series.xValues = xs;
     }
     if (AXIS_CHART_KINDS.has(kind)) {
-      if (groupKind !== kind) series.kind = groupKind as "bar" | "line" | "area";
+      if (groupKind !== kind && isOneOf(SERIES_KINDS, groupKind)) series.kind = groupKind;
       if (primaryAxis !== undefined && valueAxisOf(group) !== undefined && valueAxisOf(group) !== primaryAxis) series.secondaryAxis = true;
     }
     result.series.push(series);

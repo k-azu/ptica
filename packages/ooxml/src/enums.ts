@@ -16,6 +16,11 @@ export function isOneOf<T extends string>(values: ReadonlySet<T>, value: string 
   return (values as ReadonlySet<string | undefined>).has(value);
 }
 
+/** value when it is one of values, otherwise fallback. */
+export function oneOf<T extends string>(values: ReadonlySet<T>, value: string | undefined, fallback: T): T {
+  return isOneOf(values, value) ? value : fallback;
+}
+
 /** A one-to-one table between document values and OOXML values. */
 export class EnumTable<T extends string> {
   readonly #xml: Readonly<Record<T, string>>;
