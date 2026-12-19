@@ -15,7 +15,13 @@ import {
 import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
 import { DeckValidationError, writingElement } from "./errors.ts";
-import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, type PptxGroupFrameWriter } from "./graphic-frames.ts";
+import {
+  GraphicFrameWriters,
+  type PptxGraphicData,
+  type PptxGraphicFrameWriter,
+  type PptxGroupFrameWriter,
+  writtenXml,
+} from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
 import { customSlidePlaceholders, designLayoutXml, designMasterXml, designPlaceholders, inheritDesign } from "./masters.ts";
 import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
@@ -252,12 +258,14 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     const writer = groupWriters.get(binding.extension);
     if (writer)
       return writer.dataVersion === binding.dataVersion
-        ? writingElement(group, () =>
-            writer.write(
+        ? writingElement(group, () => {
+            const graphic = writer.write(
               group,
               writers.context(group, (type, target) => ctx.addRel(type, target), diagnostics),
-            ),
-          )
+            );
+            writtenXml(graphic.xml, true);
+            return graphic;
+          })
         : undefined;
     if (standardGroup?.extension === binding.extension && standardGroup.dataVersion === binding.dataVersion)
       return writingElement(group, () =>
@@ -283,7 +291,8 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
             },
           );
           for (const { part, path } of targets)
-            pkg.addPart(`ppt/${path}`, part.contentType, result.parts[part.key], part.usesDrawing ? drawing.rels : []);
+            pkg.addPart(`ppt/${path}`, part.contentType, writtenXml(result.parts[part.key], false), part.usesDrawing ? drawing.rels : []);
+          writtenXml(result.graphic.xml, true);
           return result.graphic;
         }),
       );

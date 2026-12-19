@@ -35,7 +35,7 @@ import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
 import { type GuidScope, PAGE_NUMBER_EXT, PAGE_NUMBER_NS, scopedGuid } from "./page-numbering.ts";
 import { SP_TREE_ROOT } from "./templates.ts";
-import { attrs, escapeText, PML_NS, XML_DECL } from "./xml.ts";
+import { attrs, escapeText, PML_NS, XML_DECL, xmlError } from "./xml.ts";
 
 function inferGuidScope(path: (string | number)[]): { scope: GuidScope; index: number } {
   const index = typeof path[1] === "number" && Number.isInteger(path[1]) && path[1] >= 0 ? path[1] : 0;
@@ -200,7 +200,17 @@ export class ElementWriters {
       imageRel: (id: string) => ctx.imageRel(id),
       linkRel: (url: string) => ctx.linkRel(url),
     };
-    return writingElement(el, () => writer(el, context)) ?? standard();
+    const written = writingElement(el, () => writer(el, context));
+    if (written === undefined) return standard();
+    const error = xmlError(written, true);
+    if (!error) return written;
+    ctx.diagnostics.push({
+      severity: "warning",
+      code: "invalid-element-xml",
+      message: `Exported the standard XML of the element ${el.id} because its writer returned XML that is not well-formed: ${error}`,
+      path,
+    });
+    return standard();
   }
 }
 const defaultElementWriters = new ElementWriters([]);
