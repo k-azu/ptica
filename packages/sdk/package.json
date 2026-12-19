@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./render": "./src/render.ts"
   },
   "files": [
     "dist"
@@ -12,6 +13,7 @@
   "license": "MIT",
   "dependencies": {
     "@ptica/core": "workspace:*",
+    "@ptica/document": "workspace:*",
     "@ptica/ooxml": "workspace:*",
     "@ptica/renderer": "workspace:*"
   },
@@ -23,6 +25,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./render": {
+        "types": "./dist/render.d.ts",
+        "default": "./dist/render.js"
       }
     }
   }

@@ -8,13 +8,21 @@ import {
   renderSlide as renderBasic,
 } from "@ptica/renderer";
 import { prepareCustomAssetSelection as prepareSelection } from "@ptica/renderer/adapter";
+import type { RenderExtension } from "@ptica/sdk/render";
 import type { Deck, Slide } from "./app-api.ts";
 import { validateDeck } from "./app-api.ts";
+import { officeExtension } from "./index.ts";
 
 /** The renderers of the elements that the Office extension adds, for officeExtension in a host that renders slides. */
 export function createOfficeRenderers(): CustomRendererRegistry {
   return CustomRendererRegistry.combine(chartRenderers);
 }
+/** The Office extension for createRenderSdk: officeExtension with the renderers of charts and the text of SmartArt. */
+export const officeRenderExtension = {
+  ...officeExtension,
+  renderers: createOfficeRenderers(),
+  diagramTextIds: smartArtTextIds,
+} satisfies RenderExtension;
 /**
  * The options with which the functions of this entry and officeCanvasOptions draw Office documents without an SDK.
  * They add the chart renderers when the given ones have none, so these functions draw charts on their own. An SDK

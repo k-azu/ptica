@@ -2,9 +2,10 @@ import { createEmptyDeck, createFrame, createShape, createSlide, type Editor, ty
 import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import type { Deck as OfficeDeck } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
+import { createOfficeRenderers, officeRenderExtension } from "@ptica/extension-office/renderer";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, expectTypeOf, it } from "vitest";
 
 // The type checks of this file run with `pnpm typecheck`: hosts get the forms of their documents from the SDK, without
@@ -30,13 +31,12 @@ it("gives the drawing form of the registered extensions and the stored form of e
   expectTypeOf(office.createEditor).toBeCallableWith(office.drawingDocument(createEmptyDeck()));
 });
 
-it("checks each extension as a SlideExtension", () => {
-  // @ts-expect-error A misspelled key is a type error. At run time it is ignored, and the SDK has no renderers.
-  const misspelled = createSlideSdk({ ...officeExtension, renderer: createOfficeRenderers() });
-  expect(misspelled.customRenderers.get(CHART_ID)).toBeUndefined();
-  expectTypeOf(
-    createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }).drawingDocument,
-  ).returns.toEqualTypeOf<OfficeDeck>();
+it("checks each extension as the extension of its layer", () => {
+  // @ts-expect-error The SDK without a DOM takes no renderers. They go to createRenderSdk.
+  expect(createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() })).not.toHaveProperty("customRenderers");
+  // @ts-expect-error A misspelled key is a type error. At run time the SDK finds no renderer for charts.
+  expect(() => createRenderSdk({ ...officeExtension, renderer: createOfficeRenderers() })).toThrow(`custom element ${CHART_ID}@`);
+  expectTypeOf(createRenderSdk(officeRenderExtension).drawingDocument).returns.toEqualTypeOf<OfficeDeck>();
 });
 
 it("resolves the stored form to the drawing form and stores it back", () => {

@@ -1,16 +1,15 @@
 // @vitest-environment happy-dom
 import { SlideCanvas } from "@ptica/canvas";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/core";
-import { officeExtension } from "@ptica/extension-office";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import { createSlide as createDrawingSlide, createFreeform } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 
 it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイティブPPTXに反映する", async () => {
-  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+  const sdk = createRenderSdk(officeRenderExtension),
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("star", "rect", createFrame(100000, 100000, 2000000, 1600000))]));
   const editor = sdk.createEditor(deck);
@@ -59,7 +58,7 @@ it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイ
 });
 
 it("拡張が作成した自由曲線を空のCanvasに挿入し、保存用スロットのままスライドを複製・Undoする", () => {
-  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+  const sdk = createRenderSdk(officeRenderExtension),
     editor = sdk.createEditor(createEmptyDeck());
   const canvas = new SlideCanvas(document.createElement("div"), { editor, ...officeCanvasOptions, writeClipboard: async () => {} });
   const curve = createFreeform("curve", [
@@ -90,7 +89,7 @@ it("拡張が作成した自由曲線を空のCanvasに挿入し、保存用ス�
 });
 
 it("図形と背景の描画属性を順に変更し、提案・確定・Undoで正本の拡張データを保つ", () => {
-  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+  const sdk = createRenderSdk(officeRenderExtension),
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("star", "rect", createFrame(0, 0, 3000000, 2000000))]));
   const editor = sdk.createEditor(deck);
@@ -129,7 +128,7 @@ it("図形と背景の描画属性を順に変更し、提案・確定・Undoで
 });
 
 it("調整ツールを追加しないCanvasでもSDKの星形を描画し、保存用の正本を取り出せる", async () => {
-  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+  const sdk = createRenderSdk(officeRenderExtension),
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("shape", "rect", createFrame(0, 0, 1800000, 1200000))]));
   const editor = sdk.createEditor(deck);

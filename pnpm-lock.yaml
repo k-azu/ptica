@@ -619,6 +619,9 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../core
+      '@ptica/document':
+        specifier: workspace:*
+        version: link:../document
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml

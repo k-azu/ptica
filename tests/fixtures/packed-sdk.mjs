@@ -19,6 +19,7 @@ import { DocumentSession, hostToolDefinitions } from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
 import { exportPptx, importPptx } from "@ptica/ooxml";
 import { createSlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 
 // The Office model re-exports the application API of the core through another subpath of the packed core.
 assert.equal(typeof insertOfficeText, "function");
@@ -34,6 +35,7 @@ for (const value of [
   barChartExtension,
   smartArtExtension,
   vegaLiteExtension,
+  createRenderSdk,
 ])
   assert.ok(value);
 
@@ -65,8 +67,9 @@ assert.equal(imported.deck.slides.length, 1);
 assert.deepEqual(slideText(imported.deck), ["Reviewed", "Human edit"]);
 
 // Verify packed .ptica save/load and MCP host tools against the packed SDK.
-const saved = saveDocument(editor.deck, {});
-const loaded = loadDocument(saved);
+const saved = sdk.saveDocument(editor.deck, {});
+const loaded = sdk.loadDocument(saved);
 assert.equal(loaded.deck.slides.length, 1);
+assert.deepEqual(loadDocument(saveDocument(editor.deck, {})).deck, loaded.deck);
 const session = new DocumentSession(sdk, loaded.deck, async () => true);
 assert.ok(hostToolDefinitions(session.tools).tools.length > 0);

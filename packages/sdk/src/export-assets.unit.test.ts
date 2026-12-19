@@ -3,6 +3,7 @@ import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { createSlideSdk } from "./index.ts";
+import { createRenderSdk } from "./render.ts";
 
 const PNG_1X1 = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73,
@@ -69,4 +70,12 @@ it("writes a custom element that it cannot draw as unsupported, with a warning, 
   const slide = strFromU8(unzipSync(result.data)["ppt/slides/slide1.xml"]!);
   expect(slide).toContain('name="Chart"');
   expect(slide).toContain("test.widget");
+});
+
+it("draws such an element on the page in a host that renders, and reports one that no renderer draws", async () => {
+  await expect(createRenderSdk().exportPptx(widgetDeck())).rejects.toThrow("No renderer for the custom element: chart");
+});
+
+it("refuses the extension of a host that renders when a custom element of it has no renderer", () => {
+  expect(() => createRenderSdk({ id: "test.widget", model: widgetModel })).toThrow("No renderer for the custom element test.widget@1");
 });
