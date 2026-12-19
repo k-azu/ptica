@@ -1,5 +1,5 @@
 import type { JsonValue } from "@ptica/core";
-import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { type EditorUiCustomElement, PropertyFields } from "@ptica/editor-ui";
 import { isDeeplyFrozen } from "./frozen.ts";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
@@ -28,7 +28,7 @@ function specText(spec: VegaLiteData["spec"]): string {
  * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
  * 状態は見出しの短い表示（配置中・操作中）で、補足はツールチップと読み上げで示す。
  */
-export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = (host, element, canvas, tabs) => {
+export const vegaLiteProperties: EditorUiCustomElement["properties"] = (host, element, { canvas }, tabs) => {
   const doc = host.ownerDocument;
   const chartTab = tabs?.chart ?? host,
     dataTab = tabs?.data ?? host;
@@ -68,7 +68,7 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
   // グラフ: 操作モードの切り替えと、表示状態の保存・復元。
   const operate = new PropertyFields(chartTab, "操作");
   operate.parent.setAttribute("aria-label", "Vega-Liteグラフの操作");
-  const heading = operate.parent.querySelector("h3")!;
+  const heading = operate.heading!;
   heading.classList.add("pg-section-head");
   const badge = doc.createElement("span");
   badge.className = "pg-extension-mode";
@@ -145,13 +145,14 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
     : [];
   if (params.length) {
     const initial = new PropertyFields(dataTab, "パラメーターの初期値");
-    describe(initial.parent.querySelector("h3")!, "再表示したときの値を直接編集します。値はJSON形式です");
+    describe(initial.heading!, "再表示したときの値を直接編集します。値はJSON形式です");
     for (const param of params) {
-      const field = initial.input(`param:${String(param.name)}`, String(param.name), JSON.stringify(param.value ?? null));
-      // 適用前の入力を、共通プロパティのchange再描画で失わないようにする。
-      field.dataset.pendingApply = "true";
+      // The button applies the value, so a change keeps the panel and the typed value.
+      const field = initial.input(`param:${String(param.name)}`, String(param.name), JSON.stringify(param.value ?? null), "text", {
+        wide: true,
+        rebuildOnChange: false,
+      });
       field.setAttribute("aria-label", `保存するパラメーター ${param.name}`);
-      field.closest("label")!.classList.add("pg-field-wide");
       const error = alert(initial.parent);
       button(initial.parent, `${param.name}の初期値を適用`, () => {
         try {
@@ -166,15 +167,16 @@ export const vegaLiteProperties: NonNullable<EditorUiExtension["properties"]> = 
     }
   }
   const advanced = new PropertyFields(dataTab, "仕様（JSON）");
-  const input = doc.createElement("textarea");
+  // The button applies the spec, so a change keeps the panel and the typed spec. The section heading names the field.
+  const input = advanced.textarea("spec", "Vega-Lite仕様JSON", specText(spec), {
+    rows: 14,
+    wide: true,
+    caption: "",
+    rebuildOnChange: false,
+  });
   input.className = "pg-chart-data";
-  input.setAttribute("aria-label", "Vega-Lite仕様JSON");
   describe(input, "データ・見た目・操作の定義を編集します。「仕様を適用」でグラフ全体を更新します");
-  input.dataset.pendingApply = "true";
-  input.rows = 14;
   input.spellcheck = false;
-  input.value = specText(spec);
-  advanced.parent.append(input);
   const error = alert(advanced.parent);
   button(
     advanced.parent,

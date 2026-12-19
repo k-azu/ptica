@@ -41,7 +41,7 @@ import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
-import type { EditorUiExtension } from "./extensions.ts";
+import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -147,8 +147,9 @@ export class StandardEditor {
   protected _shell!: EditorShell;
   protected _shapeMenu!: HTMLElement;
   private _shapeGalleryReady = false;
-  /** UI拡張が足したツールバーのメニュー。文書を入れ替えたら出すかどうかを決め直す。 */
-  private _toolbarMenus: { details: HTMLElement; available?: (canvas: SlideCanvas) => boolean }[] = [];
+  /** The insert buttons and menus that UI extensions add to the toolbar. Replacing the document decides again which to show. */
+  private _toolbarItems: { node: HTMLElement; available?: (ui: EditorUiContext) => boolean }[] = [];
+  private readonly _ui: EditorUiContext;
   protected _slideImport!: SlideImport;
   protected _openSlideLayout?: (index: number) => void;
   protected _openLayoutChange?: () => void;
@@ -224,24 +225,27 @@ export class StandardEditor {
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
     if (previous.drawingProfile !== next.drawingProfile || previous.extensions !== next.extensions) this._resetShapeMenu();
-    for (const menu of this._toolbarMenus) menu.details.hidden = !(menu.available?.(this.canvas) ?? true);
+    this._showToolbarItems();
     if (!options.preserveView) this._title?.reset();
   }
 
+  private _showToolbarItems(): void {
+    for (const item of this._toolbarItems) item.node.hidden = !(item.available?.(this._ui) ?? true);
+  }
   private _resetShapeMenu(): void {
     const shapeMenu = this._shapeMenu;
     shapeMenu.replaceChildren();
     this._shapeGalleryReady = false;
     for (const extension of this._options.uiExtensions ?? [])
       for (const item of extension.shapeMenu ?? [])
-        if (item.available?.(this.canvas) ?? true) this._button(shapeMenu, item.label, item.title ?? "", () => item.run(this.canvas));
+        if (item.available?.(this._ui) ?? true) this._button(shapeMenu, item.label, item.title ?? "", () => item.run(this._ui));
   }
   private _initializeShapeGallery(): void {
     if (this._shapeGalleryReady) return;
     // 描画ツールを検索・矢印キーの巡回に含めず、標準図形だけを別の領域へ生成する。
     const gallery = this._el("div", "");
     this._shapeMenu.append(gallery);
-    const extra = (this._options.uiExtensions ?? []).flatMap((extension) => extension.geometries?.(this.canvas) ?? []);
+    const extra = (this._options.uiExtensions ?? []).flatMap((extension) => extension.geometries?.(this._ui) ?? []);
     shapeGallery(gallery, (geometry) => this.canvas.insertBasic(geometry), extra);
     this._shapeGalleryReady = true;
   }
@@ -433,6 +437,11 @@ export class StandardEditor {
               return typeof options.contextMenu === "function" ? options.contextMenu(own) : own;
             },
     });
+    this._ui = {
+      canvas: this.canvas,
+      edit: (run, label) => this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run()), { label }),
+      selectTab: (id, tab) => this._format.selectElementTab(id, tab),
+    };
     this.canvas.subscribe((change) => this._canvasChanged(change));
     this._doc.addEventListener("keydown", this._onKeyDown);
     this._doc.addEventListener("copy", this._onSlideCopy);
@@ -464,8 +473,12 @@ export class StandardEditor {
     for (const extension of options.uiExtensions ?? []) {
       if (extensionIds.has(extension.id)) throw new Error(`Duplicate UI extension ID: ${extension.id}`);
       extensionIds.add(extension.id);
-      if (extension.insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
-        this._button(toolbar, extension.label, "", () => extension.insert!(this.canvas));
+      const insert = extension.insert;
+      if (insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
+        this._toolbarItems.push({
+          node: this._button(toolbar, insert.label, insert.title ?? "", () => insert.run(this._ui)),
+          ...(insert.available && { available: insert.available }),
+        });
     }
     const mainMenu = shell.menu(shell.header, "メインメニュー", "menu", true);
     shell.header.prepend(mainMenu.parentElement!);
@@ -488,13 +501,12 @@ export class StandardEditor {
     const toolbarMenus = (options.uiExtensions ?? []).flatMap((extension) =>
       (extension.toolbarMenus ?? []).map((menu) => {
         const host = shell.menu(toolbar, menu.label, menu.icon);
-        menu.render(host, this.canvas);
-        const details = host.parentElement!;
-        details.hidden = !(menu.available?.(this.canvas) ?? true);
-        return { details, ...(menu.available && { available: menu.available }) };
+        menu.render(host, this._ui);
+        return { node: host.parentElement!, ...(menu.available && { available: menu.available }) };
       }),
     );
-    this._toolbarMenus = toolbarMenus;
+    this._toolbarItems.push(...toolbarMenus);
+    this._showToolbarItems();
     const exportMenu = shell.menu(shell.actions, "書き出す", "download");
     if (options.designMode) {
       fileMenu.hidden = true;
@@ -643,6 +655,7 @@ export class StandardEditor {
       propertyEditing: () => propertyEditing(root),
       renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
+      ui: this._ui,
     });
     // 範囲の階層が対象の名前を示すので、パネルの見出しは出さない。
     shell.context.hidden = true;
@@ -734,7 +747,7 @@ export class StandardEditor {
     const textTool = [...toolbar.children].find((n) => n.getAttribute("aria-label") === "テキストを挿入");
     if (textTool) toolbar.prepend(textTool);
     // UI拡張のメニューはツールバーの末尾に置く。
-    for (const menu of toolbarMenus) toolbar.append(menu.details);
+    for (const menu of toolbarMenus) toolbar.append(menu.node);
     const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表を開始");
     presentButton?.classList.add("pg-primary");
     shell.header.append(shell.history, shell.actions);

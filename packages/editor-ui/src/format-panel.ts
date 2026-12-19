@@ -59,7 +59,7 @@ import {
 } from "./inspector-parts.ts";
 import { documentPageNumberingFields, slidePageNumberFields } from "./page-numbering.ts";
 import { decoratePropertyControls, propertyNumber } from "./property-controls.ts";
-import { PropertyFields } from "./property-fields.ts";
+import { keepsPanel, PropertyFields } from "./property-fields.ts";
 import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import {
   DEFAULT_BACKGROUND,
@@ -107,6 +107,7 @@ export interface FormatPanelHost {
   propertyEditing(): boolean;
   renderBubble(): void;
   openLayoutChange(): void;
+  readonly ui: EditorUiContext;
 }
 
 /** 標準UIの書式パネル。判断はCoreの関数に任せ、ここは欄の組み立てだけを行う。公開しない。 */
@@ -152,11 +153,7 @@ export class FormatPanel {
   }
   /** UI拡張へ渡す編集の口。 */
   private _uiContext(): EditorUiContext {
-    return {
-      canvas: this.canvas,
-      edit: (run, label) => this._editDrawing(run, label),
-      selectTab: (id, tab) => this._selectElementTab(id, tab),
-    };
+    return this._host.ui;
   }
   private _executeDrawing(operations: Operation[], label: string, mergeKey?: string) {
     return this.canvas.execute(this.canvas.editor.storeDrawingOperations(operations), label, mergeKey);
@@ -286,9 +283,9 @@ export class FormatPanel {
     container.addEventListener(
       "change",
       (event) => {
-        // 値を別の適用ボタンで反映する欄（UI拡張のJSONなど）は、確定前の入力を描き直しで失わないようにする。
-        // 変更の処理の中で自分で描き直す欄（data-renders-panel）は、ここで描き直しを重ねない。
-        if ((event.target as Element | null)?.closest?.("[data-pending-apply], [data-renders-panel]")) return;
+        // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
+        // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
+        if (keepsPanel(event.target)) return;
         this._propertyEvent = true;
         const focused = this._doc.activeElement;
         this._propertyFocus =
@@ -483,7 +480,7 @@ export class FormatPanel {
                   custom:
                     selected.type === "custom"
                       ? (this._options.uiExtensions?.find(
-                          (extension) => extension.id === selected.extension && extension.version === selected.dataVersion,
+                          (extension) => extension.id === selected.extension && extension.customElement?.version === selected.dataVersion,
                         )?.label ?? "独自要素")
                       : "独自要素",
                 }[selected.type])
@@ -745,10 +742,16 @@ export class FormatPanel {
     // Custom elements render into the tabs declared by their UI extension (defaulting to the style tab).
     const extension =
       el?.type === "custom"
-        ? this._options.uiExtensions?.find((extension) => extension.id === el.extension && extension.version === el.dataVersion)
+        ? this._options.uiExtensions?.find(
+            (extension) => extension.id === el.extension && extension.customElement?.version === el.dataVersion,
+          )
         : undefined;
     const extensionTabs: readonly InspectorTab[] =
-      el?.type === "custom" ? (extension?.propertyTabs?.length ? extension.propertyTabs : [{ id: "style", label: "スタイル" }]) : [];
+      el?.type === "custom"
+        ? extension?.customElement?.tabs?.length
+          ? extension.customElement.tabs
+          : [{ id: "style", label: "スタイル" }]
+        : [];
     if (el?.type === "custom" && !panel) tabs.push(...extensionTabs);
     else if ((el && (panel?.style || extensionSections.some(({ tab }) => tab.id === "style")) && styled) || commonStyle)
       tabs.push({ id: "style", label: "スタイル" });
@@ -763,7 +766,8 @@ export class FormatPanel {
     if (el?.type === "custom" && !panel) {
       const hosts = Object.fromEntries(extensionTabs.map((tab) => [tab.id, panels[tab.id]!]));
       this._disposeExtensionProperties =
-        this._safeExtension(() => extension?.properties?.(hosts[extensionTabs[0]!.id]!, el, this.canvas, hosts), undefined) || undefined;
+        this._safeExtension(() => extension?.customElement?.properties(hosts[extensionTabs[0]!.id]!, el, ui, hosts), undefined) ||
+        undefined;
     } else if (panels.style) {
       if (el) {
         for (const { tab, render } of extensionSections)
@@ -791,7 +795,7 @@ export class FormatPanel {
   }
 
   /** 明示的なパネル移動では、描き直しの後も移動先からキーボード操作を続けられるようにする。 */
-  private _selectElementTab(id: string, tab: string): void {
+  selectElementTab(id: string, tab: string): void {
     this._inspectorTab = tab;
     this.canvas.select([id]);
     this._doc.defaultView!.requestAnimationFrame(() => {
@@ -1227,10 +1231,10 @@ export class FormatPanel {
         "書式を編集する階層",
         body.paragraphs.map((p, i) => [String(i), `第${p.level + 1}レベル`]),
         String(this.canvas.text.designLevel(target.elementId)),
+        { rebuildOnChange: false },
       );
       // 変更の処理の中で描き直すので、書式パネル全体の変更の監視（watchChanges）による次のフレームの描き直しを重ねない。
       // 重ねると、階層を選んだ直後に別の欄へ入力している途中で欄が作り直され、入力が元の値に書き足される。
-      level.dataset.rendersPanel = "";
       level.onchange = () => {
         this.canvas.text.setDesignLevel(target.elementId, Number(level.value));
         level.blur();

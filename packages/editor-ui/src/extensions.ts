@@ -4,85 +4,85 @@ import type { Operation, PresetGeometry, SlideElement } from "@ptica/core/app-ap
 import type { IconName } from "./editor-shell.ts";
 import type { InspectorTab } from "./inspector-parts.ts";
 
-/** 書式パネルの欄から編集するための口。操作は描画用の文書（canvas.editor.drawingDeck()）を基準に作る。 */
+/** What every hook of a UI extension receives. Operations are made against the drawing form (canvas.editor.drawingDeck()). */
 export interface EditorUiContext {
   readonly canvas: SlideCanvas;
-  /** 描画用の文書で作った操作を保存用へ戻し、1つのUndo単位で適用する。 */
+  /** Store operations made against the drawing form and apply them as one undo step. */
   edit(run: () => Operation[], label: string): void;
-  /** 要素を選び、書式パネルの指定したタブを開く。 */
+  /** Select an element and open a tab of the format panel. */
   selectTab(elementId: string, tab: string): void;
 }
 
-/** 基本要素（図形・画像・表・グループ）の書式パネルに足す欄。 */
+/** Sections or a tab that a UI extension adds to the format panel of basic elements (shapes, images, tables, groups). */
 export interface EditorUiElementTab {
-  /** 組み込みのタブ（style・text・arrange）と同じ id なら、そのタブの先頭に節を足す。別の id ならタブを足す。 */
+  /** A built-in tab ID (style, text, arrange) adds sections to that tab: before the built-in ones in style, after them in text and arrange. Another ID adds a tab. */
   tab: InspectorTab;
   when(element: SlideElement): boolean;
   render(host: HTMLElement, element: SlideElement, ui: EditorUiContext): void;
 }
 
-/** グループの中の要素など、親によって書式パネルの出し方を変える指定。 */
+/** How the format panel shows an element whose parent decides part of it, such as an item of a SmartArt group. */
 export interface EditorUiElementScope {
-  /** タブの前に置く部品（親へ戻るボタンなど）。 */
+  /** Parts placed before the tabs, such as a button back to the parent. */
   header?(host: HTMLElement, ui: EditorUiContext): void;
-  /** スタイルのタブを出さない（親が書式を決める項目など）。 */
+  /** Hide the style tab, for an item whose parent decides its format. */
   hideStyle?: boolean;
-  /** 配置のタブを出さない（親のレイアウトが配置を決める項目など）。 */
+  /** Hide the arrange tab, for an item whose parent's layout places it. */
   hideArrange?: boolean;
 }
 
-/** 図形メニューの項目（作図モード・図解の挿入など）。 */
+/** An action in a menu or the toolbar. */
 export interface EditorUiMenuItem {
   label: string;
   title?: string;
-  /** 文書のモデルが対応するときだけ出す。省略時は常に出す。 */
-  available?(canvas: SlideCanvas): boolean;
-  run(canvas: SlideCanvas): void;
+  /** Show the item only when this returns true. The editor asks when it opens and after each document replacement. */
+  available?(ui: EditorUiContext): boolean;
+  run(ui: EditorUiContext): void;
 }
 
-/** ツールバーに足すメニュー。 */
 export interface EditorUiToolbarMenu {
   label: string;
   icon: IconName;
-  available?(canvas: SlideCanvas): boolean;
-  render(host: HTMLElement, canvas: SlideCanvas): void;
+  available?(ui: EditorUiContext): boolean;
+  render(host: HTMLElement, ui: EditorUiContext): void;
+}
+
+/** The format panel of the custom elements of one extension. */
+export interface EditorUiCustomElement {
+  /** The data version that the panel edits. The SDK must register the element at this version. */
+  version: number;
+  /** The tabs of the panel. The editor adds the common arrange tab after them. Default: one style tab. */
+  tabs?: readonly InspectorTab[];
+  /** Fill the tabs. host is the first tab. Return a function to release what the panel holds. */
+  properties(
+    host: HTMLElement,
+    element: CustomElement,
+    ui: EditorUiContext,
+    tabs: Readonly<Record<string, HTMLElement>>,
+  ): (() => void) | undefined;
 }
 
 /**
- * 利用側の設定UI。正本の変更はCanvasのCommand/Operation APIへ渡す。
- * 参考実装（StandardEditor）の組み込みのOffice向けUI（editor-ui/office）も、この口だけで登録する。
+ * A part of the standard UI. An extension's ./ui entry carries its parts in its bundle for createEditorSdk, and the
+ * parts edit the document only through the canvas.
  */
 export interface EditorUiExtension {
+  /** Unique among the editor's UI extensions. With customElement, the ID of the element's extension. */
   id: string;
-  version: number;
   label: string;
-  insert?: (canvas: SlideCanvas) => void;
-  /**
-   * 書式パネルに出すタブ。省略時は「スタイル」の1つ。StandardEditorはこの後ろに共通の「配置」を加える。
-   * idは `style`・`text`・`data` など、組み込みの要素と揃えると利用者が開いていたタブを保てる。
-   */
-  propertyTabs?: readonly InspectorTab[];
-  /**
-   * 設定欄を描く。hostは先頭のタブ、tabsは propertyTabs の各タブの中身を入れる要素。
-   * 見た目は書式パネルの他の節と揃えるため、PropertyFields（節・欄）と detailsBlock（節の中の詳細）を使う。
-   * 欄の値を別の「適用」ボタンで反映する場合は、欄に data-pending-apply を付ける（変更のたびの描き直しで入力を失わない）。
-   */
-  properties?: (
-    host: HTMLElement,
-    element: CustomElement,
-    canvas: SlideCanvas,
-    tabs: Readonly<Record<string, HTMLElement>>,
-  ) => (() => void) | undefined;
-  /** 基本要素の書式パネルに足すタブ・節。 */
+  customElement?: EditorUiCustomElement;
+  /** A toolbar button that inserts the extension's content. */
+  insert?: EditorUiMenuItem;
+  /** Sections or tabs in the format panel of basic elements. */
   elementTabs?: readonly EditorUiElementTab[];
-  /** 要素の親（SmartArtのグループなど）によって書式パネルの出し方を変える。対象外なら undefined。 */
+  /** Change how the format panel shows an element by its parent, or undefined when the extension does not. */
   elementScope?(element: SlideElement, parent: SlideElement | undefined): EditorUiElementScope | undefined;
-  /** 範囲の階層に出す要素の名前（例: SmartArt）。対象外なら undefined。独自要素は label を使う。 */
+  /** The name of an element in the scope bar, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
-  /** 図形メニューに足す項目。 */
+  /** Items of the shape menu, such as a drawing tool or a diagram to insert. */
   shapeMenu?: readonly EditorUiMenuItem[];
-  /** 図形一覧に、基本の形状（BASIC_GEOMETRIES）に加えて出す形状。 */
-  geometries?(canvas: SlideCanvas): readonly PresetGeometry[];
-  /** ツールバーに足すメニュー。 */
+  /** The geometries that the shape gallery offers besides the basic ones. */
+  geometries?(ui: EditorUiContext): readonly PresetGeometry[];
+  /** Menus at the end of the toolbar. */
   toolbarMenus?: readonly EditorUiToolbarMenu[];
 }

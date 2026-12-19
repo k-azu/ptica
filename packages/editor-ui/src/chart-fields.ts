@@ -1,4 +1,4 @@
-import { applyColorEdit, type Deck, resolveColor } from "@ptica/core/engine";
+import type { Deck } from "@ptica/core/app-api";
 import {
   AXIS_CHART_KINDS,
   type ChartData,
@@ -8,8 +8,7 @@ import {
   chartSeriesLabels,
 } from "@ptica/drawingml/chart";
 import type { ChartElement } from "@ptica/extension-chart";
-import { colorEdit, enableColorAlpha } from "./color-picker.ts";
-import { detailsBlock, PropertyFields } from "./property-fields.ts";
+import { detailsBlock, PropertyFields } from "./index.ts";
 
 export const CHART_KIND_OPTIONS = [
   ["bar", "棒"],
@@ -167,7 +166,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     note.className = "pg-field-help";
     note.textContent = "番号は保存とPowerPointへの書き出しに使います。スタイル番号による外観はプレビューに反映されません。";
     styleBody.append(note);
-    fields.input("styleEnabled", "スタイル番号を指定", !!chart.style, "checkbox").closest("label")!.classList.add("pg-field-wide");
+    fields.input("styleEnabled", "スタイル番号を指定", !!chart.style, "checkbox", { wide: true });
     const settings = parent.ownerDocument.createElement("div");
     settings.className = "pg-details-body pg-details-group";
     settings.hidden = !chart.style;
@@ -177,10 +176,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
       legacy.min = "1";
       legacy.max = "48";
       legacy.step = "1";
-      fields
-        .input("styleModernEnabled", "拡張スタイルを使う", chart.style?.modern !== undefined, "checkbox")
-        .closest("label")!
-        .classList.add("pg-field-wide");
+      fields.input("styleModernEnabled", "拡張スタイルを使う", chart.style?.modern !== undefined, "checkbox", { wide: true });
       if (chart.style?.modern !== undefined) {
         const modern = fields.input("styleModern", "拡張番号 (101〜148)", chart.style.modern, "number");
         modern.min = "101";
@@ -209,10 +205,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
         ],
         chart.bubbleSizeRepresents ?? "area",
       );
-      fields
-        .input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox")
-        .closest("label")!
-        .classList.add("pg-field-wide");
+      fields.input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox", { wide: true });
     });
   }
   fields.within(detailsBlock(fields.parent, "データラベル"), () => {
@@ -221,10 +214,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     fields.input("labelCategory", chart.kind === "scatter" || bubble ? "X値を表示" : "項目名を表示", !!labels?.category, "checkbox");
     if (bubble) fields.input("labelBubbleSize", "大きさを表示", !!labels?.bubbleSize, "checkbox");
     fields.input("labelSeriesName", "系列名を表示", !!labels?.seriesName, "checkbox");
-    fields
-      .input("labelLegendKey", "ラベルに凡例マーカーを表示", !!labels?.legendKey, "checkbox")
-      .closest("label")!
-      .classList.add("pg-field-wide");
+    fields.input("labelLegendKey", "ラベルに凡例マーカーを表示", !!labels?.legendKey, "checkbox", { wide: true });
     fields.input("labelSeparator", "ラベルの区切り", labels?.separator ?? ", ");
     if (circular) fields.input("labelPercent", "割合を表示", !!labels?.percent, "checkbox");
     if (labels) {
@@ -261,7 +251,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
           series.bubbleInvertIfNegative === undefined ? "auto" : String(series.bubbleInvertIfNegative),
         );
       }
-      enableColorAlpha(fields.input(`series${i}`, `${name}の色`, `#${resolveColor(series.color, deck.theme)}`, "color"), series.color);
+      fields.color(`series${i}`, `${name}の色`, series.color, deck.theme);
       if (axis) {
         fields.select(`seriesKind${i}`, `${name}の種類`, SERIES_KIND_OPTIONS, series.kind ?? "");
         fields.input(`secondary${i}`, `${name}を第2軸に表示`, !!series.secondaryAxis, "checkbox");
@@ -442,8 +432,8 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
         const value = fields.value(`bubbleInvert${i}`);
         s = value === "auto" ? rest : { ...rest, bubbleInvertIfNegative: value === "true" };
       }
-      const edit = colorEdit(event, fields.fields.get(`series${i}`) as HTMLInputElement);
-      if (edit && edit.kind !== "none") s = { ...s, color: applyColorEdit(s.color, edit) };
+      const color = fields.changedColor(`series${i}`, event, s.color);
+      if (color) s = { ...s, color };
       if (fields.dirty.has(`seriesKind${i}`)) {
         const { kind: _, ...rest } = s;
         const value = fields.value(`seriesKind${i}`);

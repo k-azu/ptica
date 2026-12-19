@@ -1,24 +1,15 @@
 // 参考実装のOffice向けUI。StandardEditor の組み込みではなく、利用者と同じ EditorUiExtension の口から登録する。
 // ホストは uiExtensions に officeUi を渡す。登録しない StandardEditor は基本要素だけのUIになる。
-import type { SlideCanvas } from "@ptica/canvas";
-import { themedDeck } from "@ptica/core/app-api";
+import { createFrame, PRESET_NAMES, themedDeck } from "@ptica/core/app-api";
 import { type ChartData, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { addChart, CHART_ID, type ChartElement } from "@ptica/extension-chart";
-import { createFrame, type Operation } from "@ptica/extension-office/model";
 import { createVennDiagram, readSmartArt, SMART_ART_ID } from "@ptica/extension-smartart";
 import { CHART_KIND_OPTIONS, chartFields, chartWithData } from "./chart-fields.ts";
-import type { EditorUiExtension } from "./extensions.ts";
 import { drawFreeform } from "./freeform-drawing.ts";
-import { PropertyFields } from "./property-fields.ts";
-import { SHAPE_CATALOG } from "./shape-gallery.ts";
+import { type EditorUiContext, type EditorUiExtension, PropertyFields } from "./index.ts";
 import { smartArtFields } from "./smartart-fields.ts";
 
-/** 描画用の文書で作った操作を保存用へ戻して適用する。 */
-function editDrawing(canvas: SlideCanvas, run: () => Operation[], label: string) {
-  canvas.editStructure(() => canvas.editor.storeDrawingOperations(run()), { label });
-}
-
-function chartData(parent: HTMLElement, el: ChartElement, canvas: SlideCanvas): void {
+function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
   const doc = parent.ownerDocument;
   const fields = new PropertyFields(parent, "データ");
   const input = doc.createElement("textarea");
@@ -48,14 +39,10 @@ function chartData(parent: HTMLElement, el: ChartElement, canvas: SlideCanvas): 
     } else escaped = false;
   });
   input.addEventListener("change", () =>
-    editDrawing(
-      canvas,
-      () => {
-        const chart = chartWithData(el.data, chartFromTsv(input.value, el.data.kind, el.data.title));
-        return [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }];
-      },
-      "グラフの更新",
-    ),
+    ui.edit(() => {
+      const chart = chartWithData(el.data, chartFromTsv(input.value, el.data.kind, el.data.title));
+      return [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }];
+    }, "グラフの更新"),
   );
   fields.parent.append(input, help);
 }
@@ -63,26 +50,27 @@ function chartData(parent: HTMLElement, el: ChartElement, canvas: SlideCanvas): 
 /** ネイティブグラフ（extension-chart）の挿入メニューと、スタイル・データの欄。 */
 export const chartUi: EditorUiExtension = {
   id: CHART_ID,
-  version: 1,
   label: "グラフ",
-  propertyTabs: [
-    { id: "style", label: "スタイル" },
-    { id: "data", label: "データ" },
-  ],
-  properties(host, element, canvas, tabs) {
-    const el = element as ChartElement;
-    chartFields(host, el, themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId), (chart) =>
-      editDrawing(canvas, () => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
-    );
-    if (tabs.data) chartData(tabs.data, el, canvas);
-    return undefined;
+  customElement: {
+    version: 1,
+    tabs: [
+      { id: "style", label: "スタイル" },
+      { id: "data", label: "データ" },
+    ],
+    properties(host, element, ui, tabs) {
+      const el = element as ChartElement;
+      chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (chart) =>
+        ui.edit(() => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
+      );
+      if (tabs.data) chartData(tabs.data, el, ui);
+    },
   },
   toolbarMenus: [
     {
       label: "グラフ",
       icon: "chart",
-      available: (canvas) => !!canvas.editor.extensions.definition(CHART_ID),
-      render(host, canvas) {
+      available: ({ canvas }) => !!canvas.editor.extensions.definition(CHART_ID),
+      render(host, { canvas }) {
         const fields = new PropertyFields(host);
         fields.select(
           "chart",
@@ -115,7 +103,6 @@ export const chartUi: EditorUiExtension = {
 /** SmartArt の挿入と、項目（データ）の欄。項目の図形は SmartArt の定義が書式と配置を決める。 */
 export const smartArtUi: EditorUiExtension = {
   id: SMART_ART_ID,
-  version: 1,
   label: "SmartArt",
   elementLabel: (element) => (element.type === "group" && readSmartArt(element) ? "SmartArt" : undefined),
   elementTabs: [
@@ -156,8 +143,8 @@ export const smartArtUi: EditorUiExtension = {
     {
       label: "SmartArtのベン図を挿入",
       title: "3項目のベン図を挿入し、データ欄で項目と書式を編集します",
-      available: (canvas) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
-      run(canvas) {
+      available: ({ canvas }) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
+      run({ canvas }) {
         const { cx, cy } = canvas.editor.deck.slideSize;
         const size = Math.round(Math.min(cx, cy) * 0.8);
         canvas.insertElement(
@@ -175,17 +162,16 @@ export const smartArtUi: EditorUiExtension = {
 /** 自由曲線の作図と頂点の編集、Officeのプリセット図形。文書のモデルがOfficeの描画に対応するときだけ出す。 */
 export const officeShapesUi: EditorUiExtension = {
   id: "ptica.office.shapes",
-  version: 1,
   label: "Officeの図形",
   shapeMenu: [
     {
       label: "自由曲線を描く",
       title: "クリックで点、ドラッグで曲線。Enterで確定、Escで取消",
-      available: (canvas) => canvas.editor.drawingProfile === "office",
-      run: (canvas) => canvas.startDrawing(drawFreeform, "自由曲線を作成中 · クリックで点、ドラッグで曲線 · Enterで確定、Escで取消"),
+      available: ({ canvas }) => canvas.editor.drawingProfile === "office",
+      run: ({ canvas }) => canvas.startDrawing(drawFreeform, "自由曲線を作成中 · クリックで点、ドラッグで曲線 · Enterで確定、Escで取消"),
     },
   ],
-  geometries: (canvas) => (canvas.editor.drawingProfile === "office" ? SHAPE_CATALOG.map((item) => item.geometry) : []),
+  geometries: ({ canvas }) => (canvas.editor.drawingProfile === "office" ? PRESET_NAMES : []),
   elementTabs: [
     {
       tab: { id: "style", label: "スタイル" },

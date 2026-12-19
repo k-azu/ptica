@@ -4,8 +4,6 @@ import { vegaLiteProperties, vegaLitePropertyTabs } from "./properties.ts";
 
 export const vegaLiteUi: EditorUiExtension = {
   id: VEGA_LITE_ID,
-  version: 1,
   label: "Vega-Liteグラフ",
-  propertyTabs: vegaLitePropertyTabs,
-  properties: vegaLiteProperties,
+  customElement: { version: 1, tabs: vegaLitePropertyTabs, properties: vegaLiteProperties },
 };

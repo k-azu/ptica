@@ -313,11 +313,13 @@
   ],
   "@ptica/editor-ui": [
     "EditorUiContext",
+    "EditorUiCustomElement",
     "EditorUiElementScope",
     "EditorUiElementTab",
     "EditorUiExtension",
     "EditorUiMenuItem",
     "EditorUiToolbarMenu",
+    "FieldOptions",
     "InspectorIssue",
     "InspectorIssues",
     "InspectorScope",
@@ -326,9 +328,11 @@
     "InspectorTab",
     "InspectorTabs",
     "PropertyFields",
+    "PropertyIconName",
     "StandardEditor",
     "StandardEditorOptions",
-    "detailsBlock"
+    "detailsBlock",
+    "propertyIcon"
   ],
   "@ptica/example-kpi": ["KPI_ID", "KpiData", "createKpi", "createKpiExtensions", "kpiExtension", "kpiJsonExporter"],
   "@ptica/example-text-card": ["TEXT_CARD_ID", "createTextCard", "createTextCardExtensions", "textCardExtension", "textCardRects"],

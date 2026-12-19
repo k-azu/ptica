@@ -1,4 +1,7 @@
 import type { FontChoiceOptions } from "@ptica/canvas";
+import { type Color, resolveColor, type Theme } from "@ptica/core/app-api";
+import { applyColorEdit } from "@ptica/core/engine";
+import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { fontPicker } from "./font-picker.ts";
 import { linePicker } from "./line-picker.ts";
 import { decoratePropertyInput, propertyNumber } from "./property-controls.ts";
@@ -21,14 +24,30 @@ export function detailsBlock(parent: HTMLElement, summary: string): HTMLElement 
   return body;
 }
 
+export interface FieldOptions {
+  /** Span the whole row of the section. */
+  wide?: boolean;
+  /** false: a change of the field leaves the panel as it is, for a value that a button applies or a field that rebuilds the panel itself. */
+  rebuildOnChange?: boolean;
+  /** The visible text, when it is shorter than the label. The label stays the accessible name and the tooltip. */
+  caption?: string;
+}
+const keepPanel = new WeakSet<EventTarget>();
+/** Whether a change event of target leaves the format panel as it is. */
+export function keepsPanel(target: EventTarget | null): boolean {
+  return !!target && keepPanel.has(target);
+}
+
 /** プロパティの値と変更済み項目を保持し、部分変更だけを文書へ渡す。 */
 export class PropertyFields {
   readonly dirty = new Set<string>();
-  readonly fields = new Map<string, HTMLInputElement | HTMLSelectElement>();
+  readonly fields = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
   readonly parent: HTMLElement;
   /** 欄を追加する先。details() の後はその中に追加する。 */
   #target: HTMLElement;
   private readonly fonts: FontChoiceOptions;
+  /** The heading of the section, when it has a title. */
+  readonly heading: HTMLHeadingElement | undefined;
   constructor(parent: HTMLElement, title?: string, fonts: FontChoiceOptions = {}) {
     this.fonts = fonts;
     this.parent = parent.ownerDocument.createElement("section");
@@ -37,7 +56,8 @@ export class PropertyFields {
       const heading = parent.ownerDocument.createElement("h3");
       heading.textContent = title;
       this.parent.append(heading);
-    }
+      this.heading = heading;
+    } else this.heading = undefined;
     parent.append(this.parent);
     this.#target = this.parent;
   }
@@ -56,16 +76,22 @@ export class PropertyFields {
       this.#target = previous;
     }
   }
-  input(key: string, label: string, value: string | number | boolean, type = "text"): HTMLInputElement {
+  input(key: string, label: string, value: string | number | boolean, type = "text", options: FieldOptions = {}): HTMLInputElement {
     const node = this.parent.ownerDocument.createElement("input");
     node.type = type;
     node.value = String(value);
     if (type === "checkbox") node.checked = Boolean(value);
     if (type === "number") node.step = "any";
-    this.add(key, label, node);
+    this.add(key, label, node, options);
     return node;
   }
-  select(key: string, label: string, options: readonly (readonly [string, string])[], value: string): HTMLSelectElement {
+  select(
+    key: string,
+    label: string,
+    options: readonly (readonly [string, string])[],
+    value: string,
+    fieldOptions: FieldOptions = {},
+  ): HTMLSelectElement {
     const node = this.parent.ownerDocument.createElement("select");
     for (const [v, text] of options) {
       const option = node.ownerDocument.createElement("option");
@@ -74,8 +100,26 @@ export class PropertyFields {
       node.append(option);
     }
     node.value = value;
-    this.add(key, label, node);
+    this.add(key, label, node, fieldOptions);
     return node;
+  }
+  textarea(key: string, label: string, value: string, options: FieldOptions & { rows?: number } = {}): HTMLTextAreaElement {
+    const node = this.parent.ownerDocument.createElement("textarea");
+    node.value = value;
+    if (options.rows) node.rows = options.rows;
+    this.add(key, label, node, options);
+    return node;
+  }
+  /** A color field that opens the editor's color panel (theme colors, recent colors, opacity). */
+  color(key: string, label: string, color: Color, theme: Theme): HTMLInputElement {
+    const node = this.input(key, label, `#${resolveColor(color, theme)}`, "color");
+    enableColorAlpha(node, color);
+    return node;
+  }
+  /** The color after a change event of the color field key, or undefined when the event did not change it. */
+  changedColor(key: string, event: Event | undefined, previous: Color): Color | undefined {
+    const edit = colorEdit(event, this.fields.get(key) as HTMLInputElement);
+    return edit && edit.kind !== "none" ? applyColorEdit(previous, edit) : undefined;
   }
   line(key: "dash" | "headEnd" | "tailEnd", label: string, options: readonly (readonly [string, string])[], value: string): void {
     linePicker(this.select(key, label, options, value), key);
@@ -85,11 +129,19 @@ export class PropertyFields {
     this.add(key, label, node);
     return node;
   }
-  private add(key: string, label: string, node: HTMLInputElement | HTMLSelectElement): void {
+  private add(
+    key: string,
+    label: string,
+    node: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+    options: FieldOptions = {},
+  ): void {
     const wrap = node.ownerDocument.createElement("label");
-    wrap.textContent = label;
+    wrap.textContent = options.caption ?? label;
+    if (options.caption) wrap.title = label;
     wrap.className =
       node instanceof node.ownerDocument.defaultView!.HTMLInputElement && node.type === "checkbox" ? "pg-field pg-check" : "pg-field";
+    if (options.wide) wrap.classList.add("pg-field-wide");
+    if (options.rebuildOnChange === false) keepPanel.add(node);
     node.setAttribute("aria-label", label);
     node.addEventListener("input", () => this.dirty.add(key));
     node.addEventListener("change", () => this.dirty.add(key));
@@ -110,13 +162,14 @@ export class PropertyFields {
   checked(key: string): boolean {
     return (this.fields.get(key) as HTMLInputElement).checked;
   }
-  button(label: string, run: () => void): void {
+  button(label: string, run: () => void): HTMLButtonElement {
     const button = this.parent.ownerDocument.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.className = "pg-apply";
     button.onclick = run;
     this.#target.append(button);
+    return button;
   }
   onChange(run: (event: Event) => void): void {
     this.parent.addEventListener("change", (event) => {

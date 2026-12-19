@@ -1,7 +1,6 @@
-import { type Deck, type GroupElement, getTextBody, locateElement, type Operation, setPlainText } from "@ptica/core/engine";
+import { type Deck, type GroupElement, getTextBody, locateElement, type Operation, setPlainText } from "@ptica/core/app-api";
 import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode, readSmartArt } from "@ptica/extension-smartart";
-import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
-import { PropertyFields } from "./property-fields.ts";
+import { PropertyFields, type PropertyIconName, propertyIcon } from "./index.ts";
 
 /** データ点の編集。表示上の図形を手動で並べる操作とは別に、グラフの順序と自動配置を更新する。 */
 export function smartArtFields(
@@ -14,14 +13,12 @@ export function smartArtFields(
   const art = readSmartArt(group);
   if (!art) return;
   const doc = parent.ownerDocument;
-  const root = parent.closest(".pg-properties") ?? parent;
   const focusItem = (modelId?: string) => {
     doc.defaultView!.requestAnimationFrame(() => {
-      if (!root.isConnected) return;
       const current = locateElement(deck(), group.id)?.element;
       const target = modelId ?? (current?.type === "group" ? readSmartArt(current)?.nodes.at(-1)?.modelId : undefined);
       // 並び替えで番号が変わっても同じ項目を追う。別の図へ選択が移っていればフォーカスを奪わない。
-      [...root.querySelectorAll<HTMLTextAreaElement>("textarea[data-smart-art-node]")]
+      [...doc.querySelectorAll<HTMLTextAreaElement>("textarea[data-smart-art-node]")]
         .find((field) => field.dataset.smartArtNode === target && field.dataset.smartArtGroup === group.id)
         ?.focus();
     });
@@ -30,23 +27,16 @@ export function smartArtFields(
   const count = doc.createElement("span");
   count.className = "pg-field-help";
   count.textContent = `${art.nodes.length} / ${art.layout.maxChildren} 項目`;
-  const heading = header.parent.querySelector("h3")!;
+  const heading = header.heading!;
   heading.classList.add("pg-section-head");
   heading.append(count);
   for (const [i, node] of art.nodes.entries()) {
     const fields = new PropertyFields(parent, `項目${i + 1}`);
-    const label = doc.createElement("label");
-    label.className = "pg-field pg-field-wide";
-    label.textContent = "本文";
-    const input = doc.createElement("textarea");
-    input.rows = 3;
+    const body = getTextBody(deck(), node.textId);
+    const text = body.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "\n")).join("")).join("\n");
+    const input = fields.textarea("text", `SmartArtの項目${i + 1}`, text, { rows: 3, wide: true, caption: "本文" });
     input.dataset.smartArtNode = node.modelId;
     input.dataset.smartArtGroup = group.id;
-    input.setAttribute("aria-label", `SmartArtの項目${i + 1}`);
-    const body = getTextBody(deck(), node.textId);
-    input.value = body.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "\n")).join("")).join("\n");
-    label.append(input);
-    fields.parent.append(label);
     input.addEventListener("change", () => apply(() => setPlainText(deck(), node.textId, input.value), "SmartArtの本文を変更"));
     if (editStyle) {
       const styles = doc.createElement("div");
@@ -95,7 +85,7 @@ export function smartArtFields(
     fields.parent.append(actions);
   }
   const add = new PropertyFields(parent);
-  add.button("SmartArtの項目を追加", () => {
+  const addButton = add.button("SmartArtの項目を追加", () => {
     apply(() => {
       let number = 1;
       while (locateElement(deck(), `smartart-item-${number}-shape`) || locateElement(deck(), `smartart-item-${number}-text`)) number++;
@@ -103,5 +93,5 @@ export function smartArtFields(
     }, "SmartArtの項目を追加");
     focusItem();
   });
-  add.parent.querySelector("button")!.disabled = art.nodes.length >= art.layout.maxChildren;
+  addButton.disabled = art.nodes.length >= art.layout.maxChildren;
 }

@@ -14,7 +14,7 @@ import {
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it, vi } from "vitest";
-import { InspectorIssues, InspectorScopeBar, InspectorTabs } from "./index.ts";
+import { InspectorIssues, InspectorScopeBar, InspectorTabs, PropertyFields } from "./index.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor | undefined;
@@ -392,21 +392,19 @@ it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共�
     uiExtensions: [
       {
         id: "test.widget",
-        version: 1,
         label: "部品",
-        propertyTabs: [
-          { id: "main", label: "部品" },
-          { id: "data", label: "データ" },
-        ],
-        properties(host, _element, _canvas, tabs) {
-          received.push(...Object.keys(tabs));
-          expect(host).toBe(tabs.main);
-          tabs.data!.append(document.createTextNode("データの欄"));
-          const pending = document.createElement("textarea");
-          pending.setAttribute("aria-label", "適用前の入力");
-          pending.dataset.pendingApply = "true";
-          tabs.data!.append(pending);
-          return undefined;
+        customElement: {
+          version: 1,
+          tabs: [
+            { id: "main", label: "部品" },
+            { id: "data", label: "データ" },
+          ],
+          properties(host, _element, _ui, tabs) {
+            received.push(...Object.keys(tabs));
+            expect(host).toBe(tabs.main);
+            tabs.data!.append(document.createTextNode("データの欄"));
+            new PropertyFields(tabs.data!).textarea("pending", "適用前の入力", "", { rebuildOnChange: false });
+          },
         },
       },
     ],

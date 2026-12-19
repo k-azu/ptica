@@ -35,7 +35,6 @@ it("isolates throwing EditorUiExtension hooks and disposers without breaking sub
   let disposeCalls = 0;
   const brokenUi: EditorUiExtension = {
     id: "test:broken",
-    version: 1,
     label: "Broken",
     elementLabel() {
       throw new Error("elementLabel failed");
@@ -43,11 +42,14 @@ it("isolates throwing EditorUiExtension hooks and disposers without breaking sub
     elementScope() {
       throw new Error("elementScope failed");
     },
-    properties() {
-      return () => {
-        disposeCalls++;
-        throw new Error("disposer failed");
-      };
+    customElement: {
+      version: 1,
+      properties() {
+        return () => {
+          disposeCalls++;
+          throw new Error("disposer failed");
+        };
+      },
     },
   };
 
