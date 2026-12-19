@@ -385,8 +385,7 @@
     "hostToolDefinitions",
     "textMeasurement",
     "toolError",
-    "toolErrorBody",
-    "toolResultError"
+    "toolErrorBody"
   ],
   "@ptica/interaction": [
     "DragOptions",
@@ -404,6 +403,7 @@
     "ClosedProposalStatus",
     "Content",
     "DeckOutline",
+    "DeckToolError",
     "DeckTools",
     "DeckToolsOptions",
     "FitText",
@@ -425,6 +425,8 @@
     "SVG_ELEMENTS",
     "SvgPreparer",
     "ToolDefinition",
+    "ToolErrorBody",
+    "ToolOutcome",
     "ToolResult",
     "UpdateDesignContent",
     "createDeckTools",

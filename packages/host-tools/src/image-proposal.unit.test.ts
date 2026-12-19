@@ -1,9 +1,12 @@
 import { createEmptyDeck, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { imageProposalFrame, imageProposalInput } from "./image-proposal.ts";
+import { imageProposalFrame, ProposeImageInput } from "./image-proposal.ts";
+import { checkInput } from "./tool-input.ts";
+
+const imageProposalInput = (value: unknown) => checkInput(ProposeImageInput, value, "Invalid image proposal.");
 
 it("places an image in points or keeping its aspect ratio, and rejects invalid MCP arguments", () => {
-  const input = { baseVersion: 0, slideId: "s", path: "image.png" };
+  const input = { document: "file:///workspace/deck.ptica", baseVersion: 0, slideId: "s", path: "image.png" };
   expect(imageProposalInput(input)).toEqual(input);
   const cropped = { ...input, crop: { x: 10, y: 20, width: 300, height: 100 } };
   expect(imageProposalInput(cropped)).toEqual(cropped);

@@ -1,8 +1,8 @@
-// The published definition, input check and default placement of propose_image. It reads no files, so every host shares
-// it, including the headless page of the evaluation.
+// The published definition, which is also the input check, and the default placement of propose_image. It reads no
+// files, so every host shares it, including the headless page of the evaluation.
 import { createFrame, type Deck, type ImageAsset, points } from "@ptica/extension-office/model";
 import { type Static, Type } from "typebox";
-import { checkInput, publicSchema } from "./tool-input.ts";
+import { publicSchema } from "./tool-input.ts";
 
 const imageFields = {
   baseVersion: Type.Integer({ minimum: 0 }),
@@ -48,21 +48,14 @@ const imageFields = {
     ),
   ),
 };
-/** The request to insert an image, without the document. */
-const ImageProposal = Type.Object(imageFields, { additionalProperties: false });
-export type ImageProposalInput = Static<typeof ImageProposal>;
-
 export const ProposeImageInput = Type.Object({ document: Type.String(), ...imageFields }, { additionalProperties: false });
+export type ImageProposalInput = Static<typeof ProposeImageInput>;
 export const proposeImageTool = {
   name: "propose_image",
   description:
     "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
   inputSchema: publicSchema(ProposeImageInput),
 };
-
-export function imageProposalInput(value: unknown): ImageProposalInput {
-  return checkInput(ImageProposal, value, "Supply baseVersion, slideId, path, and valid image insertion options.");
-}
 
 export function imageProposalFrame(deck: Deck, image: Pick<ImageAsset, "pixelWidth" | "pixelHeight">, frame?: ImageProposalInput["frame"]) {
   if (frame) return createFrame(points(frame.x), points(frame.y), Math.max(1, points(frame.width)), Math.max(1, points(frame.height)));

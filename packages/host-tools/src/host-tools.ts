@@ -4,11 +4,11 @@
 // The host implements listing, rendering, measuring and importing images as HostWorkspace and HostDocument. This layer
 // uses no API of VS Code, of Node.js or of the DOM.
 import type { Deck, Editor, Operation, Proposal, SlideIssue } from "@ptica/extension-office/model";
-import { type DeckTools, type LayoutCommand, withEditSuggestions } from "@ptica/llm-tools";
+import { DeckToolError, type DeckTools, type LayoutCommand, type ToolOutcome, withEditSuggestions } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
 import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
-import { imageProposalFrame, imageProposalInput, ProposeImageInput, proposeImageTool } from "./image-proposal.ts";
-import { ToolError, toolError, toolResultError } from "./tool-error.ts";
+import { type ImageProposalInput, imageProposalFrame, ProposeImageInput, proposeImageTool } from "./image-proposal.ts";
+import { ToolError, toolError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
 import { uniqueId } from "./unique-id.ts";
 import { layoutDeck, viewDeck } from "./view-data.ts";
@@ -54,18 +54,18 @@ export interface HostWorkspace {
 export type McpToolDefinition = { name: string; description: string; inputSchema: Record<string, unknown> };
 
 const DocumentUri = Type.String({ description: "Document URI from list_documents" });
-const SlideView = (render: boolean) =>
-  Type.Object(
-    {
-      document: DocumentUri,
-      slideId: Type.Optional(Type.String()),
-      slideIds: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: MAX_BATCH_SLIDES, uniqueItems: true })),
-      proposalId: Type.Optional(Type.String()),
-      version: Type.Optional(Type.Integer({ minimum: 0, description: "Expected document version returned by read_deck or propose_edits" })),
-      ...(render ? { width: Type.Optional(Type.Integer({ minimum: 64, maximum: 2048 })) } : {}),
-    },
-    { additionalProperties: false },
-  );
+const slideView = {
+  document: DocumentUri,
+  slideId: Type.Optional(Type.String()),
+  slideIds: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: MAX_BATCH_SLIDES, uniqueItems: true })),
+  proposalId: Type.Optional(Type.String()),
+  version: Type.Optional(Type.Integer({ minimum: 0, description: "Expected document version returned by read_deck or propose_edits" })),
+};
+const InspectSlideInput = Type.Object(slideView, { additionalProperties: false });
+const RenderSlideInput = Type.Object(
+  { ...slideView, width: Type.Optional(Type.Integer({ minimum: 64, maximum: 2048 })) },
+  { additionalProperties: false },
+);
 const viewDescription = (render: boolean) =>
   `${
     render
@@ -125,18 +125,19 @@ const HOST_TOOLS = {
   },
   inspect_slide: {
     description: viewDescription(false),
-    input: SlideView(false),
+    input: InspectSlideInput,
     message: "Use slideId for one slide or slideIds for distinct slide IDs. See diagnostics for the input location.",
   },
   render_slide: {
     description: viewDescription(true),
-    input: SlideView(true),
+    input: RenderSlideInput,
     message:
       "Use slideId for one slide or slideIds for distinct slide IDs. Render width must be 64–2048. See diagnostics for the input location.",
   },
 } satisfies Record<string, { description: string; input: TSchema; message: string }>;
-type HostToolName = keyof typeof HOST_TOOLS;
-const isHostTool = (name: string): name is HostToolName => Object.hasOwn(HOST_TOOLS, name);
+/** The input of a host's tool, checked against the schema that it publishes. */
+const hostInput = <T extends TSchema>(tool: { input: T; message: string }, args: unknown) =>
+  checkInput(tool.input, args ?? {}, tool.message);
 
 export function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefinition[] } {
   return {
@@ -160,35 +161,62 @@ export function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefin
 
 const invalid = (message: string) => toolError("invalid-input", message);
 
+/** The error that the MCP layer throws for a call that a tool of llm-tools refused, with the same body. */
+const hostError = ({ body }: DeckToolError) => new ToolError(body);
+
+/** The value of a call that succeeded. A failed call throws its error. */
+function resultOf(outcome: ToolOutcome): unknown {
+  if (!outcome.ok) throw hostError(outcome.error);
+  return outcome.value;
+}
+
 /** Calls a tool. Errors are thrown as ToolError ({error, code, ...}). */
 export async function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
-  if (name === "get_edit_schema") {
-    const result = workspace.reference.execute(name, args);
-    if (result.isError) throw toolResultError(result.content);
-    return JSON.parse(result.content);
+  if (name === "get_edit_schema") return resultOf(workspace.reference.run(name, args));
+  // The host's tools are checked against the schema that they publish, before the document is looked up. llm-tools
+  // checks the arguments of its own operations.
+  if (name === "list_documents") {
+    hostInput(HOST_TOOLS[name], args);
+    return workspace.listDocuments();
   }
-  // The host's tools are checked against the schema that they publish. llm-tools checks the arguments of its own operations.
-  if (isHostTool(name)) checkInput(HOST_TOOLS[name].input, args ?? {}, HOST_TOOLS[name].message);
-  if (name === "list_documents") return workspace.listDocuments();
   if (name === "create_document") {
-    const input = args as Static<(typeof HOST_TOOLS)["create_document"]["input"]>;
+    const input = hostInput(HOST_TOOLS[name], args);
     return workspace.createDocument({
       path: input.path,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       template: input.template ?? "standard",
     });
   }
-  if (name === "open_document") return workspace.openDocument((args as { document: string }).document);
+  if (name === "open_document") return workspace.openDocument(hostInput(HOST_TOOLS[name], args).document);
+  if (name === "list_fonts") {
+    const input = hostInput(HOST_TOOLS[name], args);
+    return inDocument(workspace, input, (host) => host.listFonts(input.families));
+  }
+  if (name === "render_slide" || name === "inspect_slide") {
+    const input = hostInput(HOST_TOOLS[name], args);
+    return inDocument(workspace, input, (host) => viewSlides(host, name, input));
+  }
+  if (name === "propose_image") {
+    const input = hostInput(HOST_TOOLS[name], args);
+    return inDocument(workspace, input, (host) => propose(host, { image: input }));
+  }
   if (!args || typeof args !== "object" || !("document" in args) || typeof args.document !== "string")
     throw invalid("Specify the target document.");
-  const host = await workspace.document(args.document);
-  const { document: _, ...input } = args as Record<string, unknown>;
+  const { document, ...input } = args as Record<string, unknown> & { document: string };
+  return inDocument(workspace, { document, proposalId: input.proposalId }, (host) => propose(host, { name, input }));
+}
+
+/** Runs a call on the open document. A proposal that the document lacks may belong to another one, which the error names. */
+async function inDocument<T>(
+  workspace: HostWorkspace,
+  { document, proposalId }: { document: string; proposalId?: unknown },
+  run: (host: HostDocument) => Promise<T>,
+): Promise<T> {
+  const host = await workspace.document(document);
   try {
-    if (name === "list_fonts") return await host.listFonts((input as { families?: string[] }).families);
-    if (name === "render_slide" || name === "inspect_slide") return await viewSlides(host, name, input);
-    return await propose(host, name, input);
+    return await run(host);
   } catch (error) {
-    throw otherDocumentProposal(workspace, args.document, input.proposalId, error);
+    throw otherDocumentProposal(workspace, document, proposalId, error);
   }
 }
 
@@ -203,16 +231,14 @@ function otherDocumentProposal(workspace: HostWorkspace, document: string, propo
   });
 }
 
-const proposalError = (host: HostDocument, id: string) => toolResultError(host.tools.proposalError(id).content);
-
-async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_slide", input: Record<string, unknown>) {
-  const params = slideViewInput(input as SlideViewParams);
+async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_slide", input: SlideViewParams) {
+  const params = slideViewInput(input);
   const { editor, tools } = host;
   let deck = editor.deck;
   // With a partial revision, the target is the replacing proposal; when the user approved first, it is the document right
   // after the approval. Whichever comes first, the AI checks the same content by proposal ID.
   const target = params.proposalId === undefined ? undefined : tools.proposalTarget(params.proposalId);
-  if (target && "isError" in target) throw toolResultError(target.content);
+  if (target instanceof DeckToolError) throw hostError(target);
   const proposalId = target?.proposalId;
   const version = target?.status === "accepted" ? target.version : editor.version;
   if (params.version !== undefined && params.version !== version)
@@ -229,7 +255,7 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   } else {
     if (proposalId !== undefined) {
       const proposal = await host.prepareProposal(proposalId);
-      if (!proposal.preview || proposal.version !== editor.version) throw proposalError(host, proposalId);
+      if (!proposal.preview || proposal.version !== editor.version) throw hostError(tools.proposalError(proposalId));
       deck = proposal.preview;
     }
     if (editor.version !== version) throw toolError("stale-measurement", "The document changed during measurement. Request it again.");
@@ -270,8 +296,8 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   return { ...meta, slides: results.map(({ version: _, ...rest }) => rest) };
 }
 
-/** The input of render_slide and inspect_slide, already checked by the schema. slideId asks for one slide (the original form of result); slideIds, or neither, for several. */
-type SlideViewParams = { slideId?: string; slideIds?: string[]; proposalId?: string; version?: number; width?: number };
+/** The input of render_slide and inspect_slide. slideId asks for one slide (the original form of result); slideIds, or neither, for several. */
+type SlideViewParams = Static<typeof RenderSlideInput>;
 function slideViewInput(params: SlideViewParams) {
   // "At most one of the two" would make the schema hard to read, so it is checked here.
   if (params.slideId !== undefined && params.slideIds !== undefined) throw invalid("Specify either slideId or slideIds.");
@@ -288,25 +314,28 @@ function slideViewInput(params: SlideViewParams) {
 function proposalDeck(host: HostDocument, proposalId: string | undefined): Deck {
   if (proposalId === undefined) return host.editor.deck;
   const preview = host.proposal(proposalId).preview;
-  if (!preview) throw proposalError(host, proposalId);
+  if (!preview) throw hostError(host.tools.proposalError(proposalId));
   return preview;
 }
 
-async function propose(host: HostDocument, toolName: string, args: Record<string, unknown>) {
-  let name = toolName;
-  let input: unknown = args;
+/**
+ * Runs a tool of llm-tools as the AI called it, or propose_image, whose checked input the host turns into propose_edits.
+ */
+async function propose(host: HostDocument, call: { name: string; input: Record<string, unknown> } | { image: ImageProposalInput }) {
+  const name = "image" in call ? "propose_edits" : call.name;
+  let input: unknown = "image" in call ? undefined : call.input;
   const staged: string[] = [];
   const release = () => {
     for (const id of staged) host.releaseImage(id);
   };
   let importedImage: { assetId: string; elementId: string } | undefined;
-  let value: { proposalId: string } & Record<string, unknown>;
+  let value: unknown;
   // Importing an image by path adds its registration edit at the start, and propose_image builds all of its edits. Error
   // positions are mapped back to the edits that the AI sent, and an error in an edit that the host added names that edit.
   let hostEdits: { count: number; name?: (index: number) => string } = { count: 0 };
   try {
-    if (name === "propose_image") {
-      const params = imageProposalInput(input);
+    if ("image" in call) {
+      const params = call.image;
       if (params.baseVersion !== host.editor.version)
         throw toolError("stale-base", "The document changed. Read the latest version with read_deck.", { version: host.editor.version });
       const deck = proposalDeck(host, params.proposalId);
@@ -356,7 +385,6 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
       // The AI sent no edits, so an error in the built edits is reported as the registration or the placement, not by number.
       const assetEdits = vector ? 2 : 1;
       hostEdits = { count: assetEdits + 1, name: (index) => (index < assetEdits ? "Register image" : "Place image") };
-      name = "propose_edits";
     }
     // Image paths are imported here, and the import, placement and deletion form one proposal (no intermediate state to approve).
     if (name === "propose_edits" && input && typeof input === "object" && Array.isArray((input as { edits?: unknown }).edits)) {
@@ -381,7 +409,7 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
         input = { ...request, edits };
       }
     }
-    const result = await host.tools.executeAsync(
+    const outcome = await host.tools.runAsync(
       name,
       input,
       async (deck, command) => {
@@ -398,19 +426,17 @@ async function propose(host: HostDocument, toolName: string, args: Record<string
       },
       (id) => host.prepareProposal(id),
     );
-    if (result.isError) {
-      const error = toolResultError(result.content);
-      throw new ToolError(originalEditPositions(error.body, hostEdits.count, hostEdits.name));
-    }
-    value = JSON.parse(result.content);
+    if (!outcome.ok) throw new ToolError(originalEditPositions(outcome.error.body, hostEdits.count, hostEdits.name));
+    value = outcome.value;
   } catch (error) {
     release();
     throw error;
   }
   // The proposal exists, so the imported images are kept even if notifying the screen fails.
-  if (name === "propose_edits" || name === "propose_extension") {
+  const proposalId = (value as { proposalId?: unknown }).proposalId;
+  if ((name === "propose_edits" || name === "propose_extension") && typeof proposalId === "string") {
     const replaced = (input as { proposalId?: unknown } | null)?.proposalId;
-    await host.proposed(value.proposalId, typeof replaced === "string" ? replaced : undefined);
+    await host.proposed(proposalId, typeof replaced === "string" ? replaced : undefined);
   }
-  return importedImage ? { ...value, ...importedImage } : value;
+  return importedImage ? { ...(value as object), ...importedImage } : value;
 }

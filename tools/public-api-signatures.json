@@ -543,8 +543,7 @@
     "export declare const toolError: (code: string, error: string, details?: Record<string, unknown>)=> ToolError",
     "export declare class ToolError extends Error",
     "export declare function toolErrorBody(error: unknown): ToolErrorBody",
-    "export type ToolErrorBody = { error: string; code: string }& Record<string, unknown>",
-    "export declare function toolResultError(content: string): ToolError"
+    "export type ToolErrorBody = { error: string; code: string }& Record<string, unknown>"
   ],
   "@ptica/interaction": [
     "export declare function createHandles(doc: Document, element: ImageElement | TableElement | ShapeElement | GroupElement | CustomElement, scale: number, crop?: boolean, zoom?: number, vertices?: boolean, adjustments?: ShapeAdjustments): HTMLElement",
@@ -565,7 +564,8 @@
     "export declare function createHostDeckTools(editor: Editor, options?: DeckToolsOptions): HostDeckTools",
     "export declare function createProposalSession<D extends Deck = Deck>(options?: ProposalSessionOptions<D>): ProposalSession<D>",
     "export interface DeckOutline { metadata?: Deck[\"metadata\"]; version: number; slideSize: { width: number; height: number }; pageNumbering?: Deck[\"pageNumbering\"]; headerFooter?: Deck[\"headerFooter\"]; defaultMasterLayoutId?: string; sections?: Deck[\"sections\"]; fonts: Deck[\"theme\"][\"fonts\"]; assets: Pick<Deck[\"assets\"][number], \"id\" | \"mimeType\" | \"pixelWidth\" | \"pixelHeight\">[]; designs?: { masters: { id: string; name: string; theme: Deck[\"theme\"] }[]; layouts: { id: string; name: string; masterId: string }[] }; themes: ThemeSummary[]; slides: { masterLayoutId?: string; hidden?: boolean; id: string; index: number; theme: string; elements: ElementSummary[] }[] }",
-    "export interface DeckTools { readonly definitions: ReturnType<typeof toolDefinitions>; execute(name: string, input: unknown): ToolResult; executeAsync(name: string, input: unknown, resolveLayout: LayoutResolver, resolveProposal?: (id: string)=> Promise<Proposal>): Promise<ToolResult>; pending(): PendingProposal[]; proposal(id: string): Proposal; accept(id: string): AcceptResult; reject(id: string): void; proposalStatus(id: string): ProposalStatus; proposalError(id: string): ToolResult; latestProposal(id: string): string; proposalTarget(id: string): ProposalTarget | ToolResult }",
+    "export declare class DeckToolError extends Error",
+    "export interface DeckTools { readonly definitions: ReturnType<typeof toolDefinitions>; execute(name: string, input: unknown): ToolResult; executeAsync(name: string, input: unknown, resolveLayout: LayoutResolver, resolveProposal?: (id: string)=> Promise<Proposal>): Promise<ToolResult>; run(name: string, input: unknown): ToolOutcome; runAsync(name: string, input: unknown, resolveLayout: LayoutResolver, resolveProposal?: (id: string)=> Promise<Proposal>): Promise<ToolOutcome>; pending(): PendingProposal[]; proposal(id: string): Proposal; accept(id: string): AcceptResult; reject(id: string): void; proposalStatus(id: string): ProposalStatus; proposalError(id: string): DeckToolError; latestProposal(id: string): string; proposalTarget(id: string): ProposalTarget | DeckToolError }",
     "export interface DeckToolsOptions { measureText?: (deck: Deck, body: TextBody, width: number)=> TextExtent; onProposal?: (pending: PendingProposal)=> void; onProposalClosed?: (id: string, status: ClosedProposalStatus)=> void; snapshotLimit?: number; fonts?: FontCheckOptions; prepareSvg?: SvgPreparer; acceptAsset?: (asset: ImageAsset)=> boolean; proposalId?: ()=> string }",
     "export declare function expandDesignCommand(deck: Deck, command: DesignCommand, extensions?: ExtensionRegistry, prepareSvg?: SvgPreparer): Operation[]",
     "export declare function expandLayout(deck: Deck, command: LayoutCommand, measure?: TextMeasurer, extensions?: ExtensionRegistry, model?: import(\"@ptica/core/validation\").ModelValidation, prepareSvg?: SvgPreparer): Operation[]",
@@ -591,6 +591,8 @@
     "export type SvgPreparer =(svg: string, elementId: string)=> { vector: ImageAsset; raster: ImageAsset }",
     "export interface ToolDefinition { name: string; description: string; input_schema: Record<string, unknown> }",
     "export declare function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[]",
+    "export type ToolErrorBody = { error: string; code: string }& Record<string, unknown>",
+    "export type ToolOutcome = { ok: true; value: unknown }| { ok: false; error: DeckToolError }",
     "export interface ToolResult { content: string; isError: boolean }",
     "export declare const UpdateDesignContent: TypeBox schema 8857dea193ec",
     "export declare function withEditSuggestions(deck: Deck, slideId: string, issues: readonly SlideIssue[]): IssueWithEdits[]"

@@ -10,6 +10,7 @@ export {
   type ProposalView,
 } from "./proposal-session.ts";
 export { type DeckOutline, outline } from "./read-view.ts";
+export { DeckToolError, type ToolErrorBody } from "./tool-error.ts";
 export type { LayoutResolver } from "./tools.ts";
 export {
   type AcceptResult,
@@ -23,5 +24,6 @@ export {
   type ProposalAcceptance,
   type ProposalStatus,
   type ProposalTarget,
+  type ToolOutcome,
   type ToolResult,
 } from "./tools.ts";
