@@ -58,7 +58,7 @@ it("配置中は保存・復元を無効にし、操作モードを一つのボ�
   expect(button("グラフの操作を終了").getAttribute("aria-pressed")).toBe("true");
   expect(button("現在の状態を保存").disabled).toBe(false);
   // 説明は画面に置かず、ボタンのツールチップと読み上げに持たせる。
-  expect(button("グラフの操作を終了").title).toContain("Leaving this view discards unsaved changes");
+  expect(button("グラフの操作を終了").title).toBe("グラフ内を直接操作できます。終了すると未保存の変更は戻ります");
   expect(host.querySelector(".pg-field-help")).toBeNull();
   button("グラフの操作を終了").click();
   expect(canvas.state.mode).toEqual({ kind: "select" });
@@ -109,6 +109,9 @@ it("仕様の入力エラーは文書を変えず、修正したJSONを適用で
   input.value = "{";
   button("仕様を適用").click();
   expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(host.querySelector('[role="alert"]:not([hidden])')!.textContent).toBe(
+    "JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。",
+  );
   expect(input.value).toBe("{");
   expect(data()).toEqual(before);
   const next = { ...sampleVegaLiteSpec, title: "更新したグラフ" };
@@ -125,6 +128,13 @@ it("初期値は名前を表示し、JSON値の直接編集を適用する", () 
   input.value = "35";
   button("minimumの初期値を適用").click();
   expect(data()).toMatchObject({ spec: { params: [{ name: "minimum", value: 35 }] } });
+  // A command the canvas refuses tells why on the status line, and the panel points there.
+  vi.spyOn(canvas, "executeCommand").mockReturnValue(false);
+  input.value = "40";
+  button("minimumの初期値を適用").click();
+  expect(host.querySelector('[role="alert"]:not([hidden])')!.textContent).toBe(
+    "初期値を更新できませんでした。画面下のメッセージを確認してください。",
+  );
 });
 
 it("builds the panel again without writing out an unchanged specification", () => {
