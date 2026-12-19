@@ -75,8 +75,13 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
   // none, it reports a change of content, which keeps the document unsaved in VS Code until a save or a revert. Each time
   // VS Code comes to show a document as saved, its tab changes, so the extension compares a moment after a change of the
   // tab. It does not compare after an edit, where a VS Code that is slow to take the edit in would still show the tab as
-  // saved.
+  // saved, and an edit drops a comparison that is due for the same reason. Taking an edit in leaves VS Code showing the
+  // document as unsaved, or changes its tab, which the extension compares after.
   const checks = new Map<SlideDocument, ReturnType<typeof setTimeout>>();
+  const cancelCheck = (document: SlideDocument) => {
+    clearTimeout(checks.get(document));
+    checks.delete(document);
+  };
   // VS Code shows a document as saved as soon as its revert starts.
   const reverting = new Set<SlideDocument>();
   // Another custom editor, such as a hex editor, can show the same file in a tab of its own.
@@ -132,7 +137,10 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       const model = host.createModel(document);
       document.onEdit = (edit, merged) => {
         // An edit that joined the last one is in VS Code's undo stack already, and its redo returns to the latest version.
-        if (!merged) changes.fire({ document, ...edit });
+        if (!merged) {
+          cancelCheck(document);
+          changes.fire({ document, ...edit });
+        }
         host.postFileState(model);
         model.autoSave?.changed();
       };
@@ -146,8 +154,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       document.onChangedOnDisk = watch.changed;
       document.onDispose = () => {
         watch.dispose();
-        clearTimeout(checks.get(document));
-        checks.delete(document);
+        cancelCheck(document);
         model.autoSave?.dispose();
         if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
         // The edits kept for a rename that failed go with the document. After a rename, they wait for the new path.
