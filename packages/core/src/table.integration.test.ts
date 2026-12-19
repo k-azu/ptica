@@ -186,13 +186,16 @@ describe("表のモデルと操作", () => {
   });
   it("不完全な格子・重複・枠の寸法・回転・最後の行列の削除を拒否する", () => {
     const { editor, table } = setup(1, 1);
-    for (const props of [
-      { cells: [] },
-      { cells: [...table().cells, { ...table().cells[0]!, id: "other" }] },
-      { frame: { ...table().frame, cx: 3 } },
-      { frame: { ...table().frame, rot: 60000 } },
-    ]) {
-      expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "t", props }] }).ok).toBe(false);
+    for (const [props, code] of [
+      [{ cells: [] }, "invalid-operation"],
+      [{ cells: [...table().cells, { ...table().cells[0]!, id: "other" }] }, "invalid-table-grid"],
+      [{ frame: { ...table().frame, cx: 3 } }, "invalid-table-size"],
+      [{ frame: { ...table().frame, rot: 60000 } }, "invalid-table-transform"],
+    ] satisfies [Extract<Operation, { type: "setElementProps" }>["props"], string][]) {
+      expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "t", props }] })).toMatchObject({
+        ok: false,
+        errors: [{ code }],
+      });
     }
     for (const axis of ["row", "column"] as const)
       expect(() => changeTableAxis(editor.deck, "t", axis, 0, "delete")).toThrow(expect.objectContaining({ code: "invalid-range" }));
@@ -336,7 +339,7 @@ describe("行・列の安定ID", () => {
       });
       expect(editor.transact({ operations: edit(editor) }).ok).toBe(true);
       const before = editor.deck;
-      expect(editor.accept(p).ok).toBe(false);
+      expect(editor.accept(p)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
       expect(editor.deck).toBe(before);
     }
   });
@@ -395,8 +398,13 @@ it("追加セルIDの過不足・重複・既存IDとの衝突を原子的に拒
   const op = changeTableAxis(editor.deck, "t", "row", 1, "insert")[0]!;
   if (op.type !== "insertTableAxis") throw new Error("操作の種類が異なります");
   const before = editor.deck;
-  for (const cellIds of [op.cellIds.slice(1), [...op.cellIds, "extra"], op.cellIds.map(() => "same"), ["t", ...op.cellIds.slice(1)]]) {
-    expect(editor.transact({ operations: [{ ...op, cellIds }] }).ok).toBe(false);
+  for (const [cellIds, codes] of [
+    [op.cellIds.slice(1), ["invalid-cell-ids"]],
+    [[...op.cellIds, "extra"], ["invalid-cell-ids"]],
+    [op.cellIds.map(() => "same"), ["duplicate-id", "duplicate-id"]],
+    [["t", ...op.cellIds.slice(1)], ["duplicate-id"]],
+  ] satisfies [string[], string[]][]) {
+    expect(editor.transact({ operations: [{ ...op, cellIds }] })).toMatchObject({ ok: false, errors: codes.map((code) => ({ code })) });
     expect(editor.deck).toBe(before);
     expect(editor.version).toBe(0);
     expect(editor.canUndo).toBe(false);

@@ -103,7 +103,10 @@ describe("v9 strings", () => {
     const deck = createEmptyDeck();
     deck.slides.push(createSlide("s", [createTextBox("box", createFrame(0, 0, 1000, 1000), createTextBody([createParagraph([])]))]));
     const editor = new Editor(deck);
-    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "box", props }] }).ok).toBe(false);
+    expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "box", props }] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "invalid-operation" }],
+    });
     expect(editor.deck).toEqual(deck);
   });
 

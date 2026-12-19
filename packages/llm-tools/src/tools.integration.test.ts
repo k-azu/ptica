@@ -375,7 +375,7 @@ it("高水準の表・書式編集も同じ箇所の並行変更を上書きし�
     ],
   });
   const userEdit = editor.deck;
-  expect(tools.accept(r.value.proposalId).ok).toBe(false);
+  expect(tools.accept(r.value.proposalId)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
   expect(editor.deck).toBe(userEdit);
   const conflict = call("propose_edits", {
     baseVersion,
@@ -383,7 +383,10 @@ it("高水準の表・書式編集も同じ箇所の並行変更を上書きし�
     edits: [{ type: "mergeTableCells", elementId: "t", range: { row: 0, column: 0, rowSpan: 1, columnSpan: 2 } }],
   });
   expect(conflict.isError).toBe(true);
-  expect(conflict.value.conflicts.length).toBeGreaterThan(0);
+  expect(conflict.value.code).toBe("edit-conflict");
+  expect(conflict.value.conflicts.map((c: { code: string; target: string }) => [c.code, c.target])).toEqual([
+    ["concurrent-edit", "element:t"],
+  ]);
   tools.reject(r.value.proposalId);
   expect(tools.pending()).toEqual([]);
   const unrelated = call("propose_edits", {

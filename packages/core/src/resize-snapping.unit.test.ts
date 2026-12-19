@@ -67,7 +67,8 @@ it("回転・反転した全方向のリサイズでも対向点を保ち、ガ�
           const point = resizeHandlePoint(desired, direction);
           deck.slides[0]!.elements[1]!.frame = createFrame(Math.round(point.x), Math.round(point.y), 300, 300);
           const result = snapResize(deck, "a", direction, 197, 98, 6);
-          expect(result.guides.length, `${rot}/${flipH}/${flipV}/${direction}`).toBeGreaterThan(0);
+          // The target sits on the handle, so a corner handle snaps on both axes and an edge handle on one.
+          expect(result.guides, `${rot}/${flipH}/${flipV}/${direction}`).toHaveLength(direction.length);
           const actual = applyOperation(deck, resizeShape(el, direction, result.dx, result.dy)[0]!).deck.slides[0]!.elements[0]!.frame;
           const anchor = resizeHandlePoint(actual, direction),
             fixed = resizeHandlePoint(actual, opposites[direction]);

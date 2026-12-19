@@ -158,14 +158,14 @@ it("結合は左上の情報を保持し、分割で追加したセルは情報�
 it("不存在・種類違いの対象は文書と履歴を変更しない", () => {
   const { editor } = setup();
   const before = editor.deck;
-  for (const target of [
-    { kind: "slide", slideId: "missing" },
-    { kind: "section", sectionId: "missing" },
-    { kind: "element", elementId: "missing" },
-    { kind: "tableCell", elementId: "text", cellId: "cell" },
-    { kind: "tableRow", elementId: "table", rowId: "missing" },
-  ] satisfies MetadataTarget[])
-    expect(editor.transact({ operations: [set(target)] }).ok).toBe(false);
+  for (const [target, code] of [
+    [{ kind: "slide", slideId: "missing" }, "not-found"],
+    [{ kind: "section", sectionId: "missing" }, "not-found"],
+    [{ kind: "element", elementId: "missing" }, "not-found"],
+    [{ kind: "tableCell", elementId: "text", cellId: "cell" }, "invalid-target"],
+    [{ kind: "tableRow", elementId: "table", rowId: "missing" }, "not-found"],
+  ] satisfies [MetadataTarget, string][])
+    expect(editor.transact({ operations: [set(target)] })).toMatchObject({ ok: false, errors: [{ code }] });
   expect(editor.deck).toBe(before);
   expect(editor.canUndo).toBe(false);
 });

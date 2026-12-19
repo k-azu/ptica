@@ -90,7 +90,10 @@ it("既定の削除を拒否し、別の既定に変更してから削除・Undo
   e.redo();
   e.redo();
   expect(e.deck).toEqual(after);
-  expect(e.transact({ operations: [{ type: "setDeckProps", props: { defaultMasterLayoutId: "missing" } }] }).ok).toBe(false);
+  expect(e.transact({ operations: [{ type: "setDeckProps", props: { defaultMasterLayoutId: "missing" } }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "missing-layout" }],
+  });
   expect(() => setDefaultMasterLayout(e.deck, "missing")).toThrow(expect.objectContaining({ code: "not-found" }));
   expect(() => addSlide(e.deck, "bad", 0, "missing")).toThrow(expect.objectContaining({ code: "not-found" }));
 });

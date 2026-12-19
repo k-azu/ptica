@@ -99,7 +99,10 @@ it("追加ページの要素IDの重複や不正なレイアウト参照は拒�
   const editor = new Editor(fixture());
   const before = editor.deck;
   const duplicate = createSlide("duplicate", [...before.slides[0]!.elements]);
-  expect(editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: duplicate }] }).ok).toBe(false);
+  expect(editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: duplicate }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "duplicate-id" }],
+  });
   expect(
     editor.transact({
       operations: [
@@ -158,9 +161,9 @@ it("移動と同時の内容変更は通常どおり計測・検証し、導出�
   expect(measure).toHaveBeenCalled();
   const invalid: Operation = { type: "setSlideProps", slideId: "a", props: { layout: { type: "element", elementId: "missing" } } };
   const before = editor.deck;
-  expect(editor.transact({ operations: [move, invalid] }).ok).toBe(false);
+  expect(editor.transact({ operations: [move, invalid] })).toMatchObject({ ok: false, errors: [{ code: "invalid-layout" }] });
   expect(editor.deck).toBe(before);
   const derived = new Editor(fixture(), { deriveOperations: () => [invalid] });
-  expect(derived.transact({ operations: [move] }).ok).toBe(false);
+  expect(derived.transact({ operations: [move] })).toMatchObject({ ok: false, errors: [{ code: "invalid-layout" }] });
   expect(derived.version).toBe(0);
 });

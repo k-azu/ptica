@@ -58,13 +58,16 @@ it("keeps custom data edits immutable and atomic, merges them with other targets
   expect(editor.deck).toEqual(final);
   const moved = editor.propose({ baseVersion: editor.version, operations: [edit(3)] });
   expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 20) }).ok).toBe(true);
-  expect(editor.accept(moved).ok).toBe(false);
+  expect(editor.accept(moved)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
   const conflict = editor.propose({ baseVersion: editor.version, operations: [edit(3)] });
   editor.transact({ operations: [edit(4)] });
   const before = editor.deck;
-  expect(editor.accept(conflict).ok).toBe(false);
+  expect(editor.accept(conflict)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
   expect(editor.deck).toBe(before);
-  expect(editor.transact({ operations: [edit(5), { ...edit(6), data: { value: "不正" } }] }).ok).toBe(false);
+  expect(editor.transact({ operations: [edit(5), { ...edit(6), data: { value: "不正" } }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "extension-data" }],
+  });
   expect(editor.deck).toBe(before);
 });
 it("未登録と未来版のデータは保持し、移動できるが独自データの変更は拒否する", () => {
@@ -75,7 +78,7 @@ it("未登録と未来版のデータは保持し、移動できるが独自デ�
     expect(editor.extensions.diagnostics(editor.deck)[0]!.severity).toBe("warning");
     expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 10, 10) }).ok).toBe(true);
     const before = editor.deck;
-    expect(editor.transact({ operations: [edit(3)] }).ok).toBe(false);
+    expect(editor.transact({ operations: [edit(3)] })).toMatchObject({ ok: false, errors: [{ code: "extension-readonly" }] });
     expect(editor.deck).toBe(before);
   }
 });
@@ -143,7 +146,7 @@ it("複数の導出を登録順に一度実行し同じ履歴に入れる。例�
     }),
   });
   const original = fail.deck;
-  expect(fail.transact({ operations: [edit(2)] }).ok).toBe(false);
+  expect(fail.transact({ operations: [edit(2)] })).toMatchObject({ ok: false, errors: [{ code: "derived-operation" }] });
   expect(fail.deck).toBe(original);
   expect(fail.canUndo).toBe(false);
 });
@@ -176,7 +179,10 @@ it("独自要素の参照先削除を拒否する", () => {
   source.assets.push({ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
   (source.slides[0]!.elements[0] as CustomElement).references.assets.picture = "image";
   const editor = new Editor(source, { extensions: registry() });
-  expect(editor.transact({ operations: [{ type: "deleteAsset", assetId: "image" }] }).ok).toBe(false);
+  expect(editor.transact({ operations: [{ type: "deleteAsset", assetId: "image" }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "missing-asset" }],
+  });
 });
 
 it("未登録要素も複製・グループ化・別文書への貼付で明示した参照を維持する", () => {
@@ -286,7 +292,7 @@ it("catches exceptions and rejects editor reentry from custom element and group 
 
   shouldThrow = true;
   const txThrown = editor.transact({ operations: [edit(2)] });
-  expect(txThrown.ok).toBe(false);
+  expect(txThrown).toMatchObject({ ok: false, errors: [{ code: "extension-check" }] });
   if (!txThrown.ok) expect(txThrown.errors[0]?.code).toBe("extension-check");
   const propThrown = editor.propose({ baseVersion: editor.version, operations: [edit(2)] });
   expect(propThrown.operations).toBeNull();
@@ -297,7 +303,7 @@ it("catches exceptions and rejects editor reentry from custom element and group 
   shouldThrow = false;
   shouldReenter = true;
   const txReentry = editor.transact({ operations: [edit(3)] });
-  expect(txReentry.ok).toBe(false);
+  expect(txReentry).toMatchObject({ ok: false, errors: [{ code: "hook-reentry" }] });
   if (!txReentry.ok) expect(txReentry.errors[0]?.code).toBe("hook-reentry");
   expect(editor.deck).toBe(before);
 
@@ -312,7 +318,7 @@ it("catches exceptions and rejects editor reentry from custom element and group 
   const groupEditor = new Editor(boundDeck, { extensions });
   shouldThrow = true;
   const groupTx = groupEditor.transact({ operations: moveBy(groupEditor.deck, ["g"], 10, 10) });
-  expect(groupTx.ok).toBe(false);
+  expect(groupTx).toMatchObject({ ok: false, errors: [{ code: "extension-check" }] });
   if (!groupTx.ok) expect(groupTx.errors[0]?.code).toBe("extension-check");
 });
 

@@ -57,7 +57,7 @@ it("変わっていない独自要素は、編集のたびに検証し直さな�
   expect(validated).toEqual([5]);
   // 覚えた結果でも、不正なデータは従来どおり拒否する。
   const rejected = editor.transact({ operations: [{ type: "setCustomData", elementId: "c1", dataVersion: 1, data: { value: -1 } }] });
-  expect(rejected.ok).toBe(false);
+  expect(rejected).toMatchObject({ ok: false, errors: [{ code: "extension-data" }] });
   expect(customElements(editor.deck).map((el) => el.data)).toEqual([{ value: 1 }, { value: 5 }]);
 });
 

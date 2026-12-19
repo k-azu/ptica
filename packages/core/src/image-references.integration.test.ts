@@ -82,7 +82,10 @@ describe("画像の参照", () => {
 
   it("図形の形はnullにできない", () => {
     const e = new Editor(deckWith(createShape("a", "rect", frame)));
-    expect(e.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { geometry: null } }] }).ok).toBe(false);
+    expect(e.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { geometry: null } }] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "invalid-prop" }],
+    });
   });
 
   it("別の文書へのコピーで塗りとSVGのアセットも写す", () => {

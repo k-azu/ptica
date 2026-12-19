@@ -49,8 +49,9 @@ it("保存スキーマ・初期化・提案・確定・Undoで同じ図形と塗
   expect(basic.validateOperations(erased)).toContainEqual(
     expect.objectContaining({ code: "invalid-operation", path: ["operations", 0, "props", "fill", "flip"] }),
   );
-  expect(editor.transact({ operations: erased }).ok).toBe(false);
-  expect(editor.transact({ operations }).ok).toBe(false);
+  const flip = expect.objectContaining({ code: "invalid-operation", path: ["operations", 0, "props", "fill", "flip"] });
+  expect(editor.transact({ operations: erased })).toMatchObject({ ok: false, errors: expect.arrayContaining([flip]) });
+  expect(editor.transact({ operations })).toMatchObject({ ok: false, errors: expect.arrayContaining([flip]) });
   expect(editor.deck).toBe(initial);
   expect(editor.version).toBe(0);
   expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "a", props: { geometry: "ellipse" } }] }).ok).toBe(true);
