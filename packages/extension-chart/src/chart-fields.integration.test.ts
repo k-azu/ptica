@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
 
-import { type ChartElement, createChart } from "@ptica/extension-chart";
+import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
+import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { afterEach, expect, it } from "vitest";
-import { officeUi } from "./office-ui.ts";
-import { StandardEditor } from "./standard-editor.ts";
+import { type ChartElement, createChart } from "./index.ts";
 
 let ui: StandardEditor;
 afterEach(() => {
@@ -29,8 +27,7 @@ it("says on the status line that inserting a chart needs a slide", () => {
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck: createEmptyDeck(),
-    sdk: createRenderSdk(officeRenderExtension),
-    uiExtensions: officeUi,
+    sdk: createEditorSdk(officeEditorExtension),
   });
   const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="グラフ"]')!;
   menu.querySelector("summary")!.click();
@@ -59,12 +56,11 @@ it("系列別のラベルを編集し、全体の設定へ戻せる", async () =
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    sdk: createRenderSdk(officeRenderExtension),
-    uiExtensions: officeUi,
+    sdk: createEditorSdk(officeEditorExtension),
   });
   ui.canvas.select(["c"]);
   await frame();
-  // A host that renders adds the Office renderers; without them the chart shows as an unsupported element.
+  // The Office bundle includes the chart renderers; without them the chart shows as an unsupported element.
   expect(root.querySelector('.cx-element[data-element-id="c"] svg')).not.toBeNull();
   expect(root.textContent).not.toContain("未対応の要素");
   const chart = () => (ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data;
@@ -102,8 +98,7 @@ it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    sdk: createRenderSdk(officeRenderExtension),
-    uiExtensions: officeUi,
+    sdk: createEditorSdk(officeEditorExtension),
   });
   ui.canvas.select(["c"]);
   await frame();

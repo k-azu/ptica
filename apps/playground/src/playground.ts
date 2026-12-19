@@ -1,9 +1,7 @@
 import type { Deck } from "@ptica/core";
-import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
-import { officeUi } from "@ptica/editor-ui/office";
-import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createEditorSdk, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { createProposalSession, type ProposalSession } from "@ptica/llm-tools";
-import { createRenderSdk } from "@ptica/sdk/render";
 
 export type PlaygroundOptions = StandardEditorOptions;
 /** 標準UIに、LLMの提案をアプリ側でつないだもの。SDKの利用者と同じ公開APIだけで組み立てる。 */
@@ -13,10 +11,9 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
   // 提案のtoolは、StandardEditor が SDK の構成で作る Editor へつなぐ。
   const proposals = createProposalSession(options.createEditor ? { createEditor: options.createEditor } : {});
   const editor = new StandardEditor(root, {
-    sdk: createRenderSdk(officeRenderExtension),
+    // The Office UI is registered like the extensions of a host: as a bundle of the SDK. A host SDK includes it too.
+    sdk: createEditorSdk(officeEditorExtension),
     ...options,
-    // Office向けのUIも、利用者の拡張と同じ口から登録する。
-    uiExtensions: [...officeUi, ...(options.uiExtensions ?? [])],
     createEditor: proposals.createEditor,
   });
   proposals.attach(editor.canvas);

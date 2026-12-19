@@ -14,8 +14,8 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it } from "vitest";
+import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 // Renders the full editor in happy-dom, where style updates take most of the time.
@@ -39,7 +39,7 @@ function setup(drawingProfile: "basic" | "office" = "basic") {
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    ...(drawingProfile === "office" && { sdk: createRenderSdk(officeRenderExtension) }),
+    ...(drawingProfile === "office" && { sdk: createEditorSdk(officeRenderExtension) }),
   });
   return root;
 }

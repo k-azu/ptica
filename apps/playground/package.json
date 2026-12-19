@@ -15,8 +15,7 @@
     "@ptica/example-kpi": "workspace:*",
     "@ptica/extension-vega-lite": "workspace:*",
     "@ptica/example-text-card": "workspace:*",
-    "@ptica/extension-office": "workspace:*",
-    "@ptica/sdk": "workspace:*"
+    "@ptica/extension-office": "workspace:*"
   },
   "devDependencies": {
     "@ptica/ooxml": "workspace:*",

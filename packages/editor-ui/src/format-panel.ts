@@ -43,7 +43,7 @@ import { bulletProperties } from "./bullet-properties.ts";
 import { type ColorPicker, colorEdit, markColorMixed } from "./color-picker.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { elementInfoFields } from "./element-info.ts";
-import type { EditorUiContext } from "./extensions.ts";
+import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import { patternEdit } from "./fill-kinds.ts";
 import type { GradientEdit, GradientStopState } from "./gradient-fields.ts";
 import { documentHeaderFooterFields, slideHeaderFooterFields } from "./header-footer.ts";
@@ -108,6 +108,8 @@ export interface FormatPanelHost {
   renderBubble(): void;
   openLayoutChange(): void;
   readonly ui: EditorUiContext;
+  /** The parts of the standard UI that the SDK registers. */
+  readonly uiExtensions: readonly EditorUiExtension[];
 }
 
 /** 標準UIの書式パネル。判断はCoreの関数に任せ、ここは欄の組み立てだけを行う。公開しない。 */
@@ -468,7 +470,7 @@ export class FormatPanel {
           this.canvas.state.selection.length > 1
             ? `${this.canvas.state.selection.length}個の要素`
             : selected
-              ? ((this._options.uiExtensions ?? [])
+              ? (this._host.uiExtensions
                   .map((extension) => this._safeExtension(() => extension.elementLabel?.(selected), undefined))
                   .find((label) => !!label) ??
                 {
@@ -479,7 +481,7 @@ export class FormatPanel {
                   // 独自要素は、UI拡張の名前（例: Vega-Liteのグラフ）で示す。
                   custom:
                     selected.type === "custom"
-                      ? (this._options.uiExtensions?.find(
+                      ? (this._host.uiExtensions.find(
                           (extension) => extension.id === selected.extension && extension.customElement?.version === selected.dataVersion,
                         )?.label ?? "独自要素")
                       : "独自要素",
@@ -709,7 +711,7 @@ export class FormatPanel {
     const location = single ? locateElement(deck, this.canvas.state.selection[0]!) : undefined;
     const el = location?.element;
     const owner = location?.parentId ? locateElement(deck, location.parentId)?.element : undefined;
-    const extensions = this._options.uiExtensions ?? [];
+    const extensions = this._host.uiExtensions;
     const ui = this._uiContext();
     // Extensions can customize scope headers and visible tabs based on element and owner (e.g. SmartArt items).
     const scope = el
@@ -742,9 +744,7 @@ export class FormatPanel {
     // Custom elements render into the tabs declared by their UI extension (defaulting to the style tab).
     const extension =
       el?.type === "custom"
-        ? this._options.uiExtensions?.find(
-            (extension) => extension.id === el.extension && extension.customElement?.version === el.dataVersion,
-          )
+        ? extensions.find((extension) => extension.id === el.extension && extension.customElement?.version === el.dataVersion)
         : undefined;
     const extensionTabs: readonly InspectorTab[] =
       el?.type === "custom"

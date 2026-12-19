@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/core";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it } from "vitest";
+import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
 let ui: StandardEditor | undefined;
@@ -30,6 +30,6 @@ it("offers only the crop shapes that a basic document can store", () => {
 });
 
 it("offers the Office crop shapes when the SDK draws Office documents", () => {
-  const shapes = cropShapes({ sdk: createRenderSdk(officeRenderExtension) });
+  const shapes = cropShapes({ sdk: createEditorSdk(officeRenderExtension) });
   expect(shapes).toEqual(expect.arrayContaining(["hexagon", "star5", "heart"]));
 });

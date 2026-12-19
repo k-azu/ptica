@@ -13,8 +13,8 @@ import {
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { disposeRenderedSlide } from "@ptica/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it, vi } from "vitest";
+import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
 const editors: StandardEditor[] = [];
@@ -37,7 +37,7 @@ function starDeck() {
 }
 
 it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
-  const sdk = createRenderSdk(officeRenderExtension);
+  const sdk = createEditorSdk(officeRenderExtension);
   const { ui, root } = mount({ deck: starDeck(), sdk });
   const button = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
   button.click();
@@ -55,7 +55,7 @@ it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ�
 });
 
 it("Office の星形を基本ホストで開いて移動し、保存後に Office ホストで元の輪郭と新しい位置を読める", async () => {
-  const { ui: office } = mount({ deck: starDeck(), sdk: createRenderSdk(officeRenderExtension) });
+  const { ui: office } = mount({ deck: starDeck(), sdk: createEditorSdk(officeRenderExtension) });
   const { ui: basic } = mount({ deck: createEmptyDeck() });
   await basic.open(office.save());
   const shape = basic.canvas.editor.deck.slides[0]!.elements[0]!;
@@ -67,19 +67,24 @@ it("Office の星形を基本ホストで開いて移動し、保存後に Offic
   expect(office.canvas.editor.drawingDeck().slides[0]!.elements[0]).toMatchObject({ geometry: "star5", frame: { x: 45000 } });
 });
 
-it("独自の図解拡張の行送りを編集画面、サムネイル、発表画面に適用する", async () => {
-  const sdk = createRenderSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
+it("applies the line spacing of a host's diagram extension to the canvas, the thumbnails and the presentation", async () => {
+  const diagrams = createEditorSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
+  // happy-dom measures no fonts, so the canvas options of the SDK gain metrics with a line gap that diagram text adds.
+  const sdk: EditorSdk = {
+    ...diagrams,
+    canvasOptions: () => {
+      const options = diagrams.canvasOptions();
+      const fontMetrics = () => ({ ascent: 0.985, descent: 0.302, lineGap: 0.5 });
+      return { ...options, configureRendering: (base) => ({ ...options.configureRendering(base), fontMetrics }) };
+    },
+  };
   const child = createTextBox("child", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("本文")])]));
   const group = createGroup("diagram", [child], {
     binding: { extension: "example.diagram", dataVersion: 1, data: {}, elements: { text: child.id } },
   });
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [group]));
-  const { root } = mount({
-    deck,
-    sdk,
-    configureRendering: () => ({ fontMetrics: () => ({ ascent: 0.985, descent: 0.302, lineGap: 0.5 }) }),
-  });
+  const { root } = mount({ deck, sdk });
   function lineHeight(container: string) {
     return Number(document.querySelector<HTMLElement>(`${container} [data-element-id="child"] .cx-p`)!.style.lineHeight);
   }
@@ -108,7 +113,7 @@ it("checks the drawing view once when it opens a document, and still rejects an 
       },
     },
   };
-  const sdk = createRenderSdk({
+  const sdk = createEditorSdk({
     ...officeRenderExtension,
     drawing: { ...officeExtension.drawing, validate, diagnosticReuse: { ...reuse, validate, model } },
   });

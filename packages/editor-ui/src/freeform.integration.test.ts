@@ -10,8 +10,8 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, it } from "vitest";
+import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 it("頂点編集を切り替え、キーボードで制御点を動かしてUndoできる", () => {
@@ -41,7 +41,7 @@ it("頂点編集を切り替え、キーボードで制御点を動かしてUndo
   );
   const root = document.createElement("div");
   document.body.append(root);
-  const ui = new StandardEditor(root, { deck, sdk: createRenderSdk(officeRenderExtension) });
+  const ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeRenderExtension) });
   try {
     ui.canvas.select(["curve"]);
     expect(root.querySelector('[aria-label^="頂点・制御点"]')).toBeNull();
@@ -71,7 +71,7 @@ it("標準UIで自由曲線を要素・スライドとしてコピーしても�
   deck.slides.push(createSlide("s", [curve]));
   const ui = new StandardEditor(document.createElement("div"), {
     deck,
-    sdk: createRenderSdk(officeRenderExtension),
+    sdk: createEditorSdk(officeRenderExtension),
     writeClipboard: async () => {},
   });
   try {

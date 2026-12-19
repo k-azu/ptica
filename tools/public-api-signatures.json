@@ -445,7 +445,10 @@
     "export declare function xmlText(options?: Omit<TStringOptions, \"pattern\">): Type.TString"
   ],
   "@ptica/editor-ui": [
+    "export declare function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: EditorExtension<View>[]): EditorSdk<View>",
     "export declare function detailsBlock(parent: HTMLElement, summary: string): HTMLElement",
+    "export interface EditorExtension<View extends DrawingDeck = DrawingDeck> extends RenderExtension<View> { ui?: readonly EditorUiExtension[]; canvas?: { plugins?: readonly CanvasPlugin[] } }",
+    "export interface EditorSdk<View extends DrawingDeck = DrawingDeck> extends RenderSdk<View> { readonly ui: readonly EditorUiExtension[]; canvasOptions(): Required<Pick<SlideCanvasOptions, \"configureRendering\" | \"customRenderers\" | \"documentCodec\" | \"adjustments\">> & Pick<SlideCanvasOptions, \"plugins\"> }",
     "export interface EditorUiContext { readonly canvas: SlideCanvas; edit(run: ()=> Operation[], label: string): void; selectTab(elementId: string, tab: string): void }",
     "export interface EditorUiCustomElement { version: number; tabs?: readonly InspectorTab[]; properties(host: HTMLElement, element: CustomElement, ui: EditorUiContext, tabs: Readonly<Record<string, HTMLElement>>): (()=> void)| undefined }",
     "export interface EditorUiElementScope { header?(host: HTMLElement, ui: EditorUiContext): void; hideStyle?: boolean; hideArrange?: boolean }",
@@ -465,7 +468,7 @@
     "export declare function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement",
     "export type PropertyIconName = keyof typeof paths",
     "export declare class StandardEditor",
-    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: RenderSdk; uiExtensions?: readonly EditorUiExtension[]; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFileActions; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }"
+    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFileActions; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }"
   ],
   "@ptica/example-kpi": [
     "export declare function createKpi(id: string, frame: Frame, data: KpiData): CustomElement",
@@ -1102,12 +1105,6 @@
     "export declare const CustomGeometry: TypeBox schema 2757d3686c26 export type CustomGeometry = Static<typeof CustomGeometry>",
     "export declare const PresetGeometry: TypeBox schema 5700d5c991ea export type PresetGeometry = Static<typeof PresetGeometry>"
   ],
-  "@ptica/editor-ui/office": [
-    "export declare const chartUi: EditorUiExtension",
-    "export declare const officeShapesUi: EditorUiExtension",
-    "export declare const officeUi: readonly EditorUiExtension[]",
-    "export declare const smartArtUi: EditorUiExtension"
-  ],
   "@ptica/example-kpi/renderer": [
     "export declare const createKpiRenderers: ()=> CustomRendererRegistry",
     "export declare const kpiRenderer: CustomRenderer"
@@ -1131,6 +1128,9 @@
   "@ptica/extension-chart/pptx": [
     "export declare const chartReader: PptxGraphicFrameReader",
     "export declare const nativeChartWriter: PptxGraphicFrameWriter"
+  ],
+  "@ptica/extension-chart/ui": [
+    "export declare const chartEditorExtension: typeof chartExtension & Required<Pick<EditorExtension, \"renderers\" | \"ui\">>"
   ],
   "@ptica/extension-office/pptx": [
     "export declare function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameContext, workbook?: Uint8Array): PptxGraphicData",
@@ -1736,6 +1736,12 @@
   ],
   "@ptica/extension-office/canvas": [
     "export declare const officeCanvasOptions: { adjustments: { handles: typeof shapeAdjustmentHandles; move: typeof moveShapeAdjustment }; configureRendering: typeof officeOptions; documentCodec: { loadDocument: typeof loadDocument; saveDocument: typeof saveDocument } }"
+  ],
+  "@ptica/extension-office/ui": [
+    "export declare const officeEditorExtension: typeof officeRenderExtension & Required<Pick<EditorExtension, \"ui\">>"
+  ],
+  "@ptica/extension-smartart/ui": [
+    "export declare const smartArtEditorExtension: typeof smartArtExtension & Required<Pick<EditorExtension, \"ui\">>"
   ],
   "@ptica/extension-vega-lite/ui": ["export declare const vegaLiteUi: EditorUiExtension"],
   "@ptica/extension-vega-lite/renderer": [

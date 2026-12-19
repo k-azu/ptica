@@ -17,6 +17,11 @@
     {
       "path": "../renderer"
     },
-    { "path": "../ooxml" }
+    {
+      "path": "../ooxml"
+    },
+    {
+      "path": "../editor-ui"
+    }
   ]
 }

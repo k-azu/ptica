@@ -1,6 +1,7 @@
 import { type Deck, type GroupElement, getTextBody, locateElement, type Operation, setPlainText } from "@ptica/core/app-api";
-import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode, readSmartArt } from "@ptica/extension-smartart";
-import { PropertyFields, type PropertyIconName, propertyIcon } from "./index.ts";
+import { PropertyFields, type PropertyIconName, propertyIcon } from "@ptica/editor-ui";
+import { readSmartArt } from "./binding.ts";
+import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode } from "./smartart.ts";
 
 /** データ点の編集。表示上の図形を手動で並べる操作とは別に、グラフの順序と自動配置を更新する。 */
 export function smartArtFields(

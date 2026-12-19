@@ -7,8 +7,8 @@ import {
   chartSeriesKind,
   chartSeriesLabels,
 } from "@ptica/drawingml/chart";
-import type { ChartElement } from "@ptica/extension-chart";
-import { detailsBlock, PropertyFields } from "./index.ts";
+import { detailsBlock, PropertyFields } from "@ptica/editor-ui";
+import type { ChartElement } from "./model.ts";
 
 export const CHART_KIND_OPTIONS = [
   ["bar", "棒"],

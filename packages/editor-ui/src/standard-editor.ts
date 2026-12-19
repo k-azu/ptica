@@ -1,5 +1,4 @@
 import type { Editor, Slide } from "@ptica/core/app-api";
-import { createRenderSdk, type RenderSdk } from "@ptica/sdk/render";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
 import { PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
@@ -29,19 +28,18 @@ import {
   type FontCheckOptions,
   getTextBody,
   locateElement,
-  moveShapeAdjustment,
   moveSlides,
   type Operation,
-  shapeAdjustmentHandles,
   themedDeck,
 } from "@ptica/core/app-api";
 import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
-import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
+import { createImageStore, saveDocument } from "@ptica/document";
 import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
+import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
-import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
+import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -63,16 +61,16 @@ export type StandardEditorFileActions = {
   loadDocumentSource?(): Promise<DocumentData | undefined>;
 };
 
-export interface StandardEditorOptions extends Omit<SlideCanvasOptions, "editor" | "images" | "customRenderers"> {
+export interface StandardEditorOptions
+  extends Omit<SlideCanvasOptions, "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins"> {
   /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
   deck: Deck;
   images?: Record<string, Uint8Array>;
   /**
-   * 文書のモデル・描画・PPTX入出力の構成。SDKの利用者と同じく createRenderSdk の結果を渡す。
-   * 省略時は拡張を登録しない createRenderSdk()。
+   * The document model, rendering, .ptica and PPTX input and output, the parts of the UI and the canvas plugins: the
+   * result of createEditorSdk with the bundles of the extensions. Default: createEditorSdk() without extensions.
    */
-  sdk?: RenderSdk;
-  uiExtensions?: readonly EditorUiExtension[];
+  sdk?: EditorSdk;
   /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
   toolbarInsertions?: readonly string[];
   /**
@@ -139,7 +137,7 @@ export class StandardEditor {
   readonly canvas: SlideCanvas;
   private readonly _root: HTMLElement;
   private readonly _options: StandardEditorOptions;
-  private readonly _sdk: RenderSdk;
+  private readonly _sdk: EditorSdk;
   private readonly _doc: Document;
   private _hostFiles: StandardEditorFileActions | undefined;
   private _closePresentation: (() => void) | undefined;
@@ -236,7 +234,7 @@ export class StandardEditor {
     const shapeMenu = this._shapeMenu;
     shapeMenu.replaceChildren();
     this._shapeGalleryReady = false;
-    for (const extension of this._options.uiExtensions ?? [])
+    for (const extension of this._sdk.ui)
       for (const item of extension.shapeMenu ?? [])
         if (item.available?.(this._ui) ?? true) this._button(shapeMenu, item.label, item.title ?? "", () => item.run(this._ui));
   }
@@ -245,7 +243,7 @@ export class StandardEditor {
     // 描画ツールを検索・矢印キーの巡回に含めず、標準図形だけを別の領域へ生成する。
     const gallery = this._el("div", "");
     this._shapeMenu.append(gallery);
-    const extra = (this._options.uiExtensions ?? []).flatMap((extension) => extension.geometries?.(this._ui) ?? []);
+    const extra = this._sdk.ui.flatMap((extension) => extension.geometries?.(this._ui) ?? []);
     shapeGallery(gallery, (geometry) => this.canvas.insertBasic(geometry), extra);
     this._shapeGalleryReady = true;
   }
@@ -407,7 +405,7 @@ export class StandardEditor {
     }
   }
   constructor(root: HTMLElement, options: StandardEditorOptions) {
-    this._sdk = options.sdk ?? createRenderSdk();
+    this._sdk = options.sdk ?? createEditorSdk();
     this._root = root;
     // setFonts で一覧を差し替えるので、ホストの設定オブジェクトは書き換えずに複製を持つ。
     this._options = { ...options };
@@ -418,15 +416,10 @@ export class StandardEditor {
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
     this.canvas = new SlideCanvas(this._canvasArea, {
-      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
+      ...this._sdk.canvasOptions(),
       ...options,
-      configureRendering: (base) => {
-        const configured = this._sdk.renderOptions(base);
-        return { ...configured, ...options.configureRendering?.(configured) };
-      },
-      customRenderers: this._sdk.customRenderers,
       editor: this._createDocumentEditor(options.deck),
       images: createImageStore(options.images),
       contextMenu:
@@ -469,10 +462,7 @@ export class StandardEditor {
     this._saveState = this._el("span", "pg-save-state");
     this._saveState.setAttribute("role", "status");
     const toolbar = shell.toolbar;
-    const extensionIds = new Set<string>();
-    for (const extension of options.uiExtensions ?? []) {
-      if (extensionIds.has(extension.id)) throw new Error(`Duplicate UI extension ID: ${extension.id}`);
-      extensionIds.add(extension.id);
+    for (const extension of this._sdk.ui) {
       const insert = extension.insert;
       if (insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
         this._toolbarItems.push({
@@ -498,7 +488,7 @@ export class StandardEditor {
     const shapeMenu = shell.menu(toolbar, "図形", "shape");
     this._shapeMenu = shapeMenu;
     this._resetShapeMenu();
-    const toolbarMenus = (options.uiExtensions ?? []).flatMap((extension) =>
+    const toolbarMenus = this._sdk.ui.flatMap((extension) =>
       (extension.toolbarMenus ?? []).map((menu) => {
         const host = shell.menu(toolbar, menu.label, menu.icon);
         menu.render(host, this._ui);
@@ -656,6 +646,7 @@ export class StandardEditor {
       renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
       ui: this._ui,
+      uiExtensions: this._sdk.ui,
     });
     // 範囲の階層が対象の名前を示すので、パネルの見出しは出さない。
     shell.context.hidden = true;
@@ -840,7 +831,6 @@ export class StandardEditor {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
-            ...(options.uiExtensions ? { uiExtensions: options.uiExtensions } : {}),
             ...(this._options.fonts ? { fonts: this._options.fonts } : {}),
             designMode: true,
             title: "原本編集",
@@ -1005,12 +995,14 @@ export class StandardEditor {
   }
 
   save(): Uint8Array {
+    // The Editor has checked the document, so saving does not check it again, as opening does not.
     return saveDocument(this.canvas.editor.deck as StoredDeck, this.canvas.images.store);
   }
 
   async open(bytes: Uint8Array, title?: string): Promise<void> {
     const previous = this.canvas.editor;
-    const data = loadDocument(bytes);
+    // The Editor checks the document and its drawing view when it opens it, so loading does not check them again.
+    const data = this._sdk.loadDocument(bytes, { validate: false });
     // 壊れた画像も、現在の文書を置き換える前に検出する。
     for (const asset of data.deck.assets) {
       const image = await readImageFile(new File([data.images[asset.id]! as Uint8Array<ArrayBuffer>], asset.id), this._doc, {

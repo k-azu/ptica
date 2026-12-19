@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 
+import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
 import { createEmptyDeck, createFrame, createSlide, createTextBody, createTextBox } from "@ptica/extension-office/model";
+import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it } from "vitest";
+import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
 // Errors that a host developer causes through the public methods and options are in English, like those of the canvas.
@@ -52,6 +55,21 @@ it("refuses open during composition in English and keeps the document", async ()
 });
 
 it("rejects UI extensions with the same ID in English", () => {
-  const extension = { id: "same", version: 1, label: "拡張" };
-  expect(() => mount({ deck: deck(), uiExtensions: [extension, extension] })).toThrow(new Error("Duplicate UI extension ID: same"));
+  const part = { id: "same", label: "拡張" };
+  expect(() => createEditorSdk({ id: "a", ui: [part] }, { id: "b", ui: [part] })).toThrow(new Error("Duplicate UI extension ID: same"));
+});
+
+it("rejects a UI part whose custom element the SDK does not register at its version", () => {
+  const part = (version: number) => ({ id: "test.card", label: "カード", customElement: { version, properties: () => undefined } });
+  const card = {
+    id: "test.card",
+    model: new ExtensionRegistry({ elements: [{ id: "test.card", version: 2, schema: JsonValue }] }),
+    renderers: new CustomRendererRegistry([
+      { id: "test.card", version: 2, create: () => ({ element: document.createElement("div"), update() {}, dispose() {} }) },
+    ]),
+  };
+  const missing = "The SDK does not register version 1 of the custom element test.card. Add its extension to createEditorSdk.";
+  expect(() => createEditorSdk({ id: "host.ui", ui: [part(1)] })).toThrow(new Error(missing));
+  expect(() => createEditorSdk({ ...card, ui: [part(1)] })).toThrow(new Error(missing));
+  expect(createEditorSdk({ ...card, ui: [part(2)] }).ui.map((p) => p.id)).toEqual(["test.card"]);
 });

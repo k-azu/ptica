@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/core";
+import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
+import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
+import { createEditorSdk } from "./editor-sdk.ts";
 import type { EditorUiExtension } from "./extensions.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -55,7 +58,15 @@ it("isolates throwing EditorUiExtension hooks and disposers without breaking sub
 
   root = document.createElement("div");
   document.body.append(root);
-  editor = new StandardEditor(root, { deck, uiExtensions: [brokenUi] });
+  const sdk = createEditorSdk({
+    id: "test:broken",
+    model: new ExtensionRegistry({ elements: [{ id: "test:broken", version: 1, schema: JsonValue }] }),
+    renderers: new CustomRendererRegistry([
+      { id: "test:broken", version: 1, create: () => ({ element: document.createElement("div"), update() {}, dispose() {} }) },
+    ]),
+    ui: [brokenUi],
+  });
+  editor = new StandardEditor(root, { deck, sdk });
 
   expect(() => editor!.canvas.select(["custom-1"])).not.toThrow();
   expect(() => editor!.canvas.select([])).not.toThrow();

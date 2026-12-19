@@ -312,6 +312,8 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "EditorExtension",
+    "EditorSdk",
     "EditorUiContext",
     "EditorUiCustomElement",
     "EditorUiElementScope",
@@ -331,6 +333,7 @@
     "PropertyIconName",
     "StandardEditor",
     "StandardEditorOptions",
+    "createEditorSdk",
     "detailsBlock",
     "propertyIcon"
   ],
@@ -1363,7 +1366,6 @@
   ],
   "@ptica/drawingml/paint": ["BasicGradientFill", "GradientFill", "RelativeRect", "basicGradient"],
   "@ptica/drawingml/geometry-schema": ["CustomGeometry", "PresetGeometry"],
-  "@ptica/editor-ui/office": ["chartUi", "officeShapesUi", "officeUi", "smartArtUi"],
   "@ptica/example-kpi/renderer": ["createKpiRenderers", "kpiRenderer"],
   "@ptica/example-kpi/ui": ["kpiUi"],
   "@ptica/example-text-card/renderer": ["createTextCardRenderers"],
@@ -1372,6 +1374,7 @@
   "@ptica/extension-bar-chart/ui": ["barChartUi"],
   "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderers", "createChartRenderers", "renderChart", "valueAxis"],
   "@ptica/extension-chart/pptx": ["chartReader", "nativeChartWriter"],
+  "@ptica/extension-chart/ui": ["chartEditorExtension"],
   "@ptica/extension-office/pptx": [
     "DEFAULT_IMPORT_LIMITS",
     "DeckValidationError",
@@ -1975,6 +1978,8 @@
     "validateTemplateSet"
   ],
   "@ptica/extension-office/canvas": ["officeCanvasOptions"],
+  "@ptica/extension-office/ui": ["officeEditorExtension"],
+  "@ptica/extension-smartart/ui": ["smartArtEditorExtension"],
   "@ptica/extension-vega-lite/ui": ["vegaLiteUi"],
   "@ptica/extension-vega-lite/renderer": ["createVegaLiteRenderers", "themeConfig", "vegaLiteRenderer"],
   "@ptica/ooxml/chart": [

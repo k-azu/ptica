@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./renderer": "./src/chart.ts",
-    "./pptx": "./src/pptx.ts"
+    "./pptx": "./src/pptx.ts",
+    "./ui": "./src/ui.ts"
   },
   "dependencies": {
     "@ptica/core": "workspace:*",
@@ -32,10 +33,23 @@
       "./pptx": {
         "types": "./dist/pptx.d.ts",
         "default": "./dist/pptx.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
       }
     }
   },
   "devDependencies": {
-    "@ptica/extension-office": "workspace:*"
+    "@ptica/extension-office": "workspace:*",
+    "@ptica/editor-ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ptica/editor-ui": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/editor-ui": {
+      "optional": true
+    }
   }
 }
