@@ -2,7 +2,7 @@ import { createEmptyDeck, createFrame, createShape, createSlide, type Editor, ty
 import { CHART_ID } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import type { Deck as OfficeDeck } from "@ptica/extension-office/model";
-import { createOfficeRenderers, officeRenderExtension } from "@ptica/extension-office/renderer";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
 import { createRenderSdk } from "@ptica/sdk/render";
@@ -33,9 +33,9 @@ it("gives the drawing form of the registered extensions and the stored form of e
 
 it("checks each extension as the extension of its layer", () => {
   // @ts-expect-error The SDK without a DOM takes no renderers. They go to createRenderSdk.
-  expect(createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() })).not.toHaveProperty("customRenderers");
+  expect(createSlideSdk({ ...officeExtension, renderers: officeRenderExtension.renderers })).not.toHaveProperty("customRenderers");
   // @ts-expect-error A misspelled key is a type error. At run time the SDK finds no renderer for charts.
-  expect(() => createRenderSdk({ ...officeExtension, renderer: createOfficeRenderers() })).toThrow(`custom element ${CHART_ID}@`);
+  expect(() => createRenderSdk({ ...officeExtension, renderer: officeRenderExtension.renderers })).toThrow(`custom element ${CHART_ID}@`);
   expectTypeOf(createRenderSdk(officeRenderExtension).drawingDocument).returns.toEqualTypeOf<OfficeDeck>();
 });
 

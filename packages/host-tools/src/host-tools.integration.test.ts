@@ -1,10 +1,9 @@
-import { officeExtension, resolveOfficeDrawing } from "@ptica/extension-office";
+import { officeExtension } from "@ptica/extension-office";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { Editor } from "@ptica/extension-office/app-api";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
 import { createEmptyDeck, createSlide, points, type Section } from "@ptica/extension-office/model";
-import { prepareCustomAssetSelection } from "@ptica/extension-office/renderer";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -160,9 +159,9 @@ it("render_slide draws one slide of a document with sections", async () => {
       { id: "second", name: "Second", slideIds: ["s2"] },
     ],
   });
-  // The editor's renderer validates the document it receives before it draws the slide.
+  // The renderer of a host checks the document it receives before it draws the slide, as the SDK does.
   host.render = async (deck) => {
-    await prepareCustomAssetSelection(resolveOfficeDrawing(deck), {}, {}, new Set());
+    sdk.storeDocument(deck);
     return { mimeType: "image/png", data: "AA==" };
   };
   expect(await call("render_slide", { slideId: "s2" })).toMatchObject({ slideId: "s2", data: "AA==" });

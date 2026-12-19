@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { bulletNumbers } from "@ptica/core/engine";
+import { saveSlideTemplate } from "@ptica/document";
 import { getTextBody } from "@ptica/extension-office/app-api";
-import { saveSlideTemplate } from "@ptica/extension-office/document";
 import { points } from "@ptica/extension-office/model";
 import { XMLParser } from "fast-xml-parser";
 import { expect, it } from "vitest";
@@ -63,7 +63,7 @@ it("番号の振り直し・独立書式・画像・タブ位置をPPTXで往復
 });
 it("画像箇条書きだけのアセットも文書とスライドテンプレートに保存される", () => {
   const deck = bulletDeck();
-  for (const bytes of [officeSdk.saveDocument(deck, images), saveSlideTemplate(deck, "s", images)]) {
+  for (const bytes of [officeSdk.saveDocument(deck, images), saveSlideTemplate(officeSdk.storeDocument(deck), "s", images)]) {
     const copy = loadDocument(bytes);
     expect(copy.deck).toEqual(deck);
     expect(copy.images.gradient).toEqual(images.gradient);

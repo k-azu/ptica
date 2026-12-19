@@ -193,9 +193,10 @@ test("vega-lite-check", async ({ context }) => {
   // Saving keeps the data of the chart and no image of it.
   assert.ok(!loaded.deck.assets.some((asset) => asset.id.startsWith("snapshot-")));
   // A host without Vega-Lite reports the chart that it cannot export.
-  assert.throws(
-    async () => await exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! }),
-    /No converter for the custom element/,
+  const withoutVegaLite = await exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! });
+  assert.deepEqual(
+    withoutVegaLite.diagnostics.filter((d) => d.code === "custom-element-unsupported").map((d) => d.path),
+    [["elements", element.id]],
   );
   mkdirSync("out", { recursive: true });
   writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));

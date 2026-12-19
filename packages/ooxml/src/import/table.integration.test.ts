@@ -137,8 +137,9 @@ describe("ネイティブ表の取り込み", () => {
     (x: string) => x.replace('hMerge="1" rowSpan="2"', 'hMerge="1" gridSpan="2"'),
     (x: string) => x.replace("<a:t></a:t>", "<a:t>消せない本文</a:t>"),
     (x: string) => x.replace(cell("右上"), ""),
-  ])("不正な寸法・結合・セル欠落や継続セルの本文を拒否する #%#", (change) => {
-    expect(async () => importPptx(await fixture(change(merged())))).toThrow(expect.objectContaining({ code: "invalid-table" }));
+  ])("不正な寸法・結合・セル欠落や継続セルの本文を拒否する #%#", async (change) => {
+    const bytes = await fixture(change(merged()));
+    expect(() => importPptx(bytes)).toThrow(expect.objectContaining({ code: "invalid-table" }));
   });
   it("表も要素・文字数上限に数え、上限を広げない", async () => {
     const bytes = await fixture();

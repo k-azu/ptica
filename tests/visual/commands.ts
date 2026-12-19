@@ -255,11 +255,17 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
     return page.pdf({ width: `${WIDTH}px`, height: `${(WIDTH * deck.slideSize.cy) / deck.slideSize.cx}px`, printBackground: true });
   }
 
-  async function compare(mod: DeckModule, load: () => Reference, outDir: string, page: Page, limits: Limits): Promise<void> {
+  async function compare(
+    mod: DeckModule,
+    load: () => Reference | Promise<Reference>,
+    outDir: string,
+    page: Page,
+    limits: Limits,
+  ): Promise<void> {
     let reference: Reference | undefined;
     try {
       // 参照の出力・照合の失敗も比較の失敗として報告する。
-      reference = load();
+      reference = await load();
       await compareDeck(mod, reference, outDir, page, limits);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -412,7 +418,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       const { pngs } = await renderOurs(page, mod, outDir);
       console.log(`wrote ${pngs.length} slides to ${outDir}`);
     } else if (command === "compare") {
-      await compare(mod, async () => await loadReference(mod, rest[0]!), outDir, page, limits);
+      await compare(mod, () => loadReference(mod, rest[0]!), outDir, page, limits);
     } else if (command === "powerpoint") {
       const pptx = mod.originalPptx?.path ?? resolve(outDir, "deck.pptx");
       if (mod.originalPptx) {
@@ -425,7 +431,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       // 前回の出力と混ざらないよう、PowerPointの出力先は毎回作り直す。
       const directory = resolve(outDir, "powerpoint");
       rmSync(directory, { recursive: true, force: true });
-      await compare(mod, async () => await powerPointReference(mod, exportPowerPoint(pptx, directory, WIDTH)), outDir, page, limits);
+      await compare(mod, () => powerPointReference(mod, exportPowerPoint(pptx, directory, WIDTH)), outDir, page, limits);
     } else if (command === "self-test") {
       // 自分の描画を Chromium で PDF にし、それを参照として比べる。比較の仕組み自体の確認用。
       await renderOurs(page, mod, outDir);

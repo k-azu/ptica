@@ -1,4 +1,4 @@
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
+import { moveShapeAdjustment } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -106,7 +106,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
           editor: e,
           elementIds: [shape.id],
           handle: "adjust:0",
-          adjustments: officeCanvasOptions.adjustments,
+          adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
           start: { x: 0, y: 0 },
           emuPerPixel: scale,
         });
@@ -124,7 +124,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
           editor: e,
           elementIds: [shape.id],
           handle: "adjust:0",
-          adjustments: officeCanvasOptions.adjustments,
+          adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
           start: { x: 0, y: 0 },
           emuPerPixel: scale,
         });

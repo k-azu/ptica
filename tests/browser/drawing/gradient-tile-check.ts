@@ -10,7 +10,7 @@ import {
   type Fill,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
+import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -21,7 +21,8 @@ test("gradient-tile-check", async ({ page }) => {
   await page.waitForFunction(() => !!window.playground);
   const bundle = await build({
     stdin: {
-      contents: 'import {renderSlidePng} from "./packages/extension-office/src/renderer.ts"; window.gradientPng=renderSlidePng;',
+      contents:
+        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.gradientPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,

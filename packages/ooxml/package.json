@@ -46,6 +46,7 @@
     "ajv": "8.20.0",
     "@ptica/extension-chart": "workspace:*",
     "@ptica/extension-office": "workspace:*",
-    "@ptica/extension-smartart": "workspace:*"
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/document": "workspace:*"
   }
 }

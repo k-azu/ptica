@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { isChartElement } from "@ptica/extension-chart";
 import { isElementVisible, masterGraphics, resolvedTextBody } from "../../packages/core/src/index.ts";
 import { type Deck, type SlideElement, slideTheme, type TextBody } from "../../packages/extension-office/src/model.ts";
-import type { FontMetrics } from "../../packages/extension-office/src/renderer.ts";
+import type { FontMetrics } from "../../packages/renderer/src/adapter.ts";
 import { fontName, splitByScript } from "../../packages/renderer/src/style.ts";
 import { readFontFile } from "./font-tables.ts";
 

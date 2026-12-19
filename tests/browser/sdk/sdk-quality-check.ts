@@ -16,7 +16,8 @@ test("sdk-quality-check", async ({ context }) => {
     stdin: {
       contents: `
     import { createDeck, createSlide, createLine } from './packages/extension-office/src/model.ts';
-    import { renderSlide } from './packages/extension-office/src/renderer.ts';
+    import { renderSlide } from './packages/renderer/src/adapter.ts';
+    import { officeRenderOptions } from './tests/fixtures/office-render-options.ts';
     const deck = createDeck();
     const line = createLine('same', {x:952500,y:952500}, {x:1905000,y:952500}, {arrow:true});
     deck.slides.push(createSlide('s', [line]));
@@ -25,7 +26,7 @@ test("sdk-quality-check", async ({ context }) => {
     document.body.append(host);
     for (const color of ['FF0000', '0000FF']) {
       line.line.color={kind:'rgb',value:color};
-      host.append(renderSlide(deck, deck.slides[0], {width:320}));
+      host.append(renderSlide(deck, deck.slides[0], officeRenderOptions({width:320})));
     }
   `,
       resolveDir: process.cwd(),

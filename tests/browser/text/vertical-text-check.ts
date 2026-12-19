@@ -15,7 +15,7 @@ import {
   type TableElement,
   TEXT_VERTICAL_MODES,
 } from "../../../packages/extension-office/src/model.ts";
-import type { refreshTextLayout, renderSlide } from "../../../packages/extension-office/src/renderer.ts";
+import type { refreshTextLayout, renderSlide } from "../../../packages/renderer/src/adapter.ts";
 import type { measureTextLayout } from "../../../packages/renderer/src/measure.ts";
 import type { measureTableCellHeights } from "../../../packages/renderer/src/table-measure.ts";
 import type { measureTextBody } from "../../../packages/renderer/src/text-measure.ts";
@@ -30,7 +30,7 @@ for (const vertical of ["vert", "vert270"] as const)
     const bundle = await build({
       stdin: {
         contents:
-          'import {renderSlide,refreshTextLayout} from "./packages/extension-office/src/renderer.ts"; window.stackedTools={renderSlide,refreshTextLayout};',
+          'import {renderSlide,refreshTextLayout} from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
         resolveDir: process.cwd(),
       },
       bundle: true,
@@ -90,7 +90,7 @@ for (const vertical of ["wordArtVert", "wordArtVertRtl"] as const)
     const bundle = await build({
       stdin: {
         contents:
-          'import {renderSlide,refreshTextLayout} from "./packages/extension-office/src/renderer.ts"; window.stackedTools={renderSlide,refreshTextLayout};',
+          'import {renderSlide,refreshTextLayout} from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
         resolveDir: process.cwd(),
       },
       bundle: true,
@@ -178,7 +178,7 @@ test("vertical-text-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
       contents:
-        'import { measureTextBody } from "./packages/extension-office/src/renderer.ts"; import { measureTableCellHeights, measureTextLayout } from "./packages/renderer/src/engine.ts"; import { inspectSlide } from "./packages/extension-office/src/model.ts"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
+        'import { measureTextBody } from "./packages/renderer/src/adapter.ts"; import { measureTableCellHeights, measureTextLayout } from "./packages/renderer/src/engine.ts"; import { inspectSlide } from "./packages/extension-office/src/model.ts"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
       resolveDir: process.cwd(),
     },
     bundle: true,

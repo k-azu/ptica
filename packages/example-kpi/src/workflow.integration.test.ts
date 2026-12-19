@@ -57,7 +57,7 @@ it("同じCommandがLLM提案・承認・Undoを通り、不正値と同時更�
     }).isError,
   ).toBe(true);
 });
-it("独自データをネイティブ文字・図形へ決定的に出力し、未登録時は失敗する", async () => {
+it("exports the custom data as native text and shapes deterministically, and as an unsupported box without the extension", async () => {
   const deck = sample();
   const exported = await sdk.exportPptx(sdk.storeDocument(deck));
   expect((await sdk.exportPptx(sdk.storeDocument(deck))).data).toEqual(exported.data);
@@ -66,7 +66,9 @@ it("独自データをネイティブ文字・図形へ決定的に出力し、�
   expect(xml).toContain("120 万円");
   expect(xml).toContain("売上");
   expect(exported.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
-  await expect(exportPptx(deck)).rejects.toThrow(/unsupported-custom-export/);
+  expect((await exportPptx(deck)).diagnostics).toContainEqual(
+    expect.objectContaining({ code: "custom-element-unsupported", path: ["elements", "kpi"] }),
+  );
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {
   const deck = sdk.storeDocument(sample());

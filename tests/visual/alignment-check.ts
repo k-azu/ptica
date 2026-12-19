@@ -14,7 +14,7 @@ import {
   type Inline,
   TEXT_VERTICAL_MODES,
 } from "../../packages/extension-office/src/model.ts";
-import type * as Renderer from "../../packages/extension-office/src/renderer.ts";
+import type * as Renderer from "../../packages/renderer/src/adapter.ts";
 import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
@@ -82,7 +82,7 @@ test("alignment-check", async ({ page }) => {
   const bridge = await build({
     stdin: {
       contents:
-        'import * as renderer from "./packages/extension-office/src/renderer.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
+        'import * as renderer from "./packages/renderer/src/adapter.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

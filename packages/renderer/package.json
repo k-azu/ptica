@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "@ptica/extension-office": "workspace:*",
-    "@ptica/extension-chart": "workspace:*"
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/sdk": "workspace:*"
   }
 }

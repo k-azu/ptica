@@ -173,13 +173,10 @@ describe("編集用文書へのインポート", () => {
     const bytes = (await exportPptx(sample, { resolveAsset: (a) => images[a.id]! })).data;
     expect(() => importPptx(bytes, { limits: { elements: 1 } })).toThrow(/output elements/);
     expect(() => importPptx(bytes, { limits: { textCharacters: 1 } })).toThrow(/output characters/);
-    expect(async () =>
-      importPptx(
-        await modified((parts) => {
-          parts["ppt/presentation.xml"] = (parts["ppt/presentation.xml"] as string).replace('cx="12192000"', 'cx="10"');
-        }),
-      ),
-    ).toThrow(/does not satisfy the document model/);
+    const invalid = await modified((parts) => {
+      parts["ppt/presentation.xml"] = (parts["ppt/presentation.xml"] as string).replace('cx="12192000"', 'cx="10"');
+    });
+    expect(() => importPptx(invalid)).toThrow(/does not satisfy the document model/);
   });
   it("取り込んだ文書をEditorで編集してUndo・Redoできる", async () => {
     const result = importPptx(await modified(() => {})),
@@ -232,7 +229,7 @@ describe("入力枠の継承の規則", () => {
         parts["ppt/slides/slide1.xml"] = tree("sld", slideShapes);
       }),
     ).deck.slides[0]!.elements[0]!;
-  const size = (el: ReturnType<typeof imported>) =>
+  const size = (el: Awaited<ReturnType<typeof imported>>) =>
     el.type === "shape" && el.text?.paragraphs[0]?.inlines[0]?.type === "text" ? el.text.paragraphs[0].inlines[0].style.size : undefined;
 
   it("同じレイアウト枠を使う複数の入力枠も本文と解決済みの書式を保持する", async () => {

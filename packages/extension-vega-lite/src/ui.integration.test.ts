@@ -1,5 +1,5 @@
 import { createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { prepareCustomAssets } from "@ptica/extension-office/renderer";
+import { prepareCustomAssets } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { View } from "vega";
 import { expect, it, vi } from "vitest";

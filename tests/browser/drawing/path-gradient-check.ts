@@ -10,7 +10,7 @@ import {
   createTable,
   type Fill,
 } from "../../../packages/extension-office/src/model.ts";
-import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
+import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { test } from "../../playwright/fixtures.ts";
 import { comparePixels } from "../../visual/compare.ts";
 import { deck as referenceDeck } from "../../visual/gradients-deck.ts";
@@ -19,7 +19,8 @@ import { deck as referenceDeck } from "../../visual/gradients-deck.ts";
 test("path-gradient-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
-      contents: 'import { renderSlidePng } from "./packages/extension-office/src/renderer.ts"; window.renderPng = renderSlidePng;',
+      contents:
+        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.renderPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,

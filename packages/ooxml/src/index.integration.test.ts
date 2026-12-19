@@ -17,7 +17,7 @@ import {
   degrees,
   Editor,
 } from "@ptica/extension-office/model";
-import { DeckValidationError, type ExportOptions } from "@ptica/ooxml";
+import type { ExportOptions } from "@ptica/ooxml";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -92,10 +92,9 @@ it("自動調整の種類・縮小率・元の文字サイズをPPTXへ保存す
   expect(diagnostics.map((d) => d.code)).toEqual(["autofit-not-computed"]);
 });
 
-describe("exportPptxParts", async () => {
-  const { data: parts, diagnostics } = await exportPptxParts(sampleDeck(), options);
-  const xmlParts = [...parts].filter((e): e is [string, string] => typeof e[1] === "string");
-
+const { data: parts, diagnostics } = await exportPptxParts(sampleDeck(), options);
+const xmlParts = [...parts].filter((e): e is [string, string] => typeof e[1] === "string");
+describe("exportPptxParts", () => {
   it("produces well-formed XML for every XML part", () => {
     for (const [path, xml] of xmlParts) expect(XMLValidator.validate(xml), path).toBe(true);
   });
@@ -125,7 +124,7 @@ describe("exportPptxParts", async () => {
 
   it("stores each image asset once, even when used on several slides", () => {
     expect([...parts.keys()].filter((p) => p.startsWith("ppt/media/"))).toEqual(["ppt/media/image1.png"]);
-    expect(parts.get("ppt/media/image1.png")).toBe(PNG);
+    expect(parts.get("ppt/media/image1.png")).toEqual(PNG);
   });
 
   it("writes text with escaping, bullets, spacing, breaks and hyperlinks", () => {
@@ -168,7 +167,7 @@ describe("exportPptxParts", async () => {
     expect(result.data.get("ppt/presentation.xml")).toContain("p:notesMasterIdLst");
     expect((await exportPptx(deck, options)).data).toEqual((await exportPptx(deck, options)).data);
     deck.slides[0]!.notes = String.fromCharCode(0);
-    await expect(exportPptx(deck, options)).rejects.toThrow(DeckValidationError);
+    await expect(exportPptx(deck, options)).rejects.toThrow(/must match pattern/);
   });
 
   it("楕円への接続はプリセットの8接続点に従った番号を出力する", async () => {
@@ -277,7 +276,7 @@ describe("placeholders", () => {
     deck.slides.push(...slides);
     return await exportPptxParts(deck);
   };
-  const xml = (result: ReturnType<typeof exportPptxParts>, path: string) => result.data.get(path) as string;
+  const xml = (result: Awaited<ReturnType<typeof exportPptxParts>>, path: string) => result.data.get(path) as string;
 
   it("役割のない文書は白紙のレイアウト1つだけを出力する", async () => {
     const result = await parts(createSlide("s", [text("a", "none")]));
@@ -358,14 +357,14 @@ describe("exportPptx", () => {
     expect(strFromU8(files["docProps/app.xml"]!)).toContain("<Slides>2</Slides>");
   });
 
-  it("rejects invalid documents with diagnostics", async () => {
+  it("rejects invalid documents with the message of the first error", async () => {
     const deck = sampleDeck();
     deck.slides[1]!.id = "slide-1";
-    await expect(exportPptx(deck, options)).rejects.toThrow(DeckValidationError);
+    await expect(exportPptx(deck, options)).rejects.toThrow("Duplicate ID: slide-1");
   });
 
-  it("requires resolveAsset when images are used", async () => {
-    await expect(exportPptx(sampleDeck())).rejects.toThrow(/resolveAsset/);
+  it("requires the data of the images that the document uses", async () => {
+    await expect(exportPptx(sampleDeck())).rejects.toThrow("Image data is missing: photo");
   });
 });
 

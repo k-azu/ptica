@@ -1,8 +1,10 @@
 // A template set is checked against the model that made it, so it can keep what that model allows.
 import { assertTemplateSet } from "@ptica/core/engine";
 import { coreValidation } from "@ptica/core/validation";
+import { loadTemplateSet, saveTemplateSet } from "@ptica/document";
+import { createSlideSdk } from "@ptica/sdk";
 import { expect, it } from "vitest";
-import { loadTemplateSet, saveTemplateSet } from "./document.ts";
+import { officeExtension } from "./index.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -34,7 +36,9 @@ it("creates and inserts a template set with content that only the Office model a
   expect(set.deck.slides[0]!.elements[0]).toMatchObject({ fill });
   expect(insertTemplateLayout(createEmptyDeck(), set, "s", "copy").operations.length).toBeGreaterThan(0);
   expect(() => assertTemplateSet(set, validation)).not.toThrow();
-  expect(loadTemplateSet(saveTemplateSet(set, {})).template).toEqual(set);
+  const office = createSlideSdk(officeExtension);
+  const { template } = loadTemplateSet(saveTemplateSet({ ...set, deck: office.storeDocument(set.deck) }, {}));
+  expect({ ...template, deck: office.drawingDocument(template.deck) }).toEqual(set);
   // The core model still rejects the path gradient.
   expect(() => assertTemplateSet(set, coreValidation)).toThrow(/invalid|Unknown property/i);
 });

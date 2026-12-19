@@ -6,8 +6,8 @@ import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
 import type { Deck, GroupElement } from "../../../packages/extension-office/src/model.ts";
-import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
+import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -20,7 +20,8 @@ test("smartart-check", async ({ page }) => {
   await page.waitForFunction(() => !!window.playground);
   const bundle = await build({
     stdin: {
-      contents: 'import {renderSlidePng} from "./packages/extension-office/src/renderer.ts"; window.artPng=renderSlidePng;',
+      contents:
+        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.artPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,

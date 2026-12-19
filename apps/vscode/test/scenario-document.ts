@@ -12,7 +12,8 @@ export async function testApi(): Promise<PticaTestApi> {
 }
 
 /** A copy of the version that the extension gives as the JSON text of its stored form. */
-export const parseDeck = (text: string): Deck => officeSdk.drawingDocument(migrateDeck(JSON.parse(text)));
+export const parseDeck = (text: string): Deck =>
+  officeSdk.drawingDocument(officeSdk.storeDocument(migrateDeck(JSON.parse(text)), { validate: false }));
 
 /** A slide document open in the editor. The extension holds its versions, so the scenarios read and replace them through it. */
 export class ScenarioDocument {

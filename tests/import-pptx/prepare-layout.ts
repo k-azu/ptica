@@ -19,7 +19,7 @@ const editor = new Editor(imported.deck);
 const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
-    contents: `import { prepareImportedTables } from './packages/extension-office/src/renderer.ts';
+    contents: `import { prepareImportedTables } from './packages/renderer/src/adapter.ts';
       window.prepareTables = (deck, metrics) => prepareImportedTables(deck, { document, fontMetrics: family => metrics[family] });`,
   },
   bundle: true,
