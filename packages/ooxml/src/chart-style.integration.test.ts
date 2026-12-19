@@ -91,6 +91,14 @@ it("スタイル編集・値の変更・移動を混ぜ、Undo/Redo後もネイ�
   while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
   expect(chart(importPptx((await exportPptx(after)).data).deck)).toEqual(chart(after));
-  for (const style of [{ legacy: 0 }, { legacy: 49 }, { legacy: 2, modern: 100 }, { legacy: 2, modern: 149 }, { legacy: 1.5 }])
-    expect(chartExtension.model.diagnostics(fixture(style)).length).toBeGreaterThan(0);
+  for (const [style, field] of [
+    [{ legacy: 0 }, "legacy"],
+    [{ legacy: 49 }, "legacy"],
+    [{ legacy: 2, modern: 100 }, "modern"],
+    [{ legacy: 2, modern: 149 }, "modern"],
+    [{ legacy: 1.5 }, "legacy"],
+  ] as const)
+    expect(chartExtension.model.diagnostics(fixture(style))).toEqual([
+      expect.objectContaining({ severity: "error", code: "extension-data", path: ["elements", "c", "data", "style", field] }),
+    ]);
 });
