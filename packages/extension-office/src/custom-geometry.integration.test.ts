@@ -11,10 +11,16 @@ import {
   shapeOutline,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { customGeometryVertices, moveCustomGeometryVertex } from "./custom-geometry.ts";
-import { Editor, validateDeck } from "./model.ts";
+import {
+  customGeometryVertices,
+  Editor,
+  moveCustomGeometryVertex,
+  moveShapeAdjustment,
+  setShapeAdjustments,
+  shapeAdjustmentHandles,
+  validateDeck,
+} from "./model.ts";
 import type { CustomGeometry, ShapeElement } from "./schema.ts";
-import { moveShapeAdjustment, setShapeAdjustments, shapeAdjustmentHandles } from "./shape-adjustments.ts";
 
 const geometry: CustomGeometry = {
   adjustments: [["bend", "val 50"]],

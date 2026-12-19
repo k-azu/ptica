@@ -296,9 +296,6 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
  * Remove a line when its file stops importing the entry; a test fails while a line matches no import.
  */
 export const INTERNAL_ENTRY_EXCEPTIONS: readonly string[] = [
-  "packages/extension-office/src/custom-geometry.ts: imports the internal entry point @ptica/core/engine",
-  "packages/extension-office/src/freeform.ts: imports the internal entry point @ptica/core/engine",
-  "packages/extension-office/src/shape-adjustments.ts: imports the internal entry point @ptica/core/engine",
   "packages/extension-office/src/validation.ts: imports the internal entry point @ptica/core/engine",
   "packages/extension-smartart/src/smartart.ts: imports the internal entry point @ptica/core/engine",
   "packages/extension-smartart/src/write-smartart.ts: imports the internal entry point @ptica/core/engine",

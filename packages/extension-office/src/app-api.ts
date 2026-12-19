@@ -43,6 +43,4 @@ export const createTemplateSet = (deck: Deck, name: string, layouts: TemplateSet
 export const insertTemplateLayout = (deck: Deck, set: TemplateSet, slideId: string, id: string, index = deck.slides.length) =>
   insertLayout(deck, set, slideId, id, index, validation);
 export const validateTemplateSet = (input: unknown) => validateSet(input, validation);
-export * from "./custom-geometry.ts";
 export { createFreeform, type FreeformNode } from "./freeform.ts";
-export * from "./shape-adjustments.ts";

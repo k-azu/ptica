@@ -1,6 +1,7 @@
-import { OperationError } from "@ptica/core/engine";
 import { geometryGuideValues } from "@ptica/drawingml/geometry";
-import type { Operation, ShapeElement } from "./schema.ts";
+import { OperationError } from "./apply.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { ShapeElement } from "./drawing-view.ts";
 
 export interface GeometryVertex {
   index: number;

@@ -1,4 +1,4 @@
-import { createFrame, createShape, OperationError } from "@ptica/core/engine";
+import { createFrame, createShape, OperationError } from "@ptica/core/app-api";
 import type { CustomGeometry, ShapeElement } from "./schema.ts";
 
 /** 作成中の頂点と制御点。すべてスライド上のEMU座標。 */
