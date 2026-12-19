@@ -5,21 +5,25 @@ import {
   addConnector,
   addStandardMaster,
   applyMasterLayout,
+  type Conflict,
   type CustomElement,
   createEmptyDeck,
   createFrame,
   createGroup,
   createImage,
+  createMasterLayout,
   createShape,
   createSlide,
   createTable,
   type Deck,
   deleteMasterLayout,
+  deleteSlideMaster,
   Editor,
   type Fill,
   type Operation,
   setDefaultMasterLayout,
   upsertMasterLayout,
+  upsertSlideMaster,
 } from "./index.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
@@ -272,6 +276,72 @@ describe("master layouts and master assets", () => {
     const proposal = editor.propose({ baseVersion, operations: useOps });
     expect(proposal.errors).toEqual([]);
     expect(proposal.conflicts.map((c) => [c.code, c.target])).toEqual([["target-deleted", "asset:img"]]);
+  });
+});
+
+describe("the conflict a missing dependency reports", () => {
+  /** Masters m1, with the standard layouts, and m2, with none. */
+  function withTwoMasters() {
+    const editor = new Editor(withAsset());
+    commit(editor, addStandardMaster(editor.deck, "m1"));
+    commit(editor, upsertSlideMaster(editor.deck, { ...editor.deck.masters![0]!, id: "m2", name: "Second", elements: [] }));
+    return { editor, baseVersion: editor.version };
+  }
+  const layoutOfM2 = (deck: Deck) => createMasterLayout(deck, "m2", "m2.layout", "Layout");
+  const useImage: Operation = { type: "setElementProps", elementId: "a", props: { fill: imageFill } };
+  const deleteImage: Operation = { type: "deleteAsset", assetId: "img" };
+
+  it.each<[string, (editor: Editor) => { human: Operation[]; proposal: Operation[] }, Conflict]>([
+    [
+      "a proposal uses an asset that a human deleted",
+      () => ({ human: [deleteImage], proposal: [useImage] }),
+      { index: 1, code: "target-deleted", target: "asset:img", message: "Asset img was deleted concurrently." },
+    ],
+    [
+      "a proposal assigns a layout that a human deleted",
+      ({ deck }) => {
+        const layoutId = deck.masterLayouts![1]!.id;
+        return { human: deleteMasterLayout(deck, layoutId), proposal: applyMasterLayout(deck, "s", layoutId) };
+      },
+      { index: 1, code: "target-deleted", target: "deck:masterLayouts", message: "Master layout m1.layout2 was deleted concurrently." },
+    ],
+    [
+      "a proposal adds a layout to a master that a human deleted",
+      ({ deck }) => ({ human: deleteSlideMaster(deck, "m2"), proposal: layoutOfM2(deck) }),
+      { index: 1, code: "target-deleted", target: "deck:masters", message: "Slide master m2 was deleted concurrently." },
+    ],
+    [
+      "a stale proposal deletes an asset that a human started to use",
+      () => ({ human: [useImage], proposal: [deleteImage] }),
+      { index: 1, code: "concurrent-edit", target: "asset:img", message: "Element a (Shape a) now depends on asset img." },
+    ],
+    [
+      "a stale proposal deletes a layout that a human assigned",
+      ({ deck }) => {
+        const layoutId = deck.masterLayouts![1]!.id;
+        return { human: applyMasterLayout(deck, "s", layoutId), proposal: deleteMasterLayout(deck, layoutId) };
+      },
+      { index: 1, code: "concurrent-edit", target: "deck:masterLayouts", message: "Slide s now depends on master layout m1.layout2." },
+    ],
+    [
+      "a stale proposal deletes a master that a human added a layout to",
+      ({ deck }) => ({ human: layoutOfM2(deck), proposal: deleteSlideMaster(deck, "m2") }),
+      {
+        index: 1,
+        code: "concurrent-edit",
+        target: "deck:masters",
+        message: "The deck's masterLayouts now depends on slide master m2.",
+      },
+    ],
+  ])("when %s", (_, edits, expected) => {
+    const { editor, baseVersion } = withTwoMasters();
+    const { human, proposal } = edits(editor);
+    commit(editor, human);
+    // An unrelated first operation shows that the conflict points at the operation that needs or deletes the target.
+    const unrelated: Operation = { type: "insertSlide", index: 1, slide: createSlide("extra") };
+    const result = editor.propose({ baseVersion, operations: [unrelated, ...proposal] });
+    expect(result.errors).toEqual([]);
+    expect(result.conflicts).toEqual([expected]);
   });
 });
 
