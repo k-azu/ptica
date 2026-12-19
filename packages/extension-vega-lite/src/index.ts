@@ -1,6 +1,7 @@
 import { type CustomElement, createFrame, type Frame, type JsonValue as Json, JsonValue, points } from "@ptica/core";
 import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
+import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 import schema from "vega-lite/vega-lite-schema.json" with { type: "json" };
@@ -173,8 +174,7 @@ export const sampleVegaLiteSpec: VegaLiteData["spec"] = {
 };
 
 /**
- * The Vega-Lite extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
- * @ptica/sdk/render the extension with the renderers of @ptica/extension-vega-lite/renderer:
- * { ...vegaLiteExtension, renderers: createVegaLiteRenderers() }.
+ * The Vega-Lite extension for createSlideSdk, without rendering. A host that renders slides passes
+ * vegaLiteRenderExtension of @ptica/extension-vega-lite/renderer to createRenderSdk instead.
  */
-export const vegaLiteExtension = { id: VEGA_LITE_ID, model: createVegaLiteExtensions() };
+export const vegaLiteExtension = { id: VEGA_LITE_ID, model: createVegaLiteExtensions() } satisfies SlideExtension;

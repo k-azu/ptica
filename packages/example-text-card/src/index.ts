@@ -13,6 +13,7 @@ import {
   setPlainText,
 } from "@ptica/core";
 import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 
 export const TEXT_CARD_ID = "example:text-card";
@@ -138,8 +139,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
 }
 
 /**
- * The text card extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
- * @ptica/sdk/render the extension with the renderers of @ptica/example-text-card/renderer:
- * { ...textCardExtension, renderers: createTextCardRenderers() }.
+ * The text card extension for createSlideSdk, without rendering. A host that renders slides passes
+ * textCardRenderExtension of @ptica/example-text-card/renderer to createRenderSdk instead.
  */
-export const textCardExtension = { id: TEXT_CARD_ID, model: createTextCardExtensions() };
+export const textCardExtension = { id: TEXT_CARD_ID, model: createTextCardExtensions() } satisfies SlideExtension;

@@ -1,8 +1,9 @@
 import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
-import { KPI_ID, type KpiData } from "./index.ts";
+import type { RenderExtension } from "@ptica/sdk/render";
+import { KPI_ID, type KpiData, kpiExtension } from "./index.ts";
 
 // 描画は参考実装（editor-ui）に依存しない。自作UIのホストもこの入口だけで使える。
-export const kpiRenderer: CustomRenderer<KpiData> = {
+const kpiRenderer: CustomRenderer<KpiData> = {
   id: KPI_ID,
   version: 1,
   create(element, context) {
@@ -36,4 +37,5 @@ export const kpiRenderer: CustomRenderer<KpiData> = {
     };
   },
 };
-export const createKpiRenderers = () => new CustomRendererRegistry([kpiRenderer]);
+/** The KPI card extension for createRenderSdk: kpiExtension with the renderer of KPI cards. */
+export const kpiRenderExtension = { ...kpiExtension, renderers: new CustomRendererRegistry([kpiRenderer]) } satisfies RenderExtension;

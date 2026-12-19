@@ -21,7 +21,8 @@
     "@ptica/ooxml": "workspace:*",
     "fflate": "0.8.3",
     "@ptica/extension-office": "workspace:*",
-    "@ptica/sdk": "workspace:*"
+    "@ptica/sdk": "workspace:*",
+    "@ptica/editor-ui": "workspace:*"
   },
   "files": [
     "dist"
@@ -40,6 +41,18 @@
         "types": "./dist/ui.d.ts",
         "default": "./dist/ui.js"
       }
+    }
+  },
+  "peerDependencies": {
+    "@ptica/sdk": "workspace:*",
+    "@ptica/editor-ui": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/sdk": {
+      "optional": true
+    },
+    "@ptica/editor-ui": {
+      "optional": true
     }
   }
 }

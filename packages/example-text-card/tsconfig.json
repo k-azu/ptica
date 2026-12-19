@@ -1,7 +1,27 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist", "lib": ["es2023", "DOM", "DOM.Iterable"] },
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["es2023", "DOM", "DOM.Iterable"]
+  },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
-  "references": [{ "path": "../core" }, { "path": "../canvas" }, { "path": "../renderer" }]
+  "references": [
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../canvas"
+    },
+    {
+      "path": "../renderer"
+    },
+    {
+      "path": "../sdk"
+    },
+    {
+      "path": "../editor-ui"
+    }
+  ]
 }

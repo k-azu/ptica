@@ -1,5 +1,6 @@
 import { type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
-import { TEXT_CARD_ID, type TextCardData, textCardRects } from "./index.ts";
+import type { RenderExtension } from "@ptica/sdk/render";
+import { TEXT_CARD_ID, type TextCardData, textCardExtension, textCardRects } from "./index.ts";
 
 const textCardRenderer: CustomRenderer<TextCardData> = {
   id: TEXT_CARD_ID,
@@ -15,6 +16,8 @@ const textCardRenderer: CustomRenderer<TextCardData> = {
     return { element: node, update, dispose: () => node.remove() };
   },
 };
-export function createTextCardRenderers(): CustomRendererRegistry {
-  return new CustomRendererRegistry([textCardRenderer]);
-}
+/** The text card extension for createRenderSdk: textCardExtension with the renderer that draws the card and its text. */
+export const textCardRenderExtension = {
+  ...textCardExtension,
+  renderers: new CustomRendererRegistry([textCardRenderer]),
+} satisfies RenderExtension;

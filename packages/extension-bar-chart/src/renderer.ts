@@ -1,8 +1,10 @@
 import { renderChart } from "@ptica/extension-chart/renderer";
 import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
+import type { RenderExtension } from "@ptica/sdk/render";
+import { barChartExtension } from "./index.ts";
 import { BAR_CHART_ID, type BarChartData, barChartData, toNativeChart } from "./model.ts";
 
-export const barChartRenderer: CustomRenderer<BarChartData> = {
+const barChartRenderer: CustomRenderer<BarChartData> = {
   id: BAR_CHART_ID,
   version: 1,
   create(element, context) {
@@ -23,4 +25,8 @@ export const barChartRenderer: CustomRenderer<BarChartData> = {
   },
 };
 
-export const createBarChartRenderers = () => new CustomRendererRegistry([barChartRenderer]);
+/** The bar chart extension for createRenderSdk: barChartExtension with the renderer of bar charts. */
+export const barChartRenderExtension = {
+  ...barChartExtension,
+  renderers: new CustomRendererRegistry([barChartRenderer]),
+} satisfies RenderExtension;

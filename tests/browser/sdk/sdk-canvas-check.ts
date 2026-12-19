@@ -126,11 +126,9 @@ test("sdk-canvas-check: 独立した本文拡張と入力プラグイン", async
       contents: `
     import { createEmptyDeck, createSlide, Editor } from '@ptica/core';
     import { SlideCanvas } from '@ptica/canvas';
-    import { createTextCardExtensions } from './packages/example-text-card/src/index.ts';
-    import { createTextCardRenderers } from './packages/example-text-card/src/renderer.ts';
-    import { textCardPlugin } from './packages/example-text-card/src/ui.ts';
+    import { textCardEditorExtension as card } from './packages/example-text-card/src/ui.ts';
     const deck = createEmptyDeck(); deck.slides.push(createSlide('s'));
-    window.canvasExample = new SlideCanvas(document.getElementById('canvas'), {editor: new Editor(deck, {extensions: createTextCardExtensions()}), customRenderers: createTextCardRenderers(), plugins: [textCardPlugin]});
+    window.canvasExample = new SlideCanvas(document.getElementById('canvas'), {editor: new Editor(deck, {extensions: card.model}), customRenderers: card.renderers, plugins: card.canvas.plugins});
   `,
     },
     bundle: true,

@@ -22,6 +22,9 @@
     },
     {
       "path": "../editor-ui"
+    },
+    {
+      "path": "../sdk"
     }
   ]
 }

@@ -475,8 +475,7 @@
     "export declare function createKpiExtensions(): ExtensionRegistry",
     "export declare const KPI_ID = \"example: kpi\"",
     "export declare const KpiData: Type.TObject< { title: Type.TString; value: Type.TNumber; unit: Type.TString; color: Type.TString }> export type KpiData = Static<typeof KpiData>",
-    "export declare const kpiExtension: { id: string; model: ExtensionRegistry }",
-    "export declare const kpiJsonExporter: DocumentExporter"
+    "export declare const kpiExtension: { id: string; model: ExtensionRegistry; exporters: DocumentExporter[] }"
   ],
   "@ptica/example-text-card": [
     "export declare function createTextCard(id: string, frame: Frame, title?: string, body?: string): CustomElement<TextCardData>",
@@ -1111,21 +1110,26 @@
     "export declare const PresetGeometry: TypeBox schema 5700d5c991ea export type PresetGeometry = Static<typeof PresetGeometry>"
   ],
   "@ptica/example-kpi/renderer": [
-    "export declare const createKpiRenderers: ()=> CustomRendererRegistry",
-    "export declare const kpiRenderer: CustomRenderer<KpiData>"
+    "export declare const kpiRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; exporters: import(\"@ptica/sdk\").DocumentExporter[]; renderers: CustomRendererRegistry }"
   ],
-  "@ptica/example-kpi/ui": ["export declare const kpiUi: EditorUiExtension"],
-  "@ptica/example-text-card/renderer": ["export declare function createTextCardRenderers(): CustomRendererRegistry"],
-  "@ptica/example-text-card/ui": ["export declare const textCardPlugin: CanvasPlugin"],
+  "@ptica/example-kpi/ui": [
+    "export declare const kpiEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; exporters: import(\"@ptica/sdk\").DocumentExporter[]; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
+  "@ptica/example-text-card/renderer": [
+    "export declare const textCardRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: CustomRendererRegistry }"
+  ],
+  "@ptica/example-text-card/ui": [
+    "export declare const textCardEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; canvas: { plugins: CanvasPlugin[] } }"
+  ],
   "@ptica/extension-bar-chart/renderer": [
-    "export declare const barChartRenderer: CustomRenderer<BarChartData>",
-    "export declare const createBarChartRenderers: ()=> CustomRendererRegistry"
+    "export declare const barChartRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { readers: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: CustomRendererRegistry }"
   ],
-  "@ptica/extension-bar-chart/ui": ["export declare const barChartUi: EditorUiExtension"],
+  "@ptica/extension-bar-chart/ui": [
+    "export declare const barChartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { readers: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
   "@ptica/extension-chart/renderer": [
     "export declare function axisLabel(value: number, step: number): string",
-    "export declare const chartRenderers: CustomRendererRegistry",
-    "export declare function createChartRenderers(): CustomRendererRegistry",
+    "export declare const chartRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: CustomRendererRegistry }",
     "export declare const LAYOUT: { readonly padding: 10.8; readonly tickLabelLeft: 6.6; readonly tickGap: 11; readonly tickBaseline: 0.41; readonly titleBaseline: 29.5; readonly titlePlotGap: 21.5; readonly legendBaseline: 12.4; readonly legendSwatch: 6.4; readonly legendGap: 3.2; readonly legendItemGap: 7.4; readonly legendSwatchCenter: 0.36; readonly legendLine: 21.75; readonly categoryBaseline: { readonly eastAsian: 23.2; readonly latin: 20.4 }; readonly categoryToLegend: { readonly eastAsian: 26.1; readonly latin: 23.5 }; readonly plotToLegend: 27.5; readonly minTickSpacing: 2.5; readonly headroom: 0.05; readonly pieLegendRow: 20.5; readonly pieLegendGap: 15.7; readonly pieLegendCenter: 3.55; readonly noLegendBaseline: -8.7; readonly axisTitleBand: 1.6; readonly topLegendBand: 1.8; readonly labelGap: 4 }",
     "export declare function renderChart(element: Pick<ChartElement, \"frame\" | \"data\">, doc: Document, theme: Theme): SVGSVGElement",
     "export declare function valueAxis(values: number[], length: number, textSize: number, minSpacing?: number, headroom?: number): { min: number; max: number; step: number }"
@@ -1135,7 +1139,7 @@
     "export declare const nativeChartWriter: PptxGraphicFrameWriter"
   ],
   "@ptica/extension-chart/ui": [
-    "export declare const chartEditorExtension: typeof chartExtension & Required<Pick<EditorExtension, \"renderers\" | \"ui\">>"
+    "export declare const chartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
   ],
   "@ptica/extension-office/pptx": [
     "export declare function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameContext, workbook?: Uint8Array): PptxGraphicData",
@@ -1750,11 +1754,12 @@
   "@ptica/extension-smartart/ui": [
     "export declare const smartArtEditorExtension: typeof smartArtExtension & Required<Pick<EditorExtension, \"ui\">>"
   ],
-  "@ptica/extension-vega-lite/ui": ["export declare const vegaLiteUi: EditorUiExtension"],
+  "@ptica/extension-vega-lite/ui": [
+    "export declare const vegaLiteEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
   "@ptica/extension-vega-lite/renderer": [
-    "export declare const createVegaLiteRenderers: ()=> CustomRendererRegistry",
     "export declare function themeConfig(theme: Theme | undefined): Record<string, unknown>",
-    "export declare const vegaLiteRenderer: CustomRenderer<VegaLiteData>"
+    "export declare const vegaLiteRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: CustomRendererRegistry }"
   ],
   "@ptica/ooxml/chart": [
     "export declare const CHART_CONTENT_TYPE = \"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"",

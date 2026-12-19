@@ -2,9 +2,8 @@
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
-import { createKpi, kpiExtension } from "./index.ts";
-import { createKpiRenderers } from "./renderer.ts";
-import { kpiUi } from "./ui.ts";
+import { createKpi } from "./index.ts";
+import { kpiEditorExtension } from "./ui.ts";
 
 let editor: StandardEditor | undefined;
 let root: HTMLDivElement | undefined;
@@ -24,7 +23,7 @@ function open() {
   document.body.append(root);
   editor = new StandardEditor(root, {
     deck,
-    sdk: createEditorSdk({ ...kpiExtension, renderers: createKpiRenderers(), ui: [kpiUi] }),
+    sdk: createEditorSdk(kpiEditorExtension),
   });
   editor.canvas.select(["kpi"]);
   const host = root;

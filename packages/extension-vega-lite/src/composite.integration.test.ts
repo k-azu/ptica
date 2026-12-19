@@ -14,11 +14,11 @@ import { View } from "vega";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, VEGA_LITE_ID, VegaLiteData } from "./index.ts";
 import { svgSize } from "./layout.ts";
-import { createVegaLiteRenderers } from "./renderer.ts";
+import { vegaLiteRenderExtension } from "./renderer.ts";
 
 const PT = 12700,
   PX = 9525;
-const vegaLiteRenderer = createVegaLiteRenderers().get(VEGA_LITE_ID)!;
+const vegaLiteRenderer = vegaLiteRenderExtension.renderers.get(VEGA_LITE_ID)!;
 /** The specification of a chart, to change it in place. */
 function specOf(element: CustomElement) {
   if (!Value.Check(VegaLiteData, element.data)) throw new Error("Not the data of a Vega-Lite chart.");

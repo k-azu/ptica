@@ -12,7 +12,9 @@ import {
 } from "@ptica/drawingml/chart";
 import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
 import { cssColor, cssFontFamily } from "@ptica/renderer/adapter";
+import type { RenderExtension } from "@ptica/sdk/render";
 import { bubbleTexture } from "./bubble-shading.ts";
+import { chartExtension } from "./index.ts";
 import { CHART_ID, type ChartElement, isChartElement } from "./model.ts";
 
 /**
@@ -968,8 +970,8 @@ const chartRenderer: CustomRenderer<ChartData> = {
     return { element: host, update, dispose: () => host.remove() };
   },
 };
-export const chartRenderers = new CustomRendererRegistry([chartRenderer]);
-/** The renderer of charts, for chartExtension in a host that renders slides. */
-export function createChartRenderers(): CustomRendererRegistry {
-  return new CustomRendererRegistry([chartRenderer]);
-}
+/** The chart extension for createRenderSdk: chartExtension with the renderer of charts. */
+export const chartRenderExtension = {
+  ...chartExtension,
+  renderers: new CustomRendererRegistry([chartRenderer]),
+} satisfies RenderExtension;

@@ -25,6 +25,9 @@
     },
     {
       "path": "../extension-chart"
+    },
+    {
+      "path": "../sdk"
     }
   ]
 }

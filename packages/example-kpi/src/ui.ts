@@ -1,9 +1,10 @@
 import type { CustomElement } from "@ptica/core";
-import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { KPI_ID, type KpiData } from "./index.ts";
+import { kpiRenderExtension } from "./renderer.ts";
 
 // 参考実装（StandardEditor）の書式パネルへの対応。編集は本体の example.kpi.update Command で行う。
-export const kpiUi: EditorUiExtension = {
+const kpiUi: EditorUiExtension = {
   id: KPI_ID,
   label: "KPIカード",
   customElement: {
@@ -36,3 +37,6 @@ export const kpiUi: EditorUiExtension = {
     },
   },
 };
+
+/** The KPI card extension for createEditorSdk: kpiRenderExtension with its format panel. */
+export const kpiEditorExtension = { ...kpiRenderExtension, ui: [kpiUi] } satisfies EditorExtension;

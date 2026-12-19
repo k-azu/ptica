@@ -1,11 +1,12 @@
 import type { CustomElement } from "@ptica/core";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
 import { encodePng } from "@ptica/renderer/adapter";
+import type { RenderExtension } from "@ptica/sdk/render";
 import { loader, logger, parse, View } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
 import { compile, type TopLevelSpec } from "vega-lite";
 import { isDeeplyFrozen } from "./frozen.ts";
-import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVegaLite } from "./index.ts";
+import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVegaLite, vegaLiteExtension } from "./index.ts";
 import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
 
@@ -120,7 +121,7 @@ const RESIZE_SETTLE_MS = 150;
 const placement = (element: VegaLiteElement, size: { width: number; height: number }) =>
   fitPlacement(element.frame.cx / 9525, element.frame.cy / 9525, size.width, size.height);
 
-export const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
+const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
   id: VEGA_LITE_ID,
   version: 1,
   interactive: true,
@@ -407,4 +408,8 @@ export const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
     };
   },
 };
-export const createVegaLiteRenderers = () => new CustomRendererRegistry([vegaLiteRenderer]);
+/** The Vega-Lite extension for createRenderSdk: vegaLiteExtension with the renderer of Vega-Lite charts. */
+export const vegaLiteRenderExtension = {
+  ...vegaLiteExtension,
+  renderers: new CustomRendererRegistry([vegaLiteRenderer]),
+} satisfies RenderExtension;

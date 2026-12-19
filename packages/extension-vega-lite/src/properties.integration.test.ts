@@ -6,11 +6,11 @@ import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateEle
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID } from "./index.ts";
-import { vegaLiteUi } from "./ui.ts";
+import { vegaLiteEditorExtension } from "./ui.ts";
 
 let canvas: SlideCanvas;
 /** The format panel of Vega-Lite charts, as StandardEditor calls it for any custom element of the extension. */
-const panel = vegaLiteUi.customElement!;
+const panel = vegaLiteEditorExtension.ui[0]!.customElement!;
 let dispose: (() => void) | undefined;
 /** The editing context that StandardEditor gives the properties of a UI extension. */
 const uiOf = (canvas: SlideCanvas): EditorUiContext => ({

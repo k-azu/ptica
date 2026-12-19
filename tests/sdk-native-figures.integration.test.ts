@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/core";
 import { chartExtension, chartFromTsv, createChart } from "@ptica/extension-chart";
-import { createChartRenderers } from "@ptica/extension-chart/renderer";
+import { chartRenderExtension } from "@ptica/extension-chart/renderer";
 import { officeExtension } from "@ptica/extension-office";
 import { createVennDiagram, insertSmartArtNode, readSmartArt, smartArtExtension } from "@ptica/extension-smartart";
 import { createSlideSdk } from "@ptica/sdk";
@@ -38,7 +38,7 @@ it("SmartArtだけを登録したSDKでベン図を出力し、取り込み後�
 });
 
 it("グラフだけを登録したSDKで描画し、再取り込み後に編集した系列をネイティブグラフに保存できる", async () => {
-  const sdk = createRenderSdk({ ...chartExtension, renderers: createChartRenderers() });
+  const sdk = createRenderSdk(chartRenderExtension);
   const deck = createEmptyDeck();
   const chart = createChart("c", createFrame(0, 0, 4000000, 3000000), chartFromTsv("項目\t件数\n甲\t2", "bar", "集計"));
   deck.slides.push(createSlide("s", [chart]));

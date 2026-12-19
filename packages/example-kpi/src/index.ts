@@ -11,7 +11,7 @@ import {
   points,
 } from "@ptica/core";
 import { customElements, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
-import type { DocumentExporter } from "@ptica/ooxml";
+import type { DocumentExporter, SlideExtension } from "@ptica/sdk";
 import { strToU8 } from "fflate";
 import Type, { type Static } from "typebox";
 import Value from "typebox/value";
@@ -120,7 +120,7 @@ export function createKpiExtensions(): ExtensionRegistry {
     ],
   });
 }
-export const kpiJsonExporter: DocumentExporter = {
+const kpiJsonExporter: DocumentExporter = {
   id: "example.kpi.json",
   label: "KPI一覧(JSON)",
   mimeType: "application/json",
@@ -140,8 +140,7 @@ export const kpiJsonExporter: DocumentExporter = {
 };
 
 /**
- * The KPI card extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
- * @ptica/sdk/render the extension with the renderers of @ptica/example-kpi/renderer:
- * { ...kpiExtension, renderers: createKpiRenderers() }.
+ * The KPI card extension for createSlideSdk, without rendering, with its export of the cards to JSON. A host that renders
+ * slides passes kpiRenderExtension of @ptica/example-kpi/renderer to createRenderSdk instead.
  */
-export const kpiExtension = { id: KPI_ID, model: createKpiExtensions() };
+export const kpiExtension = { id: KPI_ID, model: createKpiExtensions(), exporters: [kpiJsonExporter] } satisfies SlideExtension;
