@@ -264,7 +264,7 @@ export class Editor {
       // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
       // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
       const parts =
-        (check && previous?.parts && !check.changes.deck && !check.changes.orderOnly
+        (check && previous?.parts && check.changes.scope === "slides"
           ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
           : undefined) ?? deckDiagnostics(view, reuse.model);
       entry = { reuse, parts, diagnostics: copyJson(flattenDiagnostics(parts)) };
@@ -689,13 +689,14 @@ export class Editor {
         if (!(error instanceof OperationError)) throw error;
         return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
       }
-    // 前の版は検証済みなので、文書全体の値が変わっていなければ、変わったスライドだけのスキーマを調べれば足りる。
-    // 並べ替えだけなら、検証済みのスライドと共通設定はそのままなので再検証は不要。
-    const diagnostics = changes.orderOnly
-      ? []
-      : changes.deck && changes.allSlides !== false
-        ? validateDeck(next, this.validation)
-        : validateSlideChanges(next, changes.slides, deck, this.validation);
+    // The previous version is valid, so a change that does not reach every slide needs only the changed slides checked,
+    // and a change of the order alone keeps every slide and setting as they were checked.
+    const diagnostics =
+      changes.scope === "order"
+        ? []
+        : changes.scope === "all"
+          ? validateDeck(next, this.validation)
+          : validateSlideChanges(next, changes.slides, deck, this.validation);
     // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);

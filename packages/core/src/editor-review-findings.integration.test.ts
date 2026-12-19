@@ -92,7 +92,7 @@ describe("文書が変わらない変更", () => {
     const listener = vi.fn();
     editor.subscribe(listener);
     const result = editor.transact({ operations });
-    expect(result).toMatchObject({ ok: true, version, changes: { deck: false, slides: [], elements: [] } });
+    expect(result).toMatchObject({ ok: true, version, changes: { scope: "slides", slides: [], elements: [] } });
     expect(editor.deck).toBe(deck);
     expect(editor.canUndo).toBe(false);
     expect(editor.canRedo).toBe(true);

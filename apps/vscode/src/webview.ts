@@ -662,12 +662,12 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   let targets = [...(after?.slides ?? []).map((s) => s.id), ...before.slides.filter((s) => !afterIds.has(s.id)).map((s) => s.id)].filter(
     (s) => changed.has(s),
   );
-  if (!targets.length && after && proposal.changes.deck) targets = after.slides.map((s) => s.id);
+  if (!targets.length && after && proposal.changes.scope !== "slides") targets = after.slides.map((s) => s.id);
   const added = targets.filter((s) => !beforeIds.has(s)).length,
     removed = targets.filter((s) => !afterIds.has(s)).length;
   const detail = document.createElement("p");
   detail.textContent = after
-    ? proposal.changes.orderOnly
+    ? proposal.changes.scope === "order"
       ? "スライドの順序が変わります。"
       : `${targets.length}枚のスライドに変更があります${added || removed ? `（追加${added}枚・削除${removed}枚）` : ""}。枠で囲んだ要素が変わります。`
     : "文書の更新と競合しています。AIに読み直しを依頼するか、提案を破棄してください。";

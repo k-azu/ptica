@@ -310,9 +310,6 @@ function identityDifferences(before: Deck, after: Deck) {
   return { slides, elements, groups };
 }
 
-const scopeOf = (changes: Changes) =>
-  !changes.deck ? "slides" : changes.orderOnly ? "order" : changes.allSlides === false ? "deck" : "all";
-
 /**
  * Hosts redraw, measure and validate only what changes names, so it must name every slide and element whose object
  * changed. A group stands for the elements in it, as hosts measure them again when it changes. A change to every slide
@@ -320,16 +317,15 @@ const scopeOf = (changes: Changes) =>
  * slides alone keeps their order.
  */
 function expectCovered(before: Deck, after: Deck, changes: Changes) {
-  const scope = scopeOf(changes);
-  if (scope === "all") return;
+  if (changes.scope === "all") return;
   const differences = identityDifferences(before, after);
   expect(differences.slides.filter((id) => !changes.slides.includes(id))).toEqual([]);
   const named = (id: string) => [id, ...differences.groups(id)].some((element) => changes.elements.includes(element));
   expect(differences.elements.filter((id) => !named(id))).toEqual([]);
-  if (scope === "deck") return;
+  if (changes.scope === "deck") return;
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   expect([...keys].filter((key) => key !== "slides" && before[key as keyof Deck] !== after[key as keyof Deck])).toEqual([]);
-  if (scope === "slides") expect(after.slides.map((slide) => slide.id)).toEqual(before.slides.map((slide) => slide.id));
+  if (changes.scope === "slides") expect(after.slides.map((slide) => slide.id)).toEqual(before.slides.map((slide) => slide.id));
 }
 
 describe("undo and redo of every operation type", () => {

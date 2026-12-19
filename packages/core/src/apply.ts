@@ -22,17 +22,20 @@ export class OperationError extends Error {
   }
 }
 
-/** 変更の範囲。描画側はこれを見て描き直す範囲を決める。 */
+/** What a change touched. Hosts redraw, measure and validate what it names. */
 export interface Changes {
-  /** テーマ・スライドサイズ・アセット・スライドの並びが変わった。 */
-  deck: boolean;
-  /** deckの変更が全ページに及ぶか。falseならslides・elementsだけを再検証・計測する。省略時は従来どおり全ページ。 */
-  allSlides?: boolean;
-  /** スライドの並びだけの変更。内容や共通設定も変わる場合は省略する。 */
-  orderOnly?: true;
-  /** 内容が変わったスライドのID。 */
+  /**
+   * How far the change reaches:
+   * - slides: only the slides and elements listed;
+   * - order: only the order of the slides;
+   * - deck: which slides the deck has, or its sections, page numbering, header and footer, default layout or metadata.
+   *   The slides that are not listed keep their content;
+   * - all: every slide, as a change to the theme, the slide size, the masters or the assets does.
+   */
+  scope: "slides" | "order" | "deck" | "all";
+  /** The slides whose content changed, and the slides inserted or deleted. */
   slides: string[];
-  /** 変更・追加・削除された要素のID。 */
+  /** The elements changed, inserted or deleted. A group stands for the elements in it. */
   elements: string[];
 }
 
@@ -44,18 +47,30 @@ export interface ApplyResult {
 }
 
 export function emptyChanges(): Changes {
-  return { deck: false, slides: [], elements: [] };
+  return { scope: "slides", slides: [], elements: [] };
 }
 
 export function mergeChanges(a: Changes, b: Changes): Changes {
-  const empty = (c: Changes) => !c.deck && !c.slides.length && !c.elements.length;
   return {
-    deck: a.deck || b.deck,
-    ...((a.deck || b.deck) && (!a.deck || a.allSlides === false) && (!b.deck || b.allSlides === false) ? { allSlides: false } : {}),
-    ...((a.orderOnly && (b.orderOnly || empty(b))) || (b.orderOnly && empty(a)) ? { orderOnly: true as const } : {}),
+    scope: mergeScope(a, b),
     slides: [...new Set([...a.slides, ...b.slides])],
     elements: [...new Set([...a.elements, ...b.elements])],
   };
+}
+
+const WIDTH = { slides: 0, deck: 1, all: 2 } as const;
+
+/**
+ * An empty change keeps the other's scope, and two changes with one scope keep it. Otherwise the wider scope wins, and
+ * a change of the order beside another change becomes a change of the deck.
+ */
+function mergeScope(a: Changes, b: Changes): Changes["scope"] {
+  const empty = (c: Changes) => c.scope === "slides" && !c.slides.length && !c.elements.length;
+  if (empty(a) || a.scope === b.scope) return b.scope;
+  if (empty(b)) return a.scope;
+  const widen = (scope: Changes["scope"]) => (scope === "order" ? "deck" : scope);
+  const [x, y] = [widen(a.scope), widen(b.scope)];
+  return WIDTH[x] >= WIDTH[y] ? x : y;
 }
 
 // ---------------------------------------------------------------------------
@@ -287,14 +302,12 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       let next: Deck;
       if (target.kind === "deck") {
         next = replace(deck);
-        changes.deck = true;
-        changes.allSlides = false;
+        changes.scope = "deck";
       } else if (target.kind === "section") {
         const index = deck.sections?.findIndex((s) => s.id === target.sectionId) ?? -1;
         if (index < 0) throw new OperationError("not-found", `Section not found: ${target.sectionId}`);
         next = { ...deck, sections: deck.sections!.map((s, i) => (i === index ? replace(s) : s)) };
-        changes.deck = true;
-        changes.allSlides = false;
+        changes.scope = "deck";
       } else if (target.kind === "slide") {
         const index = requireSlideIndex(deck, target.slideId);
         next = updateSlide(deck, index, replace);
@@ -318,8 +331,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       if (findSlideIndex(deck, op.slide.id) >= 0) throw new OperationError("duplicate-id", `Duplicate slide ID: ${op.slide.id}`);
       const slides = deck.slides.slice();
       slides.splice(clampIndex(op.index, slides.length), 0, op.slide);
-      changes.deck = true;
-      changes.allSlides = false;
+      changes.scope = "deck";
       changes.slides.push(op.slide.id);
       changes.elements.push(...op.slide.elements.flatMap(elementIds));
       return { deck: { ...deck, slides }, inverse: [{ type: "deleteSlide", slideId: op.slide.id }], changes };
@@ -327,8 +339,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "deleteSlide": {
       const index = requireSlideIndex(deck, op.slideId);
       const slide = deck.slides[index]!;
-      changes.deck = true;
-      changes.allSlides = false;
+      changes.scope = "deck";
       changes.slides.push(slide.id);
       changes.elements.push(...slide.elements.flatMap(elementIds));
       return {
@@ -342,9 +353,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       const slides = deck.slides.slice();
       const [slide] = slides.splice(from, 1);
       slides.splice(clampIndex(op.index, slides.length), 0, slide!);
-      changes.deck = true;
-      changes.allSlides = false;
-      changes.orderOnly = true;
+      changes.scope = "order";
       return { deck: { ...deck, slides }, inverse: [{ type: "moveSlide", slideId: op.slideId, index: from }], changes };
     }
     case "setSlideProps": {
@@ -517,13 +526,11 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "setTextBodyProps":
       return applyTextOperation(deck, op, changes);
     case "setDeckProps": {
-      if (
-        Object.keys(op.props).every(
-          (key) => key === "pageNumbering" || key === "headerFooter" || key === "sections" || key === "defaultMasterLayoutId",
-        )
+      changes.scope = Object.keys(op.props).every(
+        (key) => key === "pageNumbering" || key === "headerFooter" || key === "sections" || key === "defaultMasterLayoutId",
       )
-        changes.allSlides = false;
-      changes.deck = true;
+        ? "deck"
+        : "all";
       return {
         deck: mergeProps(deck, op.props, DECK_OPTIONAL),
         inverse: [{ type: "setDeckProps", props: previousProps(deck, op.props, DECK_OPTIONAL) }],
@@ -534,13 +541,13 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       if (deck.assets.some((a) => a.id === op.asset.id)) throw new OperationError("duplicate-id", `Duplicate asset ID: ${op.asset.id}`);
       const assets = deck.assets.slice();
       assets.splice(clampIndex(op.index, assets.length), 0, op.asset);
-      changes.deck = true;
+      changes.scope = "all";
       return { deck: { ...deck, assets }, inverse: [{ type: "deleteAsset", assetId: op.asset.id }], changes };
     }
     case "deleteAsset": {
       const index = deck.assets.findIndex((a) => a.id === op.assetId);
       if (index < 0) throw new OperationError("not-found", `Asset not found: ${op.assetId}`);
-      changes.deck = true;
+      changes.scope = "all";
       return {
         deck: { ...deck, assets: deck.assets.filter((_, i) => i !== index) },
         inverse: [{ type: "insertAsset", index, asset: deck.assets[index]! }],
