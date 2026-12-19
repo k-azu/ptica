@@ -153,3 +153,42 @@ test("inspector-check", async ({ context }) => {
     "プロパティパネル: 小数表示と精度保持、色・数値操作、線と矢印の候補・キーボード、フォントの幅、編集・Undoのスクロール保持: OK",
   );
 });
+
+// Chromium dispatches the toggle event of a details after the next frame. A redraw that comes before it, from another
+// selection or from a field change, keeps the details that the user opened.
+test("keeps the details that the user opened when the panel redraws before the next frame", async ({ context }) => {
+  const deck = createEmptyDeck();
+  const body = () => createTextBody([createParagraph([createTextRun("Details")])]);
+  deck.slides.push(
+    createSlide("details", [
+      createTextBox("a", createFrame(444444, 555555, 4567890, 1234567), body()),
+      createTextBox("b", createFrame(444444, 2555555, 4567890, 1234567), body()),
+    ]),
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await page.goto(serverURL("playground"));
+  await page.evaluate((deck) => {
+    window.playground.replaceDocument(deck, {});
+    window.playground.canvas.select(["a"]);
+  }, deck);
+  const details = page.locator('.pg-properties details.pg-details[data-details="文字の詳細"]');
+  const isOpen = () => details.evaluate((node) => (node as HTMLDetailsElement).open);
+  for (const redraw of ["select", "field-change"] as const) {
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await isOpen(), false, redraw);
+    await details.locator("summary").click();
+    await page.evaluate((redraw) => {
+      if (redraw === "select") {
+        window.playground.canvas.select(["b"]);
+        return;
+      }
+      const bold = document.querySelector<HTMLInputElement>('.pg-properties [aria-label="太字"]')!;
+      bold.checked = !bold.checked;
+      bold.dispatchEvent(new Event("change", { bubbles: true }));
+    }, redraw);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await isOpen(), true, redraw);
+    await details.locator("summary").click();
+  }
+});
