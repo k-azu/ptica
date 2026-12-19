@@ -6,14 +6,14 @@ import { fileURLToPath } from "node:url";
 import { type CanvasState, createDocumentEditor, SlideCanvas } from "@ptica/canvas";
 import type { Deck } from "@ptica/core";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
-import { createBarChartRenderers } from "@ptica/extension-bar-chart/renderer";
-import { barChartUi } from "@ptica/extension-bar-chart/ui";
-import { createChartRenderers } from "@ptica/extension-chart/renderer";
+import { barChartRenderExtension } from "@ptica/extension-bar-chart/renderer";
+import { barChartEditorExtension } from "@ptica/extension-bar-chart/ui";
+import { chartRenderExtension } from "@ptica/extension-chart/renderer";
 import { chartEditorExtension } from "@ptica/extension-chart/ui";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { smartArtEditorExtension } from "@ptica/extension-smartart/ui";
-import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
-import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
+import { vegaLiteRenderExtension } from "@ptica/extension-vega-lite/renderer";
+import { vegaLiteEditorExtension } from "@ptica/extension-vega-lite/ui";
 import { DragSession } from "@ptica/interaction";
 import { renderSlide } from "@ptica/renderer";
 import { TextEditing } from "@ptica/text-editor";
@@ -49,21 +49,14 @@ export function editSelected(canvas: SlideCanvas, point: { x: number; y: number 
   if (id) canvas.startEditing(id, { point });
 }
 
-for (const value of [
-  SlideCanvas,
-  createDocumentEditor,
-  StandardEditor,
-  createChartRenderers,
-  createBarChartRenderers,
-  createVegaLiteRenderers,
-  renderSlide,
-  DragSession,
-  TextEditing,
-])
+for (const value of [SlideCanvas, createDocumentEditor, StandardEditor, renderSlide, DragSession, TextEditing])
   assert.equal(typeof value, "function");
-assert.ok(barChartUi && vegaLiteUi);
+// Each ./renderer bundle carries the renderer of its custom element.
+for (const bundle of [chartRenderExtension, barChartRenderExtension, vegaLiteRenderExtension])
+  assert.equal(bundle.renderers.get(bundle.id)?.id, bundle.id);
 // The Office bundle carries the UI of the chart and SmartArt bundles, and the SDK checks their elements without a page.
 assert.equal(createEditorSdk(officeEditorExtension).ui.length, chartEditorExtension.ui.length + smartArtEditorExtension.ui.length + 1);
+assert.equal(createEditorSdk(officeEditorExtension, barChartEditorExtension, vegaLiteEditorExtension).ui.length, 5);
 // A host links or bundles these style sheets through the package's exports.
 for (const sheet of ["@ptica/canvas/canvas.css", "@ptica/editor-ui/style.css"])
   assert.ok(statSync(fileURLToPath(import.meta.resolve(sheet))).size > 0, `${sheet} is empty`);

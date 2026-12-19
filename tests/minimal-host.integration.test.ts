@@ -9,18 +9,17 @@ import { createRenderSdk } from "@ptica/sdk/render";
 import { build } from "esbuild";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { TEXT_CARD_ID, textCardExtension } from "../packages/example-text-card/src/index.ts";
-import { createTextCardRenderers } from "../packages/example-text-card/src/renderer.ts";
-import { textCardPlugin } from "../packages/example-text-card/src/ui.ts";
+import { TEXT_CARD_ID } from "../packages/example-text-card/src/index.ts";
+import { textCardRenderExtension } from "../packages/example-text-card/src/renderer.ts";
+import { textCardEditorExtension } from "../packages/example-text-card/src/ui.ts";
 import { workspacePackages } from "../tools/dependency-policy.ts";
 
 // happy-dom の環境では import.meta.url が file: ではないので、Vitest の作業ディレクトリ（リポジトリ）を使う。
 const root = process.cwd();
 
-const textCard = { ...textCardExtension, renderers: createTextCardRenderers() };
 const hosts = {
-  基本: () => createRenderSdk(textCard),
-  Office拡張あり: () => createRenderSdk(officeRenderExtension, textCard),
+  基本: () => createRenderSdk(textCardRenderExtension),
+  Office拡張あり: () => createRenderSdk(officeRenderExtension, textCardRenderExtension),
 };
 
 describe.each(Object.entries(hosts))("SDKとCanvasだけのホスト（%s）", (_, createSdk) => {
@@ -33,7 +32,7 @@ describe.each(Object.entries(hosts))("SDKとCanvasだけのホスト（%s）", (
     const canvas = new SlideCanvas(root, {
       editor,
       customRenderers: sdk.customRenderers,
-      plugins: [textCardPlugin],
+      plugins: textCardEditorExtension.canvas.plugins,
       writeClipboard: async () => {},
     });
     const card = () => editor.deck.slides[0]!.elements.find((el) => el.id === "card");
@@ -79,10 +78,9 @@ it("SDKとCanvasだけのホストは、参考実装と未登録の拡張をバ�
       contents: `
         import { SlideCanvas } from "@ptica/canvas";
         import { createRenderSdk } from "@ptica/sdk/render";
-        import { textCardExtension } from "./packages/example-text-card/src/index.ts";
-        import { createTextCardRenderers } from "./packages/example-text-card/src/renderer.ts";
-        import { textCardPlugin } from "./packages/example-text-card/src/ui.ts";
-        export { SlideCanvas, createRenderSdk, textCardExtension, createTextCardRenderers, textCardPlugin };
+        import { textCardRenderExtension } from "./packages/example-text-card/src/renderer.ts";
+        import { textCardEditorExtension } from "./packages/example-text-card/src/ui.ts";
+        export { SlideCanvas, createRenderSdk, textCardRenderExtension, textCardEditorExtension };
       `,
     },
     bundle: true,

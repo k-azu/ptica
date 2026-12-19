@@ -1,8 +1,9 @@
 import { createFrame } from "@ptica/core";
-import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { BAR_CHART_ID, barChartData } from "./model.ts";
+import { barChartRenderExtension } from "./renderer.ts";
 
-export const barChartUi: EditorUiExtension = {
+const barChartUi: EditorUiExtension = {
   id: BAR_CHART_ID,
   label: "一系列の棒グラフを挿入",
   insert: {
@@ -55,3 +56,6 @@ export const barChartUi: EditorUiExtension = {
     },
   },
 };
+
+/** The bar chart extension for createEditorSdk: barChartRenderExtension with its toolbar button and its format panel. */
+export const barChartEditorExtension = { ...barChartRenderExtension, ui: [barChartUi] } satisfies EditorExtension;

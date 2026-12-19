@@ -144,10 +144,10 @@
     "@ptica/sdk": "workspace:*",
     "@ptica/document": "workspace:*",
     "@ptica/renderer": "workspace:*",
-    "@ptica/extension-smartart": "workspace:*",
     "typebox": "1.4.3"
   },
   "devDependencies": {
+    "@ptica/extension-smartart": "workspace:*",
     "@ptica/extension-chart": "workspace:*",
     "@ptica/ooxml": "workspace:*",
     "@types/vscode": "1.100.0",

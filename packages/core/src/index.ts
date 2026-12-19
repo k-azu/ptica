@@ -71,6 +71,7 @@ export {
   type ExtensionHook,
   type ExtensionOptions,
   ExtensionRegistry,
+  findCustomElement,
   type GroupExtensionDefinition,
 } from "./extensions.ts";
 export * from "./factory.ts";

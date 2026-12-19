@@ -2,10 +2,10 @@
 
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { CustomRendererRegistry, disposeRenderedSlide, renderSlide } from "@ptica/extension-office/renderer";
+import { disposeRenderedSlide, renderSlide } from "@ptica/extension-office/renderer";
 import { expect, it } from "vitest";
 import { BAR_CHART_ID, barChartExtension } from "./index.ts";
-import { barChartRenderer } from "./renderer.ts";
+import { barChartRenderExtension } from "./renderer.ts";
 
 it("マスターのテーマ色を使い、同じデータの組み込み棒グラフと同じSVGを描く", () => {
   const deck = createEmptyDeck();
@@ -37,7 +37,7 @@ it("マスターのテーマ色を使い、同じデータの組み込み棒グ�
   deck.masterLayouts = [{ id: "l", masterId: "m", name: "書式", background: slide.background, elements: [] }];
   slide.masterLayoutId = "l";
   deck.slides.push(slide);
-  const view = renderSlide(deck, slide, { document, customRenderers: new CustomRendererRegistry([barChartRenderer]) });
+  const view = renderSlide(deck, slide, { document, customRenderers: barChartRenderExtension.renderers });
   try {
     const svgs = view.querySelectorAll('svg[aria-label="比較"]');
     expect(svgs).toHaveLength(2);

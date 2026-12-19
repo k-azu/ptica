@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { type WorkspacePackage, workspacePackages } from "../tools/dependency-policy.ts";
 
 // Every extension package lays out its entry points the same way (see SlideExtension): the main entry exports the
-// extension without renderers, ./renderer creates the renderers of the custom elements that it adds, and ./ui holds
-// the parts of the standard UI and the canvas.
+// extension without renderers, ./renderer exports it with the renderers of the custom elements that it adds, and ./ui
+// exports it with the parts of the standard UI and the canvas.
 
 const root = process.cwd();
 const packages = workspacePackages(root);
@@ -64,7 +64,7 @@ it("finds the extensions that hosts assemble", () => {
 });
 
 describe.each(extensions.map((pkg) => [pkg.name, pkg] as const))("%s", (_, pkg) => {
-  it("exports the extension without renderers from its main entry, and its renderers from ./renderer", async () => {
+  it("exports the extension without renderers from its main entry, and with its renderers from ./renderer", async () => {
     expect([...pkg.exports.keys()]).not.toContain("./host");
     const entry = await load(pkg.exports.get(".")!);
     const found = Object.entries(entry).filter(
@@ -72,19 +72,24 @@ describe.each(extensions.map((pkg) => [pkg.name, pkg] as const))("%s", (_, pkg) 
         typeof value === "object" && value !== null && "id" in value && (value as { model?: unknown }).model instanceof ExtensionRegistry,
     );
     expect(found.map(([name]) => name)).toEqual([expect.stringMatching(/Extension$/)]);
-    const extension = found[0]![1] as { model: ExtensionRegistry };
+    const extension = found[0]![1] as { id: string; model: ExtensionRegistry };
     expect(extension).not.toHaveProperty("renderers");
 
-    // Each custom element that the model adds has a renderer of the same version in ./renderer.
+    // ./renderer exports one bundle: the extension of the main entry with a renderer of the same version for each
+    // custom element that the model adds.
     const elements = extension.model.capabilities().filter(({ id }) => extension.model.definition(id));
     const rendererFile = pkg.exports.get("./renderer");
     if (!elements.length && !rendererFile) return;
     expect(rendererFile, "./renderer").toBeDefined();
-    const create = Object.entries(await load(rendererFile!)).filter(([name]) => /^create\w+Renderers$/.test(name));
-    expect(create).toHaveLength(1);
-    const renderers = (create[0]![1] as () => unknown)();
-    expect(renderers).toBeInstanceOf(CustomRendererRegistry);
-    for (const { id, version } of elements) expect((renderers as CustomRendererRegistry).get(id)?.version, id).toBe(version);
+    const bundles = Object.entries(await load(rendererFile!)).filter(
+      ([, value]) =>
+        typeof value === "object" && value !== null && (value as { renderers?: unknown }).renderers instanceof CustomRendererRegistry,
+    );
+    expect(bundles.map(([name]) => name)).toEqual([expect.stringMatching(/RenderExtension$/)]);
+    const bundle = bundles[0]![1] as { id: string; model: ExtensionRegistry; renderers: CustomRendererRegistry };
+    expect(bundle.id).toBe(extension.id);
+    expect(bundle.model).toBe(extension.model);
+    for (const { id, version } of elements) expect(bundle.renderers.get(id)?.version, id).toBe(version);
   });
 
   it("keeps the code of rendering and of the UI out of its main entry", () => {

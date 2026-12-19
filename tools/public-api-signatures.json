@@ -475,15 +475,15 @@
     "export declare function createKpiExtensions(): ExtensionRegistry",
     "export declare const KPI_ID = \"example: kpi\"",
     "export declare const KpiData: Type.TObject< { title: Type.TString; value: Type.TNumber; unit: Type.TString; color: Type.TString }> export type KpiData = Static<typeof KpiData>",
-    "export declare const kpiExtension: { id: string; model: ExtensionRegistry }",
-    "export declare const kpiJsonExporter: DocumentExporter"
+    "export declare const kpiExtension: { id: string; model: ExtensionRegistry; exporters: DocumentExporter[] }"
   ],
   "@ptica/example-text-card": [
-    "export declare function createTextCard(id: string, frame: Frame, title?: string, body?: string): CustomElement",
+    "export declare function createTextCard(id: string, frame: Frame, title?: string, body?: string): CustomElement<TextCardData>",
     "export declare function createTextCardExtensions(): ExtensionRegistry",
     "export declare const TEXT_CARD_ID = \"example: text-card\"",
+    "export type TextCardData = Static<typeof Data>",
     "export declare const textCardExtension: { id: string; model: ExtensionRegistry }",
-    "export declare function textCardRects(element: CustomElement): Record<string, Rect>"
+    "export declare function textCardRects(element: Pick<CustomElement, \"frame\">): Record<string, Rect>"
   ],
   "@ptica/extension-bar-chart": [
     "export declare const BAR_CHART_ID = \"ptica: bar-chart\"",
@@ -535,7 +535,7 @@
     "export declare function validateVegaLite(data: Json): string[]",
     "export declare const VEGA_LITE_ID = \"ptica: vega-lite\"",
     "export declare const VEGA_LITE_RENDER_REVISION = \"vega-lite-6.5.0-ptica-runtime-6.4.0-interpreter-2.3.2-voronoi-1.1.4-png2-v2-theme1-fit1\"",
-    "export declare const VegaLiteData: TypeBox schema 1f1d5acb1b83 export interface VegaLiteData { spec: Record<string, Json> }",
+    "export declare const VegaLiteData: TypeBox schema 1f1d5acb1b83 export type VegaLiteData = Static<typeof VegaLiteData>",
     "export declare const vegaLiteExtension: { id: string; model: ExtensionRegistry }"
   ],
   "@ptica/host-tools": [
@@ -756,6 +756,7 @@
     "export declare class ExtensionRegistry",
     "export declare function extractText(body: TextBody, from: number, to: number): Paragraph[]",
     "export type Fill = Exclude<S.Fill, { kind: \"gradient\" }> |(GradientFill & { extension?: S.PropertyExtension })",
+    "export declare function findCustomElement<S extends TSchema>(deck: Deck, id: string, definition: Pick<CustomElementDefinition<S>, \"id\" | \"version\" | \"schema\">): CustomElement<Static<S>> | undefined",
     "export interface FindOptions { matchCase?: boolean; wholeWord?: boolean }",
     "export declare function findText(deck: Deck, query: string, options?: FindOptions): TextMatch[]",
     "export declare function fitImage(deck: Deck, id: string, mode: \"contain\" | \"cover\"): Operation[]",
@@ -875,6 +876,7 @@
     "export interface ShapeAdjustmentHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: ShapeAdjustment[] }",
     "export declare function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHandle[]",
     "export type ShapeElement = Omit<S.ShapeElement, \"fill\" | \"geometry\"> & { fill: Fill; geometry: PresetGeometry; customGeometry?: CustomGeometry }",
+    "export declare function shapeTextRect(shape: ShapeElement): PresetOutline[\"textRect\"]",
     "export type Slide = Surface<S.Slide>",
     "export type SlideElement = ShapeElement | ImageElement | TableElement | GroupElement | S.CustomElement",
     "export interface SlideIssue { code: \"outside-slide\" | \"text-overflow\" | \"text-line-overlap\" | \"image-distorted\"; elementId: string; cellId?: string; message: string; available?: TextExtent; required?: TextExtent; excess?: TextExtent; overflow?: { left: number; top: number; right: number; bottom: number }; withinInsets?: boolean; suggestions: { action: \"move\" | \"resize\" | \"resize-text\" | \"resize-cell\" | \"shorten-text\" | \"increase-line-spacing\"; message: string; dx?: number; dy?: number; width?: number; height?: number }[] }",
@@ -1028,7 +1030,9 @@
   "@ptica/core/validation": [
     "export declare const checkSchemas: { json: Type.TCyclic< { JsonValue: Type.TUnion<[Type.TNull, Type.TBoolean, Type.TNumber, Type.TString, TArray<Type.TRef<\"JsonValue\">>, Type.TRecord<\"^.*$\", Type.TRef<\"JsonValue\">>]> }, \"JsonValue\"> }",
     "export declare function checkValue(schema: TSchema, value: unknown): boolean",
+    "export declare const commonSchemaNames: Readonly<Record<string, TSchema>>",
     "export declare const coreValidation: ModelValidation",
+    "export declare function createSchemaWriter(shapes: Readonly<Record<string, TSchema>>, basicShapes?: Readonly<Record<string, string>>, extraProps?: readonly string[], aliases?: Readonly<Record<string, string>>): (schema: TSchema, options?: { id?: string; drawingProfile?: \"basic\" | \"office\" })=> Record<string, unknown>",
     "export declare function isJsonValue(value: unknown): value is Core.JsonValue",
     "export declare function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record<string, TSchema>>): Record<NamedSchema | string, TSchema>",
     "export interface ModelValidation { commandSchema?(schema: TSchema): TSchema; acceptsFocusArea?: boolean; checkShape?(shape: import(\"./drawing-view.ts\").ShapeElement, path: (string | number)[]): import(\"./validate.ts\").Diagnostic[]; schemas: Readonly<Record<string, TSchema>>; checks: Readonly<Record<string, (value: unknown)=> boolean>>; deck: TSchema; slide: TSchema }"
@@ -1106,21 +1110,26 @@
     "export declare const PresetGeometry: TypeBox schema 5700d5c991ea export type PresetGeometry = Static<typeof PresetGeometry>"
   ],
   "@ptica/example-kpi/renderer": [
-    "export declare const createKpiRenderers: ()=> CustomRendererRegistry",
-    "export declare const kpiRenderer: CustomRenderer"
+    "export declare const kpiRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; exporters: import(\"@ptica/sdk\").DocumentExporter[]; renderers: CustomRendererRegistry }"
   ],
-  "@ptica/example-kpi/ui": ["export declare const kpiUi: EditorUiExtension"],
-  "@ptica/example-text-card/renderer": ["export declare function createTextCardRenderers(): CustomRendererRegistry"],
-  "@ptica/example-text-card/ui": ["export declare const textCardPlugin: CanvasPlugin"],
+  "@ptica/example-kpi/ui": [
+    "export declare const kpiEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; exporters: import(\"@ptica/sdk\").DocumentExporter[]; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
+  "@ptica/example-text-card/renderer": [
+    "export declare const textCardRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: CustomRendererRegistry }"
+  ],
+  "@ptica/example-text-card/ui": [
+    "export declare const textCardEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; canvas: { plugins: CanvasPlugin[] } }"
+  ],
   "@ptica/extension-bar-chart/renderer": [
-    "export declare const barChartRenderer: CustomRenderer",
-    "export declare const createBarChartRenderers: ()=> CustomRendererRegistry"
+    "export declare const barChartRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { readers: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: CustomRendererRegistry }"
   ],
-  "@ptica/extension-bar-chart/ui": ["export declare const barChartUi: EditorUiExtension"],
+  "@ptica/extension-bar-chart/ui": [
+    "export declare const barChartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { readers: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
   "@ptica/extension-chart/renderer": [
     "export declare function axisLabel(value: number, step: number): string",
-    "export declare const chartRenderers: CustomRendererRegistry",
-    "export declare function createChartRenderers(): CustomRendererRegistry",
+    "export declare const chartRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: CustomRendererRegistry }",
     "export declare const LAYOUT: { readonly padding: 10.8; readonly tickLabelLeft: 6.6; readonly tickGap: 11; readonly tickBaseline: 0.41; readonly titleBaseline: 29.5; readonly titlePlotGap: 21.5; readonly legendBaseline: 12.4; readonly legendSwatch: 6.4; readonly legendGap: 3.2; readonly legendItemGap: 7.4; readonly legendSwatchCenter: 0.36; readonly legendLine: 21.75; readonly categoryBaseline: { readonly eastAsian: 23.2; readonly latin: 20.4 }; readonly categoryToLegend: { readonly eastAsian: 26.1; readonly latin: 23.5 }; readonly plotToLegend: 27.5; readonly minTickSpacing: 2.5; readonly headroom: 0.05; readonly pieLegendRow: 20.5; readonly pieLegendGap: 15.7; readonly pieLegendCenter: 3.55; readonly noLegendBaseline: -8.7; readonly axisTitleBand: 1.6; readonly topLegendBand: 1.8; readonly labelGap: 4 }",
     "export declare function renderChart(element: Pick<ChartElement, \"frame\" | \"data\">, doc: Document, theme: Theme): SVGSVGElement",
     "export declare function valueAxis(values: number[], length: number, textSize: number, minSpacing?: number, headroom?: number): { min: number; max: number; step: number }"
@@ -1130,7 +1139,7 @@
     "export declare const nativeChartWriter: PptxGraphicFrameWriter"
   ],
   "@ptica/extension-chart/ui": [
-    "export declare const chartEditorExtension: typeof chartExtension & Required<Pick<EditorExtension, \"renderers\" | \"ui\">>"
+    "export declare const chartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
   ],
   "@ptica/extension-office/pptx": [
     "export declare function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameContext, workbook?: Uint8Array): PptxGraphicData",
@@ -1559,6 +1568,7 @@
     "export declare class ExtensionRegistry",
     "export declare function extractText(body: TextBody, from: number, to: number): Paragraph[]",
     "export declare const Fill: TypeBox schema cc782bf94872 export type Fill = Static<typeof Fill>",
+    "export declare function findCustomElement<S extends TSchema>(deck: Deck, id: string, definition: Pick<CustomElementDefinition<S>, \"id\" | \"version\" | \"schema\">): CustomElement<Static<S>> | undefined",
     "export interface FindOptions { matchCase?: boolean; wholeWord?: boolean }",
     "export declare function findText(deck: Deck, query: string, options?: FindOptions): TextMatch[]",
     "export declare function fitImage(deck: Deck, id: string, mode: \"contain\" | \"cover\"): Operation[]",
@@ -1680,6 +1690,7 @@
     "export interface ShapeAdjustmentHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: ShapeAdjustment[] }",
     "export declare function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHandle[]",
     "export declare const ShapeElement: TypeBox schema 7f60cd2bba15 export type ShapeElement = Static<typeof ShapeElement>",
+    "export declare function shapeTextRect(shape: ShapeElement): PresetOutline[\"textRect\"]",
     "export declare const Slide: TypeBox schema 88ea53d272cd export type Slide = Static<typeof Slide>",
     "export declare const SlideElement: TypeBox schema 0280946e9a12 export type SlideElement = Static<typeof SlideElement>",
     "export interface SlideIssue { code: \"outside-slide\" | \"text-overflow\" | \"text-line-overlap\" | \"image-distorted\"; elementId: string; cellId?: string; message: string; available?: TextExtent; required?: TextExtent; excess?: TextExtent; overflow?: { left: number; top: number; right: number; bottom: number }; withinInsets?: boolean; suggestions: { action: \"move\" | \"resize\" | \"resize-text\" | \"resize-cell\" | \"shorten-text\" | \"increase-line-spacing\"; message: string; dx?: number; dy?: number; width?: number; height?: number }[] }",
@@ -1743,11 +1754,12 @@
   "@ptica/extension-smartart/ui": [
     "export declare const smartArtEditorExtension: typeof smartArtExtension & Required<Pick<EditorExtension, \"ui\">>"
   ],
-  "@ptica/extension-vega-lite/ui": ["export declare const vegaLiteUi: EditorUiExtension"],
+  "@ptica/extension-vega-lite/ui": [
+    "export declare const vegaLiteEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
+  ],
   "@ptica/extension-vega-lite/renderer": [
-    "export declare const createVegaLiteRenderers: ()=> CustomRendererRegistry",
     "export declare function themeConfig(theme: Theme | undefined): Record<string, unknown>",
-    "export declare const vegaLiteRenderer: CustomRenderer"
+    "export declare const vegaLiteRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; renderers: CustomRendererRegistry }"
   ],
   "@ptica/ooxml/chart": [
     "export declare const CHART_CONTENT_TYPE = \"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"",

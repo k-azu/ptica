@@ -9,14 +9,21 @@ import {
 } from "@ptica/extension-office/app-api";
 import type { CustomRenderContext } from "@ptica/renderer";
 import { Window } from "happy-dom";
+import Value from "typebox/value";
 import { View } from "vega";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createVegaLite, createVegaLiteExtensions } from "./index.ts";
+import { createVegaLite, createVegaLiteExtensions, VEGA_LITE_ID, VegaLiteData } from "./index.ts";
 import { svgSize } from "./layout.ts";
-import { vegaLiteRenderer } from "./renderer.ts";
+import { vegaLiteRenderExtension } from "./renderer.ts";
 
 const PT = 12700,
   PX = 9525;
+const vegaLiteRenderer = vegaLiteRenderExtension.renderers.get(VEGA_LITE_ID)!;
+/** The specification of a chart, to change it in place. */
+function specOf(element: CustomElement) {
+  if (!Value.Check(VegaLiteData, element.data)) throw new Error("Not the data of a Vega-Lite chart.");
+  return element.data.spec;
+}
 const heatmap = {
   data: { values: Array.from({ length: 30 }, (_, i) => ({ 時刻: `${i % 6}時`, 地点: `地点${Math.floor(i / 6)}`, 値: i })) },
   mark: "rect",
@@ -297,19 +304,19 @@ describe("redrawing in the editor", () => {
     // Data changed in place is drawn again.
     const mutable = structuredClone(chart());
     expect(await redrawn(mutable)).toBe(false);
-    (mutable.data as { spec: { mark: string } }).spec.mark = "point";
+    specOf(mutable).mark = "point";
     expect(await redrawn(mutable)).toBe(true);
     // Data frozen only at the top can still change inside. Each case starts from a copy of the data on screen, which is
     // not drawn again.
     const shallow = structuredClone(mutable);
     Object.freeze(shallow.data);
     expect(await redrawn(shallow)).toBe(false);
-    (shallow.data as { spec: { mark: string } }).spec.mark = "square";
+    specOf(shallow).mark = "square";
     expect(await redrawn(shallow)).toBe(true);
     // Data shown before it was frozen can have changed before freezing.
     const later = structuredClone(shallow);
     expect(await redrawn(later)).toBe(false);
-    (later.data as { spec: { mark: string } }).spec.mark = "circle";
+    specOf(later).mark = "circle";
     const freeze = (value: unknown): void => {
       if (value === null || typeof value !== "object") return;
       Object.values(value).forEach(freeze);

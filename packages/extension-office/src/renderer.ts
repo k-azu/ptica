@@ -1,5 +1,5 @@
 import { CHART_ID } from "@ptica/extension-chart";
-import { chartRenderers } from "@ptica/extension-chart/renderer";
+import { chartRenderExtension } from "@ptica/extension-chart/renderer";
 import { smartArtTextIds } from "@ptica/extension-smartart";
 import {
   CustomRendererRegistry,
@@ -15,12 +15,12 @@ import { officeExtension } from "./index.ts";
 
 /** The renderers of the elements that the Office extension adds, for officeExtension in a host that renders slides. */
 export function createOfficeRenderers(): CustomRendererRegistry {
-  return CustomRendererRegistry.combine(chartRenderers);
+  return CustomRendererRegistry.combine(chartRenderExtension.renderers);
 }
 /** The Office extension for createRenderSdk: officeExtension with the renderers of charts and the text of SmartArt. */
 export const officeRenderExtension = {
   ...officeExtension,
-  renderers: createOfficeRenderers(),
+  renderers: chartRenderExtension.renderers,
   diagramTextIds: smartArtTextIds,
 } satisfies RenderExtension;
 /**
@@ -33,7 +33,11 @@ export function officeOptions(options: RenderOptions): RenderOptions {
   return {
     ...options,
     validateDocument: validateDeck,
-    customRenderers: !custom ? chartRenderers : custom.get(CHART_ID) ? custom : CustomRendererRegistry.combine(custom, chartRenderers),
+    customRenderers: !custom
+      ? chartRenderExtension.renderers
+      : custom.get(CHART_ID)
+        ? custom
+        : CustomRendererRegistry.combine(custom, chartRenderExtension.renderers),
     diagramTextIds: (group) => options.diagramTextIds?.(group) ?? smartArtTextIds(group),
   };
 }

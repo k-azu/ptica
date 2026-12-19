@@ -1,9 +1,9 @@
 import { createFrame, themedDeck } from "@ptica/core/app-api";
 import { type ChartData, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
-import { chartRenderers } from "./chart.ts";
+import { chartRenderExtension } from "./chart.ts";
 import { CHART_KIND_OPTIONS, chartFields, chartWithData } from "./chart-fields.ts";
-import { addChart, CHART_ID, type ChartElement, chartExtension } from "./index.ts";
+import { addChart, CHART_ID, type ChartElement } from "./index.ts";
 
 function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
   const doc = parent.ownerDocument;
@@ -53,8 +53,7 @@ const chartUi: EditorUiExtension = {
       { id: "style", label: "スタイル" },
       { id: "data", label: "データ" },
     ],
-    properties(host, element, ui, tabs) {
-      const el = element as ChartElement;
+    properties(host, el: ChartElement, ui, tabs) {
       chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (chart) =>
         ui.edit(() => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
       );
@@ -96,9 +95,5 @@ const chartUi: EditorUiExtension = {
   ],
 };
 
-/** The chart extension for createEditorSdk: chartExtension with its renderers, its toolbar menu and its format panel. */
-export const chartEditorExtension: typeof chartExtension & Required<Pick<EditorExtension, "renderers" | "ui">> = {
-  ...chartExtension,
-  renderers: chartRenderers,
-  ui: [chartUi],
-};
+/** The chart extension for createEditorSdk: chartRenderExtension with its toolbar menu and its format panel. */
+export const chartEditorExtension = { ...chartRenderExtension, ui: [chartUi] } satisfies EditorExtension;

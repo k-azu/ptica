@@ -1,5 +1,5 @@
 import type { Static, TSchema } from "typebox";
-import { applyOperation, type Changes, OperationError } from "./apply.ts";
+import { applyOperation, type Changes, locateElement, OperationError } from "./apply.ts";
 import { checkValue, coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { CustomElement, Deck, Frame, GroupElement, JsonValue, SlideElement } from "./drawing-view.ts";
@@ -158,6 +158,21 @@ export function defineCustomElement<S extends TSchema, I extends TSchema = TSche
 /** Returns the command unchanged. It only lets TypeScript infer the type of the input from the schema. */
 export function defineCommand<S extends TSchema>(command: ExtensionCommand<S>): ExtensionCommand<S> {
   return command;
+}
+/**
+ * The custom element with the ID when it belongs to the definition's extension at the definition's version, typed by the
+ * definition's schema, or undefined. Commands use it to find the element that they edit. The registry checks the data of
+ * such elements in the documents of an editor, so the data has the type of the schema.
+ */
+export function findCustomElement<S extends TSchema>(
+  deck: Deck,
+  id: string,
+  definition: Pick<CustomElementDefinition<S>, "id" | "version" | "schema">,
+): CustomElement<Static<S>> | undefined {
+  const element = locateElement(deck, id)?.element;
+  return element?.type === "custom" && element.extension === definition.id && element.dataVersion === definition.version
+    ? (element as CustomElement<Static<S>>)
+    : undefined;
 }
 export interface ExtensionHook {
   id: string;
