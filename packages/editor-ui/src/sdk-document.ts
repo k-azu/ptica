@@ -1,5 +1,5 @@
 import type { Deck as StoredDeck } from "@ptica/core";
-import type { Deck, Editor } from "@ptica/extension-office/model";
+import type { Deck, Editor } from "@ptica/core/app-api";
 import type { SlideSdk } from "@ptica/sdk";
 import type { RenderSdk } from "@ptica/sdk/render";
 

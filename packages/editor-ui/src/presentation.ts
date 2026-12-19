@@ -1,4 +1,4 @@
-import type { Deck, Slide } from "@ptica/extension-office/model";
+import type { Deck, Slide } from "@ptica/core/app-api";
 import { disposeRenderedSlide, type RenderOptions, refreshTextLayout, renderSlide } from "@ptica/renderer/adapter";
 
 export interface PresentationOptions {

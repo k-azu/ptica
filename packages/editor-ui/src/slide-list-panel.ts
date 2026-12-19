@@ -18,7 +18,7 @@ import { editSectionName } from "./sections.ts";
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
 import { ContextMenu, type MenuItem, type SlideCanvas } from "@ptica/canvas";
-import { addSlide, type Deck, type Operation } from "@ptica/extension-office/model";
+import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import type { EditorShell } from "./editor-shell.ts";
 import { SlideReorder } from "./slide-reorder.ts";

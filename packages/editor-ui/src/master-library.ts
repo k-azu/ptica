@@ -1,7 +1,4 @@
 import { ContextMenu, type MenuItem } from "@ptica/canvas";
-import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@ptica/core/engine";
-import { sameJson } from "@ptica/extension-office/app-api";
-import type { DocumentData } from "@ptica/extension-office/document";
 import {
   addStandardMaster,
   applyMasterLayout,
@@ -13,12 +10,15 @@ import {
   masterPlaceholder,
   type Operation,
   type SlideMaster,
+  sameJson,
   setDefaultMasterLayout,
   upsertMasterLayout,
   upsertSlideMaster,
-} from "@ptica/extension-office/model";
-import { disposeRenderedSlide } from "@ptica/extension-office/renderer";
+} from "@ptica/core/app-api";
+import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@ptica/core/engine";
+import { disposeRenderedSlide } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
+import type { DocumentData } from "./document-data.ts";
 import { masterImportPanel } from "./master-import.ts";
 import { createSdkEditor, renderSdkSlide } from "./sdk-document.ts";
 import type { StandardEditor } from "./standard-editor.ts";

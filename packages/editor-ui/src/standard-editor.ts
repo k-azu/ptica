@@ -1,5 +1,4 @@
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
-import type { Editor, Slide } from "@ptica/extension-office/model";
+import type { Editor, Slide } from "@ptica/core/app-api";
 import { createRenderSdk, type RenderSdk } from "@ptica/sdk/render";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
@@ -21,13 +20,25 @@ import {
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import { Editor as BasicEditor, duplicateSlides, type FontCheckOptions, moveSlides, themedDeck } from "@ptica/core/app-api";
+import {
+  addSlide,
+  Editor as BasicEditor,
+  type Deck,
+  duplicateElements,
+  duplicateSlides,
+  type FontCheckOptions,
+  getTextBody,
+  locateElement,
+  moveShapeAdjustment,
+  moveSlides,
+  type Operation,
+  shapeAdjustmentHandles,
+  themedDeck,
+} from "@ptica/core/app-api";
 import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, loadDocument, saveDocument } from "@ptica/document";
-import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
-import type { DocumentData } from "@ptica/extension-office/document";
-import { addSlide, type Deck, duplicateElements, type Operation } from "@ptica/extension-office/model";
 import { ColorPicker } from "./color-picker.ts";
+import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiExtension } from "./extensions.ts";
@@ -403,7 +414,7 @@ export class StandardEditor {
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
     this.canvas = new SlideCanvas(this._canvasArea, {
-      adjustments: officeCanvasOptions.adjustments,
+      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
       ...options,

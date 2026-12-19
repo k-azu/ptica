@@ -1,6 +1,29 @@
 import { type CanvasMode, readImageFile, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import {
+  addConnector,
+  align,
+  distribute,
+  type Fill,
+  fitImage,
+  fitTableRows,
+  getTextBody,
+  groupElements,
+  type Line,
+  locateElement,
+  type Operation,
+  type PresetGeometry,
+  reorderElements,
+  type ShapeElement,
+  type Slide,
+  type SlideElement,
+  setParagraphStyle,
+  slideTheme,
+  type TableElement,
+  type TextBody,
+  ungroupElements,
+} from "@ptica/core/app-api";
+import {
   changeListLevel,
   isConnectionTarget,
   mixedTextKeys,
@@ -15,28 +38,6 @@ import {
   slideThemeOwner,
   themedDeck,
 } from "@ptica/core/engine";
-import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
-import {
-  addConnector,
-  align,
-  distribute,
-  type Fill,
-  fitImage,
-  fitTableRows,
-  groupElements,
-  type Line,
-  type Operation,
-  type PresetGeometry,
-  reorderElements,
-  type ShapeElement,
-  type Slide,
-  type SlideElement,
-  setParagraphStyle,
-  slideTheme,
-  type TableElement,
-  type TextBody,
-  ungroupElements,
-} from "@ptica/extension-office/model";
 import { measureTextBody } from "@ptica/renderer/adapter";
 import { bulletProperties } from "./bullet-properties.ts";
 import { type ColorPicker, colorEdit, markColorMixed } from "./color-picker.ts";
@@ -85,6 +86,11 @@ const IMAGE_GEOMETRY_OPTIONS = [
   ["ellipse", "楕円"],
   ["triangle", "二等辺三角形"],
   ["diamond", "ひし形"],
+  ["", "その他"],
+] as const;
+/** The crop shapes beyond the basic geometries, which only the Office drawing stores. */
+const OFFICE_IMAGE_GEOMETRY_OPTIONS = [
+  ...IMAGE_GEOMETRY_OPTIONS.slice(0, -1),
   ["hexagon", "六角形"],
   ["star5", "星"],
   ["heart", "ハート"],
@@ -816,11 +822,11 @@ export class FormatPanel {
         parent,
         themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
         el,
+        this.canvas.editor.drawingProfile,
         apply,
         this._gradientStop,
         (shape) =>
           this.canvas.images.chooseFill(shape.frame, (fill) => [{ type: "setElementProps", elementId: shape.id, props: { fill } }]),
-        this.canvas.editor.drawingProfile,
       );
     return {
       shape: {
@@ -875,16 +881,22 @@ export class FormatPanel {
     const lineAll = (next: Line) => this._editDrawing(() => setSelectionLine(this.canvas.editor.drawingDeck(), ids, next), "線の変更");
     if (fill) {
       const section = new PropertyFields(parent, "塗り");
-      const value = fillFields(section, fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value, deck, "図形の塗り", {
-        drawingProfile: this.canvas.editor.drawingProfile,
-        heading: "塗り",
-        initial: DEFAULT_SHAPE_FILL,
-        stop: this._gradientStop,
-        chooseImage: () =>
-          this.canvas.images.chooseFill(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
-        apply: fillAll,
-        applyGradient: gradientAll,
-      });
+      const value = fillFields(
+        section,
+        fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value,
+        deck,
+        "図形の塗り",
+        this.canvas.editor.drawingProfile,
+        {
+          heading: "塗り",
+          initial: DEFAULT_SHAPE_FILL,
+          stop: this._gradientStop,
+          chooseImage: () =>
+            this.canvas.images.chooseFill(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
+          apply: fillAll,
+          applyGradient: gradientAll,
+        },
+      );
       const input = section.fields.get("fill") as HTMLInputElement | undefined;
       if (fill.mixed && input) markColorMixed(input);
       section.onChange((event) => {
@@ -951,12 +963,8 @@ export class FormatPanel {
       else this.canvas.startCropping(el.id);
     });
     const shape = el.geometry ?? "rect";
-    const shapes = fields.select(
-      "imageGeometry",
-      "切り抜く形",
-      IMAGE_GEOMETRY_OPTIONS,
-      IMAGE_GEOMETRY_OPTIONS.some(([v]) => v === shape) ? shape : "",
-    );
+    const options = this.canvas.editor.drawingProfile === "office" ? OFFICE_IMAGE_GEOMETRY_OPTIONS : IMAGE_GEOMETRY_OPTIONS;
+    const shapes = fields.select("imageGeometry", "切り抜く形", options, options.some(([v]) => v === shape) ? shape : "");
     shapes.onchange = () => {
       const value = shapes.value;
       if (!value) return;
@@ -1172,8 +1180,8 @@ export class FormatPanel {
       slide.background,
       themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
       "スライド背景",
+      this.canvas.editor.drawingProfile,
       {
-        drawingProfile: this.canvas.editor.drawingProfile,
         heading: "背景",
         initial: DEFAULT_BACKGROUND,
         stop: this._gradientStop,

@@ -1,6 +1,6 @@
 import { BASIC_GEOMETRIES } from "@ptica/core";
+import type { PresetGeometry } from "@ptica/core/app-api";
 import { PRESET_NAMES, presetOutline } from "@ptica/core/engine";
-import type { PresetGeometry } from "@ptica/extension-office/model";
 
 const groups: Record<string, string> = {
   四角形:

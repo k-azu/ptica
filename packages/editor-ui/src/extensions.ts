@@ -1,6 +1,6 @@
 import type { SlideCanvas } from "@ptica/canvas";
 import type { CustomElement } from "@ptica/core";
-import type { Operation, PresetGeometry, SlideElement } from "@ptica/extension-office/model";
+import type { Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
 import type { IconName } from "./editor-shell.ts";
 import type { InspectorTab } from "./inspector-parts.ts";
 
