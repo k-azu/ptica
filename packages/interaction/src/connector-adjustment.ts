@@ -2,8 +2,11 @@ import {
   connectorPathPoints,
   type Deck,
   type Frame,
+  framePointToParent,
   lineEndpoints,
   locateElement,
+  normalizeAngle,
+  parentPointToFrame,
   type ShapeElement,
   type SlideElement,
   type SnapGuide,
@@ -27,26 +30,9 @@ export function snapConnectorAdjustment(
 ): { point: { x: number; y: number }; guides: SnapGuide[] } {
   const axis = handle?.controls[0]?.axis;
   if (!shapeGeometry(shape).startsWith("bentConnector") || (axis !== "x" && axis !== "y")) return { point, guides: [] };
-  const f = shape.frame;
   const parentSpace = elementParentSpace(deck, shape.id);
-  const rad = (f.rot * Math.PI) / 10800000;
-  const toWorld = (p: { x: number; y: number }) => {
-    const x = (p.x - f.cx / 2) * (f.flipH ? -1 : 1),
-      y = (p.y - f.cy / 2) * (f.flipV ? -1 : 1);
-    return parentSpace.toSlide({
-      x: f.x + f.cx / 2 + x * Math.cos(rad) - y * Math.sin(rad),
-      y: f.y + f.cy / 2 + x * Math.sin(rad) + y * Math.cos(rad),
-    });
-  };
-  const toLocal = (world: { x: number; y: number }) => {
-    const p = parentSpace.fromSlide(world);
-    const x = p.x - f.x - f.cx / 2,
-      y = p.y - f.y - f.cy / 2;
-    return {
-      x: f.cx / 2 + (x * Math.cos(rad) + y * Math.sin(rad)) * (f.flipH ? -1 : 1),
-      y: f.cy / 2 + (-x * Math.sin(rad) + y * Math.cos(rad)) * (f.flipV ? -1 : 1),
-    };
-  };
+  const toWorld = (p: { x: number; y: number }) => parentSpace.toSlide(framePointToParent(shape.frame, p));
+  const toLocal = (world: { x: number; y: number }) => parentPointToFrame(shape.frame, parentSpace.fromSlide(world));
   const loc = locateElement(deck, shape.id)!;
   const elements = deck.slides[loc.slideIndex]!.elements;
   const targets: number[] = [];
@@ -134,7 +120,7 @@ export function transposeConnectorShape(shape: ShapeElement): ShapeElement {
     y: Math.round(f.y + (f.cy - f.cx) / 2),
     cx: f.cy,
     cy: f.cx,
-    rot: (f.rot + 5400000) % 21600000,
+    rot: normalizeAngle(f.rot + 5400000),
     flipH: f.flipV,
     flipV: !f.flipH,
   };

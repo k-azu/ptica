@@ -49,6 +49,7 @@ import {
 } from "@ptica/core/app-api";
 import {
   mapTextColor,
+  parentVectorToFrame,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
@@ -2253,16 +2254,10 @@ export class SlideCanvas {
         const adjustments = this._options.adjustments;
         const h = adjustments?.handles(element)[Number(handle.split(":")[1])];
         if (!h || !adjustments) return [];
-        const f = element.frame,
-          rad = ((-f.rot / 60000) * Math.PI) / 180;
         const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * this._emuPerPx()) / this._zoom;
         const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * this._emuPerPx()) / this._zoom;
-        return this.editor.storeDrawingOperations(
-          adjustments.move(element, h.index, {
-            x: h.x + (x * Math.cos(rad) - y * Math.sin(rad)) * (f.flipH ? -1 : 1),
-            y: h.y + (x * Math.sin(rad) + y * Math.cos(rad)) * (f.flipV ? -1 : 1),
-          }),
-        );
+        const moved = parentVectorToFrame(element.frame, { x, y });
+        return this.editor.storeDrawingOperations(adjustments.move(element, h.index, { x: h.x + moved.x, y: h.y + moved.y }));
       },
       { label: "図形の形状変更" },
     );

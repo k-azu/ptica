@@ -22,6 +22,7 @@ import {
   connectorLocalPoints,
   insertConnectorDetour,
   insertConnectorSegmentDetour,
+  parentVectorToFrame,
   type ResizeDirection,
   resizeHandlePoint,
   shapeGeometry,
@@ -102,8 +103,7 @@ export class DragSession {
     }
     const el = locateElement(this.#deck, elementIds[0]!)?.element;
     if (!el) throw new OperationError("not-found", "The drag target does not exist.");
-    const f = el.frame,
-      rad = ((-f.rot / 60000) * Math.PI) / 180;
+    const f = el.frame;
     let x = (point.x - start.x) * scale,
       y = (point.y - start.y) * scale;
     const lock = !handle && constrain ? (Math.abs(x) >= Math.abs(y) ? "x" : "y") : undefined;
@@ -114,8 +114,7 @@ export class DragSession {
       kind === "adjust" || kind === "segment" || kind === "line"
         ? elementParentSpace(this.#deck, el.id).vectorFromSlide({ x, y })
         : { x, y };
-    let dx = (delta.x * Math.cos(rad) - delta.y * Math.sin(rad)) * (f.flipH ? -1 : 1),
-      dy = (delta.x * Math.sin(rad) + delta.y * Math.cos(rad)) * (f.flipV ? -1 : 1);
+    let { x: dx, y: dy } = parentVectorToFrame(f, delta);
     let operations: Operation[];
     let guides: SnapGuide[] = [];
     let track: SnapGuide | undefined;

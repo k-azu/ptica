@@ -1,23 +1,15 @@
-import { type Deck, type Frame, locateElement } from "@ptica/core/engine";
+import { type Deck, type Frame, framePointToParent, locateElement, parentPointToFrame } from "@ptica/core/engine";
 
 type Point = { x: number; y: number };
-/** 子の座標は親の回転前のスライド座標。グループの枠位置は平行移動として加えない。 */
-export function groupPoint(frame: Frame, p: Point, inverse = false): Point {
-  const cx = frame.x + frame.cx / 2,
-    cy = frame.y + frame.cy / 2,
-    r = (frame.rot * Math.PI) / 10800000;
-  const cos = Math.cos(r),
-    sin = Math.sin(r),
-    x = p.x - cx,
-    y = p.y - cy;
-  if (inverse) return { x: cx + (x * cos + y * sin) * (frame.flipH ? -1 : 1), y: cy + (-x * sin + y * cos) * (frame.flipV ? -1 : 1) };
-  const dx = x * (frame.flipH ? -1 : 1),
-    dy = y * (frame.flipV ? -1 : 1);
-  return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
-}
+/** A group's children use the slide's coordinates from before the group flips and rotates about its center. */
+const childToParent = (group: Frame, p: Point): Point => framePointToParent(group, { x: p.x - group.x, y: p.y - group.y });
+const parentToChild = (group: Frame, p: Point): Point => {
+  const local = parentPointToFrame(group, p);
+  return { x: local.x + group.x, y: local.y + group.y };
+};
 export function groupToSlide(frames: readonly Frame[], point: Point): Point {
   let p = point;
-  for (let i = frames.length - 1; i >= 0; i--) p = groupPoint(frames[i]!, p);
+  for (let i = frames.length - 1; i >= 0; i--) p = childToParent(frames[i]!, p);
   return p;
 }
 export function elementParentSpace(deck: Deck, id: string) {
@@ -32,7 +24,7 @@ export function elementParentSpace(deck: Deck, id: string) {
     ancestorIds.add(parent.id);
     elements = parent.children;
   }
-  const fromSlide = (point: Point) => frames.reduce((p, f) => groupPoint(f, p, true), point);
+  const fromSlide = (point: Point) => frames.reduce((p, f) => parentToChild(f, p), point);
   return {
     ancestorIds,
     toSlide: (point: Point) => groupToSlide(frames, point),
