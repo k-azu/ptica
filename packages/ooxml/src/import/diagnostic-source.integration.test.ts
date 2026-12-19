@@ -1,0 +1,59 @@
+// A diagnostic names the part and element that caused it, so a host can point a document author at the right element. Each
+// case reports after other elements were converted, where a location left over from the last element would show.
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
+import { exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
+import { strToU8, zipSync } from "fflate";
+import { expect, it } from "vitest";
+import { NS } from "./xml.ts";
+
+const SLIDE = "ppt/slides/slide1.xml";
+const MASTER = "ppt/slideMasters/slideMaster1.xml";
+const LAYOUT = "ppt/slideLayouts/slideLayout1.xml";
+
+function fixture(shapes: string, change: (parts: Map<string, string | Uint8Array>) => void = () => {}) {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"));
+  const parts = exportPptxParts(deck).data;
+  parts.set(SLIDE, `<p:sld xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:sld>`);
+  change(parts);
+  return zipSync(Object.fromEntries([...parts].map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
+}
+const xfrm = (x: number) => `<a:xfrm><a:off x="${x}" y="0"/><a:ext cx="1000000" cy="1000000"/></a:xfrm>`;
+const rect = (id: number, x = 0) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Rect ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(x)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>`;
+const brokenConnector = (id: number) =>
+  `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id}"/><p:cNvCxnSpPr><a:stCxn id="999" idx="3"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="1000000" y="500000"/><a:ext cx="1000000" cy="0"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>`;
+
+it("names the connector whose target is missing, not the element converted after it", () => {
+  const { diagnostics } = importPptx(fixture(rect(2) + brokenConnector(3) + rect(4, 3000000)));
+  expect(diagnostics).toEqual([
+    expect.objectContaining({ code: "unresolved-connection", source: { part: SLIDE, slideNumber: 1, elementId: "3" } }),
+  ]);
+});
+
+it("names a grouped connector after the later children of its group", () => {
+  const group = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="5" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="4000000" cy="1000000"/></a:xfrm></p:grpSpPr>${rect(6)}${brokenConnector(7)}${rect(8, 3000000)}</p:grpSp>`;
+  const { diagnostics } = importPptx(fixture(group + rect(9)));
+  expect(diagnostics).toEqual([
+    expect.objectContaining({ code: "unresolved-connection", source: { part: SLIDE, slideNumber: 1, elementId: "7" } }),
+  ]);
+});
+
+it("reports an inherited background on each part that resolves it, without an element", () => {
+  const bytes = fixture(rect(2), (parts) => {
+    const master = parts.get(MASTER) as string;
+    parts.set(
+      MASTER,
+      master.replace(
+        /<p:bg>.*?<\/p:bg>/,
+        '<p:bg><p:bgPr><a:pattFill prst="unknown"><a:fgClr><a:srgbClr val="FF0000"/></a:fgClr></a:pattFill><a:effectLst/></p:bgPr></p:bg>',
+      ),
+    );
+  });
+  const { diagnostics } = importPptx(bytes);
+  expect(diagnostics.map(({ code, source, count }) => ({ code, source, count }))).toEqual([
+    { code: "unsupported-fill", source: { part: SLIDE, slideNumber: 1 }, count: 1 },
+    { code: "unsupported-fill", source: { part: MASTER }, count: 1 },
+    { code: "unsupported-fill", source: { part: LAYOUT }, count: 1 },
+  ]);
+});
