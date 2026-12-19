@@ -4,6 +4,7 @@ import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import { connectionOperations } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { HookGuard } from "./editor-hook-guard.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import { headerFooterOperations } from "./header-footer.ts";
 import { attachmentOperations } from "./image-attachments.ts";
@@ -200,9 +201,8 @@ export class Editor {
    * version, a proposal or a transaction, starts from the diagnostics of that version and returns its warnings too.
    */
   readonly #drawingDiagnostics = new WeakMap<Deck, DrawingDiagnostics>();
+  readonly #hookGuard = new HookGuard();
   #deck: Deck;
-  #inHook = false;
-  #hookReentered = false;
   #version = 0;
   #undo: HistoryEntry[] = [];
   #redo: HistoryEntry[] = [];
@@ -237,7 +237,7 @@ export class Editor {
       this.#deck = freezeSnapshot(resolvePageNumbers(normalizeDeck(copyJson(deck))));
     }
     // Validate after freezing so cached results can be reused on subsequent edits. Normalization leaves custom data intact.
-    if (options.extensions) requireValid(this.#runHook(() => this.extensions.diagnostics(this.#deck)));
+    if (options.extensions) requireValid(this.#hookGuard.run(() => this.extensions.diagnostics(this.#deck)));
     requireValid(this.#validateDrawing(this.#deck));
     this.#hostDeriveOperations = options.deriveOperations;
     this.#hostCheckTransaction = options.checkTransaction;
@@ -283,7 +283,7 @@ export class Editor {
   #followDrawing(after: Deck, step: DrawingStep): void {
     if (!this.drawing?.diagnosticReuse?.model || !this.#drawingDiagnostics.get(step.before)?.parts) return;
     try {
-      this.#runHook(() => this.#validateDrawing(after, step));
+      this.#hookGuard.run(() => this.#validateDrawing(after, step));
     } catch {
       // The next edit from this version validates it again and reports the failure.
     }
@@ -327,8 +327,8 @@ export class Editor {
 
   /** 登録Commandの実行もフックと同じ再入禁止・不変入力の境界で行う。 */
   command(name: string, input: unknown, deck = this.#deck): Operation[] {
-    this.#assertOutsideHook();
-    return this.#runHook(() => this.extensions.command(name, deck, input, this.validation));
+    this.#hookGuard.assertOutside();
+    return this.#hookGuard.run(() => this.extensions.command(name, deck, input, this.validation));
   }
 
   get drawingProfile(): "basic" | "office" {
@@ -387,7 +387,7 @@ export class Editor {
 
   /** 操作をまとめて適用する。1つでも失敗するか、結果が検証を通らなければ何も変えない。 */
   transact(input: TransactionInput): TransactionResult {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     return this.#transact(input);
   }
 
@@ -404,7 +404,7 @@ export class Editor {
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck)) {
-      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
     }
     const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
@@ -428,7 +428,7 @@ export class Editor {
     }
     this.#redo = [];
     try {
-      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
     } finally {
       // The document has changed, so the listeners hear of it even when onCommit fails.
       this.#notify(result.event);
@@ -437,7 +437,7 @@ export class Editor {
   }
 
   undo(): TransactionResult | null {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const entry = this.#undo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
@@ -452,7 +452,7 @@ export class Editor {
   }
 
   redo(): TransactionResult | null {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const entry = this.#redo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.forward, "replay");
@@ -471,7 +471,7 @@ export class Editor {
    * ドキュメントは変えない。承認するときは accept に渡す。
    */
   propose(input: ProposalInput): Proposal {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const invalid = validateOperations(input.operations, this.validation);
     if (!invalid.length) input = freezeSnapshot(copyJson(input));
     const base: Proposal = {
@@ -538,7 +538,7 @@ export class Editor {
    * one from another editor, is prepared again from its input, rebasing it if the document changed.
    */
   accept(proposal: Proposal): TransactionResult {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     // Consume the callback before a listener can accept the same proposal again.
     const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
     if (onCommit) this.#accepting = undefined;
@@ -596,24 +596,6 @@ export class Editor {
     }
   }
 
-  #assertOutsideHook(): void {
-    if (!this.#inHook) return;
-    this.#hookReentered = true;
-    throw new OperationError("hook-reentry", "Validation and derivation hooks cannot reenter the same editor.");
-  }
-
-  #runHook<T>(callback: () => T): T {
-    this.#inHook = true;
-    this.#hookReentered = false;
-    try {
-      const result = callback();
-      if (this.#hookReentered) throw new OperationError("hook-reentry", "Rejected a reentrant validation or derivation hook.");
-      return result;
-    } finally {
-      this.#inHook = false;
-    }
-  }
-
   /** checkTransaction を呼ぶ。例外は、変更を確定させない error の診断にする。 */
   #check(
     applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes },
@@ -621,7 +603,7 @@ export class Editor {
     origin: string,
   ): Diagnostic[] {
     try {
-      const result = this.#runHook(() =>
+      const result = this.#hookGuard.run(() =>
         this.#checkTransaction(
           freezeSnapshot({
             before: this.#deck,
@@ -704,7 +686,7 @@ export class Editor {
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);
     try {
-      if (mode !== "replay") diagnostics.push(...this.#runHook(() => this.extensions.check(deck, next, operations)));
+      if (mode !== "replay") diagnostics.push(...this.#hookGuard.run(() => this.extensions.check(deck, next, operations)));
     } catch (error) {
       return {
         ok: false,
@@ -724,7 +706,7 @@ export class Editor {
       let extra: Operation[];
       try {
         // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
-        extra = this.#runHook(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
+        extra = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
         const invalid = validateOperations(extra, this.validation);
         if (invalid.length) return { ok: false, errors: invalid };
         extra = freezeSnapshot(copyJson(extra));
