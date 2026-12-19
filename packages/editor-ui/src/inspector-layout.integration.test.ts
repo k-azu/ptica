@@ -129,6 +129,29 @@ it("keeps the details that the user opened open when another element is selected
   expect(open("文字の詳細").open).toBe(false);
 });
 
+it("keeps the details that the user opened or closed when a field change redraws the panel", async () => {
+  const panel = setup();
+  ui.canvas.select(["a"]);
+  const details = (name: string) => panel.querySelector<HTMLDetailsElement>(`details[data-details="${name}"]`)!;
+  const bold = async () => {
+    const field = panel.querySelector<HTMLInputElement>('[aria-label="太字"]')!;
+    field.checked = !field.checked;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    await frame();
+    // The change redrew the panel, so the details are new elements.
+    expect(panel.querySelector('[aria-label="太字"]')).not.toBe(field);
+  };
+  const opened = details("文字の詳細");
+  await toggle(opened);
+  await bold();
+  expect(details("文字の詳細")).not.toBe(opened);
+  expect(details("文字の詳細").open).toBe(true);
+  expect(details("余白").open).toBe(false);
+  await toggle(details("文字の詳細"));
+  await bold();
+  expect(details("文字の詳細").open).toBe(false);
+});
+
 it("線の図形では線種と矢印を常に見せ、図形の形状の数値は詳細に入れる", () => {
   const panel = setup();
   ui.canvas.select(["line"]);

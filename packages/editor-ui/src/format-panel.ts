@@ -169,7 +169,7 @@ export class FormatPanel {
     this._doc = host.canvas.view.layout.surface.ownerDocument;
     this.element = this._el("div", "pg-properties");
     this.canvas.subscribe((change) => {
-      if (change.kind === "view" && !change.orderOnly && this._propertyEvent) this._propertyFocus?.focus({ preventScroll: true });
+      if (change.kind === "view" && !change.orderOnly) this.#fieldChange?.focus?.focus({ preventScroll: true });
     });
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "選択要素の書式");
@@ -215,7 +215,8 @@ export class FormatPanel {
 
   /** 予約した処理を止める。Canvasの破棄の途中で予約された分も残さないよう、破棄の後に呼ぶ。 */
   stopTimers(): void {
-    if (this._propertyFrame !== undefined) this._doc.defaultView!.cancelAnimationFrame(this._propertyFrame);
+    if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
+    this.#fieldChange = undefined;
     clearTimeout(this._propertyTimer);
     clearTimeout(this._issueScanTimer);
   }
@@ -238,10 +239,11 @@ export class FormatPanel {
 
   private _propertyTimer: ReturnType<typeof setTimeout> | undefined;
   private _issueScanTimer: ReturnType<typeof setTimeout> | undefined;
-  private _propertyEvent = false;
-  /** The field that had the focus when its change began. Drawing the canvas again must not take the focus from it. */
-  private _propertyFocus: HTMLElement | undefined;
-  private _propertyFrame: number | undefined;
+  /**
+   * The change of a field whose redraw waits for the next frame, and the field that had the focus when the change began.
+   * Drawing the canvas again must not take the focus from that field.
+   */
+  #fieldChange: { frame: number; focus: HTMLElement | undefined } | undefined;
   private _writingNotes = false;
   private _propertyContext = "";
   private _alignToSlide = false;
@@ -289,16 +291,9 @@ export class FormatPanel {
         // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
         // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
         if (keepsPanel(event.target)) return;
-        this._propertyEvent = true;
         const focused = this._doc.activeElement;
-        this._propertyFocus =
-          focused instanceof this._doc.defaultView!.HTMLElement &&
-          (this.element.contains(focused) || this._host.bubble()?.contains(focused))
-            ? focused
-            : undefined;
-        if (this._propertyFrame !== undefined) this._doc.defaultView!.cancelAnimationFrame(this._propertyFrame);
-        this._propertyFrame = this._doc.defaultView!.requestAnimationFrame(() => {
-          this._propertyFrame = undefined;
+        if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
+        const frame = this._doc.defaultView!.requestAnimationFrame(() => {
           const active = this._doc.activeElement;
           // 文字の編集中にマウスで選んだ値（記号・番号形式・フォントなど）は、描き直した後に編集へフォーカスを戻す。
           const keepEditing =
@@ -308,8 +303,7 @@ export class FormatPanel {
           const label = container.contains(active) && !keepEditing ? active?.getAttribute("aria-label") : null;
           const input = active instanceof this._doc.defaultView!.HTMLInputElement ? active : null;
           const selection = input ? [input.selectionStart, input.selectionEnd] : undefined;
-          this._propertyEvent = false;
-          this._propertyFocus = undefined;
+          this.#fieldChange = undefined;
           this.renderPanels();
           const next = label
             ? [...container.querySelectorAll<HTMLElement>("[aria-label]")].find((n) => n.getAttribute("aria-label") === label)
@@ -325,6 +319,14 @@ export class FormatPanel {
             next.setSelectionRange(selection[0]!, selection[1]!);
           if (keepEditing) this.canvas.text.focus();
         });
+        this.#fieldChange = {
+          frame,
+          focus:
+            focused instanceof this._doc.defaultView!.HTMLElement &&
+            (this.element.contains(focused) || this._host.bubble()?.contains(focused))
+              ? focused
+              : undefined,
+        };
       },
       true,
     );
@@ -493,29 +495,35 @@ export class FormatPanel {
     return items;
   }
 
+  /**
+   * Why the panel must not redraw now, if it must not:
+   * - typing: text is being edited. The panel redraws 150 ms after the last change, with immediate.
+   * - drag: a control of the panel is being dragged. The change that ends the drag redraws it.
+   * - notes: the notes are being written. The redraw is dropped, so that it does not break the input.
+   * - field-change: a field changed. The frame that the change reserved redraws the panel.
+   * - focus: an immediate redraw while the focus is in the panel or the bubble. The redraw is dropped.
+   */
+  #blocked(immediate: boolean): "typing" | "drag" | "notes" | "field-change" | "focus" | undefined {
+    if (this._textMode() && !immediate) return "typing";
+    if (this._host.propertyEditing()) return "drag";
+    if (this._writingNotes) return "notes";
+    if (this.#fieldChange) return "field-change";
+    const focused = this._doc.activeElement;
+    if (immediate && (this.element.contains(focused) || this._host.bubble()?.contains(focused))) return "focus";
+    return undefined;
+  }
+
   renderPanels(immediate = false): void {
     if (!this.element) return;
     clearTimeout(this._propertyTimer);
-    if (this._textMode() && !immediate) {
-      this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
-      return;
-    }
-    // 書式パネルの部品をドラッグしている間は、操作中の要素を消さないよう作り直さない。確定の変更で描き直す。
-    if (this._host.propertyEditing()) return;
-    if (
-      this._writingNotes ||
-      this._propertyEvent ||
-      (immediate && (this.element.contains(this._doc.activeElement) || this._host.bubble()?.contains(this._doc.activeElement)))
-    )
-      return;
+    const blocked = this.#blocked(immediate);
+    if (blocked === "typing") this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
+    if (blocked) return;
     if (this.canvas.state.selection.length) this._documentScope = false;
     const scope = this.inspectorScope;
     const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;
     const sameContext = context === this._propertyContext;
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
-    const expanded = sameContext
-      ? [...this.element.querySelectorAll("details")].map((d) => ({ title: d.querySelector("summary")?.textContent, open: d.open }))
-      : [];
     this._propertyContext = context;
     if (!sameContext) this._gradientStop.index = 0;
     try {
@@ -566,11 +574,9 @@ export class FormatPanel {
       if (info && arrange) elementInfoFields(arrange, info.element, (run, label) => this._editDrawing(run, label));
       decoratePropertyControls(this.element);
       this._host.renderBubble();
-      for (const details of this.element.querySelectorAll("details")) {
-        const previous = expanded.find((d) => d.title === details.querySelector("summary")?.textContent);
-        if (previous) details.open = previous.open;
-        else if (details.dataset.details && this._openDetails.has(details.dataset.details)) details.open = true;
-      }
+      // The details start closed, and only the user opens or closes them, so the panel opens those the user left open.
+      for (const details of this.element.querySelectorAll("details"))
+        if (details.dataset.details && this._openDetails.has(details.dataset.details)) details.open = true;
       this._shell.design.scrollTop = scroll;
     }
   }

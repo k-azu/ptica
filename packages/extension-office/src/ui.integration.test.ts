@@ -2,8 +2,20 @@
 
 import { ExtensionRegistry } from "@ptica/core/app-api";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
+import { addChart, chartFromTsv } from "@ptica/extension-chart";
+import { createVennDiagram } from "@ptica/extension-smartart";
 import { expect, it, vi } from "vitest";
-import { createEmptyDeck, createSlide, type ShapeElement } from "./model.ts";
+import {
+  createEmptyDeck,
+  createFrame,
+  createFreeform,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  type ShapeElement,
+} from "./model.ts";
 import { officeEditorExtension } from "./ui.ts";
 
 it("inserts the shape picked in the gallery, and undoes and redoes it", async () => {
@@ -92,5 +104,54 @@ it("offers charts and SmartArt when the host adds an extension to the Office bun
     expect(root.textContent).toContain("SmartArtのベン図を挿入");
   } finally {
     ui.dispose();
+  }
+});
+
+it("gives the controls of each format panel their own accessible names", async () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createShape("shape", "roundRect", createFrame(0, 0, 2000000, 1000000)),
+      createTextBox("text", createFrame(0, 1200000, 3000000, 800000), createTextBody([])),
+      createTable("table", createFrame(3000000, 0, 3000000, 1000000), 2, 2),
+      createFreeform(
+        "free",
+        [
+          { x: 6000000, y: 3000000 },
+          { x: 7000000, y: 3000000 },
+          { x: 6500000, y: 4000000 },
+        ],
+        true,
+      ),
+    ]),
+  );
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeEditorExtension) });
+  try {
+    ui.canvas.insertElement(createVennDiagram("venn", createFrame(0, 2500000, 3000000, 3000000)), "venn");
+    const tsv = "項目\t系列 A\tB\nA\t10\t1\nB\t20\t2";
+    const chart = chartFromTsv(tsv, "bar", "グラフ");
+    ui.canvas.editStructure(() => addChart(ui.canvas.editor.deck, "s", "chart", createFrame(6000000, 0, 3000000, 2000000), chart), {
+      label: "グラフを挿入",
+    });
+    // After a field changes, the panel redraws and finds the focused control again by its accessible name, in every tab.
+    // The options of a list box are named within the list box, so they may repeat across lists.
+    const repeated = () => {
+      const names = [...root.querySelectorAll(".pg-properties [aria-label]")]
+        .filter((node) => node.matches("input, select, textarea, button, [role]") && node.getAttribute("role") !== "option")
+        .map((node) => node.getAttribute("aria-label"));
+      return names.filter((name, i) => names.indexOf(name) !== i);
+    };
+    const selections = [[], ["shape"], ["text"], ["table"], ["free"], ["venn"], ["chart"], ["shape", "text"]];
+    for (const ids of selections) {
+      ui.canvas.select(ids);
+      expect(repeated(), ids.join(",") || "slide").toEqual([]);
+    }
+    ui.showScope("document");
+    expect(repeated(), "document").toEqual([]);
+  } finally {
+    ui.dispose();
+    root.remove();
   }
 });
