@@ -481,6 +481,87 @@ describe("notifications", () => {
     expect(root.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
   });
 
+  describe("zoom and scroll", () => {
+    const wheel = (canvas: SlideCanvas, deltaY: number, ctrlKey: boolean) => {
+      const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      // happy-dom's WheelEvent does not take the modifier keys of MouseEvent yet.
+      for (const key of ["ctrlKey", "metaKey", "altKey", "shiftKey"] as const)
+        Object.defineProperty(event, key, { value: key === "ctrlKey" && ctrlKey });
+      canvas.view.layout.surface.dispatchEvent(event);
+    };
+    const touch = (canvas: SlideCanvas, type: string, pointerId: number, clientX: number) =>
+      canvas.view.layout.surface.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: "touch", clientX, clientY: 10 }),
+      );
+    const recordChanges = (canvas: SlideCanvas) => {
+      const log: string[] = [];
+      canvas.subscribe((change) => log.push(`${change.kind} ${change.state.mode.kind} ${change.state.view.zoom.toFixed(2)}`));
+      return (run: () => void) => {
+        log.length = 0;
+        run();
+        return [...log];
+      };
+    };
+
+    it("shows one Ctrl+wheel once, with the zoom it ends at", () => {
+      const { canvas } = mount();
+      const record = recordChanges(canvas);
+      canvas.startEditing("t");
+      // Ending text editing changes the view and zooming moves the slide: both are told once, with the final state.
+      expect(record(() => wheel(canvas, -100, true))).toEqual(["view select 1.22", "layout select 1.22"]);
+      expect(record(() => wheel(canvas, -100, true))).toEqual(["layout select 1.49"]);
+    });
+
+    it("shows each event of a pinch once, with the zoom it ends at", () => {
+      const { canvas } = mount();
+      const record = recordChanges(canvas);
+      touch(canvas, "pointerdown", 1, 0);
+      canvas.startEditing("t");
+      expect(record(() => touch(canvas, "pointerdown", 2, 100))).toEqual(["view select 1.00"]);
+      expect(record(() => touch(canvas, "pointermove", 2, 200))).toEqual(["layout select 2.00"]);
+      touch(canvas, "pointerup", 1, 0);
+      touch(canvas, "pointerup", 2, 200);
+    });
+
+    it("tells a new zoom as layout, after the view when the call also ends text editing", () => {
+      const { canvas } = mount();
+      const record = recordChanges(canvas);
+      expect(record(() => canvas.view.setZoom(2))).toEqual(["layout select 2.00"]);
+      canvas.startEditing("t");
+      expect(record(() => canvas.view.setZoom(1))).toEqual(["view select 1.00", "layout select 1.00"]);
+    });
+
+    it("updates plugins once for each change, after the subscribers", () => {
+      const order: string[] = [];
+      const recorder: CanvasPlugin = {
+        id: "recorder",
+        create: () => ({ update: (change) => order.push(`plugin ${change.kind}`), dispose() {} }),
+      };
+      const { canvas } = mount([recorder]);
+      canvas.subscribe((change) => order.push(change.kind));
+      const record = (run: () => void) => {
+        order.length = 0;
+        run();
+        return [...order];
+      };
+      expect(record(() => wheel(canvas, -100, true))).toEqual(["layout", "plugin view"]);
+      expect(record(() => canvas.view.setInsets({ bottom: 10 }))).toEqual(["layout", "plugin view"]);
+      canvas.startEditing("t");
+      expect(record(() => canvas.text.setSelection(0, 1))).toEqual(["view", "plugin view"]);
+    });
+
+    it("tells about a slide reached by scrolling once the scroll position is set", () => {
+      const { canvas } = mount();
+      const surface = canvas.view.layout.surface;
+      Object.defineProperty(surface, "scrollHeight", { value: 1000 });
+      canvas.selectSlide(1);
+      const shown: [string | null, number][] = [];
+      canvas.subscribe((change) => shown.push([change.state.slideId, surface.scrollTop]));
+      wheel(canvas, -100, false);
+      expect(shown).toEqual([["A", 1000]]);
+    });
+  });
+
   it("moves to a find match on another slide with one view change, then tells about the match", () => {
     const { editor, canvas } = mount();
     const inserted = editor.transact({
