@@ -33,7 +33,6 @@ function apiPackages(): string[] {
 export type Audience = "app" | "extension" | "internal";
 export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/core/app-api": "extension",
-  "@ptica/core/basic": "app",
   "@ptica/core/drawing": "extension",
   "@ptica/core/engine": "internal",
   "@ptica/core/operations": "extension",

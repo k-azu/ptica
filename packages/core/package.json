@@ -16,7 +16,6 @@
     "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
     "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
     "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
-    "./basic": "./src/basic.ts",
     "./app-api": "./src/app-api.ts",
     "./engine": "./src/index.ts",
     "./schema": "./src/schema.ts",
@@ -42,10 +41,6 @@
       "./app-api": {
         "types": "./dist/app-api.d.ts",
         "default": "./dist/app-api.js"
-      },
-      "./basic": {
-        "types": "./dist/basic.d.ts",
-        "default": "./dist/basic.js"
       },
       "./engine": {
         "types": "./dist/index.d.ts",
