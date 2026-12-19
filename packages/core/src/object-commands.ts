@@ -84,7 +84,7 @@ export function duplicateSlide(deck: Deck, slideId: string): Operation[] {
   if (!source) throw new OperationError("not-found", "Slide to duplicate not found.");
   const copy = copier(deck);
   const slide = { ...copyJson(source), id: copy.id(source.id), elements: source.elements.map((e) => copy.element(e)) };
-  copy.reconnect(slide.elements);
+  slide.elements = copy.reconnect(slide.elements);
   if (source.layout) {
     const layout = mapFlowLayout(source.layout, (id) => copy.mapping.get(id));
     if (layout) slide.layout = layout;
@@ -104,25 +104,25 @@ export function duplicateElements(deck: Deck, ids: string[], dx = 180000, dy = 1
   const copy = copier(deck);
   const chosen = new Set(ids);
   for (const id of chosen) if (!locateElement(deck, id)) throw new OperationError("not-found", `Element not found: ${id}`);
-  const operations: Operation[] = [];
+  const copies: { slideId: string; parentId: string | null; element: SlideElement }[] = [];
   for (const slide of deck.slides) {
     const visit = (elements: SlideElement[], parentId: string | null): void => {
       for (const element of elements) {
         if (chosen.has(element.id))
-          operations.push({
-            type: "insertElement",
-            slideId: slide.id,
-            parentId,
-            index: Number.MAX_SAFE_INTEGER,
-            element: copy.element(element, Math.round(dx), Math.round(dy), true),
-          });
+          copies.push({ slideId: slide.id, parentId, element: copy.element(element, Math.round(dx), Math.round(dy), true) });
         else if (element.type === "group") visit(element.children, element.id);
       }
     };
     visit(slide.elements, null);
   }
-  copy.reconnect(operations.flatMap((op) => (op.type === "insertElement" ? [op.element] : [])));
-  return operations;
+  const elements = copy.reconnect(copies.map((c) => c.element));
+  return copies.map(({ slideId, parentId }, i) => ({
+    type: "insertElement",
+    slideId,
+    parentId,
+    index: Number.MAX_SAFE_INTEGER,
+    element: elements[i]!,
+  }));
 }
 
 export function reorderElements(deck: Deck, ids: string[], order: "front" | "back"): Operation[] {

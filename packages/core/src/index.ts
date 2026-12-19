@@ -48,7 +48,19 @@ export {
 export * from "./drawing-view.ts";
 export * from "./editor.ts";
 export * from "./element-clipboard.ts";
-export * from "./element-traits.ts";
+export {
+  boundGroups,
+  customElements,
+  documentIds,
+  elementIds,
+  elementTextBodies,
+  isConnectionTarget,
+  mapElementTextBodies,
+  ownedIds,
+  supportsFlowLayout,
+  supportsTransform,
+  type TextBodyLocation,
+} from "./element-traits.ts";
 export {
   type CustomElementContent,
   type CustomElementCreation,

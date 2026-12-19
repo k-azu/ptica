@@ -103,9 +103,10 @@ export function pasteElements(
     if (!sameJson(sourceTheme, slideTheme(deck, target))) next = resolveThemeReferences(next, sourceTheme);
     operations.push({ type: "insertElement", slideId, parentId: null, index: Number.MAX_SAFE_INTEGER, element: next });
   }
-  copy.reconnect(
+  const pasted = copy.reconnect(
     operations.flatMap((op) => (op.type === "insertElement" ? [op.element] : [])),
     deck === source,
   );
-  return { operations, assetIds };
+  let next = 0;
+  return { operations: operations.map((op) => (op.type === "insertElement" ? { ...op, element: pasted[next++]! } : op)), assetIds };
 }

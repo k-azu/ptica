@@ -1,7 +1,9 @@
-// Every kind of reference from one element to another is followed by each feature that reads references: validation,
-// rebasing a proposal, copying elements and exporting custom elements as built-in ones.
+// Every kind of reference from one element to another (elementReferences) is followed by each feature that reads
+// references: validation, rebasing a proposal, copying elements and exporting custom elements as built-in ones. A new kind
+// of reference needs a scenario here.
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
+import type { ElementReference } from "./element-traits.ts";
 import {
   addConnector,
   type CustomElement,
@@ -21,8 +23,6 @@ import {
   type SlideElement,
   validateDeck,
 } from "./index.ts";
-
-type ReferenceKind = "connection" | "attachment" | "customReference" | "binding";
 
 const card = (id: string, x: number, elements: Record<string, string> = {}): CustomElement => ({
   type: "custom",
@@ -70,7 +70,7 @@ interface Scenario {
   exportConverted?: { code: string } | "rejected";
 }
 
-const scenarios: Record<ReferenceKind, Scenario> = {
+const scenarios: Record<ElementReference["kind"], Scenario> = {
   connection: {
     elements: () => [card("target", 0), createShape("other", "rect", createFrame(4000, 0, 1000, 1000))],
     link: (deck) => addConnector(deck, "referrer", "target", "other"),
