@@ -187,7 +187,9 @@ test("vega-lite-check", async ({ context }) => {
   assert.equal(await page.evaluate(() => window.playground.canvas.state.mode.kind), "select");
   const saved = await page.evaluate(() => Array.from(window.playground.save()));
   const loaded = loadDocument(new Uint8Array(saved));
-  const element = loaded.deck.slides.flatMap((slide) => slide.elements).find((element) => element.id === initial.element.id)!;
+  const slideIndex = loaded.deck.slides.findIndex((slide) => slide.elements.some((element) => element.id === initial.element.id));
+  const elementIndex = loaded.deck.slides[slideIndex]!.elements.findIndex((element) => element.id === initial.element.id);
+  const element = loaded.deck.slides[slideIndex]!.elements[elementIndex]!;
   assert.equal(element.type, "custom");
   if (element.type !== "custom") throw new Error("独自要素がありません");
   // Saving keeps the data of the chart and no image of it.
@@ -196,7 +198,7 @@ test("vega-lite-check", async ({ context }) => {
   const withoutVegaLite = await exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! });
   assert.deepEqual(
     withoutVegaLite.diagnostics.filter((d) => d.code === "custom-element-unsupported").map((d) => d.path),
-    [["elements", element.id]],
+    [["slides", slideIndex, "elements", elementIndex]],
   );
   mkdirSync("out", { recursive: true });
   writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));

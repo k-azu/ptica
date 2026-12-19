@@ -59,7 +59,7 @@ it("saves the drawing form as the stored form and opens the file again", () => {
 it("exports a PPTX and writes a chart that it cannot draw as unsupported, with a warning", async () => {
   const { data, diagnostics } = await sdk.exportPptx(sdk.storeDocument(document()));
   expect(diagnostics).toContainEqual(
-    expect.objectContaining({ severity: "warning", code: "custom-element-unsupported", path: ["elements", "vega"] }),
+    expect.objectContaining({ severity: "warning", code: "custom-element-unsupported", path: ["slides", 0, "elements", 1] }),
   );
   const slide = strFromU8(unzipSync(data)["ppt/slides/slide1.xml"]!);
   expect(slide).toContain(VEGA_LITE_ID);
