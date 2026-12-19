@@ -82,8 +82,8 @@ it("図形の不正なリサイズ方向・非有限の座標を拒否する", (
   const editor = new Editor(deck);
   editor.transact({ operations: addShape(deck, "s", "rect", createFrame(0, 0, 1000, 1000), "rect") });
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement;
-  expect(() => resizeShape(shape, "unknown", 1, 2)).toThrow();
-  expect(() => resizeShape(shape, "se", NaN, 2)).toThrow();
+  expect(() => resizeShape(shape, "unknown", 1, 2)).toThrow(expect.objectContaining({ code: "invalid-resize" }));
+  expect(() => resizeShape(shape, "se", NaN, 2)).toThrow(expect.objectContaining({ code: "invalid-resize" }));
 });
 
 it("表と入れ子のグループを比例拡大し、文字とUndo/Redoを保つ", () => {
@@ -111,8 +111,8 @@ it("表と入れ子のグループを比例拡大し、文字とUndo/Redoを保�
   expect(editor.deck).toEqual(before);
   editor.redo();
   expect(editor.deck).toEqual(after);
-  expect(() => resizeGroup(editor.deck, "t", "se", 1, 1)).toThrow();
-  expect(() => resizeGroup(editor.deck, "g", "se", NaN, 1)).toThrow();
+  expect(() => resizeGroup(editor.deck, "t", "se", 1, 1)).toThrow(expect.objectContaining({ code: "invalid-resize" }));
+  expect(() => resizeGroup(editor.deck, "g", "se", NaN, 1)).toThrow(expect.objectContaining({ code: "invalid-resize" }));
 });
 
 it("回転・反転したグループでも固定した対角と子の比率を保つ", () => {
@@ -155,7 +155,7 @@ it("複数選択を一体として近い辺へ寄せ、閾値の外と別スラ�
   });
   expect(snapMove(deck, ["a"], 17, 17, 2)).toEqual({ dx: 17, dy: 17, guides: [] });
   deck.slides.push(createSlide("other", [createShape("d", "rect", createFrame(0, 0, 100, 100))]));
-  expect(() => snapMove(deck, ["a", "d"], 0, 0, 5)).toThrow();
+  expect(() => snapMove(deck, ["a", "d"], 0, 0, 5)).toThrow(expect.objectContaining({ code: "invalid-target" }));
 });
 it("整列と等間隔配置は両端を保ち、スライド中央への整列をUndoできる", () => {
   const deck = createEmptyDeck();

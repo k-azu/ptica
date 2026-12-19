@@ -75,33 +75,38 @@ it("分割初期化は同期初期化と同じ正規化・独立性・凍結・U
 });
 
 it("ヘッダー・スライドのスキーマとスライドをまたぐ意味の制約を省略しない", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
-  const cases: unknown[] = [null, { ...sample(), extra: true }, { ...sample(), slides: {} }];
+  const cases: [unknown, string][] = [
+    [null, "schema"],
+    [{ ...sample(), extra: true }, "schema"],
+    [{ ...sample(), slides: {} }, "schema"],
+  ];
   const broken = sample();
   broken.slides[10]!.elements[0]!.frame.cx = -1;
-  cases.push(broken);
+  cases.push([broken, "schema"]);
   const nested = sample();
   const nestedGroup = nested.slides[0]!.elements[1]!;
   if (nestedGroup.type === "group") Object.assign(nestedGroup.children[0]!, { unknown: true });
-  cases.push(nested);
+  cases.push([nested, "schema"]);
   const duplicate = sample();
   duplicate.slides[10]!.elements[1]!.id = "t0";
-  cases.push(duplicate);
+  cases.push([duplicate, "duplicate-id"]);
   const extra = sample();
   Object.assign(extra.slides[0]!, { unknown: true });
-  cases.push(extra);
+  cases.push([extra, "schema"]);
   const missing = sample();
   missing.slides[19]!.elements.push(createImage("image", "missing", createFrame(0, 0, 1000, 1000)));
-  cases.push(missing);
+  cases.push([missing, "missing-asset"]);
   const emptyGroup = sample();
   const group = emptyGroup.slides[0]!.elements[1]!;
   if (group.type === "group") group.children = [];
-  cases.push(emptyGroup);
+  cases.push([emptyGroup, "schema"]);
   const unknownElement = sample();
   Object.assign(unknownElement.slides[0]!.elements[0]!, { type: "unknown" });
-  cases.push(unknownElement);
-  for (const input of cases) {
-    expect(() => new Editor(input as Deck)).toThrow();
-    await expect(Editor.create(input as Deck, { yieldControl: async () => {} })).rejects.toThrow(/Invalid document/);
+  cases.push([unknownElement, "schema"]);
+  for (const [input, code] of cases) {
+    const message = new RegExp(`^Invalid document: (.+, )?${code}(,|$)`);
+    expect(() => new Editor(input as Deck)).toThrow(message);
+    await expect(Editor.create(input as Deck, { yieldControl: async () => {} })).rejects.toThrow(message);
   }
 });
 
@@ -114,24 +119,28 @@ it("分割初期化でも自動配置の構造と参照を検証し、文字の�
   const editor = await Editor.create(input, { yieldControl: async () => {} });
   expect(editor.deck).toEqual(new Editor(input).deck);
   expect(editor.deck.slides[0]!.layout).toEqual(input.slides[0]!.layout);
-  for (const layout of [
-    { type: "element", elementId: "missing" },
-    {
-      type: "rows",
-      gap: 0,
-      padding: 0,
-      children: [
-        { type: "element", elementId: "t0" },
-        { type: "element", elementId: "t0" },
-      ],
-    },
-    { type: "element", elementId: "t0", x: 1 },
-    { type: "unknown" },
-  ]) {
+  for (const [layout, code] of [
+    [{ type: "element", elementId: "missing" }, "invalid-layout"],
+    [
+      {
+        type: "rows",
+        gap: 0,
+        padding: 0,
+        children: [
+          { type: "element", elementId: "t0" },
+          { type: "element", elementId: "t0" },
+        ],
+      },
+      "invalid-layout",
+    ],
+    [{ type: "element", elementId: "t0", x: 1 }, "invalid-layout"],
+    [{ type: "unknown" }, "schema"],
+  ] as const) {
     const broken = structuredClone(input);
     Object.assign(broken.slides[0]!, { layout });
-    expect(() => new Editor(broken)).toThrow();
-    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow(/Invalid document/);
+    const message = new RegExp(`^Invalid document: (.+, )?${code}(,|$)`);
+    expect(() => new Editor(broken)).toThrow(message);
+    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow(message);
   }
 });
 
@@ -222,29 +231,45 @@ it("表も同期初期化と同じ正規化・検証を行い、導出操作を�
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(new Editor(deck).deck);
   expect(editor.redo()?.ok).toBe(true);
-  for (const mutate of [
-    (t: typeof table) => {
-      t.cells[1]!.id = t.cells[0]!.id;
-    },
-    (t: typeof table) => {
-      t.cells[0]!.columnSpan = 2;
-    },
-    (t: typeof table) => {
-      t.columns[0]!.width++;
-    },
-    (t: typeof table) => {
-      t.frame.rot = 60000;
-    },
-    (t: typeof table) => {
-      t.cells[0]!.text.paragraphs[0]!.endStyle.size = -1;
-    },
-  ]) {
+  for (const [mutate, code] of [
+    [
+      (t: typeof table) => {
+        t.cells[1]!.id = t.cells[0]!.id;
+      },
+      "duplicate-id",
+    ],
+    [
+      (t: typeof table) => {
+        t.cells[0]!.columnSpan = 2;
+      },
+      "invalid-table-grid",
+    ],
+    [
+      (t: typeof table) => {
+        t.columns[0]!.width++;
+      },
+      "invalid-table-size",
+    ],
+    [
+      (t: typeof table) => {
+        t.frame.rot = 60000;
+      },
+      "invalid-table-transform",
+    ],
+    [
+      (t: typeof table) => {
+        t.cells[0]!.text.paragraphs[0]!.endStyle.size = -1;
+      },
+      "schema",
+    ],
+  ] as const) {
     const broken = structuredClone(deck),
       group = broken.slides[0]!.elements[0]!;
     if (group.type !== "group" || group.children[0]?.type !== "table") throw new Error("Table not found.");
     mutate(group.children[0]);
-    expect(() => new Editor(broken)).toThrow();
-    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow();
+    const message = new RegExp(`^Invalid document: (.+, )?${code}(,|$)`);
+    expect(() => new Editor(broken)).toThrow(message);
+    await expect(Editor.create(broken, { yieldControl: async () => {} })).rejects.toThrow(message);
   }
 });
 

@@ -108,10 +108,10 @@ it("最小寸法を越える吸着は行わず、不正な対象・値を拒否�
   const deck = fixture();
   deck.slides[0]!.elements[1]!.frame.x = 999;
   expect(snapResize(deck, "a", "e", -1998, 0, 6).guides).toEqual([]);
-  expect(() => snapResize(deck, "missing", "e", 0, 0, 6)).toThrow();
-  expect(() => snapResize(deck, "a", "e", NaN, 0, 6)).toThrow();
-  expect(() => snapResize(deck, "a", "e", 0, 0, -1)).toThrow();
+  expect(() => snapResize(deck, "missing", "e", 0, 0, 6)).toThrow(expect.objectContaining({ code: "invalid-target" }));
+  expect(() => snapResize(deck, "a", "e", NaN, 0, 6)).toThrow(expect.objectContaining({ code: "invalid-snap" }));
+  expect(() => snapResize(deck, "a", "e", 0, 0, -1)).toThrow(expect.objectContaining({ code: "invalid-snap" }));
   deck.slides[0]!.elements.push(createGroup("g", [createShape("child", "rect", createFrame(0, 0, 100, 100))]));
-  expect(() => snapResize(deck, "child", "e", 0, 0, 6)).toThrow();
-  expect(() => snapResize(deck, "g", "e", 0, 0, 6)).toThrow();
+  expect(() => snapResize(deck, "child", "e", 0, 0, 6)).toThrow(expect.objectContaining({ code: "invalid-target" }));
+  expect(() => snapResize(deck, "g", "e", 0, 0, 6)).toThrow(expect.objectContaining({ code: "invalid-target" }));
 });

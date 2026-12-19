@@ -59,9 +59,9 @@ it("未知の調整・非有限値を拒否し、他の調整値を保持する"
   const s = { ...shape("star5"), adjustments: { hf: 123456 } };
   const next = adjusted(s, setShapeAdjustments(s, { adj: 35000 }));
   expect(next.adjustments.hf).toBe(123456);
-  expect(() => setShapeAdjustments(s, { unknown: 1 })).toThrow();
-  expect(() => setShapeAdjustments(s, { adj: NaN })).toThrow();
-  expect(() => moveShapeAdjustment(s, 99, { x: 0, y: 0 })).toThrow();
+  expect(() => setShapeAdjustments(s, { unknown: 1 })).toThrow(expect.objectContaining({ code: "invalid-adjustment" }));
+  expect(() => setShapeAdjustments(s, { adj: NaN })).toThrow(expect.objectContaining({ code: "invalid-adjustment" }));
+  expect(() => moveShapeAdjustment(s, 99, { x: 0, y: 0 })).toThrow(expect.objectContaining({ code: "invalid-adjustment" }));
   expect(shapeAdjustmentHandles(shape("rect"))).toEqual([]);
 });
 it.each(PRESET_NAMES.filter((name) => shapeAdjustmentHandles(shape(name)).length))("%sの全ハンドルを標準の調整範囲内で動かせる", (name) => {

@@ -144,7 +144,7 @@ it("画像IDを振り直し、寸法違い・存在しないレイアウトは�
   expect(e.transact({ operations: result.operations }).ok).toBe(true);
   expect(validateDeck(e.deck)).toEqual([]);
   const before = e.deck;
-  expect(() => insertTemplateLayout(e.deck, set, "missing", "bad")).toThrow();
+  expect(() => insertTemplateLayout(e.deck, set, "missing", "bad")).toThrow(expect.objectContaining({ code: "not-found" }));
   expect(() => insertTemplateLayout({ ...e.deck, slideSize: { ...deck.slideSize, cx: deck.slideSize.cx + 1 } }, set, "s", "bad")).toThrow(
     "dimensions",
   );
@@ -153,20 +153,26 @@ it("画像IDを振り直し、寸法違い・存在しないレイアウトは�
 
 it("空欄・名前重複・参照重複・不明な版・余分な属性を拒否する", () => {
   const deck = source();
-  for (const layouts of [
-    [],
-    [{ slideId: "cover", name: " " }],
-    [{ slideId: "missing", name: "表紙" }],
+  for (const [layouts, code] of [
+    [[], "invalid-template-set"],
+    [[{ slideId: "cover", name: " " }], "invalid-template-set"],
+    [[{ slideId: "missing", name: "表紙" }], "not-found"],
     [
-      { slideId: "cover", name: "同じ" },
-      { slideId: "body", name: "同じ" },
+      [
+        { slideId: "cover", name: "同じ" },
+        { slideId: "body", name: "同じ" },
+      ],
+      "invalid-template-set",
     ],
     [
-      { slideId: "cover", name: "a" },
-      { slideId: "cover", name: "b" },
+      [
+        { slideId: "cover", name: "a" },
+        { slideId: "cover", name: "b" },
+      ],
+      "invalid-template-set",
     ],
-  ])
-    expect(() => createTemplateSet(deck, "セット", layouts)).toThrow();
+  ] as const)
+    expect(() => createTemplateSet(deck, "セット", layouts)).toThrow(expect.objectContaining({ code }));
   const set = createTemplateSet(deck, "セット", [{ slideId: "cover", name: "表紙" }]);
   for (const invalid of [
     { ...set, version: set.version + 1 },

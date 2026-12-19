@@ -29,7 +29,7 @@ describe("positions", () => {
     expect(textLength(body)).toBe(8);
     expect(resolvePosition(body, 4)).toEqual({ index: 0, offset: 4 });
     expect(resolvePosition(body, 5)).toEqual({ index: 1, offset: 0 });
-    expect(() => resolvePosition(body, 9)).toThrow();
+    expect(() => resolvePosition(body, 9)).toThrow(expect.objectContaining({ code: "invalid-range" }));
   });
 
   it("rejects positions inside a surrogate pair", () => {

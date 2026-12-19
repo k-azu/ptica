@@ -120,7 +120,7 @@ describe("置換", () => {
     const e = new Editor(sample());
     commit(e, replaceMatches(e.deck, findText(e.deck, "売上"), ""));
     expect(plain(e.deck, "x")).toBe("は|sales SALES");
-    expect(() => replaceMatches(e.deck, [], "a\nb")).toThrow();
+    expect(() => replaceMatches(e.deck, [], "a\nb")).toThrow("Replacement text must fit on one line.");
   });
 });
 
@@ -223,6 +223,6 @@ describe("書式のコピー", () => {
         },
       ]),
     );
-    expect(() => copyFormat(deck, { elementId: "c" })).toThrow();
+    expect(() => copyFormat(deck, { elementId: "c" })).toThrow(expect.objectContaining({ code: "invalid-target" }));
   });
 });

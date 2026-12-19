@@ -167,7 +167,7 @@ it("Commandの引数検証と再入禁止を守る", () => {
   });
   editor = new Editor(deck(), { extensions });
   const before = editor.deck;
-  expect(() => editor.command("test.change", { value: "不正" })).toThrow();
+  expect(() => editor.command("test.change", { value: "不正" })).toThrow(expect.objectContaining({ code: "extension-input" }));
   expect(() => editor.command("test.change", { value: 1 })).toThrow(/reentrant/);
   expect(editor.deck).toBe(before);
 });
