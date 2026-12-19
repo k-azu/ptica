@@ -1,9 +1,10 @@
-import { officeExtension } from "@ptica/extension-office";
+import { officeExtension, resolveOfficeDrawing } from "@ptica/extension-office";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { Editor } from "@ptica/extension-office/app-api";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
-import { createEmptyDeck, createSlide, points } from "@ptica/extension-office/model";
+import { createEmptyDeck, createSlide, points, type Section } from "@ptica/extension-office/model";
+import { prepareCustomAssetSelection } from "@ptica/extension-office/renderer";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -20,11 +21,17 @@ const DOCUMENT = "file:///workspace/deck.ptica";
 const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: sdk.extensions as unknown as ExtensionRegistry }));
 
 function setup(
-  options: { proposed?: (proposalId: string, replaced?: string) => Promise<void>; proposalId?: () => string; uri?: string } = {},
+  options: {
+    proposed?: (proposalId: string, replaced?: string) => Promise<void>;
+    proposalId?: () => string;
+    uri?: string;
+    sections?: Section[];
+  } = {},
 ) {
   const uri = options.uri ?? DOCUMENT;
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"));
+  if (options.sections) deck.sections = options.sections;
   const staged = new Set<string>();
   const session = new DocumentSession(sdk, deck, async () => true, {
     acceptAsset: (asset) => staged.has(asset.id),
@@ -144,6 +151,26 @@ it("提案の承認後も提案IDで承認直後の文書を同じ版で描画�
   expect(all.version).toBe(1);
   expect(all.slides.map((s) => s.slideId)).toEqual(["s1", "s2"]);
   expect(rendered).toEqual(["s1@1", "s1@1", "s2@1"]);
+});
+
+it("render_slide draws one slide of a document with sections", async () => {
+  const { call, host } = setup({
+    sections: [
+      { id: "first", name: "First", slideIds: ["s1"] },
+      { id: "second", name: "Second", slideIds: ["s2"] },
+    ],
+  });
+  // The editor's renderer validates the document it receives before it draws the slide.
+  host.render = async (deck) => {
+    await prepareCustomAssetSelection(resolveOfficeDrawing(deck), {}, {}, new Set());
+    return { mimeType: "image/png", data: "AA==" };
+  };
+  expect(await call("render_slide", { slideId: "s2" })).toMatchObject({ slideId: "s2", data: "AA==" });
+  const all = (await call("render_slide", {})) as { slides: { slideId: string; data: string }[] };
+  expect(all.slides).toMatchObject([
+    { slideId: "s1", data: "AA==" },
+    { slideId: "s2", data: "AA==" },
+  ]);
 });
 
 it("画像の提案に失敗したら取り込んだ画像を破棄し、提案後の画面通知の失敗では破棄しない", async () => {
