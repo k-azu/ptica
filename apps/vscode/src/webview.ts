@@ -78,8 +78,8 @@ const sync: {
 } = { version: 0, generation: 0, chain: Promise.resolve(), queued: undefined, localChanges: 0, receivePatch: undefined };
 /**
  * What locks the editor of the view: a rename, or the accept of a proposal. The click comes before the host's first
- * message, and a command can start an accept outside the view, so the view keeps a mark for each. The host's mark is the
- * one of `ProposalDecisions`, which the accepting message carries.
+ * message, and a command can start an accept outside the view, so the view keeps a mark for each. The table on
+ * `createHostDeckTools` relates them to the other marks of an accept.
  */
 const lock: { renaming: boolean; localAccept: string | null; hostAccept: string | null } = {
   renaming: false,
