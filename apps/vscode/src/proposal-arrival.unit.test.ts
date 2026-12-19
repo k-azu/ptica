@@ -45,10 +45,12 @@ it("shows only the proposal in the open review while a proposal is being accepte
   expect(showsArrival(arrival({ revises: "p1", asked: true, reviewing: "p1", reviewOpen: true, accepting: true }))).toBe(false);
 });
 
-it("shows a proposal whose review waits for the document while a proposal is being accepted", () => {
+it("keeps a proposal whose review waits for the document in the list while a proposal is being accepted", () => {
+  // As any other proposal that the person asked for. Before, it showed, because an earlier message of it had arrived
+  // before the view's document had caught up.
   for (const revises of [undefined, "p1"])
     for (const automatic of [false, true])
       expect(showsArrival(arrival({ revises, asked: true, reviewing: "p2", accepting: true, canShow: canvas(true, automatic) }))).toBe(
-        true,
+        false,
       );
 });

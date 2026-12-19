@@ -1,3 +1,5 @@
+import { proposalDisplay } from "@ptica/llm-tools";
+
 /** What the view knows when a proposal arrives from the extension. */
 export interface Arrival {
   id: string;
@@ -15,12 +17,17 @@ export interface Arrival {
   canShow(trigger: "explicit" | "automatic"): boolean;
 }
 
-/** Whether the view shows a proposal that arrives. One that it does not show waits in the list. */
+/**
+ * Whether the view shows a proposal that arrives, by the rule of `proposalDisplay` that the playground follows too. One
+ * that it does not show waits in the list.
+ */
 export function showsArrival({ id, revises, asked, reviewing, reviewOpen, accepting, canShow }: Arrival): boolean {
-  const followsReview = reviewing !== undefined && (reviewing === id || reviewing === revises);
-  return !(
-    (accepting && reviewing !== id) ||
-    (!asked && reviewing !== undefined) ||
-    (!(reviewOpen && followsReview) && !canShow(asked ? "explicit" : "automatic"))
-  );
+  const shown = reviewOpen ? reviewing : undefined;
+  const relation = shown === undefined ? "other" : shown === id ? "shown" : shown === revises ? "revision" : "other";
+  const display = proposalDisplay({ relation, asked, accepting });
+  if (display === "replace") return true;
+  if (display === "wait") return false;
+  // The review shows one proposal. An agent's proposal does not take its place, also while it waits for the document.
+  if (display === "automatic" && reviewing !== undefined) return false;
+  return canShow(display);
 }
