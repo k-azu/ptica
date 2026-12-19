@@ -587,7 +587,7 @@ describe("Errors are not conflicts", () => {
       [rename("a", "Edited")],
     );
     expect(proposal.conflicts).toEqual([]);
-    expect(proposal.errors.length).toBeGreaterThan(0);
+    expect(proposal.errors.map((d) => d.code)).toEqual(["invalid-operation"]);
   });
 
   it("reports a base version older than the editor's log", () => {

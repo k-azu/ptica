@@ -1,6 +1,7 @@
 // Proposals that replace a whole list or change properties implicitly must not overwrite concurrent edits.
 
 import {
+  type Conflict,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -49,10 +50,10 @@ function staleChildren(editor: Editor): Operation[] {
   return [{ type: "setElementProps", elementId: "g", props: { children } }];
 }
 
-function expectConflict(editor: Editor, operations: Operation[]): void {
+function expectConflict(editor: Editor, operations: Operation[], code: Conflict["code"], target: string): void {
   const before = editor.deck;
   const proposal = editor.propose({ baseVersion: 0, operations });
-  expect(proposal.conflicts.length).toBeGreaterThan(0);
+  expect(proposal.conflicts.map((conflict) => [conflict.code, conflict.target])).toEqual([[code, target]]);
   expect(editor.accept(proposal).ok).toBe(false);
   expect(editor.deck).toBe(before);
 }
@@ -62,29 +63,41 @@ function commit(editor: Editor, operations: Operation[]): void {
 }
 
 describe("replacing the child list of a group", () => {
-  const humanEdits: [string, Operation[]][] = [
-    ["deletes a child", [{ type: "deleteElement", elementId: "b" }]],
-    ["renames a child", [{ type: "setElementProps", elementId: "b", props: { name: "Human" } }]],
+  const humanEdits: [string, Operation[], Conflict["code"], string][] = [
+    ["deletes a child", [{ type: "deleteElement", elementId: "b" }], "target-deleted", "element:b"],
+    ["renames a child", [{ type: "setElementProps", elementId: "b", props: { name: "Human" } }], "concurrent-edit", "element:b"],
     [
       "edits the text of a nested child",
       [{ type: "replaceText", elementId: "c", from: 0, to: 5, paragraphs: [createParagraph([createTextRun("Edited")])] }],
+      "concurrent-edit",
+      "element:c",
     ],
-    ["deletes a nested group", [{ type: "deleteElement", elementId: "h" }]],
-    ["inserts a child", [{ type: "insertElement", slideId: "s", parentId: "g", index: 0, element: createShape("n", "rect", frame()) }]],
-    ["moves a child out of the group", [{ type: "moveElement", elementId: "b", slideId: "s2", parentId: null, index: 0 }]],
+    ["deletes a nested group", [{ type: "deleteElement", elementId: "h" }], "target-deleted", "element:h"],
+    [
+      "inserts a child",
+      [{ type: "insertElement", slideId: "s", parentId: "g", index: 0, element: createShape("n", "rect", frame()) }],
+      "concurrent-edit",
+      "element:n",
+    ],
+    [
+      "moves a child out of the group",
+      [{ type: "moveElement", elementId: "b", slideId: "s2", parentId: null, index: 0 }],
+      "concurrent-edit",
+      "element:b",
+    ],
   ];
-  it.each(humanEdits)("conflicts with a stale proposal when a person %s", (_, operations) => {
+  it.each(humanEdits)("conflicts with a stale proposal when a person %s", (_, operations, code, target) => {
     const editor = sample();
     const proposal = staleChildren(editor);
     commit(editor, operations);
-    expectConflict(editor, proposal);
+    expectConflict(editor, proposal, code, target);
   });
 
   it("conflicts when a person replaced the child list and a stale proposal edits a child", () => {
     const editor = sample();
     const children = group(editor).children.filter((child) => child.id !== "a");
     commit(editor, [{ type: "setElementProps", elementId: "g", props: { children } }]);
-    expectConflict(editor, [{ type: "setElementProps", elementId: "a", props: { name: "AI" } }]);
+    expectConflict(editor, [{ type: "setElementProps", elementId: "a", props: { name: "AI" } }], "target-deleted", "element:a");
   });
 
   // The group's own properties and its children are different elements.
@@ -129,20 +142,20 @@ describe("properties a change implies", () => {
     const editor = connector();
     const proposal = set({ routing: "straight" });
     commit(editor, set({ connectorPath: path(80000) }));
-    expectConflict(editor, proposal);
+    expectConflict(editor, proposal, "concurrent-edit", "element:edge");
   });
 
   it("conflicts when a committed routing change cleared the path a stale proposal bends", () => {
     const editor = connector();
     const proposal = set({ connectorPath: path(80000) });
     commit(editor, set({ routing: "straight" }));
-    expectConflict(editor, proposal);
+    expectConflict(editor, proposal, "concurrent-edit", "element:edge");
   });
 
   it("conflicts on a routing change and a rename of the same connector", () => {
     const editor = connector();
     const proposal = set({ routing: "straight" });
     commit(editor, set({ name: "Human" }));
-    expectConflict(editor, proposal);
+    expectConflict(editor, proposal, "concurrent-edit", "element:edge");
   });
 });

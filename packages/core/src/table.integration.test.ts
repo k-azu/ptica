@@ -210,7 +210,7 @@ describe("表のモデルと操作", () => {
       { type: "setTextBodyProps", elementId: "t", cellId: cell.id, props: { anchor: "bottom" } },
     ]);
     const proposal = editor.propose({ baseVersion: 0, operations });
-    expect(proposal.conflicts.length).toBeGreaterThan(0);
+    expect(proposal.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
     editor.undo();
     editor.undo();
     expect(editor.deck).toEqual(before);

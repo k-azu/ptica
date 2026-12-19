@@ -1,4 +1,5 @@
 import {
+  type Conflict,
   changeTableAxis,
   createEmptyDeck,
   createFrame,
@@ -174,9 +175,9 @@ it("JSONで保持できない値と循環を検証で拒否する", () => {
   cycle.self = cycle;
   for (const value of [undefined, () => 1, Symbol("x"), 1n, NaN, Infinity, new Date(), new Map(), cycle, Array(2)]) {
     const op = { type: "setMetadata", target: { kind: "deck" }, metadata: { app: value } };
-    expect(validateOperations([op]).length).toBeGreaterThan(0);
+    expect(validateOperations([op]).map((d) => d.code)).toEqual(["invalid-metadata"]);
     const deck = { ...createEmptyDeck(), metadata: op.metadata };
-    expect(validateDeck(deck).length).toBeGreaterThan(0);
+    expect(validateDeck(deck).map((d) => d.code)).toEqual(["invalid-metadata"]);
   }
 });
 
@@ -184,7 +185,7 @@ it("conflicts on metadata of a target that was changed concurrently, and merges 
   for (const target of targets) {
     const { editor } = setup();
     expect(editor.transact({ operations: [set(target)] }).ok).toBe(true);
-    expect(editor.propose({ baseVersion: 0, operations: [set(target, null)] }).conflicts.length).toBeGreaterThan(0);
+    expect(editor.propose({ baseVersion: 0, operations: [set(target, null)] }).conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
   }
   // The metadata of an element is part of it, like its text.
   const { editor } = setup();
@@ -197,25 +198,22 @@ it("conflicts on metadata of a target that was changed concurrently, and merges 
 });
 
 it("削除・親グループ削除・行列構造・セクション置換との競合を両方向で検出する", () => {
-  const cases: [MetadataTarget, Operation][] = [
-    [
-      { kind: "element", elementId: "child" },
-      { type: "deleteElement", elementId: "group" },
-    ],
-    [
-      { kind: "slide", slideId: "s" },
-      { type: "deleteSlide", slideId: "s" },
-    ],
-    [targets[7]!, { type: "deleteTableAxis", elementId: "table", axis: "row", axisId: "table.row0" }],
-    [targets[9]!, { type: "deleteElement", elementId: "table" }],
-    [targets[2]!, { type: "setDeckProps", props: { sections: null } }],
+  // The code when the metadata is proposed after the other change. Proposed the other way, the change edits a target whose
+  // metadata changed concurrently.
+  const cases: [MetadataTarget, Operation, Conflict["code"]][] = [
+    [{ kind: "element", elementId: "child" }, { type: "deleteElement", elementId: "group" }, "target-deleted"],
+    [{ kind: "slide", slideId: "s" }, { type: "deleteSlide", slideId: "s" }, "target-deleted"],
+    [targets[7]!, { type: "deleteTableAxis", elementId: "table", axis: "row", axisId: "table.row0" }, "concurrent-edit"],
+    [targets[9]!, { type: "deleteElement", elementId: "table" }, "target-deleted"],
+    [targets[2]!, { type: "setDeckProps", props: { sections: null } }, "target-deleted"],
   ];
-  for (const [target, other] of cases)
+  for (const [target, other, code] of cases)
     for (const reverse of [false, true]) {
       const { editor } = setup();
       const [committed, proposed] = reverse ? [set(target), other] : [other, set(target)];
       expect(editor.transact({ operations: [committed!] }).ok).toBe(true);
-      expect(editor.propose({ baseVersion: 0, operations: [proposed!] }).conflicts.length).toBeGreaterThan(0);
+      const conflicts = editor.propose({ baseVersion: 0, operations: [proposed!] }).conflicts;
+      expect(conflicts.map((c) => c.code)).toEqual([reverse ? "concurrent-edit" : code]);
     }
 });
 
