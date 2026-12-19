@@ -4,13 +4,13 @@ import {
   type FlowLayout,
   Id,
   type Operation,
-  OperationError,
   points,
   type TextMeasurer,
   validateDeck,
 } from "@ptica/core/app-api";
 import { reflowSlide } from "@ptica/core/engine";
 import { type Static, Type } from "typebox";
+import { editError } from "./tool-error.ts";
 
 const object = <T extends Record<string, import("typebox").TSchema>>(properties: T) =>
   Type.Object(properties, { additionalProperties: false });
@@ -85,9 +85,9 @@ export function updateLayout(
   const before = edit.remove?.length && measure ? reflowSlide(deck, edit.slideId, measure) : [];
   for (const op of before) deck = applyOperation(deck, op).deck;
   const slide = deck.slides.find((s) => s.id === edit.slideId);
-  if (!slide?.layout) throw new OperationError("layout-required", "Specify a slide with a stored layout.");
+  if (!slide?.layout) throw editError("layout-required", "Specify a slide with a stored layout.");
   const fail = (message: string): never => {
-    throw new OperationError("invalid-layout", message);
+    throw editError("invalid-layout", message);
   };
   const dims = (node: Static<typeof ReferenceNode> | UpdateLayout) =>
     Object.fromEntries(

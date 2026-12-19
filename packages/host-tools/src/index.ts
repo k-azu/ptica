@@ -1,3 +1,4 @@
+export { TOOL_ERRORS, type ToolErrorCode } from "./error-codes.ts";
 export {
   callHostTool,
   type HostDocument,
@@ -8,5 +9,5 @@ export {
 } from "./host-tools.ts";
 export type { ImportedImage } from "./image-paths.ts";
 export { DocumentSession } from "./session.ts";
-export { ToolError, type ToolErrorBody, toolError, toolErrorBody, toolResultError } from "./tool-error.ts";
+export { ToolError, type ToolErrorBody, toolError, toolErrorBody } from "./tool-error.ts";
 export { type ProposalPreview, textMeasurement } from "./view-data.ts";

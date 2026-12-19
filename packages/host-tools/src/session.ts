@@ -11,7 +11,7 @@ import {
 } from "@ptica/extension-office/model";
 import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
-import { ToolError, toolError, toolResultError } from "./tool-error.ts";
+import { ToolError, toolError } from "./tool-error.ts";
 
 function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions): Editor {
   // The Editor checks the document and its drawing view, so storing does not check them again.
@@ -184,8 +184,8 @@ export class DocumentSession {
   }
   /** The reason a proposal cannot be used (approved, discarded, replaced or outdated), in words that a language model can tell apart. */
   proposalError(id: string): ToolError {
-    const error = toolResultError(this.tools.proposalError(id).content);
-    return new ToolError(error.body, `${error.body.error} (${error.body.code})`);
+    const { body } = this.tools.proposalError(id);
+    return new ToolError(body, `${body.error} (${body.code})`);
   }
   private async commit(proposal: Proposal, change: { mergeKey?: string }, acceptance?: ProposalAcceptance): Promise<void> {
     const isCurrent = () => this.editor.version === proposal.version;

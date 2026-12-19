@@ -6,7 +6,6 @@ import {
   imageSource,
   locateElement,
   type Operation,
-  OperationError,
   points,
   setParagraphStyle,
   setPlainText,
@@ -18,20 +17,21 @@ import type { Static } from "typebox";
 import { appearanceProps, contentColor, contentFonts, paragraphProps, textPlacementProps } from "./content-format.ts";
 import { cropPlacement } from "./image-crop.ts";
 import type { UpdateContent } from "./layout.ts";
+import { editError } from "./tool-error.ts";
 
 /** 作成と同じ単位・書式名で編集し、配置下の寸法変更は制約にも反映する。 */
 export function updateContent(deck: Deck, edit: Static<typeof UpdateContent>): Operation[] {
   const loc = locateElement(deck, edit.elementId);
-  if (!loc) throw new OperationError("not-found", "Element not found.");
+  if (!loc) throw editError("not-found", "Element not found.");
   if (loc.parentId !== null || (loc.element.type !== "shape" && loc.element.type !== "image" && loc.element.type !== "custom"))
-    throw new OperationError(
+    throw editError(
       "invalid-target",
       "updateContent targets top-level shapes, images, or custom elements. Use the dedicated commands for tables and groups.",
     );
   // 独自要素の内容は拡張のCommandで変える。ここでは枠の変更を受け付ける。
   const extra = Object.keys(edit).filter((key) => !["type", "elementId", "x", "y", "width", "height", "rotation"].includes(key));
   if (loc.element.type === "custom" && extra.length)
-    throw new OperationError(
+    throw editError(
       "invalid-edit",
       `updateContent changes the frame of a custom element. To edit ${extra.join(", ")}, read custom.data by elementId, update it, and pass the complete data to setCustomData or use a registered extension command.`,
     );
@@ -73,11 +73,11 @@ export function updateContent(deck: Deck, edit: Static<typeof UpdateContent>): O
   const { frame: previousFrame } = loc.element;
   const rot = edit.rotation === undefined ? previousFrame.rot : degrees(edit.rotation % 360);
   const image = loc.element.type === "image" ? loc.element : undefined;
-  if (edit.crop !== undefined && !image) throw new OperationError("invalid-target", "Only images support crop.");
+  if (edit.crop !== undefined && !image) throw editError("invalid-target", "Only images support crop.");
   if (image && (edit.crop !== undefined || (edit.width === undefined) !== (edit.height === undefined))) {
     // 画像は縦横比を保つ。cropで表示範囲を変えるか、幅・高さの一方だけを変えたときは、見えている範囲の比で枠を決める。
     const asset = imageSource(working, image);
-    if (!asset) throw new OperationError("not-found", "Image is not registered.");
+    if (!asset) throw editError("not-found", "Image is not registered.");
     const region =
       edit.crop ??
       (() => {
@@ -135,6 +135,6 @@ export function updateContent(deck: Deck, edit: Static<typeof UpdateContent>): O
       },
     ]);
   }
-  if (!operations.length) throw new OperationError("invalid-edit", "Specify text, formatting, or frame changes.");
+  if (!operations.length) throw editError("invalid-edit", "Specify text, formatting, or frame changes.");
   return operations;
 }

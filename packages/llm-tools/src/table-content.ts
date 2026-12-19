@@ -8,7 +8,6 @@ import {
   type Frame,
   locateElement,
   type Operation,
-  OperationError,
   points,
   resizeTable,
   setPlainText,
@@ -17,6 +16,7 @@ import {
 import { Type } from "typebox";
 import { ContentFont, contentFonts, textPlacement, textPlacementProps } from "./content-format.ts";
 import type { Command } from "./definitions.ts";
+import { editError } from "./tool-error.ts";
 
 const horizontalAlign = Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")]);
 // Group the displayed digits without rounding fractional quantities or interpreting text identifiers.
@@ -74,28 +74,28 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
   const rows = edit.rows ?? values?.length;
   const columns = edit.columns ?? values?.[0]?.length;
   if (rows === undefined || columns === undefined)
-    throw new OperationError("invalid-table", 'Supply values (e.g. [["Item", "Value"], ["Responses", 69]]) or rows and columns.');
+    throw editError("invalid-table", 'Supply values (e.g. [["Item", "Value"], ["Responses", 69]]) or rows and columns.');
   if (values && (values.length !== rows || values.some((row) => row.length !== columns)))
-    throw new OperationError(
+    throw editError(
       "invalid-table",
       "Each row in values must have the same length. If supplied, rows and columns must match the array dimensions.",
     );
   if (edit.columnStyles && edit.columnStyles.length !== columns)
-    throw new OperationError("invalid-table", `Supply one columnStyles entry per column (${columns}). Use null to inherit.`);
+    throw editError("invalid-table", `Supply one columnStyles entry per column (${columns}). Use null to inherit.`);
   const widths = edit.columnWidths?.map(points);
   if (widths && (widths.length !== columns || Math.abs(widths.reduce((a, b) => a + b, 0) - frame.cx) > columns))
-    throw new OperationError("invalid-table", `Supply columnWidths for ${columns} columns totaling ${frame.cx / 12700} points.`);
+    throw editError("invalid-table", `Supply columnWidths for ${columns} columns totaling ${frame.cx / 12700} points.`);
   // ptからの丸めだけを末尾の列で吸収し、表の枠と列幅の合計を一致させる。
   if (widths) {
     widths[widths.length - 1]! += frame.cx - widths.reduce((a, b) => a + b, 0);
-    if (widths.some((width) => width < 1)) throw new OperationError("invalid-table", "Column width must be greater than zero.");
+    if (widths.some((width) => width < 1)) throw editError("invalid-table", "Column width must be greater than zero.");
   }
   const operations = addTable(deck, edit.slideId, edit.id, frame, rows, columns);
   let working = deck;
   for (const op of operations) working = applyOperation(working, op).deck;
   if (edit.preset) for (const op of applyTablePreset(working, edit.id, edit.preset)) working = applyOperation(working, op).deck;
   const table = locateElement(working, edit.id)!.element;
-  if (table.type !== "table") throw new OperationError("invalid-target", "Inserted table not found.");
+  if (table.type !== "table") throw editError("invalid-target", "Inserted table not found.");
   const element = {
     ...table,
     columns: table.columns.map((column, i) => ({ ...column, width: widths?.[i] ?? column.width })),
@@ -133,7 +133,7 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
 export function insertTableColumn(deck: Deck, edit: Extract<Command, { type: "insertTableColumn" }>): Operation[] {
   const { elementId, values = [], preserveWidth = true } = edit;
   const table = locateElement(deck, elementId)?.element;
-  if (table?.type !== "table") throw new OperationError("invalid-target", "Target table not found.");
+  if (table?.type !== "table") throw editError("invalid-target", "Target table not found.");
   const { index = table.columns.length } = edit;
   let width = edit.width === undefined ? undefined : points(edit.width);
 
@@ -142,7 +142,7 @@ export function insertTableColumn(deck: Deck, edit: Extract<Command, { type: "in
     width ??= Math.max(1, Math.floor(table.frame.cx / (table.columns.length + 1)));
     const remaining = table.frame.cx - width;
     if (remaining < table.columns.length)
-      throw new OperationError("invalid-size", "Cannot preserve total width. Reduce width or set preserveWidth to false.");
+      throw editError("invalid-size", "Cannot preserve total width. Reduce width or set preserveWidth to false.");
     for (const op of resizeTable(deck, elementId, { ...table.frame, cx: remaining })) {
       deck = applyOperation(deck, op).deck;
       operations.push(op);
@@ -154,7 +154,7 @@ export function insertTableColumn(deck: Deck, edit: Extract<Command, { type: "in
 export function insertTableRow(deck: Deck, edit: Extract<Command, { type: "insertTableRow" }>): Operation[] {
   const { elementId, values = [], height } = edit;
   const table = locateElement(deck, elementId)?.element;
-  if (table?.type !== "table") throw new OperationError("invalid-target", "Target table not found.");
+  if (table?.type !== "table") throw editError("invalid-target", "Target table not found.");
   return insertAxisWithValues(
     deck,
     elementId,
@@ -178,18 +178,15 @@ function insertAxisWithValues(
     deck = applyOperation(deck, op).deck;
   }
   const expanded = locateElement(deck, elementId)?.element;
-  if (expanded?.type !== "table") throw new OperationError("invalid-target", "Target table not found.");
+  if (expanded?.type !== "table") throw editError("invalid-target", "Target table not found.");
   const other = axis === "row" ? expanded.columns : expanded.rows;
   const unit = axis === "row" ? "column" : "row";
-  if (values.length > other.length) throw new OperationError("invalid-range", `Too many values for the number of ${unit}s in the table.`);
+  if (values.length > other.length) throw editError("invalid-range", `Too many values for the number of ${unit}s in the table.`);
   for (const [i, value] of values.entries()) {
     if (value === null || value === "") continue;
     const cell = axis === "row" ? tableCellAt(expanded, index, i) : tableCellAt(expanded, i, index);
     if (!cell || (axis === "row" ? cell.rowSpan : cell.columnSpan) !== 1)
-      throw new OperationError(
-        "invalid-range",
-        `The insertion position in ${unit} ${i + 1} falls inside a merged cell. Set this value to null.`,
-      );
+      throw editError("invalid-range", `The insertion position in ${unit} ${i + 1} falls inside a merged cell. Set this value to null.`);
     operations.push(...setPlainText(deck, elementId, String(value), cell.id));
   }
   return operations;

@@ -1,19 +1,10 @@
 // LLM向けの書式の単位（pt・%）と、文書の単位（EMU・1/100pt・1/1000%）の変換。
 // 同じ名前のまま単位だけを変えると古い値が通ってしまうため、単位の違う項目は名前も変える。
-import {
-  Bullet,
-  Color,
-  FormatText,
-  type Operation,
-  OperationError,
-  type Paragraph,
-  points,
-  SetParagraphProps,
-  type TableCell,
-} from "@ptica/core/engine";
+import { Bullet, Color, FormatText, type Operation, type Paragraph, points, SetParagraphProps, type TableCell } from "@ptica/core/engine";
 import { TableCell as TableCellSchema } from "@ptica/core/schema";
 import { type Static, type TProperties, Type } from "typebox";
 import { ContentColor, contentColor, textPlacement, textPlacementProps } from "./content-format.ts";
+import { editError } from "./tool-error.ts";
 
 const strict = <T extends TProperties>(properties: T) => Type.Object(properties, { additionalProperties: false });
 const pt = (minimum: number, maximum: number) => Type.Number({ minimum, maximum, description: "pt" });
@@ -176,6 +167,6 @@ export function tableCellText(
 /** 表の行高・列幅（pt）。文書の最小の長さに満たない値は0になるので拒否する。 */
 export function axisSize(value: number): number {
   const size = points(value);
-  if (size < 1) throw new OperationError("invalid-size", "Row height or column width is too small.");
+  if (size < 1) throw editError("invalid-size", "Row height or column width is too small.");
   return size;
 }

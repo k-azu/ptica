@@ -9,7 +9,7 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
-import { createDeckTools, createHostDeckTools, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
+import { createDeckTools, createHostDeckTools, DeckToolError, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
 
 function setup() {
   const deck = createEmptyDeck();
@@ -50,7 +50,7 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
     proposalId: accepted,
     status: "accepted",
   });
-  expect(tools.proposalError(accepted).content).toContain("proposal-accepted");
+  expect(tools.proposalError(accepted).body.code).toBe("proposal-accepted");
   expect(read(rejected).code).toBe("proposal-rejected");
   // 置き換わった提案の読み取りは置き換え先を読む。置き換え先が使えないときは、その状態を返す。
   expect(tools.proposalStatus(replaced)).toEqual({ status: "replaced", replacedBy: revised });
@@ -566,7 +566,9 @@ it("承認後も提案IDで、その提案を承認した直後の文書を読�
     expect(JSON.stringify(read)).not.toContain("ユーザーの変更");
   }
   const target = tools.proposalTarget(first);
-  expect("isError" in target ? target : { status: target.status, version: target.version, followedFrom: target.followedFrom }).toEqual({
+  expect(
+    target instanceof DeckToolError ? target : { status: target.status, version: target.version, followedFrom: target.followedFrom },
+  ).toEqual({
     status: "accepted",
     version: acceptedVersion,
     followedFrom: first,

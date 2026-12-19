@@ -6,7 +6,6 @@ import {
   Id,
   type MasterLayout,
   type Operation,
-  OperationError,
   type Placeholder,
   type SlideElement,
   type SlideMaster,
@@ -15,6 +14,7 @@ import {
 } from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
 import { type AddContent, Content, expandLayout, type SvgPreparer, UpdateContent } from "./layout.ts";
+import { editError } from "./tool-error.ts";
 import { updateContent } from "./update-content.ts";
 
 const object = <T extends Record<string, import("typebox").TSchema>>(properties: T, description: string) =>
@@ -60,7 +60,7 @@ function findDesign(deck: Deck, id: string): Design {
   if (master) return { kind: "master", design: master };
   const layout = deck.masterLayouts?.find((l) => l.id === id);
   if (layout) return { kind: "layout", design: layout };
-  throw new OperationError("not-found", `Master or layout not found: ${id}`);
+  throw editError("not-found", `Master or layout not found: ${id}`);
 }
 function upsert(deck: Deck, target: Design, elements: SlideElement[]): Operation[] {
   return target.kind === "master"
@@ -94,7 +94,7 @@ export function* designCommandSteps(
   const target = findDesign(deck, command.designId);
   if (command.type === "removeDesignElement") {
     if (!target.design.elements.some((el) => el.id === command.elementId))
-      throw new OperationError("not-found", `Element not found in the master or layout: ${command.elementId}`);
+      throw editError("not-found", `Element not found in the master or layout: ${command.elementId}`);
     return upsert(
       deck,
       target,
@@ -104,7 +104,7 @@ export function* designCommandSteps(
   const temp = scratch(deck, target);
   if (command.type === "updateDesignContent") {
     if (!target.design.elements.some((el) => el.id === command.elementId))
-      throw new OperationError("not-found", `Element not found in the master or layout: ${command.elementId}`);
+      throw editError("not-found", `Element not found in the master or layout: ${command.elementId}`);
     const { designId: _, ...rest } = command;
     let working = temp.deck;
     for (const op of updateContent(working, { ...rest, type: "updateContent" })) working = applyOperation(working, op).deck;
@@ -112,9 +112,9 @@ export function* designCommandSteps(
   }
   const { content, placeholder } = command;
   if ([content.x, content.y, content.width, content.height].some((n) => n === undefined))
-    throw new OperationError("invalid-edit", "Supply x, y, width, and height in points for a master or layout element.");
-  if (idInUse(deck, content.id)) throw new OperationError("duplicate-id", `ID already in use: ${content.id}`);
-  if (placeholder && content.type !== "text") throw new OperationError("invalid-edit", "Only text can be a placeholder.");
+    throw editError("invalid-edit", "Supply x, y, width, and height in points for a master or layout element.");
+  if (idInUse(deck, content.id)) throw editError("duplicate-id", `ID already in use: ${content.id}`);
+  if (placeholder && content.type !== "text") throw editError("invalid-edit", "Only text can be a placeholder.");
   // 通常のスライドと同じホストに展開を委ね、SVGの登録や拡張要素の作成も同じ経路を通す。
   const operations = yield { deck: temp.deck, edit: { type: "addContent", slideId: temp.slideId, content } };
   const inserted = operations.flatMap((op) => (op.type === "insertElement" ? [op.element] : []));

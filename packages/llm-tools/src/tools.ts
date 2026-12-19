@@ -83,25 +83,40 @@ import {
   tableCellsInRange,
 } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
-import { type Static, type TSchema, Type } from "typebox";
+import type { Static, TSchema } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
-import { ADVERTISED_EDITS, COMMANDS, type Command, GetEditSchemaInput, ReadDeckInput, type Rect, toolDefinitions } from "./definitions.ts";
+import {
+  ADVERTISED_EDITS,
+  COMMANDS,
+  type Command,
+  GetEditSchemaInput,
+  GetExtensionsInput,
+  ProposeEditsInput,
+  ProposeExtensionInput,
+  ReadDeckInput,
+  type Rect,
+  toolDefinitions,
+} from "./definitions.ts";
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
 import { editHelp, editLookup, searchEditHelp } from "./edit-help.ts";
 import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts";
 import { readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
+import { DeckToolError, type DeckToolErrorCode, editError } from "./tool-error.ts";
 import { axisSize, paragraphStyleInput, tableCellInput, tableCellText, textStyleInput } from "./unit-format.ts";
 import { updateContent } from "./update-content.ts";
 
 type ExpandableCommand = Exclude<Command, DesignCommand>;
 
 export interface ToolResult {
-  /** LLM に返す内容（JSON の文字列）。 */
+  /** The JSON text of the result or of the error, for a language model. */
   content: string;
   isError: boolean;
 }
+
+/** The result of a call for a host: its value, or the error that tells the agent why the call failed. */
+export type ToolOutcome = { ok: true; value: unknown } | { ok: false; error: DeckToolError };
 
 export interface PendingProposal {
   readonly id: string;
@@ -158,14 +173,27 @@ export interface DeckToolsOptions {
 
 export interface DeckTools {
   readonly definitions: ReturnType<typeof toolDefinitions>;
+  /** Call a tool and return its result or its error as JSON for a language model. */
   execute(name: string, input: unknown): ToolResult;
-  /** 計測を別プロセスへ依頼するホスト用。計測中の版変更は提案にしない。 */
+  /**
+   * For a host that measures text in another process. A change of the document during the measurement makes no
+   * proposal.
+   */
   executeAsync(
     name: string,
     input: unknown,
     resolveLayout: LayoutResolver,
     resolveProposal?: (id: string) => Promise<Proposal>,
   ): Promise<ToolResult>;
+  /** Call a tool for a host, which passes the result on without reading it back from JSON. */
+  run(name: string, input: unknown): ToolOutcome;
+  /** run, measuring as executeAsync does. An exception from resolveLayout or resolveProposal is thrown as it is. */
+  runAsync(
+    name: string,
+    input: unknown,
+    resolveLayout: LayoutResolver,
+    resolveProposal?: (id: string) => Promise<Proposal>,
+  ): Promise<ToolOutcome>;
   /** 承認を待っている提案。 */
   pending(): PendingProposal[];
   /**
@@ -183,8 +211,8 @@ export interface DeckTools {
   reject(id: string): void;
   /** 提案の状態。終わった提案は直近の一定数だけ理由を覚える。 */
   proposalStatus(id: string): ProposalStatus;
-  /** 状態に応じた、LLM 向けのエラー（`code` と `proposal` を含む）。 */
-  proposalError(id: string): ToolResult;
+  /** The error that tells an agent the state of the proposal, with its code and the proposal. */
+  proposalError(id: string): DeckToolError;
   /**
    * 部分修正で置き換わった提案を、最新の置き換え先までたどったID。置き換わっていなければそのまま返す。
    * 読み取り・検査・描画だけに使い、承認や部分修正には使わない（古いIDでの確定を防ぐ）。
@@ -194,7 +222,7 @@ export interface DeckTools {
    * 読み取り・検査・描画の対象にする文書。置き換え先をたどり、未承認なら現在の版へ載せ直した案、
    * 承認済みなら承認した直後の文書を返す。ユーザーの承認とAIの確認が前後しても同じ内容を確かめられる。
    */
-  proposalTarget(id: string): ProposalTarget | ToolResult;
+  proposalTarget(id: string): ProposalTarget | DeckToolError;
 }
 
 export type AcceptResult = { ok: true } | { ok: false; errors: Diagnostic[] };
@@ -230,16 +258,6 @@ export interface ProposalTarget {
   /** 置き換えをたどったときの元のID。 */
   followedFrom?: string;
 }
-
-const ProposeShape = Type.Object(
-  {
-    baseVersion: Type.Integer({ minimum: 0 }),
-    label: Type.String(),
-    proposalId: Type.Optional(Type.String()),
-    edits: Type.Array(Type.Unknown(), { minItems: 1 }),
-  },
-  { additionalProperties: false },
-);
 
 export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}): DeckTools {
   return buildDeckTools(editor, options, false).tools;
@@ -324,7 +342,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     return latest;
   };
-  const proposalError = (id: string): ToolResult => {
+  const proposalError = (id: string): DeckToolError => {
     const state = proposalStatus(id);
     const message = {
       pending: `Proposal ${id} is pending.`,
@@ -334,10 +352,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
       unknown: `Unknown proposal ${id}. Check the ID.`,
     }[state.status];
-    return fail(`proposal-${state.status}`, message, { proposal: { id, ...state }, version: editor.version });
+    return fail(PROPOSAL_ERRORS[state.status], message, { proposal: { id, ...state }, version: editor.version });
   };
 
-  const proposalTarget = (requested: string, prepared?: Proposal): ProposalTarget | ToolResult => {
+  const proposalTarget = (requested: string, prepared?: Proposal): ProposalTarget | DeckToolError => {
     const proposalId = latestProposal(requested);
     const followed = proposalId !== requested ? { followedFrom: requested } : {};
     const state = closed.get(proposalId);
@@ -358,7 +376,6 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     for (const key of snapshots.keys()) if (snapshots.size > limit) snapshots.delete(key);
   };
 
-  const ok = (value: unknown): ToolResult => ({ content: JSON.stringify(value), isError: false });
   const fontIssues = (deck: Deck) =>
     checkFonts(deck, options.fonts).map(({ code, font, message, targets }) => ({ code, font, message, ...(targets ? { targets } : {}) }));
   // 選べるフォントを用途別に示し、LLMが一覧から選べるようにする。
@@ -369,15 +386,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       eastAsian: catalog.filter((font) => font.script === "eastAsian").map((font) => font.family),
     };
   };
-  // Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
-  const fail = (code: string, message: string, details: Record<string, unknown> = {}): ToolResult => ({
-    content: JSON.stringify({ error: message, ...details, code }),
-    isError: true,
-  });
-
-  function readDeck(input: unknown, prepared?: Proposal): ToolResult {
-    const invalid = check(ReadDeckInput, input);
-    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
+  function readDeck(input: Static<typeof ReadDeckInput>, prepared?: Proposal): unknown {
     remember();
     const {
       slideId,
@@ -390,21 +399,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       includePalette,
       includeModel,
       includeFonts,
-    } = input as {
-      includeModel?: boolean;
-      slideId?: string;
-      elementId?: string;
-      elementIds?: string[];
-      includeElements?: boolean;
-      includeFonts?: boolean;
-      proposalId?: string;
-      includePt?: boolean;
-      includeDesigns?: boolean;
-      includePalette?: boolean;
-    };
+    } = input;
     // 同時に送られた部分修正の後でも置き換え先を、承認の後でも承認した内容を読めるようにする。
     const target = requested === undefined ? undefined : proposalTarget(requested, prepared);
-    if (target && "isError" in target) return target;
+    if (target instanceof DeckToolError) return target;
     const deck = target?.deck ?? editor.deck;
     const metadata = {
       ...(target === undefined
@@ -442,7 +440,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       }
       const view = readPoints(deck, surfaces, includeDesigns, { fullData: true });
       const parents = found.filter(({ at }) => at!.parentId).map(({ id, at }) => ({ elementId: id, parentId: at!.parentId }));
-      return ok({
+      return {
         version: editor.version,
         themes: [...themes.values()],
         ...metadata,
@@ -451,7 +449,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         ...(includeModel && !includePt
           ? {}
           : { pt: { ...view, slides: view.slides.map((slide) => ({ ...slide, theme: slideTheme.get(slide.id) })) } }),
-      });
+      };
     }
     if (elementId !== undefined) {
       const found = locateElement(deck, elementId),
@@ -459,7 +457,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail("not-found", `Element not found: ${elementId}`);
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
-      return ok({
+      return {
         version: editor.version,
         slideId: slide.id,
         ...(includeModel ? { element: found.element } : {}),
@@ -467,7 +465,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         theme: slideThemeSummary(deck, slide, !!includePalette),
         ...metadata,
         ...(includeModel && !includePt ? {} : { pt: view }),
-      });
+      };
     }
     if (slideId === undefined) {
       // 確定文書の概要では、未承認の提案がまだ使えるか（更新で失効していないか）も返す。
@@ -482,7 +480,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           : {};
       const issues = fontIssues(deck);
       // 要素の一覧とptを両方求められたら、要素はptだけに返し、slidesは目次にする（同じ要素を2回返さない）。
-      return ok({
+      return {
         ...(includeElements && !includePt
           ? outline(deck, editor.version, { palette: !!includePalette, extensions: editor.extensions })
           : overview(deck, editor.version, !!includePalette)),
@@ -491,24 +489,24 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         ...metadata,
         ...pending,
         ...(includePt ? { pt: readPoints(deck, deck.slides, includeDesigns, { cells: false }) } : {}),
-      });
+      };
     }
     const slide = deck.slides.find((s) => s.id === slideId);
     if (!slide) return fail("not-found", `Slide not found: ${slideId}`, { slideIds: deck.slides.map((s) => s.id) });
     // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
     // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
-    return ok({
+    return {
       version: editor.version,
       ...(includeModel ? { slide } : { slideId: slide.id }),
       // 要素の色はテーマの参照のまま返すので、解決に使う配色（とincludePaletteなら濃淡の一覧）を添える。
       theme: slideThemeSummary(deck, slide, !!includePalette),
       ...metadata,
       ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns) }),
-    });
+    };
   }
 
   /** Why the proposal cannot be revised from baseVersion now, or undefined if it can. */
-  function revisionError(proposalId: string, baseVersion: number): ToolResult | undefined {
+  function revisionError(proposalId: string, baseVersion: number): DeckToolError | undefined {
     if (!proposals.has(proposalId)) return proposalError(proposalId);
     if (applying.has(proposalId)) return busy(proposalId);
     if (baseVersion !== editor.version)
@@ -520,15 +518,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     return undefined;
   }
 
-  function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, ToolResult, Operation[]> {
-    const invalid = check(ProposeShape, input);
-    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-    const { baseVersion, label, edits, proposalId } = input as {
-      baseVersion: number;
-      label: string;
-      edits: unknown[];
-      proposalId?: string;
-    };
+  function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, unknown, Operation[]> {
+    const parsed = parse(ProposeEditsInput, input);
+    if (parsed instanceof DeckToolError) return parsed;
+    const { baseVersion, label, edits, proposalId } = parsed;
     const unrevisable = proposalId === undefined ? undefined : revisionError(proposalId, baseVersion);
     if (unrevisable) return unrevisable;
     let deck = snapshots.get(baseVersion) ?? (baseVersion === editor.version ? editor.deck : undefined);
@@ -605,7 +598,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           proposalId === undefined && baseVersion !== editor.version
             ? `. baseVersion ${baseVersion} predates accepted changes. The current version is ${editor.version}. To continue from an accepted proposal, call read_deck and propose with baseVersion ${editor.version}.`
             : "";
-        return fail(error.code, `Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
+        return refusedEdit(error, `Cannot apply edits[${index}]: ${error.message}${resent}${stale}`, {
           index,
           ...(stale ? { latestVersion: editor.version } : {}),
         });
@@ -625,7 +618,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           }),
         );
       } catch (error) {
-        if (error instanceof OperationError) return fail(error.code, error.message);
+        if (error instanceof OperationError) return refusedEdit(error, error.message);
         throw error;
       }
     }
@@ -651,7 +644,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             .filter((s) => inserted.has(s.id))
             .map((s) => ({ slideId: s.id, masterLayoutId: s.masterLayoutId ?? null }))
         : [];
-    return ok({
+    return {
       proposalId: pending.id,
       ...(addedSlides.length ? { addedSlides } : {}),
       version: proposal.version,
@@ -659,36 +652,26 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
       ...(proposalId !== undefined ? { revisionChanges: { slides: changes.slides, elements: changes.elements } } : {}),
       ...(added.length ? { fontIssues: added } : {}),
-    });
+    };
   }
 
   const expandEdit = (deck: Deck, edit: ExpandableCommand | Operation): Operation[] =>
     isCommand(edit) ? expand(deck, edit, options, editor.extensions, editor.validation) : [edit];
-  function execute(name: string, input: unknown): ToolResult {
+  /** The result of a tool, or the DeckToolError of a call that failed. */
+  function call(name: string, input: unknown): unknown {
     if (name === "get_extensions") {
-      const invalid = check(Type.Object({}, { additionalProperties: false }), input ?? {});
-      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-      return ok({
+      const parsed = parse(GetExtensionsInput, input ?? {});
+      if (parsed instanceof DeckToolError) return parsed;
+      return {
         elements: editor.extensions.capabilities(),
         creatable: editor.extensions.creatable(),
         commands: editor.extensions.commands(),
         diagnostics: editor.extensions.diagnostics(editor.deck),
-      });
+      };
     }
     if (name === "propose_extension") {
-      const schema = Type.Object(
-        {
-          baseVersion: Type.Integer({ minimum: 0 }),
-          proposalId: Type.Optional(Type.String()),
-          command: Type.String(),
-          arguments: Type.Unknown(),
-          label: Type.String(),
-        },
-        { additionalProperties: false },
-      );
-      const invalid = check(schema, input);
-      if (invalid) return fail("invalid-input", "Invalid extension proposal input.", { diagnostics: invalid });
-      const value = input as { baseVersion: number; proposalId?: string; command: string; arguments: unknown; label: string };
+      const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
+      if (value instanceof DeckToolError) return value;
       let deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
       // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
       if (value.proposalId !== undefined) {
@@ -708,33 +691,36 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
       }
       if (!edits.length) return fail("no-changes", "The extension command made no changes with these arguments.");
-      return execute("propose_edits", {
+      return call("propose_edits", {
         baseVersion: value.baseVersion,
         ...(value.proposalId !== undefined ? { proposalId: value.proposalId } : {}),
         label: value.label,
         edits,
       });
     }
-    if (name === "read_deck") return readDeck(input ?? {});
+    if (name === "read_deck") {
+      const parsed = parse(ReadDeckInput, input ?? {});
+      return parsed instanceof DeckToolError ? parsed : readDeck(parsed);
+    }
     if (name === "get_edit_schema") {
-      const invalid = check(GetEditSchemaInput, input ?? {});
-      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-      const { type, extension, command, query } = (input ?? {}) as { type?: string; extension?: string; command?: string; query?: string };
+      const parsed = parse(GetEditSchemaInput, input ?? {});
+      if (parsed instanceof DeckToolError) return parsed;
+      const { type, extension, command, query } = parsed;
       if (query !== undefined) {
         if (type !== undefined || extension !== undefined || command !== undefined || !query.trim())
           return fail("invalid-input", "Supply query alone and describe one task.");
-        return ok({
+        return {
           query,
           ...searchEditHelp(query, editor.extensions),
           note: "Pass example as an item in propose_edits.edits. Use existing IDs from read_deck and choose unused IDs for new elements.",
-        });
+        };
       }
       if (command !== undefined && (type !== undefined || extension !== undefined))
         return fail("invalid-input", "Supply command separately from type or extension.");
       if (extension !== undefined && type !== undefined && type !== "addContent")
         return fail("invalid-input", "With extension, omit type or set it to addContent.");
       const help = editHelp({ type, extension, command }, editor.extensions, editor.validation);
-      if (help) return ok(help);
+      if (help) return help;
       if (extension !== undefined || command !== undefined)
         return fail(
           "unknown-edit",
@@ -760,15 +746,52 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     return step.value;
   }
-  /** An accept that fails before the Editor changes, with the code of a tool error. */
-  const refused = (code: string, message: string): AcceptResult => ({
+  /** call, measuring layouts with resolveLayout and reading proposals that resolveProposal prepares. */
+  async function callAsync(
+    name: string,
+    input: unknown,
+    resolveLayout: LayoutResolver,
+    resolveProposal?: (id: string) => Promise<Proposal>,
+  ): Promise<unknown> {
+    if (name === "read_deck" && resolveProposal) {
+      const parsed = parse(ReadDeckInput, input ?? {});
+      if (parsed instanceof DeckToolError) return parsed;
+      const id = parsed.proposalId === undefined ? undefined : latestProposal(parsed.proposalId);
+      if (id !== undefined) {
+        if (!proposals.has(id)) return readDeck(parsed);
+        return readDeck(parsed, await resolveProposal(id));
+      }
+    }
+    if (name !== "propose_edits") return call(name, input);
+    const version = editor.version;
+    const task = proposeEdits(input);
+    let step = task.next();
+    while (!step.done) {
+      try {
+        const { deck, edit } = step.value;
+        const ops =
+          edit.type === "composeSlide" ||
+          edit.type === "addContent" ||
+          edit.type === "reflowSlide" ||
+          edit.type === "updateLayout" ||
+          edit.type === "fitText"
+            ? await resolveLayout(deck, edit)
+            : expandEdit(deck, edit);
+        if (editor.version !== version)
+          throw editError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
+        step = task.next(ops);
+      } catch (error) {
+        step = task.throw(error);
+      }
+    }
+    return step.value;
+  }
+  /** An accept that fails before the Editor changes, for the reason of a tool error. */
+  const refusedBy = ({ body }: DeckToolError): AcceptResult => ({
     ok: false,
-    errors: [{ severity: "error", code, message, path: [] }],
+    errors: [{ severity: "error", code: body.code, message: body.error, path: [] }],
   });
-  const refusedBy = (error: ToolResult): AcceptResult => {
-    const body = JSON.parse(error.content) as { code: string; error: string };
-    return refused(body.code, body.error);
-  };
+  const refused = (code: DeckToolErrorCode, message: string) => refusedBy(fail(code, message));
   const sources = new WeakMap<Proposal, Proposal>();
   function prepare(id: string, extra: Operation[]): Proposal {
     const source = tools.proposal(id);
@@ -821,46 +844,14 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     get definitions() {
       return definitions();
     },
-    execute,
-    async executeAsync(name, input, resolveLayout, resolveProposal) {
-      if (name === "read_deck" && resolveProposal) {
-        const invalid = check(ReadDeckInput, input ?? {});
-        if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-        const requested = (input as { proposalId?: string } | undefined)?.proposalId;
-        const id = requested === undefined ? undefined : latestProposal(requested);
-        if (id !== undefined) {
-          if (!proposals.has(id)) return readDeck(input);
-          return readDeck(input, await resolveProposal(id));
-        }
-      }
-      if (name !== "propose_edits") return execute(name, input);
-      const version = editor.version;
-      const task = proposeEdits(input);
-      let step = task.next();
-      while (!step.done) {
-        try {
-          const { deck, edit } = step.value;
-          const ops =
-            edit.type === "composeSlide" ||
-            edit.type === "addContent" ||
-            edit.type === "reflowSlide" ||
-            edit.type === "updateLayout" ||
-            edit.type === "fitText"
-              ? await resolveLayout(deck, edit)
-              : expandEdit(deck, edit);
-          if (editor.version !== version)
-            throw new OperationError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
-          step = task.next(ops);
-        } catch (error) {
-          step = task.throw(error);
-        }
-      }
-      return step.value;
-    },
+    execute: (name, input) => toolResult(call(name, input)),
+    executeAsync: async (...args) => toolResult(await callAsync(...args)),
+    run: (name, input) => outcome(call(name, input)),
+    runAsync: async (...args) => outcome(await callAsync(...args)),
     pending: () => [...proposals.values()],
     proposal(id) {
       const pending = proposals.get(id);
-      if (!pending) throw new Error((JSON.parse(proposalError(id).content) as { error: string }).error);
+      if (!pending) throw proposalError(id);
       return current(pending);
     },
     accept(id) {
@@ -889,9 +880,46 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
   return { tools, prepare, beginAccept };
 }
 
-/** 入力がスキーマに合わなければ診断を返す。 */
+// Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
+function fail(code: DeckToolErrorCode, message: string, details: Record<string, unknown> = {}): DeckToolError {
+  return new DeckToolError({ error: message, ...details, code });
+}
+
+/** An edit that core, an extension or the expansion of a command refused, with the code of its error. */
+function refusedEdit(error: OperationError | TextRangeError, message: string, details: Record<string, unknown> = {}): DeckToolError {
+  return new DeckToolError({ error: message, ...details, code: error.code });
+}
+
+/** The code that tells an agent why a proposal it named cannot be used, by the state of the proposal. */
+const PROPOSAL_ERRORS = {
+  pending: "proposal-pending",
+  conflicted: "proposal-conflicted",
+  accepted: "proposal-accepted",
+  rejected: "proposal-rejected",
+  replaced: "proposal-replaced",
+  unknown: "proposal-unknown",
+} as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
+
+/** The JSON of a result for a language model. The only place where a tool error becomes text. */
+function toolResult(result: unknown): ToolResult {
+  return result instanceof DeckToolError
+    ? { content: JSON.stringify(result.body), isError: true }
+    : { content: JSON.stringify(result), isError: false };
+}
+
+function outcome(result: unknown): ToolOutcome {
+  return result instanceof DeckToolError ? { ok: false, error: result } : { ok: true, value: result };
+}
+
+/** The diagnostics of input that does not match the schema, or undefined when it matches. */
 function check(schema: TSchema, input: unknown, prefix: (string | number)[] = []): Diagnostic[] | undefined {
   return checkValue(schema, input) ? undefined : schemaErrors(schema, input, "invalid-input", prefix);
+}
+
+/** The input as the type of its schema, or an invalid-input error with the diagnostics that show what to fix. */
+function parse<T extends TSchema>(schema: T, input: unknown, message = "Invalid input."): Static<T> | DeckToolError {
+  const diagnostics = check(schema, input);
+  return diagnostics ? fail("invalid-input", message, { diagnostics }) : (input as Static<T>);
 }
 
 function isCommand(edit: unknown): edit is Command {
@@ -965,7 +993,7 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
       slide.elements.filter((e) => e.type === "image" && (e.assetId === edit.imageId || !found)).map((e) => `${e.id} (${slide.id})`),
     );
     const asset = deck.assets.some((a) => a.id === edit.imageId) ? `${edit.imageId} identifies a registered image asset. ` : "";
-    throw new OperationError(
+    throw editError(
       "invalid-target",
       `Set imageId to a top-level slide image element ID. ${asset}${candidates.length ? `Image elements: ${candidates.slice(0, 10).join(", ")}` : ""}`,
     );
@@ -973,13 +1001,10 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
   const image = found.element;
   // cropと同じく、SVG原本があれば原本のpxで範囲を受け取る。
   const asset = imageSource(deck, image);
-  if (!asset) throw new OperationError("not-found", "Image is not registered.");
+  if (!asset) throw editError("not-found", "Image is not registered.");
   const { x, y, width, height } = edit.region;
   if (x + width > asset.pixelWidth + 0.5 || y + height > asset.pixelHeight + 0.5)
-    throw new OperationError(
-      "invalid-region",
-      `The outlined region exceeds the original image (${asset.pixelWidth}×${asset.pixelHeight}px).`,
-    );
+    throw editError("invalid-region", `The outlined region exceeds the original image (${asset.pixelWidth}×${asset.pixelHeight}px).`);
   const share = (n: number, total: number) => Math.round((n / total) * 100000);
   const region = {
     x: share(x, asset.pixelWidth),
@@ -1118,8 +1143,7 @@ function connect(deck: Deck, edit: Extract<Command, { type: "addConnector" }>, o
 type ThemeEdit = Pick<Extract<Command, { type: "setTheme" }>, "masterId" | "name" | "colors" | "fonts">;
 function themeOperations(deck: Deck, edit: ThemeEdit): Operation[] {
   const master = edit.masterId === undefined ? undefined : deck.masters?.find((m) => m.id === edit.masterId);
-  if (edit.masterId !== undefined && !master?.theme)
-    throw new OperationError("not-found", `No master with its own theme: ${edit.masterId}`);
+  if (edit.masterId !== undefined && !master?.theme) throw editError("not-found", `No master with its own theme: ${edit.masterId}`);
   const base = master?.theme ?? deck.theme;
   return setTheme(
     deck,
@@ -1177,9 +1201,8 @@ function expand(
       return deleteSlideMaster(deck, edit.masterId);
     case "replaceAllText": {
       const { slideId, elementId, cellId } = edit;
-      if (cellId !== undefined && elementId === undefined)
-        throw new OperationError("invalid-target", "Supply the table elementId with cellId.");
-      if (edit.replacement.includes("\n")) throw new OperationError("invalid-edit", "Replacement text must fit on one line.");
+      if (cellId !== undefined && elementId === undefined) throw editError("invalid-target", "Supply the table elementId with cellId.");
+      if (edit.replacement.includes("\n")) throw editError("invalid-edit", "Replacement text must fit on one line.");
       const matches = findText(deck, edit.query, {
         ...(edit.matchCase !== undefined ? { matchCase: edit.matchCase } : {}),
         ...(edit.wholeWord !== undefined ? { wholeWord: edit.wholeWord } : {}),
@@ -1190,7 +1213,7 @@ function expand(
           (cellId === undefined || match.cellId === cellId),
       );
       if (!matches.length && (slideId !== undefined || elementId !== undefined))
-        throw new OperationError("not-found", "No matching text in the specified scope. Check the target ID and query.");
+        throw editError("not-found", "No matching text in the specified scope. Check the target ID and query.");
       return replaceMatches(deck, matches, edit.replacement);
     }
     case "setHeaderFooter":
@@ -1251,7 +1274,7 @@ function expand(
         const texts = Array.isArray(value) ? value : [value];
         const targets = slide.elements.filter((e) => e.placeholder?.kind === kind && e.type === "shape");
         if (targets.length < texts.length)
-          throw new OperationError(
+          throw editError(
             "placeholder-missing",
             `Requested ${texts.length} ${kind} slots; this layout has ${targets.length}. For multiple paragraphs in one slot, pass one string with newline separators. Available kinds: ${slide.elements.flatMap((e) => (e.placeholder ? [e.placeholder.kind] : [])).join(", ") || "none"}`,
           );
@@ -1294,7 +1317,7 @@ function expand(
       if (!edit.title) return [copy];
       const source = locateElement(deck, edit.title.elementId);
       if (!source || deck.slides[source.slideIndex]?.id !== edit.slideId)
-        throw new OperationError("invalid-target", "Set title.elementId to the title element on the source slide.");
+        throw editError("invalid-target", "Set title.elementId to the title element on the source slide.");
       let elements = copy.slide.elements;
       for (const index of source.path.slice(0, -1)) {
         const group = elements[index]!;
@@ -1343,11 +1366,11 @@ function expand(
     case "setTableCellProps": {
       const table = locateElement(deck, edit.elementId)?.element;
       const cell = table?.type === "table" ? table.cells.find((c) => c.id === edit.cellId) : undefined;
-      if (!cell) throw new OperationError("not-found", "Cell not found.");
+      if (!cell) throw editError("not-found", "Cell not found.");
       const props = tableCellInput(edit.props, cell.borders);
       const text = tableCellText(edit.props, cell.text.insets);
       if (!Object.keys(props).length && !Object.keys(text).length)
-        throw new OperationError("invalid-edit", "Supply a fill, border, vertical alignment, or inset to change.");
+        throw editError("invalid-edit", "Supply a fill, border, vertical alignment, or inset to change.");
       return [
         ...(Object.keys(props).length ? setTableCellProps(deck, edit.elementId, edit.cellId, props) : []),
         ...(Object.keys(text).length
@@ -1362,7 +1385,7 @@ function expand(
       const { target } = edit;
       if (!("cellRange" in target)) return setParagraphStyle(deck, target, props);
       const table = locateElement(deck, target.elementId)?.element;
-      if (table?.type !== "table") throw new OperationError("invalid-target", "Select a table for cellRange.");
+      if (table?.type !== "table") throw editError("invalid-target", "Select a table for cellRange.");
       return tableCellsInRange(table, target.cellRange).flatMap((cell) =>
         setParagraphStyle(deck, { elementId: table.id, cellId: cell.id }, props),
       );

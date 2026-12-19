@@ -1,8 +1,10 @@
-// The body of the errors that the MCP tools return to the AI. Like those of llm-tools, it is JSON of the form
-// {error, code, ...}, and no layer between the host and the AI wraps it in a string again, so that the AI can choose its
-// next step by code.
+// The errors that the MCP tools return to the AI. A host throws them for its own failures too. Their body has the form
+// {error, code, ...} of the errors of llm-tools, and no layer between the host and the AI wraps it in a string again, so
+// that the AI can choose its next step by code. The stdio MCP server bundles this module, so it imports only types.
+import type { ToolErrorBody } from "@ptica/llm-tools";
+import type { ToolErrorCode } from "./error-codes.ts";
 
-export type ToolErrorBody = { error: string; code: string } & Record<string, unknown>;
+export type { ToolErrorBody };
 
 /** The code of an error that no layer classified, such as an exception in the host. */
 export const INTERNAL_ERROR = "internal-error";
@@ -17,17 +19,15 @@ export class ToolError extends Error {
   }
 }
 
-export const toolError = (code: string, error: string, details: Record<string, unknown> = {}) => new ToolError({ error, code, ...details });
-
-/** Turns the content of an llm-tools ToolResult into an error. Content that is not JSON becomes the message as it is. */
-export function toolResultError(content: string): ToolError {
-  try {
-    const body = JSON.parse(content) as unknown;
-    if (body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string")
-      return new ToolError(body as { error: string });
-  } catch {}
-  return new ToolError({ error: content, code: INTERNAL_ERROR });
-}
+/**
+ * A code written in the source must be one of TOOL_ERRORS, so that each has guidance. A code typed as string, which
+ * arrives at run time such as from an editor view, is passed on as it is.
+ */
+export const toolError = <C extends string>(
+  code: C & (string extends C ? unknown : ToolErrorCode),
+  error: string,
+  details: Record<string, unknown> = {},
+) => new ToolError({ error, code, ...details });
 
 /** Turns an exception into the body returned to the AI: a structured error as it is, any other error as its message. */
 export function toolErrorBody(error: unknown): ToolErrorBody {
