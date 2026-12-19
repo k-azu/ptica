@@ -20,7 +20,8 @@
     "@ptica/document": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
     "@ptica/extension-office": "workspace:*",
-    "@ptica/editor-ui": "workspace:*"
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/sdk": "workspace:*"
   },
   "peerDependencies": {
     "@ptica/editor-ui": "workspace:*"
