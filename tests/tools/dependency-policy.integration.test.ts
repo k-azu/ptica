@@ -10,6 +10,7 @@ import {
   importEdges,
   internalEntryImports,
   parseImports,
+  rootViolations,
   TYPE_ONLY_DEPENDENCY_EXCEPTIONS,
   type WorkspacePackage,
   workspacePackages,
@@ -236,6 +237,31 @@ describe("依存の方針の検出", () => {
     ]);
   });
 
+  it("matches the root tsconfig.json references and devDependencies to the packages", () => {
+    const dir = workspace({
+      "package.json": { name: "root", devDependencies: { "@ptica/core": "workspace:*", "@ptica/zip": "workspace:*" } },
+      "tsconfig.json": { references: [{ path: "packages/core" }, { path: "./packages/zip" }, { path: "packages/removed" }] },
+      "packages/core/package.json": manifest("@ptica/core"),
+      "packages/core/tsconfig.json": {},
+      "packages/zip/package.json": manifest("@ptica/zip"),
+      "packages/zip/tsconfig.json": {},
+      "packages/canvas/package.json": manifest("@ptica/canvas"),
+      "packages/canvas/tsconfig.json": {},
+      // A package without a tsconfig.json has nothing for tsc -b to build, and the apps are checked with tsc -p.
+      "packages/vega-runtime/package.json": manifest("@ptica/vega-runtime"),
+      "apps/playground/package.json": manifest("@ptica/playground"),
+      "apps/playground/tsconfig.json": {},
+      "tests/canvas.integration.test.ts": 'import { Editor } from "@ptica/core";\nimport { SlideCanvas } from "@ptica/canvas";\n',
+      "tools/check.ts": 'import "@ptica/core/engine";\n',
+    });
+    expect(rootViolations(dir, workspacePackages(dir)).sort()).toEqual([
+      "package.json: declares unused workspace devDependency @ptica/zip",
+      "package.json: the root's tests and tools import @ptica/canvas, which devDependencies do not declare",
+      "tsconfig.json: packages/removed in references is not a package with a tsconfig.json",
+      "tsconfig.json: references do not include packages/canvas",
+    ]);
+  });
+
   it("reports app dependencies that only tests and decks use, or that nothing uses", () => {
     const app = {
       ...pkg("@ptica/playground", { runtime: ["@ptica/core", "@ptica/renderer", "@ptica/drawingml"], references: [] }),
@@ -387,6 +413,7 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   );
   // Tests and examples that use higher layers declare them in devDependencies too, which keeps the direction visible.
   expect(dependencyViolations(packages, edges).sort()).toEqual([...TYPE_ONLY_DEPENDENCY_EXCEPTIONS].sort());
+  expect(rootViolations(root, packages)).toEqual([]);
 });
 
 it("keeps apps, extensions, example packages and examples off internal entry points", () => {

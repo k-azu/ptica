@@ -1,5 +1,5 @@
-// Compare workspace imports and TypeScript references with the dependencies declared by each package, enforce the
-// direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
+// Compare workspace imports and TypeScript references with the dependencies declared by each package and by the root,
+// enforce the direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
@@ -131,8 +131,7 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
           const owner = packages.find((other) => edge.resolved!.startsWith(`${other.dir}/`));
           if (owner && owner !== pkg) edge.target = owner.name;
         } else {
-          const within = (name: string) => specifier === name || specifier.startsWith(`${name}/`);
-          const target = [...pkg.aliases].find(([alias]) => within(alias))?.[1] ?? names.find(within);
+          const target = workspaceTarget(specifier, pkg, names);
           if (target) edge.target = target;
         }
         edges.push(edge);
@@ -140,6 +139,12 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
     }
   }
   return edges;
+}
+
+/** The workspace package that a bare specifier imported by a package points to, through the package's aliases too. */
+function workspaceTarget(specifier: string, importer: WorkspacePackage, names: readonly string[]): string | undefined {
+  const within = (name: string) => specifier === name || specifier.startsWith(`${name}/`);
+  return [...importer.aliases].find(([alias]) => within(alias))?.[1] ?? names.find(within);
 }
 
 /** 本体コードの公開入口から、相対 import を辿って届くファイルの集合。 */
@@ -282,6 +287,36 @@ function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: st
     return undefined;
   };
   return search(from, []);
+}
+
+/**
+ * The two lists of packages at the root, which tsc and pnpm read as written. tsc -b builds only the projects that the
+ * root tsconfig.json reaches, so it references every package that has a tsconfig.json; the apps are checked with tsc -p.
+ * The root devDependencies declare the workspace packages that the TypeScript files of the root's tests and tools import,
+ * which tsc -p tools, Vitest and the scripts resolve from the root.
+ */
+export function rootViolations(root: string, packages: WorkspacePackage[]): string[] {
+  const failures: string[] = [];
+  const projects = packages.filter((pkg) => pkg.project && !isApp(pkg)).map((pkg) => pkg.dir);
+  const tsconfig = JSON.parse(readFileSync(resolve(root, "tsconfig.json"), "utf8")) as { references?: { path: string }[] };
+  const references = (tsconfig.references ?? []).map(({ path }) => posix.normalize(path));
+  for (const dir of projects) if (!references.includes(dir)) failures.push(`tsconfig.json: references do not include ${dir}`);
+  for (const dir of references)
+    if (!projects.includes(dir)) failures.push(`tsconfig.json: ${dir} in references is not a package with a tsconfig.json`);
+  const manifest = readPackage(root, ".");
+  const names = packages.map((pkg) => pkg.name).sort((a, b) => b.length - a.length);
+  const imported = new Set(
+    globSync(["tests/**/*.ts", "tools/**/*.ts", "*.ts"], { cwd: root })
+      .filter((file) => !file.replaceAll("\\", "/").includes("node_modules/"))
+      .flatMap((file) => parseImports(readFileSync(resolve(root, file), "utf8")))
+      .flatMap(({ specifier }) => workspaceTarget(specifier, manifest, names) ?? []),
+  );
+  const declared = [...manifest.runtime, ...manifest.dev].filter((name) => names.includes(name));
+  for (const name of imported)
+    if (!declared.includes(name))
+      failures.push(`package.json: the root's tests and tools import ${name}, which devDependencies do not declare`);
+  for (const name of declared) if (!imported.has(name)) failures.push(`package.json: declares unused workspace devDependency ${name}`);
+  return failures;
 }
 
 /**
