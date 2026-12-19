@@ -2,6 +2,7 @@ import { DEFAULT_MAX_DOCUMENT_BYTES, type DocumentData, loadDocument } from "@pt
 import * as vscode from "vscode";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
+import type { ViewResult } from "./protocol.ts";
 import { showError } from "./show-error.ts";
 import { checkFileSize, MAX_DOCUMENT_FILE_BYTES, parseBackupId, SlideDocument, type Storage, type Unsaved } from "./slide-document.ts";
 
@@ -15,7 +16,7 @@ export interface SlideEditorHost {
   createModel(document: SlideDocument): OpenDocument;
   /** Set up the view of a document in a panel. */
   resolveEditor(model: OpenDocument, panel: vscode.WebviewPanel): Promise<void>;
-  requestView(model: OpenDocument, method: string): Promise<unknown>;
+  requestView<M extends "flush" | "auto_save_ready">(model: OpenDocument, method: M, args: undefined): Promise<ViewResult<M>>;
   /** Show a version that undo, redo or a read of the file restored in the views. */
   showVersion(model: OpenDocument, data: DocumentData): void;
   postFileState(model: OpenDocument): void;
@@ -64,7 +65,7 @@ export async function saveThroughVsCode(document: SlideDocument): Promise<boolea
 export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] {
   const changes = new vscode.EventEmitter<SlideChange>();
   const flush = async (model: OpenDocument) => {
-    if (model.panels.size) await host.requestView(model, "flush");
+    if (model.panels.size) await host.requestView(model, "flush", undefined);
   };
 
   // VS Code decides whether a document has unsaved edits from its own undo stack, which the extension does not see, and
@@ -266,7 +267,7 @@ function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): voi
     async () => {
       // When the file differs from the saved version, edits still in the view reach the document first, so that they
       // count as unsaved. During IME composition, and when the view does not answer, the file is read later.
-      const settle = async () => !model.panels.size || Boolean(await host.requestView(model, "auto_save_ready").catch(() => false));
+      const settle = async () => !model.panels.size || (await host.requestView(model, "auto_save_ready", undefined).catch(() => false));
       if (!(await document.reload(settle))) return false;
       host.postFileState(model);
       finished();

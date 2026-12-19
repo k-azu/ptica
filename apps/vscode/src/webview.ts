@@ -5,14 +5,30 @@ import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { disposeRenderedSlide, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
-import type { LayoutCommand } from "@ptica/llm-tools";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 import { showsArrival } from "./proposal-arrival.ts";
-import { type DocumentPatch, type Reply, type Request, replyError, type Snapshot, viewError } from "./protocol.ts";
+import {
+  type DocumentPatch,
+  type HostArgs,
+  type HostCall,
+  type HostMethod,
+  type HostResult,
+  hostResult,
+  replyError,
+  type Snapshot,
+  type ToHost,
+  type ViewArgs,
+  type ViewCall,
+  type ViewMethod,
+  type ViewResult,
+  viewCall,
+  viewError,
+  viewReceives,
+} from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
 import {
   CHANGED_CLASS,
@@ -142,11 +158,23 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   event.stopPropagation();
 });
-function call(method: string, args?: unknown): Promise<unknown> {
+const post = (message: ToHost) => vscode.postMessage(message);
+function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends undefined ? [] : [HostArgs<M>]): Promise<HostResult<M>> {
   const id = ++sequence;
+  // TypeScript does not relate the arguments of a generic method to the method, so the call takes its type here.
+  const request = { method, args } as HostCall;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    vscode.postMessage({ kind: "request", id, method, args, extensions: extensions.capabilities() });
+    pending.set(id, {
+      resolve: (value) => {
+        try {
+          resolve(hostResult(method, value));
+        } catch (error) {
+          reject(error as Error);
+        }
+      },
+      reject,
+    });
+    post({ kind: "request", id, ...request, extensions: extensions.capabilities() });
   });
 }
 /** 誤りを画面の下に出す。文言だけを示し、閉じるボタンか次の操作の成功で消す。 */
@@ -163,45 +191,37 @@ function showError(error: unknown): void {
 function clearError(): void {
   document.getElementById("error")!.replaceChildren();
 }
-function bytes(images: Record<string, number[]>): Record<string, Uint8Array> {
-  return Object.fromEntries(Object.entries(images).map(([id, data]) => [id, new Uint8Array(data)]));
-}
-function receiveImages(images: Record<string, number[]>): void {
+function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
-  Object.assign(receivedImages, bytes(images));
+  Object.assign(receivedImages, images);
   invalidatePng();
 }
 function install(state: Snapshot): void {
   if (state.version < version) return;
-  if (state.extensions) extensions.assertCapabilities(state.extensions);
+  extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
   if (ui?.state.busy) {
     queued = state;
     return;
   }
-  if (state.proposals) proposals = state.proposals;
+  proposals = state.proposals;
   generation++;
   version = state.version;
   if (ui) {
     ui.setDocument(documentEditor(state.deck), receivedImages, { preserveView: true });
   } else {
     // Only initialize from the snapshot. A queued snapshot may outlive the unlock message.
-    hostAccept = state.accepting ?? null;
+    hostAccept = state.accepting;
     const options: StandardEditorOptions = {
       ...editorUi,
       deck: state.deck,
       images: receivedImages,
       width: SLIDE_WIDTH,
-      title: state.title ?? "プレゼンテーション",
+      title: state.title,
       fitToViewport: true,
       createEditor,
       files: {
-        loadDocumentSource: async () => {
-          const data = (await call("loadDocumentSource")) as { deck: Deck; images: Record<string, number[]> } | null;
-          return data
-            ? { deck: data.deck, images: Object.fromEntries(Object.entries(data.images).map(([id, bytes]) => [id, new Uint8Array(bytes)])) }
-            : undefined;
-        },
+        loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
         newDocument: () => {
           void chain.then(() => call("newDocument")).catch(showError);
         },
@@ -209,7 +229,7 @@ function install(state: Snapshot): void {
           void call("importPptx").catch(showError);
         },
         download: (data, name) => {
-          void chain.then(() => call("download", { data: Array.from(data), name })).catch(showError);
+          void chain.then(() => call("download", { data, name })).catch(showError);
         },
         rename: async (name) => {
           if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
@@ -217,7 +237,7 @@ function install(state: Snapshot): void {
           root.inert = true;
           try {
             await chain;
-            return (await call("rename", { name })) as string;
+            return await call("rename", { name });
           } finally {
             renaming = false;
             updateAcceptance();
@@ -251,11 +271,7 @@ function install(state: Snapshot): void {
       });
   }
   updateAcceptance();
-  if (standardUi)
-    standardUi.setFileState({
-      ...(state.title === undefined ? {} : { title: state.title }),
-      ...(state.dirty === undefined ? {} : { dirty: state.dirty }),
-    });
+  standardUi?.setFileState({ title: state.title, dirty: state.dirty });
   if (standardUi && !standardUi.aside.querySelector(".pg-ai-welcome")) {
     const card = document.createElement("section");
     card.className = "pg-ai-welcome";
@@ -313,7 +329,7 @@ function decide(method: "accept" | "reject", id: string, reviewedVersion?: numbe
   updateAcceptance();
   renderProposalList();
   void chain
-    .then(() => call(method, { id, reviewedVersion }))
+    .then(() => call(method, { id, ...(reviewedVersion === undefined ? {} : { reviewedVersion }) }))
     .then(clearError, showError)
     .finally(() => {
       if (method === "accept") localAccept = null;
@@ -364,7 +380,7 @@ function renderProposalList(): void {
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
-  type Batch = { operations: Operation[]; images: Record<string, number[]>; count: number; mergeKey: string | undefined };
+  type Batch = { operations: Operation[]; images: Record<string, Uint8Array>; count: number; mergeKey: string | undefined };
   let waiting: Batch | undefined;
   class MirrorEditor extends BasicEditor {
     override undo(): null {
@@ -411,11 +427,11 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     if (receiving) return;
     localChanges++;
     const ownGeneration = generation;
-    const images: Record<string, number[]> = {};
+    const images: Record<string, Uint8Array> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
         const data = ui?.images.bytes(op.asset.id);
-        if (data) images[op.asset.id] = Array.from(data);
+        if (data) images[op.asset.id] = data;
       }
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
@@ -433,16 +449,15 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         if (waiting === batch) waiting = undefined;
         if (generation !== ownGeneration) return;
         try {
-          const state = (await call("transact", {
+          const state = await call("transact", {
             baseVersion: version,
             operations: batch.operations,
             images: batch.images,
             ...(batch.mergeKey ? { mergeKey: batch.mergeKey } : {}),
-          })) as Pick<Snapshot, "version">;
+          });
           version = state.version;
         } catch (error) {
-          const state = (await call("state")) as Snapshot;
-          install(state);
+          install(await call("state"));
           showError(error);
         }
       })
@@ -457,25 +472,21 @@ function installPatch(patch: DocumentPatch): void {
   if (patch.version <= version) return;
   receiveImages(patch.images);
   if (!ui || ui.state.busy || queued || root.hidden || Object.keys(patch.images).length || localChanges || version !== patch.baseVersion) {
-    void call("state")
-      .then((state) => install(state as Snapshot))
-      .catch(showError);
+    void call("state").then(install).catch(showError);
     return;
   }
   try {
     receivePatch?.(patch.operations);
     version = patch.version;
   } catch (error) {
-    void call("state")
-      .then((state) => install(state as Snapshot))
-      .catch(showError);
+    void call("state").then(install).catch(showError);
     showError(error);
   }
 }
 
-async function handle(request: Request): Promise<unknown> {
-  if (request.method === "prepare_custom") {
-    const state = request.args as Snapshot & { ids: string[] };
+/** The handler of each request of the extension host, by its method. */
+const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResult<M>> } = {
+  prepare_custom: async (state) => {
     receiveImages(state.images);
     if (!ui) throw new Error("The slide editor is not ready.");
     const prepared = await ui.output.drawStaticImages(state.deck, receivedImages, new Set(state.ids));
@@ -484,80 +495,70 @@ async function handle(request: Request): Promise<unknown> {
       version: state.version,
       deck: prepared.deck,
       diagnostics: prepared.diagnostics,
-      // Send the bytes as they are. As arrays of numbers, the 30 MB of images of 171 charts took 7 seconds.
       images: Object.fromEntries(
         prepared.deck.assets.filter((asset) => !existing.has(asset.id)).map((asset) => [asset.id, prepared.images[asset.id]!]),
       ),
     };
-  }
-  if (request.method === "decode_image") {
-    const { assetId, images } = request.args as { assetId: string; images: Record<string, number[]> };
+  },
+  decode_image: async ({ assetId, images }) => {
     receiveImages(images);
     try {
       const image = await prepareImage(new File([receivedImages[assetId]! as Uint8Array<ArrayBuffer>], assetId), document);
-      return { ...imageMetadata(image), ...(image.vector ? { vector: imageMetadata(image.vector), png: Array.from(image.bytes) } : {}) };
+      return { ...imageMetadata(image), ...(image.vector ? { vector: imageMetadata(image.vector), png: image.bytes } : {}) };
     } catch (error) {
       delete receivedImages[assetId];
       throw error;
     }
-  }
-  if (request.method === "list_fonts")
-    return { fonts: await getFontChoices(document, (request.args as { families?: string[] } | undefined)?.families) };
-  if (request.method === "flush") {
+  },
+  list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
+  flush: async () => {
     await chain;
     if (ui?.state.busy)
       throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
     return true;
-  }
-  if (request.method === "auto_save_ready") {
+  },
+  auto_save_ready: async () => {
     await chain;
     return Boolean(ui && !ui.state.busy);
-  }
-  if (request.method === "inspect_slide" || request.method === "render_slide") {
-    const { state, slideId, width } = request.args as { state: Snapshot; slideId: string; width: number };
+  },
+  inspect_slide: async ({ state, slideId }) => {
     receiveImages(state.images);
-    if (request.method === "inspect_slide") return { version: state.version, ...(await inspectView(state.deck, slideId)) };
+    return { version: state.version, ...(await inspectView(state.deck, slideId)) };
+  },
+  render_slide: async ({ state, slideId, width }) => {
+    receiveImages(state.images);
     await document.fonts.ready;
     const key = JSON.stringify([state.deck, slideId, width, innerWidth, innerHeight, devicePixelRatio]);
     const data = await pngCache.get(key, async () =>
       base64(await renderView(state.deck, slideId, width, { customRenderers, resolveAssetUrl: assetUrl })),
     );
     return { version: state.version, mimeType: "image/png", data };
-  }
-  if (request.method === "layout") {
-    const { deck, command } = request.args as { deck: Deck; command: LayoutCommand };
+  },
+  layout: async ({ deck, command }) => {
     try {
       return await layoutView(deck, command, extensions);
     } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+      // The extension tells the agent that the edit was refused, as for an invalid operation.
+      throw viewError("invalid-layout", error instanceof Error ? error.message : String(error));
     }
-  }
-  if (request.method === "measure") return measureView(request.args as ProposalPreview);
-  if (request.method === "prepare_imported_tables") {
-    return prepareImportedTables(request.args as Deck, { document });
-  }
-  throw new Error("不明なホスト要求です");
+  },
+  measure: (proposal) => measureView(proposal),
+  prepare_imported_tables: (deck) => prepareImportedTables(deck, { document }),
+};
+function handle(request: ViewCall): Promise<unknown> {
+  // TypeScript does not relate the arguments in the union of requests to the handler of their method.
+  const handler = viewHandlers[request.method] as (args: unknown) => Promise<unknown>;
+  return handler(request.args);
 }
 window.addEventListener("message", (event) => {
-  const message = event.data as
-    | Reply
-    | Request
-    | { kind: "state"; state: Snapshot }
-    | { kind: "accepting"; id: string | null }
-    | { kind: "patch"; patch: DocumentPatch }
-    | { kind: "file_state"; title: string; dirty: boolean }
-    | { kind: "focus_canvas" }
-    | { kind: "release_image"; id: string }
-    | {
-        kind: "proposal";
-        id: string;
-        /** The proposal that this one revises. */
-        replaces?: string;
-        label: string;
-        version: number;
-        proposal: ProposalPreview;
-        images: Record<string, number[]>;
-      };
+  let message: ReturnType<typeof viewReceives>;
+  try {
+    message = viewReceives(event.data);
+  } catch (error) {
+    showError(error);
+    return;
+  }
+  if (!message) return;
   if (message.kind === "accepting") {
     hostAccept = message.id;
     updateAcceptance();
@@ -570,16 +571,19 @@ window.addEventListener("message", (event) => {
   else if (message.kind === "reply") {
     const p = pending.get(message.id);
     pending.delete(message.id);
-    if (message.error) p?.reject(new Error(message.error));
+    if (message.error !== undefined) p?.reject(new Error(message.error));
     else p?.resolve(message.value);
   } else if (message.kind === "state") install(message.state);
   else if (message.kind === "patch") installPatch(message.patch);
-  else if (message.kind === "request")
-    void handle(message).then(
-      (value) => vscode.postMessage({ kind: "reply", id: message.id, value }),
-      (error) => vscode.postMessage({ kind: "reply", id: message.id, ...replyError(error) }),
-    );
-  else if (message.kind === "proposal" && ui) {
+  else if (message.kind === "request") {
+    const { id } = message;
+    void Promise.resolve()
+      .then(() => handle(viewCall(message)))
+      .then(
+        (value) => post({ kind: "reply", id, value }),
+        (error) => post({ kind: "reply", id, ...replyError(error) }),
+      );
+  } else if (message.kind === "proposal" && ui) {
     receiveImages(message.images);
     // A revision takes the place of the proposal it revises, in the review and in the list.
     const revises = message.replaces;
@@ -853,8 +857,7 @@ setInterval(() => {
 }, 30);
 void call("state")
   .then(async (state) => {
-    install(state as Snapshot);
-
+    install(state);
     await call("ready");
   })
   .catch(showError);

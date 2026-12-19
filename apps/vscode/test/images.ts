@@ -158,7 +158,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
       api.viewRequest(uri, "transact", {
         baseVersion: view.version,
         operations: [{ type: "insertAsset", index: view.deck.assets.length, asset: { ...asset, id: "image-without-data" } }],
-        images: { [asset.id]: [...bytes] },
+        images: { [asset.id]: bytes },
       }),
     /Image data not found: image-without-data/,
   );
@@ -173,7 +173,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   await api.viewRequest(uri, "transact", {
     baseVersion: current.version,
     operations: [{ type: "insertAsset", index: current.deck.assets.length, asset: { ...asset, id: "constructor" } }],
-    images: { constructor: [...bytes] },
+    images: { constructor: bytes },
   });
   await vscode.commands.executeCommand("undo");
   assert.deepEqual((await read()).slide, accepted);

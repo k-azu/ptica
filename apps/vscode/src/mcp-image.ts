@@ -40,10 +40,10 @@ export function imageMetadata({ mimeType, pixelWidth, pixelHeight }: Pick<ImageA
 
 export async function prepareLayoutImages(command: LayoutCommand, doc: Document) {
   const assets = new Map<string, ReturnType<SvgPreparer>>();
-  const images: Record<string, number[]> = {};
+  const images: Record<string, Uint8Array> = {};
   function register(image: ReturnType<typeof imageMetadata> & { bytes: Uint8Array }): ImageAsset {
     const id = `image-${crypto.randomUUID()}`;
-    images[id] = Array.from(image.bytes);
+    images[id] = image.bytes;
     return { id, kind: "image", uri: `asset:${id}`, ...imageMetadata(image) };
   }
   async function visit(node: LayoutNode): Promise<void> {

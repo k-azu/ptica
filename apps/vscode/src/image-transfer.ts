@@ -7,9 +7,9 @@ export class ImageTransfer {
   forget(id: string): void {
     this.#sent.delete(id);
   }
-  take(images: Record<string, Uint8Array>, reset = false): Record<string, number[]> {
+  take(images: Record<string, Uint8Array>, reset = false): Record<string, Uint8Array> {
     if (reset) this.#sent.clear();
-    const result: Record<string, number[]> = Object.create(null);
+    const result: Record<string, Uint8Array> = Object.create(null);
     for (const [id, data] of Object.entries(images)) {
       const sent = this.#sent.get(id);
       // A file read again, such as after a change on disk, gives new arrays with the same images, which the view has.
@@ -17,7 +17,7 @@ export class ImageTransfer {
         this.#sent.set(id, data);
         continue;
       }
-      result[id] = Array.from(data);
+      result[id] = data;
       this.#sent.set(id, data);
     }
     return result;
