@@ -14,7 +14,7 @@ import {
   publicApiSignatures,
   SUBPATH_AUDIENCE,
   signatureEntries,
-  subpathEntries,
+  subpaths,
 } from "../../tools/public-api.ts";
 
 let built = false;
@@ -112,10 +112,10 @@ it("基本のCanvasとSDKを組み込むアプリの実行時依存が標準UI�
   expect([...packages].filter((name) => name === "editor-ui" || name.startsWith("extension-"))).toEqual([]);
 });
 
-it("公開する全てのサブパスに利用者を決めている", () => {
-  const paths = subpathEntries().map(([path]) => path);
-  expect(paths).toContain("@ptica/core/engine");
-  expect(paths).toContain("@ptica/renderer/adapter");
+it("chooses the audience of every subpath, code, JSON Schema and style sheet alike", () => {
+  const paths = subpaths().map(([path]) => path);
+  expect(paths).toEqual(expect.arrayContaining(["@ptica/core/engine", "@ptica/renderer/adapter", "@ptica/editor-ui/style.css"]));
+  expect(paths.filter((path) => path.endsWith(".schema.json")).length).toBeGreaterThan(0);
   expect(paths.filter((path) => !(path in SUBPATH_AUDIENCE))).toEqual([]);
   expect(Object.keys(SUBPATH_AUDIENCE).filter((path) => !paths.includes(path))).toEqual([]);
   const api = publicApi();

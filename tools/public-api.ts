@@ -20,7 +20,8 @@ function apiPackages(): string[] {
     .sort();
 }
 /**
- * Who each subpath entry point is for. tools/public-api.json records the names of every entry.
+ * Who each subpath is for: code entries, JSON Schemas and style sheets alike. tools/public-api.json records the names of
+ * every code entry.
  * - app: authors of applications that embed the SDK, the canvas or the standard UI (creating, editing, rendering,
  *   importing and exporting documents). Compatibility is promised.
  * - extension: authors of extensions (the extension points of the model, rendering and PPTX, and the Office parts
@@ -38,6 +39,18 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/core/operations": "extension",
   "@ptica/core/schema": "extension",
   "@ptica/core/validation": "extension",
+  // The JSON Schemas of the stored document, one per schema version.
+  "@ptica/core/schema/deck.v1.schema.json": "app",
+  "@ptica/core/schema/deck.v2.schema.json": "app",
+  "@ptica/core/schema/deck.v3.schema.json": "app",
+  "@ptica/core/schema/deck.v4.schema.json": "app",
+  "@ptica/core/schema/deck.v5.schema.json": "app",
+  "@ptica/core/schema/deck.v6.schema.json": "app",
+  "@ptica/core/schema/deck.v7.schema.json": "app",
+  "@ptica/core/schema/deck.v8.schema.json": "app",
+  "@ptica/core/schema/deck.v9.schema.json": "app",
+  "@ptica/canvas/canvas.css": "app",
+  "@ptica/editor-ui/style.css": "app",
   "@ptica/drawingml/chart": "extension",
   "@ptica/drawingml/diagram": "extension",
   "@ptica/drawingml/geometry": "extension",
@@ -53,6 +66,11 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-office/model": "app",
   "@ptica/extension-office/renderer": "app",
   "@ptica/extension-office/ui": "app",
+  // The JSON Schemas of the Office document, which @ptica/extension-office/model types.
+  "@ptica/extension-office/schema/deck.v7.schema.json": "app",
+  "@ptica/extension-office/schema/deck.v8.schema.json": "app",
+  "@ptica/extension-office/schema/deck.v9.schema.json": "app",
+  "@ptica/extension-office/schema/template-set.v2.schema.json": "app",
   "@ptica/extension-chart/pptx": "app",
   "@ptica/extension-chart/renderer": "app",
   "@ptica/extension-chart/ui": "app",
@@ -85,16 +103,19 @@ export function internalEntries(): string[] {
   );
 }
 
-/** Code subpath entries from each package's exports (excluding "." and non-TypeScript assets such as CSS or JSON Schema). */
-export function subpathEntries(): [string, string][] {
+/** Every subpath of each package's exports ("." excluded) with its file: code, JSON Schemas and style sheets alike. */
+export function subpaths(): [string, string][] {
   return apiPackages().flatMap((name) => {
     const dir = `packages/${name}`;
     const exports = JSON.parse(readFileSync(`${dir}/package.json`, "utf8")).exports as Record<string, unknown>;
     return Object.entries(exports)
-      .filter(([path, file]) => path !== "." && typeof file === "string" && file.endsWith(".ts"))
+      .filter(([path, file]) => path !== "." && typeof file === "string")
       .map(([path, file]): [string, string] => [`@ptica/${name}/${path.slice(2)}`, join(dir, file as string)]);
   });
 }
+
+/** The code subpath entries, whose names and signatures the snapshots record. */
+const subpathEntries = (): [string, string][] => subpaths().filter(([, file]) => file.endsWith(".ts"));
 
 /**
  * Where the declarations of app and extension entries import an internal entry, as "file: specifier" lines. It reads the
