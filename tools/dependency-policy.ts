@@ -29,15 +29,20 @@ export interface WorkspacePackage {
 
 export type FileRole = "source" | "test" | "example";
 
-export interface ImportEdge {
-  /** リポジトリ相対の import 元ファイル。 */
+export interface Import {
+  /** The imported specifier, such as @ptica/core/engine or ./model.ts. */
+  specifier: string;
+  /** An import type or export type statement, which TypeScript erases: nothing loads at run time. */
+  typeOnly: boolean;
+}
+
+export interface ImportEdge extends Import {
+  /** The importing file, relative to the repository root. */
   file: string;
   role: FileRole;
-  /** import した指定子（@ptica/core/engine、./model.ts など）。 */
-  specifier: string;
-  /** ワークスペース内のパッケージを指すときのパッケージ名。 */
+  /** The workspace package that the specifier points to. */
   target?: string;
-  /** 相対 import の解決先（リポジトリ相対）。 */
+  /** Where a relative import resolves, relative to the repository root. */
   resolved?: string;
 }
 
@@ -90,13 +95,14 @@ export function workspacePackages(root: string): WorkspacePackage[] {
 }
 
 const IMPORT =
-  /(?:^|[^\w.$])(?:import|export)\s*(?:type\s+)?(?:[\w*${}\s,]+?\s+from\s+)?["']([^"']+)["']|(?:^|[^\w.$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:^|[^\w.$])(?:import|export)\s*(type\s+)?(?:[\w*${}\s,]+?\s+from\s+)?["']([^"']+)["']|(?:^|[^\w.$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
 
-/** 文字列・コメントを厳密に読まない近似。テンプレート文字列内のコードも import として数える。 */
-export function importSpecifiers(text: string): string[] {
-  const found: string[] = [];
-  for (const match of text.matchAll(IMPORT)) found.push((match[1] ?? match[2])!);
-  return found;
+/**
+ * An approximation that does not parse strings and comments: code in a template string counts as an import too. An
+ * import with only inline type names (import { type A }) still loads the module under verbatimModuleSyntax.
+ */
+export function parseImports(text: string): Import[] {
+  return [...text.matchAll(IMPORT)].map((match) => ({ specifier: (match[2] ?? match[3])!, typeOnly: match[1] !== undefined }));
 }
 
 function role(path: string): FileRole {
@@ -118,8 +124,8 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
       .filter((file) => !file.includes("/node_modules/") && !file.endsWith(".d.ts"))
       .sort();
     for (const file of files) {
-      for (const specifier of importSpecifiers(readFileSync(resolve(root, file), "utf8"))) {
-        const edge: ImportEdge = { file, role: role(file), specifier };
+      for (const { specifier, typeOnly } of parseImports(readFileSync(resolve(root, file), "utf8"))) {
+        const edge: ImportEdge = { file, role: role(file), specifier, typeOnly };
         if (specifier.startsWith(".")) {
           edge.resolved = relative(root, resolve(root, dirname(file), specifier)).replaceAll("\\", "/");
           const owner = packages.find((other) => edge.resolved!.startsWith(`${other.dir}/`));
@@ -155,8 +161,8 @@ export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> 
 const UI_ONLY = "@ptica/editor-ui";
 // The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
-// Packages that must not depend on others, directly or through their runtime dependencies. The .ptica archive stays
-// independent of the PPTX reader and writer.
+// Packages that must not depend on others, directly or through the packages they declare, optional peers included. The
+// .ptica archive stays independent of the PPTX reader and writer.
 const NEVER_REACHES: Record<string, string[]> = { "@ptica/document": ["@ptica/ooxml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
@@ -192,11 +198,10 @@ export function dependencyViolations(
     }
     // 2. tsc -b references and the runtime workspace dependencies match the packages that source files import (tests
     // excluded). Apps are type-checked with tsc -p, where references only order the builds they need first.
-    const imported = new Set(
-      edges.flatMap((edge) =>
-        edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`) ? [edge.target] : [],
-      ),
+    const own = edges.filter(
+      (edge) => edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`),
     );
+    const imported = new Set(own.map((edge) => edge.target!));
     if (!isApp(pkg)) {
       // A package without a tsconfig.json, such as @ptica/vega-runtime, ships its declarations as they are.
       for (const name of imported)
@@ -208,6 +213,14 @@ export function dependencyViolations(
     // A dependency that no source file imports still installs with the package. Tests and examples use devDependencies.
     if (roles.includes("source"))
       for (const name of runtime) if (!imported.has(name)) failures.push(`${pkg.name}: declares unused workspace dependency ${name}`);
+    // Nothing loads a package that source files import only for types, so a published package declares it as an
+    // optional peer dependency: it installs nothing, and a host that uses those types has it already.
+    if (!isApp(pkg)) {
+      const loaded = new Set(own.flatMap((edge) => (edge.typeOnly ? [] : [edge.target!])));
+      for (const name of imported)
+        if (!loaded.has(name) && pkg.runtime.has(name) && !pkg.optional.has(name))
+          failures.push(`${pkg.name}: imports ${name} only for types. Declare it as an optional peerDependency, which installs nothing.`);
+    }
   }
   // 3. import と宣言の一致
   for (const edge of edges) {
@@ -254,7 +267,7 @@ export function dependencyViolations(
   return failures;
 }
 
-/** The runtime dependency path from one workspace package to another, or undefined when it does not reach it. */
+/** The path of declared dependencies from one workspace package to another, or undefined when it does not reach it. */
 function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: string): string[] | undefined {
   const seen = new Set<string>();
   const search = (name: string, path: string[]): string[] | undefined => {
@@ -263,7 +276,7 @@ function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: st
     seen.add(name);
     const pkg = byName.get(name);
     for (const next of pkg?.runtime ?? []) {
-      const found = !pkg!.optional.has(next) && search(next, [...path, name]);
+      const found = search(next, [...path, name]);
       if (found) return found;
     }
     return undefined;
@@ -296,3 +309,15 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
   });
   return [...new Set(found)];
 }
+
+/**
+ * The packages that still declare a package they import only for types as a dependency, one line per package as
+ * dependencyViolations reports it. Each line installs that package, and every package it depends on, with the package.
+ * Remove a line when its package.json makes the package an optional peerDependency; a test fails while a line matches
+ * no violation.
+ */
+export const TYPE_ONLY_DEPENDENCY_EXCEPTIONS: readonly string[] = [
+  "@ptica/example-text-card: imports @ptica/canvas only for types. Declare it as an optional peerDependency, which installs nothing.",
+  "@ptica/extension-office: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
+  "@ptica/host-tools: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
+];

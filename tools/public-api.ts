@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { importSpecifiers } from "./dependency-policy.ts";
+import { parseImports } from "./dependency-policy.ts";
 
 /**
  * Workspace packages that publish no entry points of their own. @ptica/vega-runtime stands in for Vega-Lite's vega peer
@@ -110,7 +110,7 @@ export function internalDeclarationReferences(): string[] {
     if (seen.has(file)) return;
     seen.add(file);
     if (!existsSync(file)) throw new Error(`Missing declaration file ${file}. Run pnpm build.`);
-    for (const specifier of importSpecifiers(readFileSync(file, "utf8"))) {
+    for (const { specifier } of parseImports(readFileSync(file, "utf8"))) {
       // Declarations keep the extension of the source import (.ts or .js) for a relative path.
       if (specifier.startsWith(".")) visit(posix.join(posix.dirname(file), specifier.replace(/(?<!\.d)\.(?:ts|js)$/, ".d.ts")));
       else if (internal.has(specifier)) found.add(`${file}: ${specifier}`);
