@@ -77,21 +77,19 @@ function encodeGeometry(el: GeometryElement): GeometryElement {
   const { customGeometry: _, ...rest } = el;
   return { ...rest, geometry: "rect", adjustments: {}, geometryExtension };
 }
-/** 指定した形状で上書きする。以前の自由形状・調整・拡張データは引き継がない。 */
-export function geometryProperties(
-  el: GeometryElement,
-  spec: import("typebox").Static<typeof geometryOptions>,
-  form: "stored" | "drawing",
-) {
+/**
+ * The properties, in the stored form, that replace the outline of a shape or the crop shape of an image with the given
+ * one. The previous freeform, adjustments and extension data do not carry over.
+ */
+export function geometryProperties(el: GeometryElement, spec: import("typebox").Static<typeof geometryOptions>) {
   const source = { ...el, geometry: spec.geometry, adjustments: spec.adjustments ?? {} };
   delete source.geometryExtension;
   if (source.type === "shape") {
     if (spec.customGeometry) source.customGeometry = spec.customGeometry;
     else delete source.customGeometry;
   } else if (spec.customGeometry) throw new Error("Specify preset geometry for the image crop.");
-  const encoded = form === "stored" ? encodeGeometry(source) : source;
+  const encoded = encodeGeometry(source);
   return {
-    ...(form === "drawing" && el.type === "shape" && { customGeometry: spec.customGeometry ?? null }),
     geometry: encoded.geometry ?? null,
     adjustments: encoded.adjustments ?? null,
     geometryExtension: encoded.geometryExtension ?? null,

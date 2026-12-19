@@ -2,22 +2,22 @@ import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSetting
 import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
-import {
-  ExporterRegistry,
-  type ExportOptions,
-  type ExportResult,
-  type ImportDiagnostic,
-  type ImportOptions,
-  type PptxDiagramBindingReader,
-  type PptxGraphicFrameReader,
-  type PptxGraphicFrameWriter,
+import type {
+  ExportOptions,
+  ExportResult,
+  ImportDiagnostic,
+  ImportOptions,
+  PptxDiagramBindingReader,
+  PptxGraphicFrameReader,
+  PptxGraphicFrameWriter,
 } from "@ptica/ooxml";
-import { type PptxDiagramGroupWriter, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
-import { basicDrawing } from "@ptica/ooxml/engine";
+import type { PptxDiagramGroupWriter } from "@ptica/ooxml/adapter";
+import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/engine";
 import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
 import { distinctDiagnostics } from "./diagnostics.ts";
 import { storeDrawingOperations } from "./drawing-operations.ts";
+import { ExporterRegistry } from "./exporters.ts";
 import { replaceWithUnsupported } from "./unsupported-elements.ts";
 
 /**
