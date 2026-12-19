@@ -47,9 +47,11 @@ const specs: Record<string, Record<string, JsonValue>> = {
 const frames = { 横長: [874, 346], 縦長: [300, 700] } as const;
 
 function context(document: Document): CustomRenderContext & { pixelRatio: number } {
+  const deck = createDeck();
   return {
     document,
-    deck: createDeck(),
+    deck,
+    theme: deck.theme,
     scale: 1 / PX,
     viewId: "test",
     interactive: false,

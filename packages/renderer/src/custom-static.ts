@@ -122,11 +122,12 @@ function drawCached(drawings: Map<string, Promise<Drawing>> | undefined, job: Jo
 async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document): Promise<Drawing> {
   const warnings: string[] = [],
     errors: unknown[] = [];
-  // Pass the theme of the slide of the element, the colors and fonts of its master, as the page does.
+  // Pass the theme of the slide of the element, the colors and fonts of its master, as the page does. An element on no slide
+  // draws with the theme of the deck, which the cache key covers.
   const image = await renderer.render(structuredClone(element), {
     document: doc,
     deck,
-    ...(slide ? { theme: slideTheme(deck, slide) } : {}),
+    theme: slide ? slideTheme(deck, slide) : deck.theme,
     scale: 1 / 9525,
     viewId: `static-${element.id}`,
     interactive: false,
