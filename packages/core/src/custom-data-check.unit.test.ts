@@ -65,7 +65,9 @@ it("still checks data that is not frozen, and the rest of a moved custom element
 
 it("checks the data of a custom element once while an editor without a drawing view drags it", () => {
   // The editor checks a proposed edit before it freezes the result, so the moved element is not frozen yet. Its data is
-  // the frozen data of the previous version.
+  // the frozen data of the previous version. The editor copies the deck it receives, so counted data cannot reach it,
+  // and a model's own json check is not the one the slide check calls. Counting calls of the generated check is the
+  // only way to see how often the data is checked.
   const deck = createDeck();
   deck.slides.push(createSlide("s", [chart(0, { values: [{ x: 1 }] })]));
   const editor = new Editor(deck);

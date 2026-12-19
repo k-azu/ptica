@@ -142,7 +142,7 @@ describe("checkTransaction", () => {
     expect(proposal.operations).not.toBeNull();
     allow = false;
     const accepted = editor.accept(proposal);
-    expect(accepted.ok).toBe(false);
+    expect(accepted).toMatchObject({ ok: false, errors: [{ code: "denied" }] });
     expect(editor.version).toBe(0);
   });
 
@@ -156,6 +156,6 @@ describe("checkTransaction", () => {
     expect(thrown.ok === false && thrown.errors[0]!.code).toBe("transaction-check");
     expect(throwing.version).toBe(0);
     const invalid = new Editor(deck(), { checkTransaction: () => "ok" as never });
-    expect(invalid.transact({ operations: [move("free", 1)] }).ok).toBe(false);
+    expect(invalid.transact({ operations: [move("free", 1)] })).toMatchObject({ ok: false, errors: [{ code: "transaction-check" }] });
   });
 });

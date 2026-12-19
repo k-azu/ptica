@@ -78,7 +78,7 @@ it("登録なしで図解を複製して子への参照を付け替え、拡張�
     elementId: "g",
     props: { binding: { ...binding, data: { count } } },
   });
-  expect(bare.transact({ operations: [change(2)] }).ok).toBe(false);
+  expect(bare.transact({ operations: [change(2)] })).toMatchObject({ ok: false, errors: [{ code: "extension-readonly" }] });
   const extensions = new ExtensionRegistry({
     groups: [
       {
@@ -92,7 +92,7 @@ it("登録なしで図解を複製して子への参照を付け替え、拡張�
   });
   const editor = new Editor(deck, { extensions });
   expect(editor.transact({ operations: [change(2)] }).ok).toBe(true);
-  expect(editor.transact({ operations: [change(0)] }).ok).toBe(false);
+  expect(editor.transact({ operations: [change(0)] })).toMatchObject({ ok: false, errors: [{ code: "extension-data" }] });
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(deck);
 });

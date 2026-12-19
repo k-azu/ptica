@@ -119,14 +119,17 @@ describe("Editor.transact", () => {
         { type: "deleteElement", elementId: "g2" },
       ],
     });
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({
+      ok: false,
+      errors: expect.arrayContaining([expect.objectContaining({ code: "schema", path: ["slides", 0, "elements", 3] })]),
+    });
     expect(locateElement(editor.deck, "g1")).toBeDefined();
   });
 
   it("rejects props that do not apply to the element type", () => {
     const editor = new Editor(sampleDeck());
     const r = editor.transact({ operations: [{ type: "setElementProps", elementId: "g", props: { fill: { kind: "none" } } }] });
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, errors: [{ code: "invalid-prop" }] });
   });
 
   it("prevents moving a group into itself", () => {
@@ -245,14 +248,17 @@ describe("proposals", () => {
     const p = editor.propose({ baseVersion: 0, operations: proposal });
     expect(p.operations).toBeNull();
     expect(p.conflicts.map((c) => c.code)).toContain(code);
-    expect(editor.accept(p).ok).toBe(false);
+    expect(editor.accept(p)).toMatchObject({ ok: false, errors: [{ code }] });
   });
 
   it("conflicts on different properties of the same element", () => {
     const editor = new Editor(sampleDeck());
     const proposal: Operation[] = [{ type: "setElementProps", elementId: "a", props: { fill: { kind: "none" } } }];
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
-    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal })).ok).toBe(false);
+    expect(editor.accept(editor.propose({ baseVersion: 0, operations: proposal }))).toMatchObject({
+      ok: false,
+      errors: [{ code: "concurrent-edit" }],
+    });
   });
 
   it("re-rebases on accept when the document changed after propose", () => {
@@ -584,7 +590,7 @@ describe("2. conservative conflicts", () => {
     expect(editor.transact({ operations: moveBy(editor.deck, ["g1"], 1, 0) }).ok).toBe(true);
     const before = editor.deck;
     const result = editor.accept(p);
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     if (!result.ok) expect(result.errors.map((e) => e.code)).toContain("concurrent-edit");
     expect(editor.deck).toBe(before);
   });
@@ -600,7 +606,7 @@ describe("2. conservative conflicts", () => {
       ],
     });
     expect(p.conflicts).toEqual([expect.objectContaining({ index: 1, code: "concurrent-edit" })]);
-    expect(editor.accept(p).ok).toBe(false);
+    expect(editor.accept(p)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     expect(locateElement(editor.deck, "a")!.element.name).toBe("human edit");
   });
 
@@ -623,7 +629,7 @@ describe("3. operation validation", () => {
     const editor = new Editor(deckOf());
     const bad = { type: "setSlideProps", slideId: "s1", props: { id: "renamed" } } as unknown as Operation;
     const r = editor.transact({ operations: [bad] });
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, errors: [{ code: "invalid-operation" }] });
     expect(editor.deck.slides[0]!.id).toBe("s1");
   });
 
@@ -896,7 +902,10 @@ describe("追加操作の導出", () => {
     const deck = createEmptyDeck();
     const editor = new Editor(deck, { deriveOperations: () => [{ type: "deleteSlide", slideId: "missing" }] });
     const before = editor.deck;
-    expect(editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("s") }] }).ok).toBe(false);
+    expect(editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("s") }] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "not-found" }],
+    });
     expect(editor.deck).toBe(before);
     expect(editor.version).toBe(0);
     expect(editor.canUndo).toBe(false);
@@ -1110,7 +1119,10 @@ it.each(["derive", "check"])("%sフック内の再入を握り潰しても文書
   const before = editor.deck;
   const version = editor.version;
   enabled = true;
-  expect(editor.transact({ operations: addSlide(editor.deck, "three") }).ok).toBe(false);
+  expect(editor.transact({ operations: addSlide(editor.deck, "three") })).toMatchObject({
+    ok: false,
+    errors: [{ code: kind === "derive" ? "derived-operation" : "transaction-check" }],
+  });
   expect(editor.deck).toBe(before);
   expect(editor.version).toBe(version);
   expect(editor.canUndo).toBe(true);

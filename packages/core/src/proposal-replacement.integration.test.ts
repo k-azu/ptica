@@ -54,7 +54,7 @@ function expectConflict(editor: Editor, operations: Operation[], code: Conflict[
   const before = editor.deck;
   const proposal = editor.propose({ baseVersion: 0, operations });
   expect(proposal.conflicts.map((conflict) => [conflict.code, conflict.target])).toEqual([[code, target]]);
-  expect(editor.accept(proposal).ok).toBe(false);
+  expect(editor.accept(proposal)).toMatchObject({ ok: false, errors: [{ code }] });
   expect(editor.deck).toBe(before);
 }
 

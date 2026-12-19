@@ -39,7 +39,7 @@ describe("並び順の添字の載せ直し", () => {
     // Inserting between b and c would put x after d, which the proposal placed after x.
     const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "insertSlide", index: 2, slide: createSlide("x") }] });
     expect(proposal.conflicts).toMatchObject([{ code: "concurrent-edit", target: "order:" }]);
-    expect(editor.accept(proposal).ok).toBe(false);
+    expect(editor.accept(proposal)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     expect(slideIds(editor)).toEqual(["d", "a", "b", "c"]);
   });
 

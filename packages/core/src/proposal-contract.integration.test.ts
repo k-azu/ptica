@@ -125,7 +125,7 @@ describe("1. A proposal is accepted whole or not at all", () => {
     const before = editor.deck;
     const version = editor.version;
     expect(codes(proposal)).toEqual(["concurrent-edit"]);
-    expect(editor.accept(proposal).ok).toBe(false);
+    expect(editor.accept(proposal)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     expect(editor.deck).toBe(before);
     expect(editor.version).toBe(version);
   });
@@ -382,7 +382,7 @@ describe("4. Rebasing changes only where an insertion or a move goes among sibli
     const editor = new Editor(sampleDeck());
     const proposal = stale(editor, [rename("t", "Title"), insert("x", 1)], [move("a", "s", 1)]);
     expect(proposal.conflicts).toMatchObject([{ index: 1, code: "concurrent-edit", target: "order:s" }]);
-    expect(editor.accept(proposal).ok).toBe(false);
+    expect(editor.accept(proposal)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     expect(ids(editor)).toEqual(["b", "a", "t", "g", "tbl"]);
   });
 
@@ -442,7 +442,7 @@ describe("5. Accepting commits the preview", () => {
     expect(proposal.conflicts).toEqual([]);
     expect(editor.transact({ operations: moveBy(editor.deck, ["a"], 0, 10) }).ok).toBe(true);
     const result = editor.accept(proposal);
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
     if (!result.ok) expect(result.errors.map((e) => e.code)).toEqual(["concurrent-edit"]);
   });
 });

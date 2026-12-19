@@ -135,8 +135,14 @@ it("共通図形は通常操作で変更できず、入力枠だけをスライ�
   const e = setup();
   expect(e.deck.slides[0]!.elements).toHaveLength(1);
   expect(masterGraphics(e.deck, e.deck.slides[0]!).map((e) => e.id)).toEqual(["logo"]);
-  expect(e.transact({ operations: [{ type: "deleteElement", elementId: "logo" }] }).ok).toBe(false);
-  expect(e.transact({ operations: [{ type: "setElementProps", elementId: "logo", props: { name: "変更" } }] }).ok).toBe(false);
+  expect(e.transact({ operations: [{ type: "deleteElement", elementId: "logo" }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "not-found" }],
+  });
+  expect(e.transact({ operations: [{ type: "setElementProps", elementId: "logo", props: { name: "変更" } }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "not-found" }],
+  });
   run(e, setPlainText(e.deck, e.deck.slides[0]!.elements[0]!.id, "実際のタイトル"));
 });
 

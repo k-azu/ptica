@@ -131,7 +131,8 @@ describe.each(FRAMES.map((f) => [label(f), f] as const))("a frame at %s", (_, fr
       const target = createShape("t", "rect", createFrame(Math.round(raw.x) + 1000, Math.round(raw.y) + 1000, 10, 10));
       const deck = deckWith(createShape("x", "rect", frame), target);
       const snapped = snapResize(deck, "x", direction, 3001, 2003, 5000);
-      expect(snapped.guides.length).toBeGreaterThan(0);
+      // The target is near both edges of the corner handle, and an edge handle moves along one line.
+      expect(snapped.guides).toHaveLength(direction === "se" ? 2 : 1);
       const point = resizeHandlePoint(props(resizeShape({ id: "x", frame }, direction, snapped.dx, snapped.dy)).frame!, direction);
       for (const guide of snapped.guides) expect(Math.abs(point[guide.axis] - guide.position)).toBeLessThanOrEqual(1);
     }
