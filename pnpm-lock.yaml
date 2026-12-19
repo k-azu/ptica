@@ -153,6 +153,9 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@ptica/document':
+        specifier: workspace:*
+        version: link:../../packages/document
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:../../packages/editor-ui
@@ -165,6 +168,9 @@ importers:
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../../packages/extension-office
+      '@ptica/extension-smartart':
+        specifier: workspace:*
+        version: link:../../packages/extension-smartart
       '@ptica/extension-vega-lite':
         specifier: workspace:*
         version: link:../../packages/extension-vega-lite
@@ -174,6 +180,9 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../../packages/llm-tools
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

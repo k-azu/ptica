@@ -3,8 +3,9 @@ import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
-import { disposeRenderedSlide, prepareImportedTables, renderSlide } from "@ptica/extension-office/renderer";
 import type { ProposalPreview } from "@ptica/host-tools";
+import { disposeRenderedSlide, renderSlide } from "@ptica/renderer";
+import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
@@ -47,13 +48,9 @@ const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
 const customRenderers = sdk.customRenderers;
-// The canvas and the proposals hold the stored form with the Office types. Storing returns it as it is, with the type of
-// the stored form, and the SDK resolves that to the drawing form of the registered extensions.
-const drawing = (deck: Deck) => sdk.drawingDocument(sdk.storeDocument(deck, { validate: false }));
 /** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
-function documentEditor(deck: Deck): Editor {
-  // The Editor checks the document and its drawing view, so storing does not check them again.
-  return createDocumentEditor(sdk.storeDocument(deck, { validate: false }), {
+function documentEditor(deck: StoredDeck): Editor {
+  return createDocumentEditor(deck, {
     document,
     extensions,
     createEditor: (stored, options) => createEditor(stored, sdk.editorOptions(options)),
@@ -559,14 +556,14 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
   },
   inspect_slide: async ({ state, slideId }) => {
     receiveImages(state.images);
-    return { version: state.version, ...(await inspectView(state.deck, slideId)) };
+    return { version: state.version, ...(await inspectView(sdk, state.deck, slideId)) };
   },
   render_slide: async ({ state, slideId, width }) => {
     receiveImages(state.images);
     await document.fonts.ready;
     const key = JSON.stringify([state.deck, slideId, width, innerWidth, innerHeight, devicePixelRatio]);
     const data = await pngCache.get(key, async () =>
-      base64(await renderView(state.deck, slideId, width, { customRenderers, resolveAssetUrl: assetUrl })),
+      base64(await renderView(sdk, state.deck, slideId, width, { resolveAssetUrl: assetUrl })),
     );
     return { version: state.version, mimeType: "image/png", data };
   },
@@ -700,8 +697,9 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   reviewHeader.className = "pg-review-header";
   reviewHeader.append(heading);
   panel.append(reviewHeader);
-  const before = ui.editor.deck,
-    after = proposal.preview;
+  // The canvas and the proposals hold the stored form, with the Office types and the drawing types of the core.
+  const before = ui.editor.deck as StoredDeck,
+    after = proposal.preview as StoredDeck | null;
   const beforeIds = new Set(before.slides.map((s) => s.id)),
     afterIds = new Set(after?.slides.map((s) => s.id) ?? []);
   const changed = new Set(proposal.changes.slides);
@@ -753,9 +751,9 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   updateButtons();
   const sides: ReviewSide[] = after ? ["before", "after"] : ["before"];
   // Each deck is resolved once for all of its slides.
-  const views = new Map<Deck, ReturnType<typeof drawing>>();
-  const drawn = (deck: Deck) => {
-    const view = views.get(deck) ?? drawing(deck);
+  const views = new Map<StoredDeck, Deck>();
+  const drawn = (deck: StoredDeck) => {
+    const view = views.get(deck) ?? sdk.drawingDocument(deck);
     views.set(deck, view);
     return view;
   };
@@ -765,12 +763,11 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
     const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
     if (!deck.slides.some((s) => s.id === slideId)) return { content: side === "before" ? "（新しいスライド）" : "（削除されます）", size };
     const view = drawn(deck);
-    const rendered = renderSlide(view, view.slides.find((s) => s.id === slideId)!, {
-      document,
-      customRenderers,
-      width: SLIDE_WIDTH,
-      resolveAssetUrl: assetUrl,
-    });
+    const rendered = renderSlide(
+      view,
+      view.slides.find((s) => s.id === slideId)!,
+      sdk.renderOptions({ document, width: SLIDE_WIDTH, resolveAssetUrl: assetUrl }),
+    );
     for (const elementId of proposal.changes.elements)
       for (const node of rendered.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add(CHANGED_CLASS);
     return { content: rendered, size };

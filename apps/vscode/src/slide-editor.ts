@@ -1,10 +1,19 @@
-import { DEFAULT_MAX_DOCUMENT_BYTES, type DocumentData, loadDocument } from "@ptica/extension-office/document";
+import { DEFAULT_MAX_DOCUMENT_BYTES } from "@ptica/document";
 import * as vscode from "vscode";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
 import type { ViewResult } from "./protocol.ts";
 import { showError } from "./show-error.ts";
-import { checkFileSize, MAX_DOCUMENT_FILE_BYTES, parseBackupId, SlideDocument, type Storage, type Unsaved } from "./slide-document.ts";
+import {
+  checkFileSize,
+  type DocumentData,
+  decodeArchive,
+  MAX_DOCUMENT_FILE_BYTES,
+  parseBackupId,
+  SlideDocument,
+  type Storage,
+  type Unsaved,
+} from "./slide-document.ts";
 
 // The custom editor of .ptica documents: VS Code's callbacks to open, save, revert and back up a document, the watching
 // of its file, and the agreement with VS Code on whether it has unsaved edits.
@@ -131,7 +140,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
           (backup && {
             ...backup,
             // A backup holds all images, up to the limit of archives.
-            data: async () => loadDocument(await read(vscode.Uri.parse(backup.file), DEFAULT_MAX_DOCUMENT_BYTES)),
+            data: async () => decodeArchive(await read(vscode.Uri.parse(backup.file), DEFAULT_MAX_DOCUMENT_BYTES)),
           }),
         report: (message) => showError(new Error(`${fileName(uri)}: ${message}`)),
       });

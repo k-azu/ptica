@@ -16,6 +16,7 @@ import { type PptxDiagramGroupWriter, type PptxExportProfile, type PptxImportPro
 import { basicDrawing } from "@ptica/ooxml/engine";
 import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
+import { distinctDiagnostics } from "./diagnostics.ts";
 import { storeDrawingOperations } from "./drawing-operations.ts";
 import { replaceWithUnsupported } from "./unsupported-elements.ts";
 
@@ -119,6 +120,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
   const resolve = (deck: DrawingDeck) => drawings.reduce((d, adapter) => adapter.resolve(d), deck);
   const store = (deck: DrawingDeck) => drawings.reduceRight((d, adapter) => adapter.store(d), deck);
   const validateView = (view: DrawingDeck) => drawings.flatMap((adapter) => adapter.validate?.(view) ?? []);
+  const checkDocument = (document: DrawingDeck, view: DrawingDeck) =>
+    distinctDiagnostics([...validateDeck(document), ...validateView(view)]);
   // 複数の投影を重ねると、他の投影が別のスライドの描画値を変える場合もある。
   const singleDrawing = drawings.length === 1 ? drawings[0] : undefined;
   const reuse = singleDrawing?.diagnosticReuse;
@@ -157,11 +160,11 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     fallbackReaders: plugins.flatMap((p) => p.import?.fallbackReaders ?? []),
     readerGroups: plugins.map((p) => p.import?.readers ?? []),
     ...(diagram && { diagramBindingReader: diagram }),
-    validateDocument: (deck) => [...validateDeck(deck), ...validateView(resolve(deck))],
+    validateDocument: (deck) => checkDocument(deck, resolve(deck)),
     projectDrawing: (deck) => basicDrawing(store(deck)),
   };
   const exportProfile: PptxExportProfile = {
-    validateDocument: (view) => [...validateDeck(store(view)), ...validateView(view)],
+    validateDocument: (view) => checkDocument(store(view), view),
     extensions: models,
     writers: plugins.flatMap((p) => p.export?.writers ?? []),
     ...(groupWriter && { groupWriter }),

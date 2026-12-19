@@ -1,6 +1,7 @@
 // In-memory workspace for the evaluation browser. Use the editor host's MCP definitions, dispatch and rendering.
 
 import { getFontChoices } from "@ptica/canvas";
+import type { Deck as StoredDeck } from "@ptica/core";
 import { createEmptyDeck, type Deck, type ImageAsset } from "@ptica/extension-office/model";
 import {
   callHostTool,
@@ -48,10 +49,9 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
     tools: session.tools,
     proposal: (id) => session.proposal(id),
     prepareProposal: prepare,
-    inspect: async (deck, slideId, version) => ({ version, ...(await inspectView(deck, slideId)) }),
+    inspect: async (deck, slideId, version) => ({ version, ...(await inspectView(sdk, deck as StoredDeck, slideId)) }),
     async render(deck, slideId, version, width) {
-      const bytes = await renderView(deck, slideId, width, {
-        customRenderers: sdk.customRenderers,
+      const bytes = await renderView(sdk, deck as StoredDeck, slideId, width, {
         resolveAssetUrl: (asset: ImageAsset) => {
           const data = assets.get(asset.id);
           return data ? `data:${asset.mimeType};base64,${data}` : asset.uri;
@@ -61,7 +61,7 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
     },
     listFonts: async (families) => ({ fonts: await getFontChoices(document, families) }),
     async layout(deck, command) {
-      const { operations, images } = await layoutView(deck, command, session.editor.extensions);
+      const { operations, images } = await layoutView(deck as StoredDeck, command, session.editor.extensions);
       for (const [id, bytes] of Object.entries(images)) assets.set(id, base64(Uint8Array.from(bytes)));
       return { operations, staged: Object.keys(images) };
     },

@@ -1,11 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { kpiJsonExporter } from "@ptica/example-kpi";
+import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor } from "@ptica/extension-office/app-api";
-import { type DocumentData, loadDocument, storeOfficeDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, type Deck, type ImageAsset, OperationError, type Proposal } from "@ptica/extension-office/model";
-import { ExporterRegistry, importPptx } from "@ptica/extension-office/pptx";
-import type { PreparedCustomDocument } from "@ptica/extension-office/renderer";
 import {
   callHostTool,
   DocumentSession,
@@ -18,6 +15,7 @@ import {
   toolError,
 } from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
+import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
@@ -44,7 +42,7 @@ import {
 } from "./protocol.ts";
 import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
-import { checkFileSize, encodeArchive, type SlideDocument } from "./slide-document.ts";
+import { checkFileSize, type DocumentData, encodeArchive, type SlideDocument } from "./slide-document.ts";
 import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
@@ -349,10 +347,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         ? value
         : (
             await vscode.window.showQuickPick(
-              [
-                { label: "PowerPoint", id: "pptx" },
-                { label: kpiJsonExporter.label, id: kpiJsonExporter.id },
-              ],
+              [{ label: "PowerPoint", id: "pptx" }, ...documentSdk().exporters.map(({ label, id }) => ({ label, id }))],
               { placeHolder: "Select an output format" },
             )
           )?.id;
@@ -360,11 +355,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const model = activeModel();
     if (id === "pptx") return exportFile(model, "pptx", output instanceof vscode.Uri ? output : undefined);
     if (model.panels.size) await requestView(model, "flush", undefined);
-    const registry = new ExporterRegistry([kpiJsonExporter]);
-    if (!registry.list().some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
+    const { sdk } = model.session;
+    if (!sdk.exporters.some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
     const target = output instanceof vscode.Uri ? output : await vscode.window.showSaveDialog({ filters: { JSON: ["json"] } });
     if (!target) return;
-    const result = await registry.export(id, model.session.editor.deck);
+    const result = await sdk.exportAs(id, model.session.editor.deck);
     await vscode.workspace.fs.writeFile(target, result.data);
   });
   register("exportDocument", async (target) => exportFile(activeModel(), "ptica", target instanceof vscode.Uri ? target : undefined));
@@ -376,7 +371,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!source) return;
     if ((await vscode.workspace.fs.stat(source)).size > 100 * 1024 * 1024) throw new Error("Files must be at most 100 MiB.");
     const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Importing PPTX" }, async () =>
-      importPptx(await vscode.workspace.fs.readFile(source)),
+      documentSdk().importPptx(await vscode.workspace.fs.readFile(source)),
     );
     const target =
       output instanceof vscode.Uri
@@ -436,7 +431,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       const model = documents.get(uri.toString());
       return (
         model && {
-          text: JSON.stringify(storeOfficeDocument(model.session.editor.deck)),
+          text: JSON.stringify(model.session.editor.deck),
           dirty: model.document.isDirty,
           reloads: reloadCount(model.document),
         }
@@ -462,6 +457,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     },
   };
 }
+/**
+ * host-tools passes versions of the Editor's document, which are in the stored form, with the type of the drawing view of
+ * the core.
+ */
+const stored = (deck: Parameters<HostDocument["layout"]>[0]) => deck as StoredDeck;
 /** 開いている文書を、MCPの共通層から描画・計測・画像の取り込みができる形にする。描画と計測は表示中の編集画面へ依頼する。 */
 function documentHost(model: OpenDocument): HostDocument {
   return {
@@ -471,17 +471,17 @@ function documentHost(model: OpenDocument): HostDocument {
     prepareProposal: (id) => model.session.prepareProposal(id, model.measure),
     async inspect(deck, slideId, version) {
       const panel = viewPanel(model);
-      const state = { deck, version, images: model.transfers.get(panel)!.take({}) };
+      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take({}) };
       return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, panel);
     },
     async render(deck, slideId, version, width) {
       const panel = viewPanel(model);
-      const state = { deck, version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
+      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
       return requestView(model, "render_slide", { state, slideId, width }, panel);
     },
     listFonts: (families) => requestView(model, "list_fonts", families ? { families } : {}),
     async layout(deck, command) {
-      const result = await requestView(model, "layout", { deck, command }).catch((error: unknown) => {
+      const result = await requestView(model, "layout", { deck: stored(deck), command }).catch((error: unknown) => {
         // The view could not lay out the command. The agent learns it as a refused edit, as for an invalid operation.
         throw error instanceof ToolError && error.body.code === "invalid-layout"
           ? new OperationError("invalid-layout", error.message)
@@ -836,7 +836,7 @@ const hostHandlers: {
   },
   // By its URI, since another editor may be active by the time the view's edits have arrived.
   save: (model) => saveThroughVsCode(model.document),
-  loadDocumentSource: async () => {
+  loadDocumentSource: async (model) => {
     const [uri] =
       (await vscode.window.showOpenDialog({
         title: "Select a presentation to import",
@@ -846,7 +846,8 @@ const hostHandlers: {
     if (!uri) return null;
     if (!uri.path.toLowerCase().endsWith(".ptica")) throw new Error("Select a .ptica file.");
     checkFileSize((await vscode.workspace.fs.stat(uri)).size);
-    const { deck, images } = loadDocument(await vscode.workspace.fs.readFile(uri));
+    // The editor of the view checks the document when it takes slides from it.
+    const { deck, images } = model.session.sdk.loadDocument(await vscode.workspace.fs.readFile(uri), { validate: false });
     return { deck, images };
   },
   newDocument: async () => {
@@ -926,9 +927,7 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.
     const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
-    const { sdk } = model.session;
-    // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
-    result = await sdk.exportPptx(sdk.storeDocument(model.session.editor.deck, { validate: false }), images, {
+    result = await model.session.sdk.exportPptx(model.session.editor.deck, images, {
       drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
     });
   } else {

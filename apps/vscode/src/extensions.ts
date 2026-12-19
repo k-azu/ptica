@@ -1,14 +1,15 @@
-import { kpiExtension } from "@ptica/example-kpi";
+import { kpiExtension, kpiJsonExporter } from "@ptica/example-kpi";
 import { textCardExtension } from "@ptica/example-text-card";
 import { officeExtension } from "@ptica/extension-office";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import type { Deck } from "@ptica/extension-office/model";
-import type { CustomRendererRegistry } from "@ptica/extension-office/renderer";
+import { smartArtTextIds } from "@ptica/extension-smartart";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
+import type { CustomRendererRegistry } from "@ptica/renderer";
 import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
 import { createRenderSdk, type RenderSdk } from "@ptica/sdk/render";
 
-const extensions = [officeExtension, kpiExtension, vegaLiteExtension, textCardExtension];
+const extensions = [officeExtension, { ...kpiExtension, exporters: [kpiJsonExporter] }, vegaLiteExtension, textCardExtension];
 
 /**
  * The SDK of the documents, with the Office document as its drawing form. The extension host and the view use SDKs with
@@ -25,7 +26,11 @@ export function documentRenderSdk(renderers: Readonly<Record<string, CustomRende
   return createRenderSdk(
     ...extensions.map((extension) => {
       const registry = renderers[extension.id];
-      return registry ? { ...extension, renderers: registry } : extension;
+      if (!registry) return extension;
+      // As officeRenderExtension, which this file does not import: the extension host imports it, without rendering code.
+      return extension.id === officeExtension.id
+        ? { ...extension, renderers: registry, diagramTextIds: smartArtTextIds }
+        : { ...extension, renderers: registry };
     }),
   );
 }
