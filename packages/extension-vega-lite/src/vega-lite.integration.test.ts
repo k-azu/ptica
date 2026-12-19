@@ -15,7 +15,7 @@ it("仕様を検証し、文書外データと再現できない式を拒否す�
   expect(
     validateVegaLite({ spec: { ...sampleVegaLiteSpec, params: [{ name: "nearest", select: { type: "point", nearest: true } }] } }),
   ).toEqual([]);
-  expect(validateVegaLite({ spec: { mark: "invalid" } }).length).toBeGreaterThan(0);
+  expect(validateVegaLite({ spec: { mark: "invalid" } })).toEqual(["The specification does not conform to the Vega-Lite 6 JSON Schema."]);
   expect(validateVegaLite({ spec: { ...sampleVegaLiteSpec, data: { url: "https://example.com/data.csv" } } }).join()).toContain(
     "External URLs",
   );
@@ -55,7 +55,10 @@ it("an LLM adds a chart with addContent and edits it with a command, and undo an
   expect(loaded.deck).toEqual(ed.deck);
   const missing = new Editor(loaded.deck);
   expect(missing.deck).toEqual(ed.deck);
-  expect(missing.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 1, data: {} }] }).ok).toBe(false);
+  expect(missing.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 1, data: {} }] })).toMatchObject({
+    ok: false,
+    errors: [{ code: "extension-readonly" }],
+  });
 });
 it("直接の低水準操作でも不正な仕様を確定できない", () => {
   const ed = editor();
@@ -63,8 +66,8 @@ it("直接の低水準操作でも不正な仕様を確定できない", () => {
   expect(ed.transact({ operations: [{ type: "insertElement", slideId: "slide", parentId: null, index: 0, element }] }).ok).toBe(true);
   const before = ed.deck;
   expect(
-    ed.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 1, data: { spec: { mark: "bad" } } }] }).ok,
-  ).toBe(false);
+    ed.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 1, data: { spec: { mark: "bad" } } }] }),
+  ).toMatchObject({ ok: false, errors: [{ code: "extension-data" }] });
   expect(ed.deck).toBe(before);
 });
 
