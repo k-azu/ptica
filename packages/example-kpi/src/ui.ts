@@ -18,21 +18,20 @@ export const kpiUi: EditorUiExtension = {
     ] as const) {
       const input = fields.input(key, label, String(data[key]), key === "value" ? "number" : "text");
       if (key === "title") input.closest("label")!.classList.add("pg-field-wide");
+      // An empty or non-numeric value fails validation, and fields.onChange then skips the change.
+      if (key === "value") input.required = true;
     }
-    const onChange = () => {
+    fields.onChange(() => {
       canvas.executeCommand("example.kpi.update", {
         elementId: element.id,
         data: {
           title: fields.value("title"),
-          value: Number(fields.value("value")),
+          value: fields.number("value"),
           unit: fields.value("unit"),
           color: fields.value("color").toUpperCase(),
         },
       });
-    };
-    for (const input of fields.fields.values()) input.onchange = onChange;
-    return () => {
-      for (const input of fields.fields.values()) input.onchange = null;
-    };
+    });
+    return undefined;
   },
 };
