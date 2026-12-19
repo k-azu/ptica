@@ -84,8 +84,6 @@ function readHeaderFooter(deck: Deck): Deck["headerFooter"] {
 export interface ImportOptions {
   elementReaders?: readonly PptxElementReader[];
   limits?: Partial<ImportLimits>;
-  /** After the saved drawing of a diagram is grouped, matches the original diagram data to the children. */
-  diagramBindingReader?: PptxDiagramBindingReader;
   graphicFrameReaders?: readonly PptxGraphicFrameReader[];
   /** Replaces the Japanese text that import writes into the document for unsupported content and missing names. */
   labels?: Partial<ImportLabels>;
@@ -102,6 +100,7 @@ export interface PptxImportProfile {
   readers?: readonly PptxGraphicFrameReader[];
   fallbackReaders?: readonly PptxGraphicFrameReader[];
   readerGroups?: readonly (readonly PptxGraphicFrameReader[])[];
+  /** After the saved drawing of a diagram is grouped, matches the original diagram data to the children. */
   diagramBindingReader?: PptxDiagramBindingReader;
 }
 /** PPTXを解決済みの編集用文書へ変換する。I/O・画像の画素復号は利用側が行う。 */
@@ -572,7 +571,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
                 "smartart-placeholder-detached",
                 "Converted the SmartArt placeholder to an ordinary group that no longer follows the layout placeholder.",
               );
-            const binder = options.diagramBindingReader ?? profile.diagramBindingReader;
+            const binder = profile.diagramBindingReader;
             const binding = binder && readDiagramBinding(binder, data, pkg, part, bindings, children, consumeCharacters);
             if (!binding)
               warn("smartart-as-shapes", "Converted the saved SmartArt drawing to editable shapes. Automatic layout is not kept.");
