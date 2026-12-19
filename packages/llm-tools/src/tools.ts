@@ -73,15 +73,7 @@ import {
   upsertSlideMaster,
   validateOperations,
 } from "@ptica/core/app-api";
-import {
-  attachedFrame,
-  deriveTextBoxLayout,
-  emptyChanges,
-  imageSource,
-  mergeChanges,
-  sameJson,
-  tableCellsInRange,
-} from "@ptica/core/engine";
+import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeChanges, tableCellsInRange } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
 import type { Static, TSchema } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
@@ -100,10 +92,19 @@ import {
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
 import { editHelp, editLookup, searchEditHelp } from "./edit-help.ts";
 import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts";
+import {
+  type AcceptResult,
+  type ClosedProposalStatus,
+  type PendingProposal,
+  type ProposalAcceptance,
+  type ProposalStatus,
+  ProposalStore,
+  type ProposalTarget,
+} from "./proposal-store.ts";
 import { readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
-import { DeckToolError, type DeckToolErrorCode, editError } from "./tool-error.ts";
+import { DeckToolError, editError, fail } from "./tool-error.ts";
 import { axisSize, paragraphStyleInput, tableCellInput, tableCellText, textStyleInput } from "./unit-format.ts";
 import { updateContent } from "./update-content.ts";
 
@@ -117,28 +118,6 @@ export interface ToolResult {
 
 /** The result of a call for a host: its value, or the error that tells the agent why the call failed. */
 export type ToolOutcome = { ok: true; value: unknown } | { ok: false; error: DeckToolError };
-
-export interface PendingProposal {
-  readonly id: string;
-  readonly label: string;
-  readonly proposal: Proposal;
-}
-
-/**
- * 提案の状態。終わった提案は理由を区別し、LLM が読み直し・再提案・新しいIDの利用のどれをすべきか判断できるようにする。
- * conflicted は未承認のまま、承認後の文書の更新で載せ直せなくなった状態。
- */
-export type ProposalStatus =
-  | { status: "pending"; version: number }
-  | { status: "conflicted"; version: number; conflicts: { code: string; message: string; target?: Conflict["target"] }[] }
-  | { status: "accepted"; version: number }
-  | { status: "rejected" }
-  | { status: "replaced"; replacedBy: string }
-  | { status: "unknown" };
-
-/** Why a proposal left the pending ones: accepted, rejected, or replaced by a revision. */
-export type ClosedProposalStatus = Extract<ProposalStatus, { status: "accepted" | "rejected" | "replaced" }>;
-type ClosedStatus = ClosedProposalStatus;
 
 export type LayoutResolver = (deck: Deck, command: LayoutCommand) => Promise<Operation[]>;
 
@@ -225,8 +204,6 @@ export interface DeckTools {
   proposalTarget(id: string): ProposalTarget | DeckToolError;
 }
 
-export type AcceptResult = { ok: true } | { ok: false; errors: Diagnostic[] };
-
 /** Keep the host controls private and expose only tools to clients. */
 export interface HostDeckTools {
   readonly tools: DeckTools;
@@ -234,29 +211,6 @@ export interface HostDeckTools {
   prepare(id: string, extra: Operation[]): Proposal;
   /** Prevent rejection and revision until the host finishes writing. Always release in a finally block. */
   beginAccept(id: string): ProposalAcceptance;
-}
-
-/** Only this proposal or a preview prepared for it on the same version can be committed. */
-export interface ProposalAcceptance {
-  /**
-   * Commit the proposal that the host prepared from the pending one, such as after measuring it, and record the
-   * proposal accepted with the version and the document of this commit, even if a listener changes the document again.
-   */
-  commit(proposal: Proposal): AcceptResult;
-  /** After a failed commit, close the proposal only if the reloaded document matches the written preview. */
-  reconcile(proposal: Proposal): void;
-  /** End the accept. Without a commit that succeeded, the proposal is pending again. Calling it again does nothing. */
-  release(): void;
-}
-
-export interface ProposalTarget {
-  deck: Deck;
-  proposalId: string;
-  status: "pending" | "accepted";
-  /** 未承認なら載せ直した版、承認済みなら承認で確定した版。 */
-  version: number;
-  /** 置き換えをたどったときの元のID。 */
-  followedFrom?: string;
 }
 
 export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}): DeckTools {
@@ -273,108 +227,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
   // them. Build them on first use and keep returning the same array.
   let built: ReturnType<typeof toolDefinitions> | undefined;
   const definitions = () => (built ??= toolDefinitions(editor.extensions));
-  const snapshots = new Map<number, Deck>();
-  const limit = options.snapshotLimit ?? 20;
-  const proposals = new Map<string, PendingProposal>();
-  const closed = new Map<string, ClosedStatus>();
-  /** Proposals that are being accepted (see beginAccept). */
-  const applying = new Set<string>();
-  const assertNotApplying = (id: string) => {
-    if (applying.has(id)) throw new Error(`Proposal ${id} is being applied. Decide again after it finishes.`);
-  };
-  const busy = (id: string) =>
-    fail("proposal-busy", `The user is applying proposal ${id}. Check its status with read_deck before revising it.`);
-  // 承認した直後の文書。承認後も提案IDで「その提案が反映された状態」を確かめられるようにする。
-  const acceptedDecks = new Map<string, Deck>();
-  let nextId = 1;
-
-  /** Moves a pending proposal to the closed ones. An accepted one keeps the document of its commit. */
-  const record = (id: string, status: ClosedStatus, accepted?: Deck): boolean => {
-    if (!proposals.delete(id)) return false;
-    closed.set(id, status);
-    for (const key of closed.keys()) if (closed.size > 200) closed.delete(key);
-    if (status.status === "accepted" && accepted) {
-      acceptedDecks.set(id, accepted);
-      for (const key of acceptedDecks.keys()) if (acceptedDecks.size > limit) acceptedDecks.delete(key);
-      remember(status.version, accepted);
-    }
-    return true;
-  };
-  const close = (id: string, status: Exclude<ClosedStatus, { status: "accepted" }>) => {
-    if (record(id, status)) options.onProposalClosed?.(id, status);
-  };
-  /** 未承認の提案を現在の版へ載せ直す。競合すれば preview が null の提案を返す。 */
-  /** Each pending proposal rebased on the latest version it was read at. Versions only grow, so one rebase serves a version. */
-  const rebased = new WeakMap<PendingProposal, Proposal>();
-  /** A pending proposal on the current version. A view reads it often, and rebasing checks the whole document. */
-  const current = (pending: PendingProposal): Proposal => {
-    const p = pending.proposal;
-    if (p.version === editor.version) return p;
-    const cached = rebased.get(pending);
-    if (cached?.version === editor.version) return cached;
-    const next = editor.propose(p.input);
-    rebased.set(pending, next);
-    return next;
-  };
-  const proposalStatus = (id: string): ProposalStatus => {
-    const done = closed.get(id);
-    if (done) return done;
-    const pending = proposals.get(id);
-    if (!pending) return { status: "unknown" };
-    const proposal = current(pending);
-    if (proposal.preview && !proposal.errors.length && !proposal.conflicts.length) return { status: "pending", version: proposal.version };
-    return {
-      status: "conflicted",
-      version: editor.version,
-      conflicts: [
-        ...proposal.conflicts.map(({ code, message, target }) => ({ code, message, target })),
-        ...proposal.errors.map(({ code, message }) => ({ code, message })),
-      ],
-    };
-  };
-  const latestProposal = (id: string) => {
-    let latest = id;
-    // 置き換えは新しいIDへ一方向に進むので、たどった回数で打ち切れる。
-    for (let i = 0; i <= closed.size; i++) {
-      const state = closed.get(latest);
-      if (state?.status !== "replaced") break;
-      latest = state.replacedBy;
-    }
-    return latest;
-  };
-  const proposalError = (id: string): DeckToolError => {
-    const state = proposalStatus(id);
-    const message = {
-      pending: `Proposal ${id} is pending.`,
-      conflicted: `Proposal ${id} conflicts with later edits. Read the deck again with read_deck and create a new proposal.`,
-      accepted: `Proposal ${id} was accepted and applied. To continue, read the latest version with read_deck and use it as baseVersion in a new proposal.`,
-      rejected: `Proposal ${id} was discarded. Read the deck again with read_deck and create a new proposal.`,
-      replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
-      unknown: `Unknown proposal ${id}. Check the ID.`,
-    }[state.status];
-    return fail(PROPOSAL_ERRORS[state.status], message, { proposal: { id, ...state }, version: editor.version });
-  };
-
-  const proposalTarget = (requested: string, prepared?: Proposal): ProposalTarget | DeckToolError => {
-    const proposalId = latestProposal(requested);
-    const followed = proposalId !== requested ? { followedFrom: requested } : {};
-    const state = closed.get(proposalId);
-    if (state?.status === "accepted") {
-      const deck = acceptedDecks.get(proposalId);
-      if (deck) return { deck, proposalId, status: "accepted", version: state.version, ...followed };
-    }
-    const pending = proposals.get(proposalId);
-    if (!pending) return proposalError(proposalId);
-    const proposal = prepared ?? current(pending);
-    if (!proposal.preview || proposal.version !== editor.version || proposal.errors.length || proposal.conflicts.length)
-      return proposalError(proposalId);
-    return { deck: proposal.preview, proposalId, status: "pending", version: proposal.version, ...followed };
-  };
-
-  const remember = (version = editor.version, deck = editor.deck) => {
-    snapshots.set(version, deck);
-    for (const key of snapshots.keys()) if (snapshots.size > limit) snapshots.delete(key);
-  };
+  const store = new ProposalStore(editor, { ...options, hostWrites });
 
   const fontIssues = (deck: Deck) =>
     checkFonts(deck, options.fonts).map(({ code, font, message, targets }) => ({ code, font, message, ...(targets ? { targets } : {}) }));
@@ -387,7 +240,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     };
   };
   function readDeck(input: Static<typeof ReadDeckInput>, prepared?: Proposal): unknown {
-    remember();
+    store.remember();
     const {
       slideId,
       elementId,
@@ -401,7 +254,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       includeFonts,
     } = input;
     // 同時に送られた部分修正の後でも置き換え先を、承認の後でも承認した内容を読めるようにする。
-    const target = requested === undefined ? undefined : proposalTarget(requested, prepared);
+    const target = requested === undefined ? undefined : store.target(requested, prepared);
     if (target instanceof DeckToolError) return target;
     const deck = target?.deck ?? editor.deck;
     const metadata = {
@@ -469,11 +322,12 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     if (slideId === undefined) {
       // 確定文書の概要では、未承認の提案がまだ使えるか（更新で失効していないか）も返す。
+      const waiting = store.pending();
       const pending =
-        requested === undefined && proposals.size
+        requested === undefined && waiting.length
           ? {
-              proposals: [...proposals.values()].map((p) => {
-                const { status, version } = proposalStatus(p.id) as { status: string; version: number };
+              proposals: waiting.map((p) => {
+                const { status, version } = store.status(p.id) as { status: string; version: number };
                 return { id: p.id, label: p.label, status, version };
               }),
             }
@@ -505,47 +359,22 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     };
   }
 
-  /** Why the proposal cannot be revised from baseVersion now, or undefined if it can. */
-  function revisionError(proposalId: string, baseVersion: number): DeckToolError | undefined {
-    if (!proposals.has(proposalId)) return proposalError(proposalId);
-    if (applying.has(proposalId)) return busy(proposalId);
-    if (baseVersion !== editor.version)
-      return fail(
-        "stale-base",
-        `Use the latest version ${editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
-        { version: editor.version },
-      );
-    return undefined;
-  }
-
   function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, unknown, Operation[]> {
     const parsed = parse(ProposeEditsInput, input);
     if (parsed instanceof DeckToolError) return parsed;
     const { baseVersion, label, edits, proposalId } = parsed;
-    const unrevisable = proposalId === undefined ? undefined : revisionError(proposalId, baseVersion);
-    if (unrevisable) return unrevisable;
-    let deck = snapshots.get(baseVersion) ?? (baseVersion === editor.version ? editor.deck : undefined);
+    const revised = proposalId === undefined ? undefined : store.revision(proposalId, baseVersion);
+    if (revised instanceof DeckToolError) return revised;
+    let deck = revised?.deck ?? store.base(baseVersion);
     if (!deck)
       return fail("base-unavailable", `Version ${baseVersion} is unavailable. Read the deck again with read_deck before proposing edits.`, {
         version: editor.version,
       });
 
     // コマンドは、それまでの編集を反映した文書の上で Operation に展開する。
-    const operations: Operation[] = [];
+    const operations: Operation[] = [...(revised?.operations ?? [])];
     let changes = emptyChanges();
-    let priorChanges = emptyChanges();
-    let source: Proposal | undefined;
-    if (proposalId !== undefined) {
-      const stored = proposals.get(proposalId)!;
-      // 提案の後に文書が更新されていても、競合しなければ最新の版へ載せ直して修正を続ける。
-      const previous = current(stored);
-      if (!previous.preview || !previous.operations || previous.errors.length || previous.conflicts.length)
-        return proposalError(proposalId);
-      source = stored.proposal;
-      deck = previous.preview;
-      operations.push(...previous.operations);
-      priorChanges = previous.changes;
-    }
+    const priorChanges = revised?.changes ?? emptyChanges();
     for (const [index, input] of edits.entries()) {
       const asset =
         (input as { type?: unknown; asset?: ImageAsset } | null)?.type === "insertAsset"
@@ -605,10 +434,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       }
     }
 
-    // The user decided on the original proposal, or it was revised, while this revision was being measured.
-    if (proposalId !== undefined && proposals.get(proposalId)?.proposal !== source) return proposalError(proposalId);
-    // The user may have started accepting the proposal while its layout was measured.
-    if (proposalId !== undefined && applying.has(proposalId)) return busy(proposalId);
+    // The proposal may have changed while this revision was measured.
+    const refusal = revised?.refusal();
+    if (refusal) return refusal;
     if (options.measureText) {
       try {
         operations.push(
@@ -630,10 +458,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       });
     }
     if (proposal.errors.length) return fail("invalid-document", "Cannot apply the proposal.", { diagnostics: proposal.errors });
-    const pending: PendingProposal = Object.freeze({ id: options.proposalId?.() ?? `p${nextId++}`, label, proposal });
-    if (proposalId !== undefined) close(proposalId, { status: "replaced", replacedBy: pending.id });
-    proposals.set(pending.id, pending);
-    options.onProposal?.(pending);
+    const pending = store.add(label, proposal, proposalId);
     // 提案で新たに置き換わりうるフォントを使ったときだけ知らせる。元からある問題は read_deck の fontIssues で返す。
     const known = new Set(fontIssues(editor.deck).map((issue) => `${issue.code}\n${issue.font}`));
     const added = proposal.preview ? fontIssues(proposal.preview).filter((issue) => !known.has(`${issue.code}\n${issue.font}`)) : [];
@@ -672,16 +497,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     if (name === "propose_extension") {
       const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
       if (value instanceof DeckToolError) return value;
-      let deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
       // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
-      if (value.proposalId !== undefined) {
-        const unrevisable = revisionError(value.proposalId, value.baseVersion);
-        if (unrevisable) return unrevisable;
-        const previous = current(proposals.get(value.proposalId)!);
-        if (!previous.preview || !previous.operations || previous.errors.length || previous.conflicts.length)
-          return proposalError(value.proposalId);
-        deck = previous.preview;
-      }
+      const revised = value.proposalId === undefined ? undefined : store.revision(value.proposalId, value.baseVersion);
+      if (revised instanceof DeckToolError) return revised;
+      const deck = revised?.deck ?? store.base(value.baseVersion);
       if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
       let edits: Operation[];
       try {
@@ -756,9 +575,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     if (name === "read_deck" && resolveProposal) {
       const parsed = parse(ReadDeckInput, input ?? {});
       if (parsed instanceof DeckToolError) return parsed;
-      const id = parsed.proposalId === undefined ? undefined : latestProposal(parsed.proposalId);
+      const id = parsed.proposalId === undefined ? undefined : store.latest(parsed.proposalId);
       if (id !== undefined) {
-        if (!proposals.has(id)) return readDeck(parsed);
+        if (!store.isPending(id)) return readDeck(parsed);
         return readDeck(parsed, await resolveProposal(id));
       }
     }
@@ -786,60 +605,6 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     return step.value;
   }
-  /** An accept that fails before the Editor changes, for the reason of a tool error. */
-  const refusedBy = ({ body }: DeckToolError): AcceptResult => ({
-    ok: false,
-    errors: [{ severity: "error", code: body.code, message: body.error, path: [] }],
-  });
-  const refused = (code: DeckToolErrorCode, message: string) => refusedBy(fail(code, message));
-  const sources = new WeakMap<Proposal, Proposal>();
-  function prepare(id: string, extra: Operation[]): Proposal {
-    const source = tools.proposal(id);
-    if (!extra.length || !source.operations) return source;
-    const proposal = editor.propose({
-      baseVersion: source.version,
-      operations: [...source.operations, ...extra],
-      origin: "llm",
-      label: source.input.label ?? "AI proposal",
-    });
-    sources.set(proposal, source);
-    return proposal;
-  }
-  function beginAccept(id: string): ProposalAcceptance {
-    const source = tools.proposal(id);
-    assertNotApplying(id);
-    applying.add(id);
-    let ended = false;
-    const belongs = (proposal: Proposal) => proposal === source || sources.get(proposal) === source;
-    return {
-      reconcile(proposal) {
-        if (ended || !belongs(proposal) || !proposal.preview || !sameJson(editor.deck, proposal.preview)) return;
-        const status = { status: "accepted", version: editor.version } as const;
-        if (record(id, status, editor.deck)) options.onProposalClosed?.(id, status);
-      },
-      commit(proposal) {
-        if (ended) throw new Error(`The accept of proposal ${id} has ended.`);
-        if (!proposals.has(id)) return refusedBy(proposalError(id));
-        if (!belongs(proposal)) return refused("proposal-mismatch", "The prepared proposal does not belong to this acceptance.");
-        if (editor.version !== source.version) return refused("stale-proposal", "The document changed during acceptance.");
-        let status: ClosedStatus | undefined;
-        // Record the proposal before the Editor's listeners hear of the change: they see it accepted, at the version of
-        // this commit, even when one of them changes the document again.
-        const result = editor.acceptWithCommit(proposal, ({ version, deck }) => {
-          status = { status: "accepted", version };
-          record(id, status, deck);
-        });
-        if (!result.ok) return { ok: false, errors: result.errors };
-        if (status) options.onProposalClosed?.(id, status);
-        return { ok: true };
-      },
-      release() {
-        if (ended) return;
-        ended = true;
-        applying.delete(id);
-      },
-    };
-  }
   const tools: DeckTools = {
     get definitions() {
       return definitions();
@@ -848,57 +613,22 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     executeAsync: async (...args) => toolResult(await callAsync(...args)),
     run: (name, input) => outcome(call(name, input)),
     runAsync: async (...args) => outcome(await callAsync(...args)),
-    pending: () => [...proposals.values()],
-    proposal(id) {
-      const pending = proposals.get(id);
-      if (!pending) throw proposalError(id);
-      return current(pending);
-    },
-    accept(id) {
-      if (hostWrites)
-        return refused("accept-through-host", `Accept proposal ${id} through the host, which writes it before the editor changes.`);
-      const pending = proposals.get(id);
-      if (!pending) return refusedBy(proposalError(id));
-      if (applying.has(id)) return refusedBy(busy(id));
-      const acceptance = beginAccept(id);
-      try {
-        return acceptance.commit(current(pending));
-      } finally {
-        acceptance.release();
-      }
-    },
-    reject(id) {
-      if (!proposals.has(id)) return;
-      assertNotApplying(id);
-      close(id, { status: "rejected" });
-    },
-    proposalStatus,
-    proposalError,
-    latestProposal,
-    proposalTarget: (id) => proposalTarget(id),
+    pending: () => store.pending(),
+    proposal: (id) => store.proposal(id),
+    accept: (id) => store.accept(id),
+    reject: (id) => store.reject(id),
+    proposalStatus: (id) => store.status(id),
+    proposalError: (id) => store.error(id),
+    latestProposal: (id) => store.latest(id),
+    proposalTarget: (id) => store.target(id),
   };
-  return { tools, prepare, beginAccept };
-}
-
-// Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
-function fail(code: DeckToolErrorCode, message: string, details: Record<string, unknown> = {}): DeckToolError {
-  return new DeckToolError({ error: message, ...details, code });
+  return { tools, prepare: (id, extra) => store.prepare(id, extra), beginAccept: (id) => store.beginAccept(id) };
 }
 
 /** An edit that core, an extension or the expansion of a command refused, with the code of its error. */
 function refusedEdit(error: OperationError | TextRangeError, message: string, details: Record<string, unknown> = {}): DeckToolError {
   return new DeckToolError({ error: message, ...details, code: error.code });
 }
-
-/** The code that tells an agent why a proposal it named cannot be used, by the state of the proposal. */
-const PROPOSAL_ERRORS = {
-  pending: "proposal-pending",
-  conflicted: "proposal-conflicted",
-  accepted: "proposal-accepted",
-  rejected: "proposal-rejected",
-  replaced: "proposal-replaced",
-  unknown: "proposal-unknown",
-} as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
 
 /** The JSON of a result for a language model. The only place where a tool error becomes text. */
 function toolResult(result: unknown): ToolResult {
