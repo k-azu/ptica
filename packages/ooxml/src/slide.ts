@@ -31,19 +31,17 @@ import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
 import { PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
-import { writingElement } from "./errors.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
 import { type GuidScope, PAGE_NUMBER_EXT, PAGE_NUMBER_NS, scopedGuid } from "./page-numbering.ts";
 import { SP_TREE_ROOT } from "./templates.ts";
-import { attrs, escapeText, PML_NS, XML_DECL, xmlError } from "./xml.ts";
+import { attrs, escapeText, PML_NS, XML_DECL } from "./xml.ts";
 
 /** What every part of one export writes with. */
 export interface PartWriters {
   /** The path of an image asset's media part, relative to the part that refers to it. */
   readonly mediaTarget: (assetId: string) => string;
   readonly diagnostics: Diagnostic[];
-  readonly elements: ElementWriters;
   readonly frames: GraphicFrameWriters;
   /** The graphic frame of a group that an extension binds, or undefined to write the group's children. */
   group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined;
@@ -169,65 +167,19 @@ export function commonSlideXml(slide: { background: Fill; elements: SlideElement
   return `<p:cSld${attrs({ name: slide.name })}>${background}<p:spTree>${SP_TREE_ROOT}${elements}</p:spTree></p:cSld>`;
 }
 
-type ElementKind = SlideElement["type"];
-type ElementOf = { [K in ElementKind]: Extract<SlideElement, { type: K }> };
-type ElementXml<K extends ElementKind> = (el: ElementOf[K], ctx: SlideContext, path: (string | number)[]) => string;
-export interface PptxElementWriteContext {
-  readonly drawingId: number;
-  /** 同じ要素・パーツの標準XML。複数回取得しても関係・診断は一度だけ生成する。 */
-  standard(): string;
-  imageRel(assetId: string): string;
-  linkRel(url: string): string;
-}
-type NativeElementKind = Exclude<ElementKind, "custom">;
-/** 独自要素は拡張ID・版でgraphicFrameWritersに登録する。 */
-export type PptxElementWriter = {
-  [K in NativeElementKind]: { type: K; write(element: ElementOf[K], context: PptxElementWriteContext): string | undefined };
-}[NativeElementKind];
-
-export class ElementWriters {
-  private readonly handlers: { [K in ElementKind]: ElementXml<K> } = {
-    shape: shapeXml,
-    image: imageXml,
-    table: tableXml,
-    group: groupXml,
-    custom: (el, ctx) => graphicFrameXml(el, ctx, ctx.graphicData(el)),
-  };
-  private readonly overrides = new Map<ElementKind, (el: SlideElement, ctx: PptxElementWriteContext) => string | undefined>();
-  constructor(writers: readonly PptxElementWriter[]) {
-    for (const writer of writers) {
-      if (this.overrides.has(writer.type)) throw new Error(`Duplicate element writer: ${writer.type}`);
-      // 種類と引数の対応は公開型で検査し、呼び出し時も同じ種類をキーにする。
-      this.overrides.set(writer.type, writer.write as (el: SlideElement, ctx: PptxElementWriteContext) => string | undefined);
-    }
-  }
-  write<K extends ElementKind>(type: K, el: ElementOf[K], ctx: SlideContext, path: (string | number)[]) {
-    const native = this.handlers[type],
-      writer = this.overrides.get(type);
-    if (!writer) return native(el, ctx, path);
-    let xml: string | undefined;
-    const standard = () => (xml ??= native(el, ctx, path));
-    const context = {
-      drawingId: ctx.drawingId(el.id),
-      standard,
-      imageRel: (id: string) => ctx.imageRel(id),
-      linkRel: (url: string) => ctx.linkRel(url),
-    };
-    const written = writingElement(el, () => writer(el, context));
-    if (written === undefined) return standard();
-    const error = xmlError(written, true);
-    if (!error) return written;
-    ctx.diagnostics.push({
-      severity: "warning",
-      code: "invalid-element-xml",
-      message: `Exported the standard XML of the element ${el.id} because its writer returned XML that is not well-formed: ${error}`,
-      path,
-    });
-    return standard();
-  }
-}
 function elementXml(el: SlideElement, ctx: SlideContext, path: (string | number)[]): string {
-  return ctx.writers.elements.write(el.type, el, ctx, path);
+  switch (el.type) {
+    case "shape":
+      return shapeXml(el, ctx, path);
+    case "image":
+      return imageXml(el, ctx);
+    case "table":
+      return tableXml(el, ctx, path);
+    case "group":
+      return groupXml(el, ctx, path);
+    case "custom":
+      return graphicFrameXml(el, ctx, ctx.graphicData(el));
+  }
 }
 function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]): string {
   const graphic = el.binding && ctx.writers.group(el, ctx);

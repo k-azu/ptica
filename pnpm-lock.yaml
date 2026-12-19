@@ -348,6 +348,9 @@ importers:
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
+      '@ptica/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       fflate:
         specifier: 0.8.3
         version: 0.8.3

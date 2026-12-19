@@ -111,7 +111,7 @@ it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非
 });
 
 it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, and drawing groups", async () => {
-  const { ElementWriters, SlideContext } = await import("./slide.ts");
+  const { SlideContext } = await import("./slide.ts");
   const { scopedGuid } = await import("./page-numbering.ts");
   const guidPattern = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/;
 
@@ -120,7 +120,6 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   const writers = {
     mediaTarget: () => "",
     diagnostics: [],
-    elements: new ElementWriters([]),
     frames: new GraphicFrameWriters(new PackageBuilder(), [], "en-US"),
     group: () => undefined,
   };

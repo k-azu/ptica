@@ -1,4 +1,4 @@
-import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/app-api";
+import type { CustomElement, Diagnostic } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData, Relationship } from "./package.ts";
@@ -31,13 +31,6 @@ export interface PptxGraphicFrameWriter {
   extension: string;
   dataVersion: number;
   write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData;
-}
-
-/** グループ拡張を直接出力する。未登録の版は通常の子図形へ展開する。 */
-export interface PptxGroupFrameWriter {
-  extension: string;
-  dataVersion: number;
-  write(group: Readonly<GroupElement>, context: PptxGraphicFrameContext): PptxGraphicData;
 }
 
 /**
@@ -115,7 +108,11 @@ export class GraphicFrameWriters {
     return `${part.directory}/${stem}${number}.${part.extension}`;
   }
 
-  context(element: { id: string }, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicFrameContext {
+  private context(
+    element: { id: string },
+    addRel: (type: string, target: string) => string,
+    diagnostics: Diagnostic[],
+  ): PptxGraphicFrameContext {
     return {
       relate: (type, part) =>
         addRel(

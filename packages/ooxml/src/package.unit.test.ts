@@ -21,7 +21,7 @@ it("sanitizes illegal XML 1.0 characters in core.xml title and rejects invalid c
   expect(() => corePropsXml({ created: new Date("not-a-date") })).toThrow(/Invalid created date/);
 });
 
-it("uses profile.extensions when options.extensions is omitted in writePptx", () => {
+it("converts a custom element with the toNative of the profile's extension model in writePptx", () => {
   const extensions = new ExtensionRegistry({
     elements: [
       {

@@ -14,11 +14,9 @@ export type {
   PptxGraphicFrameContext,
   PptxGraphicFrameWriter,
   PptxGraphicPart,
-  PptxGroupFrameWriter,
 } from "./graphic-frames.ts";
 export type { ImportOptions, ImportResult } from "./import/convert.ts";
 export { type ImportDiagnostic, type ImportSource, PptxImportError } from "./import/diagnostics.ts";
-export type { PptxElementReadContext, PptxElementReader } from "./import/element-readers.ts";
 export type {
   PptxDiagramBindingContext,
   PptxDiagramBindingReader,
@@ -30,7 +28,6 @@ export type {
 export type { ImportLabels } from "./import/labels.ts";
 export { DEFAULT_IMPORT_LIMITS, type ImportLimits } from "./import/limits.ts";
 export type { XmlNode as PptxXmlNode } from "./import/xml.ts";
-export type { PptxElementWriteContext, PptxElementWriter } from "./slide.ts";
 export type { DocumentProperties } from "./templates.ts";
 export function exportPptx(deck: Deck, options: ExportOptions = {}) {
   return writePptx(deck, options, basicExport);

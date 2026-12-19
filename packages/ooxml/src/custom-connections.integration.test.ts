@@ -12,8 +12,8 @@ import {
   createSlide,
   JsonValue,
 } from "@ptica/extension-office/model";
-import { exportPptxParts } from "@ptica/extension-office/pptx";
 import { describe, expect, it } from "vitest";
+import { writeParts } from "./export.ts";
 
 const card: CustomElement = {
   type: "custom",
@@ -34,7 +34,7 @@ function exportWith(toNative: NonNullable<CustomElementDefinition["toNative"]>) 
   deck.slides.push(createSlide("s", [card, createShape("r", "rect", createFrame(4000000, 1000000, 1000000, 1000000))]));
   const editor = new Editor(deck, { extensions });
   expect(editor.transact({ operations: addConnector(editor.deck, "line", "c", "r") }).ok).toBe(true);
-  const result = exportPptxParts(editor.deck, { extensions });
+  const result = writeParts(editor.deck, {}, { extensions });
   return { result, xml: result.data.get("ppt/slides/slide1.xml") as string };
 }
 

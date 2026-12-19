@@ -1,10 +1,12 @@
+import { officeExtension } from "@ptica/extension-office";
 import { Editor } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
+import { importPptx } from "@ptica/extension-office/pptx";
+import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
-import { BAR_CHART_ID, barChartExtension, barChartWriter } from "./index.ts";
+import { BAR_CHART_ID, barChartExtension } from "./index.ts";
 
 const frame = createFrame(500000, 700000, 4000000, 2800000);
 const input = {
@@ -22,7 +24,7 @@ function fixture() {
   deck.slides.push(createSlide("s", [el]));
   return { extensions, editor: new Editor(deck, { extensions }) };
 }
-it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存・PPTXのブックまで通す", () => {
+it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存・PPTXのブックまで通す", async () => {
   const { extensions, editor } = fixture();
   const initial = editor.deck;
   const moved = { ...frame, x: frame.x + 127000 };
@@ -36,8 +38,9 @@ it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存�
   expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(revised);
   const saved = loadDocument(saveDocument(revised, {})).deck;
-  const { data } = exportPptx(saved, { extensions, graphicFrameWriters: [barChartWriter] });
-  expect(data).toEqual(exportPptx(saved, { extensions, graphicFrameWriters: [barChartWriter] }).data);
+  const sdk = createSlideSdk(officeExtension, barChartExtension);
+  const { data } = await sdk.exportPptx(sdk.storeDocument(saved));
+  expect(data).toEqual((await sdk.exportPptx(sdk.storeDocument(saved))).data);
   expect(importPptx(data).deck.slides[0]!.elements[0]).toMatchObject({
     type: "custom",
     extension: "ptica.chart",
