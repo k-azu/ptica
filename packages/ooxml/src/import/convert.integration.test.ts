@@ -254,7 +254,7 @@ describe("入力枠の継承の規則", () => {
     expect(result.diagnostics).toContainEqual(
       expect.objectContaining({
         code: "duplicate-placeholder-source",
-        source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: "3" },
+        source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: second!.id },
       }),
     );
     const reimported = importPptx(exportPptx(result.deck).data);

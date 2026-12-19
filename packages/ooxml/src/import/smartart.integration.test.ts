@@ -75,9 +75,12 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
 });
 
 it("names the SmartArt frame on the slide part, not the last shape of its saved drawing", () => {
-  const { diagnostics } = importPptx(fixture());
+  const { deck, diagnostics } = importPptx(fixture());
   expect(diagnostics.filter((d) => d.code === "smartart-as-shapes")).toEqual([
-    expect.objectContaining({ source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: "1" }, count: 2 }),
+    expect.objectContaining({
+      source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: deck.slides[0]!.elements[0]!.id },
+      count: 2,
+    }),
   ]);
 });
 

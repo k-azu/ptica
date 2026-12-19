@@ -83,7 +83,7 @@ describe("ネイティブ表の取り込み", () => {
         expect.objectContaining({
           code: "unsupported-table-style",
           action: "approximated",
-          source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: "2" },
+          source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: table.id },
         }),
         expect.objectContaining({ code: "unsupported-table-border" }),
       ]),

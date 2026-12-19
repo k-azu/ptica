@@ -170,7 +170,6 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       connectorLinks = new Map<string, ConnectorLink>(),
       warnFor = new Map<string, Warn>();
     let hasNumber = false;
-    const n = (value: string | undefined, fallback = 0) => number(value, fallback, entry.part);
     slideStyles.resolveImage = (part, rid, warn) => {
       const rel = rid ? pkg.relationships(part).get(rid) : undefined;
       if (!rel || rel.external || rel.type !== `${NS.relationships}/image` || !pkg.archive.has(rel.target)) {
@@ -230,7 +229,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       }
       return assetId;
     };
-    const frameOf = (chain: XmlNode[]): Frame | undefined => {
+    const frameOf = (chain: XmlNode[], part: string): Frame | undefined => {
+      const n = (value: string | undefined, fallback = 0) => number(value, fallback, part);
       const transforms = chain
         .map((s) => a(p(s, s.name === "grpSp" ? "grpSpPr" : "spPr"), "xfrm") ?? p(s, "xfrm"))
         .filter((x): x is XmlNode => !!x);
@@ -278,6 +278,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (++elementCount > pkg.archive.limits.elements)
         throw new PptxImportError("limit-exceeded", "The number of output elements exceeds the limit.", part);
       const id = `element-${elementCount}`;
+      const n = (value: string | undefined, fallback = 0) => number(value, fallback, part);
       const nv = nodes(node).find((c) => c.namespace === NS.presentation && c.name.startsWith("nv"));
       const meta = p(nv, "cNvPr");
       if (meta?.attributes.id) drawingIds.set(id, meta.attributes.id);
@@ -285,10 +286,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       const warn = pkg.diagnostics.reporter({
         part,
         ...(!definition && slideStyles.slideNumber !== undefined ? { slideNumber: slideIndex + 1 } : {}),
-        ...(meta?.attributes.id ? { elementId: meta.attributes.id } : {}),
+        elementId: id,
       });
       warnFor.set(id, warn);
-      const styles = slideStyles.reportingTo(warn);
+      const styles = slideStyles.reportingTo(part, warn);
       const chain = inherit
         ? styles
             .chain(node)
@@ -302,7 +303,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         nodes(p(media, "extLst")).some((ext) => nodes(ext).some((c) => c.name === "media"))
       )
         warn("unsupported-media", "Imported a video or audio clip as its poster image.");
-      const resolved = frameOf(chain);
+      const resolved = frameOf(chain, part);
       if (!resolved) warn("missing-frame", "Used a temporary frame because the element position could not be resolved.", "missing");
       const original = resolved ?? createFrame(0, 0, 914400, 914400);
       // Group coordinates can exceed document limits before the transform maps them to slide EMUs.
@@ -747,7 +748,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       const common = {
         name: codePoints(p(xml, "cSld")?.attributes.name, 120) || (isMaster ? labels.masterName : labels.layoutName),
         background: slideStyles
-          .reportingTo(pkg.diagnostics.reporter({ part }))
+          .reportingTo(part, pkg.diagnostics.reporter({ part }))
           .background(xml, isMaster ? [xml] : [slideStyles.master, xml]),
         elements,
       };
@@ -856,6 +857,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       diagnostic.message,
       { part: part ?? pkg.presentationPart, ...(surface === "slides" && typeof index === "number" && { slideNumber: index + 1 }) },
       "approximated",
+      diagnostic.path,
     );
   }
   for (const diagnostic of validation) {
@@ -866,7 +868,37 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       diagnostic.message,
       { part, ...(index !== undefined ? { slideNumber: index + 1 } : {}) },
       "approximated",
+      diagnostic.path,
     );
   }
-  return { deck, images, diagnostics: pkg.diagnostics.items };
+  const locate = locator(deck, parts);
+  return { deck, images, diagnostics: pkg.diagnostics.items.map(locate) };
+}
+
+/**
+ * Locates diagnostics in the imported document: at the element that a diagnostic names, otherwise at the slide, master
+ * or layout of its part. A diagnostic that a document check made keeps its own path.
+ */
+function locator(deck: Deck, parts: Record<"masters" | "masterLayouts" | "slides", string[]>) {
+  const elements = new Map<string, (string | number)[]>();
+  const visit = (list: readonly SlideElement[], path: (string | number)[]) => {
+    for (const [i, el] of list.entries()) {
+      elements.set(el.id, [...path, i]);
+      if (el.type === "group") visit(el.children, [...path, i, "children"]);
+    }
+  };
+  const surfaces = new Map<string, (string | number)[]>();
+  for (const key of ["masters", "masterLayouts", "slides"] as const) {
+    for (const [i, part] of parts[key].entries()) surfaces.set(partKey(part), [key, i]);
+    deck[key]?.forEach((surface, i) => {
+      visit(surface.elements, [key, i, "elements"]);
+    });
+  }
+  return (diagnostic: ImportDiagnostic): ImportDiagnostic => {
+    if (diagnostic.path.length) return diagnostic;
+    const { elementId, ...source } = diagnostic.source;
+    const path = elementId === undefined ? undefined : elements.get(elementId);
+    // An element that the document does not keep, such as one of a skipped layout, is not named.
+    return path ? { ...diagnostic, path } : { ...diagnostic, path: surfaces.get(partKey(source.part)) ?? [], source };
+  };
 }

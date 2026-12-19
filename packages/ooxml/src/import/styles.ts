@@ -150,9 +150,9 @@ export class Styles {
     sourceParts.set(node, part);
     for (const c of nodes(node)) this.registerSource(c, part);
   }
-  /** Returns a copy that reports with warn, for the diagnostics of one element or part. */
-  reportingTo(warn: Warn): Styles {
-    return Object.assign(Object.create(Styles.prototype) as Styles, this, { warn });
+  /** Returns a copy for the content of part, such as one element of it, that names part in errors and reports with warn. */
+  reportingTo(part: string, warn: Warn): Styles {
+    return Object.assign(Object.create(Styles.prototype) as Styles, this, { part, warn });
   }
   image(part: string, rid: string | undefined): string | undefined {
     return this.resolveImage(part, rid, this.warn);
