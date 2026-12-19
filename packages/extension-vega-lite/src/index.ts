@@ -1,7 +1,7 @@
 import { type CustomElement, createFrame, type Frame, type JsonValue as Json, JsonValue, points } from "@ptica/core";
-import { ExtensionRegistry, locateElement } from "@ptica/core/app-api";
+import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
-import Type, { type TSchema } from "typebox";
+import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 import schema from "vega-lite/vega-lite-schema.json" with { type: "json" };
 
@@ -17,14 +17,13 @@ const VEGA_LITE_SIZING =
 /** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
 const VEGA_LITE_SIZE = { width: 480, height: 300 };
 export const VegaLiteData = Type.Object({ spec: Type.Record(Type.String(), JsonValue) }, { additionalProperties: false });
-export interface VegaLiteData {
-  spec: Record<string, Json>;
-}
+export type VegaLiteData = Static<typeof VegaLiteData>;
+const isVegaLiteData = (data: Json): data is VegaLiteData => checkValue(VegaLiteData, data);
 
 /** スキーマ評価は動的なコード生成を使わず、VSCodeのCSP内でも検証できる。 */
 export function validateVegaLite(data: Json): string[] {
-  if (!checkValue(VegaLiteData, data)) return ["Specify a Vega-Lite specification object."];
-  const spec = (data as unknown as VegaLiteData).spec;
+  if (!isVegaLiteData(data)) return ["Specify a Vega-Lite specification object."];
+  const spec = data.spec;
   if (!Value.Check(schema as unknown as TSchema, spec)) return ["The specification does not conform to the Vega-Lite 6 JSON Schema."];
   const errors: string[] = [];
   const visit = (value: Json, key = ""): void => {
@@ -52,7 +51,7 @@ export function validateVegaLite(data: Json): string[] {
   return [...new Set(errors)];
 }
 function assertData(data: VegaLiteData): void {
-  const errors = validateVegaLite(data as unknown as Json);
+  const errors = validateVegaLite(data);
   if (errors.length) throw new Error(errors.join(" / "));
 }
 export function createVegaLite(id: string, frame: Frame, spec: Record<string, Json>): CustomElement {
@@ -71,38 +70,35 @@ export function createVegaLite(id: string, frame: Frame, spec: Record<string, Js
     references: { assets: {}, elements: {} },
   };
 }
+const vegaLiteElement = defineCustomElement({
+  id: VEGA_LITE_ID,
+  version: 1,
+  schema: VegaLiteData,
+  validate: validateVegaLite,
+  create: {
+    description: `Vega-Lite chart. Supply { spec } using Vega-Lite 6 and embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
+    schema: VegaLiteData,
+    aspectRatio: VEGA_LITE_SIZE.width / VEGA_LITE_SIZE.height,
+    build: (input) => ({ data: input, name: "Vega-Lite chart", description: "Interactive chart" }),
+  },
+});
 export function createVegaLiteExtensions(): ExtensionRegistry {
-  const target = (deck: Parameters<ExtensionRegistry["command"]>[1], id: string) => {
-    const element = locateElement(deck, id)?.element;
-    if (element?.type !== "custom" || element.extension !== VEGA_LITE_ID || element.dataVersion !== 1)
-      throw new Error("Editable Vega-Lite chart not found.");
+  const target = (deck: Deck, id: string) => {
+    const element = findCustomElement(deck, id, vegaLiteElement);
+    if (!element) throw new Error("Editable Vega-Lite chart not found.");
     return element;
   };
   return new ExtensionRegistry({
-    elements: [
-      {
-        id: VEGA_LITE_ID,
-        version: 1,
-        schema: VegaLiteData,
-        validate: validateVegaLite,
-        create: {
-          description: `Vega-Lite chart. Supply { spec } using Vega-Lite 6 and embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
-          schema: VegaLiteData,
-          aspectRatio: VEGA_LITE_SIZE.width / VEGA_LITE_SIZE.height,
-          build: (input) => ({ data: input, name: "Vega-Lite chart", description: "Interactive chart" }),
-        },
-      },
-    ],
+    elements: [vegaLiteElement],
     commands: [
-      {
+      defineCommand({
         name: "vegaLite.insert",
         description: `Insert a Vega-Lite chart using a Vega-Lite 6 spec. Embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
         schema: Type.Object(
           { slideId: Type.String(), id: Type.String(), spec: Type.Record(Type.String(), JsonValue) },
           { additionalProperties: false },
         ),
-        execute(deck, input) {
-          const { slideId, id, spec } = input as { slideId: string; id: string; spec: VegaLiteData["spec"] };
+        execute(deck, { slideId, id, spec }) {
           const slide = deck.slides.find((slide) => slide.id === slideId);
           if (!slide) throw new Error("Target slide not found.");
           return [
@@ -119,49 +115,46 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
             },
           ];
         },
-      },
-      {
+      }),
+      defineCommand({
         name: "vegaLite.update",
         description: `Replace the Vega-Lite specification while preserving position and size. ${VEGA_LITE_SIZING}`,
         schema: Type.Object({ elementId: Type.String(), spec: Type.Record(Type.String(), JsonValue) }, { additionalProperties: false }),
-        execute(deck, input) {
-          const { elementId, spec } = input as { elementId: string; spec: VegaLiteData["spec"] };
+        execute(deck, { elementId, spec }) {
           target(deck, elementId);
           assertData({ spec });
           return [{ type: "setCustomData", elementId, dataVersion: 1, data: { spec } }];
         },
-      },
-      {
+      }),
+      defineCommand({
         name: "vegaLite.setData",
         description: "Replace top-level data.values, or the named entry in datasets when dataset is specified.",
         schema: Type.Object(
           { elementId: Type.String(), values: Type.Array(JsonValue), dataset: Type.Optional(Type.String()) },
           { additionalProperties: false },
         ),
-        execute(deck, input) {
-          const { elementId, values, dataset } = input as { elementId: string; values: Json[]; dataset?: string };
-          const spec = structuredClone((target(deck, elementId).data as unknown as VegaLiteData).spec);
+        execute(deck, { elementId, values, dataset }) {
+          const spec = structuredClone(target(deck, elementId).data.spec);
           if (dataset !== undefined) spec.datasets = { ...(spec.datasets as Record<string, Json> | undefined), [dataset]: values };
           else spec.data = { values };
           assertData({ spec });
           return [{ type: "setCustomData", elementId, dataVersion: 1, data: { spec } }];
         },
-      },
-      {
+      }),
+      defineCommand({
         name: "vegaLite.setParameter",
         description:
           "Save the initial value of a top-level named variable parameter. Selection parameters and expressions are unsupported here.",
         schema: Type.Object({ elementId: Type.String(), name: Type.String(), value: JsonValue }, { additionalProperties: false }),
-        execute(deck, input) {
-          const { elementId, name, value } = input as { elementId: string; name: string; value: Json };
-          const spec = structuredClone((target(deck, elementId).data as unknown as VegaLiteData).spec);
+        execute(deck, { elementId, name, value }) {
+          const spec = structuredClone(target(deck, elementId).data.spec);
           const parameter = (spec.params as Record<string, Json>[] | undefined)?.find((parameter) => parameter.name === name);
           if (!parameter || parameter.select || parameter.expr) throw new Error("No named variable parameter supports saving this value.");
           parameter.value = value;
           assertData({ spec });
           return [{ type: "setCustomData", elementId, dataVersion: 1, data: { spec } }];
         },
-      },
+      }),
     ],
   });
 }

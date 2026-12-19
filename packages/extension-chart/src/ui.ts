@@ -53,8 +53,7 @@ const chartUi: EditorUiExtension = {
       { id: "style", label: "スタイル" },
       { id: "data", label: "データ" },
     ],
-    properties(host, element, ui, tabs) {
-      const el = element as ChartElement;
+    properties(host, el: ChartElement, ui, tabs) {
       chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (chart) =>
         ui.edit(() => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
       );

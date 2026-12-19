@@ -1,6 +1,6 @@
 import { Editor, locateElement } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
-import { type CustomElement, createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, validateVegaLite } from "./index.ts";
@@ -42,9 +42,7 @@ it("人間とLLMが同じCommandで作成・更新し、Undoと文書保存で�
   expect(ed.transact({ operations: ed.command("vegaLite.setParameter", { elementId: "chart", name: "minimum", value: 30 }) }).ok).toBe(
     true,
   );
-  expect(
-    ((locateElement(ed.deck, "chart")!.element as CustomElement).data as { spec: { params: { value: number }[] } }).spec.params[0]!.value,
-  ).toBe(30);
+  expect(locateElement(ed.deck, "chart")!.element).toMatchObject({ data: { spec: { params: [{ name: "minimum", value: 30 }] } } });
   expect(ed.undo()?.ok).toBe(true);
   expect(ed.deck).toEqual(inserted);
   expect(ed.undo()?.ok).toBe(true);

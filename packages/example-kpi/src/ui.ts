@@ -1,3 +1,4 @@
+import type { CustomElement } from "@ptica/core";
 import { type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { KPI_ID, type KpiData } from "./index.ts";
 
@@ -7,8 +8,8 @@ export const kpiUi: EditorUiExtension = {
   label: "KPIカード",
   customElement: {
     version: 1,
-    properties(host, element, { canvas }) {
-      const data = element.data as KpiData;
+    properties(host, element: CustomElement<KpiData>, { canvas }) {
+      const { data } = element;
       // 書式パネルの他の節と同じ見た目にするため、共通の PropertyFields で節と欄を作る。
       const fields = new PropertyFields(host, "KPI");
       for (const [key, label] of [

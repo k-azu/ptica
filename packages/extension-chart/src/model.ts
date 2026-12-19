@@ -1,5 +1,5 @@
 import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
-import type { ExtensionOptions } from "@ptica/core/app-api";
+import { defineCustomElement, type ExtensionOptions } from "@ptica/core/app-api";
 import { ChartData, chartDataErrors, chartFromTsv as parseTsv } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
@@ -10,26 +10,20 @@ export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 
 export const chartModel: ExtensionOptions = {
   elements: [
-    {
+    defineCustomElement({
       id: CHART_ID,
       version: 1,
       frameConstraint: "axisAligned",
       schema: ChartData,
-      validate: (data) => chartDataErrors(data as ChartData),
+      validate: chartDataErrors,
       create: {
         description: "Native chart with editable series, axes, and labels in PowerPoint",
         schema: ChartData,
         aspectRatio: 1.6,
-        build(input) {
-          const chart = input as ChartData;
-          return { name: chart.title || "グラフ", data: chart };
-        },
+        build: (chart) => ({ name: chart.title || "グラフ", data: chart }),
       },
-      summarize(data) {
-        const chart = data as ChartData;
-        return { kind: chart.kind, title: chart.title, categories: chart.categories.length, series: chart.series.length };
-      },
-    },
+      summarize: (chart) => ({ kind: chart.kind, title: chart.title, categories: chart.categories.length, series: chart.series.length }),
+    }),
   ],
 };
 
@@ -39,7 +33,7 @@ export function isChartElement(el: CustomElement | { type: "shape" | "table" | "
     el.extension === CHART_ID &&
     el.dataVersion === 1 &&
     Value.Check(ChartData, el.data) &&
-    chartDataErrors(el.data as ChartData).length === 0
+    chartDataErrors(el.data).length === 0
   );
 }
 

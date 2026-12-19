@@ -1,4 +1,4 @@
-import type { CustomElement, JsonValue } from "@ptica/core";
+import type { CustomElement } from "@ptica/core";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
 import { encodePng } from "@ptica/renderer/adapter";
 import { loader, logger, parse, View } from "vega";
@@ -10,6 +10,7 @@ import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
 
 type Theme = NonNullable<CustomRenderContext["theme"]>;
+type VegaLiteElement = CustomElement<VegaLiteData>;
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 /** baseにoverを重ねる。仕様に書かれた値をテーマの既定より優先する。 */
 function merge(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
@@ -37,10 +38,10 @@ export function themeConfig(theme: Theme | undefined): Record<string, unknown> {
     legend: { labelFont: body, titleFont: body, labelColor: text, titleColor: text },
   };
 }
-function runtime(element: CustomElement, interactive: boolean, theme?: Theme) {
+function runtime(element: VegaLiteElement, interactive: boolean, theme?: Theme) {
   const errors = validateVegaLite(element.data);
   if (errors.length) throw new Error(errors.join(" / "));
-  const spec = structuredClone((element.data as unknown as VegaLiteData).spec);
+  const spec = structuredClone(element.data.spec);
   const config = merge(themeConfig(theme), isObject(spec.config) ? (spec.config as Record<string, unknown>) : {});
   if (Object.keys(config).length) spec.config = config as unknown as NonNullable<typeof spec.config>;
   let warnings: string[] = [];
@@ -99,15 +100,15 @@ function runtime(element: CustomElement, interactive: boolean, theme?: Theme) {
  * 使うフォントの読み込みを始め、読み込み中のフォントがなくなるまで待つ。
  * ブラウザはフォントを文字の描画時に初めて読み込むため、描く前にstatusを見るだけでは測り直しの機会を逃す。
  */
-async function loadFonts(document: Document, element: CustomElement, theme: Theme | undefined): Promise<void> {
+async function loadFonts(document: Document, element: VegaLiteElement, theme: Theme | undefined): Promise<void> {
   const fonts = document.fonts as FontFaceSet | undefined;
   if (!fonts) return;
-  const spec = (element.data as unknown as VegaLiteData).spec;
+  const spec = element.data.spec;
   if (typeof fonts.load === "function")
     await Promise.all(usedFonts(spec, theme).map((name) => fonts.load(`16px "${name.replaceAll('"', '\\"')}"`).catch(() => [])));
   await fonts.ready;
 }
-function createView(element: CustomElement, container?: HTMLElement, bindings?: HTMLElement, interactive = false, theme?: Theme) {
+function createView(element: VegaLiteElement, container?: HTMLElement, bindings?: HTMLElement, interactive = false, theme?: Theme) {
   const { parsed, dataLoader, warnings, composite } = runtime(element, interactive, theme);
   const view = new View(parsed, { renderer: "svg", expr: expressionInterpreter, loader: dataLoader, logLevel: 1 });
   if (container) view.initialize(container, bindings).hover();
@@ -116,10 +117,10 @@ function createView(element: CustomElement, container?: HTMLElement, bindings?: 
 /** How long the frame size of a chart stays unchanged before the chart is drawn again for it. */
 const RESIZE_SETTLE_MS = 150;
 /** 要素枠（CSS px）に対する図の配置。編集画面と静止画像で同じ計算を使う。 */
-const placement = (element: CustomElement, size: { width: number; height: number }) =>
+const placement = (element: VegaLiteElement, size: { width: number; height: number }) =>
   fitPlacement(element.frame.cx / 9525, element.frame.cy / 9525, size.width, size.height);
 
-export const vegaLiteRenderer: CustomRenderer = {
+export const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
   id: VEGA_LITE_ID,
   version: 1,
   interactive: true,
@@ -230,7 +231,7 @@ export const vegaLiteRenderer: CustomRenderer = {
       clearTimeout(settle);
       settle = waiting = undefined;
     };
-    const update = (next: CustomElement, ctx: CustomRenderContext) => {
+    const update = (next: VegaLiteElement, ctx: CustomRenderContext) => {
       current = next;
       latest = ctx;
       layout(next.frame, shown);
@@ -273,7 +274,7 @@ export const vegaLiteRenderer: CustomRenderer = {
         if (!disposed) redraw(current);
       }, RESIZE_SETTLE_MS);
     };
-    const redraw = (next: CustomElement) => {
+    const redraw = (next: VegaLiteElement) => {
       const token = ++generation;
       failed = undefined;
       requested = { key: JSON.stringify([latest.interactive, latest.theme]), dataKey, cx: next.frame.cx, cy: next.frame.cy };
@@ -303,7 +304,7 @@ export const vegaLiteRenderer: CustomRenderer = {
       latest.reportError(error);
     };
     /** Draw the chart off screen, and replace the drawing on screen once it is done. */
-    const draw = async (next: CustomElement, token: number, drawing: Drawing) => {
+    const draw = async (next: VegaLiteElement, token: number, drawing: Drawing) => {
       const ctx = latest;
       const target = ctx.document.createElement("div");
       target.style.transformOrigin = "0 0";
@@ -393,7 +394,7 @@ export const vegaLiteRenderer: CustomRenderer = {
         if (!active || disposed || requested || shown?.dataKey !== dataKey) throw new Error("Chart is not visible.");
         await active.runAsync();
         if (disposed || generation !== token || view !== active) throw new Error("The chart changed while reading its state.");
-        return captureVegaLiteData(current.data as unknown as VegaLiteData, active) as unknown as JsonValue;
+        return captureVegaLiteData(current.data, active);
       },
       dispose() {
         disposed = true;

@@ -338,7 +338,14 @@
     "propertyIcon"
   ],
   "@ptica/example-kpi": ["KPI_ID", "KpiData", "createKpi", "createKpiExtensions", "kpiExtension", "kpiJsonExporter"],
-  "@ptica/example-text-card": ["TEXT_CARD_ID", "createTextCard", "createTextCardExtensions", "textCardExtension", "textCardRects"],
+  "@ptica/example-text-card": [
+    "TEXT_CARD_ID",
+    "TextCardData",
+    "createTextCard",
+    "createTextCardExtensions",
+    "textCardExtension",
+    "textCardRects"
+  ],
   "@ptica/extension-bar-chart": ["BAR_CHART_ID", "BarChartData", "barChartExtension", "barChartReader", "barChartWriter"],
   "@ptica/extension-chart": [
     "CHART_ID",

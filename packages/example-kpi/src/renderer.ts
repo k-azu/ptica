@@ -1,8 +1,8 @@
-import { type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
+import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
 import { KPI_ID, type KpiData } from "./index.ts";
 
 // 描画は参考実装（editor-ui）に依存しない。自作UIのホストもこの入口だけで使える。
-export const kpiRenderer: CustomRenderer = {
+export const kpiRenderer: CustomRenderer<KpiData> = {
   id: KPI_ID,
   version: 1,
   create(element, context) {
@@ -10,8 +10,7 @@ export const kpiRenderer: CustomRenderer = {
     const title = context.document.createElement("div"),
       value = context.document.createElement("div");
     node.append(title, value);
-    const update: ReturnType<CustomRenderer["create"]>["update"] = (el, ctx) => {
-      const data = el.data as KpiData;
+    const update: CustomRenderInstance<KpiData>["update"] = ({ data }, ctx) => {
       Object.assign(node.style, {
         width: "100%",
         height: "100%",

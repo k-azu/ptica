@@ -10,7 +10,7 @@ import {
   chartSeriesLabels,
   formatChartNumber,
 } from "@ptica/drawingml/chart";
-import { type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
+import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
 import { cssColor, cssFontFamily } from "@ptica/renderer/adapter";
 import { bubbleTexture } from "./bubble-shading.ts";
 import { CHART_ID, type ChartElement, isChartElement } from "./model.ts";
@@ -954,15 +954,15 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
   return svg;
 }
 
-const chartRenderer: CustomRenderer = {
+const chartRenderer: CustomRenderer<ChartData> = {
   id: CHART_ID,
   version: 1,
   create(element, context) {
     const host = context.document.createElement("div");
     Object.assign(host.style, { width: "100%", height: "100%" });
-    const update: ReturnType<CustomRenderer["create"]>["update"] = (next, ctx) => {
+    const update: CustomRenderInstance<ChartData>["update"] = (next, ctx) => {
       if (!isChartElement(next)) throw new Error("Invalid chart data.");
-      host.replaceChildren(renderChart(next, ctx.document, ctx.theme ?? ctx.deck.theme));
+      host.replaceChildren(renderChart(next, ctx.document, ctx.theme));
     };
     update(element, context);
     return { element: host, update, dispose: () => host.remove() };

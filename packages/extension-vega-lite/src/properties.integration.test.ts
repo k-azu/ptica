@@ -6,9 +6,11 @@ import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateEle
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID } from "./index.ts";
-import { vegaLiteProperties } from "./properties.ts";
+import { vegaLiteUi } from "./ui.ts";
 
 let canvas: SlideCanvas;
+/** The format panel of Vega-Lite charts, as StandardEditor calls it for any custom element of the extension. */
+const panel = vegaLiteUi.customElement!;
 let dispose: (() => void) | undefined;
 /** The editing context that StandardEditor gives the properties of a UI extension. */
 const uiOf = (canvas: SlideCanvas): EditorUiContext => ({
@@ -43,7 +45,7 @@ function setup(captureData: () => Promise<JsonValue> = async () => ({ spec: samp
     ]),
   });
   canvas.select([element.id]);
-  dispose = vegaLiteProperties(host, element, uiOf(canvas), { chart: host, data: host });
+  dispose = panel.properties(host, element, uiOf(canvas), { chart: host, data: host });
   const button = (name: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === name)!;
   return {
     host,
@@ -151,7 +153,7 @@ it("builds the panel again without writing out an unchanged specification", () =
   const build = () => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = vegaLiteProperties(host, element, uiOf(canvas), { chart: host, data: host });
+    const close = panel.properties(host, element, uiOf(canvas), { chart: host, data: host });
     close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
@@ -160,9 +162,10 @@ it("builds the panel again without writing out an unchanged specification", () =
   // The panel is built again after each edit. The frozen specification of the Editor is written out once.
   const stringify = vi.spyOn(JSON, "stringify");
   expect(build()).toBe(text);
-  expect(stringify.mock.calls.some(([value]) => value === (element.type === "custom" && (element.data as { spec: unknown }).spec))).toBe(
-    false,
-  );
+  const { data } = element;
+  const spec = data && typeof data === "object" && !Array.isArray(data) ? data.spec : undefined;
+  expect(spec).toBeDefined();
+  expect(stringify.mock.calls.some(([value]) => value === spec)).toBe(false);
   stringify.mockRestore();
 });
 
@@ -173,7 +176,7 @@ it("shows the current specification when it is not frozen all the way down or is
   const build = (spec: unknown) => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = vegaLiteProperties(host, { ...element, data: { spec } } as typeof element, uiOf(canvas), { chart: host, data: host });
+    const close = panel.properties(host, { ...element, data: { spec } } as typeof element, uiOf(canvas), { chart: host, data: host });
     close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };

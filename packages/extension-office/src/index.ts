@@ -1,6 +1,6 @@
-import { ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/app-api";
+import { defineCommand, ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
-import Type, { type Static } from "typebox";
+import Type from "typebox";
 import { validateDeck } from "./app-api.ts";
 import { geometryOptions, geometryProperties, officeFill, resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { officeExport, officeImport } from "./pptx-profile.ts";
@@ -19,29 +19,27 @@ function officeModel(form: "stored" | "drawing") {
     officeExport.extensions!,
     new ExtensionRegistry({
       commands: [
-        {
+        defineCommand({
           name: "office.setGeometry",
           description: "Set a shape outline or an image crop shape.",
           schema: geometryInput,
-          execute(deck, input) {
-            const { elementId, shape } = input as Static<typeof geometryInput>;
+          execute(deck, { elementId, shape }) {
             const el = locateElement(deck, elementId)?.element;
             if (el?.type !== "shape" && el?.type !== "image") throw new Error("Specify a shape or image.");
             return [{ type: "setElementProps", elementId, props: geometryProperties(el, shape, form) }];
           },
-        },
-        {
+        }),
+        defineCommand({
           name: "office.setFill",
           description: "Set an Office fill on a shape, table cell, or slide background.",
           schema: fillInput,
-          execute(deck, input) {
-            const { target, fill: paint } = input as Static<typeof fillInput>,
-              fill = form === "stored" ? officeFill(paint) : paint;
+          execute(deck, { target, fill: paint }) {
+            const fill = form === "stored" ? officeFill(paint) : paint;
             if ("slideId" in target) return [{ type: "setSlideProps", slideId: target.slideId, props: { background: fill } }];
             if ("cellId" in target) return setTableCellProps(deck, target.elementId, target.cellId, { fill });
             return [{ type: "setElementProps", elementId: target.elementId, props: { fill } }];
           },
-        },
+        }),
       ],
     }),
   );

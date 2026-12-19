@@ -12,16 +12,18 @@ import {
   type Rect,
   setPlainText,
 } from "@ptica/core";
-import { ExtensionRegistry, locateElement } from "@ptica/core/app-api";
-import Type from "typebox";
+import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import Type, { type Static } from "typebox";
 
 export const TEXT_CARD_ID = "example:text-card";
 /** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
 const TEXT_CARD_SIZE = { width: 320, height: 180 };
 const Data = Type.Object({ color: Type.String({ pattern: "^[0-9A-F]{6}$" }) }, { additionalProperties: false });
+/** The data of a text card: its background color as six uppercase hexadecimal digits. */
+export type TextCardData = Static<typeof Data>;
 
 /** WebとPPTXは同じ枠を使う。座標は独自要素の左上からのEMU。 */
-export function textCardRects(element: CustomElement): Record<string, Rect> {
+export function textCardRects(element: Pick<CustomElement, "frame">): Record<string, Rect> {
   const inset = Math.min(points(12), element.frame.cx / 4, element.frame.cy / 4);
   const titleHeight = Math.max(0, Math.round(element.frame.cy / 3 - inset));
   return {
@@ -34,7 +36,7 @@ export function textCardRects(element: CustomElement): Record<string, Rect> {
     },
   };
 }
-export function createTextCard(id: string, frame: Frame, title = "見出し", body = "本文"): CustomElement {
+export function createTextCard(id: string, frame: Frame, title = "見出し", body = "本文"): CustomElement<TextCardData> {
   const text = (value: string, size: number) =>
     createTextBody(
       value
@@ -55,52 +57,48 @@ export function createTextCard(id: string, frame: Frame, title = "見出し", bo
     textSlots: { title: text(title, 2400), body: text(body, 1800) },
   };
 }
+const textCardElement = defineCustomElement({
+  id: TEXT_CARD_ID,
+  version: 1,
+  schema: Data,
+  create: {
+    description: "Card with directly editable title and body. Supply { title, body }.",
+    schema: Type.Object({ title: Type.String(), body: Type.String() }, { additionalProperties: false }),
+    aspectRatio: TEXT_CARD_SIZE.width / TEXT_CARD_SIZE.height,
+    build({ title, body }, { frame }) {
+      const { data, name, description, textSlots, references } = createTextCard("card", frame, title, body);
+      return { data, name, description, references, ...(textSlots ? { textSlots } : {}) };
+    },
+  },
+  toNative(element, { allocateId }) {
+    const frame = element.frame;
+    const rects = textCardRects(element);
+    const children = [
+      createShape(
+        allocateId(`${element.id}.background`),
+        "rect",
+        { ...frame, rot: 0, flipH: false, flipV: false },
+        { fill: { kind: "solid", color: { kind: "rgb", value: element.data.color } } },
+      ),
+    ];
+    for (const [name, body] of Object.entries(element.textSlots ?? {})) {
+      const rect = rects[name];
+      if (!rect) throw new Error(`Unsupported text slot: ${name}`);
+      children.push(
+        createTextBox(allocateId(`${element.id}.${name}`), createFrame(frame.x + rect.x, frame.y + rect.y, rect.cx, rect.cy), body),
+      );
+    }
+    const group = createGroup(element.id, children);
+    group.frame = { ...frame };
+    group.name = element.name;
+    return [group];
+  },
+});
 export function createTextCardExtensions(): ExtensionRegistry {
   return new ExtensionRegistry({
-    elements: [
-      {
-        id: TEXT_CARD_ID,
-        version: 1,
-        schema: Data,
-        create: {
-          description: "Card with directly editable title and body. Supply { title, body }.",
-          schema: Type.Object({ title: Type.String(), body: Type.String() }, { additionalProperties: false }),
-          aspectRatio: TEXT_CARD_SIZE.width / TEXT_CARD_SIZE.height,
-          build(input, { frame }) {
-            const { title, body } = input as { title: string; body: string };
-            const { data, name, description, textSlots, references } = createTextCard("card", frame, title, body);
-            return { data, name, description, references, ...(textSlots ? { textSlots } : {}) };
-          },
-        },
-        toNative(element, { allocateId }) {
-          const frame = element.frame;
-          const rects = textCardRects(element);
-          const children = [
-            createShape(
-              allocateId(`${element.id}.background`),
-              "rect",
-              { ...frame, rot: 0, flipH: false, flipV: false },
-              {
-                fill: { kind: "solid", color: { kind: "rgb", value: (element.data as { color: string }).color } },
-              },
-            ),
-          ];
-          for (const [name, body] of Object.entries(element.textSlots ?? {})) {
-            const rect = rects[name];
-            if (!rect) throw new Error(`Unsupported text slot: ${name}`);
-            children.push(
-              createTextBox(allocateId(`${element.id}.${name}`), createFrame(frame.x + rect.x, frame.y + rect.y, rect.cx, rect.cy), body),
-            );
-          }
-          const group = createGroup(element.id, children);
-          group.frame = { ...frame };
-          group.name = element.name;
-          return [group];
-        },
-      },
-    ],
+    elements: [textCardElement],
     commands: [
-      {
+      defineCommand({
         name: "example.textCard.insert",
         description: "Add a card with directly editable title and body.",
         schema: Type.Object(
@@ -108,8 +106,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
           { additionalProperties: false },
         ),
         execute(deck, input) {
-          const args = input as { slideId: string; id: string; title: string; body: string };
-          const slide = deck.slides.find((slide) => slide.id === args.slideId);
+          const slide = deck.slides.find((slide) => slide.id === input.slideId);
           if (!slide) throw new Error("Target slide not found.");
           return [
             {
@@ -118,26 +115,24 @@ export function createTextCardExtensions(): ExtensionRegistry {
               parentId: null,
               index: slide.elements.length,
               element: createTextCard(
-                args.id,
+                input.id,
                 createFrame(points(80), points(80), points(TEXT_CARD_SIZE.width), points(TEXT_CARD_SIZE.height)),
-                args.title,
-                args.body,
+                input.title,
+                input.body,
               ),
             },
           ];
         },
-      },
-      {
+      }),
+      defineCommand({
         name: "example.textCard.title",
         description: "Update the card title using the shared text operations.",
         schema: Type.Object({ elementId: Type.String(), text: Type.String() }, { additionalProperties: false }),
-        execute(deck, input) {
-          const { elementId, text } = input as { elementId: string; text: string };
-          const element = locateElement(deck, elementId)?.element;
-          if (element?.type !== "custom" || element.extension !== TEXT_CARD_ID) throw new Error("Text card not found.");
+        execute(deck, { elementId, text }) {
+          if (!findCustomElement(deck, elementId, textCardElement)) throw new Error("Text card not found.");
           return setPlainText(deck, elementId, text, undefined, "title");
         },
-      },
+      }),
     ],
   });
 }

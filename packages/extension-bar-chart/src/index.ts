@@ -1,4 +1,4 @@
-import { type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
+import { defineCommand, defineCustomElement, type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
 import Type from "typebox";
 import { BAR_CHART_ID, BarChartData, barChartData, barChartErrors, inputSchema, value } from "./model.ts";
 import { barChartReader, barChartWriter, editValues } from "./pptx.ts";
@@ -8,33 +8,29 @@ export { barChartReader, barChartWriter } from "./pptx.ts";
 
 const barChartModel: ExtensionOptions = {
   elements: [
-    {
+    defineCustomElement({
       id: BAR_CHART_ID,
       version: 1,
       schema: BarChartData,
       // Export writes the values back into the original workbook, so its preconditions are part of validation.
-      validate: (data) => barChartErrors(data as BarChartData),
+      validate: barChartErrors,
       create: {
         description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
         schema: inputSchema,
         aspectRatio: 1.6,
-        build(input) {
-          const data = input as BarChartData;
-          return { name: data.title || "棒グラフ", data };
-        },
+        build: (data) => ({ name: data.title || "棒グラフ", data }),
       },
-    },
+    }),
   ],
   commands: [
-    {
+    defineCommand({
       name: "barChart.setValues",
       description: "Set bar chart values in category order.",
       schema: Type.Object(
         { elementId: Type.String(), values: Type.Array(value, { minItems: 1, maxItems: 100 }) },
         { additionalProperties: false },
       ),
-      execute(deck, input) {
-        const { elementId, values } = input as { elementId: string; values: number[] };
+      execute(deck, { elementId, values }) {
         const el = locateElement(deck, elementId)?.element;
         if (el?.type !== "custom") throw new Error("Editable bar chart not found.");
         const data = barChartData(el);
@@ -48,7 +44,7 @@ const barChartModel: ExtensionOptions = {
           },
         ];
       },
-    },
+    }),
   ],
 };
 

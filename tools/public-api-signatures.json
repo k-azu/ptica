@@ -479,11 +479,12 @@
     "export declare const kpiJsonExporter: DocumentExporter"
   ],
   "@ptica/example-text-card": [
-    "export declare function createTextCard(id: string, frame: Frame, title?: string, body?: string): CustomElement",
+    "export declare function createTextCard(id: string, frame: Frame, title?: string, body?: string): CustomElement<TextCardData>",
     "export declare function createTextCardExtensions(): ExtensionRegistry",
     "export declare const TEXT_CARD_ID = \"example: text-card\"",
+    "export type TextCardData = Static<typeof Data>",
     "export declare const textCardExtension: { id: string; model: ExtensionRegistry }",
-    "export declare function textCardRects(element: CustomElement): Record<string, Rect>"
+    "export declare function textCardRects(element: Pick<CustomElement, \"frame\">): Record<string, Rect>"
   ],
   "@ptica/extension-bar-chart": [
     "export declare const BAR_CHART_ID = \"ptica: bar-chart\"",
@@ -535,7 +536,7 @@
     "export declare function validateVegaLite(data: Json): string[]",
     "export declare const VEGA_LITE_ID = \"ptica: vega-lite\"",
     "export declare const VEGA_LITE_RENDER_REVISION = \"vega-lite-6.5.0-ptica-runtime-6.4.0-interpreter-2.3.2-voronoi-1.1.4-png2-v2-theme1-fit1\"",
-    "export declare const VegaLiteData: TypeBox schema 1f1d5acb1b83 export interface VegaLiteData { spec: Record<string, Json> }",
+    "export declare const VegaLiteData: TypeBox schema 1f1d5acb1b83 export type VegaLiteData = Static<typeof VegaLiteData>",
     "export declare const vegaLiteExtension: { id: string; model: ExtensionRegistry }"
   ],
   "@ptica/host-tools": [
@@ -1111,13 +1112,13 @@
   ],
   "@ptica/example-kpi/renderer": [
     "export declare const createKpiRenderers: ()=> CustomRendererRegistry",
-    "export declare const kpiRenderer: CustomRenderer"
+    "export declare const kpiRenderer: CustomRenderer<KpiData>"
   ],
   "@ptica/example-kpi/ui": ["export declare const kpiUi: EditorUiExtension"],
   "@ptica/example-text-card/renderer": ["export declare function createTextCardRenderers(): CustomRendererRegistry"],
   "@ptica/example-text-card/ui": ["export declare const textCardPlugin: CanvasPlugin"],
   "@ptica/extension-bar-chart/renderer": [
-    "export declare const barChartRenderer: CustomRenderer",
+    "export declare const barChartRenderer: CustomRenderer<BarChartData>",
     "export declare const createBarChartRenderers: ()=> CustomRendererRegistry"
   ],
   "@ptica/extension-bar-chart/ui": ["export declare const barChartUi: EditorUiExtension"],
@@ -1753,7 +1754,7 @@
   "@ptica/extension-vega-lite/renderer": [
     "export declare const createVegaLiteRenderers: ()=> CustomRendererRegistry",
     "export declare function themeConfig(theme: Theme | undefined): Record<string, unknown>",
-    "export declare const vegaLiteRenderer: CustomRenderer"
+    "export declare const vegaLiteRenderer: CustomRenderer<VegaLiteData>"
   ],
   "@ptica/ooxml/chart": [
     "export declare const CHART_CONTENT_TYPE = \"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"",

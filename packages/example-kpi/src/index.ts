@@ -8,11 +8,9 @@ import {
   createTextBox,
   createTextRun,
   type Frame,
-  type JsonValue,
-  type Operation,
   points,
 } from "@ptica/core";
-import { customElements, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
+import { customElements, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
 import type { DocumentExporter } from "@ptica/ooxml";
 import { strToU8 } from "fflate";
 import Type, { type Static } from "typebox";
@@ -45,62 +43,58 @@ export function createKpi(id: string, frame: Frame, data: KpiData): CustomElemen
     references: { assets: {}, elements: {} },
   };
 }
+const LegacyKpiData = Type.Object(
+  { title: Type.String(), amount: Type.Number(), unit: Type.String(), color: Type.String() },
+  { additionalProperties: false },
+);
+const kpiElement = defineCustomElement({
+  id: KPI_ID,
+  version: 1,
+  schema: KpiData,
+  create: {
+    description: "KPI card with { title, value, unit, color }. Use six uppercase hexadecimal digits for color.",
+    schema: KpiData,
+    aspectRatio: KPI_SIZE.width / KPI_SIZE.height,
+    build: (input) => ({ data: input, name: input.title, description: "KPI card" }),
+  },
+  migrate(data, from) {
+    if (from !== 0 || !Value.Check(LegacyKpiData, data)) throw new Error("Invalid legacy KPI data.");
+    return { title: data.title, value: data.amount, unit: data.unit, color: data.color };
+  },
+  toNative(element, { allocateId }) {
+    const { data, frame: f } = element;
+    const background = createShape(
+      allocateId(`${element.id}.background`),
+      "rect",
+      { ...f, rot: 0, flipH: false, flipV: false },
+      { fill: { kind: "solid", color: { kind: "rgb", value: data.color } } },
+    );
+    const text = createTextBox(
+      allocateId(`${element.id}.text`),
+      createFrame(f.x, f.y, f.cx, f.cy),
+      createTextBody(
+        [
+          createParagraph([createTextRun(data.title, { size: 1800 })]),
+          createParagraph([createTextRun(`${data.value} ${data.unit}`, { size: 3200, bold: true })]),
+        ],
+        { insets: { left: points(12), right: points(12), top: points(10), bottom: points(10) } },
+      ),
+    );
+    const group = createGroup(element.id, [background, text]);
+    group.frame = { ...f };
+    group.name = element.name;
+    return [group];
+  },
+});
 export function createKpiExtensions(): ExtensionRegistry {
   return new ExtensionRegistry({
-    elements: [
-      {
-        id: KPI_ID,
-        version: 1,
-        schema: KpiData,
-        create: {
-          description: "KPI card with { title, value, unit, color }. Use six uppercase hexadecimal digits for color.",
-          schema: KpiData,
-          aspectRatio: KPI_SIZE.width / KPI_SIZE.height,
-          build: (input) => ({ data: input, name: (input as KpiData).title, description: "KPI card" }),
-        },
-        migrate: (data, from) => {
-          const old = Type.Object(
-            { title: Type.String(), amount: Type.Number(), unit: Type.String(), color: Type.String() },
-            { additionalProperties: false },
-          );
-          if (from !== 0 || !Value.Check(old, data)) throw new Error("Invalid legacy KPI data.");
-          const source = data as { title: string; amount: number; unit: string; color: string };
-          return { title: source.title, value: source.amount, unit: source.unit, color: source.color };
-        },
-        toNative: (element, { allocateId }) => {
-          const data = element.data as KpiData;
-          const f = element.frame;
-          const background = createShape(
-            allocateId(`${element.id}.background`),
-            "rect",
-            { ...f, rot: 0, flipH: false, flipV: false },
-            { fill: { kind: "solid", color: { kind: "rgb", value: data.color } } },
-          );
-          const text = createTextBox(
-            allocateId(`${element.id}.text`),
-            createFrame(f.x, f.y, f.cx, f.cy),
-            createTextBody(
-              [
-                createParagraph([createTextRun(data.title, { size: 1800 })]),
-                createParagraph([createTextRun(`${data.value} ${data.unit}`, { size: 3200, bold: true })]),
-              ],
-              { insets: { left: points(12), right: points(12), top: points(10), bottom: points(10) } },
-            ),
-          );
-          const group = createGroup(element.id, [background, text]);
-          group.frame = { ...f };
-          group.name = element.name;
-          return [group];
-        },
-      },
-    ],
+    elements: [kpiElement],
     commands: [
-      {
+      defineCommand({
         name: "example.kpi.insert",
         description: "Insert a KPI card.",
         schema: Type.Object({ slideId: Type.String(), id: Type.String(), data: KpiData }, { additionalProperties: false }),
-        execute: (deck, input) => {
-          const { slideId, id, data } = input as { slideId: string; id: string; data: KpiData };
+        execute(deck, { slideId, id, data }) {
           const slide = deck.slides.find((s) => s.id === slideId);
           if (!slide) throw new Error("Target slide not found.");
           return [
@@ -113,18 +107,16 @@ export function createKpiExtensions(): ExtensionRegistry {
             },
           ];
         },
-      },
-      {
+      }),
+      defineCommand({
         name: "example.kpi.update",
         description: "Change the value, title, unit, or color of a KPI card.",
         schema: Type.Object({ elementId: Type.String(), data: KpiData }, { additionalProperties: false }),
-        execute: (deck, input) => {
-          const { elementId, data } = input as { elementId: string; data: JsonValue };
-          const el = locateElement(deck, elementId)?.element;
-          if (el?.type !== "custom" || el.extension !== KPI_ID || el.dataVersion !== 1) throw new Error("Editable KPI card not found.");
-          return [{ type: "setCustomData", elementId, dataVersion: 1, data }] satisfies Operation[];
+        execute(deck, { elementId, data }) {
+          if (!findCustomElement(deck, elementId, kpiElement)) throw new Error("Editable KPI card not found.");
+          return [{ type: "setCustomData", elementId, dataVersion: 1, data }];
         },
-      },
+      }),
     ],
   });
 }
