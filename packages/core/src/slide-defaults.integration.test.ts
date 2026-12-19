@@ -22,7 +22,7 @@ it("新規文書は標準マスター・6レイアウト・既定を持ち、通
   expect(deck.defaultMasterLayoutId).toBe(deck.masterLayouts![0]!.id);
   expect(deck.slides).toEqual([]);
   expect(validateDeck(deck)).toEqual([]);
-  expect(() => addStandardMaster(deck, "standard")).toThrow();
+  expect(() => addStandardMaster(deck, "standard")).toThrow(expect.objectContaining({ code: "duplicate-id" }));
 });
 
 it("全ての標準構成が原本に接続し、入力案内を本文に書き込まない", () => {
@@ -91,6 +91,6 @@ it("既定の削除を拒否し、別の既定に変更してから削除・Undo
   e.redo();
   expect(e.deck).toEqual(after);
   expect(e.transact({ operations: [{ type: "setDeckProps", props: { defaultMasterLayoutId: "missing" } }] }).ok).toBe(false);
-  expect(() => setDefaultMasterLayout(e.deck, "missing")).toThrow();
-  expect(() => addSlide(e.deck, "bad", 0, "missing")).toThrow();
+  expect(() => setDefaultMasterLayout(e.deck, "missing")).toThrow(expect.objectContaining({ code: "not-found" }));
+  expect(() => addSlide(e.deck, "bad", 0, "missing")).toThrow(expect.objectContaining({ code: "not-found" }));
 });

@@ -76,7 +76,12 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(shape.line.kind === "solid" && shape.line.width).toBe(0);
     expect(shape.shadow?.blurRadius).toBe(0);
     expect(shape.shadow?.distance).toBe(0);
-    expect(imported.diagnostics.length).toBeGreaterThan(0);
+    expect(imported.diagnostics.map(({ code, action, count }) => ({ code, action, count }))).toEqual([
+      { code: "invalid-frame", action: "approximated", count: 1 },
+      { code: "approximated-gradient", action: "approximated", count: 2 },
+      { code: "unsupported-line", action: "approximated", count: 1 },
+      { code: "invalid-effect", action: "approximated", count: 1 },
+    ]);
   });
 
   it("clamps out-of-range text attributes and rejects unknown blipFill tile alignment/flip", async () => {

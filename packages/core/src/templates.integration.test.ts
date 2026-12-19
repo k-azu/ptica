@@ -39,7 +39,9 @@ it("テンプレートの複製と表書式は内容を保ち、Undoで戻る", 
   expect(copied.cells[0]!.fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent1" } });
   e.undo();
   expect(e.deck).toEqual(before);
-  expect(() => insertTemplateSlide({ ...e.deck, slideSize: { cx: 100, cy: 100 } }, source.deck, "s", "bad")).toThrow();
+  expect(() => insertTemplateSlide({ ...e.deck, slideSize: { cx: 100, cy: 100 } }, source.deck, "s", "bad")).toThrow(
+    expect.objectContaining({ code: "invalid-size" }),
+  );
 });
 
 it("テンプレート背景は同じテーマなら参照を保ち、異なる場合だけ具体色にする", () => {

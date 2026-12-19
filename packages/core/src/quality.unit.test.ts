@@ -24,7 +24,7 @@ it("スライド外と結合セルのはみ出しをID付きで返し、未計�
   expect(r.textMeasured).toBe(true);
   expect(r.issues[1]).toMatchObject({ code: "text-overflow", elementId: "t", cellId: "t.r0c0" });
   expect(JSON.stringify(d)).toBe(before);
-  expect(() => inspectSlide(d, "missing")).toThrow();
+  expect(() => inspectSlide(d, "missing")).toThrow(expect.objectContaining({ code: "not-found" }));
 });
 
 it("超過方向と移動量、文字の必要寸法を返す", () => {

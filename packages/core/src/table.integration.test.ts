@@ -194,9 +194,10 @@ describe("表のモデルと操作", () => {
     ]) {
       expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "t", props }] }).ok).toBe(false);
     }
-    for (const axis of ["row", "column"] as const) expect(() => changeTableAxis(editor.deck, "t", axis, 0, "delete")).toThrow();
-    expect(() => getTextBody(editor.deck, "t")).toThrow();
-    expect(() => getTextBody(editor.deck, "t", "missing")).toThrow();
+    for (const axis of ["row", "column"] as const)
+      expect(() => changeTableAxis(editor.deck, "t", axis, 0, "delete")).toThrow(expect.objectContaining({ code: "invalid-range" }));
+    expect(() => getTextBody(editor.deck, "t")).toThrow(expect.objectContaining({ code: "invalid-target" }));
+    expect(() => getTextBody(editor.deck, "t", "missing")).toThrow(expect.objectContaining({ code: "invalid-target" }));
     expect(validateDeck(editor.deck)).toEqual([]);
   });
   it("セル書式・段落・本文設定をUndoし、同じ表への古い提案を競合にする", () => {
@@ -248,7 +249,7 @@ describe("表のモデルと操作", () => {
     const legacy = { ...createEmptyDeck(), schemaVersion: 1 };
     expect(migrateDeck(legacy)).toEqual(createEmptyDeck());
     expect(legacy.schemaVersion).toBe(1);
-    expect(() => migrateDeck({ ...legacy, schemaVersion: 999 })).toThrow();
+    expect(() => migrateDeck({ ...legacy, schemaVersion: 999 })).toThrow("Unsupported document schema version.");
     expect(() => migrateDeck({ ...setup().editor.deck, schemaVersion: 1 })).toThrow("Version 1");
   });
 });
@@ -271,7 +272,7 @@ describe("表の内容に合わせた寸法", () => {
     apply(distributeTableAxis(editor.deck, "t", "row"));
     expect(Math.max(...table().rows.map((r) => r.height)) - Math.min(...table().rows.map((r) => r.height))).toBeLessThanOrEqual(1);
     expect(table().frame.cy).toBe(total);
-    expect(() => fitTableRows(editor.deck, "t", {})).toThrow();
+    expect(() => fitTableRows(editor.deck, "t", {})).toThrow(expect.objectContaining({ code: "invalid-size" }));
   });
 });
 
@@ -309,7 +310,7 @@ it("表全体のリサイズは結合・本文を保ち、整数の行列寸法�
   expect(table().columns.map((c) => c.width)).toEqual([1, 1, 1]);
   apply(resizeTable(editor.deck, "t", bounds));
   expect(validateDeck(editor.deck)).toEqual([]);
-  expect(() => resizeTable(editor.deck, "t", { ...bounds, cx: 0 })).toThrow();
+  expect(() => resizeTable(editor.deck, "t", { ...bounds, cx: 0 })).toThrow(expect.objectContaining({ code: "invalid-size" }));
 });
 
 function sample() {
@@ -442,7 +443,7 @@ it("TSVの末尾改行・不揃いな列・不正な引用符を扱う", () => {
     ["a", "b"],
     ["c", ""],
   ]);
-  expect(() => parseTableTsv('"未完')).toThrow();
-  expect(() => parseTableTsv('"a"b')).toThrow();
-  expect(() => parseTableTsv(Array(101).fill("x").join("\t"))).toThrow();
+  expect(() => parseTableTsv('"未完')).toThrow(expect.objectContaining({ code: "invalid-tsv" }));
+  expect(() => parseTableTsv('"a"b')).toThrow(expect.objectContaining({ code: "invalid-tsv" }));
+  expect(() => parseTableTsv(Array(101).fill("x").join("\t"))).toThrow(expect.objectContaining({ code: "invalid-range" }));
 });
