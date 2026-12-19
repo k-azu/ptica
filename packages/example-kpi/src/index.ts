@@ -53,6 +53,7 @@ const kpiElement = defineCustomElement({
     description: "KPI card with { title, value, unit, color }. Use six uppercase hexadecimal digits for color.",
     schema: KpiData,
     aspectRatio: 13 / 7,
+    defaultWidth: points(260),
     build: (input) => ({ data: input, name: input.title, description: "KPI card" }),
   },
   migrate(data, from) {

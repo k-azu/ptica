@@ -2,8 +2,8 @@
 
 import { SlideCanvas } from "@ptica/canvas";
 import { officeExtension } from "@ptica/extension-office";
-import { Editor, getTextBody, insertionFrame } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, createFrame, createSlide, setPlainText } from "@ptica/extension-office/model";
+import { Editor, getTextBody } from "@ptica/extension-office/app-api";
+import { createEmptyDeck, createFrame, createSlide, points, setPlainText } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
@@ -75,13 +75,14 @@ it("本文領域を直接編集して部分書式・Undo・別の領域への切
   expect(plain(editor, "body")).toBe("入力");
   expect(plain(editor, "title")).toBe("見出し");
 });
-it("inserts a card with the canvas key through the definition's create, at its aspect ratio, and undoes it", () => {
+it("inserts a 320 x 180 pt card centered on the slide with the canvas key through the definition's create, and undoes it", () => {
   const { canvas, root, editor } = setup();
   root
     .querySelector(".pg-canvas")!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "T", code: "KeyT", altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   const card = editor.deck.slides[0]!.elements[1]!;
-  expect(card).toMatchObject({ extension: TEXT_CARD_ID, frame: insertionFrame(editor.deck.slideSize, 16 / 9) });
+  expect(card).toMatchObject({ extension: TEXT_CARD_ID, frame: createFrame(points(320), points(180), points(320), points(180)) });
+  expect(editor.deck.slideSize).toEqual({ cx: points(960), cy: points(540) });
   expect(canvas.state.selection).toEqual([card.id]);
   canvas.undo();
   expect(editor.deck.slides[0]!.elements).toHaveLength(1);

@@ -64,6 +64,7 @@ const textCardElement = defineCustomElement({
     description: "Card with directly editable title and body. Supply { title, body }.",
     schema: Type.Object({ title: Type.String(), body: Type.String() }, { additionalProperties: false }),
     aspectRatio: 16 / 9,
+    defaultWidth: points(320),
     build({ title, body }, { frame }) {
       const { data, name, description, textSlots, references } = createTextCard("card", frame, title, body);
       return { data, name, description, references, ...(textSlots ? { textSlots } : {}) };
