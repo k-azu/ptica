@@ -705,7 +705,11 @@ export type Connection = Static<typeof Connection>;
 export type Connections = Static<typeof Connections>;
 export type ImageAttachment = Static<typeof ImageAttachment>;
 
-export type CustomElement = Static<typeof CustomElement>;
+/**
+ * D is the type of the data that the extension's schema checks. Stored data is always JSON, so data of the unknown type
+ * is a JsonValue: the element given to an untyped definition stays a CustomElement.
+ */
+export type CustomElement<D = JsonValue> = Omit<Static<typeof CustomElement>, "data"> & { data: unknown extends D ? JsonValue : D };
 export type JsonValue = Static<typeof JsonValue>;
 
 export type ConnectorPath = Static<typeof ConnectorPath>;

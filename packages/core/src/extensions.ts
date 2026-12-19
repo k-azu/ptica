@@ -1,4 +1,4 @@
-import type { TSchema } from "typebox";
+import type { Static, TSchema } from "typebox";
 import { applyOperation, type Changes, OperationError } from "./apply.ts";
 import { checkValue, coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Operation } from "./drawing-operations.ts";
@@ -84,52 +84,80 @@ function schemaAt(schema: TSchema, path: readonly (string | number)[]): unknown 
   return current;
 }
 
-export interface CustomElementDefinition {
+/**
+ * A custom element type. The registry checks the data against `schema` before it calls a callback, so the callbacks
+ * receive `Static<S>`. Write a definition with defineCustomElement to infer S and I from the schemas. The callbacks use
+ * method syntax so that a typed definition fits the untyped list in ExtensionOptions.
+ */
+export interface CustomElementDefinition<S extends TSchema = TSchema, I extends TSchema = TSchema> {
   id: string;
   version: number;
-  schema: TSchema;
+  schema: S;
   frameConstraint?: CustomElement["frameConstraint"];
-  /** 一覧に表示する短い要約。保存データと独立に、その拡張が解釈できる版だけに呼ぶ。 */
-  summarize?: (data: JsonValue) => JsonValue;
+  /** A short summary shown in lists, kept apart from the stored data. Called only for the version that the extension reads. */
+  summarize?(data: Static<S>): JsonValue;
   /**
    * Make it a pure function that returns the same result for the same data. The registry remembers the result for frozen
    * data, and does not call it again when an element is moved or the data is otherwise kept.
    */
-  validate?: (data: JsonValue) => readonly string[];
-  /** 旧版から現在版へ移行する。渡す値は凍結済みで、戻り値を改めて検証する。 */
-  migrate?: (data: JsonValue, from: number) => JsonValue;
+  validate?(data: Static<S>): readonly string[];
   /**
-   * 共通の参照フィールドは変換後の既定要素にも明示的に引き継ぐ。
-   * コネクタの接続を保つには、変換後の接続できる1つの要素（図形・画像）に元の要素のIDを引き継ぐ。
-   * 引き継がないか、グループに引き継ぐと、出力時に接続を外す。
+   * Migrates data from an older version to the current one. The data of an older version has no known type. The value
+   * is frozen, and the registry checks the result against the schema.
    */
-  toNative?: (element: CustomElement, context: { deck: Deck; allocateId: (hint: string) => string }) => SlideElement[];
-  /** 文書やスライドに依存せず、引数と枠から新しい独自要素を作る。LLMの配置（composeSlide・addContent）から使う。 */
-  create?: CustomElementCreation;
+  migrate?(data: JsonValue, from: number): Static<S>;
+  /**
+   * Carry the common reference fields over to the built-in elements explicitly. To keep the connections of connectors,
+   * give the ID of the original element to the one element (a shape or image) that can be connected after the
+   * conversion. Without it, or when a group takes the ID, the export detaches the connections.
+   */
+  toNative?(element: CustomElement<Static<S>>, context: { deck: Deck; allocateId: (hint: string) => string }): SlideElement[];
+  /**
+   * Creates a new custom element from input and a frame, apart from any document or slide. LLM placement (composeSlide,
+   * addContent) uses it.
+   */
+  create?: CustomElementCreation<I, Static<S>>;
 }
-/** 独自要素の作成。共通の項目（種類・ID・枠・拡張・版）は登録側で設定し、拡張は内容だけを返す。 */
-export interface CustomElementCreation {
-  /** LLMに見せる説明。 */
+/**
+ * Creating a custom element. The registry sets the common fields (type, ID, frame, extension, version), and the extension
+ * returns only the content.
+ */
+export interface CustomElementCreation<I extends TSchema = TSchema, D = JsonValue> {
+  /** The description shown to the LLM. */
   description: string;
-  /** 作成の引数の形。build へ渡す前に検証する。 */
-  schema: TSchema;
-  /** 配置で高さを省いたときの縦横比（幅 ÷ 高さ）。省くと高さの指定が要る。 */
+  /** The shape of the input. The registry checks the input against it before calling build. */
+  schema: I;
+  /** The aspect ratio (width ÷ height) used when a placement leaves out the height. Without it, the height is required. */
   aspectRatio?: number;
-  /** 引数と枠から内容を作る。渡す値は凍結済み。同じ入力に同じ結果を返す純粋な関数にする。 */
-  build: (input: JsonValue, context: { frame: Frame }) => CustomElementContent;
+  /**
+   * Builds the content from the input and the frame. The values are frozen. Make it a pure function that returns the
+   * same result for the same input.
+   */
+  build(input: Static<I>, context: { frame: Frame }): CustomElementContent<D>;
 }
-export interface CustomElementContent {
-  data: JsonValue;
+export interface CustomElementContent<D = JsonValue> {
+  data: D;
   name?: string;
   description?: string;
   textSlots?: CustomElement["textSlots"];
   references?: CustomElement["references"];
 }
-export interface ExtensionCommand {
+/** A command of an extension. The registry checks the input against `schema` before it calls execute. */
+export interface ExtensionCommand<S extends TSchema = TSchema> {
   name: string;
   description: string;
-  schema: TSchema;
-  execute: (deck: Deck, input: unknown) => Operation[];
+  schema: S;
+  execute(deck: Deck, input: Static<S>): Operation[];
+}
+/** Returns the definition unchanged. It only lets TypeScript infer the types of the data and the input from the schemas. */
+export function defineCustomElement<S extends TSchema, I extends TSchema = TSchema>(
+  definition: CustomElementDefinition<S, I>,
+): CustomElementDefinition<S, I> {
+  return definition;
+}
+/** Returns the command unchanged. It only lets TypeScript infer the type of the input from the schema. */
+export function defineCommand<S extends TSchema>(command: ExtensionCommand<S>): ExtensionCommand<S> {
+  return command;
 }
 export interface ExtensionHook {
   id: string;
@@ -279,9 +307,9 @@ export class ExtensionRegistry {
     if (!definition?.create) throw new OperationError("unknown-extension", `No creatable custom element: ${extension}`);
     if (!checkValue(definition.create.schema, input))
       throw new OperationError("extension-input", describeInputErrors(definition.create.schema, input));
-    let content: CustomElementContent;
+    let content: CustomElementContent<unknown>;
     try {
-      content = definition.create.build(freezeSnapshot(copyJson(input as JsonValue)), {
+      content = definition.create.build(freezeSnapshot(copyJson(input)), {
         frame: freezeSnapshot(copyJson(frame)),
       });
     } catch (error) {
@@ -305,7 +333,7 @@ export class ExtensionRegistry {
       ...(definition.frameConstraint ? { frameConstraint: definition.frameConstraint } : {}),
       extension: definition.id,
       dataVersion: definition.version,
-      data: content.data,
+      data: content.data as JsonValue,
       ...(content.textSlots ? { textSlots: content.textSlots } : {}),
       references: content.references ?? { assets: {}, elements: {} },
     });
@@ -349,7 +377,7 @@ export class ExtensionRegistry {
       if (!outdated(element)) continue;
       const definition = this.definition(element.extension)!;
       if (!definition.migrate) throw new OperationError("extension-migration", `Extension data migration missing: ${element.extension}`);
-      let data: JsonValue;
+      let data: unknown;
       try {
         data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
       } catch (error) {
@@ -359,7 +387,7 @@ export class ExtensionRegistry {
       }
       if (metadataErrors({ type: "custom", data }).length || !checkValue(definition.schema, data))
         throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);
-      element.data = copyJson(data);
+      element.data = copyJson(data as JsonValue);
       element.dataVersion = definition.version;
     }
     return next;

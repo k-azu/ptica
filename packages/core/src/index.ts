@@ -65,6 +65,8 @@ export {
   type CustomElementContent,
   type CustomElementCreation,
   type CustomElementDefinition,
+  defineCommand,
+  defineCustomElement,
   type ExtensionCommand,
   type ExtensionHook,
   type ExtensionOptions,
