@@ -1,11 +1,15 @@
 import { toXmlText } from "@ptica/drawingml";
-import { type Deck, SCHEMA_VERSION } from "./drawing-view.ts";
+import { type Deck, SCHEMA_VERSION, type ShapeElement } from "./drawing-view.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson } from "./snapshot.ts";
-import { validateDeck } from "./validate.ts";
+import { type Diagnostic, validateDeck } from "./validate.ts";
 
-/** Read a document of v1 to the current version into the current schema. Neither the input nor a future version is changed. */
-export function migrateDeck(input: unknown, validate = validateDeck): Deck {
+/**
+ * Read a document of v1 to the current version into the current schema. Neither the input nor a future version is changed.
+ * Saving accepted a shape attached to an image that is not beside it until validation checked attachments, so reading
+ * removes such an attachment instead of refusing the document, and passes a warning for each to onRepair.
+ */
+export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: (warning: Diagnostic) => void): Deck {
   if (
     !input ||
     typeof input !== "object" ||
@@ -16,8 +20,7 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
   if (typeof input.schemaVersion !== "number") throw new Error("Unsupported document schema version.");
   if (input.schemaVersion === SCHEMA_VERSION) {
     const errors = validate(input).filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
-    return copyJson(input as Deck);
+    return errors.length ? repaired(input, errors, onRepair) : copyJson(input as Deck);
   }
   const invalidMetadata = metadataErrors(input);
   if (invalidMetadata.length) throw new Error(`Invalid document: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
@@ -68,8 +71,23 @@ export function migrateDeck(input: unknown, validate = validateDeck): Deck {
   }
   next.schemaVersion = SCHEMA_VERSION;
   const errors = validate(next).filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
-  return next as unknown as Deck;
+  return errors.length ? repaired(next, errors, onRepair) : (next as unknown as Deck);
+}
+
+/**
+ * Copy a document that validation refused only for attachments, without those attachments. Throw any other error before
+ * copying, since an object from code can contain itself.
+ */
+function repaired(input: object, errors: Diagnostic[], onRepair?: (warning: Diagnostic) => void): Deck {
+  if (errors.some((d) => d.code !== "invalid-attachment")) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
+  const deck = copyJson(input);
+  for (const { code, path } of errors) {
+    const shape = path.slice(0, -1).reduce<unknown>((node, key) => (node as Record<string | number, unknown>)[key], deck) as ShapeElement;
+    const message = `Removed the attachment to an image not found at the same level: ${shape.attachedTo!.elementId}`;
+    onRepair?.({ severity: "warning", code, message, path });
+    delete shape.attachedTo;
+  }
+  return deck as Deck;
 }
 
 /**

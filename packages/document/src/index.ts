@@ -1,3 +1,4 @@
+import type { Diagnostic } from "@ptica/core/app-api";
 import { assertTemplateSet, migrateDeck, subsetSections, surfaceAssetIds, validateDeck } from "@ptica/core/engine";
 import type { Deck, TemplateSet } from "@ptica/core/schema";
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
@@ -6,6 +7,11 @@ import { DocumentArchive, MAX_ARCHIVE_FILES, partName } from "./archive.ts";
 export interface DocumentData {
   deck: Deck;
   images: Record<string, Uint8Array>;
+  /**
+   * Warnings about what loading changed so that the document opens, such as an attachment to a missing image that it
+   * removed. Absent when loading changed nothing.
+   */
+  diagnostics?: Diagnostic[];
 }
 
 /** 画像のバイト列の置き場。文書の一部としてアプリが持つ。アセットIDが組み込みのプロパティ名と衝突しないようプロトタイプを持たない。 */
@@ -117,19 +123,22 @@ function readDocument(parts: Record<string, Uint8Array>): DocumentData {
   if (!manifest) throw new Error("Missing document JSON.");
   const input = readJson(manifest, "document.json") as { format?: unknown; version?: unknown; deck?: unknown } | null;
   if (input?.format !== "ptica" || input.version !== 1) throw new Error("Unsupported document file format.");
-  const deck = migrateDeck(input.deck) as Deck;
+  const diagnostics: Diagnostic[] = [];
+  const deck = migrateDeck(input.deck, validateDeck, (warning) => diagnostics.push(warning)) as Deck;
   const images: Record<string, Uint8Array> = Object.create(null);
   for (const asset of deck.assets) {
     const bytes = parts[`assets/${asset.id}`];
     if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
     images[asset.id] = bytes;
   }
-  return { deck, images };
+  return diagnostics.length ? { deck, images, diagnostics } : { deck, images };
 }
 
 export interface TemplateSetData {
   template: TemplateSet;
   images: Record<string, Uint8Array>;
+  /** Warnings about what loading changed so that the document opens, as in DocumentData. */
+  diagnostics?: Diagnostic[];
 }
 
 /** Add template and layout names to a Ptica archive that can also be opened as a regular document. */
@@ -147,12 +156,12 @@ export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMEN
   const parts = loadArchive(data, maxBytes);
   const metadata = parts["template-set.json"];
   if (!metadata) throw new Error("Missing template set information. Select a document containing a template set.");
-  const { deck, images } = readDocument(parts);
+  const { deck, images, diagnostics } = readDocument(parts);
   const raw = readJson(metadata, "template-set.json");
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw) throw new Error("Invalid template set information.");
   const template = { ...raw, deck };
   assertTemplateSet(template);
-  return { template: { ...template, deck }, images };
+  return { template: { ...template, deck }, images, ...(diagnostics && { diagnostics }) };
 }
 
 /** 再利用用のスライドと、そのスライドで使う画像だけを保存する。 */

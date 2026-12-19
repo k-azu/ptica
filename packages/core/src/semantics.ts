@@ -158,6 +158,11 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
             }
           }
         }
+        if (el.attachedTo && !siblings.some((target) => target.id === el.attachedTo!.elementId && target.type === "image"))
+          report("error", "invalid-attachment", `Attached image not found at the same level: ${el.attachedTo.elementId}`, [
+            ...path,
+            "attachedTo",
+          ]);
         if (el.textBox && el.geometry !== "rect") {
           report("error", "textbox-geometry", "A text box requires rect geometry.", [...path, "geometry"]);
         }

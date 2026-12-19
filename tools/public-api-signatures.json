@@ -256,7 +256,7 @@
     "export declare function masterPlaceholder(id: string, kind: NonNullable<SlideElement[\"placeholder\"]>[\"kind\"], frame?: { x: number; y: number; cx: number; cy: number; rot: number; flipH: boolean; flipV: boolean }): ShapeElement",
     "export declare function mergeTableCells(deck: Deck, id: string, range: TableRange): Operation[]",
     "export declare const Metadata: TypeBox schema 9acfda8cfae1 export type Metadata = Static<typeof Metadata>",
-    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck): Deck",
+    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck, onRepair?: (warning: Diagnostic)=> void): Deck",
     "export declare function moveBy(deck: Deck, ids: string[], dx: number, dy: number): Operation[]",
     "export declare function moveLineEnd(deck: Deck, id: string, end: \"start\" | \"end\", point: LinePoint, tolerance?: number | null): Operation[]",
     "export declare function moveSection(deck: Deck, id: string, index: number): Operation[]",
@@ -397,7 +397,7 @@
   "@ptica/document": [
     "export declare function createImageStore(images?: Readonly<Record<string, Uint8Array>>): ImageStore",
     "export declare const DEFAULT_MAX_DOCUMENT_BYTES: number",
-    "export interface DocumentData { deck: Deck; images: Record<string, Uint8Array> }",
+    "export interface DocumentData { deck: Deck; images: Record<string, Uint8Array>; diagnostics?: Diagnostic[] }",
     "export type ImageStore = Record<string, Uint8Array>",
     "export declare function loadDocument(data: Uint8Array, maxBytes?: number): DocumentData",
     "export declare function loadTemplateSet(data: Uint8Array, maxBytes?: number): TemplateSetData",
@@ -405,7 +405,7 @@
     "export interface SaveDocumentOptions { maxBytes?: number }",
     "export declare function saveSlideTemplate(deck: Deck, slideId: string, images: Readonly<Record<string, Uint8Array>>): Uint8Array",
     "export declare function saveTemplateSet(template: TemplateSet, images: Readonly<Record<string, Uint8Array>>, options?: SaveDocumentOptions): Uint8Array",
-    "export interface TemplateSetData { template: TemplateSet; images: Record<string, Uint8Array> }"
+    "export interface TemplateSetData { template: TemplateSet; images: Record<string, Uint8Array>; diagnostics?: Diagnostic[] }"
   ],
   "@ptica/ooxml": [
     "export declare class DeckValidationError extends Error",
@@ -767,7 +767,7 @@
     "export declare function masterPlaceholder(id: string, kind: NonNullable<SlideElement[\"placeholder\"]>[\"kind\"], frame?: { x: number; y: number; cx: number; cy: number; rot: number; flipH: boolean; flipV: boolean }): ShapeElement",
     "export declare function mergeTableCells(deck: Deck, id: string, range: TableRange): Operation[]",
     "export declare const Metadata: TypeBox schema 9acfda8cfae1 export type Metadata = Static<typeof Metadata>",
-    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck): Deck",
+    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck, onRepair?: (warning: Diagnostic)=> void): Deck",
     "export declare function moveBy(deck: Deck, ids: string[], dx: number, dy: number): Operation[]",
     "export declare function moveLineEnd(deck: Deck, id: string, end: \"start\" | \"end\", point: LinePoint, tolerance?: number | null): Operation[]",
     "export declare function moveSection(deck: Deck, id: string, index: number): Operation[]",
@@ -1024,7 +1024,7 @@
     "export declare function masterPlaceholder(id: string, kind: NonNullable<SlideElement[\"placeholder\"]>[\"kind\"], frame?: { x: number; y: number; cx: number; cy: number; rot: number; flipH: boolean; flipV: boolean }): ShapeElement",
     "export declare function mergeTableCells(deck: Deck, id: string, range: TableRange): Operation[]",
     "export declare const Metadata: TypeBox schema 9acfda8cfae1 export type Metadata = Static<typeof Metadata>",
-    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck): Deck",
+    "export declare function migrateDeck(input: unknown, validate?: typeof validateDeck, onRepair?: (warning: Diagnostic)=> void): Deck",
     "export declare function moveBy(deck: Deck, ids: string[], dx: number, dy: number): Operation[]",
     "export declare function moveLineEnd(deck: Deck, id: string, end: \"start\" | \"end\", point: LinePoint, tolerance?: number | null): Operation[]",
     "export declare function moveSection(deck: Deck, id: string, index: number): Operation[]",
