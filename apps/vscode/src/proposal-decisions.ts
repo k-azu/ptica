@@ -4,8 +4,8 @@ export type Decision = "accept" | "reject";
 
 /**
  * One instance per document. A duplicate accept shares the result. Never queue a discard behind a failed accept. The
- * proposal being accepted locks the edits of the document. The views learn it from the accepting message. A view that
- * asked for the accept also marks it itself from the click to the reply (`lock` in webview.ts).
+ * proposal being accepted locks the edits of the document. The table on `createHostDeckTools` relates this mark to the
+ * other marks of an accept.
  */
 export class ProposalDecisions {
   #running: { id: string; done: Promise<unknown> } | undefined;

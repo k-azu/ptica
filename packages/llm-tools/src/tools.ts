@@ -217,7 +217,40 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   return buildDeckTools(editor, options, false).tools;
 }
 
-/** Create tools for a host that writes the prepared preview before committing the proposal. */
+/**
+ * Create tools for a host that writes the prepared preview before committing the proposal.
+ *
+ * Such a host takes time to accept a proposal. It measures the proposal, writes the preview, and then commits it. Each
+ * layer of the host marks the accept for the scope that it guards. No mark is a `ProposalStatus`, and the proposal stays
+ * pending until the commit records it as accepted. The reference hosts keep these marks:
+ *
+ * | Layer               | Mark                       | Scope                    | Set when                       | Cleared when           |
+ * | ------------------- | -------------------------- | ------------------------ | ------------------------------ | ---------------------- |
+ * | `@ptica/llm-tools`  | `beginAccept`              | One proposal             | `beginAccept(id)` is called    | `release()` is called  |
+ * | `@ptica/host-tools` | `DocumentSession` lock     | One document             | `accept` or `apply` starts     | It ends                |
+ * | `@ptica/host-tools` | `DocumentSession` recovery | One document             | The commit after a write fails | The next `ingest`      |
+ * | VS Code extension   | `ProposalDecisions`        | One document, all views  | An accept request arrives      | The accept ends        |
+ * | VS Code webview     | `lock.localAccept`         | One view                 | The person clicks accept       | The extension replies  |
+ * | VS Code webview     | `lock.hostAccept`          | One view                 | An `accepting` message arrives | `accepting` is null    |
+ *
+ * What each mark refuses, and why no other mark can take its place:
+ *
+ * - `beginAccept`: `tools.reject` throws, a revision fails with proposal-busy, and another `beginAccept` throws. The
+ *   agent reaches the proposal through the tools, which cannot see the host's locks.
+ * - The lock: another `accept` or `apply` fails with document-busy. It also guards `apply`, which has no proposal.
+ * - The recovery: each `accept` and `apply` fails with resync-required. After a failed accept, its proposal stays
+ *   reserved. The host wrote the preview and cannot take it back, so the recovery outlives the lock. `ingest` records
+ *   the proposal as accepted when the host's document matches the preview. Otherwise the proposal is pending again.
+ * - `ProposalDecisions`: a repeated accept of the proposal shares the result. Other decisions and the view's edits fail,
+ *   including the view's undo, redo, and rename, which do not take the lock. The views learn of it from `accepting`.
+ * - `lock.localAccept`: the view becomes inert, ignores Escape and the undo and redo keys, and shows the accept as
+ *   running before the extension's first message arrives. Without it, the extension refuses an edit made in that
+ *   time, and the view drops the edit.
+ * - `lock.hostAccept`: the same for an accept that starts outside this view, such as from a command or another view.
+ *
+ * No mark refuses `ingest`. A change that reaches the host's document from outside, such as VS Code's undo or a reload
+ * of the file, wins. The accept then fails with stale-measurement, stale-write, or resync-required.
+ */
 export function createHostDeckTools(editor: Editor, options: DeckToolsOptions = {}): HostDeckTools {
   return buildDeckTools(editor, options, true);
 }
