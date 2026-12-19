@@ -5,6 +5,7 @@
 // 通常行より広い指定行間・固定行間では H×0.75 を上限とする。
 // 狭い割合行間では通常行からの短縮量に合わせて余剰を減らす（PowerPoint参照288条件）。
 // Windows のブラウザは、Canvas の fontBoundingBoxAscent / Descent に usWin の値を報告するので、既定ではそれを使う。
+import { fontCaches } from "./font-caches.ts";
 import { cssFontFamily, LINE_HEIGHT_FACTOR } from "./style.ts";
 
 /** em 単位の上下の高さ（descent は正の値）。 */
@@ -38,10 +39,6 @@ export interface BaselineInput {
   height: number;
 }
 
-const metricsCache = new WeakMap<Document, Map<string, FontMetrics | null>>();
-const nativeCache = new WeakMap<Document, Map<string, number | null>>();
-const widthCache = new WeakMap<Document, Map<string, number | null>>();
-const verticalCache = new WeakMap<Document, Map<string, number>>();
 /** 計測用の Canvas は文書ごとに1つを使い回す。null は Canvas のない環境。 */
 const contexts = new WeakMap<Document, CanvasRenderingContext2D | null>();
 
@@ -58,14 +55,6 @@ function canvasContext(doc: Document): CanvasRenderingContext2D | null {
   return contexts.get(doc) ?? null;
 }
 
-/** フォントの読み込みの後などに、覚えた寸法と基準線を捨てる。 */
-export function clearMetricsCache(doc: Document): void {
-  metricsCache.delete(doc);
-  nativeCache.delete(doc);
-  widthCache.delete(doc);
-  verticalCache.delete(doc);
-}
-
 /**
  * 文字の前進幅（px）。font は CSS の font の値（スタイル・太さ・大きさ・フォント）。組ごとに覚える。
  * Canvas がなければ undefined（呼び出し側がレイアウトで測る）。
@@ -76,11 +65,7 @@ export function characterWidth(
   text: string,
   kerning: "auto" | "normal" | "none" = "auto",
 ): number | undefined {
-  let cache = widthCache.get(doc);
-  if (!cache) {
-    cache = new Map();
-    widthCache.set(doc, cache);
-  }
+  const cache = fontCaches(doc).widths;
   const key = `${font}|${kerning}|${text}`;
   if (!cache.has(key)) {
     let value: number | null = null;
@@ -96,11 +81,7 @@ export function characterWidth(
 }
 
 function browserMetrics(doc: Document, family: string): FontMetrics | undefined {
-  let cache = metricsCache.get(doc);
-  if (!cache) {
-    cache = new Map();
-    metricsCache.set(doc, cache);
-  }
+  const cache = fontCaches(doc).metrics;
   if (!cache.has(family)) {
     let value: FontMetrics | null = null;
     // Canvas のない環境（テスト用の DOM など）では寸法を使わない。
@@ -148,11 +129,7 @@ export function fontLineHeight(doc: Document, family: string, provider?: FontMet
 
 /** uprightの文字送りは、欧文の字形枠とCJKの縦メトリクスで異なる。補正前の1書記素を測る。 */
 export function verticalAdvance(doc: Document, font: string, text: string, fallback: number): number {
-  let cache = verticalCache.get(doc);
-  if (!cache) {
-    cache = new Map();
-    verticalCache.set(doc, cache);
-  }
+  const cache = fontCaches(doc).vertical;
   const key = `${font}|${text}`;
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
@@ -184,11 +161,7 @@ export function verticalAdvance(doc: Document, font: string, text: string, fallb
  */
 function nativeBaseline(doc: Document, input: BaselineInput): number | undefined {
   const key = `${input.strutFamily}|${input.strutSize}|${input.lineHeight}|${input.size}|${input.writingMode ?? "horizontal-tb"}`;
-  let cache = nativeCache.get(doc);
-  if (!cache) {
-    cache = new Map();
-    nativeCache.set(doc, cache);
-  }
+  const cache = fontCaches(doc).baselines;
   if (!cache.has(key)) {
     let value: number | null = null;
     if (doc.body) {

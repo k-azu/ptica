@@ -52,7 +52,7 @@ it.each([true, false])("DiagramML本文=%sの行間余白を使い分け、再�
   expect(paragraphs[1]!.style.lineHeight).toBe("32px");
   refreshTextLayout(box);
   expect(Number(paragraphs[0]!.style.lineHeight)).toBeCloseTo(diagramText ? 1.7 : 1.2);
-  refreshTextLayout(box, { fontsChanged: true, fontMetrics: () => ({ ascent: 1, descent: 0.2, lineGap: 0 }) });
+  refreshTextLayout(box, { fontMetrics: () => ({ ascent: 1, descent: 0.2, lineGap: 0 }) });
   expect(Number(paragraphs[0]!.style.lineHeight)).toBeCloseTo(1.2);
 });
 

@@ -60,7 +60,7 @@ import {
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
-import { measureTableCellHeights } from "@ptica/renderer/engine";
+import { measureTableCellHeights, onFontsChange } from "@ptica/renderer/engine";
 import { TextEditing } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
@@ -454,10 +454,6 @@ export class SlideCanvas {
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
   private _copiedFormat: CopiedFormat | null = null;
   private _status: HTMLElement;
-  private _tableHeights = new WeakMap<TableElement["cells"], { widths: string; theme: Deck["theme"]; heights: Record<string, number> }>();
-  private _fontsLoaded = (): void => {
-    this._tableHeights = new WeakMap();
-  };
 
   constructor(root: HTMLElement, options: SlideCanvasOptions) {
     validateCanvasPlugins(options.plugins ?? []);
@@ -684,7 +680,16 @@ export class SlideCanvas {
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
     this._listen(this._doc, "paste", this._clipboard.onPaste);
-    this._doc.fonts?.addEventListener("loadingdone", this._fontsLoaded);
+    // Text drawn before a web font loaded keeps the widths of the fallback font until it is drawn again.
+    this._removeListeners.push(
+      onFontsChange(this._doc, () =>
+        this._batch(() => {
+          this._stage.invalidate();
+          this._round.draw = true;
+          this._store.invalidate();
+        }),
+      ),
+    );
     this._unsubscribe = this._connect(this.editor);
     this._render();
     if (options.plugins?.length) {
@@ -1509,14 +1514,7 @@ export class SlideCanvas {
   }
 
   private _measureTable(table: TableElement): Record<string, number> {
-    const widths = table.columns.map((c) => c.width).join(","),
-      theme = themedDeck(this.editor.deck, this._model.slideId).theme;
-    const cached = this._tableHeights.get(table.cells);
-    if (cached?.widths === widths && cached.theme === theme) return cached.heights;
-    const heights = measureTableCellHeights(themedDeck(this.editor.deck, this._model.slideId), table, { document: this._doc });
-    // Coreの不変スナップショットのセルだけをキーにする。行高・位置を変えても必要高は変わらない。
-    this._tableHeights.set(table.cells, { widths, theme, heights });
-    return heights;
+    return measureTableCellHeights(themedDeck(this.editor.deck, this._model.slideId), table, { document: this._doc });
   }
 
   private _designLevels = new Map<string, number>();
@@ -1709,7 +1707,6 @@ export class SlideCanvas {
     this._rulers.dispose();
     this._marqueeLayer.remove();
     this._status.remove();
-    this._doc.fonts?.removeEventListener("loadingdone", this._fontsLoaded);
     this._contextMenu.dispose();
     this._canvasZoom.dispose();
     this._canvasScroll.dispose();

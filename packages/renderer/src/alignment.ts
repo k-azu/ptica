@@ -1,5 +1,5 @@
 import { alignBulletAdvances } from "./bullet-advances.ts";
-import { type BaselineInput, baselineOffset, characterWidth, clearMetricsCache, type FontMetricsProvider, fontLineGap } from "./metrics.ts";
+import { type BaselineInput, baselineOffset, characterWidth, type FontMetricsProvider, fontLineGap } from "./metrics.ts";
 import { updateStackedText } from "./stacked-text.ts";
 import { LINE_HEIGHT_FACTOR } from "./style.ts";
 import { alignTabs } from "./tabs.ts";
@@ -25,8 +25,6 @@ interface Line {
 export interface RefreshOptions {
   /** 寸法の取得方法を更新する。省略すると描画時または前回の再計測の指定を使う。 */
   fontMetrics?: FontMetricsProvider;
-  /** Web フォントの読み込みの後など、覚えたフォントの寸法を捨てて測り直す。 */
-  fontsChanged?: boolean;
 }
 
 // 編集側が再計測するときも、描画時の取得方法を引き継ぐ。段落が破棄されたら保持しない。
@@ -51,7 +49,6 @@ export function updateBaseline(p: HTMLElement, input: BaselineInput, provider?: 
  * DOMの文字ノードを分割するため、IME変換中や選択範囲を保存していない編集中には呼ばない。
  */
 export function refreshTextLayout(root: HTMLElement, options: RefreshOptions = {}): void {
-  if (options.fontsChanged) clearMetricsCache(root.ownerDocument);
   const paragraphs = root.matches(".cx-p") ? [root] : [...root.querySelectorAll<HTMLElement>(".cx-p")];
   for (const p of paragraphs) {
     if (p.querySelector("[data-stacked-run]")) updateStackedText(p, options.fontMetrics);
