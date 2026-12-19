@@ -12,6 +12,9 @@
       "path": "../core"
     },
     {
+      "path": "../document"
+    },
+    {
       "path": "../ooxml"
     },
     {

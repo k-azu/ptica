@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 
-import { officeExtension } from "@ptica/extension-office";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,8 +13,8 @@ import {
   pageNumberElement,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -40,7 +39,7 @@ function setup(drawingProfile: "basic" | "office" = "basic") {
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    ...(drawingProfile === "office" && { sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) }),
+    ...(drawingProfile === "office" && { sdk: createRenderSdk(officeRenderExtension) }),
   });
   return root;
 }

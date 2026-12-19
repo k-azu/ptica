@@ -1,5 +1,4 @@
 import { ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/app-api";
-import { smartArtTextIds } from "@ptica/extension-smartart";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 import { validateDeck } from "./app-api.ts";
@@ -51,12 +50,11 @@ function officeModel(form: "stored" | "drawing") {
 export const officeDrawingModel = officeModel("drawing");
 /**
  * The Office extension for createSlideSdk, without rendering: Node.js hosts use it as it is. A host that renders slides
- * adds the renderers of @ptica/extension-office/renderer: { ...officeExtension, renderers: createOfficeRenderers() }.
+ * passes officeRenderExtension of @ptica/extension-office/renderer to createRenderSdk instead.
  */
 export const officeExtension = {
   id: "ptica.office",
   model: officeModel("stored"),
-  diagramTextIds: smartArtTextIds,
   import: officeImport,
   export: officeExport,
   drawing: {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StandardEditor } from "@ptica/editor-ui";
 import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { createSlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it } from "vitest";
 import { createKpi, kpiExtension } from "./index.ts";
 import { createKpiRenderers } from "./renderer.ts";
@@ -25,7 +25,7 @@ function open() {
   document.body.append(root);
   editor = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...kpiExtension, renderers: createKpiRenderers() }),
+    sdk: createRenderSdk({ ...kpiExtension, renderers: createKpiRenderers() }),
     uiExtensions: [kpiUi],
   });
   editor.canvas.select(["kpi"]);

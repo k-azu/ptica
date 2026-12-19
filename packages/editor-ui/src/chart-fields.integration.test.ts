@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 
 import { type ChartElement, createChart } from "@ptica/extension-chart";
-import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it } from "vitest";
 import { officeUi } from "./office-ui.ts";
 import { StandardEditor } from "./standard-editor.ts";
@@ -30,7 +29,7 @@ it("says on the status line that inserting a chart needs a slide", () => {
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck: createEmptyDeck(),
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
   const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="グラフ"]')!;
@@ -60,7 +59,7 @@ it("系列別のラベルを編集し、全体の設定へ戻せる", async () =
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
   ui.canvas.select(["c"]);
@@ -103,7 +102,7 @@ it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
   ui.canvas.select(["c"]);

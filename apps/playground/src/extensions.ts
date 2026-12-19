@@ -4,17 +4,16 @@ import { kpiUi } from "@ptica/example-kpi/ui";
 import { textCardExtension } from "@ptica/example-text-card";
 import { createTextCardRenderers } from "@ptica/example-text-card/renderer";
 import { textCardPlugin } from "@ptica/example-text-card/ui";
-import { officeExtension } from "@ptica/extension-office";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { vegaLiteExtension } from "@ptica/extension-vega-lite";
 import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
-import { createSlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 
 export function playgroundExtensions() {
   return {
-    sdk: createSlideSdk(
-      { ...officeExtension, renderers: createOfficeRenderers() },
+    sdk: createRenderSdk(
+      officeRenderExtension,
       { ...vegaLiteExtension, renderers: createVegaLiteRenderers() },
       { ...kpiExtension, renderers: createKpiRenderers() },
       { ...textCardExtension, renderers: createTextCardRenderers() },

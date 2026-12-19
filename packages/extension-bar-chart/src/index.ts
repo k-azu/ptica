@@ -53,8 +53,9 @@ const barChartModel: ExtensionOptions = {
 };
 
 /**
- * The bar chart extension for createSlideSdk, without rendering. A host that renders slides adds the renderers of
- * @ptica/extension-bar-chart/renderer: { ...barChartExtension, renderers: createBarChartRenderers() }.
+ * The bar chart extension for createSlideSdk, without rendering. A host that renders slides passes createRenderSdk of
+ * @ptica/sdk/render the extension with the renderers of @ptica/extension-bar-chart/renderer:
+ * { ...barChartExtension, renderers: createBarChartRenderers() }.
  */
 export const barChartExtension = {
   id: BAR_CHART_ID,

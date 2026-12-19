@@ -1,21 +1,21 @@
 import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, validateDeck } from "@ptica/core";
 import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
-import type { ExportOptions, ImportDiagnostic, ImportOptions } from "@ptica/ooxml";
+import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
+import { ExporterRegistry, type ExportOptions, type ExportResult, type ImportDiagnostic, type ImportOptions } from "@ptica/ooxml";
 import { type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
 import { basicDrawing } from "@ptica/ooxml/engine";
-import { CustomRendererRegistry, type RenderOptions, renderSlide } from "@ptica/renderer";
-import { prepareCustomAssetSelection } from "@ptica/renderer/adapter";
+import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
 import { storeDrawingOperations } from "./drawing-operations.ts";
+import { replaceWithUnsupported } from "./unsupported-elements.ts";
 
 /**
- * An extension for createSlideSdk. Extension packages lay out their entry points the same way:
- * - the main entry exports the extension without renderers (for example officeExtension), which hosts without a DOM
- *   use as it is;
- * - ./renderer exports a create…Renderers() function for the custom elements that the extension adds, which a host
- *   that renders slides adds:
- *   createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
+ * An extension for createSlideSdk, which works without a DOM. Extension packages export one bundle for each layer:
+ * - the main entry exports the extension for this layer (for example officeExtension), which hosts without a DOM pass
+ *   to createSlideSdk;
+ * - ./renderer exports the bundle with the renderers of the custom elements (for example officeRenderExtension), which
+ *   a host that renders slides passes to createRenderSdk of @ptica/sdk/render;
  * - ./ui exports the parts of the standard UI and the plugins of the canvas, if the extension has any.
  *
  * View is the drawing form that the extension's drawing resolves documents to. Extensions without a drawing leave it.
@@ -23,10 +23,10 @@ import { storeDrawingOperations } from "./drawing-operations.ts";
 export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   id: string;
   model?: ExtensionRegistry;
-  renderers?: CustomRendererRegistry;
-  diagramTextIds?: RenderOptions["diagramTextIds"];
   import?: Pick<PptxImportProfile, "readers" | "fallbackReaders" | "diagramBindingReader"> & Pick<ImportOptions, "elementReaders">;
   export?: Pick<PptxExportProfile, "writers" | "groupWriter"> & Pick<ExportOptions, "elementWriters" | "groupFrameWriters">;
+  /** Exports to formats other than PPTX, such as JSON. The SDK checks the document and gives each a frozen copy. */
+  exporters?: readonly DocumentExporter[];
   /**
    * Maps the stored form of documents, basic values with the data of extensions, to the drawing form, the values that
    * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK.
@@ -34,8 +34,18 @@ export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   drawing?: Pick<EditorDrawing, "store" | "profile" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }
 
+/** An export to a format other than PPTX, which a host offers by its label. */
+export interface DocumentExporter {
+  id: string;
+  label: string;
+  mimeType: string;
+  extension: string;
+  export(deck: Deck): ExportResult<Uint8Array> | Promise<ExportResult<Uint8Array>>;
+}
+
 /**
- * The result of createSlideSdk. A host takes one and gets from it the editors, rendering and PPTX import and export.
+ * The result of createSlideSdk. A host takes one and gets from it the editors, .ptica and PPTX import and export, and
+ * the exports of its extensions. It needs no DOM: createRenderSdk of @ptica/sdk/render adds rendering.
  *
  * Documents have two forms. The stored form, Deck, holds basic values with the data of the extensions: hosts save it
  * and editors edit it. The drawing form, View, holds the values that the extensions resolve, such as the fills and
@@ -45,9 +55,6 @@ export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
  */
 export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   readonly extensions: ExtensionRegistry;
-  readonly customRenderers: CustomRendererRegistry;
-  /** Give a host that shows documents in the drawing form, such as a canvas, the checks and rendering of the SDK. */
-  renderOptions(options: RenderOptions): RenderOptions;
   /**
    * Convert a document in either form to the stored form, and check it and its drawing view. Pass validate: false
    * when the result goes straight into an Editor created with editorOptions: the Editor checks both itself, and
@@ -59,17 +66,31 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   /** The Editor options with the registered extensions and drawing, for hosts that create a subclass of Editor. */
   editorOptions(options?: EditorSettings): EditorOptions;
   createEditor(deck: Deck, options?: EditorSettings): Editor;
-  renderSlide(deck: Deck, slideId: string, options?: RenderOptions): HTMLElement;
+  /**
+   * Read a .ptica file. Besides the migration and checks of the core, it checks the data of the extensions and the
+   * drawing view, as storeDocument does. The deck is in the stored form, and diagnostics hold warnings about what
+   * loading repaired. Pass validate: false when the deck goes straight into an Editor of this SDK, which checks the same.
+   */
+  loadDocument(bytes: Uint8Array, options?: { maxBytes?: number; validate?: boolean }): DocumentData;
+  /** Write a .ptica file of a document in either form, after the checks of loadDocument, so that the file opens again. */
+  saveDocument(deck: View | Deck, images: Readonly<Record<string, Uint8Array>>, options?: SaveDocumentOptions): Uint8Array;
   importPptx(
     bytes: Uint8Array,
     options?: ImportOptions,
   ): { deck: Deck; images: Record<string, Uint8Array>; diagnostics: ImportDiagnostic[] };
+  /**
+   * Write a PPTX. A custom element that neither its extension nor a writer converts to PowerPoint content goes in as a
+   * static image, which drawStaticImages draws, such as the output.drawStaticImages of a canvas. Without it, this layer
+   * cannot draw: it writes such an element as an unsupported box and returns a warning that names it.
+   */
   exportPptx(
     deck: Deck,
-    images?: Record<string, Uint8Array>,
-    options?: ExportOptions,
-    render?: RenderOptions,
+    images?: Readonly<Record<string, Uint8Array>>,
+    options?: ExportOptions & { drawStaticImages?: DrawStaticImages },
   ): Promise<{ data: Uint8Array; diagnostics: Diagnostic[] }>;
+  /** The exports to other formats that the extensions add, for a menu. */
+  readonly exporters: readonly Pick<DocumentExporter, "id" | "label" | "mimeType" | "extension">[];
+  exportAs(id: string, deck: Deck): Promise<ExportResult<Uint8Array>>;
 }
 
 // Only View is inferred, from the drawings of the extensions, so that each extension is checked as a SlideExtension and
@@ -77,7 +98,6 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
 export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: SlideExtension<View>[]): SlideSdk<View> {
   if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("Duplicate SDK extension IDs.");
   const models = ExtensionRegistry.combine(...plugins.flatMap((p) => (p.model ? [p.model] : [])));
-  const renderers = CustomRendererRegistry.combine(...plugins.flatMap((p) => (p.renderers ? [p.renderers] : [])));
   const drawings = plugins.flatMap((p) => (p.drawing ? [p.drawing] : []));
   const resolve = (deck: DrawingDeck) => drawings.reduce((d, adapter) => adapter.resolve(d), deck);
   const store = (deck: DrawingDeck) => drawings.reduceRight((d, adapter) => adapter.store(d), deck);
@@ -132,35 +152,23 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
   const elementReaders = plugins.flatMap((p) => p.import?.elementReaders ?? []);
   const elementWriters = plugins.flatMap((p) => p.export?.elementWriters ?? []);
   const groupFrameWriters = plugins.flatMap((p) => p.export?.groupFrameWriters ?? []);
-  const diagramReaders = plugins.flatMap((p) => (p.diagramTextIds ? [p.diagramTextIds] : []));
-  function renderOptions(options: RenderOptions): RenderOptions {
-    return {
-      ...options,
-      validateDocument: exportProfile.validateDocument!,
-      customRenderers: renderers,
-      diagramTextIds: (group) => {
-        for (const reader of diagramReaders) {
-          const ids = reader(group);
-          if (ids) return ids;
-        }
-        return undefined;
-      },
-    };
-  }
+  const exporters = new ExporterRegistry(plugins.flatMap((p) => p.exporters ?? []));
+  // The checks of an Editor beyond those of the core, which reading and writing a .ptica file already make.
+  const extensionChecks = (document: DrawingDeck) => [...models.diagnostics(document as Deck), ...validateView(resolve(document))];
+  const requireValid = (diagnostics: Diagnostic[]) => {
+    const error = diagnostics.find((d) => d.severity === "error");
+    if (error) throw new Error(error.message);
+  };
   function editorOptions(options: EditorSettings = {}): EditorOptions {
     return { ...options, extensions: models, ...(drawing && { drawing }) };
   }
   return {
     extensions: models,
-    customRenderers: renderers,
-    renderOptions,
     storeDocument(view, options = {}) {
       const document = store(view);
       if (options.validate === false) return document as Deck;
       // The same checks as an Editor that opens the document, including the data of each extension.
-      const errors = [...validateDeck(document), ...models.diagnostics(document as Deck), ...validateView(resolve(document))];
-      const error = errors.find((d) => d.severity === "error");
-      if (error) throw new Error(error.message);
+      requireValid([...validateDeck(document), ...extensionChecks(document)]);
       return document as Deck;
     },
     // Without drawings the stored form is the drawing form; the drawings resolve to View.
@@ -169,22 +177,25 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     createEditor(deck, options = {}) {
       return new Editor(deck, editorOptions(options));
     },
-    renderSlide(deck, slideId, options = {}) {
-      const view = resolve(deck),
-        slide = view.slides.find((s) => s.id === slideId);
-      if (!slide) throw new Error(`Slide not found: ${slideId}`);
-      return renderSlide(view, slide, renderOptions(options));
+    loadDocument(bytes, options = {}) {
+      const data = loadArchive(bytes, options.maxBytes);
+      if (options.validate !== false) requireValid(extensionChecks(data.deck));
+      return data;
+    },
+    saveDocument(view, images, options) {
+      const document = store(view);
+      requireValid(extensionChecks(document));
+      return saveArchive(document as Deck, images, options);
     },
     importPptx(bytes, options = {}) {
       const result = readPptx(bytes, { ...options, elementReaders: [...elementReaders, ...(options.elementReaders ?? [])] }, importProfile);
       return { ...result, deck: result.deck as Deck };
     },
-    async exportPptx(deck, images = {}, options = {}, render = {}) {
+    async exportPptx(deck, images = {}, { drawStaticImages, ...options } = {}) {
       const invalid = validateDeck(deck).find((d) => d.severity === "error");
       if (invalid) throw new Error(invalid.message);
       const view = resolve(deck);
       const writers = [...(exportProfile.writers ?? []), ...(options.graphicFrameWriters ?? [])];
-      // An element without a renderer is prepared too, which reports that this host cannot draw it.
       const needsImage = (el: ReturnType<typeof customElements>[number]) => {
         const model = models.definition(el.extension);
         return (
@@ -197,9 +208,11 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
           .filter(needsImage)
           .map((el) => el.id),
       );
-      const prepared = ids.size
-        ? await prepareCustomAssetSelection(view, images, renderOptions(render), ids)
-        : { deck: view, images, diagnostics: [] };
+      const prepared = !ids.size
+        ? { deck: view, images, diagnostics: [] }
+        : drawStaticImages
+          ? await drawStaticImages(view, images, ids)
+          : replaceWithUnsupported(view, images, ids);
       const result = writePptx(
         prepared.deck,
         {
@@ -218,5 +231,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       );
       return { data: result.data, diagnostics: [...prepared.diagnostics, ...result.diagnostics] };
     },
+    exporters: exporters.list(),
+    exportAs: (id, deck) => exporters.export(id, deck),
   };
 }

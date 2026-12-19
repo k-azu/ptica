@@ -18,14 +18,14 @@ import {
   upsertSlideMaster,
 } from "@ptica/extension-office/model";
 import { disposeRenderedSlide } from "@ptica/extension-office/renderer";
-import type { SlideSdk } from "@ptica/sdk";
+import type { RenderSdk } from "@ptica/sdk/render";
 import { masterImportPanel } from "./master-import.ts";
 import { createSdkEditor, renderSdkSlide } from "./sdk-document.ts";
 import type { StandardEditor } from "./standard-editor.ts";
 
 interface Options {
   /** 親の文書と同じ構成で下書きを編集する。 */
-  sdk: SlideSdk;
+  sdk: RenderSdk;
   /** slideId is null when the document has no slides. */
   current(): DocumentData & { slideId: string | null; slideIds?: string[]; version: number };
   apply(operations: Operation[], images?: Record<string, Uint8Array>): boolean;
@@ -62,7 +62,7 @@ function sourceDeck(deck: Deck, source: Source): Deck {
   return projected;
 }
 
-function surface(root: HTMLElement, label: string, className: string, sdk: SlideSdk) {
+function surface(root: HTMLElement, label: string, className: string, sdk: RenderSdk) {
   const doc = root.ownerDocument,
     dialog = doc.createElement("dialog");
   dialog.className = className;

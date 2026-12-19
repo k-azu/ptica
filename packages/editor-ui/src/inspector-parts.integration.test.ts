@@ -11,7 +11,8 @@ import {
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { createSlideSdk } from "@ptica/sdk";
+import { CustomRendererRegistry } from "@ptica/renderer";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it, vi } from "vitest";
 import { InspectorIssues, InspectorScopeBar, InspectorTabs } from "./index.ts";
 import { StandardEditor } from "./standard-editor.ts";
@@ -381,9 +382,12 @@ it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共�
   const received: string[] = [];
   ui = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({
+    sdk: createRenderSdk({
       id: "test.widget",
       model: new ExtensionRegistry({ elements: [{ id: "test.widget", version: 1, schema: JsonValue }] }),
+      renderers: new CustomRendererRegistry([
+        { id: "test.widget", version: 1, create: () => ({ element: document.createElement("div"), update() {}, dispose() {} }) },
+      ]),
     }),
     uiExtensions: [
       {

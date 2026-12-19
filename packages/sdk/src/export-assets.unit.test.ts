@@ -1,6 +1,9 @@
-import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/core";
+import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide, type Deck } from "@ptica/core";
+import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
+import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { createSlideSdk } from "./index.ts";
+import { createRenderSdk } from "./render.ts";
 
 const PNG_1X1 = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73,
@@ -40,7 +43,7 @@ it("ignores Object.prototype keys in plain images objects during exportPptx", as
   expect(result.data.length).toBeGreaterThan(0);
 });
 
-it("reports a custom element that no renderer of the host draws", async () => {
+function widgetDeck(): Deck {
   const deck = createEmptyDeck();
   const element: CustomElement = {
     type: "custom",
@@ -49,11 +52,30 @@ it("reports a custom element that no renderer of the host draws", async () => {
     role: "none",
     description: "",
     frame: createFrame(0, 0, 1000000, 1000000),
-    extension: "test:missing",
+    extension: "test.widget",
     dataVersion: 1,
     data: {},
     references: { assets: {}, elements: {} },
   };
   deck.slides.push(createSlide("s1", [element]));
-  await expect(createSlideSdk().exportPptx(deck)).rejects.toThrow("No renderer for the custom element: chart");
+  return deck;
+}
+const widgetModel = new ExtensionRegistry({ elements: [{ id: "test.widget", version: 1, schema: JsonValue }] });
+
+it("writes a custom element that it cannot draw as unsupported, with a warning, when no drawStaticImages is given", async () => {
+  const result = await createSlideSdk({ id: "test.widget", model: widgetModel }).exportPptx(widgetDeck());
+  expect(result.diagnostics).toContainEqual(
+    expect.objectContaining({ severity: "warning", path: ["elements", "chart"], message: expect.stringContaining("test.widget") }),
+  );
+  const slide = strFromU8(unzipSync(result.data)["ppt/slides/slide1.xml"]!);
+  expect(slide).toContain('name="Chart"');
+  expect(slide).toContain("test.widget");
+});
+
+it("draws such an element on the page in a host that renders, and reports one that no renderer draws", async () => {
+  await expect(createRenderSdk().exportPptx(widgetDeck())).rejects.toThrow("No renderer for the custom element: chart");
+});
+
+it("refuses the extension of a host that renders when a custom element of it has no renderer", () => {
+  expect(() => createRenderSdk({ id: "test.widget", model: widgetModel })).toThrow("No renderer for the custom element test.widget@1");
 });

@@ -1,10 +1,10 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
 import { type DocumentData, loadDocument } from "@ptica/document";
 import { disposeRenderedSlide } from "@ptica/renderer";
-import type { SlideSdk } from "@ptica/sdk";
+import type { RenderSdk } from "@ptica/sdk/render";
 
 interface Options {
-  sdk: SlideSdk;
+  sdk: RenderSdk;
   slideSize(): DocumentData["deck"]["slideSize"];
   load?: (() => Promise<DocumentData | undefined>) | undefined;
   insert(source: DocumentData, slideIds: string[]): void;
