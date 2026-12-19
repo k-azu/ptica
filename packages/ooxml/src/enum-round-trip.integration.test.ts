@@ -21,6 +21,7 @@ import {
   type TableElement,
 } from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { columnName, columnNumber } from "./chart-workbook.ts";
 
@@ -238,5 +239,47 @@ describe("charts", () => {
   it("names and numbers each sheet column the same way", () => {
     for (let number = 1; number <= 16384; number++) expect(columnNumber(columnName(number))).toBe(number);
     expect([1, 26, 27, 52, 703, 16384].map(columnName)).toEqual(["A", "Z", "AA", "AZ", "AAA", "XFD"]);
+  });
+});
+
+describe("values that the document cannot hold", () => {
+  // Export a deck, then replace what export wrote in a part with a value no table has.
+  function reimport(elements: SlideElement[], part: RegExp, written: string, unknown: string) {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s", elements));
+    const parts = unzipSync(exportPptx(deck).data);
+    const names = Object.keys(parts).filter((name) => part.test(name));
+    for (const name of names) parts[name] = strToU8(strFromU8(parts[name]!).replaceAll(written, unknown));
+    expect(names).not.toEqual([]);
+    return importPptx(zipSync(parts));
+  }
+
+  it("reads an alignment named like an Object.prototype key as an unknown alignment", () => {
+    const body = createTextBody([
+      { ...createParagraph([createTextRun("T")]), align: "center", tabs: [{ position: 457200, align: "center" }] },
+    ]);
+    const { deck, diagnostics } = reimport(
+      [createShape("a", "rect", frame, { text: body })],
+      /slides\/slide1\.xml$/,
+      'algn="ctr"',
+      'algn="constructor"',
+    );
+    const paragraph = (deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!;
+    expect([paragraph.align, paragraph.tabs?.[0]?.align]).toEqual(["left", "left"]);
+    expect(diagnostics.map((d) => d.code)).toContain("unsupported-paragraph");
+  });
+
+  it("reads a legend position named like an Object.prototype key as an unknown position", () => {
+    const data = chartFromTsv("Item\tA\nX\t1", "bar", "");
+    data.legend = "top";
+    const { deck } = reimport(
+      [createChart("c", frame, data)],
+      /charts\/chart\d+\.xml$/,
+      '<c:legendPos val="t"/>',
+      '<c:legendPos val="constructor"/>',
+    );
+    expect((deck.slides[0]!.elements[0]!.type === "custom" && (deck.slides[0]!.elements[0]!.data as ChartData).legend) || undefined).toBe(
+      "right",
+    );
   });
 });
