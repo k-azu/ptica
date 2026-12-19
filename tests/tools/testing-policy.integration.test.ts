@@ -1,5 +1,8 @@
-import { globSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { ciSuites, pinnedInputSuites, runChecks, suites } from "../../tools/testing-policy.ts";
 import { checks as browserChecks } from "../playwright/registry.ts";
@@ -118,3 +121,101 @@ it("checks both schema versions on current exports even when a browser case fail
     ),
   ).toBe(false);
 });
+
+// Each case starts a process tree through pnpm verify's runner and waits for its deadline or its one-second settle.
+// It takes one to two seconds alone, so give it room under concurrent load.
+const GUARD_TEST_TIMEOUT = 30_000;
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    // On Linux an exited process keeps its PID until its parent reaps it.
+    return !(process.platform === "linux" && readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z"));
+  } catch (error) {
+    if (["ESRCH", "ENOENT"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+    throw error;
+  }
+}
+
+/** Runs `pnpm check` as a check guarded for two seconds, with `pnpm` replaced by a script, in a separate process. */
+function verifyGuarded(pnpm: string) {
+  const policy = pathToFileURL(resolve(root, "tools/testing-policy.ts")).href;
+  const script = `const { runChecks } = await import(${JSON.stringify(policy)});
+process.exitCode = runChecks([{ evidence: "guarded", args: ["check"], guardSeconds: 2 }], false) ? 0 : 1;`;
+  // A process left holding the output pipes would keep this call waiting until its own deadline.
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, npm_execpath: pnpm },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  return { ...run, output: run.stdout + run.stderr };
+}
+
+it.skipIf(process.platform === "win32").each(["timeout", "success", "failure"])(
+  "stops what a guarded check leaves behind after a %s and reports it",
+  { timeout: GUARD_TEST_TIMEOUT },
+  (mode) => {
+    const dir = mkdtempSync(join(tmpdir(), "ptica-guard-"));
+    const at = (name: string) => join(dir, name);
+    const pids = () => (existsSync(at("pids")) ? readFileSync(at("pids"), "utf8").trim().split("\n").map(Number) : []);
+    try {
+      // pnpm verify runs the pnpm that started it, so this script stands in for pnpm. Its child and grandchild keep
+      // the output pipes open, as a leftover server would in CI.
+      writeFileSync(
+        at("pnpm.mjs"),
+        `
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+const [role = "leader"] = process.argv.slice(3);
+appendFileSync(${JSON.stringify(at("pids"))}, process.pid + "\\n");
+if (role === "leader") {
+  spawn(process.execPath, [process.argv[1], "check", "child"], { stdio: "inherit" });
+  if (${JSON.stringify(mode)} !== "timeout") {
+    const poll = setInterval(() => {
+      if (existsSync(${JSON.stringify(at("ready"))})) process.exit(${JSON.stringify(mode)} === "failure" ? 1 : 0);
+    }, 10);
+  }
+} else if (role === "child") {
+  spawn(process.execPath, [process.argv[1], "check", "grandchild"], { stdio: "inherit" });
+} else {
+  writeFileSync(${JSON.stringify(at("ready"))}, "");
+}
+setInterval(() => {}, 1000);
+`,
+      );
+      const run = verifyGuarded(at("pnpm.mjs"));
+      expect(run.error).toBeUndefined();
+      expect(existsSync(at("ready")), "the grandchild started before the runner stopped the tree").toBe(true);
+      expect(pids()).toHaveLength(3);
+      expect(pids().filter(running)).toEqual([]);
+      expect(run.status).toBe(mode === "success" ? 0 : 1);
+      expect(run.output).toContain(`${mode === "success" ? "PASS" : "FAIL"} pnpm check`);
+      const report =
+        mode === "timeout"
+          ? "::error title=Check did not finish within 2 s::"
+          : "::warning title=Processes remain after the check finished::";
+      expect(run.output).toContain(report);
+      expect(run.output.slice(run.output.indexOf(report))).toContain("pnpm.mjs check grandchild");
+    } finally {
+      for (const pid of pids()) if (running(pid)) process.kill(pid, "SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "passes a guarded check that leaves nothing behind without a report",
+  { timeout: GUARD_TEST_TIMEOUT },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "ptica-guard-"));
+    try {
+      writeFileSync(join(dir, "pnpm.mjs"), "");
+      const run = verifyGuarded(join(dir, "pnpm.mjs"));
+      expect(run.status).toBe(0);
+      expect(run.output).toContain("PASS pnpm check");
+      expect(run.output).not.toContain("::");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
