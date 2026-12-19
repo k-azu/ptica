@@ -1,23 +1,35 @@
 import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { Window } from "happy-dom";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { beforeEach, expect, it, vi } from "vitest";
-import { renderPreparedSlideCanvas } from "./export.ts";
+import { expect, it } from "vitest";
 import { exportPdf } from "./pdf.ts";
 
-// ラスタ化だけを置き換え、文書検証・対象選択・PDF生成は実装を通す。実際の文字とリンクはslide-options-checkで検証する。
-vi.mock("./export.ts", async (original) => ({
-  ...(await original<typeof import("./export.ts")>()),
-  renderPreparedSlideCanvas: vi.fn(
-    async () =>
-      ({
-        width: 1,
-        height: 1,
-        getContext: () => ({ fillRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray([255, 255, 255, 255]) }) }),
-      }) as unknown as HTMLCanvasElement,
-  ),
-}));
-beforeEach(() => vi.clearAllMocks());
-const document = { fonts: { ready: Promise.resolve() } } as unknown as Document;
+// happy-dom cannot load fonts, decode images or draw on a canvas. The host document stands in for those browser features
+// and records the SVG each page draws, while validation, slide selection and PDF writing run as shipped. The pixels,
+// text and links are checked in a real browser by slide-options-check.
+function rasterizingDocument() {
+  const document = new Window().document as unknown as Document;
+  const drawn: string[] = [];
+  const createElement = document.createElement.bind(document);
+  Object.assign(document, {
+    fonts: { ready: Promise.resolve(), status: "loaded", addEventListener: () => {} },
+    createElement: (tag: string, options?: ElementCreationOptions) => {
+      if (tag === "img") return Object.assign(createElement(tag, options), { decode: async () => {} });
+      if (tag !== "canvas") return createElement(tag, options);
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          drawImage: (image: HTMLImageElement) => drawn.push(decodeURIComponent(image.src)),
+          fillRect: () => {},
+          getImageData: () => ({ data: new Uint8ClampedArray(canvas.width * canvas.height * 4).fill(255) }),
+        }),
+      };
+      return canvas;
+    },
+  });
+  return { document, drawn };
+}
 const sample = () => {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("one"), { ...createSlide("hidden"), hidden: true }, createSlide("three")];
@@ -25,22 +37,25 @@ const sample = () => {
   return deck;
 };
 
-it.each([false, true])("セクションを保持し、指定したページだけをPDFへ出す（非表示を含む: %s）", async (includeHidden) => {
-  const deck = sample(),
-    original = structuredClone(deck);
-  const loading = getDocument({ data: await exportPdf(deck, { document, includeHidden }), verbosity: 0 });
-  const pdf = await loading.promise;
-  try {
-    expect(pdf.numPages).toBe(includeHidden ? 3 : 2);
-    expect(vi.mocked(renderPreparedSlideCanvas).mock.calls.map(([, id]) => id)).toEqual(
-      includeHidden ? ["one", "hidden", "three"] : ["one", "three"],
-    );
-    for (const [prepared] of vi.mocked(renderPreparedSlideCanvas).mock.calls) expect(prepared).toEqual(original);
-    expect(deck).toEqual(original);
-  } finally {
-    await loading.destroy();
-  }
-});
+it.each([false, true])(
+  "draws only the selected pages into the PDF and leaves the document unchanged (hidden included: %s)",
+  async (includeHidden) => {
+    const deck = sample(),
+      original = structuredClone(deck);
+    const { document, drawn } = rasterizingDocument();
+    const loading = getDocument({ data: await exportPdf(deck, { document, includeHidden, width: 16 }), verbosity: 0 });
+    const pdf = await loading.promise;
+    try {
+      expect(pdf.numPages).toBe(includeHidden ? 3 : 2);
+      expect(drawn.map((svg) => svg.match(/data-slide-id="(\w+)"/)?.[1])).toEqual(
+        includeHidden ? ["one", "hidden", "three"] : ["one", "three"],
+      );
+      expect(deck).toEqual(original);
+    } finally {
+      await loading.destroy();
+    }
+  },
+);
 
 it("非表示ページの描画拡張を要求せず、含める場合は不足を報告する", async () => {
   const deck = sample();
@@ -57,13 +72,15 @@ it("非表示ページの描画拡張を要求せず、含める場合は不足�
     references: { assets: {}, elements: {} },
   };
   deck.slides[1]!.elements.push(custom);
-  await expect(exportPdf(deck, { document })).resolves.toBeInstanceOf(Uint8Array);
-  await expect(exportPdf(deck, { document, includeHidden: true })).rejects.toThrow("No renderer for the custom element");
+  const { document } = rasterizingDocument();
+  await expect(exportPdf(deck, { document, width: 16 })).resolves.toBeInstanceOf(Uint8Array);
+  await expect(exportPdf(deck, { document, includeHidden: true, width: 16 })).rejects.toThrow("No renderer for the custom element");
 });
 
 it("出力するページがない場合は理由を返す", async () => {
   const deck = sample();
   for (const slide of deck.slides) slide.hidden = true;
+  const { document, drawn } = rasterizingDocument();
   await expect(exportPdf(deck, { document })).rejects.toThrow("No slides to export to PDF.");
-  expect(renderPreparedSlideCanvas).not.toHaveBeenCalled();
+  expect(drawn).toEqual([]);
 });

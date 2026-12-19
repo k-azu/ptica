@@ -256,19 +256,21 @@ it.each([
   expect(deck).toEqual(original);
 });
 
-it.each(["M 100 0 L 200 50 L 100 100 L 0 50 Z", "M 0 50 L 100 100 L 200 50 L 100 0 Z"])(
-  "輪郭の頂点順によらず内側の焦点だけを三角形で結ぶ: %s",
-  (d) => {
-    const theme = createEmptyDeck().theme;
-    const gradient = {
-      ...fill,
-      path: { kind: "shape" as const, focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } },
-    };
-    expect(pathGradientMarkup(gradient, theme, 200, 100, d)).toBeDefined();
-    gradient.path.focus = { left: 0, top: 0, right: 100000, bottom: 100000 };
-    expect(pathGradientMarkup(gradient, theme, 200, 100, d)).toBeUndefined();
-  },
-);
+it.each([
+  ["M 100 0 L 200 50 L 100 100 L 0 50 Z", ["100,0 200,50 100,50", "200,50 100,100 100,50", "100,100 0,50 100,50", "0,50 100,0 100,50"]],
+  ["M 0 50 L 100 100 L 200 50 L 100 0 Z", ["0,50 100,100 100,50", "100,100 200,50 100,50", "200,50 100,0 100,50", "100,0 0,50 100,50"]],
+])("joins each outline edge to the inner focus whatever the vertex order: %s", (d, triangles) => {
+  const theme = createEmptyDeck().theme;
+  const gradient = {
+    ...fill,
+    path: { kind: "shape" as const, focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } },
+  };
+  const markup = pathGradientMarkup(gradient, theme, 200, 100, d) ?? "";
+  expect(markup).toContain('<polygon points="100,50 100,50 100,50 100,50"');
+  expect([...markup.matchAll(/<polygon points="([^"]+)" fill="url/g)].map((m) => m[1])).toEqual(triangles);
+  gradient.path.focus = { left: 0, top: 0, right: 100000, bottom: 100000 };
+  expect(pathGradientMarkup(gradient, theme, 200, 100, d)).toBeUndefined();
+});
 
 it.each([
   [25000, 25000, 25000, 25000, "50,25 150,25 150,75 50,75"],
