@@ -177,3 +177,29 @@ it("reports a converter's failure as a DeckValidationError with the element, ins
   ]);
   expect((error as Error).cause).toBeInstanceOf(RangeError);
 });
+
+it.each([
+  ["graphic data", (): PptxGraphicFrameWriter["write"] => () => ({ uri: "urn:example", xml: "<ex:bars>" })],
+  [
+    "part",
+    (): PptxGraphicFrameWriter["write"] => (_, context) => {
+      const id = context.relate("urn:example:part", { directory: "ex", extension: "xml", contentType: "application/xml", data: "<bars>" });
+      return { uri: "urn:example", xml: `<ex:bars xmlns:ex="urn:example" r:id="${id}"/>` };
+    },
+  ],
+])("refuses a writer's %s that is not well-formed XML as a DeckValidationError with the element", (_, write) => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [bars("inner", "a\t1")])];
+  const registry = new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] });
+  let error: unknown;
+  try {
+    exportPptx(deck, { extensions: registry, graphicFrameWriters: [{ extension, dataVersion: 1, write: write() }] });
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(DeckValidationError);
+  expect((error as DeckValidationError).diagnostics).toEqual([
+    expect.objectContaining({ severity: "error", code: "element-export-failed", path: ["elements", "inner"] }),
+  ]);
+  expect((error as Error).message).toContain("not well-formed");
+});

@@ -118,3 +118,17 @@ it("基本の入出力は枠と本文を保って変換を通知し、Officeの�
   );
   expect(importPptx(exportPptx(basic.deck).data).deck.slides[0]?.elements.at(-1)).toMatchObject({ geometry: "rect" });
 });
+it.each([
+  ["an unclosed tag", "<p:sp><broken"],
+  ["an undeclared prefix", '<ex:shape id="1"/>'],
+  ["an undefined entity", "<p:sp>&nbsp;</p:sp>"],
+])("writes the standard XML and warns when a writer returns XML with %s", (_, broken) => {
+  const deck = fixture();
+  const writer: PptxElementWriter = { type: "shape", write: (el) => (el.id === "inside" ? broken : undefined) };
+  const result = exportPptx(deck, { elementWriters: [writer] });
+  expect(result.data).toEqual(exportPptx(deck).data);
+  expect(result.diagnostics.filter((d) => d.code === "invalid-element-xml")).toEqual([
+    expect.objectContaining({ severity: "warning", path: ["slides", 0, "elements", 0, "children", 0] }),
+  ]);
+  expect(importPptx(result.data).deck.slides[0]?.elements[0]).toMatchObject({ type: "group", children: [{ name: "inside" }] });
+});

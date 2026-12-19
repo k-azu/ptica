@@ -2,6 +2,7 @@ import type { CustomElement, Diagnostic, GroupElement } from "@ptica/core/app-ap
 
 import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData, Relationship } from "./package.ts";
+import { xmlError } from "./xml.ts";
 
 /** パーツの名前と関係IDは出力側が割り当てる。子の関係を使うXMLは割り当て後に組み立てる。 */
 export interface PptxGraphicPart {
@@ -39,6 +40,23 @@ export interface PptxGroupFrameWriter {
   write(group: Readonly<GroupElement>, context: PptxGraphicFrameContext): PptxGraphicData;
 }
 
+/**
+ * Return XML that a writer returned, or throw when it is not well-formed, so that the package never holds a part that
+ * PowerPoint has to repair. A fragment is markup inside a part. Call it inside writingElement to name the element.
+ */
+export function writtenXml(xml: string, fragment: boolean): string {
+  const error = xmlError(xml, fragment);
+  if (error) throw new Error(`The writer returned XML that is not well-formed: ${error}`);
+  return xml;
+}
+
+/** Parts that the SDK's own serializers build, such as chart parts, whose XML export trusts without parsing it again. */
+const sdkParts = new WeakSet<PptxGraphicPart>();
+export function sdkPart(part: PptxGraphicPart): PptxGraphicPart {
+  sdkParts.add(part);
+  return part;
+}
+
 /** スライド・原本・拡張パーツはいずれもppt直下の各ディレクトリにある。 */
 function addGraphicPart(pkg: PackageBuilder, part: PptxGraphicPart, allocateName: (part: PptxGraphicPart) => string): string {
   const file = allocateName(part);
@@ -54,7 +72,7 @@ function addGraphicPart(pkg: PackageBuilder, part: PptxGraphicPart, allocateName
           },
         })
       : part.data;
-  pkg.addPart(`ppt/${file}`, part.contentType, data, rels);
+  pkg.addPart(`ppt/${file}`, part.contentType, typeof data === "string" && !sdkParts.has(part) ? writtenXml(data, false) : data, rels);
   return `../${file}`;
 }
 
@@ -80,7 +98,11 @@ export class GraphicFrameWriters {
   write(element: CustomElement, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicData {
     const writer = this.#writers.get(element.extension);
     if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`No PPTX converter for the custom element: ${element.id}`);
-    return writingElement(element, () => writer.write(element, this.context(element, addRel, diagnostics)));
+    return writingElement(element, () => {
+      const data = writer.write(element, this.context(element, addRel, diagnostics));
+      writtenXml(data.xml, true);
+      return data;
+    });
   }
   allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))

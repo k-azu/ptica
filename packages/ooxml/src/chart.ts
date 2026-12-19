@@ -11,7 +11,7 @@ import {
 } from "@ptica/drawingml/chart";
 import { strToU8, type Zippable } from "fflate";
 import { colorXml } from "./color.ts";
-import type { PptxGraphicData, PptxGraphicFrameContext, PptxGraphicPart } from "./graphic-frames.ts";
+import { type PptxGraphicData, type PptxGraphicFrameContext, type PptxGraphicPart, sdkPart } from "./graphic-frames.ts";
 import { DEFAULT_GENERATED_LANGUAGE } from "./language.ts";
 import { zipParts } from "./package.ts";
 import { attrs, escapeText, NS, XML_DECL } from "./xml.ts";
@@ -25,7 +25,7 @@ const fill = (c: Color) => `<a:solidFill>${color(c)}</a:solidFill>`;
 export { CHART_STYLE };
 
 function chartPart(chart: ChartData, lang: string, workbook?: Uint8Array): PptxGraphicPart {
-  return {
+  return sdkPart({
     directory: "charts",
     nameHint: "chart",
     extension: "xml",
@@ -42,7 +42,7 @@ function chartPart(chart: ChartData, lang: string, workbook?: Uint8Array): PptxG
         }),
         lang,
       ),
-  };
+  });
 }
 
 /** 系列のキャッシュと編集用のExcelブックを併せてネイティブグラフを出力する。 */
