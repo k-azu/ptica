@@ -1310,18 +1310,13 @@ export class SlideCanvas {
 
   /** A drag of elements, handles or table cells is in progress. Panels show the values after it ends. */
   private _dragging(): boolean {
-    return !!(this._pointer.drag || this._pointer.handleDrag || this._pointer.cellDrag);
+    const gesture = this._pointer.gesture;
+    return gesture !== null && gesture !== "marquee";
   }
 
   /** A pointer operation, such as a drag or a marquee, or drawing is in progress. */
   private get _interacting(): boolean {
-    return !!(
-      this._model.mode.kind === "draw" ||
-      this._pointer.drag ||
-      this._pointer.handleDrag ||
-      this._pointer.marquee ||
-      this._pointer.cellDrag
-    );
+    return this._model.mode.kind === "draw" || this._pointer.gesture !== null;
   }
 
   /** Starts cropping an image of the shown slide. */
@@ -2058,7 +2053,7 @@ export class SlideCanvas {
   /** Draws the state. Returns false when the text being edited is no longer drawn. */
   private _renderView(): boolean {
     this._contextMenu.close(false);
-    if (!this._pointer.marquee) this._gesture.removeMarquee();
+    if (this._pointer.gesture !== "marquee") this._gesture.removeMarquee();
     const deck = this.shownDeck();
     const slide = deck.slides[this._slideIndex];
     const { visible, parents } = slideElements(deck, slide);

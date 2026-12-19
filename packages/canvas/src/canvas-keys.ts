@@ -7,6 +7,7 @@
 // at its element, which is why the mode step here does not see a text mode.
 import type { TableElement, TableRange } from "@ptica/core/app-api";
 import type { TextEditing } from "@ptica/text-editor";
+import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
 import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
 import type { CellRange } from "./canvas-state.ts";
@@ -38,6 +39,8 @@ export interface KeyHost {
 type Step = (e: KeyboardEvent) => true | undefined;
 
 const target = (e: KeyboardEvent) => e.target as Element | null;
+/** A move, a resize or a marquee: Escape cancels it, and plugins get no keys while it lasts. A drag over table cells does neither. */
+const takesKeys = (gesture: CanvasGesture | null) => gesture !== null && gesture !== "cells";
 const taken = (e: KeyboardEvent): true => {
   e.preventDefault();
   e.stopPropagation();
@@ -76,9 +79,7 @@ export class CanvasKeys {
       event.isComposing ||
       event.keyCode === 229 ||
       !h.canvas.canExecute("edit") ||
-      h.pointer.drag ||
-      h.pointer.handleDrag ||
-      h.pointer.marquee
+      takesKeys(h.pointer.gesture)
     )
       return;
     if (h.keyDownPlugins(event)) taken(event);
@@ -166,13 +167,13 @@ export class CanvasKeys {
     const h = this.#h;
     if (e.key !== "Alt" || !h.surface.contains(e.target as Node) || target(e)?.closest?.('[contenteditable="true"]')) return undefined;
     e.stopPropagation();
-    return h.pointer.handleDrag || h.pointer.drag ? undefined : true;
+    return h.pointer.gesture === "move" || h.pointer.gesture === "resize" ? undefined : true;
   }
 
   /** During a drag, Escape cancels it and Shift and Alt change its preview. */
   #gesture(e: KeyboardEvent): true | undefined {
     const pointer = this.#h.pointer;
-    if (!pointer.handleDrag && !pointer.drag && !pointer.marquee) return undefined;
+    if (!takesKeys(pointer.gesture)) return undefined;
     if (e.key === "Escape") pointer.onPointerCancel();
     else pointer.onDragModifier(e);
     return taken(e);

@@ -236,6 +236,17 @@ describe("pointer gestures", () => {
     });
   });
 
+  it("replaces a gesture whose pointerup was lost with the gesture that starts next, without its change", () => {
+    const mounted = mount();
+    const { editor, canvas, root } = mounted;
+    startGesture("move", mounted);
+    startGesture("marquee", mounted);
+    pointer("pointerup", surfaceOf(canvas), 950, 530);
+    expect(canvas.state.gesture).toBeNull();
+    expect(editor.version).toBe(0);
+    expect([...root.querySelectorAll<HTMLElement>('[data-element-id="s"]')].filter((node) => node.style.translate)).toEqual([]);
+  });
+
   it("does not show a proposal during any gesture", () => {
     for (const kind of GESTURES) {
       const mounted = mount();
