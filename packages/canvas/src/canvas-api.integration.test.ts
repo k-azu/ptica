@@ -60,6 +60,28 @@ describe("state", () => {
     expect(canvas.state).toBe(selected);
   });
 
+  it("is new when a value it shows changes outside the canvas state, and the same again while nothing changes", () => {
+    const { editor, canvas, root } = mount();
+    const states = [canvas.state];
+    const changed = () => {
+      const state = canvas.state;
+      expect(canvas.state).toBe(state);
+      expect(state).not.toBe(states.at(-1));
+      states.push(state);
+      return state;
+    };
+    editor.transact({ operations: [{ type: "deleteSlide", slideId: "C" }], label: "delete", origin: "user" });
+    expect(changed().canUndo).toBe(true);
+    canvas.startEditing("t");
+    changed();
+    canvas.text.setSelection(1, 2);
+    expect(changed().mode).toMatchObject({ selection: { anchor: 1, focus: 2 } });
+    root.querySelector('[data-element-id="t"] .cx-text')!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    expect([changed().busy, canvas.state.mode]).toMatchObject([true, { composing: true }]);
+    canvas.dispose();
+    expect(changed().canUndo).toBe(false);
+  });
+
   it("holds the slide, the slide list, the mode, the brush, the proposal and the view", () => {
     const { editor, canvas } = mount();
     const initial: CanvasState = canvas.state;

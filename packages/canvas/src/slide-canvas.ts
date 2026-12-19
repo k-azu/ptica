@@ -74,6 +74,7 @@ import type {
   CanvasChange,
   CanvasChangeKind,
   CanvasDrawingContext,
+  CanvasGesture,
   CanvasImagesApi,
   CanvasMode,
   CanvasOutputApi,
@@ -175,6 +176,61 @@ function deepFreeze<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+/**
+ * Everything that the public state shows, as one value. The state is a pure function of it (readState), so a value
+ * that the state shows cannot be missing from what the canvas compares to keep the state.
+ */
+interface StateView {
+  readonly model: CanvasModel;
+  /** The committed document, which orders the selected slides. */
+  readonly deck: Deck;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly busy: boolean;
+  readonly gesture: CanvasGesture | null;
+  readonly zoom: number;
+  readonly fit: boolean;
+  readonly guides: ViewGuides;
+  /** The selection in the text being edited, as positions in it. */
+  readonly textAnchor: number;
+  readonly textFocus: number;
+  readonly composing: boolean;
+}
+
+/** The public state that a view shows. */
+function readState(view: StateView): CanvasState {
+  const { model } = view;
+  let mode: CanvasMode;
+  const current = model.mode;
+  if (current.kind === "text")
+    mode = {
+      kind: "text",
+      elementId: current.elementId,
+      ...(current.cellId ? { cellId: current.cellId } : {}),
+      ...(current.textSlot ? { textSlot: current.textSlot } : {}),
+      selection: { anchor: view.textAnchor, focus: view.textFocus },
+      composing: view.composing,
+    };
+  else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
+  else mode = { kind: current.kind, elementId: current.elementId };
+  const preview = model.preview?.proposal;
+  return deepFreeze({
+    slideId: model.slideId,
+    slideIndex: model.slideIndex,
+    slides: { ids: selectedSlideIds(model, view.deck), anchor: model.slides.anchor ?? null },
+    selection: [...model.elements.ids],
+    cells: model.cells ? { ...model.cells } : null,
+    mode,
+    brush: model.brush,
+    proposal: preview ? { id: preview.id, label: preview.label } : null,
+    gesture: view.gesture,
+    busy: view.busy,
+    canUndo: view.canUndo,
+    canRedo: view.canRedo,
+    view: { zoom: view.zoom, fit: view.fit, guides: { ...view.guides } },
+  });
 }
 
 export class SlideCanvas {
@@ -662,69 +718,37 @@ export class SlideCanvas {
    * the state changes, so a host can compare it to skip work.
    */
   get state(): CanvasState {
-    // A host reads the state often, as once for each slide in a list. While none of its inputs changed, return it
-    // without building it again: building it visits every slide.
-    const editing = this._editing;
-    const guides = this._viewGuides;
-    const inputs = [
-      this._model,
-      this.editor,
-      this.editor.deck,
-      this.editor.canUndo,
-      this.editor.canRedo,
-      this._disposed,
-      this._pointer.gesture,
-      this._zoom,
-      this._fit,
-      guides,
-      editing,
-      editing?.selection.anchor,
-      editing?.selection.focus,
-      editing?.composing,
-      editing?.busy,
-    ];
-    const cached = this._state;
-    if (cached && this._stateInputs.length === inputs.length && inputs.every((input, i) => input === this._stateInputs[i])) return cached;
-    this._stateInputs = inputs;
-    const next = this._readState();
-    if (cached && sameJson(cached, next)) return cached;
-    this._state = next;
-    return next;
+    // A host reads the state often, as once for each slide in a list. While the view is the same object, return the
+    // state without building it again: building it visits every slide.
+    const view = this._stateView();
+    if (view !== this._shown?.view) {
+      const next = readState(view);
+      this._shown = { view, state: this._shown && sameJson(this._shown.state, next) ? this._shown.state : next };
+    }
+    return this._shown.state;
   }
-  private _state: CanvasState | undefined;
-  private _stateInputs: unknown[] = [];
-  private _readState(): CanvasState {
-    const model = this._model;
+  /** The state last returned and the view it was read from. */
+  private _shown: { view: StateView; state: CanvasState } | undefined;
+
+  /** What the state shows now, gathered from where each part lives. The same object while no part of it changed. */
+  private _stateView(): StateView {
     const editing = this._editing;
-    let mode: CanvasMode;
-    const current = model.mode;
-    if (current.kind === "text")
-      mode = {
-        kind: "text",
-        elementId: current.elementId,
-        ...(current.cellId ? { cellId: current.cellId } : {}),
-        ...(current.textSlot ? { textSlot: current.textSlot } : {}),
-        selection: editing ? { ...editing.selection } : { anchor: 0, focus: 0 },
-        composing: editing?.composing ?? false,
-      };
-    else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
-    else mode = { kind: current.kind, elementId: current.elementId };
-    const preview = this._preview;
-    return deepFreeze({
-      slideId: model.slideId,
-      slideIndex: model.slideIndex,
-      slides: { ids: selectedSlideIds(model, this.editor.deck), anchor: model.slides.anchor ?? null },
-      selection: [...model.elements.ids],
-      cells: model.cells ? { ...model.cells } : null,
-      mode,
-      brush: model.brush,
-      proposal: preview ? { id: preview.id, label: preview.label } : null,
-      gesture: this._pointer.gesture,
-      busy: this._busy,
+    const view: StateView = {
+      model: this._model,
+      deck: this.editor.deck,
       canUndo: this.canExecute("undo"),
       canRedo: this.canExecute("redo"),
-      view: { zoom: this._zoom, fit: this._fit, guides: { ...this._viewGuides } },
-    });
+      busy: this._busy,
+      gesture: this._pointer.gesture,
+      zoom: this._zoom,
+      fit: this._fit,
+      guides: this._viewGuides,
+      textAnchor: editing?.selection.anchor ?? 0,
+      textFocus: editing?.selection.focus ?? 0,
+      composing: editing?.composing ?? false,
+    };
+    const last = this._shown?.view;
+    return last && (Object.keys(view) as (keyof StateView)[]).every((key) => view[key] === last[key]) ? last : view;
   }
   /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
   private _editable(): boolean {
