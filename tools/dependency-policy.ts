@@ -1,71 +1,90 @@
-// Compare workspace imports and TypeScript references with the dependencies declared by each package, enforce the
-// direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
+// Compare workspace imports and TypeScript references with the dependencies declared by each package and by the root,
+// enforce the direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
 
 export interface WorkspacePackage {
-  /** リポジトリ相対のディレクトリ（packages/core など）。 */
+  /** The directory relative to the repository root, such as packages/core. */
   dir: string;
   name: string;
-  /** dependencies と peerDependencies。実行時に解決される依存。 */
+  /** dependencies and peerDependencies, which resolve at run time. A renamed dependency counts as the package it installs. */
   runtime: Set<string>;
-  /** peerDependenciesMeta で optional とした依存。 */
+  /** The dependencies that peerDependenciesMeta makes optional. */
   optional: Set<string>;
   dev: Set<string>;
-  /** exports の公開パス（"." や "./ui"）からリポジトリ相対のファイルへの対応。 */
+  /**
+   * Dependencies that install a workspace package under another name, from the name that code imports to the package:
+   * "vega": "workspace:@ptica/vega-runtime@*" maps vega to @ptica/vega-runtime.
+   */
+  aliases: Map<string, string>;
+  /** Whether the package has a tsconfig.json, which tsc -b builds and references can point to. */
+  project: boolean;
+  /** The files of the exports, by public path ("." or "./ui"), relative to the repository root. */
   exports: Map<string, string>;
-  /** tsconfig.json の references が指すパッケージ名。 */
+  /** The packages that the references of tsconfig.json point to. */
   references: Set<string>;
 }
 
 export type FileRole = "source" | "test" | "example";
 
-export interface ImportEdge {
-  /** リポジトリ相対の import 元ファイル。 */
+export interface Import {
+  /** The imported specifier, such as @ptica/core/engine or ./model.ts. */
+  specifier: string;
+  /** An import type or export type statement, which TypeScript erases: nothing loads at run time. */
+  typeOnly: boolean;
+}
+
+export interface ImportEdge extends Import {
+  /** The importing file, relative to the repository root. */
   file: string;
   role: FileRole;
-  /** import した指定子（@ptica/core/engine、./model.ts など）。 */
-  specifier: string;
-  /** ワークスペース内のパッケージを指すときのパッケージ名。 */
+  /** The workspace package that the specifier points to. */
   target?: string;
-  /** 相対 import の解決先（リポジトリ相対）。 */
+  /** Where a relative import resolves, relative to the repository root. */
   resolved?: string;
+}
+
+/** The package.json of a directory, with the references left empty. */
+function readPackage(root: string, dir: string): WorkspacePackage {
+  const json = JSON.parse(readFileSync(resolve(root, dir, "package.json"), "utf8"));
+  const aliases = new Map<string, string>();
+  for (const [key, spec] of Object.entries({ ...json.dependencies, ...json.peerDependencies, ...json.devDependencies })) {
+    const installed = /^workspace:((?:@[^/@]+\/)?[^@]+)@/.exec(String(spec))?.[1];
+    if (installed && installed !== key) aliases.set(key, installed);
+  }
+  const keys = (value: unknown) => Object.keys((value ?? {}) as object).map((key) => aliases.get(key) ?? key);
+  const exports = new Map<string, string>();
+  const raw = json.exports;
+  if (typeof raw === "string") exports.set(".", posix.join(dir, raw));
+  else for (const [path, target] of Object.entries(raw ?? {})) if (typeof target === "string") exports.set(path, posix.join(dir, target));
+  return {
+    dir,
+    name: json.name as string,
+    runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
+    optional: new Set(
+      Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
+        (meta as { optional?: boolean }).optional ? [aliases.get(name) ?? name] : [],
+      ),
+    ),
+    dev: new Set(keys(json.devDependencies)),
+    aliases,
+    project: existsSync(resolve(root, dir, "tsconfig.json")),
+    exports,
+    references: new Set<string>(),
+  };
 }
 
 export function workspacePackages(root: string): WorkspacePackage[] {
   return globSync(["packages/*/package.json", "apps/*/package.json"], { cwd: root })
-    .map((file) => file.replaceAll("\\", "/"))
+    .map((file) => posix.dirname(file.replaceAll("\\", "/")))
     .sort()
-    .map((file) => {
-      const dir = posix.dirname(file);
-      const json = JSON.parse(readFileSync(resolve(root, file), "utf8"));
-      const keys = (value: unknown) => Object.keys((value ?? {}) as object);
-      const exports = new Map<string, string>();
-      const raw = json.exports;
-      if (typeof raw === "string") exports.set(".", posix.join(dir, raw));
-      else
-        for (const [path, target] of Object.entries(raw ?? {})) if (typeof target === "string") exports.set(path, posix.join(dir, target));
-      return {
-        dir,
-        name: json.name as string,
-        runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
-        optional: new Set(
-          Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
-            (meta as { optional?: boolean }).optional ? [name] : [],
-          ),
-        ),
-        dev: new Set(keys(json.devDependencies)),
-        exports,
-        references: new Set<string>(),
-      };
-    })
+    .map((dir) => readPackage(root, dir))
     .map((pkg, _, all) => {
-      const tsconfig = resolve(root, pkg.dir, "tsconfig.json");
-      if (!existsSync(tsconfig)) return pkg;
-      // tsconfig はコメントを含まない JSON として書かれている。
-      const json = JSON.parse(readFileSync(tsconfig, "utf8")) as { references?: { path: string }[] };
+      if (!pkg.project) return pkg;
+      // tsconfig.json files are plain JSON without comments.
+      const json = JSON.parse(readFileSync(resolve(root, pkg.dir, "tsconfig.json"), "utf8")) as { references?: { path: string }[] };
       for (const { path } of json.references ?? []) {
         const dir = posix.normalize(posix.join(pkg.dir, path));
         const target = all.find((other) => other.dir === dir);
@@ -76,13 +95,14 @@ export function workspacePackages(root: string): WorkspacePackage[] {
 }
 
 const IMPORT =
-  /(?:^|[^\w.$])(?:import|export)\s*(?:type\s+)?(?:[\w*${}\s,]+?\s+from\s+)?["']([^"']+)["']|(?:^|[^\w.$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:^|[^\w.$])(?:import|export)\s*(type\s+)?(?:[\w*${}\s,]+?\s+from\s+)?["']([^"']+)["']|(?:^|[^\w.$])import\s*\(\s*["']([^"']+)["']\s*\)/g;
 
-/** 文字列・コメントを厳密に読まない近似。テンプレート文字列内のコードも import として数える。 */
-export function importSpecifiers(text: string): string[] {
-  const found: string[] = [];
-  for (const match of text.matchAll(IMPORT)) found.push((match[1] ?? match[2])!);
-  return found;
+/**
+ * An approximation that does not parse strings and comments: code in a template string counts as an import too. An
+ * import with only inline type names (import { type A }) still loads the module under verbatimModuleSyntax.
+ */
+export function parseImports(text: string): Import[] {
+  return [...text.matchAll(IMPORT)].map((match) => ({ specifier: (match[2] ?? match[3])!, typeOnly: match[1] !== undefined }));
 }
 
 function role(path: string): FileRole {
@@ -104,14 +124,14 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
       .filter((file) => !file.includes("/node_modules/") && !file.endsWith(".d.ts"))
       .sort();
     for (const file of files) {
-      for (const specifier of importSpecifiers(readFileSync(resolve(root, file), "utf8"))) {
-        const edge: ImportEdge = { file, role: role(file), specifier };
+      for (const { specifier, typeOnly } of parseImports(readFileSync(resolve(root, file), "utf8"))) {
+        const edge: ImportEdge = { file, role: role(file), specifier, typeOnly };
         if (specifier.startsWith(".")) {
           edge.resolved = relative(root, resolve(root, dirname(file), specifier)).replaceAll("\\", "/");
           const owner = packages.find((other) => edge.resolved!.startsWith(`${other.dir}/`));
           if (owner && owner !== pkg) edge.target = owner.name;
         } else {
-          const target = names.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+          const target = workspaceTarget(specifier, pkg, names);
           if (target) edge.target = target;
         }
         edges.push(edge);
@@ -119,6 +139,12 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
     }
   }
   return edges;
+}
+
+/** The workspace package that a bare specifier imported by a package points to, through the package's aliases too. */
+function workspaceTarget(specifier: string, importer: WorkspacePackage, names: readonly string[]): string | undefined {
+  const within = (name: string) => specifier === name || specifier.startsWith(`${name}/`);
+  return [...importer.aliases].find(([alias]) => within(alias))?.[1] ?? names.find(within);
 }
 
 /** 本体コードの公開入口から、相対 import を辿って届くファイルの集合。 */
@@ -138,28 +164,18 @@ export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> 
 }
 
 const UI_ONLY = "@ptica/editor-ui";
-// Packages that hosts combine with extensions of their choice. They work through the extension points and leave the
-// choice of extensions to the host: the editing parts on the DOM, the document archive, the PPTX reader and writer,
-// the renderer, the AI tools and the SDK that assembles them. Their tests may still use extensions.
-const EXTENSION_FREE = [
-  "@ptica/canvas",
-  "@ptica/interaction",
-  "@ptica/text-editor",
-  "@ptica/document",
-  "@ptica/ooxml",
-  "@ptica/renderer",
-  "@ptica/llm-tools",
-  "@ptica/sdk",
-];
 // The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
-// Packages that must not depend on others, directly or through their runtime dependencies. The .ptica archive stays
-// independent of the PPTX reader and writer.
+// Packages that must not depend on others, directly or through the packages they declare, optional peers included. The
+// .ptica archive stays independent of the PPTX reader and writer.
 const NEVER_REACHES: Record<string, string[]> = { "@ptica/document": ["@ptica/ooxml"] };
 
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
 // The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
 const isExtension = (name: string) => /^@ptica\/(?:extension|example)-/.test(name);
+// Only the apps and the extensions choose extensions. Every other package works through the extension points and leaves
+// that choice to the host, so a new package starts out free of extensions. Tests may still use extensions.
+const choosesExtensions = (pkg: WorkspacePackage) => isApp(pkg) || isExtension(pkg.name);
 
 /** roles で import と宣言を照合するファイルの種類を選ぶ。試験・作例は devDependencies も宣言として数える。 */
 export function dependencyViolations(
@@ -179,7 +195,7 @@ export function dependencyViolations(
     }
     if (!isApp(pkg) && pkg.name !== UI_ONLY && pkg.runtime.has(UI_ONLY) && !pkg.optional.has(UI_ONLY))
       failures.push(`${pkg.name}: ${UI_ONLY} is a reference implementation. Outside apps, make it an optional peerDependency.`);
-    if (EXTENSION_FREE.includes(pkg.name))
+    if (!choosesExtensions(pkg))
       for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: do not depend on the extension ${name}`);
     for (const name of NEVER_REACHES[pkg.name] ?? []) {
       const path = runtimePath(byName, pkg.name, name);
@@ -187,20 +203,29 @@ export function dependencyViolations(
     }
     // 2. tsc -b references and the runtime workspace dependencies match the packages that source files import (tests
     // excluded). Apps are type-checked with tsc -p, where references only order the builds they need first.
-    const imported = new Set(
-      edges.flatMap((edge) =>
-        edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`) ? [edge.target] : [],
-      ),
+    const own = edges.filter(
+      (edge) => edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`),
     );
+    const imported = new Set(own.map((edge) => edge.target!));
     if (!isApp(pkg)) {
+      // A package without a tsconfig.json, such as @ptica/vega-runtime, ships its declarations as they are.
       for (const name of imported)
-        if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
+        if (byName.get(name)?.project && !pkg.references.has(name))
+          failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
       for (const name of pkg.references)
         if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: ${name} in tsconfig.json references is not in dependencies`);
     }
     // A dependency that no source file imports still installs with the package. Tests and examples use devDependencies.
     if (roles.includes("source"))
       for (const name of runtime) if (!imported.has(name)) failures.push(`${pkg.name}: declares unused workspace dependency ${name}`);
+    // Nothing loads a package that source files import only for types, so a published package declares it as an
+    // optional peer dependency: it installs nothing, and a host that uses those types has it already.
+    if (!isApp(pkg)) {
+      const loaded = new Set(own.flatMap((edge) => (edge.typeOnly ? [] : [edge.target!])));
+      for (const name of imported)
+        if (!loaded.has(name) && pkg.runtime.has(name) && !pkg.optional.has(name))
+          failures.push(`${pkg.name}: imports ${name} only for types. Declare it as an optional peerDependency, which installs nothing.`);
+    }
   }
   // 3. import と宣言の一致
   for (const edge of edges) {
@@ -214,7 +239,7 @@ export function dependencyViolations(
     }
     const declared = edge.role === "source" ? pkg.runtime : new Set([...pkg.runtime, ...pkg.dev]);
     if (!declared.has(edge.target)) failures.push(`${edge.file}: imports ${edge.target}, which package.json does not declare`);
-    if (edge.role === "source" && EXTENSION_FREE.includes(pkg.name) && isExtension(edge.target))
+    if (edge.role === "source" && !choosesExtensions(pkg) && isExtension(edge.target))
       failures.push(`${edge.file}: do not import the extension ${edge.target}`);
   }
   // 4. 省略可能にした参考実装へ、ui 以外の入口から届かない。
@@ -247,7 +272,7 @@ export function dependencyViolations(
   return failures;
 }
 
-/** The runtime dependency path from one workspace package to another, or undefined when it does not reach it. */
+/** The path of declared dependencies from one workspace package to another, or undefined when it does not reach it. */
 function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: string): string[] | undefined {
   const seen = new Set<string>();
   const search = (name: string, path: string[]): string[] | undefined => {
@@ -256,12 +281,42 @@ function runtimePath(byName: Map<string, WorkspacePackage>, from: string, to: st
     seen.add(name);
     const pkg = byName.get(name);
     for (const next of pkg?.runtime ?? []) {
-      const found = !pkg!.optional.has(next) && search(next, [...path, name]);
+      const found = search(next, [...path, name]);
       if (found) return found;
     }
     return undefined;
   };
   return search(from, []);
+}
+
+/**
+ * The two lists of packages at the root, which tsc and pnpm read as written. tsc -b builds only the projects that the
+ * root tsconfig.json reaches, so it references every package that has a tsconfig.json; the apps are checked with tsc -p.
+ * The root devDependencies declare the workspace packages that the TypeScript files of the root's tests and tools import,
+ * which tsc -p tools, Vitest and the scripts resolve from the root.
+ */
+export function rootViolations(root: string, packages: WorkspacePackage[]): string[] {
+  const failures: string[] = [];
+  const projects = packages.filter((pkg) => pkg.project && !isApp(pkg)).map((pkg) => pkg.dir);
+  const tsconfig = JSON.parse(readFileSync(resolve(root, "tsconfig.json"), "utf8")) as { references?: { path: string }[] };
+  const references = (tsconfig.references ?? []).map(({ path }) => posix.normalize(path));
+  for (const dir of projects) if (!references.includes(dir)) failures.push(`tsconfig.json: references do not include ${dir}`);
+  for (const dir of references)
+    if (!projects.includes(dir)) failures.push(`tsconfig.json: ${dir} in references is not a package with a tsconfig.json`);
+  const manifest = readPackage(root, ".");
+  const names = packages.map((pkg) => pkg.name).sort((a, b) => b.length - a.length);
+  const imported = new Set(
+    globSync(["tests/**/*.ts", "tools/**/*.ts", "*.ts"], { cwd: root })
+      .filter((file) => !file.replaceAll("\\", "/").includes("node_modules/"))
+      .flatMap((file) => parseImports(readFileSync(resolve(root, file), "utf8")))
+      .flatMap(({ specifier }) => workspaceTarget(specifier, manifest, names) ?? []),
+  );
+  const declared = [...manifest.runtime, ...manifest.dev].filter((name) => names.includes(name));
+  for (const name of imported)
+    if (!declared.includes(name))
+      failures.push(`package.json: the root's tests and tools import ${name}, which devDependencies do not declare`);
+  for (const name of declared) if (!imported.has(name)) failures.push(`package.json: declares unused workspace devDependency ${name}`);
+  return failures;
 }
 
 /**
@@ -289,3 +344,15 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
   });
   return [...new Set(found)];
 }
+
+/**
+ * The packages that still declare a package they import only for types as a dependency, one line per package as
+ * dependencyViolations reports it. Each line installs that package, and every package it depends on, with the package.
+ * Remove a line when its package.json makes the package an optional peerDependency; a test fails while a line matches
+ * no violation.
+ */
+export const TYPE_ONLY_DEPENDENCY_EXCEPTIONS: readonly string[] = [
+  "@ptica/example-text-card: imports @ptica/canvas only for types. Declare it as an optional peerDependency, which installs nothing.",
+  "@ptica/extension-office: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
+  "@ptica/host-tools: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
+];

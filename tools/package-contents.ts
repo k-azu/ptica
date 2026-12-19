@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { parseImports } from "./dependency-policy.ts";
 
 type Packed = { name: string; version: string; filename: string; files: { path: string }[] };
 
@@ -44,6 +45,9 @@ function verifyContents(packs: Packed[]): void {
   }
 }
 
+/** The programs of the installed consumer: a headless SDK host and a type-checked UI host. */
+const CONSUMER_FILES = ["packed-sdk.mjs", "packed-ui.ts"];
+
 function verifyConsumer(cwd: string, packs: Packed[]): void {
   const overrides = Object.fromEntries(
     packs.flatMap((p) => {
@@ -54,26 +58,14 @@ function verifyConsumer(cwd: string, packs: Packed[]): void {
       return entries;
     }),
   );
-  const PUBLIC_CONSUMER_PACKAGES = new Set([
-    "@ptica/canvas",
-    "@ptica/core",
-    "@ptica/document",
-    "@ptica/editor-ui",
-    "@ptica/extension-bar-chart",
-    "@ptica/extension-chart",
-    "@ptica/extension-office",
-    "@ptica/extension-smartart",
-    "@ptica/extension-vega-lite",
-    "@ptica/host-tools",
-    "@ptica/interaction",
-    "@ptica/llm-tools",
-    "@ptica/ooxml",
-    "@ptica/renderer",
-    "@ptica/sdk",
-    "@ptica/text-editor",
-  ]);
+  // The consumer depends on the packages that its two programs import. The others install as their dependencies.
+  const imported = CONSUMER_FILES.flatMap((file) =>
+    parseImports(readFileSync(new URL(`../tests/fixtures/${file}`, import.meta.url), "utf8")).map(({ specifier }) => specifier),
+  );
   const dependencies = Object.fromEntries(
-    packs.filter((p) => PUBLIC_CONSUMER_PACKAGES.has(p.name)).map((p) => [p.name, `file:./${basename(p.filename)}`]),
+    packs
+      .filter((p) => imported.some((specifier) => specifier === p.name || specifier.startsWith(`${p.name}/`)))
+      .map((p) => [p.name, `file:./${basename(p.filename)}`]),
   );
   const root = JSON.parse(readFileSync("package.json", "utf8"));
   // The UI consumer is type-checked with the repository's TypeScript, against the declarations in the tarballs.
@@ -106,8 +98,7 @@ function verifyConsumer(cwd: string, packs: Packed[]): void {
       files: ["packed-ui.ts"],
     }),
   );
-  copyFileSync(new URL("../tests/fixtures/packed-sdk.mjs", import.meta.url), join(cwd, "packed-sdk.mjs"));
-  copyFileSync(new URL("../tests/fixtures/packed-ui.ts", import.meta.url), join(cwd, "packed-ui.ts"));
+  for (const file of CONSUMER_FILES) copyFileSync(new URL(`../tests/fixtures/${file}`, import.meta.url), join(cwd, file));
   execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile", "--ignore-scripts"], { cwd, stdio: "inherit" });
   execFileSync(process.execPath, ["packed-sdk.mjs"], { cwd, stdio: "inherit" });
   execFileSync("pnpm", ["exec", "tsc", "-p", "tsconfig.json"], { cwd, stdio: "inherit" });

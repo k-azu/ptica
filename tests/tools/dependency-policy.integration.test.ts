@@ -1,13 +1,17 @@
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   dependencyViolations,
   type FileRole,
   type ImportEdge,
   importEdges,
-  importSpecifiers,
   internalEntryImports,
+  parseImports,
+  rootViolations,
+  TYPE_ONLY_DEPENDENCY_EXCEPTIONS,
   type WorkspacePackage,
   workspacePackages,
 } from "../../tools/dependency-policy.ts";
@@ -27,30 +31,62 @@ function pkg(
     runtime: new Set(options.runtime ?? []),
     optional: new Set(options.optional ?? []),
     dev: new Set(options.dev ?? []),
+    aliases: new Map<string, string>(),
+    project: true,
     references: new Set(options.references ?? options.runtime ?? []),
     exports: new Map(Object.entries(exports).map(([path, file]) => [path, `${dir}/${file}`])),
   } satisfies WorkspacePackage;
 }
-const edge = (file: string, target: string, role: FileRole = "source"): ImportEdge => ({ file, role, specifier: target, target });
+const edge = (file: string, target: string, role: FileRole = "source", typeOnly = false): ImportEdge => ({
+  file,
+  role,
+  specifier: target,
+  typeOnly,
+  target,
+});
 const base = [pkg("@ptica/drawingml"), pkg("@ptica/core", { runtime: ["@ptica/drawingml"] })];
 
+// A workspace written to a temporary directory, for the checks that read package.json, tsconfig.json and source files.
+const workspaces: string[] = [];
+afterEach(() => {
+  for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function workspace(files: Record<string, unknown>): string {
+  const dir = mkdtempSync(join(tmpdir(), "dependency-policy-"));
+  workspaces.push(dir);
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), typeof content === "string" ? content : JSON.stringify(content));
+  }
+  return dir;
+}
+const manifest = (name: string, dependencies: Record<string, string> = {}) => ({ name, dependencies });
+const violationsIn = (dir: string) => {
+  const packages = workspacePackages(dir);
+  return dependencyViolations(packages, importEdges(dir, packages));
+};
+
 describe("依存の方針の検出", () => {
-  it("規則を満たす構成では違反がない", () => {
+  it("reports nothing for a workspace that follows the rules", () => {
     const packages = [
       ...base,
-      pkg("@ptica/editor-ui", { runtime: ["@ptica/core", "@ptica/extension-a"] }),
+      pkg("@ptica/editor-ui", { runtime: ["@ptica/core"], dev: ["@ptica/extension-a"] }),
       pkg(
         "@ptica/extension-a",
         { runtime: ["@ptica/core", "@ptica/editor-ui"], optional: ["@ptica/editor-ui"] },
         { ".": "src/index.ts", "./ui": "src/ui.ts" },
       ),
+      pkg("@ptica/extension-b", { runtime: ["@ptica/extension-a"] }),
+      { ...pkg("@ptica/playground", { runtime: ["@ptica/extension-b"], references: [] }), dir: "apps/playground" },
     ];
     const edges = [
       edge("packages/core/src/index.ts", "@ptica/drawingml"),
       edge("packages/extension-a/src/index.ts", "@ptica/core"),
       edge("packages/extension-a/src/ui.ts", "@ptica/editor-ui"),
+      edge("packages/extension-b/src/index.ts", "@ptica/extension-a"),
       edge("packages/editor-ui/src/index.ts", "@ptica/core"),
-      edge("packages/editor-ui/src/index.ts", "@ptica/extension-a"),
+      edge("packages/editor-ui/src/index.unit.test.ts", "@ptica/extension-a", "test"),
+      edge("apps/playground/src/main.ts", "@ptica/extension-b"),
     ];
     expect(dependencyViolations(packages, edges)).toEqual([]);
   });
@@ -89,6 +125,7 @@ describe("依存の方針の検出", () => {
         file: "packages/extension-a/src/index.ts",
         role: "source" as const,
         specifier: "./fields.ts",
+        typeOnly: false,
         resolved: "packages/extension-a/src/fields.ts",
       },
       edge("packages/extension-a/src/fields.ts", "@ptica/editor-ui"),
@@ -105,8 +142,17 @@ describe("依存の方針の検出", () => {
     expect(found).toContain("packages/canvas/src/index.ts: do not import the extension @ptica/extension-a");
   });
 
-  it("fails when the SDK or a package it assembles depends on an extension", () => {
-    for (const name of ["@ptica/ooxml", "@ptica/renderer", "@ptica/llm-tools", "@ptica/sdk"]) {
+  it("fails when a package other than the apps and the extensions depends on an extension", () => {
+    // A package that the workspace does not have yet stays free of extensions too.
+    for (const name of [
+      "@ptica/ooxml",
+      "@ptica/renderer",
+      "@ptica/llm-tools",
+      "@ptica/sdk",
+      "@ptica/host-tools",
+      "@ptica/editor-ui",
+      "@ptica/new",
+    ]) {
       const dir = `packages/${name.slice("@ptica/".length)}/src/index.ts`;
       const packages = [...base, pkg("@ptica/extension-a"), pkg(name, { runtime: ["@ptica/extension-a"] })];
       const found = dependencyViolations(packages, [edge(dir, "@ptica/extension-a")]);
@@ -135,9 +181,85 @@ describe("依存の方針の検出", () => {
     expect(dependencyViolations(through, [])).toContain(
       "@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/renderer → @ptica/ooxml)",
     );
+    // An optional peer, which a package imports only for types, still makes the declarations of document name ooxml.
+    const optional = [...base, ooxml, pkg("@ptica/document", { runtime: ["@ptica/core", "@ptica/ooxml"], optional: ["@ptica/ooxml"] })];
+    expect(dependencyViolations(optional, [])).toContain(
+      "@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/ooxml)",
+    );
     // Tests may still read and write PPTX through devDependencies.
     const dev = [...base, ooxml, pkg("@ptica/document", { runtime: ["@ptica/core"], dev: ["@ptica/ooxml"] })];
     expect(dependencyViolations(dev, []).filter((f) => f.includes("must not depend"))).toEqual([]);
+  });
+
+  it("applies the rules to a dependency that installs a workspace package under another name", () => {
+    const dir = workspace({
+      "packages/drawingml/package.json": manifest("@ptica/drawingml"),
+      "packages/vega-runtime/package.json": manifest("@ptica/vega-runtime"),
+      "packages/extension-a/package.json": manifest("@ptica/extension-a"),
+      "packages/ooxml/package.json": manifest("@ptica/ooxml"),
+      "packages/core/package.json": manifest("@ptica/core", { "@ptica/drawingml": "workspace:*", vega: "workspace:@ptica/vega-runtime@*" }),
+      "packages/core/src/index.ts": 'import "@ptica/drawingml";\nimport { View } from "vega";\n',
+      "packages/canvas/package.json": manifest("@ptica/canvas", { office: "workspace:@ptica/extension-a@*" }),
+      "packages/canvas/src/index.ts": 'import { panel } from "office/ui";\n',
+      "packages/document/package.json": manifest("@ptica/document", { pptx: "workspace:@ptica/ooxml@*" }),
+    });
+    expect(violationsIn(dir).sort()).toEqual([
+      "@ptica/canvas: do not depend on the extension @ptica/extension-a",
+      "@ptica/core: may depend only on [@ptica/drawingml] (@ptica/vega-runtime)",
+      "@ptica/document: declares unused workspace dependency @ptica/ooxml",
+      "@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/ooxml)",
+      "packages/canvas/src/index.ts: do not import the extension @ptica/extension-a",
+    ]);
+  });
+
+  it("asks for an optional peer dependency when source files import a package only for types", () => {
+    const packages = [
+      ...base,
+      pkg("@ptica/sdk", { runtime: ["@ptica/core"] }),
+      pkg("@ptica/extension-a", { runtime: ["@ptica/core", "@ptica/sdk"] }),
+      pkg("@ptica/extension-b", { runtime: ["@ptica/core", "@ptica/sdk"], optional: ["@ptica/sdk"] }),
+      { ...pkg("@ptica/playground", { runtime: ["@ptica/core"], references: [] }), dir: "apps/playground" },
+    ];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      edge("packages/sdk/src/index.ts", "@ptica/core"),
+      edge("packages/extension-a/src/index.ts", "@ptica/core"),
+      edge("packages/extension-a/src/index.ts", "@ptica/sdk", "source", true),
+      // A test that loads the package does not count: only what the package loads installs with it.
+      edge("packages/extension-a/src/index.unit.test.ts", "@ptica/sdk", "test"),
+      edge("packages/extension-b/src/index.ts", "@ptica/core"),
+      edge("packages/extension-b/src/index.ts", "@ptica/sdk", "source", true),
+      // An app installs its own dependencies, so it may keep a type-only dependency.
+      edge("apps/playground/src/main.ts", "@ptica/core", "source", true),
+    ];
+    expect(dependencyViolations(packages, edges)).toEqual([
+      "@ptica/extension-a: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
+    ]);
+  });
+
+  it("matches the root tsconfig.json references and devDependencies to the packages", () => {
+    const dir = workspace({
+      "package.json": { name: "root", devDependencies: { "@ptica/core": "workspace:*", "@ptica/zip": "workspace:*" } },
+      "tsconfig.json": { references: [{ path: "packages/core" }, { path: "./packages/zip" }, { path: "packages/removed" }] },
+      "packages/core/package.json": manifest("@ptica/core"),
+      "packages/core/tsconfig.json": {},
+      "packages/zip/package.json": manifest("@ptica/zip"),
+      "packages/zip/tsconfig.json": {},
+      "packages/canvas/package.json": manifest("@ptica/canvas"),
+      "packages/canvas/tsconfig.json": {},
+      // A package without a tsconfig.json has nothing for tsc -b to build, and the apps are checked with tsc -p.
+      "packages/vega-runtime/package.json": manifest("@ptica/vega-runtime"),
+      "apps/playground/package.json": manifest("@ptica/playground"),
+      "apps/playground/tsconfig.json": {},
+      "tests/canvas.integration.test.ts": 'import { Editor } from "@ptica/core";\nimport { SlideCanvas } from "@ptica/canvas";\n',
+      "tools/check.ts": 'import "@ptica/core/engine";\n',
+    });
+    expect(rootViolations(dir, workspacePackages(dir)).sort()).toEqual([
+      "package.json: declares unused workspace devDependency @ptica/zip",
+      "package.json: the root's tests and tools import @ptica/canvas, which devDependencies do not declare",
+      "tsconfig.json: packages/removed in references is not a package with a tsconfig.json",
+      "tsconfig.json: references do not include packages/canvas",
+    ]);
   });
 
   it("reports app dependencies that only tests and decks use, or that nothing uses", () => {
@@ -167,6 +289,7 @@ describe("依存の方針の検出", () => {
         file: "packages/renderer/src/a.ts",
         role: "source" as const,
         specifier: "../../core/src/x.ts",
+        typeOnly: false,
         resolved: "packages/core/src/x.ts",
         target: "@ptica/core",
       },
@@ -175,6 +298,7 @@ describe("依存の方針の検出", () => {
         file: "packages/renderer/examples/deck.ts",
         role: "example" as const,
         specifier: "../../drawingml/src/x.ts",
+        typeOnly: false,
         resolved: "packages/drawingml/src/x.ts",
         target: "@ptica/drawingml",
       },
@@ -211,6 +335,7 @@ describe("依存の方針の検出", () => {
         file: "apps/vscode/test/zip.ts",
         role: "test" as const,
         specifier: "../x.ts",
+        typeOnly: false,
         resolved: "packages/zip/src/index.ts",
         target: "@ptica/zip",
       },
@@ -228,6 +353,7 @@ describe("依存の方針の検出", () => {
       file,
       role: "test",
       specifier: "../x.ts",
+      typeOnly: false,
       resolved,
       target: "@ptica/core",
     });
@@ -251,7 +377,7 @@ describe("依存の方針の検出", () => {
     ]);
   });
 
-  it("import・export・動的importの指定子を読む", () => {
+  it("reads the specifiers of imports, exports and dynamic imports, and which of them TypeScript erases", () => {
     const text = [
       'import { a } from "@ptica/core";',
       'import type { B } from "@ptica/core/engine";',
@@ -259,14 +385,19 @@ describe("依存の方針の検出", () => {
       'import "./side-effect.ts";',
       'const m = await import("@ptica/renderer");',
       "import {\n  c,\n  d,\n} from '@ptica/ooxml';",
+      'export type { E } from "./types.ts";',
+      // verbatimModuleSyntax keeps this import as import {} from "@ptica/canvas", which loads the module.
+      'import { type F } from "@ptica/canvas";',
     ].join("\n");
-    expect(importSpecifiers(text)).toEqual([
-      "@ptica/core",
-      "@ptica/core/engine",
-      "./model.ts",
-      "./side-effect.ts",
-      "@ptica/renderer",
-      "@ptica/ooxml",
+    expect(parseImports(text)).toEqual([
+      { specifier: "@ptica/core", typeOnly: false },
+      { specifier: "@ptica/core/engine", typeOnly: true },
+      { specifier: "./model.ts", typeOnly: false },
+      { specifier: "./side-effect.ts", typeOnly: false },
+      { specifier: "@ptica/renderer", typeOnly: false },
+      { specifier: "@ptica/ooxml", typeOnly: false },
+      { specifier: "./types.ts", typeOnly: true },
+      { specifier: "@ptica/canvas", typeOnly: false },
     ]);
   });
 });
@@ -276,8 +407,13 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(packages.map((p) => p.name)).toContain("@ptica/core");
   const edges = importEdges(root, packages);
   expect(edges.length).toBeGreaterThan(0);
-  // 試験・作例が上の層を使うときも、devDependencies に宣言して依存の向きを見えるようにする。
-  expect(dependencyViolations(packages, edges)).toEqual([]);
+  // The Vega-Lite extension installs @ptica/vega-runtime as vega, so the rules see that edge too.
+  expect(edges).toContainEqual(
+    expect.objectContaining({ file: "packages/extension-vega-lite/src/renderer.ts", target: "@ptica/vega-runtime" }),
+  );
+  // Tests and examples that use higher layers declare them in devDependencies too, which keeps the direction visible.
+  expect(dependencyViolations(packages, edges).sort()).toEqual([...TYPE_ONLY_DEPENDENCY_EXCEPTIONS].sort());
+  expect(rootViolations(root, packages)).toEqual([]);
 });
 
 it("keeps apps, extensions, example packages and examples off internal entry points", () => {
