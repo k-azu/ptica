@@ -1,11 +1,14 @@
 // 操作の適用。ドキュメントは変更せず、新しいドキュメントと、元に戻すための逆操作を返す。
 
+import type { TObject } from "typebox";
 import { connectorPathPoints } from "./connector-path.ts";
-import type { Operation, OperationOf, SettableElementProps } from "./drawing-operations.ts";
+import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Metadata, ShapeElement, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
+import { SettableElementProps as SettableElementPropsSchema } from "./operations.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
+import * as Schema from "./schema.ts";
 import { isSnapshot } from "./snapshot.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
 import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText, TextRangeError } from "./text.ts";
@@ -175,75 +178,33 @@ const clampIndex = (index: number, length: number) => Math.min(index, length);
 // ---------------------------------------------------------------------------
 // 要素の属性
 
-const PROPS_BY_TYPE: Record<SlideElement["type"], (keyof SettableElementProps)[]> = {
-  shape: [
-    "shadow",
-    "pageNumber",
-    "dateField",
-    "routing",
-    "connections",
-    "connectorPath",
-    "attachedTo",
-    "name",
-    "role",
-    "description",
-    "frame",
-    "line",
-    "textBox",
-    "geometry",
-    "customGeometry",
-    "geometryExtension",
-    "adjustments",
-    "fill",
-    "text",
-  ],
-  image: [
-    "shadow",
-    "name",
-    "role",
-    "description",
-    "frame",
-    "line",
-    "assetId",
-    "vectorAssetId",
-    "crop",
-    "geometry",
-    "geometryExtension",
-    "adjustments",
-  ],
-  table: ["name", "role", "description", "frame", "cells", "columns", "rows"],
-  custom: ["name", "role", "description", "frame"],
-  group: ["name", "role", "description", "frame", "binding", "children"],
-};
+/**
+ * The properties a stored value can leave out. An operation sets one to null to remove it, and an inverse operation
+ * carries null for one that was missing: undefined would disappear in JSON and could not restore the value.
+ */
+function optionalKeys(schema: TObject, ...extra: string[]): readonly string[] {
+  const required = new Set(schema.required ?? []);
+  return [...Object.keys(schema.properties).filter((key) => !required.has(key)), ...extra];
+}
 
-// 省略できる項目。操作では null が「未設定」を表す。逆操作に undefined を残すと、JSONを通したときに消えて元へ戻せない。
-const SLIDE_OPTIONAL = ["layout", "masterLayoutId", "hideMasterGraphics", "hidden"];
-const DECK_OPTIONAL = [
-  "pageNumbering",
-  "headerFooter",
-  "masters",
-  "masterLayouts",
-  "sections",
-  "defaultMasterLayoutId",
-  "strictFirstAndLastChars",
-];
-const ELEMENT_OPTIONAL = [
-  "connectorPath",
-  "attachedTo",
-  "connections",
-  "routing",
-  "pageNumber",
-  "dateField",
-  "placeholder",
-  "shadow",
-  "vectorAssetId",
-  "customGeometry",
-  "geometryExtension",
-  "binding",
-];
-const IMAGE_OPTIONAL = [...ELEMENT_OPTIONAL, "geometry", "adjustments"];
-const PARAGRAPH_OPTIONAL = ["latinLineBreak", "tabs", "defaultTabSize"];
-const TEXT_BODY_OPTIONAL = ["paragraphSpacingAtEdges", "vertical"];
+/** The properties of an element that setElementProps can set, and those of them it can remove. */
+function elementProps(schema: TObject, extra: readonly string[] = []) {
+  const settable = Object.keys(SettableElementPropsSchema.properties).filter((key) => key in schema.properties);
+  return { settable: [...settable, ...extra], optional: optionalKeys(schema, ...extra) };
+}
+
+const ELEMENT_PROPS: Record<SlideElement["type"], ReturnType<typeof elementProps>> = {
+  // The drawing view adds a custom geometry to the stored shape (drawing-view.ts).
+  shape: elementProps(Schema.ShapeElement, ["customGeometry"]),
+  image: elementProps(Schema.ImageElement),
+  table: elementProps(Schema.TableElement),
+  custom: elementProps(Schema.CustomElement),
+  group: elementProps(Schema.SlideElement.$defs.GroupElement),
+};
+const SLIDE_OPTIONAL = optionalKeys(Schema.Slide);
+const DECK_OPTIONAL = optionalKeys(Schema.Deck);
+const PARAGRAPH_OPTIONAL = optionalKeys(Schema.Paragraph);
+const TEXT_BODY_OPTIONAL = optionalKeys(Schema.TextBody);
 
 /** 逆操作に渡す変更前の値。未設定だった省略可能な項目は null にする。 */
 function previousProps<T extends object>(value: object, props: T, optional: readonly string[]): T {
@@ -488,14 +449,12 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     }
     case "setElementProps": {
       const loc = requireElement(deck, op.elementId);
-      const allowed = [...PROPS_BY_TYPE[loc.element.type], "placeholder"];
-      const keys = Object.keys(op.props) as (keyof SettableElementProps)[];
-      for (const key of keys) {
-        if (!allowed.includes(key)) throw new OperationError("invalid-prop", `Cannot set ${key} on ${loc.element.type}.`);
+      const { settable, optional } = ELEMENT_PROPS[loc.element.type];
+      for (const key of Object.keys(op.props)) {
+        if (!settable.includes(key)) throw new OperationError("invalid-prop", `Cannot set ${key} on ${loc.element.type}.`);
       }
       if (loc.element.type !== "image" && (op.props.geometry === null || op.props.adjustments === null))
         throw new OperationError("invalid-prop", "Supply both shape geometry and adjustment values.");
-      const optional = loc.element.type === "image" ? IMAGE_OPTIONAL : ELEMENT_OPTIONAL;
       const props = {
         ...op.props,
         ...(op.props.text ? { text: normalizeTextBody(op.props.text) } : {}),

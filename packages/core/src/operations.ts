@@ -208,7 +208,6 @@ export const SetDeckProps = object({
 export const InsertAsset = object({ type: Type.Literal("insertAsset"), index: Index, asset: ImageAsset });
 export const DeleteAsset = object({ type: Type.Literal("deleteAsset"), assetId: Id });
 
-/** 操作の種類（type）ごとの定義。検証では type に合う定義だけを見て、分かりやすいエラーを返す。 */
 const TableAxis = Type.Union([Type.Literal("row"), Type.Literal("column")]);
 export const InsertTableAxis = object({
   type: Type.Literal("insertTableAxis"),
@@ -254,29 +253,6 @@ export const SetCustomData = object({
   data: JsonValue,
 });
 
-export const OPERATIONS = {
-  setMetadata: SetMetadata,
-  setCustomData: SetCustomData,
-  insertTableAxis: InsertTableAxis,
-  deleteTableAxis: DeleteTableAxis,
-  setTableAxisSize: ResizeTableAxis,
-  insertSlide: InsertSlide,
-  deleteSlide: DeleteSlide,
-  moveSlide: MoveSlide,
-  setSlideProps: SetSlideProps,
-  insertElement: InsertElement,
-  deleteElement: DeleteElement,
-  moveElement: MoveElement,
-  setElementProps: SetElementProps,
-  replaceText: ReplaceText,
-  formatText: FormatText,
-  setParagraphProps: SetParagraphProps,
-  setTextBodyProps: SetTextBodyProps,
-  setDeckProps: SetDeckProps,
-  insertAsset: InsertAsset,
-  deleteAsset: DeleteAsset,
-} as const;
-
 export const Operation = Type.Union([
   SetMetadata,
   SetCustomData,
@@ -299,6 +275,14 @@ export const Operation = Type.Union([
   InsertAsset,
   DeleteAsset,
 ]);
+
+/**
+ * The definition of each kind of operation, by its type. Validation looks up the definition of the given type to report
+ * clear errors. It holds the members of Operation, so the two cannot differ.
+ */
+export const OPERATIONS = Object.fromEntries(Operation.anyOf.map((schema) => [schema.properties.type.const, schema])) as {
+  readonly [S in (typeof Operation.anyOf)[number] as S["properties"]["type"]["const"]]: S;
+};
 
 export type SettableElementProps = Static<typeof SettableElementProps>;
 export type Operation = Static<typeof Operation>;
