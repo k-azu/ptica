@@ -172,7 +172,7 @@ it("keeps the focus on the field of the axis that changed, and names the fields 
   await frame();
   expect((ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data.valueAxis?.hidden).toBe(true);
   expect(document.activeElement?.closest("details")?.querySelector("summary")?.textContent).toBe("値の軸");
-  // Each axis has the same fields, which the focus finds again by their accessible names after the panel redraws.
+  // Each axis has the same fields, which a screen reader tells apart by their accessible names.
   const names = ["分類の軸", "値の軸", "第2軸"].flatMap((axis) =>
     [...section(axis).querySelectorAll("input, select")].map((field) => field.getAttribute("aria-label")),
   );

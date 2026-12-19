@@ -447,7 +447,7 @@
   ],
   "@ptica/editor-ui": [
     "export declare function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: EditorExtension<View>[]): EditorSdk<View>",
-    "export declare function detailsBlock(parent: HTMLElement, summary: string): HTMLElement",
+    "export declare function detailsBlock(parent: HTMLElement, summary: string, key?: string): HTMLElement",
     "export interface EditorExtension<View extends DrawingDeck = DrawingDeck> extends RenderExtension<View> { ui?: readonly EditorUiExtension[]; canvas?: { plugins?: readonly CanvasPlugin[] } }",
     "export interface EditorSdk<View extends DrawingDeck = DrawingDeck> extends RenderSdk<View> { readonly ui: readonly EditorUiExtension[]; canvasOptions(): Required<Pick<SlideCanvasOptions, \"configureRendering\" | \"customRenderers\" | \"documentCodec\" | \"adjustments\">> & Pick<SlideCanvasOptions, \"plugins\"> }",
     "export interface EditorUiContext { readonly canvas: SlideCanvas; edit(run: ()=> Operation[], label: string): void; selectTab(elementId: string, tab: string): void }",

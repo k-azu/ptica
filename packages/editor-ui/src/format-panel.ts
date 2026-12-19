@@ -134,16 +134,49 @@ type ElementPanels = {
 };
 
 /**
- * The key that remembers whether the user left each details open: its summary, numbered from the second time a panel
- * repeats it, as for two chart series with the same name.
+ * The key of each field of root, unique in root. A field is a control that its code marks with data-field-key, as
+ * PropertyFields does, and its key is that code key, numbered from the second time root repeats it, as for the text of
+ * each SmartArt item. The key does not depend on the wording, so two fields with the same label, such as those of two
+ * chart series with the same name, stay apart.
  */
-function detailsKeys(root: HTMLElement): [HTMLDetailsElement, string][] {
+function fieldKeys(root: HTMLElement): Map<Element, string> {
   const seen = new Map<string, number>();
-  return [...root.querySelectorAll<HTMLDetailsElement>("details[data-details]")].map((details) => {
-    const summary = details.dataset.details!;
-    const count = seen.get(summary) ?? 0;
-    seen.set(summary, count + 1);
-    return [details, count ? `${summary}\n${count}` : summary];
+  const keys = new Map<Element, string>();
+  for (const field of root.querySelectorAll<HTMLElement>("[data-field-key]")) {
+    const key = field.dataset.fieldKey!;
+    const count = seen.get(key) ?? 0;
+    seen.set(key, count + 1);
+    keys.set(field, count ? `${key}\n${count}` : key);
+  }
+  return keys;
+}
+
+/**
+ * Each control of root by a place that a redraw keeps: the key of the last field at or before the control, and how many
+ * controls after that field it comes. A field is at its own place. A control that stands in for a field, such as the
+ * buttons that iconSegments puts after its select, or the buttons of a section, follows the field before it.
+ */
+function controlPlaces(root: HTMLElement): Map<string, HTMLElement> {
+  const keys = fieldKeys(root);
+  const places = new Map<string, HTMLElement>();
+  let field = "";
+  let count = 0;
+  for (const control of root.querySelectorAll<HTMLElement>("input, select, textarea, button, summary, [tabindex]")) {
+    const key = keys.get(control);
+    if (key === undefined) count++;
+    else [field, count] = [key, 0];
+    places.set(`${field}\t${count}`, control);
+  }
+  return places;
+}
+
+/** The key that remembers whether the user left each details open: the key of its summary, which detailsBlock gives. */
+function detailsKeys(root: HTMLElement): [HTMLDetailsElement, string][] {
+  const keys = fieldKeys(root);
+  return [...root.querySelectorAll<HTMLDetailsElement>("details")].flatMap((details) => {
+    const summary = details.querySelector(":scope > summary");
+    const key = summary ? keys.get(summary) : undefined;
+    return key === undefined ? [] : [[details, key]];
   });
 }
 
@@ -301,14 +334,15 @@ export class FormatPanel {
             this._textMode() !== null &&
             pointer &&
             !(active instanceof this._doc.defaultView!.HTMLInputElement && active.type !== "checkbox");
-          const label = container.contains(active) && !keepEditing ? active?.getAttribute("aria-label") : null;
+          const place =
+            container.contains(active) && !keepEditing
+              ? [...controlPlaces(container)].find(([, control]) => control === active)?.[0]
+              : undefined;
           const input = active instanceof this._doc.defaultView!.HTMLInputElement ? active : null;
           const selection = input ? [input.selectionStart, input.selectionEnd] : undefined;
           this.#fieldChange = undefined;
           this.renderPanels();
-          const next = label
-            ? [...container.querySelectorAll<HTMLElement>("[aria-label]")].find((n) => n.getAttribute("aria-label") === label)
-            : undefined;
+          const next = place === undefined ? undefined : controlPlaces(container).get(place);
           if (input && next instanceof this._doc.defaultView!.HTMLInputElement && (active !== event.target || !input.checkValidity())) {
             const changed = next.value !== input.value || next.checked !== input.checked;
             next.value = input.value;
@@ -995,7 +1029,7 @@ export class FormatPanel {
         "画像の切り抜き",
       );
     };
-    fields.details("切り取りと幅");
+    fields.details("切り取りと幅", "crop");
     fields.input("width", "幅(cm)", el.frame.cx / 360000, "number").step = "0.1";
     for (const [key, value] of Object.entries(el.crop))
       fields.input(key, `${{ left: "左", right: "右", top: "上", bottom: "下" }[key]}の切り取り(%)`, value / 1000, "number").step = "0.1";
@@ -1048,7 +1082,7 @@ export class FormatPanel {
       reduction.title = "割合で指定した行間から差し引きます。ポイント指定の行間は変更しません";
     }
     // 余白は、上下左右の位置に欄を置いた図で示す。普段は変えないので折りたたむ。
-    const insetBody = fields.details("余白");
+    const insetBody = fields.details("余白", "insets");
     const insets = this._el("div", "pg-inset-box");
     insets.setAttribute("role", "group");
     insets.setAttribute("aria-label", "テキストの余白(pt)");

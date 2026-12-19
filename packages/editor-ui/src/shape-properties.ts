@@ -120,7 +120,7 @@ export function fillFields(
     alpha.min = "0";
     alpha.max = "100";
     fields.input("imageTile", "画像をタイル状に並べる", !!fill.tile, "checkbox").closest("label")!.classList.add("pg-field-wide");
-    const tileFields = detailsBlock(fields.parent, "タイルの設定");
+    const tileFields = detailsBlock(fields.parent, "タイルの設定", "imageTileDetails");
     tileFields.parentElement!.hidden = !fill.tile;
     fields.within(tileFields, () => {
       fields.input("imageTileX", "横の位置（cm）", (fill.tile?.x ?? 0) / 360000, "number").step = "0.01";
@@ -347,7 +347,7 @@ export function styleProperties(
     if (handles.length) {
       // 形状はハンドルのドラッグで変えるのが普段の操作なので、数値の入力は詳細に入れる。
       const adjustments = new PropertyFields(parent, "形状");
-      adjustments.details("数値で調整");
+      adjustments.details("数値で調整", "adjustments");
       const seen = new Set<string>();
       for (const h of handles)
         for (const c of h.controls) {
@@ -451,7 +451,7 @@ export function lineFields(
       .input("lineNone", labels.none, line.kind === "none", "checkbox")
       .closest("label")!
       .classList.add("pg-field-wide");
-  if (detailsLabel) fields.details(detailsLabel);
+  if (detailsLabel) fields.details(detailsLabel, "lineDetails");
   fields.line("dash", labels.dash, LINE_DASHES, line.kind === "solid" ? line.dash : "solid");
   fields.fields.get("dash")!.closest("label")!.classList.add("pg-field-wide");
   if (arrows)
