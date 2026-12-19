@@ -31,7 +31,7 @@ export class Voronoi extends Transform {
             [1e5, 1e5],
           ]);
     if (!extent.flat().every(Number.isFinite) || extent[0][0] > extent[1][0] || extent[0][1] > extent[1][1])
-      throw new Error("近傍選択の領域には有限の座標範囲を指定してください");
+      throw new Error("The voronoi extent must be a finite range with its minimum before its maximum.");
     const sites = [];
     for (const tuple of source) {
       tuple[as] = null;

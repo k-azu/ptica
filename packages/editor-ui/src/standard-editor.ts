@@ -208,7 +208,7 @@ export class StandardEditor {
 
   /** 別の文書へ切り替える。ホストの更新を反映するときはpreserveViewで表示を保つ。 */
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
-    if (this.canvas.state.busy) throw new Error("IME変換中です");
+    if (this.canvas.state.busy) throw new Error("Cannot replace the document while text is being composed. Wait until busy is false.");
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
@@ -451,7 +451,7 @@ export class StandardEditor {
     const toolbar = shell.toolbar;
     const extensionIds = new Set<string>();
     for (const extension of options.uiExtensions ?? []) {
-      if (extensionIds.has(extension.id)) throw new Error(`UI拡張が重複しています: ${extension.id}`);
+      if (extensionIds.has(extension.id)) throw new Error(`Duplicate UI extension ID: ${extension.id}`);
       extensionIds.add(extension.id);
       if (extension.insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
         this._button(toolbar, extension.label, "", () => extension.insert!(this.canvas));
@@ -994,7 +994,10 @@ export class StandardEditor {
       });
       if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
     }
-    if (this._disposed || this.canvas.editor !== previous || this.canvas.state.busy) throw new Error("文書の切り替え中またはIME変換中です");
+    if (this._disposed || this.canvas.editor !== previous || this.canvas.state.busy)
+      throw new Error(
+        "Cannot open the document: the editor was disposed, the document changed while the file was read, or text is being composed.",
+      );
     this.replaceDocument(data.deck, data.images);
     this._savedDeck = this.canvas.editor.deck;
     this._savedDownload = false;

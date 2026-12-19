@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parse, View } from "./index.js";
+import { logger, parse, View } from "./index.js";
 
 async function render(values: object[], extra = {}) {
   return new View(
@@ -100,4 +100,36 @@ it("extentと出力フィールド名を尊重する", async () => {
   } finally {
     view.finalize();
   }
+});
+it("reports an extent that is not a finite range in English", async () => {
+  const log = logger();
+  const errors: unknown[] = [];
+  log.error = (...args: unknown[]) => {
+    errors.push(...args);
+    return log;
+  };
+  const view = await new View(
+    parse({
+      data: [
+        {
+          name: "points",
+          values: [{ x: 0, y: 0 }],
+          transform: [
+            {
+              type: "voronoi",
+              x: "x",
+              y: "y",
+              extent: [
+                [40, 0],
+                [-20, 60],
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+    { renderer: "none", logger: log },
+  ).runAsync();
+  view.finalize();
+  expect(errors).toEqual([new Error("The voronoi extent must be a finite range with its minimum before its maximum.")]);
 });
