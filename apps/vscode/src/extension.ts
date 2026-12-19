@@ -897,14 +897,9 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
     const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
     const { sdk } = model.session;
     // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
-    result = await sdk.exportPptx(
-      sdk.storeDocument(model.session.editor.deck, { validate: false }),
-      images,
-      {},
-      {
-        drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
-      },
-    );
+    result = await sdk.exportPptx(sdk.storeDocument(model.session.editor.deck, { validate: false }), images, {
+      drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
+    });
   } else {
     result = { data: encodeArchive({ deck: model.session.editor.deck, images: model.images }), diagnostics: [] };
   }

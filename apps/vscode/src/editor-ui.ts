@@ -10,12 +10,12 @@ import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { VEGA_LITE_ID } from "@ptica/extension-vega-lite";
 import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
-import { documentSdk } from "./extensions.ts";
+import { documentRenderSdk } from "./extensions.ts";
 
 /** 画面の構成。拡張ホストと同じ SDK に、画面だけが使う描画を足す。 */
 export function vscodeEditorUi() {
   return {
-    sdk: documentSdk({
+    sdk: documentRenderSdk({
       [officeExtension.id]: createOfficeRenderers(),
       [KPI_ID]: createKpiRenderers(),
       [VEGA_LITE_ID]: createVegaLiteRenderers(),

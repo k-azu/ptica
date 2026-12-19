@@ -11,9 +11,9 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { disposeRenderedSlide } from "@ptica/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
@@ -37,7 +37,7 @@ function starDeck() {
 }
 
 it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
-  const sdk = createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() });
+  const sdk = createRenderSdk(officeRenderExtension);
   const { ui, root } = mount({ deck: starDeck(), sdk });
   const button = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
   button.click();
@@ -55,7 +55,7 @@ it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ�
 });
 
 it("Office の星形を基本ホストで開いて移動し、保存後に Office ホストで元の輪郭と新しい位置を読める", async () => {
-  const { ui: office } = mount({ deck: starDeck(), sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) });
+  const { ui: office } = mount({ deck: starDeck(), sdk: createRenderSdk(officeRenderExtension) });
   const { ui: basic } = mount({ deck: createEmptyDeck() });
   await basic.open(office.save());
   const shape = basic.canvas.editor.deck.slides[0]!.elements[0]!;
@@ -68,7 +68,7 @@ it("Office の星形を基本ホストで開いて移動し、保存後に Offic
 });
 
 it("独自の図解拡張の行送りを編集画面、サムネイル、発表画面に適用する", async () => {
-  const sdk = createSlideSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
+  const sdk = createRenderSdk({ id: "example.diagram", diagramTextIds: (group) => new Set([group.binding!.elements.text!]) });
   const child = createTextBox("child", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("本文")])]));
   const group = createGroup("diagram", [child], {
     binding: { extension: "example.diagram", dataVersion: 1, data: {}, elements: { text: child.id } },
@@ -108,9 +108,8 @@ it("checks the drawing view once when it opens a document, and still rejects an 
       },
     },
   };
-  const sdk = createSlideSdk({
-    ...officeExtension,
-    renderers: createOfficeRenderers(),
+  const sdk = createRenderSdk({
+    ...officeRenderExtension,
     drawing: { ...officeExtension.drawing, validate, diagnosticReuse: { ...reuse, validate, model } },
   });
   const { ui } = mount({ deck: starDeck(), sdk });

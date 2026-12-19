@@ -485,7 +485,7 @@
     "prepareCustomAssets",
     "renderSlide"
   ],
-  "@ptica/sdk": ["SlideExtension", "SlideSdk", "createSlideSdk"],
+  "@ptica/sdk": ["DocumentExporter", "SlideExtension", "SlideSdk", "createSlideSdk"],
   "@ptica/text-editor": [
     "TextEditing",
     "TextEditingOptions",
@@ -1665,6 +1665,7 @@
     "exportPdf",
     "measureTextBody",
     "officeOptions",
+    "officeRenderExtension",
     "prepareCustomAssetSelection",
     "prepareCustomAssets",
     "prepareImportedTables",
@@ -2270,6 +2271,7 @@
     "splitByScript",
     "textPositionFromDom"
   ],
+  "@ptica/sdk/render": ["RenderExtension", "RenderSdk", "createRenderSdk"],
   "CustomRendererRegistry": ["combine", "get"],
   "DocumentSession": [
     "accept",

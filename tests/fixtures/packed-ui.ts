@@ -10,20 +10,19 @@ import { officeUi } from "@ptica/editor-ui/office";
 import { createBarChartRenderers } from "@ptica/extension-bar-chart/renderer";
 import { barChartUi } from "@ptica/extension-bar-chart/ui";
 import { createChartRenderers } from "@ptica/extension-chart/renderer";
-import { officeExtension } from "@ptica/extension-office";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
 import { DragSession } from "@ptica/interaction";
 import { renderSlide } from "@ptica/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { TextEditing } from "@ptica/text-editor";
 
 /** The standard editor with the Office extension, as the playground mounts it. */
 export function mountEditor(root: HTMLElement, deck: Deck): StandardEditor {
   return new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
 }

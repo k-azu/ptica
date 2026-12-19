@@ -1,10 +1,22 @@
+import { KPI_ID } from "@ptica/example-kpi";
+import { createKpiRenderers } from "@ptica/example-kpi/renderer";
+import { TEXT_CARD_ID } from "@ptica/example-text-card";
+import { createTextCardRenderers } from "@ptica/example-text-card/renderer";
 import { CHART_ID, chartFromTsv } from "@ptica/extension-chart";
 import { officeExtension } from "@ptica/extension-office";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { createOfficeRenderers } from "@ptica/extension-office/renderer";
 import { sampleVegaLiteSpec, VEGA_LITE_ID } from "@ptica/extension-vega-lite";
+import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { expect, it } from "vitest";
-import { documentExtensions, documentSdk } from "./extensions.ts";
+import { documentExtensions, documentRenderSdk, documentSdk } from "./extensions.ts";
+
+const renderers = {
+  [officeExtension.id]: createOfficeRenderers(),
+  [KPI_ID]: createKpiRenderers(),
+  [VEGA_LITE_ID]: createVegaLiteRenderers(),
+  [TEXT_CARD_ID]: createTextCardRenderers(),
+};
 
 it("asks the view to draw only the custom elements that PowerPoint cannot show natively", async () => {
   const extensions = documentExtensions();
@@ -18,7 +30,6 @@ it("asks the view to draw only the custom elements that PowerPoint cannot show n
   const drawn = sdk.exportPptx(
     sdk.storeDocument(deck),
     {},
-    {},
     {
       drawStaticImages: async (_deck, _images, ids) => {
         asked.push([...ids]);
@@ -31,7 +42,7 @@ it("asks the view to draw only the custom elements that PowerPoint cannot show n
 });
 
 it("takes renderers by the ID of a registered extension", () => {
-  expect(documentSdk({ [officeExtension.id]: createOfficeRenderers() }).customRenderers.get(CHART_ID)).toBeDefined();
+  expect(documentRenderSdk(renderers).customRenderers.get(CHART_ID)).toBeDefined();
   // The element ID of charts is not the ID of the Office extension that adds them.
-  expect(() => documentSdk({ [CHART_ID]: createOfficeRenderers() })).toThrow(`unregistered extensions: ${CHART_ID}`);
+  expect(() => documentRenderSdk({ ...renderers, [CHART_ID]: createOfficeRenderers() })).toThrow(`unregistered extensions: ${CHART_ID}`);
 });

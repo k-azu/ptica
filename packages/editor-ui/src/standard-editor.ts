@@ -1,6 +1,6 @@
 import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Editor, Slide } from "@ptica/extension-office/model";
-import { createSlideSdk, type SlideSdk } from "@ptica/sdk";
+import { createRenderSdk, type RenderSdk } from "@ptica/sdk/render";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
 import { PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
@@ -57,10 +57,10 @@ export interface StandardEditorOptions extends Omit<SlideCanvasOptions, "editor"
   deck: Deck;
   images?: Record<string, Uint8Array>;
   /**
-   * 文書のモデル・描画・PPTX入出力の構成。SDKの利用者と同じく createSlideSdk の結果を渡す。
-   * 省略時は拡張を登録しない createSlideSdk()。
+   * 文書のモデル・描画・PPTX入出力の構成。SDKの利用者と同じく createRenderSdk の結果を渡す。
+   * 省略時は拡張を登録しない createRenderSdk()。
    */
-  sdk?: SlideSdk;
+  sdk?: RenderSdk;
   uiExtensions?: readonly EditorUiExtension[];
   /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
   toolbarInsertions?: readonly string[];
@@ -128,7 +128,7 @@ export class StandardEditor {
   readonly canvas: SlideCanvas;
   private readonly _root: HTMLElement;
   private readonly _options: StandardEditorOptions;
-  private readonly _sdk: SlideSdk;
+  private readonly _sdk: RenderSdk;
   private readonly _doc: Document;
   private _hostFiles: StandardEditorFileActions | undefined;
   private _closePresentation: (() => void) | undefined;
@@ -392,7 +392,7 @@ export class StandardEditor {
     }
   }
   constructor(root: HTMLElement, options: StandardEditorOptions) {
-    this._sdk = options.sdk ?? createSlideSdk();
+    this._sdk = options.sdk ?? createRenderSdk();
     this._root = root;
     // setFonts で一覧を差し替えるので、ホストの設定オブジェクトは書き換えずに複製を持つ。
     this._options = { ...options };
@@ -1028,8 +1028,7 @@ export class StandardEditor {
         // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
         this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
         this.canvas.images.store,
-        this._options.fonts ? { fonts: this._options.fonts } : {},
-        { document: this._doc, drawStaticImages: this.canvas.output.drawStaticImages },
+        { ...(this._options.fonts ? { fonts: this._options.fonts } : {}), drawStaticImages: this.canvas.output.drawStaticImages },
       );
       if (this._disposed) return;
       const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));

@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
 
-import { officeExtension } from "@ptica/extension-office";
 import { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createSlide, type ShapeElement } from "@ptica/extension-office/model";
-import { createOfficeRenderers } from "@ptica/extension-office/renderer";
-import { createSlideSdk } from "@ptica/sdk";
+import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, it, vi } from "vitest";
 import { officeUi } from "./office-ui.ts";
 import { StandardEditor } from "./standard-editor.ts";
@@ -20,7 +19,7 @@ it("ギャラリーで選ぶだけで図形を挿入し、Undo/Redoで戻せる"
   document.body.append(root);
   const ui = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
   try {
@@ -54,7 +53,7 @@ it.each(["ツールバー", "右クリック"])("%sから初めて開く図形�
   document.body.append(root);
   const ui = new StandardEditor(root, {
     deck,
-    sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }),
+    sdk: createRenderSdk(officeRenderExtension),
     uiExtensions: officeUi,
   });
   try {
@@ -118,13 +117,10 @@ it("Office描画にホストの拡張を足してもグラフとSmartArtを使�
   const ui = new StandardEditor(root, {
     deck,
     uiExtensions: officeUi,
-    sdk: createSlideSdk(
-      { ...officeExtension, renderers: createOfficeRenderers() },
-      {
-        id: "example.test",
-        model: new ExtensionRegistry({ groups: [{ id: "example.test", version: 1, validate: () => [] }] }),
-      },
-    ),
+    sdk: createRenderSdk(officeRenderExtension, {
+      id: "example.test",
+      model: new ExtensionRegistry({ groups: [{ id: "example.test", version: 1, validate: () => [] }] }),
+    }),
   });
   try {
     expect(ui.canvas.editor.extensions.groupDefinition("example.test")).toBeDefined();
@@ -141,7 +137,7 @@ it("Office向けUIを登録しない標準UIは、Office描画の文書でも基
   deck.slides.push(createSlide("s"));
   document.body.append(root);
   // モデルはOffice拡張を含んでも、画面にはUI拡張として登録したものだけが出る。
-  const ui = new StandardEditor(root, { deck, sdk: createSlideSdk({ ...officeExtension, renderers: createOfficeRenderers() }) });
+  const ui = new StandardEditor(root, { deck, sdk: createRenderSdk(officeRenderExtension) });
   try {
     const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="図形"]')!;
     expect([...menu.querySelectorAll("button")]).toHaveLength(0);
