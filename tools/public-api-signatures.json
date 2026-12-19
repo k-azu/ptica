@@ -622,7 +622,7 @@
     "export interface PptxGraphicFrameWriter { extension: string; dataVersion: number; write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData }",
     "export interface PptxGraphicPart { directory: string; nameHint?: string; extension: string; contentType: string; data: PartData |((part: PptxPartContext)=> string) }",
     "export declare class PptxImportError extends Error",
-    "export interface PptxPartContext { relate(type: string, part: PptxGraphicPart): string; shape(element: ShapeElement, path: (string | number)[]): string; text(body: TextBody, path: (string | number)[]): string }",
+    "export interface PptxPartContext { relate(type: string, part: PptxGraphicPart): string; shape(element: ShapeElement): string; text(element: ShapeElement): string }",
     "export interface PptxPartRelations { related(id: string, relationshipType: string, contentType: string): PptxReadPart | undefined }",
     "export interface PptxReadPart extends PptxPartRelations { bytes(): Uint8Array; xml(): XmlNode }",
     "export interface PptxXmlNode { name: string; namespace: string; attributes: Record<string, string>; children: (XmlNode | string)[] }"

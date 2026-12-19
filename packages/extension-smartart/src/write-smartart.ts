@@ -142,10 +142,10 @@ export function smartArtParts(
     const text = group.children.find((el) => el.id === node.textId) as ShapeElement;
     if (shape?.type !== "shape" || text?.type !== "shape" || !text.text) throw new Error("SmartArt shape or text not found.");
     const relative = { ...shape, frame: { ...shape.frame, x: shape.frame.x - group.frame.x, y: shape.frame.y - group.frame.y } };
-    const xml = ctx.shape(relative, ["nodes", i]);
+    const xml = ctx.shape(relative);
     const properties = /<p:spPr>([\s\S]*?)<\/p:spPr>/.exec(xml)?.[1];
     if (properties === undefined) throw new Error("Cannot export SmartArt shape formatting.");
-    const body = ctx.text(text.text, ["nodes", i, "text"]);
+    const body = ctx.text(text);
     const textXml = body.replace(/^<p:txBody>/, "<dgm:t>").replace(/<\/p:txBody>$/, "</dgm:t>");
     const point = sourcePoints.find((p) => p.attributes.modelId === node.modelId) ?? template;
     const prSet = child(point, "prSet");

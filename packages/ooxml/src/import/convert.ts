@@ -31,6 +31,7 @@ import {
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
 import { isElbowPreset } from "../connector-preset.ts";
 import { readCustomGeometry } from "../custom-geometry.ts";
+import { elementPaths } from "../element-paths.ts";
 import { PAGE_NUMBER_NS } from "../page-numbering.ts";
 import { readSections } from "../sections.ts";
 import { type ConnectorLink, connectorMarker, readConnectorPath, restoreConnectorRoutes } from "./connector-geometry.ts";
@@ -836,20 +837,10 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
  * or layout of its part. A diagnostic that a document check made keeps its own path.
  */
 function locator(deck: Deck, parts: Record<"masters" | "masterLayouts" | "slides", string[]>) {
-  const elements = new Map<string, (string | number)[]>();
-  const visit = (list: readonly SlideElement[], path: (string | number)[]) => {
-    for (const [i, el] of list.entries()) {
-      elements.set(el.id, [...path, i]);
-      if (el.type === "group") visit(el.children, [...path, i, "children"]);
-    }
-  };
+  const elements = elementPaths(deck);
   const surfaces = new Map<string, (string | number)[]>();
-  for (const key of ["masters", "masterLayouts", "slides"] as const) {
+  for (const key of ["masters", "masterLayouts", "slides"] as const)
     for (const [i, part] of parts[key].entries()) surfaces.set(partKey(part), [key, i]);
-    deck[key]?.forEach((surface, i) => {
-      visit(surface.elements, [key, i, "elements"]);
-    });
-  }
   return (diagnostic: ImportDiagnostic): ImportDiagnostic => {
     if (diagnostic.path.length) return diagnostic;
     const { elementId, ...source } = diagnostic.source;

@@ -11,6 +11,7 @@ import {
 } from "@ptica/core/app-api";
 import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
+import { ElementLocator } from "./element-paths.ts";
 import { DeckValidationError, writingElement } from "./errors.ts";
 import { GraphicFrameWriters, type PptxDiagramGroupWriter, type PptxGraphicFrameWriter } from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
@@ -62,7 +63,11 @@ export interface ExportOptions {
 
 export interface ExportResult<T> {
   data: T;
-  /** 出力はできたが注意が必要な点（未対応の機能など）。 */
+  /**
+   * What the export wrote only with a caveat, such as an unsupported feature. Each path is a position in the exported
+   * document, such as ["slides", 0, "elements", 2, "text"], also for an element inside a group or a custom element that
+   * the export converted.
+   */
   diagnostics: Diagnostic[];
 }
 
@@ -124,8 +129,32 @@ export interface PptxExportProfile {
   groupWriter?: PptxDiagramGroupWriter;
 }
 
-/** パッケージ内の各パーツを返す。テストや診断用。 */
+/**
+ * パッケージ内の各パーツを返す。テストや診断用。
+ * Each diagnostic, also of a DeckValidationError, gives its position in deck, which is the document of the host.
+ */
 export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExportProfile): ExportResult<Map<string, PartData>> {
+  const locator = new ElementLocator(deck);
+  try {
+    return writeLocated(deck, options, profile, locator);
+  } catch (error) {
+    // A writer's failure names its element by ID, and the checks before conversion give positions in deck.
+    if (!(error instanceof DeckValidationError)) throw error;
+    const diagnostics = error.diagnostics.map((d) => locator.locate(d));
+    throw new DeckValidationError(diagnostics, error.cause === undefined ? undefined : { cause: error.cause });
+  }
+}
+
+/**
+ * Writes the parts of deck. Converting custom elements moves elements in the document that it writes, so the
+ * diagnostics of that document go through locator.
+ */
+function writeLocated(
+  deck: Deck,
+  options: ExportOptions,
+  profile: PptxExportProfile,
+  locator: ElementLocator,
+): ExportResult<Map<string, PartData>> {
   const validate = profile.validateDocument ?? validateDeck;
   const initialValidation = validate(deck);
   const initialErrors = initialValidation.filter((d) => d.severity === "error");
@@ -160,28 +189,36 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
       deck,
       (el) => frames.has(el),
       validate,
-      writingElement,
+      (element, run) => {
+        const elements = writingElement(element, run);
+        locator.replaced(element.id, elements);
+        return elements;
+      },
     );
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }
   const validation = custom.length ? [...validate(deck), ...(profile.validateDrawing?.(deck) ?? [])] : initialValidation;
   const errors = validation.filter((d) => d.severity === "error");
-  if (errors.length) throw new DeckValidationError(errors);
+  if (errors.length) throw new DeckValidationError(errors.map((d) => locator.locate(d, deck)));
   deck = resolvePageNumbers(deck);
+  // Validation, the conversion and the font check give positions in the document that export writes.
+  const located = (list: readonly Diagnostic[]) => list.map((d) => locator.locate(d, deck));
   const diagnostics: Diagnostic[] = [
-    ...validation,
+    ...located(validation),
     ...metadataWarnings,
-    ...convertedElements.map((el) => ({
-      severity: "warning" as const,
-      code: "custom-data-not-exported",
-      message:
-        "Exported the appearance of the custom element. Its custom data is not saved in the PPTX, and reimporting does not restore it.",
-      path: ["elements", el.id],
-    })),
-    ...nativeDiagnostics,
-    // 独自要素を変換した後の、実際に書き出す文書で調べる。
-    ...(options.fonts === false ? [] : checkFonts(deck, options.fonts)),
+    ...located(
+      convertedElements.map((el) => ({
+        severity: "warning" as const,
+        code: "custom-data-not-exported",
+        message:
+          "Exported the appearance of the custom element. Its custom data is not saved in the PPTX, and reimporting does not restore it.",
+        path: ["elements", el.id],
+      })),
+    ),
+    ...located(nativeDiagnostics),
+    // Check the document that export writes, after it converts custom elements.
+    ...located(options.fonts === false ? [] : checkFonts(deck, options.fonts)),
   ];
   if (deck.defaultMasterLayoutId)
     diagnostics.push({
@@ -211,7 +248,9 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     return `../media/${name}`;
   };
 
-  const writers: PartWriters = { frames, mediaTarget, diagnostics };
+  // What the parts report as they are written.
+  const written: Diagnostic[] = [];
+  const writers: PartWriters = { frames, mediaTarget, diagnostics: written };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);
   const masterOffset = fallbackMaster ? 1 : 0;
   // マスターとレイアウトの数値IDは共通の空間を使い、自動生成するマスターも含めて範囲を分ける。
@@ -236,7 +275,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const plans = deck.slides.map((slide, i) =>
     slide.masterLayoutId
       ? { layout: "blank" as const, placeholders: customSlidePlaceholders(deck, slide) }
-      : planPlaceholders(slide, ["slides", i], diagnostics),
+      : planPlaceholders(slide, ["slides", i], written),
   );
   // 使われたレイアウトだけを決まった順に出力する。役割のない文書は従来どおり白紙のレイアウト1つになる。
   const layouts = fallbackMaster ? LAYOUT_ORDER.filter((kind) => kind === "blank" || plans.some((plan) => plan.layout === kind)) : [];
@@ -285,7 +324,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const slideRelIds: string[] = [];
   deck.slides.forEach((slide, i) => {
     if (slide.layout)
-      diagnostics.push({
+      written.push({
         severity: "warning",
         code: "layout-not-exported",
         message: "Layout constraints are not saved in the PPTX. Elements are exported at their computed positions and sizes.",
@@ -362,7 +401,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   pkg.addPart("ppt/tableStyles.xml", CONTENT_TYPE.tableStyles, tableStylesXml());
   pkg.addPart("docProps/core.xml", CONTENT_TYPE.coreProperties, corePropsXml(options.properties ?? {}));
   pkg.addPart("docProps/app.xml", CONTENT_TYPE.extendedProperties, appPropsXml(deck.slides.length));
-  return { data: pkg.files(), diagnostics };
+  return { data: pkg.files(), diagnostics: [...diagnostics, ...located(written)] };
 }
 
 /**

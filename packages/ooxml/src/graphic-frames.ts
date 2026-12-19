@@ -1,4 +1,4 @@
-import type { CustomElement, GroupElement, ShapeElement, TextBody } from "@ptica/core/app-api";
+import type { CustomElement, GroupElement, ShapeElement } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData } from "./package.ts";
@@ -20,9 +20,9 @@ export interface PptxPartContext {
   /** Adds an internal part that this part refers to, and returns the relationship ID to write in its XML. */
   relate(type: string, part: PptxGraphicPart): string;
   /** The DrawingML of a shape, as slides write it. */
-  shape(element: ShapeElement, path: (string | number)[]): string;
-  /** The DrawingML of a text body, as slides write it. */
-  text(body: TextBody, path: (string | number)[]): string;
+  shape(element: ShapeElement): string;
+  /** The text body of a shape, as slides write it, or an empty string for a shape without text. */
+  text(element: ShapeElement): string;
 }
 export interface PptxGraphicFrameContext {
   /** この要素またはパーツから参照する内部パーツを追加し、XMLに書く関係IDを返す。 */
@@ -128,8 +128,8 @@ export class GraphicFrameWriters {
       });
       data = data({
         relate: (type, child) => own.addRel(type, this.#add(child, element, own)),
-        shape: (el, path) => shapeXml(el, own, path),
-        text: (body, path) => textBodyXml(body, own, path),
+        shape: (el) => shapeXml(el, own, ["elements", el.id]),
+        text: (el) => (el.text ? textBodyXml(el.text, own, ["elements", el.id, "text"]) : ""),
       });
       rels = own.rels;
     }

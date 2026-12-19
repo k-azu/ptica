@@ -148,7 +148,7 @@ it("reports a writer's failure as a DeckValidationError with the element, inside
       severity: "error",
       code: "element-export-failed",
       message: "Could not export the element inner (example:bars): The writer cannot convert this data.",
-      path: ["elements", "inner"],
+      path: ["slides", 0, "elements", 0, "children", 0],
     },
   ]);
   expect((error as Error).message).toContain("The writer cannot convert this data.");
@@ -182,7 +182,7 @@ it("reports a converter's failure as a DeckValidationError with the element, ins
       severity: "error",
       code: "element-export-failed",
       message: "Could not export the element inner (example:bars): The converter cannot convert this data.",
-      path: ["elements", "inner"],
+      path: ["slides", 0, "elements", 0, "children", 0],
     },
   ]);
   expect((error as Error).cause).toBeInstanceOf(RangeError);
@@ -209,7 +209,7 @@ it.each([
   }
   expect(error).toBeInstanceOf(DeckValidationError);
   expect((error as DeckValidationError).diagnostics).toEqual([
-    expect.objectContaining({ severity: "error", code: "element-export-failed", path: ["elements", "inner"] }),
+    expect.objectContaining({ severity: "error", code: "element-export-failed", path: ["slides", 0, "elements", 0] }),
   ]);
   expect((error as Error).message).toContain("not well-formed");
 });
@@ -234,7 +234,7 @@ it("gives a part the relationships of the shapes and text that its writer draws 
               nameHint: "drawing",
               extension: "xml",
               contentType: "application/xml",
-              data: (part) => `<ex:drawing xmlns:ex="urn:example" ${PML_NS}>${part.shape(linked, [])}</ex:drawing>`,
+              data: (part) => `<ex:drawing xmlns:ex="urn:example" ${PML_NS}>${part.shape(linked)}</ex:drawing>`,
             });
             return { uri: "urn:example", xml: `<ex:bars xmlns:ex="urn:example" r:id="${id}"/>` };
           },
