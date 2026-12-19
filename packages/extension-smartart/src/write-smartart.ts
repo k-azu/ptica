@@ -1,15 +1,7 @@
 import type { GroupElement, ShapeElement } from "@ptica/core/app-api";
 import type { SmartArtXml } from "@ptica/drawingml/diagram";
-import {
-  attrs,
-  DIAGRAM_NS,
-  type DrawingXml,
-  escapeAttr,
-  escapeText,
-  PML_NS,
-  type PptxDiagramGroupWriter,
-  XML_DECL,
-} from "@ptica/ooxml/adapter";
+import type { PptxGraphicPart, PptxPartContext } from "@ptica/ooxml";
+import { attrs, DIAGRAM_NS, escapeAttr, escapeText, PML_NS, type PptxDiagramGroupWriter, XML_DECL } from "@ptica/ooxml/adapter";
 import { readSmartArt, SMART_ART_ID } from "./binding.ts";
 
 const DGM = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
@@ -86,12 +78,14 @@ function modelExtension(node: SmartArtXml, relId: string): SmartArtXml {
   };
 }
 
-/** Build the drawing cache from regular shapes and text while layering current text and formatting into the data model. */
+/**
+ * Build the drawing cache from regular shapes and text while layering current text and formatting into the data model.
+ * The data model names the drawing by its relationship ID, which exists only once the drawing is added.
+ */
 export function smartArtParts(
   group: GroupElement,
-  ctx: DrawingXml,
-  drawingRelId: string,
-): { data: string; layout: string; colors: string; style: string; drawing: string } {
+  ctx: Pick<PptxPartContext, "shape" | "text">,
+): { data: (drawingRelId: string) => string; drawing: string } {
   const art = readSmartArt(group);
   if (!art) throw new Error("SmartArt data not found.");
   const variant = art.layout.variants.find((v) => v.count === art.nodes.length);
@@ -105,9 +99,7 @@ export function smartArtParts(
   const rootPresId = sourceRootPres.attributes.modelId;
   const template = sourcePoints.find((p) => !p.attributes.type || p.attributes.type === "node");
   if (!template) throw new Error("SmartArt data point template not found.");
-  const restNodes = elements(source)
-    .filter((n) => !["ptLst", "cxnLst"].includes(n.name))
-    .map((n) => modelExtension(n, drawingRelId));
+  const restNodes = elements(source).filter((n) => !["ptLst", "cxnLst"].includes(n.name));
   const serializer = createSmartArtSerializer([source, ...restNodes]);
   const pointXml = [serializer.write(root), serializer.write(sourceRootPres)],
     connections: string[] = [],
@@ -216,46 +208,57 @@ export function smartArtParts(
       : `<dsp:sp modelId="${escapeAttr(node.shapePresentationId)}"><dsp:nvSpPr>${cNvPr}<dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>${properties}</dsp:spPr>${body.replace(/(<\/?)(?:p:)/g, "$1dsp:")}${transform}</dsp:sp>`;
     drawings.push(drawing);
   }
-  const rest = restNodes.map((n) => serializer.write(n)).join("");
-  const data =
-    XML_DECL +
-    serializer.write(source, true, `<dgm:ptLst>${pointXml.join("")}</dgm:ptLst><dgm:cxnLst>${connections.join("")}</dgm:cxnLst>${rest}`);
-  const drawing = `${XML_DECL}<dsp:drawing xmlns:dsp="${DSP}" xmlns:dgm="${DGM}" ${PML_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${drawings.join("")}</dsp:spTree></dsp:drawing>`;
-  return {
-    data,
-    drawing,
-    layout: XML_DECL + smartArtXml(art.source.layout),
-    colors: XML_DECL + smartArtXml(art.source.colors),
-    style: XML_DECL + smartArtXml(art.source.style),
+  const data = (drawingRelId: string) => {
+    const rest = restNodes.map((n) => serializer.write(modelExtension(n, drawingRelId))).join("");
+    return (
+      XML_DECL +
+      serializer.write(source, true, `<dgm:ptLst>${pointXml.join("")}</dgm:ptLst><dgm:cxnLst>${connections.join("")}</dgm:cxnLst>${rest}`)
+    );
   };
+  const drawing = `${XML_DECL}<dsp:drawing xmlns:dsp="${DSP}" xmlns:dgm="${DGM}" ${PML_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${drawings.join("")}</dsp:spTree></dsp:drawing>`;
+  return { data, drawing };
 }
+
+const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const DRAWINGML = "application/vnd.openxmlformats-officedocument.drawingml";
+/** The relationship type and content type of each definition part. */
+const DEFINITIONS = {
+  layout: ["diagramLayout", "diagramLayout"],
+  colors: ["diagramColors", "diagramColors"],
+  style: ["diagramQuickStyle", "diagramStyle"],
+} as const;
 
 export const groupWriter: PptxDiagramGroupWriter = {
   extension: SMART_ART_ID,
   dataVersion: 1,
-  write(group, writeParts) {
-    const keys = ["drawing", "data", "layout", "colors", "style"] as const;
-    const types = { data: "diagramData", layout: "diagramLayout", colors: "diagramColors", style: "diagramQuickStyle" };
-    const parts = keys.map((key) => ({
-      key,
+  write(group, context) {
+    const art = readSmartArt(group);
+    if (!art) throw new Error("SmartArt data not found.");
+    const part = (nameHint: string, contentType: string, data: PptxGraphicPart["data"]): PptxGraphicPart => ({
       directory: "diagrams",
-      nameHint: key,
-      usesDrawing: key === "drawing" || key === "data",
-      relation:
-        key === "drawing"
-          ? "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing"
-          : `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${types[key]}`,
-      contentType:
-        key === "drawing"
-          ? "application/vnd.ms-office.drawingml.diagramDrawing+xml"
-          : `application/vnd.openxmlformats-officedocument.drawingml.${key === "style" ? "diagramStyle" : types[key]}+xml`,
-    }));
-    return writeParts(parts, (id, drawing) => ({
-      parts: smartArtParts(group, drawing, id("drawing")),
-      graphic: {
-        uri: DIAGRAM_NS,
-        xml: `<dgm:relIds xmlns:dgm="${DIAGRAM_NS}" r:dm="${id("data")}" r:lo="${id("layout")}" r:cs="${id("colors")}" r:qs="${id("style")}"/>`,
-      },
-    }));
+      nameHint,
+      extension: "xml",
+      contentType,
+      data,
+    });
+    // The drawing and the data model each write the shapes, so that each part holds the relationships of its own XML.
+    const drawing = context.relate(
+      "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing",
+      part("drawing", "application/vnd.ms-office.drawingml.diagramDrawing+xml", (xml) => smartArtParts(group, xml).drawing),
+    );
+    const data = context.relate(
+      `${RELATIONSHIPS}/diagramData`,
+      part("data", `${DRAWINGML}.diagramData+xml`, (xml) => smartArtParts(group, xml).data(drawing)),
+    );
+    const [layout, colors, style] = (["layout", "colors", "style"] as const).map((key) =>
+      context.relate(
+        `${RELATIONSHIPS}/${DEFINITIONS[key][0]}`,
+        part(key, `${DRAWINGML}.${DEFINITIONS[key][1]}+xml`, XML_DECL + smartArtXml(art.source[key])),
+      ),
+    );
+    return {
+      uri: DIAGRAM_NS,
+      xml: `<dgm:relIds xmlns:dgm="${DIAGRAM_NS}" r:dm="${data}" r:lo="${layout}" r:cs="${colors}" r:qs="${style}"/>`,
+    };
   },
 };

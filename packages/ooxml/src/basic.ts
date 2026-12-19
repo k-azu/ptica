@@ -13,6 +13,7 @@ export type {
   PptxGraphicFrameContext,
   PptxGraphicFrameWriter,
   PptxGraphicPart,
+  PptxPartContext,
 } from "./graphic-frames.ts";
 export type { ImportOptions, ImportResult } from "./import/convert.ts";
 export { type ImportDiagnostic, type ImportSource, PptxImportError } from "./import/diagnostics.ts";

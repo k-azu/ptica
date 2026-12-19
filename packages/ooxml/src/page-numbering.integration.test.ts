@@ -120,8 +120,7 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   const writers = {
     mediaTarget: () => "",
     diagnostics: [],
-    frames: new GraphicFrameWriters(new PackageBuilder(), [], "en-US"),
-    group: () => undefined,
+    frames: new GraphicFrameWriters(new PackageBuilder(), [], undefined, "en-US"),
   };
   const groupCtx = new SlideContext(writers, { path: ["elements", "group-1"], guidScope: { scope: "drawing", index: 0 }, rels: [] });
   expect(groupCtx.fieldGuid(2)).toMatch(guidPattern);

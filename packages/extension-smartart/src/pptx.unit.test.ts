@@ -36,20 +36,16 @@ it("serializes namespaced attributes on SmartArt points without duplicating xmln
   nodePt.attributes["{urn:example:ext}customAttr"] = "ok";
   group.binding = bindSmartArt(art);
 
-  const parts = smartArtParts(
-    group,
-    {
-      shape: () =>
-        '<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="Line"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>',
-      text: () => "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr/></a:p></p:txBody>",
-    },
-    "rId1",
-  );
-  expect(parts.data).not.toContain("{urn:example:ext}");
-  expect(parts.data).toContain('xmlns:ns5="urn:example:ext"');
-  expect(parts.data).toContain('ns5:customAttr="ok"');
+  const parts = smartArtParts(group, {
+    shape: () =>
+      '<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="Line"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>',
+    text: () => "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr/></a:p></p:txBody>",
+  });
+  expect(parts.data("rId1")).not.toContain("{urn:example:ext}");
+  expect(parts.data("rId1")).toContain('xmlns:ns5="urn:example:ext"');
+  expect(parts.data("rId1")).toContain('ns5:customAttr="ok"');
   // Child elements like <dgm:prSet> should not repeat xmlns:dgm declarations from the root.
-  expect(parts.data.match(/xmlns:dgm=/g)?.length).toBe(1);
+  expect(parts.data("rId1").match(/xmlns:dgm=/g)?.length).toBe(1);
   // Line geometry shapes (<p:cxnSp>) still emit valid <dsp:sp modelId="..."> elements with <dsp:txXfrm>.
   expect(parts.drawing).toContain(`<dsp:sp modelId="${art.nodes[0]!.shapePresentationId}">`);
   expect(parts.drawing).toContain("<dsp:txXfrm");

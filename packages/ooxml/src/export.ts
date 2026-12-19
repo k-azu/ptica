@@ -5,17 +5,14 @@ import {
   type Diagnostic,
   ExtensionRegistry,
   type FontCheckOptions,
-  type GroupElement,
   type ImageAsset,
-  type ShapeElement,
   type SlideElement,
-  type TextBody,
   validateDeck,
 } from "@ptica/core/app-api";
 import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
 import { DeckValidationError, writingElement } from "./errors.ts";
-import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, writtenXml } from "./graphic-frames.ts";
+import { GraphicFrameWriters, type PptxDiagramGroupWriter, type PptxGraphicFrameWriter } from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
 import {
   customSlidePlaceholders,
@@ -36,7 +33,7 @@ import {
   masterPlaceholders,
   planPlaceholders,
 } from "./placeholders.ts";
-import { type PartWriters, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
+import { type PartWriters, SlideContext, slideXml } from "./slide.ts";
 import {
   appPropsXml,
   corePropsXml,
@@ -119,84 +116,12 @@ function metadataDiagnostics(deck: Deck): Diagnostic[] {
   return out;
 }
 
-/** 同じ図形・本文を複数のXMLパーツに書くための描画口。関連付けは出力側が所有する。 */
-export interface DrawingXml {
-  shape(element: ShapeElement, path: (string | number)[]): string;
-  text(body: TextBody, path: (string | number)[]): string;
-}
-export type DrawingPartsWriter = <K extends string>(
-  parts: readonly { key: K; directory: string; nameHint: string; relation: string; contentType: string; usesDrawing?: boolean }[],
-  render: (id: (key: K) => string, drawing: DrawingXml) => { parts: Record<K, string>; graphic: PptxGraphicData },
-) => PptxGraphicData;
-
-export interface PptxDiagramGroupWriter {
-  extension: string;
-  dataVersion: number;
-  write(group: GroupElement, parts: DrawingPartsWriter): PptxGraphicData;
-}
-
 export interface PptxExportProfile {
   validateDocument?: (deck: Deck) => Diagnostic[];
   validateDrawing?: (deck: Deck) => Diagnostic[];
   extensions?: ExtensionRegistry;
   writers?: readonly PptxGraphicFrameWriter[];
   groupWriter?: PptxDiagramGroupWriter;
-}
-
-/** A writer of the groups that one extension binds. */
-interface GroupWriter {
-  dataVersion: number;
-  write(group: GroupElement, ctx: SlideContext): PptxGraphicData;
-}
-
-/** The writers of one export, from the extensions in the profile. */
-function exportWriters(pkg: PackageBuilder, profile: PptxExportProfile, lang: string) {
-  const frames = new GraphicFrameWriters(pkg, profile.writers ?? [], lang);
-  const groups = new Map<string, GroupWriter>();
-  if (profile.groupWriter) groups.set(profile.groupWriter.extension, drawingGroupWriter(profile.groupWriter, pkg, frames));
-  return {
-    frames,
-    group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined {
-      const binding = group.binding!;
-      const writer = groups.get(binding.extension);
-      return writer?.dataVersion === binding.dataVersion ? writingElement(group, () => writer.write(group, ctx)) : undefined;
-    },
-  };
-}
-
-/** Writes a diagram group as parts whose shapes and text use the same drawing XML as slides. */
-function drawingGroupWriter(writer: PptxDiagramGroupWriter, pkg: PackageBuilder, frames: GraphicFrameWriters): GroupWriter {
-  let drawings = 0;
-  return {
-    dataVersion: writer.dataVersion,
-    write: (group, ctx) =>
-      writer.write(group, (parts, render) => {
-        const targets = parts.map((part) => {
-          const path = frames.allocatePartName({ ...part, extension: "xml" });
-          return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
-        });
-        const drawing = new SlideContext(ctx.writers, {
-          path: ["elements", group.id],
-          guidScope: { scope: "drawing", index: drawings++ },
-          rels: [],
-        });
-        const result = render(
-          (key) => {
-            const target = targets.find((t) => t.part.key === key);
-            if (!target) throw new Error(`Unregistered drawing part: ${key}`);
-            return target.id;
-          },
-          {
-            shape: (el, path) => shapeXml(el, drawing, path),
-            text: (body, path) => textBodyXml(body, drawing, path),
-          },
-        );
-        for (const { part, path } of targets)
-          pkg.addPart(`ppt/${path}`, part.contentType, writtenXml(result.parts[part.key], false), part.usesDrawing ? drawing.rels : []);
-        writtenXml(result.graphic.xml, true);
-        return result.graphic;
-      }),
-  };
 }
 
 /** パッケージ内の各パーツを返す。テストや診断用。 */
@@ -212,9 +137,9 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const metadataWarnings = metadataDiagnostics(deck);
   const pkg = new PackageBuilder();
   const lang = documentLanguage(deck);
-  const hooks = exportWriters(pkg, profile, lang);
+  const frames = new GraphicFrameWriters(pkg, profile.writers ?? [], profile.groupWriter, lang);
   const custom = customElements(deck);
-  const convertedElements = custom.filter((el) => !hooks.frames.has(el));
+  const convertedElements = custom.filter((el) => !frames.has(el));
   const hasNativeConverter = (el: (typeof custom)[number]) => {
     const def = profile.extensions?.definition(el.extension);
     return def?.version === el.dataVersion && Boolean(def.toNative);
@@ -233,7 +158,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
       );
     const converted = (profile.extensions ?? new ExtensionRegistry()).prepareForExport(
       deck,
-      (el) => hooks.frames.has(el),
+      (el) => frames.has(el),
       validate,
       writingElement,
     );
@@ -286,7 +211,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     return `../media/${name}`;
   };
 
-  const writers: PartWriters = { ...hooks, mediaTarget, diagnostics };
+  const writers: PartWriters = { frames, mediaTarget, diagnostics };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);
   const masterOffset = fallbackMaster ? 1 : 0;
   // マスターとレイアウトの数値IDは共通の空間を使い、自動生成するマスターも含めて範囲を分ける。

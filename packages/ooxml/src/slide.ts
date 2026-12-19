@@ -43,8 +43,6 @@ export interface PartWriters {
   readonly mediaTarget: (assetId: string) => string;
   readonly diagnostics: Diagnostic[];
   readonly frames: GraphicFrameWriters;
-  /** The graphic frame of a group that an extension binds, or undefined to write the group's children. */
-  group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined;
 }
 
 /** What placeholders inherit from their master or layout, which they then leave out. */
@@ -126,7 +124,7 @@ export class SlideContext {
   }
 
   graphicData(el: CustomElement): PptxGraphicData {
-    return this.writers.frames.write(el, (type, target) => this.addRel(type, target), this.diagnostics);
+    return this.writers.frames.write(el, this);
   }
   imageRel(assetId: string): string {
     return this.addRel(REL.image, this.writers.mediaTarget(assetId));
@@ -182,7 +180,7 @@ function elementXml(el: SlideElement, ctx: SlideContext, path: (string | number)
   }
 }
 function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]): string {
-  const graphic = el.binding && ctx.writers.group(el, ctx);
+  const graphic = el.binding && ctx.writers.frames.group(el, ctx);
   if (graphic) return graphicFrameXml(el, ctx, graphic);
   if (el.binding)
     ctx.diagnostics.push({

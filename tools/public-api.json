@@ -472,6 +472,7 @@
     "PptxGraphicFrameWriter",
     "PptxGraphicPart",
     "PptxImportError",
+    "PptxPartContext",
     "PptxPartRelations",
     "PptxReadPart",
     "PptxXmlNode",
@@ -1936,7 +1937,6 @@
   ],
   "@ptica/ooxml/adapter": [
     "DIAGRAM_NS",
-    "DrawingXml",
     "PML_NS",
     "PptxDiagramGroupWriter",
     "XML_DECL",
