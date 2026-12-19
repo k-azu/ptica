@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
+import { insertionFrame } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { afterEach, expect, it } from "vitest";
-import { type ChartElement, createChart } from "./index.ts";
+import { CHART_ID, type ChartElement, createChart } from "./index.ts";
 
 let ui: StandardEditor;
 afterEach(() => {
@@ -22,7 +23,7 @@ async function change(root: ParentNode, label: string, value: string | boolean) 
   await frame();
 }
 
-it("says on the status line that inserting a chart needs a slide", () => {
+it("inserts a chart of the chosen kind through create at its aspect ratio, adding the first slide of an empty document", () => {
   const root = document.createElement("div");
   document.body.append(root);
   ui = new StandardEditor(root, {
@@ -31,9 +32,14 @@ it("says on the status line that inserting a chart needs a slide", () => {
   });
   const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="グラフ"]')!;
   menu.querySelector("summary")!.click();
+  const kind = menu.querySelector<HTMLSelectElement>('[aria-label="グラフの種類"]')!;
+  kind.value = "line";
   [...menu.querySelectorAll("button")].find((button) => button.textContent === "グラフを挿入")!.click();
-  expect(ui.canvas.editor.deck.slides).toEqual([]);
-  expect(ui.canvas.view.layout.status.textContent).toBe("この操作にはスライドが必要です");
+  const deck = ui.canvas.editor.deck;
+  const [chart] = deck.slides.flatMap((slide) => slide.elements) as ChartElement[];
+  expect(deck.slides).toHaveLength(1);
+  expect(chart).toMatchObject({ extension: CHART_ID, name: "グラフ", frame: insertionFrame(deck.slideSize, 1.6), data: { kind: "line" } });
+  expect(ui.canvas.state.selection).toEqual([chart!.id]);
 });
 
 it("系列別のラベルを編集し、全体の設定へ戻せる", async () => {

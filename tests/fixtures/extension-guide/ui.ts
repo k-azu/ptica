@@ -1,5 +1,5 @@
 import type { CanvasPlugin } from "@ptica/canvas";
-import { type CustomElement, createFrame } from "@ptica/core";
+import type { CustomElement } from "@ptica/core";
 import { findCustomElement } from "@ptica/core/app-api";
 import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { PROGRESS_ID, type ProgressData, progressElement } from "./index.ts";
@@ -11,13 +11,8 @@ const progressUi: EditorUiExtension = {
   insert: {
     label: "Progress bar",
     run({ canvas }) {
-      const { cx, cy } = canvas.editor.deck.slideSize;
-      const width = Math.round(cx / 2);
-      const frame = createFrame(Math.round(cx / 4), Math.round(cy / 2), width, Math.round(width / 4));
       const input: ProgressData = { label: "Progress", percent: 50, color: "2563EB" };
-      const element = canvas.editor.extensions.createElement(PROGRESS_ID, `progress-${crypto.randomUUID()}`, input, frame);
-      canvas.insertElement(element);
-      canvas.select([element.id]);
+      canvas.insertCustomElement(PROGRESS_ID, input);
     },
   },
   customElement: {
