@@ -95,6 +95,7 @@ export class EditorShell {
   readonly #designOnly: boolean;
   /** Matches where style.css lays a pinned list over the slide and the menus. */
   readonly #narrow: MediaQueryList | undefined;
+  #narrowTimer: number | undefined;
   constructor(root: HTMLElement, title: string, designOnly = false, onDockResize?: () => void) {
     this.#root = root;
     this.#doc = root.ownerDocument;
@@ -256,8 +257,14 @@ export class EditorShell {
     this.#setPeek(false);
     if (collapsed && this.slidePanel.contains(this.#doc.activeElement)) this.#focusMarker();
   }
+  /**
+   * Unpins the list when the window stays narrow. VS Code lays out a webview it shows again at the default iframe size,
+   * 300 by 150, for a frame, and that frame must not unpin the list.
+   */
   #narrowed = (event: MediaQueryListEvent): void => {
-    if (event.matches) this.#setSlidesCollapsed(true);
+    const view = this.#doc.defaultView;
+    view?.clearTimeout(this.#narrowTimer);
+    this.#narrowTimer = event.matches ? view?.setTimeout(() => this.#setSlidesCollapsed(true), 250) : undefined;
   };
   private toggle(label: string, name: IconName, key: string): HTMLButtonElement {
     const button = this.#doc.createElement("button");
@@ -552,5 +559,6 @@ export class EditorShell {
     this.#doc.removeEventListener("focusout", this.#peekFocusOut);
     this.#doc.defaultView?.removeEventListener("blur", this.#dismissPeek);
     this.#narrow?.removeEventListener("change", this.#narrowed);
+    this.#doc.defaultView?.clearTimeout(this.#narrowTimer);
   }
 }
