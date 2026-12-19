@@ -164,7 +164,7 @@ function trial(fixture: Workspace) {
     // A revision appends its edits to the pending proposal, so its dry run starts from that proposal's preview.
     const { proposalId, ...request } = args as { proposalId?: unknown };
     const { session } = target();
-    let deck = session.editor.deck;
+    let deck: Deck = session.editor.deck;
     if (proposalId !== undefined) {
       const pending = session.tools.pending().find((p) => p.id === proposalId)?.proposal.preview;
       if (!pending) return null;

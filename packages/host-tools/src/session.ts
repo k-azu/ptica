@@ -1,22 +1,18 @@
-import { type SettableElementProps, sameJson, textLength } from "@ptica/extension-office/app-api";
-import type { EditorOptions } from "@ptica/extension-office/model";
+import type { Editor } from "@ptica/core";
 import {
   type Deck,
-  type Editor,
   type ImageAsset,
   type Operation,
   type Proposal,
   type Slide,
+  sameJson,
+  textLength,
   validateDeck,
-} from "@ptica/extension-office/model";
+} from "@ptica/core/app-api";
+import type { SettableElementProps } from "@ptica/core/operations";
 import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance, type ToolResult } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
-
-function createSdkEditor(sdk: SlideSdk, deck: Deck, options: EditorOptions): Editor {
-  // The Editor checks the document and its drawing view, so storing does not check them again.
-  return sdk.createEditor(sdk.storeDocument(deck, { validate: false }), options);
-}
 
 /**
  * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
@@ -50,9 +46,9 @@ export class DocumentSession {
    */
   readonly write: (deck: Deck, change: { mergeKey?: string }, isCurrent: () => boolean) => Promise<boolean>;
   /**
-   * `sdk` gives the extensions of the document. `acceptAsset` tells which images a proposal may add, those that the
-   * host has read; without it, a proposal adds none. A host with several documents passes `proposalId` to give
-   * proposals IDs that are unique across the documents.
+   * `sdk` gives the extensions of the document, and `deck` may be in either of its forms. `acceptAsset` tells which
+   * images a proposal may add, those that the host has read; without it, a proposal adds none. A host with several
+   * documents passes `proposalId` to give proposals IDs that are unique across the documents.
    */
   constructor(
     sdk: SlideSdk,
@@ -62,7 +58,8 @@ export class DocumentSession {
   ) {
     this.write = write;
     this.sdk = sdk;
-    this.editor = createSdkEditor(this.sdk, deck, { historyLimit: 0 });
+    // The Editor checks the document and its drawing view, so storing does not check them again.
+    this.editor = sdk.createEditor(sdk.storeDocument(deck, { validate: false }), { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
     // Accepting goes through accept, which writes through the host first. The tools refuse an accept of their own.
     this.#host = createHostDeckTools(this.editor, {
@@ -91,13 +88,14 @@ export class DocumentSession {
     }
     return operations;
   }
-  private restore(deck: Deck): readonly Operation[] {
-    const checked = this.#checked.get(deck);
+  private restore(input: Deck): readonly Operation[] {
+    const checked = this.#checked.get(input);
+    let deck = checked ?? this.sdk.storeDocument(input, { validate: false });
     if (!checked) {
       const errors = validateDeck(deck).filter((d) => d.severity === "error");
       if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
     }
-    deck = this.editor.extensions.prepare(this.sdk.storeDocument(checked ?? deck, { validate: false }));
+    deck = this.editor.extensions.prepare(deck);
     if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
     let operations: readonly Operation[] = [];
     const off = this.editor.subscribe((event) => {

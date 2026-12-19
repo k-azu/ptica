@@ -8,6 +8,7 @@ import {
   addTextBox,
   createEmptyDeck,
   createFrame,
+  createShape,
   createSlide,
   Editor,
   fitTableRows,
@@ -60,6 +61,16 @@ it("passes the mergeKey of an applied edit to the host's write", async () => {
   expect(writes).toEqual([{ mergeKey: "typing:t" }, { mergeKey: "typing:t" }, {}]);
 });
 
+it("takes a document in the drawing form, as a host that opens files in that form passes it", async () => {
+  const view = sample();
+  view.slides[0]!.elements.push(createShape("star", "star5", createFrame(0, 0, 914400, 914400)));
+  const session = new DocumentSession(sdk, view, async () => true);
+  expect(session.editor.deck).toEqual(sdk.storeDocument(view));
+  const moved = structuredClone(view);
+  moved.slides[0]!.elements[0]!.frame = createFrame(12700, 0, 914400, 914400);
+  expect(session.ingest(moved)).not.toHaveLength(0);
+  expect(session.editor.deck).toEqual(sdk.storeDocument(moved));
+});
 it("位置のUndoは属性の差分だけを返し、本文と他ページの参照を保持する", async () => {
   const initial = sample();
   const session = new DocumentSession(sdk, initial, async () => true);

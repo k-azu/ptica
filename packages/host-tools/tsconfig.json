@@ -8,7 +8,7 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     {
-      "path": "../extension-office"
+      "path": "../core"
     },
     {
       "path": "../llm-tools"

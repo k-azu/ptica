@@ -3,7 +3,8 @@
 // checks of input, the targets of proposals and the shape of errors.
 // The host implements listing, rendering, measuring and importing images as HostWorkspace and HostDocument. This layer
 // uses no API of VS Code, of Node.js or of the DOM.
-import type { Deck, Editor, Operation, Proposal, SlideIssue } from "@ptica/extension-office/model";
+import type { Editor } from "@ptica/core";
+import type { Deck, Operation, Proposal, SlideIssue } from "@ptica/core/app-api";
 import { DeckToolError, type DeckTools, type LayoutCommand, type ToolOutcome, withEditSuggestions } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
 import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
@@ -234,7 +235,7 @@ function otherDocumentProposal(workspace: HostWorkspace, document: string, propo
 async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_slide", input: SlideViewParams) {
   const params = slideViewInput(input);
   const { editor, tools } = host;
-  let deck = editor.deck;
+  let deck: Deck = editor.deck;
   // With a partial revision, the target is the replacing proposal; when the user approved first, it is the document right
   // after the approval. Whichever comes first, the AI checks the same content by proposal ID.
   const target = params.proposalId === undefined ? undefined : tools.proposalTarget(params.proposalId);
