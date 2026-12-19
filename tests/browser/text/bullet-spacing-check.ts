@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { bulletNumbers } from "../../../packages/core/src/index.ts";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -13,7 +12,8 @@ import {
   createTextRun,
   points,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { panelField, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -231,8 +231,8 @@ test("bullet-spacing-check", async ({ context }) => {
   await page.evaluate(() => window.playground.canvas.editor.redo());
   await settle();
   assert.deepEqual(await state(), after);
-  assert.deepEqual(loadDocument(saveDocument(after, {})).deck, after);
-  const pptx = exportPptx(after);
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(after, {})).deck, after);
+  const pptx = await exportPptx(after);
   const copy = importPptx(pptx.data);
   const source = after.slides[0]!.elements.filter((e) => e.type === "shape");
   const imported = copy.deck.slides[0]!.elements.filter((e) => e.type === "shape");

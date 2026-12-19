@@ -19,9 +19,9 @@ import {
   setHeaderFooter,
   setPageNumbering,
 } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { exportPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { authoringDeck, authoringImages } from "../examples/authoring-deck.ts";
 import { bulletDeck } from "../examples/bullet-deck.ts";
 import { chartDeck } from "../examples/chart-deck.ts";
@@ -218,13 +218,13 @@ describe("Open XML SDK validation", () => {
   ] as const;
   const validations = new Map<string, FileResult>();
   // SDKの起動・スキーマ初期化をバージョン単位で共有し、ケースごとの判定は残す。
-  beforeAll(() => {
+  beforeAll(async () => {
     for (const version of ["Office2007", "Office2010"] as const) {
       const files = new Map<string, string>();
       for (const [index, [name, source]] of examples.entries()) {
         if ((name.includes("セクション") ? "Office2010" : "Office2007") !== version) continue;
         const file = join(dir, `sample-${index}.pptx`);
-        writeFileSync(file, exportPptx(source, { resolveAsset: (asset) => authoringImages[asset.id] ?? images[asset.id]! }).data);
+        writeFileSync(file, (await exportPptx(source, { resolveAsset: (asset) => authoringImages[asset.id] ?? images[asset.id]! })).data);
         files.set(file, name);
       }
       const result = spawnSync(
@@ -251,10 +251,10 @@ describe("Open XML SDK validation", () => {
   });
 
   const invalidValidations = new Map<string, FileResult>();
-  beforeAll(() => {
+  beforeAll(async () => {
     const invalidFiles = new Map<string, string>();
     for (const kind of ["master", "layout"]) {
-      const parts = unzipSync(exportPptx(notesMixed).data);
+      const parts = unzipSync((await exportPptx(notesMixed)).data);
       const layoutPath = "ppt/slideMasters/slideMaster1.xml";
       const layoutId = strFromU8(parts[layoutPath]!).match(/<p:sldLayoutId id="(\d+)"/)![1]!;
       const target = kind === "master" ? "ppt/presentation.xml" : "ppt/slideMasters/slideMaster2.xml";
@@ -265,7 +265,7 @@ describe("Open XML SDK validation", () => {
       invalidFiles.set(kind, file);
     }
     for (const part of ["notesMasters/notesMaster1", "slideMasters/slideMaster2"]) {
-      const parts = unzipSync(exportPptx(notesMixed).data);
+      const parts = unzipSync((await exportPptx(notesMixed)).data);
       const [folder, name] = part.split("/");
       const path = `ppt/${folder}/_rels/${name}.xml.rels`;
       parts[path] = strToU8(strFromU8(parts[path]!).replace(/Target="\.\.\/theme\/theme\d+\.xml"/, 'Target="../theme/theme1.xml"'));

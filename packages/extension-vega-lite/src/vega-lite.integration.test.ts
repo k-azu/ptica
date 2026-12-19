@@ -1,8 +1,8 @@
 import { Editor, locateElement } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, validateVegaLite } from "./index.ts";
 
 function editor() {
@@ -49,7 +49,7 @@ it("人間とLLMが同じCommandで作成・更新し、Undoと文書保存で�
   expect(ed.deck).toEqual(initial);
   ed.redo();
   ed.redo();
-  const loaded = loadDocument(saveDocument(ed.deck, {}));
+  const loaded = loadDocument(officeSdk.saveDocument(ed.deck, {}));
   expect(loaded.deck).toEqual(ed.deck);
   const missing = new Editor(loaded.deck);
   expect(missing.deck).toEqual(ed.deck);

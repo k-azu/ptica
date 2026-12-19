@@ -1,6 +1,6 @@
-import { resolveOfficeDocument, saveDocument } from "@ptica/extension-office/document";
 import { addSlide, createDeck, type Deck, Editor, migrateDeck } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import type { PticaTestApi } from "../src/extension.ts";
 import { until } from "./wait.ts";
 
@@ -12,7 +12,8 @@ export async function testApi(): Promise<PticaTestApi> {
 }
 
 /** A copy of the version that the extension gives as the JSON text of its stored form. */
-export const parseDeck = (text: string): Deck => resolveOfficeDocument(migrateDeck(JSON.parse(text)));
+export const parseDeck = (text: string): Deck =>
+  officeSdk.drawingDocument(officeSdk.storeDocument(migrateDeck(JSON.parse(text)), { validate: false }));
 
 /** A slide document open in the editor. The extension holds its versions, so the scenarios read and replace them through it. */
 export class ScenarioDocument {
@@ -60,6 +61,6 @@ export async function createDocument(uri: vscode.Uri): Promise<void> {
   const editor = new Editor(createDeck());
   editor.transact({ operations: addSlide(editor.deck, "slide-1") });
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
-  await vscode.workspace.fs.writeFile(uri, saveDocument(editor.deck, {}));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(editor.deck, {}));
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
 }

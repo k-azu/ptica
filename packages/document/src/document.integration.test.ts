@@ -10,9 +10,9 @@ import {
   setDefaultMasterLayout,
 } from "@ptica/core";
 import { importMasters } from "@ptica/core/engine";
-import { storeOfficeDocument } from "@ptica/extension-office/document";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { tableDeck } from "../../ooxml/examples/table-deck.ts";
 import { DEFAULT_MAX_DOCUMENT_BYTES, loadDocument, saveDocument } from "./index.ts";
 
@@ -48,7 +48,7 @@ describe("文書ファイル", () => {
     expect(restored.deck.slides[0]!.elements).toHaveLength(3);
   });
   it("結合表の構造・文字・書式を保存して復元する", () => {
-    const source = storeOfficeDocument(tableDeck());
+    const source = officeSdk.storeDocument(tableDeck());
     expect(loadDocument(saveDocument(source, {})).deck).toEqual(source);
   });
   it("v1文書をv2へ変換して画像も復元する", () => {

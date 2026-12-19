@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -17,6 +16,7 @@ import {
 import type { Browser } from "playwright";
 import { PNG } from "pngjs";
 import * as vscode from "vscode";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
 
@@ -63,7 +63,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
     ]),
   );
   const uri = vscode.Uri.joinPath(root, "slides/コネクタ検証.ptica");
-  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
   const open = () => vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
   await open();
   const frame = await editorFrame(browser, "コネクタ検証"),

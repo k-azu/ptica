@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type CustomElement, createEmptyDeck, createFrame, createSlide, type Slide } from "@ptica/extension-office/model";
 import { createVegaLite, sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { unzipSync } from "fflate";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { editorFrame, findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
@@ -302,7 +302,7 @@ async function checkChartExportTime(root: vscode.Uri, browser: Browser): Promise
       createSlide(`charts-${i}`, [createVegaLite(`chart-${i}`, createFrame(731520, 1587500, 10728960, 4953000), sampleVegaLiteSpec)]),
     );
   const uri = vscode.Uri.joinPath(root, "slides/charts.ptica");
-  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
   await vscode.commands.executeCommand("vscode.open", uri);
   await findFrame(
     browser,

@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import type * as Engine from "../../packages/core/src/index.ts";
 import type * as Core from "../../packages/extension-office/src/model.ts";
-import type * as Renderer from "../../packages/extension-office/src/renderer.ts";
+import type * as Renderer from "../../packages/renderer/src/adapter.ts";
 import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
 import type * as TextEditor from "../../packages/text-editor/src/index.ts";
 import { preparePage } from "./browser.ts";
@@ -24,10 +24,19 @@ test("view-check", async ({ page }) => {
     stdin: {
       contents: `import * as engine from "./packages/core/src/index.ts";
         import * as core from "./packages/extension-office/src/model.ts";
-        import * as renderer from "./packages/extension-office/src/renderer.ts";
+        import * as renderer from "./packages/renderer/src/adapter.ts";
         import * as rendererEngine from "./packages/renderer/src/engine.ts";
         import * as editor from "./packages/text-editor/src/index.ts";
-        window.viewTest = { ...engine, ...core, ...renderer, ...rendererEngine, ...editor };`,
+        import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts";
+        window.viewTest = {
+          ...engine,
+          ...core,
+          ...renderer,
+          createSlideView: (options) => renderer.createSlideView(officeRenderOptions(options)),
+          renderSlide: (deck, slide, options) => renderer.renderSlide(deck, slide, officeRenderOptions(options)),
+          ...rendererEngine,
+          ...editor,
+        };`,
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

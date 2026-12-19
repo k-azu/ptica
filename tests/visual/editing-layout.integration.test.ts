@@ -1,6 +1,6 @@
 import { assert, expect, it } from "vitest";
 import { Editor, type TextBody } from "../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx } from "../fixtures/office-sdk.ts";
 import { deck, edits } from "./editing-deck.ts";
 import reference from "./fixtures/editing-layout-desktop.json" with { type: "json" };
 
@@ -14,11 +14,11 @@ function paragraph(body: TextBody) {
   }).join("");
 }
 
-it("編集前後のPPTXにテキストボックスと表セルを保ち、折り返しは自動のままにする", () => {
+it("編集前後のPPTXにテキストボックスと表セルを保ち、折り返しは自動のままにする", async () => {
   const editor = new Editor(deck);
   for (const state of ["before", "after"] as const) {
     if (state === "after") expect(editor.transact({ operations: edits }).ok).toBe(true);
-    const { data, diagnostics } = exportPptx(editor.deck, { fonts: { targets: ["windows"] } });
+    const { data, diagnostics } = await exportPptx(editor.deck, { fonts: { targets: ["windows"] } });
     expect(diagnostics).toEqual([]);
     const imported = importPptx(data).deck;
     expect(imported.slides).toHaveLength(1);

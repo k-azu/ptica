@@ -1,7 +1,7 @@
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
-import { exportPptxParts } from "@ptica/extension-office/pptx";
 import { strToU8, Zip, ZipDeflate, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { exportPptxParts } from "../../../../tests/fixtures/office-sdk.ts";
 import { PptxArchive } from "./archive.ts";
 import { ImportDiagnostics, PptxImportError } from "./diagnostics.ts";
 import { openPptxPackage } from "./index.ts";
@@ -19,10 +19,10 @@ const header = (bytes: Uint8Array) => {
   const start = 30 + view.getUint16(26, true) + view.getUint16(28, true);
   return { view, central, start };
 };
-function parts(): Record<string, string | Uint8Array> {
+async function parts(): Promise<Record<string, string | Uint8Array>> {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("one"), createSlide("two"));
-  return Object.fromEntries(exportPptxParts(deck).data);
+  return Object.fromEntries((await exportPptxParts(deck)).data);
 }
 const context = (options = {}) => ({ limits: importLimits(options), diagnostics: new ImportDiagnostics(100), nodes: 0 });
 const xml = (value: string, ctx = context()) => readXml(strToU8(value), "part.xml", ctx);
@@ -188,8 +188,8 @@ describe("XMLと互換分岐", () => {
 });
 
 describe("部品参照とpresentation", () => {
-  it("任意の部品名とスライド順序を使い、共有部品を一度だけ読む", () => {
-    const files = parts();
+  it("任意の部品名とスライド順序を使い、共有部品を一度だけ読む", async () => {
+    const files = await parts();
     files["data/book.xml"] =
       `<p:presentation xmlns:p="${NS.presentation}" xmlns:r="${NS.relationships}"><p:sldIdLst><p:sldId id="257" r:id="second"/><p:sldId id="256" r:id="first"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`;
     files["data/_rels/book.xml.rels"] =
@@ -220,8 +220,8 @@ describe("部品参照とpresentation", () => {
     expect(pkg.stats.xmlParses).toBe(parses);
   });
 
-  it("外部参照を取得せず保持し、画像欠落は構造部品の欠落と区別する", () => {
-    const files = parts();
+  it("外部参照を取得せず保持し、画像欠落は構造部品の欠落と区別する", async () => {
+    const files = await parts();
     const path = "ppt/slides/_rels/slide1.xml.rels";
     files[path] = (files[path] as string).replace(
       "</Relationships>",
@@ -243,20 +243,20 @@ describe("部品参照とpresentation", () => {
       expect(() => targetPart("ppt/slides/s.xml", target)).toThrow(PptxImportError);
   });
 
-  it("参照IDの重複・必須部品の欠落・偽の名前空間を拒否する", () => {
-    const missing = parts();
+  it("参照IDの重複・必須部品の欠落・偽の名前空間を拒否する", async () => {
+    const missing = await parts();
     delete missing["ppt/slides/slide1.xml"];
     expect(() => openPptxPackage(zip(missing))).toThrow(/Missing required part/);
-    const duplicate = parts();
+    const duplicate = await parts();
     duplicate["_rels/.rels"] = (duplicate["_rels/.rels"] as string).replace('Id="rId2"', 'Id="rId1"');
     expect(() => openPptxPackage(zip(duplicate))).toThrow(/Duplicate/);
-    const wrong = parts();
+    const wrong = await parts();
     wrong["ppt/presentation.xml"] = (wrong["ppt/presentation.xml"] as string).replace(NS.presentation, "urn:unknown");
     expect(() => openPptxPackage(zip(wrong))).toThrow(/root element/);
   });
 
-  it("Strictの名前空間はTransitionalへ読み替え、通常PPTX以外のContentTypeは拒否する", () => {
-    const strict = parts();
+  it("Strictの名前空間はTransitionalへ読み替え、通常PPTX以外のContentTypeは拒否する", async () => {
+    const strict = await parts();
     strict["ppt/presentation.xml"] = (strict["ppt/presentation.xml"] as string).replace(
       NS.presentation,
       "http://purl.oclc.org/ooxml/presentationml/main",
@@ -264,7 +264,7 @@ describe("部品参照とpresentation", () => {
     const pkg = openPptxPackage(zip(strict));
     expect(pkg.strict).toBe(true);
     expect(pkg.slides).toHaveLength(2);
-    const macro = parts();
+    const macro = await parts();
     macro["[Content_Types].xml"] = (macro["[Content_Types].xml"] as string).replace(
       "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
       "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",

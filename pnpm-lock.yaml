@@ -53,6 +53,9 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:packages/llm-tools
+      '@ptica/ooxml':
+        specifier: workspace:*
+        version: link:packages/ooxml
       '@ptica/renderer':
         specifier: workspace:*
         version: link:packages/renderer
@@ -434,9 +437,6 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:../core
-      '@ptica/document':
-        specifier: workspace:*
-        version: link:../document
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
@@ -446,12 +446,6 @@ importers:
       '@ptica/extension-smartart':
         specifier: workspace:*
         version: link:../extension-smartart
-      '@ptica/ooxml':
-        specifier: workspace:*
-        version: link:../ooxml
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -462,6 +456,9 @@ importers:
       '@ptica/canvas':
         specifier: workspace:*
         version: link:../canvas
+      '@ptica/document':
+        specifier: workspace:*
+        version: link:../document
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:../editor-ui
@@ -618,6 +615,9 @@ importers:
         specifier: 6.0.0
         version: 6.0.0
     devDependencies:
+      '@ptica/document':
+        specifier: workspace:*
+        version: link:../document
       '@ptica/extension-chart':
         specifier: workspace:*
         version: link:../extension-chart
@@ -646,6 +646,9 @@ importers:
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
+      '@ptica/sdk':
+        specifier: workspace:*
+        version: link:../sdk
 
   packages/sdk:
     dependencies:

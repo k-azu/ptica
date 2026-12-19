@@ -11,7 +11,7 @@ import {
   createTextRun,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, exportPptxParts, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, exportPptxParts, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -30,7 +30,7 @@ test("autofit-import-check", async ({ page }) => {
       createTextBox("shrink", createFrame(4000000, 200000, 2000000, 1000000), body()),
     ]),
   );
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   let index = 0;
   parts.set(
     "ppt/slides/slide1.xml",
@@ -81,7 +81,7 @@ test("autofit-import-check", async ({ page }) => {
     await ui.open(ui.save());
   });
   assert.deepEqual(await state(), edited);
-  const exported = exportPptx(edited),
+  const exported = await exportPptx(edited),
     back = importPptx(exported.data);
   assert.deepEqual(exported.diagnostics, []);
   assert.deepEqual(back.diagnostics, []);

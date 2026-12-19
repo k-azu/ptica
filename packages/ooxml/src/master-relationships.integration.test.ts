@@ -1,9 +1,9 @@
 import { posix } from "node:path";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { XMLParser } from "fast-xml-parser";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { masterDeck } from "../examples/master-deck.ts";
 import { REL } from "./package.ts";
 
@@ -14,12 +14,12 @@ it.each(
   ["既定", "独自", "混在"].flatMap((kind) =>
     [false, true].flatMap((explicitTheme) => [false, true].map((notes) => ({ kind, explicitTheme, notes }))),
   ),
-)("$kind / 独自配色=$explicitTheme / ノート=$notes のマスター参照が独立している", ({ kind, explicitTheme, notes }) => {
+)("$kind / 独自配色=$explicitTheme / ノート=$notes のマスター参照が独立している", async ({ kind, explicitTheme, notes }) => {
   const deck = structuredClone(kind === "既定" ? createEmptyDeck() : masterDeck());
   if (kind !== "独自") deck.slides.push(createSlide("plain"));
   if (explicitTheme) for (const master of deck.masters ?? []) master.theme = structuredClone(deck.theme);
   if (notes) for (const [i, slide] of deck.slides.entries()) slide.notes = `説明 ${i + 1} & <確認>\n日本語 😀`;
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   const rels = (source: string): Rel[] =>
     parser.parse(parts.get(posix.join(posix.dirname(source), "_rels", `${posix.basename(source)}.rels`))!).Relationships.Relationship;
   const target = (source: string, rel: Rel) => posix.normalize(posix.join(posix.dirname(source), rel.Target));
@@ -63,12 +63,12 @@ it.each(
       expect(parts.get(note)).toContain("日本語 😀");
     }
   }
-  const exported = exportPptx(deck);
-  expect(exported.data).toEqual(exportPptx(deck).data);
+  const exported = await exportPptx(deck);
+  expect(exported.data).toEqual((await exportPptx(deck)).data);
 });
 
-it("links layouts to masters case-insensitively when OPC relationship targets differ only in case", () => {
-  const exported = exportPptx(masterDeck()).data;
+it("links layouts to masters case-insensitively when OPC relationship targets differ only in case", async () => {
+  const exported = (await exportPptx(masterDeck())).data;
   const files = unzipSync(exported);
   const layoutRel = "ppt/slideLayouts/_rels/slideLayout1.xml.rels";
   files[layoutRel] = strToU8(strFromU8(files[layoutRel]!).replace("slideMaster1.xml", "SlideMaster1.xml"));

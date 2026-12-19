@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { SlideCanvas } from "@ptica/canvas";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/core";
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
+import { createEditorSdk } from "@ptica/editor-ui";
 import { createSlide as createDrawingSlide, createFreeform } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { createRenderSdk } from "@ptica/sdk/render";
@@ -9,13 +9,13 @@ import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 
 it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイティブPPTXに反映する", async () => {
-  const sdk = createRenderSdk(officeRenderExtension),
+  const sdk = createEditorSdk(officeRenderExtension),
     deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("star", "rect", createFrame(100000, 100000, 2000000, 1600000))]));
   const editor = sdk.createEditor(deck);
   const root = document.createElement("div");
   document.body.append(root);
-  const canvas = new SlideCanvas(root, { editor, ...officeCanvasOptions, writeClipboard: async () => {} });
+  const canvas = new SlideCanvas(root, { editor, ...sdk.canvasOptions(), writeClipboard: async () => {} });
   const path = (host: Element) => host.querySelector('.cx-element[data-element-id="star"] path')!.getAttribute("d");
   const sdkPath = () => path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width }));
   const xml = async () => strFromU8(unzipSync((await sdk.exportPptx(editor.deck)).data)["ppt/slides/slide1.xml"]!);
@@ -58,9 +58,9 @@ it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイ
 });
 
 it("拡張が作成した自由曲線を空のCanvasに挿入し、保存用スロットのままスライドを複製・Undoする", () => {
-  const sdk = createRenderSdk(officeRenderExtension),
+  const sdk = createEditorSdk(officeRenderExtension),
     editor = sdk.createEditor(createEmptyDeck());
-  const canvas = new SlideCanvas(document.createElement("div"), { editor, ...officeCanvasOptions, writeClipboard: async () => {} });
+  const canvas = new SlideCanvas(document.createElement("div"), { editor, ...sdk.canvasOptions(), writeClipboard: async () => {} });
   const curve = createFreeform("curve", [
     { x: 0, y: 0, outgoing: { x: 30000, y: 10000 } },
     { x: 100000, y: 100000 },

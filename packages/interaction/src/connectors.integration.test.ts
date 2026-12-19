@@ -1,6 +1,5 @@
 import { isLineGeometry, PRESET_NAMES } from "@ptica/core/engine";
-import { lineEndpoints } from "@ptica/extension-office/app-api";
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
+import { lineEndpoints, moveShapeAdjustment, shapeAdjustmentHandles } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createLine, createShape, createSlide, Editor } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
@@ -9,7 +8,10 @@ import { createHandles, DragSession } from "./index.ts";
 it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of its geometry", (geometry) => {
   const window = new Window();
   const shape = { ...createLine("c", { x: 0, y: 0 }, { x: 1000, y: 1000 }), geometry };
-  const handles = createHandles(window.document as unknown as Document, shape, { scale: 10, adjustments: officeCanvasOptions.adjustments });
+  const handles = createHandles(window.document as unknown as Document, shape, {
+    scale: 10,
+    adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
+  });
   expect(handles.querySelectorAll('[data-handle^="line:"]')).toHaveLength(2);
   expect(handles.querySelector('[data-handle="rotate"]')).toBeNull();
   expect(handles.querySelector('[data-handle^="shape:"]')).toBeNull();

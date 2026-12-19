@@ -13,8 +13,8 @@ import {
   type Deck,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
-import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
+import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -26,7 +26,8 @@ test("text-caps-check", async ({ page }) => {
   await page.waitForFunction(() => !!window.playground);
   const bundle = await build({
     stdin: {
-      contents: 'import {renderSlidePng} from "./packages/extension-office/src/renderer.ts"; window.capsPng=renderSlidePng;',
+      contents:
+        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.capsPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -110,7 +111,7 @@ test("text-caps-check", async ({ page }) => {
   assert.equal(run.text, "Abc");
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  const exported = exportPptx(changed),
+  const exported = await exportPptx(changed),
     back = importPptx(exported.data);
   assert.deepEqual(exported.diagnostics, []);
   assert.deepEqual(back.diagnostics, []);

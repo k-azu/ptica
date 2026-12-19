@@ -16,10 +16,9 @@ import {
   setHeaderFooter,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { exportPptxParts } from "@ptica/extension-office/pptx";
 import { SaxesParser } from "saxes";
 import { describe, expect, it } from "vitest";
-import { officeExport } from "../../extension-office/src/pptx-profile.ts";
+import { exportPptxParts, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { validation } from "../../extension-office/src/validation.ts";
 import { authoringDeck } from "../examples/authoring-deck.ts";
 import { bulletDeck } from "../examples/bullet-deck.ts";
@@ -50,18 +49,17 @@ function append(deck: unknown, path: Path, text: string): void {
  * schema check comes first, since describing the errors of a rejected string takes most of the time.
  */
 const isValid = (deck: Deck) =>
-  validation.checks.deck!(deck) &&
-  ![...validateDeck(deck), ...officeExport.extensions!.diagnostics(deck)].some((d) => d.severity === "error");
+  validation.checks.deck!(deck) && ![...validateDeck(deck), ...officeSdk.extensions.diagnostics(deck)].some((d) => d.severity === "error");
 
 // String.prototype.isWellFormed is ES2024, after the library these tests are checked against.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /** Problems in the XML parts of the exported document: characters XML forbids, and lone surrogates. */
-function xmlProblems(deck: Deck): string[] {
+async function xmlProblems(deck: Deck): Promise<string[]> {
   const problems: string[] = [];
   let parts: Map<string, unknown>;
   try {
-    parts = exportPptxParts(deck, { resolveAsset: () => PNG }).data;
+    parts = (await exportPptxParts(deck, { resolveAsset: () => PNG })).data;
   } catch (e) {
     return [`export failed: ${e instanceof Error ? e.message : e}`];
   }
@@ -130,7 +128,7 @@ describe("strings that pass validation export to well-formed XML", () => {
       [name, "a control character", "\u0001"],
       [name, "a lone surrogate", "\uD800"],
     ]),
-  )("%s deck with %s", (name, _, bad) => {
+  )("%s deck with %s", async (name, _, bad) => {
     const deck = decks[name]!();
     expect(isValid(deck)).toBe(true);
     // One string for each path with its indices removed keeps the number of validations small.
@@ -146,13 +144,14 @@ describe("strings that pass validation export to well-formed XML", () => {
     }
     const injected = structuredClone(deck);
     for (const path of accepted) append(injected, path, bad);
-    if (!isValid(injected) || xmlProblems(injected).length === 0) return;
+    if (!isValid(injected) || (await xmlProblems(injected)).length === 0) return;
     // Name the fields that break the XML, one at a time.
-    const broken = accepted.filter((path) => {
+    const broken: typeof accepted = [];
+    for (const path of accepted) {
       const copy = structuredClone(deck);
       append(copy, path, bad);
-      return xmlProblems(copy).length > 0;
-    });
+      if ((await xmlProblems(copy)).length > 0) broken.push(path);
+    }
     expect(broken.map((path) => path.join("."))).toEqual([]);
   });
 });

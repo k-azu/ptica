@@ -1,6 +1,5 @@
 import { moveLineEnd, resetConnectorRoute } from "@ptica/core/engine";
-import { connectorPathPoints, lineEndpoints, locateElement } from "@ptica/extension-office/app-api";
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
+import { connectorPathPoints, lineEndpoints, locateElement, moveShapeAdjustment } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -16,7 +15,7 @@ import { expect, it } from "vitest";
 import { type DragOptions, DragSession } from "./drag.ts";
 
 function dragWithAdjustments(options: DragOptions) {
-  return new DragSession({ ...options, adjustments: officeCanvasOptions.adjustments });
+  return new DragSession({ ...options, adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment } });
 }
 
 function setup(width = 4000000) {

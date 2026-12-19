@@ -1,5 +1,6 @@
 import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide, type Deck } from "@ptica/core";
 import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
+import { DeckValidationError } from "@ptica/ooxml";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
 import { createSlideSdk } from "./index.ts";
@@ -9,6 +10,17 @@ const PNG_1X1 = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73,
   68, 65, 84, 120, 156, 99, 248, 255, 255, 63, 0, 5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ]);
+
+it("refuses an invalid document with a DeckValidationError that carries every error", async () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1", []), createSlide("s1", []), createSlide("s2", []), createSlide("s2", []));
+
+  const error = await createSlideSdk()
+    .exportPptx(deck)
+    .catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(DeckValidationError);
+  expect((error as DeckValidationError).diagnostics.map((d) => d.message)).toEqual(["Duplicate ID: s1", "Duplicate ID: s2"]);
+});
 
 it("ignores Object.prototype keys in plain images objects during exportPptx", async () => {
   const sdk = createSlideSdk();

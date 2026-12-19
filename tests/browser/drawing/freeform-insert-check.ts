@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { shapeOutline } from "../../../packages/core/src/index.ts";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import { createEmptyDeck, createSlide, type ShapeElement, validateDeck } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -53,8 +53,8 @@ test("freeform-insert-check", async ({ page }) => {
   await clickEditorButton(page, "頂点を編集");
   assert.ok(await page.locator('[data-handle^="adjust:"]').count());
   await page.keyboard.press("Escape");
-  assert.deepEqual(loadDocument(saveDocument(made, {})).deck, made);
-  const output = exportPptx(made),
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(made, {})).deck, made);
+  const output = await exportPptx(made),
     back = importPptx(output.data);
   const again = back.deck.slides[0]!.elements[0] as ShapeElement;
   assert.equal(shapeOutline(again).paths[0]!.d, shapeOutline(shape).paths[0]!.d);

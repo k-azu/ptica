@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readSmartArt, VENN_LAYOUT_ID } from "@ptica/extension-smartart";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import { createEmptyDeck, type GroupElement, validateDeck } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
+
 import { clickEditorButton, revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -46,8 +46,8 @@ test("venn-insert-check", async ({ page }) => {
   group = made.slides[0]!.elements[0] as GroupElement;
   assert.equal(readSmartArt(group)!.nodes.length, 3);
   assert.equal(getTextBody(made, readSmartArt(group)!.nodes[0]!.textId).paragraphs[0]!.inlines[0]!.style.size, 2200);
-  assert.deepEqual(loadDocument(saveDocument(made, {})).deck, made);
-  const output = exportPptx(made),
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(made, {})).deck, made);
+  const output = await exportPptx(made),
     back = importPptx(output.data);
   assert.deepEqual(back.diagnostics, []);
   const restored = back.deck.slides[0]!.elements[0] as GroupElement;

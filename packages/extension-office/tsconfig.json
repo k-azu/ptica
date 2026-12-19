@@ -15,19 +15,10 @@
       "path": "../drawingml"
     },
     {
-      "path": "../ooxml"
-    },
-    {
       "path": "../extension-chart"
     },
     {
       "path": "../extension-smartart"
-    },
-    {
-      "path": "../document"
-    },
-    {
-      "path": "../renderer"
     },
     {
       "path": "../sdk"

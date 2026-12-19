@@ -16,8 +16,8 @@ test("table-measure-check", async ({ context }) => {
       contents: `
     import { createDeck, createSlide, createTextRun, createTable, createFrame, Editor, setPlainText, mergeTableCells } from './packages/extension-office/src/model.ts';
     import { loadDocument, saveDocument } from './packages/document/src/index.ts';
-    import { exportPptx, importPptx } from './packages/extension-office/src/pptx.ts';
-    import { prepareImportedTables } from './packages/extension-office/src/renderer.ts';
+    import { exportPptx, importPptx } from './tests/fixtures/office-sdk.ts';
+    import { prepareImportedTables } from './packages/renderer/src/adapter.ts';
     import { measureTableCellHeights } from './packages/renderer/src/engine.ts';
     globalThis.tableMeasurementDone=(async()=>{
     const results=[]; const equal=(a,b)=>Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>a[k]===b[k]);
@@ -44,7 +44,7 @@ test("table-measure-check", async ({ context }) => {
       const t=e.deck.slides[0].elements[0];
       if(rows===4) {
         if(JSON.stringify(loadDocument(saveDocument(e.deck,{})).deck)!==JSON.stringify(e.deck)) throw new Error('表の行高が保存されません');
-        const roundtrip=importPptx(exportPptx(e.deck).data).deck.slides[0].elements[0];
+        const roundtrip=importPptx((await exportPptx(e.deck)).data).deck.slides[0].elements[0];
         if(roundtrip.frame.cy!==t.frame.cy || roundtrip.rows.some((r,i)=>r.height!==t.rows[i].height)) throw new Error('PPTX出力で行高が変わりました');
       }
       const start=performance.now();

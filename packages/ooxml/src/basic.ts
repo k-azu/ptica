@@ -8,7 +8,6 @@ import { type ExportOptions, writeParts, writePptx } from "./export.ts";
 import { type ImportOptions, readPptx } from "./import/convert.ts";
 
 export { DeckValidationError, type ExportOptions, type ExportResult } from "./export.ts";
-export { type DocumentExporter, ExporterRegistry } from "./exporters.ts";
 export type {
   PptxGraphicData,
   PptxGraphicFrameContext,

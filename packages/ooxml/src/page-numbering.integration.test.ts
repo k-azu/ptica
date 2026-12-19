@@ -1,8 +1,8 @@
 import { isElementVisible } from "@ptica/core/engine";
 import { createEmptyDeck, createSlide, Editor, pageNumberElement, setPageNumbering } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { importPptx } from "./basic.ts";
 
 function numbered() {
@@ -13,10 +13,10 @@ function numbered() {
   return e;
 }
 
-it("ネイティブの番号・開始値・非表示を決定的に出力し、再読込後も並べ替えで更新する", () => {
+it("ネイティブの番号・開始値・非表示を決定的に出力し、再読込後も並べ替えで更新する", async () => {
   const e = numbered();
-  const result = exportPptx(e.deck);
-  expect(exportPptx(e.deck).data).toEqual(result.data);
+  const result = await exportPptx(e.deck);
+  expect((await exportPptx(e.deck)).data).toEqual(result.data);
   const parts = unzipSync(result.data);
   expect(strFromU8(parts["ppt/presentation.xml"]!)).toContain('firstSlideNum="0"');
   const ids = [];
@@ -37,18 +37,18 @@ it("ネイティブの番号・開始値・非表示を決定的に出力し、�
   expect(pageNumberElement(copy.deck.slides[0]!)!.text!.paragraphs[0]!.inlines[0]).toMatchObject({ text: "0" });
 });
 
-it("全体を無効にしても個別の表示設定と枠を失わない", () => {
+it("全体を無効にしても個別の表示設定と枠を失わない", async () => {
   const e = numbered();
   expect(e.transact({ operations: setPageNumbering(e.deck, { enabled: false }) }).ok).toBe(true);
-  const imported = importPptx(exportPptx(e.deck).data).deck;
+  const imported = importPptx((await exportPptx(e.deck)).data).deck;
   expect(imported.pageNumbering).toEqual({ enabled: false, start: 0 });
   expect(imported.slides.map((s) => pageNumberElement(s)!.pageNumber!.visible)).toEqual([false, true, true]);
   expect(imported.slides.map((s) => isElementVisible(imported, pageNumberElement(s)!))).toEqual([false, false, false]);
   expect(pageNumberElement(imported.slides[1]!)!.frame).toEqual(pageNumberElement(e.deck.slides[1]!)!.frame);
 });
 
-it("独自拡張がない外部PPTXでも開始番号とネイティブフィールドを復元する", () => {
-  const parts = unzipSync(exportPptx(numbered().deck).data);
+it("独自拡張がない外部PPTXでも開始番号とネイティブフィールドを復元する", async () => {
+  const parts = unzipSync((await exportPptx(numbered().deck)).data);
   const path = "ppt/presentation.xml";
   parts[path] = strToU8(
     strFromU8(parts[path]!)
@@ -60,8 +60,8 @@ it("独自拡張がない外部PPTXでも開始番号とネイティブフィー
   expect(pageNumberElement(deck.slides[1]!)!.text!.paragraphs[0]!.inlines[0]).toMatchObject({ text: "11" });
 });
 
-it("未対応の日付・文字列混在フィールドを番号枠に誤認せず診断する", () => {
-  const parts = unzipSync(exportPptx(numbered().deck).data);
+it("未対応の日付・文字列混在フィールドを番号枠に誤認せず診断する", async () => {
+  const parts = unzipSync((await exportPptx(numbered().deck)).data);
   const first = "ppt/slides/slide1.xml",
     second = "ppt/slides/slide2.xml";
   parts[first] = strToU8(strFromU8(parts[first]!).replace('type="slidenum"', 'type="datetime"'));
@@ -72,8 +72,8 @@ it("未対応の日付・文字列混在フィールドを番号枠に誤認せ�
   expect(result.diagnostics.filter((d) => d.code === "field-as-text")).toHaveLength(2);
 });
 
-it.each([undefined, "0", "1"])("マスターの番号枠はhf=%sの明示表示だけを補い、本文の箇条書きを継承しない", (hf) => {
-  const parts = unzipSync(exportPptx(numbered().deck).data);
+it.each([undefined, "0", "1"])("マスターの番号枠はhf=%sの明示表示だけを補い、本文の箇条書きを継承しない", async (hf) => {
+  const parts = unzipSync((await exportPptx(numbered().deck)).data);
   const masterPath = "ppt/slideMasters/slideMaster1.xml";
   const slot = strFromU8(parts["ppt/slides/slide2.xml"]!)
     .match(/<p:sp>.*?<\/p:sp>/s)![0]
@@ -94,8 +94,8 @@ it.each([undefined, "0", "1"])("マスターの番号枠はhf=%sの明示表示�
   expect(pageNumberElement(deck.slides[1]!)!.pageNumber!.visible).toBe(true);
 });
 
-it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非表示で消さず、スライドのhf=%sに従う", (hf) => {
-  const parts = unzipSync(exportPptx(numbered().deck).data);
+it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非表示で消さず、スライドのhf=%sに従う", async (hf) => {
+  const parts = unzipSync((await exportPptx(numbered().deck)).data);
   const master = "ppt/slideMasters/slideMaster1.xml",
     slide = "ppt/slides/slide2.xml";
   parts[master] = strToU8(strFromU8(parts[master]!).replace("<p:txStyles>", '<p:hf sldNum="0"/><p:txStyles>'));
@@ -106,7 +106,7 @@ it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非
   );
   const imported = importPptx(zipSync(parts));
   expect(isElementVisible(imported.deck, pageNumberElement(imported.deck.slides[1]!)!)).toBe(hf !== "0");
-  const again = importPptx(exportPptx(imported.deck).data);
+  const again = importPptx((await exportPptx(imported.deck)).data);
   expect(isElementVisible(again.deck, pageNumberElement(again.deck.slides[1]!)!)).toBe(hf !== "0");
 });
 
@@ -139,7 +139,7 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   const e = numbered();
   const deck = structuredClone(e.deck);
   deck.sections = [{ id: "sec-1", name: "Intro", slideIds: deck.slides.map((s) => s.id) }];
-  const parts = unzipSync(exportPptx(deck).data);
+  const parts = unzipSync((await exportPptx(deck)).data);
   const presXml = strFromU8(parts["ppt/presentation.xml"]!);
   const slide1Xml = strFromU8(parts["ppt/slides/slide1.xml"]!);
   const sectionGuid = presXml.match(/<p14:section[^>]*id="([^"]+)"/)![1]!;

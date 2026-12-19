@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { getTextBody } from "@ptica/extension-office/app-api";
-import { saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,6 +11,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 import { findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
@@ -30,7 +30,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   shape.text = createTextBody([createParagraph([createTextRun("Start")])]);
   deck.slides = [createSlide("slide-1", [shape])];
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
-  await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
   await until(() => api.document(uri), "the extension opens the document");
   const doc = new ScenarioDocument(api, uri);

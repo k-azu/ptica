@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,6 +13,7 @@ import {
 import { ToolError } from "@ptica/host-tools";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { editorFrame, sleep, until } from "./wait.ts";
 
@@ -47,7 +47,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     const shape = createShape("text", "rect", createFrame(500000, 500000, 4000000, 1000000));
     shape.text = createTextBody([createParagraph([createTextRun("保存テスト")])]);
     deck.slides = [createSlide("slide-1", [shape])];
-    await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
+    await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
     await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
     opened.push(uri);
     const call = (name: string, args: Record<string, unknown> = {}) =>

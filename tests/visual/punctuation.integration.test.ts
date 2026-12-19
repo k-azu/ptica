@@ -1,17 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateDeck } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
 import type { PdfTextItem } from "./compare.ts";
 import { anchors, caseIds, deck } from "./punctuation-deck.ts";
 
 describe("句読点の参照コーパス", () => {
-  it("54条件を有効な文書と編集可能な文字ランとして出力する", () => {
+  it("54条件を有効な文書と編集可能な文字ランとして出力する", async () => {
     expect(validateDeck(deck)).toEqual([]);
     expect(new Set(caseIds).size).toBe(54);
     expect(anchors).toHaveLength(108);
-    const { data, diagnostics } = exportPptxParts(deck);
+    const { data, diagnostics } = await exportPptxParts(deck);
     expect(diagnostics).toEqual([]);
     for (let i = 0; i < deck.slides.length; i++) {
       const xml = data.get(`ppt/slides/slide${i + 1}.xml`) as string;

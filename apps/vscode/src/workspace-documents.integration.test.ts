@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadDocument } from "@ptica/extension-office/document";
 import { expect, it } from "vitest";
+import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 it("creates documents in one folder and protects existing documents and paths outside the workspace", async () => {

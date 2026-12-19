@@ -1,9 +1,8 @@
 import { strict as assert } from "node:assert";
 import { unzipSync } from "fflate";
-import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 import { type Fixture, generateFixture, hash, manifest, verifyBytes, verifyInventory } from "./fixtures.ts";
 import { extract, packageInventory, sourceInventory } from "./probe.ts";
 import { NS, parseSaxes, textOf, walk, type XmlNode } from "./xml.ts";
@@ -50,13 +49,13 @@ export function verifyImport(input: Contract, bytes: Uint8Array) {
   return result;
 }
 
-export function verifyRoundTrip(input: Contract, bytes: Uint8Array) {
+export async function verifyRoundTrip(input: Contract, bytes: Uint8Array) {
   const result = verifyImport(input, bytes);
   const media = unzipSync(bytes, { filter: (part) => part.name.startsWith("ppt/media/") });
   const sourceMedia = new Set(Object.values(media).map((part) => hash(part)));
   for (const [id, image] of Object.entries(result.images))
     assert.ok(sourceMedia.has(hash(image)), `${input.id}: imported image ${id} differs from the source media`);
-  const saved = saveDocument(result.deck, result.images),
+  const saved = officeSdk.saveDocument(result.deck, result.images),
     loaded = loadDocument(saved);
   assert.deepEqual(loaded.deck, result.deck);
   assert.deepEqual({ ...loaded.images }, { ...result.images });
@@ -83,7 +82,7 @@ export function verifyRoundTrip(input: Contract, bytes: Uint8Array) {
     assert.deepEqual(editor.deck, beforeEdit);
     assert.equal(editor.redo()?.ok, true);
   }
-  const exported = exportPptx(editor.deck, { resolveAsset: (asset) => result.images[asset.id]! });
+  const exported = await exportPptx(editor.deck, { resolveAsset: (asset) => result.images[asset.id]! });
   // Read the emitted native XML independently of Ptica's importer.
   const emitted = new Map(sourceInventory(exported.data).slideTexts.map((slide) => [slide.part, slide.texts.join("")]));
   for (const [i, slide] of openPptxPackage(exported.data).slides.entries()) {
@@ -143,7 +142,7 @@ export function verifyPublishedImport(id: string, slides: number, bytes: Uint8Ar
       paragraphs++;
     }
   }
-  const reopened = loadDocument(saveDocument(result.deck, result.images));
+  const reopened = loadDocument(officeSdk.saveDocument(result.deck, result.images));
   assert.deepEqual(reopened.deck, result.deck, id);
   assert.deepEqual({ ...reopened.images }, { ...result.images }, id);
   return { slides, paragraphs };
@@ -151,9 +150,9 @@ export function verifyPublishedImport(id: string, slides: number, bytes: Uint8Ar
 
 if (import.meta.main) {
   for (const fixture of (await manifest()).filter((input) => !input.functional)) {
-    const bytes = generateFixture(fixture.source);
+    const bytes = await generateFixture(fixture.source);
     verifyBytes(fixture, bytes);
-    verifyRoundTrip(fixture, bytes);
+    await verifyRoundTrip(fixture, bytes);
     console.log(fixture.id);
   }
 }

@@ -10,11 +10,11 @@ import {
   type TextBody,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 
-function fixture(paragraph: string, table: boolean) {
+async function fixture(paragraph: string, table: boolean) {
   const deck = createEmptyDeck();
   const frame = createFrame(0, 0, 3000000, 3000000);
   deck.slides.push(
@@ -22,7 +22,7 @@ function fixture(paragraph: string, table: boolean) {
       table ? createTable("t", frame, 1, 1) : createTextBox("t", frame, createTextBody([createParagraph([createTextRun("本文")])])),
     ]),
   );
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   const slide = parts.get("ppt/slides/slide1.xml") as string;
   parts.set(
     "ppt/slides/slide1.xml",
@@ -52,13 +52,13 @@ describe.each([false, true])("PPTXの段落末書式（表セル=%s）", (table)
     [`${run}<a:endParaRPr b="0"/>`, 2800, false],
     [`${run}<a:endParaRPr/>`, 2800, true],
     ['<a:endParaRPr sz="2400"/>', 2400, true],
-  ])("末尾のランを省略時の既定とし、明示指定と空段落を保持する: %s", (xml, size, bold) => {
-    const result = importPptx(fixture(xml, table));
+  ])("末尾のランを省略時の既定とし、明示指定と空段落を保持する: %s", async (xml, size, bold) => {
+    const result = importPptx(await fixture(xml, table));
     const p = body(result.deck).paragraphs[0]!;
     expect(p.endStyle).toMatchObject({ size, bold });
     if (xml === run) expect(p.endStyle).toEqual(p.inlines[0]!.style);
     expect(validateDeck(result.deck).filter((d) => d.severity === "error")).toEqual([]);
-    const roundtrip = importPptx(exportPptx(result.deck).data);
+    const roundtrip = importPptx((await exportPptx(result.deck)).data);
     expect(body(roundtrip.deck).paragraphs[0]!.endStyle).toEqual(p.endStyle);
   });
 });

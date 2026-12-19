@@ -1,9 +1,10 @@
+import type { ImportResult } from "@ptica/ooxml";
 import { locateElement } from "../../packages/extension-office/src/app-api.ts";
-import { saveDocument } from "../../packages/extension-office/src/document.ts";
 import { Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
-import type { ImportResult } from "../../packages/extension-office/src/pptx.ts";
-import { createSlideView, refreshTextLayout } from "../../packages/extension-office/src/renderer.ts";
+import { createSlideView, refreshTextLayout } from "../../packages/renderer/src/adapter.ts";
 import { TextEditing } from "../../packages/text-editor/src/index.ts";
+import { officeRenderOptions } from "../fixtures/office-render-options.ts";
+import { officeSdk } from "../fixtures/office-sdk.ts";
 import type { ImportWorkerMessage } from "./import-worker.ts";
 
 let editor: Editor | undefined,
@@ -74,11 +75,13 @@ const api = {
       const next = await Editor.create(result.deck, { yieldControl });
       await yieldControl();
       phase = "rendering";
-      const view = createSlideView({
-        width: 1280,
-        resolveAssetUrl: (asset) =>
-          (nextUrls[asset.id] ??= URL.createObjectURL(new Blob([images[asset.id]!.slice().buffer], { type: asset.mimeType }))),
-      });
+      const view = createSlideView(
+        officeRenderOptions({
+          width: 1280,
+          resolveAssetUrl: (asset) =>
+            (nextUrls[asset.id] ??= URL.createObjectURL(new Blob([images[asset.id]!.slice().buffer], { type: asset.mimeType }))),
+        }),
+      );
       const first = next.deck.slides[0];
       if (first) view.update(next.deck, first);
       staging.append(view.element);
@@ -163,7 +166,7 @@ const api = {
   },
   save() {
     if (!editor) throw new Error("文書がありません");
-    return Array.from(saveDocument(editor.deck, currentImages));
+    return Array.from(officeSdk.saveDocument(editor.deck, currentImages));
   },
   getDeck() {
     return editor?.deck;

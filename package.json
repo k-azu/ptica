@@ -58,6 +58,7 @@
     "@ptica/extension-smartart": "workspace:*",
     "@ptica/drawingml": "workspace:*",
     "@ptica/extension-office": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
     "@ptica/canvas": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/core": "workspace:*",

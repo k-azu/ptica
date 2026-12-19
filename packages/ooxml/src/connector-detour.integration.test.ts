@@ -1,6 +1,5 @@
 import { insertConnectorDetour, insertConnectorSegmentDetour, resetConnectorRoute } from "@ptica/core/engine";
 import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   addConnector,
   createEmptyDeck,
@@ -13,16 +12,16 @@ import {
   shapeAdjustmentHandles,
   validateDeck,
 } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 
 function importParts(parts: Map<string, string | Uint8Array>) {
   return importPptx(zipSync(Object.fromEntries([...parts].map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]))));
 }
 
-it.each(["left", "top", "right"] as const)("自動折れ線の%s辺への経路と接続先を文書・PPTX往復後も編集できる", (endSide) => {
+it.each(["left", "top", "right"] as const)("自動折れ線の%s辺への経路と接続先を文書・PPTX往復後も編集できる", async (endSide) => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -32,13 +31,13 @@ it.each(["left", "top", "right"] as const)("自動折れ線の%s辺への経路�
   );
   const editor = new Editor(deck);
   expect(editor.transact({ operations: addConnector(deck, "c", "a", "b", "auto", { startSide: "right", endSide }) }).ok).toBe(true);
-  expect(loadDocument(saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
-  const xml = exportPptxParts(editor.deck).data.get("ppt/slides/slide1.xml") as string;
+  expect(loadDocument(officeSdk.saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
+  const xml = (await exportPptxParts(editor.deck)).data.get("ppt/slides/slide1.xml") as string;
   expect(xml).toMatch(/<p:cxnSp>.*?<a:prstGeom prst="bentConnector[2-5]">/);
   expect(xml).not.toContain("<a:custGeom>");
-  const output = exportPptx(editor.deck);
+  const output = await exportPptx(editor.deck);
   expect(output.diagnostics).toEqual([]);
-  expect(output.data).toEqual(exportPptx(editor.deck).data);
+  expect(output.data).toEqual((await exportPptx(editor.deck)).data);
   const restored = importPptx(output.data);
   expect(restored.diagnostics).toEqual([]);
   const [a, b, c] = restored.deck.slides[0]!.elements;
@@ -56,7 +55,7 @@ it.each(["left", "top", "right"] as const)("自動折れ線の%s辺への経路�
   expect(end.y).toBe(lineEndpoints(line).end.y + 2000000);
 });
 
-it.each([false, true])("迂回経路は文書・PPTX往復で端点・折れ点・再編集を保持する（拡縮=%s）", (scaled) => {
+it.each([false, true])("迂回経路は文書・PPTX往復で端点・折れ点・再編集を保持する（拡縮=%s）", async (scaled) => {
   const deck = createEmptyDeck(),
     original = createShape("c", "bentConnector3", { ...createFrame(2000000, 1000000, 0, 3000001), rot: 5400000, flipH: true });
   deck.slides.push(createSlide("s", [original]));
@@ -72,12 +71,12 @@ it.each([false, true])("迂回経路は文書・PPTX往復で端点・折れ点�
       }).ok,
     ).toBe(true);
   }
-  expect(loadDocument(saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
+  expect(loadDocument(officeSdk.saveDocument(editor.deck, {})).deck).toEqual(editor.deck);
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement;
-  const exported = exportPptx(editor.deck);
+  const exported = await exportPptx(editor.deck);
   expect(exported.diagnostics).toEqual([]);
-  expect(exportPptx(editor.deck).data).toEqual(exported.data);
-  const xml = exportPptxParts(editor.deck).data.get("ppt/slides/slide1.xml") as string;
+  expect((await exportPptx(editor.deck)).data).toEqual(exported.data);
+  const xml = (await exportPptxParts(editor.deck)).data.get("ppt/slides/slide1.xml") as string;
   expect(xml).toContain('mode="freeform"');
   expect(xml).not.toContain("<p:cxnSp>");
   expect(xml).toContain("<a:custGeom>");
@@ -96,7 +95,7 @@ it.each([false, true])("迂回経路は文書・PPTX往復で端点・折れ点�
   expect(lineEndpoints(edited)).toEqual(lineEndpoints(restored));
 });
 
-it("PPTX側で拡縮しても調整ハンドルが辺の中央にあり、再読込で経路を保持する", () => {
+it("PPTX側で拡縮しても調整ハンドルが辺の中央にあり、再読込で経路を保持する", async () => {
   const deck = createEmptyDeck(),
     source = createShape("c", "bentConnector3", createFrame(2000000, 1000000, 0, 3000001));
   deck.slides.push(createSlide("s", [source]));
@@ -104,7 +103,7 @@ it("PPTX側で拡縮しても調整ハンドルが辺の中央にあり、再読
   expect(editor.transact({ operations: insertConnectorDetour(source, 0, { x: 1000000, y: 1500000 }) }).ok).toBe(true);
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement,
     frame = { ...shape.frame, cx: shape.frame.cx * 2, cy: shape.frame.cy * 3 };
-  const parts = exportPptxParts(editor.deck).data;
+  const parts = (await exportPptxParts(editor.deck)).data;
   const xml = (parts.get("ppt/slides/slide1.xml") as string).replace(
     `<a:ext cx="${shape.frame.cx}" cy="${shape.frame.cy}"/>`,
     `<a:ext cx="${frame.cx}" cy="${frame.cy}"/>`,
@@ -139,7 +138,7 @@ it("PPTX側で拡縮しても調整ハンドルが辺の中央にあり、再読
   expect(connectorPathPoints(imported.deck.slides[0]!.elements[0] as ShapeElement)).toEqual(connectorPathPoints({ ...shape, frame }));
 });
 
-it("接続辺の全16通りを標準コネクタ1本に変換し、直角回転と整数比の丸めを往復できる", () => {
+it("接続辺の全16通りを標準コネクタ1本に変換し、直角回転と整数比の丸めを往復できる", async () => {
   const sides = ["top", "left", "bottom", "right"] as const;
   const deck = createEmptyDeck(),
     expected: ShapeElement[] = [];
@@ -161,8 +160,8 @@ it("接続辺の全16通りを標準コネクタ1本に変換し、直角回転�
       deck.slides.push(slide);
       expected.push(slide.elements[2] as ShapeElement);
     }
-  const parts = exportPptxParts(deck).data;
-  const result = importPptx(exportPptx(deck).data);
+  const parts = (await exportPptxParts(deck)).data;
+  const result = importPptx((await exportPptx(deck)).data);
   expect(result.diagnostics).toEqual([]);
   const kinds = new Set<number>();
   for (const [i, shape] of expected.entries()) {
@@ -183,7 +182,7 @@ it("接続辺の全16通りを標準コネクタ1本に変換し、直角回転�
   expect([...kinds].sort()).toEqual([2, 3, 4, 5]);
 });
 
-it.each([true, false])("PPTX側で動かした折れ位置を読み、図形への接続を保つ（拡張情報=%s）", (keepExtension) => {
+it.each([true, false])("PPTX側で動かした折れ位置を読み、図形への接続を保つ（拡張情報=%s）", async (keepExtension) => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -193,7 +192,7 @@ it.each([true, false])("PPTX側で動かした折れ位置を読み、図形へ�
   );
   const editor = new Editor(deck);
   expect(editor.transact({ operations: addConnector(deck, "c", "a", "b", "auto", { startSide: "right", endSide: "left" }) }).ok).toBe(true);
-  const parts = exportPptxParts(editor.deck).data;
+  const parts = (await exportPptxParts(editor.deck)).data;
   let xml = (parts.get("ppt/slides/slide1.xml") as string).replace('name="adj1" fmla="val 50000"', 'name="adj1" fmla="val 75000"');
   if (!keepExtension) xml = xml.replace(/<a:extLst>.*?<cx:connector .*?<\/a:extLst>/, "");
   parts.set("ppt/slides/slide1.xml", xml);
@@ -231,7 +230,7 @@ it.each([true, false])("PPTX側で動かした折れ位置を読み、図形へ�
   expect(connectorPathPoints(line())).toEqual(adjusted);
 });
 
-it("同じ高さで背を向ける接続は高さ1ptの標準形状で迂回し、拡張情報がなくても両端を接続辺へ戻す", () => {
+it("同じ高さで背を向ける接続は高さ1ptの標準形状で迂回し、拡張情報がなくても両端を接続辺へ戻す", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -242,7 +241,7 @@ it("同じ高さで背を向ける接続は高さ1ptの標準形状で迂回し�
   const editor = new Editor(deck);
   expect(editor.transact({ operations: addConnector(deck, "c", "a", "b", "auto", { startSide: "right", endSide: "left" }) }).ok).toBe(true);
   const original = editor.deck.slides[0]!.elements[2] as ShapeElement;
-  const parts = exportPptxParts(editor.deck).data;
+  const parts = (await exportPptxParts(editor.deck)).data;
   const xml = parts.get("ppt/slides/slide1.xml") as string;
   expect(xml).toContain('prst="bentConnector5"');
   expect(xml).toContain('<a:ext cx="5000000" cy="12700"/>');
@@ -260,7 +259,7 @@ it("同じ高さで背を向ける接続は高さ1ptの標準形状で迂回し�
   }
 });
 
-it("自動経路のハンドルを手動調整しても、標準コネクタで書き出し手動の折れ位置を保つ", () => {
+it("自動経路のハンドルを手動調整しても、標準コネクタで書き出し手動の折れ位置を保つ", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -275,7 +274,7 @@ it("自動経路のハンドルを手動調整しても、標準コネクタで�
   expect(editor.transact({ operations: moveShapeAdjustment(auto, 0, { ...handle, x: handle.x + 123457 }) }).ok).toBe(true);
   const manual = editor.deck.slides[0]!.elements[2] as ShapeElement;
   expect(manual.routing).toBe("elbow");
-  const parts = exportPptxParts(editor.deck).data;
+  const parts = (await exportPptxParts(editor.deck)).data;
   expect(parts.get("ppt/slides/slide1.xml")).toContain('prst="bentConnector3"');
   const { deck: restored, diagnostics } = importParts(parts);
   expect(diagnostics).toEqual([]);
@@ -301,12 +300,12 @@ function connected(routing: "elbow" | "auto") {
   );
   return editor;
 }
-it("固定カギ線はPPTX往復後も調整比率75%のまま接続先に追従する", () => {
+it("固定カギ線はPPTX往復後も調整比率75%のまま接続先に追従する", async () => {
   const original = connected("elbow");
   expect(original.transact({ operations: [{ type: "setElementProps", elementId: "c", props: { adjustments: { adj1: 75000 } } }] }).ok).toBe(
     true,
   );
-  const reopened = new Editor(importPptx(exportPptx(original.deck).data).deck);
+  const reopened = new Editor(importPptx((await exportPptx(original.deck)).data).deck);
   for (const editor of [original, reopened]) {
     const [, b, c] = editor.deck.slides[0]!.elements;
     expect(c).toMatchObject({ routing: "elbow", adjustments: { adj1: 75000 } });
@@ -316,7 +315,7 @@ it("固定カギ線はPPTX往復後も調整比率75%のまま接続先に追従
     expect(connectorPathPoints(editor.deck.slides[0]!.elements[2] as ShapeElement)[1]?.x).toBe(3250000);
   }
 });
-it("長い迂回は標準コネクタで接続し、旧形式を含め往復後も1本の経路として追従する", () => {
+it("長い迂回は標準コネクタで接続し、旧形式を含め往復後も1本の経路として追従する", async () => {
   const source = connected("auto");
   expect(
     source.transact({
@@ -324,7 +323,7 @@ it("長い迂回は標準コネクタで接続し、旧形式を含め往復後�
     }).ok,
   ).toBe(true);
   const c = source.deck.slides[0]!.elements[2] as ShapeElement;
-  const parts = exportPptxParts(source.deck).data;
+  const parts = (await exportPptxParts(source.deck)).data;
   const part = "ppt/slides/slide1.xml";
   const xml = parts.get(part) as string;
   expect(xml).not.toContain("<a:custGeom>");
@@ -363,7 +362,7 @@ it("長い迂回は標準コネクタで接続し、旧形式を含め往復後�
   }
 });
 
-it.each([7, 9, 16, 64])("片端だけを接続した縦始まりの%d頂点を、継ぎ目と矢印を増やさず復元する", (n) => {
+it.each([7, 9, 16, 64])("片端だけを接続した縦始まりの%d頂点を、継ぎ目と矢印を増やさず復元する", async (n) => {
   const points = Array.from({ length: n }, (_, i) => ({ x: Math.floor(i / 2) * 40000, y: Math.ceil(i / 2) * 65000 }));
   const end = points.at(-1)!;
   const deck = createEmptyDeck();
@@ -373,8 +372,8 @@ it.each([7, 9, 16, 64])("片端だけを接続した縦始まりの%d頂点を�
     connections: { start: { elementId: "a", side: "bottom" } },
   });
   deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 800000, 500000)), shape]));
-  const bytes = exportPptx(deck).data;
-  expect(exportPptx(deck).data).toEqual(bytes);
+  const bytes = (await exportPptx(deck)).data;
+  expect((await exportPptx(deck)).data).toEqual(bytes);
   const reopened = importPptx(bytes);
   expect(reopened.diagnostics).toEqual([]);
   const elements = reopened.deck.slides[0]!.elements;
@@ -383,7 +382,7 @@ it.each([7, 9, 16, 64])("片端だけを接続した縦始まりの%d頂点を�
   expect(connectorPathPoints(elements[1] as ShapeElement)).toEqual(connectorPathPoints(shape));
 });
 
-it("接続済みL字の迂回はPPTXを往復した後も元の接続方向に初期化できる", () => {
+it("接続済みL字の迂回はPPTXを往復した後も元の接続方向に初期化できる", async () => {
   const deck = createEmptyDeck();
   const original = createShape(
     "c",
@@ -400,7 +399,7 @@ it("接続済みL字の迂回はPPTXを往復した後も元の接続方向に�
   );
   const e = new Editor(deck);
   expect(e.transact({ operations: insertConnectorSegmentDetour(original, 0, { x: 0, y: 200000 }) }).ok).toBe(true);
-  const imported = importPptx(exportPptx(e.deck).data);
+  const imported = importPptx((await exportPptx(e.deck)).data);
   expect(imported.diagnostics).toEqual([]);
   const restored = new Editor(imported.deck);
   expect(restored.deck.slides[0]!.elements).toHaveLength(3);

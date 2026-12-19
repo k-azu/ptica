@@ -1,8 +1,8 @@
 // A file saved while saving still accepted a shape attached to a missing image opens, and its slide stays editable.
 import { createEmptyDeck, createFrame, createShape, createSlide, createTemplateSet, Editor } from "@ptica/core";
-import { storeOfficeDocument } from "@ptica/extension-office/document";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { loadDocument, loadTemplateSet, saveDocument, saveTemplateSet } from "./index.ts";
 
 function attachedToMissingImage() {
@@ -36,7 +36,7 @@ it("warns the same way when it opens such a template set", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const template = createTemplateSet(deck, "set", [{ slideId: "s", name: "layout" }]);
-  const parts = unzipSync(saveTemplateSet({ ...template, deck: storeOfficeDocument(template.deck) }, {}));
+  const parts = unzipSync(saveTemplateSet({ ...template, deck: officeSdk.storeDocument(template.deck) }, {}));
   const manifest = JSON.parse(strFromU8(parts["document.json"]!));
   manifest.deck.slides[0].elements.push(attachedToMissingImage().slides[0]!.elements[0]);
   parts["document.json"] = strToU8(JSON.stringify(manifest));

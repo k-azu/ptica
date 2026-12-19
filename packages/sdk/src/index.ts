@@ -3,7 +3,7 @@ import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegist
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
 import {
-  ExporterRegistry,
+  DeckValidationError,
   type ExportOptions,
   type ExportResult,
   type ImportDiagnostic,
@@ -12,12 +12,13 @@ import {
   type PptxGraphicFrameReader,
   type PptxGraphicFrameWriter,
 } from "@ptica/ooxml";
-import { type PptxDiagramGroupWriter, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/adapter";
-import { basicDrawing } from "@ptica/ooxml/engine";
+import type { PptxDiagramGroupWriter } from "@ptica/ooxml/adapter";
+import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/engine";
 import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
 import { distinctDiagnostics } from "./diagnostics.ts";
 import { storeDrawingOperations } from "./drawing-operations.ts";
+import { ExporterRegistry } from "./exporters.ts";
 import { replaceWithUnsupported } from "./unsupported-elements.ts";
 
 /**
@@ -99,7 +100,8 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   /**
    * Write a PPTX. A custom element that neither its extension nor a writer converts to PowerPoint content goes in as a
    * static image, which drawStaticImages draws, such as the output.drawStaticImages of a canvas. Without it, this layer
-   * cannot draw: it writes such an element as an unsupported box and returns a warning that names it.
+   * cannot draw: it writes such an element as an unsupported box and returns a warning that names it. An invalid
+   * document rejects with a DeckValidationError that carries every error.
    */
   exportPptx(
     deck: Deck,
@@ -209,8 +211,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       return { ...result, deck: result.deck as Deck };
     },
     async exportPptx(deck, images = {}, { drawStaticImages, ...options } = {}) {
-      const invalid = validateDeck(deck).find((d) => d.severity === "error");
-      if (invalid) throw new Error(invalid.message);
+      const errors = validateDeck(deck).filter((d) => d.severity === "error");
+      if (errors.length) throw new DeckValidationError(errors);
       const view = resolve(deck);
       const writers = exportProfile.writers ?? [];
       const needsImage = (el: ReturnType<typeof customElements>[number]) => {

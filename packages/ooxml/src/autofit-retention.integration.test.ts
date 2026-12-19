@@ -1,5 +1,4 @@
 import { autoFitTextBox, resolvedTextBody } from "@ptica/core/engine";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,11 +11,11 @@ import {
   type ShapeElement,
   setPlainText,
 } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 
-function fixture(autofit: string) {
+async function fixture(autofit: string) {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -27,12 +26,12 @@ function fixture(autofit: string) {
       ),
     ]),
   );
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   parts.set("ppt/slides/slide1.xml", String(parts.get("ppt/slides/slide1.xml")).replace("</a:bodyPr>", `${autofit}</a:bodyPr>`));
   return importPptx(zipSync(Object.fromEntries([...parts].map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]))));
 }
-it("原本の文字サイズ・行間と自動縮小の値を分けて保持し、再出力で二重に縮小しない", () => {
-  const result = fixture('<a:normAutofit fontScale="75000" lnSpcReduction="20000"/>');
+it("原本の文字サイズ・行間と自動縮小の値を分けて保持し、再出力で二重に縮小しない", async () => {
+  const result = await fixture('<a:normAutofit fontScale="75000" lnSpcReduction="20000"/>');
   expect(result.diagnostics).toEqual([]);
   const shape = result.deck.slides[0]!.elements[0] as ShapeElement;
   expect(shape.text).toMatchObject({
@@ -42,13 +41,13 @@ it("原本の文字サイズ・行間と自動縮小の値を分けて保持し�
   expect(resolvedTextBody(shape.text!)).toMatchObject({
     paragraphs: [{ lineSpacing: { kind: "percent", value: 130000 }, inlines: [{ style: { size: 1400 } }] }],
   });
-  expect(loadDocument(saveDocument(result.deck, {})).deck).toEqual(result.deck);
-  const exported = exportPptx(result.deck);
-  expect(exported.data).toEqual(exportPptx(result.deck).data);
+  expect(loadDocument(officeSdk.saveDocument(result.deck, {})).deck).toEqual(result.deck);
+  const exported = await exportPptx(result.deck);
+  expect(exported.data).toEqual((await exportPptx(result.deck)).data);
   expect((importPptx(exported.data).deck.slides[0]!.elements[0] as ShapeElement).text).toEqual(shape.text);
 });
-it("原本の図形自動調整は本文編集に追従し、枠と本文を同時にUndoする", () => {
-  const result = fixture("<a:spAutoFit/>");
+it("原本の図形自動調整は本文編集に追従し、枠と本文を同時にUndoする", async () => {
+  const result = await fixture("<a:spAutoFit/>");
   expect(result.diagnostics).toEqual([]);
   const shape = result.deck.slides[0]!.elements[0] as ShapeElement;
   expect(shape.text!.autofit).toEqual({ kind: "resizeShape" });

@@ -1,11 +1,11 @@
 import { chartSeriesLabels } from "@ptica/drawingml/chart";
 import { type ChartElement, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide, validateDeck } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx } from "../../../tests/fixtures/office-sdk.ts";
 
-it("系列別の指定・明示的な非表示・全体からの継承を原本XMLから保持する", () => {
+it("系列別の指定・明示的な非表示・全体からの継承を原本XMLから保持する", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme", value: "accent1" } as const;
   deck.slides.push(
@@ -21,7 +21,7 @@ it("系列別の指定・明示的な非表示・全体からの継承を原本X
       }),
     ]),
   );
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   let series = 0;
   const xml = String(parts.get("ppt/charts/chart1.xml"))
     .replaceAll(
@@ -49,6 +49,6 @@ it("系列別の指定・明示的な非表示・全体からの継承を原本X
   expect(chart.series[1]!.dataLabels).toBeNull();
   expect(result.diagnostics.filter((d) => d.code === "approximated-chart-labels")).toEqual([]);
   expect(validateDeck(result.deck)).toEqual([]);
-  const again = importPptx(exportPptx(result.deck).data);
+  const again = importPptx((await exportPptx(result.deck)).data);
   expect((again.deck.slides[0]!.elements[0] as ChartElement).data).toEqual(chart);
 });

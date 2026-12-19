@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import type { Page } from "playwright";
 import { loadDocument } from "../../../packages/document/src/index.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { sampleVegaLiteSpec } from "../../../packages/extension-vega-lite/src/index.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -193,9 +193,10 @@ test("vega-lite-check", async ({ context }) => {
   // Saving keeps the data of the chart and no image of it.
   assert.ok(!loaded.deck.assets.some((asset) => asset.id.startsWith("snapshot-")));
   // A host without Vega-Lite reports the chart that it cannot export.
-  assert.throws(
-    () => exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! }),
-    /No converter for the custom element/,
+  const withoutVegaLite = await exportPptx(loaded.deck, { resolveAsset: (asset) => loaded.images[asset.id]! });
+  assert.deepEqual(
+    withoutVegaLite.diagnostics.filter((d) => d.code === "custom-element-unsupported").map((d) => d.path),
+    [["elements", element.id]],
   );
   mkdirSync("out", { recursive: true });
   writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));

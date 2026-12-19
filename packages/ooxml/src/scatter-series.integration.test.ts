@@ -1,11 +1,10 @@
 import { type ChartElement, createChart } from "@ptica/extension-chart";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 
-it("外部XMLの系列別X値を保持し、編集可能なワークブックにも別の列を出力する", () => {
+it("外部XMLの系列別X値を保持し、編集可能なワークブックにも別の列を出力する", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -18,7 +17,7 @@ it("外部XMLの系列別X値を保持し、編集可能なワークブックに
       }),
     ]),
   );
-  const parts = Object.fromEntries(exportPptxParts(deck).data);
+  const parts = Object.fromEntries((await exportPptxParts(deck)).data);
   const num = (values: number[]) =>
     `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="3"/>${values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join("")}</c:numLit>`;
   const ser = (i: number, name: string, xs: number[], ys: number[]) =>
@@ -35,10 +34,10 @@ it("外部XMLの系列別X値を保持し、編集可能なワークブックに
   expect(chart.xValues).toEqual([1, 2, 3]);
   expect(chart.series[1]!.xValues).toEqual([9, 8, 7]);
   expect(chart.series[1]!.values).toEqual([20, 21, 22]);
-  expect(loadDocument(saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
-  const output = exportPptx(imported.deck),
+  expect(loadDocument(officeSdk.saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
+  const output = await exportPptx(imported.deck),
     files = unzipSync(output.data);
-  expect(exportPptx(imported.deck).data).toEqual(output.data);
+  expect((await exportPptx(imported.deck)).data).toEqual(output.data);
   const xml = strFromU8(files["ppt/charts/chart1.xml"]!);
   expect(xml).toContain("<c:xVal><c:numRef><c:f>Sheet1!$E$2:$E$4</c:f>");
   const workbook = unzipSync(files["ppt/embeddings/chart1.xlsx"]!);

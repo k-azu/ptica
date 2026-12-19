@@ -15,9 +15,9 @@ import {
   type Deck,
   points,
 } from "../../../packages/extension-office/src/model.ts";
-import type { renderSlide, renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { chartDeck } from "../../../packages/ooxml/examples/chart-deck.ts";
+import type { renderSlide, renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { checkArgs, measurementFonts, test } from "../../playwright/fixtures.ts";
 import * as fonts from "../../visual/fonts-deck.ts";
 import * as gradients from "../../visual/gradients-deck.ts";
@@ -42,7 +42,12 @@ test("render-check", async ({ context }) => {
   deck.slides.push(slide);
   const bundle = await build({
     stdin: {
-      contents: 'import * as renderer from "./packages/extension-office/src/renderer.ts"; window.renderer = renderer;',
+      contents: `import { renderSlide, renderSlidePng } from "./packages/renderer/src/adapter.ts";
+        import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts";
+        window.renderer = {
+          renderSlide: (deck, slide, options) => renderSlide(deck, slide, officeRenderOptions(options)),
+          renderSlidePng: (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options)),
+        };`,
       resolveDir: process.cwd(),
     },
     bundle: true,

@@ -9,7 +9,7 @@ import {
   createTextBox,
   createTextRun,
 } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 
 export interface GeneratedCase {
@@ -33,7 +33,7 @@ function picture(seed: number, dimension: number): Uint8Array {
 }
 
 /** 性能用の合成資料。PowerPoint由来資料や描画の期待値の代わりにはしない。 */
-export function generate(config: GeneratedCase): Uint8Array {
+export async function generate(config: GeneratedCase): Promise<Uint8Array> {
   const deck = createEmptyDeck();
   const dimension = config.compact ? 2 : 256;
   const images = new Map<string, Uint8Array>();
@@ -64,7 +64,7 @@ export function generate(config: GeneratedCase): Uint8Array {
       ]),
     );
   }
-  const { data: parts } = exportPptxParts(deck, { resolveAsset: (asset) => images.get(asset.id)! });
+  const { data: parts } = await exportPptxParts(deck, { resolveAsset: (asset) => images.get(asset.id)! });
   if (config.table) {
     const rows = Array.from(
       { length: config.compact ? 2 : 10 },

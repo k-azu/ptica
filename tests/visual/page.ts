@@ -9,8 +9,9 @@ import {
   printDeck,
   refreshTextLayout,
   renderSlide,
-} from "../../packages/extension-office/src/renderer.ts";
+} from "../../packages/renderer/src/adapter.ts";
 import { type MeasuredTextBox, measureTextLayout } from "../../packages/renderer/src/engine.ts";
+import { officeRenderOptions } from "../fixtures/office-render-options.ts";
 import type { PdfTextItem } from "./compare.ts";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs";
@@ -44,11 +45,15 @@ const api = {
     document.body.replaceChildren();
     const fontMetrics = metrics ? (family: string) => metrics[family] : undefined;
     const slides = deck.slides.map((slide) => {
-      const el = renderSlide(deck, slide, {
-        width,
-        resolveAssetUrl: (a) => imageUrls[a.id] ?? "",
-        ...(fontMetrics ? { fontMetrics } : {}),
-      });
+      const el = renderSlide(
+        deck,
+        slide,
+        officeRenderOptions({
+          width,
+          resolveAssetUrl: (a) => imageUrls[a.id] ?? "",
+          ...(fontMetrics ? { fontMetrics } : {}),
+        }),
+      );
       document.body.append(el);
       return el;
     });
@@ -62,7 +67,8 @@ const api = {
 
   /** 印刷用の文書（createPrintDocument）のHTML。画像はdata URLで渡す。 */
   printDocument(deck: Deck, imageUrls: Record<string, string>, includeHidden = false): Promise<string> {
-    return createPrintDocument(deck, { resolveAssetUrl: (a) => imageUrls[a.id] ?? "", includeHidden, title: "印刷の検証" });
+    const options = { resolveAssetUrl: (a: { id: string }) => imageUrls[a.id] ?? "", includeHidden, title: "印刷の検証" };
+    return createPrintDocument(deck, { ...options, ...officeRenderOptions(options) });
   },
 
   /** printDeck を呼び、印刷画面の代わりに呼ばれた回数と枠の中身を返す。印刷後の片付けも確かめる。 */
@@ -86,7 +92,7 @@ const api = {
     });
     observer.observe(document.body, { childList: true });
     try {
-      await printDeck(deck, { title: "印刷の確認" });
+      await printDeck(deck, { title: "印刷の確認", ...officeRenderOptions() });
     } finally {
       observer.disconnect();
     }

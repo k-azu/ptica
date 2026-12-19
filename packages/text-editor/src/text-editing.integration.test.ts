@@ -15,7 +15,7 @@ import {
   Editor,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { renderSlide } from "@ptica/extension-office/renderer";
+import { renderSlide } from "@ptica/renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TextEditing } from "./index.ts";
 

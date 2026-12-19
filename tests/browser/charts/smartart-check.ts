@@ -5,11 +5,10 @@ import { build } from "esbuild";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import type { Deck, GroupElement } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
-import type { renderSlidePng } from "../../../packages/extension-office/src/renderer.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
+import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -21,7 +20,8 @@ test("smartart-check", async ({ page }) => {
   await page.waitForFunction(() => !!window.playground);
   const bundle = await build({
     stdin: {
-      contents: 'import {renderSlidePng} from "./packages/extension-office/src/renderer.ts"; window.artPng=renderSlidePng;',
+      contents:
+        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.artPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -86,11 +86,11 @@ test("smartart-check", async ({ page }) => {
   await page.getByRole("button", { name: "やり直し", exact: true }).click();
   assert.deepEqual(await state(), changed);
   await click("SmartArtの項目に戻る");
-  const output = exportPptx(changed),
+  const output = await exportPptx(changed),
     back = importPptx(output.data);
   assert.equal(readSmartArt(group(back.deck))!.nodes.length, 2);
   assert.deepEqual(back.diagnostics, []);
-  assert.deepEqual(loadDocument(saveDocument(changed, {})).deck, changed);
+  assert.deepEqual(loadDocument(officeSdk.saveDocument(changed, {})).deck, changed);
   const pixels = async (model: Deck) =>
     PNG.sync.read(
       Buffer.from(

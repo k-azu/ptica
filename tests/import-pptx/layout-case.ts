@@ -1,5 +1,5 @@
 import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
-import { exportPptxParts } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 
 const shape = (id: number, props: string, text = "") =>
@@ -11,10 +11,10 @@ const group = (id: number, props: string, children: string) =>
 const solid = (transforms: string) => `<a:solidFill><a:srgbClr val="FF0000">${transforms}</a:srgbClr></a:solidFill>`;
 
 /** 変換前の座標系と色変換を明示する。PowerPointの描画結果とは区別する。 */
-export function layoutCase(slideCount = 2): Uint8Array {
+export async function layoutCase(slideCount = 2): Promise<Uint8Array> {
   const deck = createEmptyDeck();
   for (let i = 0; i < slideCount; i++) deck.slides.push(createSlide(`s${i}`));
-  const parts = exportPptxParts(deck).data;
+  const parts = (await exportPptxParts(deck)).data;
   const nested = group(
     2,
     '<a:xfrm rot="5400000" flipH="1"><a:off x="1000000" y="1000000"/><a:ext cx="4000000" cy="2000000"/><a:chOff x="100" y="200"/><a:chExt cx="400" cy="200"/></a:xfrm>' +

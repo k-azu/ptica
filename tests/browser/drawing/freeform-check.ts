@@ -9,7 +9,7 @@ import {
   points,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -94,7 +94,7 @@ test("freeform-check", async ({ page }) => {
     await ui.open(ui.save());
   });
   assert.deepEqual(await state(), keyed);
-  const exported = exportPptx(keyed);
+  const exported = await exportPptx(keyed);
   const imported = importPptx(exported.data);
   assert.deepEqual(exported.diagnostics, []);
   assert.deepEqual(imported.diagnostics, []);

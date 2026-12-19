@@ -48,18 +48,18 @@ export function verifyBytes(fixture: Fixture, bytes: Uint8Array): void {
   if (hash(bytes) !== fixture.sha256) throw new Error(`資料のSHA-256が一致しません: ${fixture.id}`);
 }
 
-export function generateFixture(source: Fixture["source"]): Uint8Array {
+export async function generateFixture(source: Fixture["source"]): Promise<Uint8Array> {
   switch (source.kind) {
     case "generated":
-      return generate(source.config);
+      return await generate(source.config);
     case "inheritance":
-      return inheritanceCase(source.slides);
+      return await inheritanceCase(source.slides);
     case "layout":
-      return layoutCase(source.slides);
+      return await layoutCase(source.slides);
     case "table-style":
-      return tableStyleCase(source.slides);
+      return await tableStyleCase(source.slides);
     case "group-text":
-      return groupTextCase(source.slides);
+      return await groupTextCase(source.slides);
   }
 }
 

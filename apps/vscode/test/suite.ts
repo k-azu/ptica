@@ -4,7 +4,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isChartElement } from "@ptica/extension-chart";
 import { getTextBody } from "@ptica/extension-office/app-api";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -19,11 +18,11 @@ import {
   type Deck,
   points,
 } from "@ptica/extension-office/model";
-import { exportPptx } from "@ptica/extension-office/pptx";
 import { ToolError } from "@ptica/host-tools";
 import { chromium, type Frame, type Page } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkHistoryDuringAccept } from "./accept-history.ts";
@@ -374,7 +373,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     createSlide("rename-second", [createShape("rename-shape", "rect", createFrame(100000, 100000, 1000000, 800000))]),
   );
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
-  await vscode.workspace.fs.writeFile(source, saveDocument(deck, {}));
+  await vscode.workspace.fs.writeFile(source, officeSdk.saveDocument(deck, {}));
   await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive");
   let frame = await find(oldName);
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
@@ -689,7 +688,7 @@ export async function run(): Promise<void> {
     source.assets = [{ id: "logo", kind: "image", uri: "asset:logo", mimeType: "image/png", pixelWidth: 64, pixelHeight: 64 }];
     source.masters![0]!.elements.push(createImage("logo-shape", "logo", createFrame(0, 0, 1000000, 1000000)));
     const sourceUri = vscode.Uri.joinPath(root, "source/design.ptica");
-    const sourceBytes = saveDocument(source, { logo: sampleImages.gradient! });
+    const sourceBytes = officeSdk.saveDocument(source, { logo: sampleImages.gradient! });
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(sourceUri, ".."));
     await vscode.workspace.fs.writeFile(sourceUri, sourceBytes);
     await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
@@ -815,7 +814,7 @@ export async function run(): Promise<void> {
     await slideImport.locator('input[type="file"]').setInputFiles({
       name: "source.ptica",
       mimeType: "application/zip",
-      buffer: Buffer.from(saveDocument(parseDeck(uiBefore), {})),
+      buffer: Buffer.from(officeSdk.saveDocument(parseDeck(uiBefore), {})),
     });
     await slideImport.getByLabel("1枚目を選択", { exact: true }).check();
     assert.equal(doc.getText(), uiBefore, "追加元の読み込み・選択は文書を書き換えない");
@@ -1611,7 +1610,7 @@ export async function run(): Promise<void> {
     lowTableDeck.slides.push(createSlide("low-slide", [lowTable]));
     const tablePptx = vscode.Uri.joinPath(root, "low-table.pptx");
     const tableArchive = vscode.Uri.joinPath(root, "low-table.ptica");
-    await vscode.workspace.fs.writeFile(tablePptx, exportPptx(lowTableDeck).data);
+    await vscode.workspace.fs.writeFile(tablePptx, (await exportPptx(lowTableDeck)).data);
     await vscode.commands.executeCommand("ptica.importPptx", tablePptx, tableArchive);
     const fitted = loadDocument(await readFile(tableArchive.fsPath)).deck;
     assert.ok(fitted.slides[0]!.elements[0]!.frame.cy > lowTable.frame.cy, "取り込み時の最小行高を保存する");
@@ -1646,7 +1645,7 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), valid, "A broken file on disk does not replace the open document");
     const fromDisk = parseDeck(valid);
     fromDisk.slides[0]!.notes = "Changed on disk";
-    await vscode.workspace.fs.writeFile(uri, saveDocument(fromDisk, loadDocument(disk).images));
+    await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(fromDisk, loadDocument(disk).images));
     await untilEqual(() => parseDeck(doc.getText()).slides[0]!.notes, "Changed on disk", "A change on disk reaches the document");
     assert.deepEqual(parseDeck(doc.getText()), fromDisk, "A change on disk appears while the document has no unsaved edits");
     assert.equal(doc.isDirty, false);
@@ -1662,7 +1661,7 @@ export async function run(): Promise<void> {
     await view.getByLabel("発表者ノート本文").fill("Typed before the change on disk");
     const afterTyping = parseDeck(valid);
     afterTyping.slides[0]!.notes = "Changed on disk after typing";
-    await vscode.workspace.fs.writeFile(uri, saveDocument(afterTyping, loadDocument(disk).images));
+    await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(afterTyping, loadDocument(disk).images));
     await doc.reloaded(typedReloads);
     assert.ok(
       parseDeck(doc.getText()).slides.some((slide) => slide.notes === "Typed before the change on disk"),

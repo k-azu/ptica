@@ -1,12 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { resolvedTextBody } from "../../packages/core/src/index.ts";
-import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { createParagraph, createTextRun, Editor, type SlideElement, validateDeck } from "../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
+
 import { groupTextCase } from "./group-text-case.ts";
 
-const bytes = groupTextCase(),
+const bytes = await groupTextCase(),
   result = importPptx(bytes);
 const leaves = (els: SlideElement[]): SlideElement[] => els.flatMap((e) => (e.type === "group" ? leaves(e.children) : [e]));
 
@@ -52,7 +52,7 @@ it.each([
   });
 });
 
-it("入れ子内の本文を編集・Undo/Redo・保存し、文字と線を再出力できる", () => {
+it("入れ子内の本文を編集・Undo/Redo・保存し、文字と線を再出力できる", async () => {
   const editor = new Editor(result.deck),
     original = editor.deck;
   const id = leaves(original.slides[4]!.elements)[0]!.id;
@@ -64,13 +64,13 @@ it("入れ子内の本文を編集・Undo/Redo・保存し、文字と線を再�
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(original);
   expect(editor.redo()?.ok).toBe(true);
-  const loaded = loadDocument(saveDocument(editor.deck, {}));
+  const loaded = loadDocument(officeSdk.saveDocument(editor.deck, {}));
   expect(loaded.deck).toEqual(editor.deck);
   // Windowsで作った資料（メイリオ）なので、macOSでの置き換わりは診断しない。
-  const exported = exportPptx(loaded.deck, { fonts: { targets: ["windows"] } });
+  const exported = await exportPptx(loaded.deck, { fonts: { targets: ["windows"] } });
   expect(exported.diagnostics).toEqual([]);
   expect(importPptx(exported.data).diagnostics).toEqual([]);
-  expect(groupTextCase()).toEqual(bytes);
+  expect(await groupTextCase()).toEqual(bytes);
 });
 
 it("保存済み文字縮小率の百分率表記を整数表記と同じ値へ解決する", () => {

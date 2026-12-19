@@ -13,9 +13,7 @@ import { loadDocument, saveDocument } from "@ptica/document";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
-import { loadDocument as loadOffice, saveDocument as saveOffice } from "./document.ts";
 import { officeExtension } from "./index.ts";
-import { exportPptx as writeOffice } from "./pptx.ts";
 
 it("Officeのセル書式を二つのホストで保持し、文字だけの変更・塗り直し・UndoをPPTXまで反映する", async () => {
   const minimal = createSlideSdk(),
@@ -38,13 +36,14 @@ it("Officeのセル書式を二つのホストで保持し、文字だけの変�
   const author = office.createEditor(deck);
   const operations = author.command("office.setFill", { target: { elementId: "t", cellId: table.cells[0]!.id }, fill });
   expect(author.transact({ operations }).ok).toBe(true);
-  expect(loadOffice(saveDocument(author.deck, {})).deck).toEqual(rich);
-  const initial = writeOffice(rich).data;
+  const loadOffice = (bytes: Uint8Array) => office.drawingDocument(office.loadDocument(bytes).deck);
+  expect(loadOffice(saveDocument(author.deck, {}))).toEqual(rich);
+  const initial = (await office.exportPptx(office.storeDocument(rich))).data;
   const loaded = office.importPptx(initial).deck;
   const current = loaded.slides[0]!.elements[0]!;
   if (current.type !== "table") throw new Error("Table not found.");
   expect(current.cells[0]!.fill.extension?.extension).toBe("ptica.office.gradient");
-  expect(loadDocument(saveOffice(rich, {})).deck.slides[0]!.elements[0]).toMatchObject({
+  expect(loadDocument(office.saveDocument(rich, {})).deck.slides[0]!.elements[0]).toMatchObject({
     cells: [{ fill: { extension: { dataVersion: 1 } } }],
   });
   const basic = minimal.createEditor(loadDocument(saveDocument(loaded, {})).deck);
@@ -68,13 +67,13 @@ it("Officeのセル書式を二つのホストで保持し、文字だけの変�
   expect(await out()).toContain("FF0000");
   expect(basic.undo()?.ok).toBe(true);
   expect(await out()).toContain('path="rect"');
-  expect(loadOffice(saveDocument(basic.deck, {})).deck.slides[0]!.elements[0]).toMatchObject({ cells: [{ fill, text }] });
+  expect(loadOffice(saveDocument(basic.deck, {})).slides[0]!.elements[0]).toMatchObject({ cells: [{ fill, text }] });
   expect(basic.redo()?.ok).toBe(true);
   expect(await out()).not.toContain('path="rect"');
 });
 
-it("円形の焦点領域を一点に投影し、Office側では元の領域と分岐点を復元する", async () => {
-  const { officeFill, resolveOfficeDrawing } = await import("./index.ts");
+it("円形の焦点領域を一点に投影し、Office側では元の領域と分岐点を復元する", () => {
+  const office = createSlideSdk(officeExtension);
   const paint = {
     kind: "gradient" as const,
     angle: 0,
@@ -85,12 +84,13 @@ it("円形の焦点領域を一点に投影し、Office側では元の領域と�
     ],
     path: { kind: "circle" as const, focus: { left: 10000, right: 40000, top: 20000, bottom: 60000 } },
   };
-  const portable = officeFill(paint),
-    deck = createEmptyDeck();
-  deck.slides.push({ ...createSlide("s"), background: portable });
+  const drawing = createEmptyDeck();
+  drawing.slides.push({ ...createSlide("s"), background: paint });
+  const deck = office.storeDocument(drawing),
+    portable = deck.slides[0]?.background;
   expect(portable).toMatchObject({ path: { focus: { left: 35000, right: 65000, top: 30000, bottom: 70000 } } });
   expect(createSlideSdk().createEditor(deck).deck.slides[0]?.background).toEqual(portable);
-  expect(resolveOfficeDrawing(deck).slides[0]?.background).toEqual(paint);
+  expect(office.drawingDocument(deck).slides[0]?.background).toEqual(paint);
 });
 
 it("基本ホストで移動したOffice図形をネイティブ出力し、輪郭の置換とUndoを両方のホストで共有する", async () => {

@@ -1,12 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { visualBounds } from "../../packages/core/src/index.ts";
-import { loadDocument, saveDocument } from "../../packages/extension-office/src/document.ts";
 import { Editor, validateDeck } from "../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
+
 import { layoutCase } from "./layout-case.ts";
 
-const bytes = layoutCase();
+const bytes = await layoutCase();
 const result = importPptx(bytes);
 function changed(before: string, after: string) {
   const files = unzipSync(bytes),
@@ -70,7 +70,7 @@ it("グループの外にあるgrpFillは診断し、無関係なグループの
   expect(input.deck.slides[0]!.elements.at(-1)).toMatchObject({ fill: { kind: "none" } });
 });
 
-it("色変換を塗りへ解決し、グループ内の編集・Undo/Redo・保存・再出力を維持する", () => {
+it("色変換を塗りへ解決し、グループ内の編集・Undo/Redo・保存・再出力を維持する", async () => {
   const fills = result.deck.slides[0]!.elements.slice(1, 7).map((e) => (e.type === "shape" ? e.fill : undefined));
   expect(fills).toEqual(
     ["800000", "FF8080", "808080", "BF4040", "FF0000", "BC8989"].map((value, i) => ({
@@ -86,10 +86,10 @@ it("色変換を塗りへ解決し、グループ内の編集・Undo/Redo・保�
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(original);
   expect(editor.redo()?.ok).toBe(true);
-  const loaded = loadDocument(saveDocument(editor.deck, {}));
+  const loaded = loadDocument(officeSdk.saveDocument(editor.deck, {}));
   expect(loaded.deck).toEqual(editor.deck);
-  const exported = exportPptx(loaded.deck);
+  const exported = await exportPptx(loaded.deck);
   expect(exported.diagnostics).toEqual([]);
   expect(importPptx(exported.data).deck.slides).toHaveLength(2);
-  expect(layoutCase()).toEqual(bytes);
+  expect(await layoutCase()).toEqual(bytes);
 });

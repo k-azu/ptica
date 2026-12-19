@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { moveShapeAdjustment, shapeAdjustmentHandles } from "../../../packages/core/src/app-api.ts";
 import { shapeAdjustmentValues } from "../../../packages/core/src/index.ts";
-import { officeCanvasOptions } from "../../../packages/extension-office/src/canvas.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,8 +10,8 @@ import {
   points,
   type ShapeElement,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx, importPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
+import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -84,7 +84,7 @@ test("shape-adjustments-check", async ({ context }) => {
   });
   assert.deepEqual(await state(), saved);
   mkdirSync("out", { recursive: true });
-  const pptx = exportPptx(saved);
+  const pptx = await exportPptx(saved);
   assert.deepEqual(pptx.diagnostics, []);
   writeFileSync("out/shape-adjustments.pptx", pptx.data);
   const imported = importPptx(pptx.data);
@@ -97,15 +97,14 @@ test("shape-adjustments-check", async ({ context }) => {
   await page.screenshot({ path: "out/shape-adjustments.png" });
   assert.deepEqual(errors, []);
   // The canvas computes the adjusted shape on every pointer move while a handle is dragged. Time that computation in
-  // this process, through the same canvas options, for circularArrow, the preset with the most guides.
-  const { handles: shapeHandles, move } = officeCanvasOptions.adjustments;
+  // this process, with the functions the canvas options of an SDK use, for circularArrow, the preset with the most guides.
   const arrow = createShape("circular", "circularArrow", createFrame(points(100), points(80), points(240), points(150)));
-  const handles = shapeHandles(arrow);
+  const handles = shapeAdjustmentHandles(arrow);
   const times: number[] = [];
   for (let i = 0; i < 26; i++) {
     const handle = handles[i % handles.length]!;
     const start = performance.now();
-    move(arrow, handle.index, { x: handle.x + 12700 * (i + 1), y: handle.y - 6350 * (i + 1) });
+    moveShapeAdjustment(arrow, handle.index, { x: handle.x + 12700 * (i + 1), y: handle.y - 6350 * (i + 1) });
     if (i >= 5) times.push(performance.now() - start);
   }
   // 21 samples, so index 10 is the median.

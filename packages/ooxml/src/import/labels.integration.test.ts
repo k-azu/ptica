@@ -1,13 +1,14 @@
 // Import writes Japanese text into the document for content it cannot convert and for missing names. Hosts can replace it.
 import { type ChartElement, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide, type Deck, type SlideElement } from "@ptica/extension-office/model";
-import { exportPptxParts, type ImportLabels, importPptx, PptxImportError } from "@ptica/extension-office/pptx";
+import { type ImportLabels, PptxImportError } from "@ptica/ooxml";
 import { strToU8, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptxParts, importPptx } from "../../../../tests/fixtures/office-sdk.ts";
 
 const frame = '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm></p:spPr>';
 /** A deck whose import needs every label that can be tested without SmartArt or table fixtures. */
-function source(): Uint8Array {
+async function source(): Promise<Uint8Array> {
   const deck = createEmptyDeck();
   const chart = createChart("chart", createFrame(0, 0, 4000000, 3000000), {
     kind: "bar",
@@ -16,7 +17,7 @@ function source(): Uint8Array {
     series: [{ name: "Named", values: [1, 2], color: { kind: "theme", value: "accent1" } }],
   } as ChartElement["data"]);
   deck.slides.push(createSlide("s", [chart]));
-  const parts = Object.fromEntries(exportPptxParts(deck).data) as Record<string, string | Uint8Array>;
+  const parts = Object.fromEntries((await exportPptxParts(deck)).data) as Record<string, string | Uint8Array>;
   const edit = (path: string, change: (xml: string) => string) => {
     parts[path] = change(parts[path] as string);
   };
@@ -54,8 +55,8 @@ function written(deck: Deck) {
   };
 }
 
-it("keeps the Japanese text by default", () => {
-  expect(written(importPptx(source()).deck)).toEqual({
+it("keeps the Japanese text by default", async () => {
+  expect(written(importPptx(await source()).deck)).toEqual({
     frames: { Group: "未対応のグループ", Ink: "未対応の要素", Picture: "画像を読み込めません" },
     series: ["系列1"],
     theme: "インポート",
@@ -64,7 +65,7 @@ it("keeps the Japanese text by default", () => {
   });
 });
 
-it("writes the host's labels into the document", () => {
+it("writes the host's labels into the document", async () => {
   const labels: Partial<ImportLabels> = {
     unsupportedGroup: "Unsupported group",
     unsupportedElement: "Unsupported element",
@@ -74,7 +75,7 @@ it("writes the host's labels into the document", () => {
     masterName: "Master",
     layoutName: "Layout",
   };
-  const { deck } = importPptx(source(), { labels });
+  const { deck } = importPptx(await source(), { labels });
   expect(written(deck)).toEqual({
     frames: { Group: "Unsupported group", Ink: "Unsupported element", Picture: "Image unavailable" },
     series: ["Series 1"],
@@ -91,10 +92,10 @@ it.each<[string, Partial<ImportLabels>, string]>([
   ["a frame text with a line break", { unsupportedElement: "Two\nlines" }, "unsupportedElement"],
   ["a control character", { unreadableImage: "Image\u0001" }, "unreadableImage"],
   ["a lone surrogate", { themeName: "Theme\uD800" }, "themeName"],
-])("refuses %s with the label's key, before the document would be invalid", (_, labels, key) => {
+])("refuses %s with the label's key, before the document would be invalid", async (_, labels, key) => {
   let error: unknown;
   try {
-    importPptx(source(), { labels });
+    importPptx(await source(), { labels });
   } catch (e) {
     error = e;
   }
@@ -103,9 +104,9 @@ it.each<[string, Partial<ImportLabels>, string]>([
   expect((error as Error).message).toContain(key);
 });
 
-it("counts a label's length by code point, as the schema does", () => {
+it("counts a label's length by code point, as the schema does", async () => {
   const label = "😀".repeat(120);
-  expect(written(importPptx(source(), { labels: { unsupportedElement: label, masterName: label } }).deck)).toMatchObject({
+  expect(written(importPptx(await source(), { labels: { unsupportedElement: label, masterName: label } }).deck)).toMatchObject({
     frames: { Ink: label },
     master: label,
   });

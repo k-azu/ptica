@@ -14,9 +14,9 @@ import {
   type Inline,
   TEXT_VERTICAL_MODES,
 } from "../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
-import type * as Renderer from "../../packages/extension-office/src/renderer.ts";
+import type * as Renderer from "../../packages/renderer/src/adapter.ts";
 import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";
 import type { PdfTextItem } from "./compare.ts";
@@ -82,7 +82,7 @@ test("alignment-check", async ({ page }) => {
   const bridge = await build({
     stdin: {
       contents:
-        'import * as renderer from "./packages/extension-office/src/renderer.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
+        'import * as renderer from "./packages/renderer/src/adapter.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,
@@ -230,7 +230,7 @@ test("alignment-check", async ({ page }) => {
       }),
     }));
     for (const fixture of fixtures) {
-      assert.equal(hash(exportPptx(fidelity).data), fixture.pptxSha256, `${fixture.name}: 参照のPPTXとテスト入力が変わっています`);
+      assert.equal(hash((await exportPptx(fidelity)).data), fixture.pptxSha256, `${fixture.name}: 参照のPPTXとテスト入力が変わっています`);
       assert.equal(fixture.width, 1280, `${fixture.name}: 参照の表示幅が変わっています`);
     }
     const fonts = fontEnvironment(fidelity, fileURLToPath(new URL("./fonts.conf", import.meta.url)));

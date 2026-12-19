@@ -1,13 +1,12 @@
 import { type ChartElement, createChart } from "@ptica/extension-chart";
-import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createFrame, createSlide, validateDeck } from "@ptica/extension-office/model";
-import { exportPptx, exportPptxParts, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bubbleDeck } from "../examples/bubble-deck.ts";
 
-it("外部XMLのサイズ・倍率・対応量・負の表示・立体設定を保持してネイティブに出力する", () => {
-  const parts = Object.fromEntries(exportPptxParts(bubbleDeck()).data);
+it("外部XMLのサイズ・倍率・対応量・負の表示・立体設定を保持してネイティブに出力する", async () => {
+  const parts = Object.fromEntries((await exportPptxParts(bubbleDeck())).data);
   parts["ppt/charts/chart1.xml"] = String(parts["ppt/charts/chart1.xml"])
     .replace(
       /<c:bubbleSize>[\s\S]*?<\/c:bubbleSize>/,
@@ -32,10 +31,10 @@ it("外部XMLのサイズ・倍率・対応量・負の表示・立体設定を�
   });
   expect(imported.diagnostics.map((d) => d.code)).toEqual(["approximated-bubble-rendering"]);
   expect(validateDeck(imported.deck)).toEqual([]);
-  expect(loadDocument(saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
-  const output = exportPptx(imported.deck),
+  expect(loadDocument(officeSdk.saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
+  const output = await exportPptx(imported.deck),
     files = unzipSync(output.data);
-  expect(exportPptx(imported.deck).data).toEqual(output.data);
+  expect((await exportPptx(imported.deck)).data).toEqual(output.data);
   const xml = strFromU8(files["ppt/charts/chart1.xml"]!);
   expect(xml).toContain("<c:bubbleChart>");
   expect(xml).not.toContain("<c:scatterChart>");
@@ -47,8 +46,8 @@ it.each([
   ["<c:invertIfNegative/>", true],
   ['<c:invertIfNegative val="0"/>', false],
   ["", undefined],
-] as const)("真偽値の属性省略と要素省略を区別する: %s", (invert, expected) => {
-  const parts = Object.fromEntries(exportPptxParts(bubbleDeck()).data);
+] as const)("真偽値の属性省略と要素省略を区別する: %s", async (invert, expected) => {
+  const parts = Object.fromEntries((await exportPptxParts(bubbleDeck())).data);
   parts["ppt/charts/chart1.xml"] = String(parts["ppt/charts/chart1.xml"])
     .replace('<c:invertIfNegative val="0"/>', invert)
     .replace('<c:bubble3D val="0"/>', "<c:bubble3D/>")
@@ -62,11 +61,11 @@ it.each([
   expect(chart.series[0]!.bubble3D).toBe(true);
   expect(chart.showNegativeBubbles).toBe(true);
   expect(chart.dataLabels).toMatchObject({ bubbleSize: true });
-  const output = exportPptx(imported.deck);
+  const output = await exportPptx(imported.deck);
   expect((importPptx(output.data).deck.slides[0]!.elements[0] as ChartElement).data).toEqual(chart);
 });
 
-it("大きさだけのラベルと、系列別X値・サイズを編集用ワークブックの別列に保持する", () => {
+it("大きさだけのラベルと、系列別X値・サイズを編集用ワークブックの別列に保持する", async () => {
   const deck = bubbleDeck(),
     chart = (deck.slides[0]!.elements[0] as ChartElement).data;
   chart.series.push({
@@ -78,17 +77,17 @@ it("大きさだけのラベルと、系列別X値・サイズを編集用ワー
     bubble3D: true,
   });
   chart.dataLabels = { value: false, category: false, percent: false, bubbleSize: true, numberFormat: "0.0" };
-  const files = unzipSync(exportPptx(deck).data),
+  const files = unzipSync((await exportPptx(deck)).data),
     xml = strFromU8(files["ppt/charts/chart1.xml"]!);
   expect(xml).toContain('<c:showBubbleSize val="1"/>');
   expect(xml).toContain("<c:bubbleSize><c:numRef><c:f>Sheet1!$G$2:$G$4</c:f>");
   const worksheet = strFromU8(unzipSync(files["ppt/embeddings/chart1.xlsx"]!)["xl/worksheets/sheet1.xml"]!);
   expect(worksheet).toContain('<c r="E2"><v>8</v></c>');
   expect(worksheet).toContain('<c r="G2"><v>2</v></c>');
-  expect((importPptx(exportPptx(deck).data).deck.slides[0]!.elements[0] as ChartElement).data).toEqual(chart);
+  expect((importPptx((await exportPptx(deck)).data).deck.slides[0]!.elements[0] as ChartElement).data).toEqual(chart);
 });
 
-it("10系列でZ列を超えてもX・Y・大きさの参照とワークブックを一致させる", () => {
+it("10系列でZ列を超えてもX・Y・大きさの参照とワークブックを一致させる", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -107,10 +106,12 @@ it("10系列でZ列を超えてもX・Y・大きさの参照とワークブッ�
       }),
     ]),
   );
-  const files = unzipSync(exportPptx(deck).data),
+  const files = unzipSync((await exportPptx(deck)).data),
     xml = strFromU8(files["ppt/charts/chart1.xml"]!);
   expect(xml).toContain("Sheet1!$AE$2:$AE$2");
   expect(xml).not.toContain("Sheet1!$_$");
   expect(strFromU8(unzipSync(files["ppt/embeddings/chart1.xlsx"]!)["xl/worksheets/sheet1.xml"]!)).toContain('<c r="AE2"><v>12</v></c>');
-  expect((importPptx(exportPptx(deck).data).deck.slides[0]!.elements[0] as ChartElement).data.series.at(-1)!.bubbleSizes).toEqual([12]);
+  expect((importPptx((await exportPptx(deck)).data).deck.slides[0]!.elements[0] as ChartElement).data.series.at(-1)!.bubbleSizes).toEqual([
+    12,
+  ]);
 });

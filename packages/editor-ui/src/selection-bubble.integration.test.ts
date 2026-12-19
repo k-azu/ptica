@@ -10,8 +10,8 @@ import {
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { afterEach, expect, it } from "vitest";
+import { exportPptx, importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
 // Renders the full editor in happy-dom, where style updates take most of the time.
@@ -126,7 +126,7 @@ it("矢印の幅と長さを両端で個別に設定し、PPTX往復でも保持
   const expected = { headEnd: { type: "arrow", width: "sm", length: "lg" }, tailEnd: { type: "triangle", width: "lg", length: "sm" } };
   expect(element("line").line).toMatchObject(expected);
   expect(control<HTMLSelectElement>(root, "線の始点のサイズの値").value).toBe("sm-lg");
-  const reopened = importPptx(exportPptx(ui.canvas.editor.deck).data);
+  const reopened = importPptx((await exportPptx(ui.canvas.editor.deck)).data);
   expect(reopened.deck.slides[0]!.elements[2]).toMatchObject({ line: expected });
 });
 

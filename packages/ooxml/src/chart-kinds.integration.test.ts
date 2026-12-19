@@ -1,24 +1,24 @@
 import type { ChartElement } from "@ptica/extension-chart";
 import { validateDeck } from "@ptica/extension-office/model";
-import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
+import { exportPptx, importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { CHART_KINDS, chartKindsDeck } from "../examples/chart-kinds-deck.ts";
 
-it.each(CHART_KINDS.map(([name], i) => [name, i] as const))("%sのグラフを決定的に出力し、取り込みで同じデータに戻す", (_, i) => {
+it.each(CHART_KINDS.map(([name], i) => [name, i] as const))("%sのグラフを決定的に出力し、取り込みで同じデータに戻す", async (_, i) => {
   const deck = chartKindsDeck();
   deck.slides = [deck.slides[i]!];
   expect(validateDeck(deck)).toEqual([]);
-  const result = exportPptx(deck);
+  const result = await exportPptx(deck);
   expect(result.diagnostics.map((d) => d.code)).toEqual(["chart-layout-approximation"]);
-  expect(exportPptx(deck).data).toEqual(result.data);
+  expect((await exportPptx(deck)).data).toEqual(result.data);
   const imported = importPptx(result.data);
   expect(imported.diagnostics).toEqual([]);
   expect((imported.deck.slides[0]!.elements[0] as ChartElement).data).toEqual((deck.slides[0]!.elements[0] as ChartElement).data);
 });
 
-it("第2軸の系列は別の値の軸の組に書き、散布図のX値は編集用ワークブックの1列目に数で書く", () => {
-  const files = unzipSync(exportPptx(chartKindsDeck()).data);
+it("第2軸の系列は別の値の軸の組に書き、散布図のX値は編集用ワークブックの1列目に数で書く", async () => {
+  const files = unzipSync((await exportPptx(chartKindsDeck())).data);
   const charts = Object.keys(files)
     .filter((p) => /^ppt\/charts\/chart\d+\.xml$/.test(p))
     .sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]))

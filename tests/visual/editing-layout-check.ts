@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Page } from "playwright";
-import { exportPptx } from "../../packages/extension-office/src/pptx.ts";
+import { exportPptx } from "../fixtures/office-sdk.ts";
 import { checkArgs, test } from "../playwright/fixtures.ts";
 import { preparePage } from "./browser.ts";
 import { referenceLines } from "./compare.ts";
@@ -119,7 +119,7 @@ test("editing-layout-check", async ({ page }) => {
     ["before", deck],
     ["after", edited],
   ] as const) {
-    const pptx = exportPptx(state, { fonts: { targets: ["windows"] } });
+    const pptx = await exportPptx(state, { fonts: { targets: ["windows"] } });
     assert.deepEqual(pptx.diagnostics, []);
     writeFileSync(resolve(directory, `${name}.pptx`), pptx.data);
   }

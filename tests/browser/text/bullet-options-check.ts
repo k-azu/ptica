@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
 import { createParagraph, createTextRun, points } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { bulletDeck } from "../../../packages/ooxml/examples/bullet-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
+import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { panelField, revealProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -116,7 +116,7 @@ test("bullet-options-check", async ({ context }) => {
   assert.deepEqual(await state(), after);
   assert.deepEqual(errors, []);
   mkdirSync("out", { recursive: true });
-  writeFileSync("out/bullet-options.pptx", exportPptx(bulletDeck(), { resolveAsset: (a) => images[a.id]! }).data);
+  writeFileSync("out/bullet-options.pptx", (await exportPptx(bulletDeck(), { resolveAsset: (a) => images[a.id]! })).data);
   await page.screenshot({ path: "out/bullet-options.png" });
   console.log("箇条書き設定: 4種類のタブ揃え、番号、記号、独立サイズ、位置・間隔、画像選択、Undo/Redo: OK");
 });

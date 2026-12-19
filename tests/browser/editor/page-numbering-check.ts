@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { loadDocument, saveDocument } from "../../../packages/extension-office/src/document.ts";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,8 +11,8 @@ import {
   pageNumberElement,
   points,
 } from "../../../packages/extension-office/src/model.ts";
-import { exportPptx } from "../../../packages/extension-office/src/pptx.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
+import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { panelField, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -93,11 +92,11 @@ test("page-numbering-check", async ({ context }) => {
   const median = result.times.sort((a, b) => a - b)[5]!;
   timeBudget("40枚の番号更新と表示（中央値）", median, 50);
   assert.equal(pageNumberElement(result.deck.slides[1]!)!.text!.paragraphs[0]!.inlines[0]!.type, "text");
-  const bytes = saveDocument(result.deck, {});
+  const bytes = officeSdk.saveDocument(result.deck, {});
   assert.deepEqual(loadDocument(bytes).deck, result.deck);
   mkdirSync("out", { recursive: true });
   writeFileSync("out/page-numbering.ptica", bytes);
-  writeFileSync("out/page-numbering.pptx", exportPptx(result.deck).data);
+  writeFileSync("out/page-numbering.pptx", (await exportPptx(result.deck)).data);
   await page.screenshot({ path: "out/page-numbering.png", fullPage: true });
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   await pinSlideSidebar(page);

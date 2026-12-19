@@ -16,13 +16,13 @@ export const printDecks = {
 
 async function checkChartEditing() {
   const { chartDeck } = await import("../../packages/ooxml/examples/chart-deck.ts");
-  const { exportPptx, importPptx } = await import("../../packages/extension-office/src/pptx.ts");
+  const { exportPptx, importPptx } = await import("../fixtures/office-sdk.ts");
   const { isChartElement } = await import("@ptica/extension-chart");
   const root = resolve("out/office-chart");
   mkdirSync(root, { recursive: true });
   const directory = mkdtempSync(resolve(root, "run-"));
   const fixture = chartDeck();
-  const result = exportPptx({ ...fixture, slides: fixture.slides.slice(0, 1) });
+  const result = await exportPptx({ ...fixture, slides: fixture.slides.slice(0, 1) });
   assert.deepEqual(
     result.diagnostics.map(({ code, severity }) => [code, severity]),
     [["chart-layout-approximation", "warning"]],

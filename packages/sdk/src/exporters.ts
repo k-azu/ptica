@@ -1,14 +1,8 @@
-import { type Deck, validateDeck } from "@ptica/core/app-api";
-import type { ExportResult } from "./export.ts";
+import { type Deck, validateDeck } from "@ptica/core";
+import type { ExportResult } from "@ptica/ooxml";
+import type { DocumentExporter } from "./index.ts";
 
-export interface DocumentExporter {
-  id: string;
-  label: string;
-  mimeType: string;
-  extension: string;
-  export(deck: Deck): ExportResult<Uint8Array> | Promise<ExportResult<Uint8Array>>;
-}
-/** 保存先を持たないホスト単位の出力登録。差替え時は新しいRegistryを作る。 */
+/** The exports of an SDK to formats other than PPTX. It has no state, so a host that changes them creates a new SDK. */
 export class ExporterRegistry {
   readonly #exporters = new Map<string, DocumentExporter>();
   constructor(exporters: readonly DocumentExporter[]) {
