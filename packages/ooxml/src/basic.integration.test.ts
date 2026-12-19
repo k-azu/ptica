@@ -4,8 +4,10 @@ import { exportPptx, importPptx } from "@ptica/extension-office/pptx";
 import { createVennDiagram } from "@ptica/extension-smartart";
 import { expect, it } from "vitest";
 import { exportPptx as exportBasic, importPptx as importBasic } from "./basic.ts";
+import { basicDrawing } from "./basic-drawing.ts";
+import { readPptx } from "./import/convert.ts";
 
-it("基本のPPTX入出力では図解を編集可能な図形にし、標準の構成は同じ図解をネイティブに戻す", () => {
+it("turns diagrams into editable shapes in basic PPTX import and export, and the standard setup keeps them native", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createVennDiagram("v", createFrame(0, 0, 2000000, 2000000), ["甲", "乙"])]));
   const native = exportPptx(deck);
@@ -16,15 +18,20 @@ it("基本のPPTX入出力では図解を編集可能な図形にし、標準の
   });
   expect(imported.deck.slides[0]?.elements[0]).not.toHaveProperty("binding");
   expect(imported.diagnostics.some((d) => d.code === "smartart-as-shapes")).toBe(true);
-  const rebound = importBasic(native.data, {
-    diagramBindingReader: {
-      extension: "test.diagram",
-      dataVersion: 3,
-      read(_source, ctx) {
-        return { data: ctx.childIds.length, elements: { first: ctx.childIds[0]! } };
+  const rebound = readPptx(
+    native.data,
+    {},
+    {
+      projectDrawing: basicDrawing,
+      diagramBindingReader: {
+        extension: "test.diagram",
+        dataVersion: 3,
+        read(_source, ctx) {
+          return { data: ctx.childIds.length, elements: { first: ctx.childIds[0]! } };
+        },
       },
     },
-  });
+  );
   expect(rebound.deck.slides[0]?.elements[0]).toMatchObject({
     type: "group",
     binding: { extension: "test.diagram", dataVersion: 3, data: 4 },
