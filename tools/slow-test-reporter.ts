@@ -1,8 +1,8 @@
 // Vitest reporter that lists tests using more than a fifth of their timeout. Concurrent checks on one machine slowed
 // tests about five times, so these are the tests likely to time out. The list never fails the run.
 // Registered in vitest.config.ts. It prints the list only after a passing run, so that it never pushes failures out of
-// the log excerpt that a failed check shows. tools/harness/check.ts prints the list after a successful full check and
-// turns it into GitHub warnings in CI.
+// the log excerpt that a failed check shows. tools/harness/check.ts shows the list after a successful full check, as
+// GitHub warnings in CI.
 import { relative } from "node:path";
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 
