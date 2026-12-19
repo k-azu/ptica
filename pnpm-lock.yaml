@@ -317,6 +317,9 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../llm-tools
+      '@ptica/sdk':
+        specifier: workspace:*
+        version: link:../sdk
 
   packages/example-text-card:
     dependencies:
