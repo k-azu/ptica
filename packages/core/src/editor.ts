@@ -330,12 +330,16 @@ export class Editor {
     }
   }
 
-  /** The operations that the extensions and then the host derive from a checked change. */
-  #deriveOperations(next: Deck, changes: Changes, previous: Deck): Operation[] {
-    const extra = this.extensions.derive(next, changes, previous, this.validation);
-    let current = next;
-    for (const op of extra) current = applyOperation(current, op).deck;
-    return [...extra, ...(this.#hostDeriveOperations?.(freezeSnapshot(current), changes, previous) ?? [])];
+  /**
+   * The operations that the extensions and then the host derive from a checked change. The registry checks and copies
+   * those of the extensions, and the host sees the document after them.
+   */
+  #deriveOperations(next: Deck, changes: Changes, previous: Deck): { extensions: Operation[]; host: Operation[] } {
+    const derived = this.extensions.derive(next, changes, previous, this.validation);
+    return {
+      extensions: derived.operations,
+      host: [...(this.#hostDeriveOperations?.(freezeSnapshot(derived.deck), changes, previous) ?? [])],
+    };
   }
 
   /** The drawing's diagnostics, then the checks of the extensions and of the host. */
@@ -744,10 +748,17 @@ export class Editor {
     if (mode === "edit") {
       let extra: Operation[];
       try {
-        extra = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(hookChanges), deck));
-        const invalid = validateOperations(extra, this.validation);
-        if (invalid.length) return { ok: false, errors: invalid };
-        extra = freezeSnapshot(copyJson(extra));
+        const derived = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(hookChanges), deck));
+        // The registry checked the operations of the extensions. Check the host's, and point each error at its place
+        // after them in the derived operations.
+        const offset = derived.extensions.length;
+        const invalid = validateOperations(derived.host, this.validation);
+        if (invalid.length)
+          return {
+            ok: false,
+            errors: invalid.map(({ path: [, index, ...rest], ...d }) => ({ ...d, path: ["operations", offset + Number(index), ...rest] })),
+          };
+        extra = freezeSnapshot([...derived.extensions, ...copyJson(derived.host)]);
       } catch (error) {
         return {
           ok: false,
