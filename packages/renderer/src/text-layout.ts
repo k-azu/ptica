@@ -36,8 +36,8 @@ export function deriveTextLayout(
   changes: Changes,
   options: Pick<RenderOptions, "document" | "fontMetrics"> & { previous?: Deck } = {},
 ): Operation[] {
-  if (changes.orderOnly) return [];
-  const allSlides = changes.deck && changes.allSlides !== false;
+  if (changes.scope === "order") return [];
+  const allSlides = changes.scope === "all";
   // 不変文書の位置だけの変更では文字の必要寸法は変わらない。幅・高さ・本文・テーマが変われば再計測する。
   if (
     !allSlides &&

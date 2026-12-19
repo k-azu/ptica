@@ -943,7 +943,7 @@ export class SlideCanvas {
       const currentSlide = this._model.slideId;
       const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
       if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
-      if (result.changes.orderOnly) return;
+      if (result.changes.scope === "order") return;
       const inserted = operations.find((op) => op.type === "insertSlide");
       const slideId = inserted?.type === "insertSlide" ? inserted.slide.id : currentSlide;
       const index = this.editor.deck.slides.findIndex((s) => s.id === slideId);
@@ -1936,7 +1936,7 @@ export class SlideCanvas {
     this._editing?.documentChanged(event);
     this._batch(() => {
       this._round.documents.push(event);
-      if (event.changes.orderOnly) this._round.order = true;
+      if (event.changes.scope === "order") this._round.order = true;
       else this._round.view = true;
       // A drag works on the document from before the change. Drawing does not, and goes on.
       this._pointer.cancel();

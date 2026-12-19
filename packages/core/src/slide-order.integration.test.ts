@@ -16,21 +16,36 @@ import {
   type Operation,
 } from "./index.ts";
 
-const order: Changes = { deck: true, allSlides: false, orderOnly: true, slides: [], elements: [] };
+const order: Changes = { scope: "order", slides: [], elements: [] };
 
-it("並べ替えだけの通知は結合後も保持し、内容・共通設定・ページ追加の変更が混ざると外す", () => {
+it("merges scopes: an empty change keeps the other's, the order alone stays so only with the order, and otherwise the wider wins", () => {
   for (const other of [emptyChanges(), order]) {
     expect(mergeChanges(order, other)).toEqual(order);
     expect(mergeChanges(other, order)).toEqual(order);
   }
-  for (const other of [
-    { deck: true, slides: [], elements: [] },
-    { deck: false, slides: ["s"], elements: ["text"] },
-    { deck: true, slides: ["new"], elements: [] },
-  ]) {
-    expect(mergeChanges(order, other).orderOnly).toBeUndefined();
-    expect(mergeChanges(other, order).orderOnly).toBeUndefined();
-    expect(mergeChanges(mergeChanges(order, other), order).orderOnly).toBeUndefined();
+  const content: Changes = { scope: "slides", slides: ["a"], elements: ["text"] };
+  const inserted: Changes = { scope: "deck", slides: ["new"], elements: ["new-text"] };
+  const settings: Changes = { scope: "deck", slides: [], elements: [] };
+  const theme: Changes = { scope: "all", slides: [], elements: [] };
+  const cases: [Changes, Changes, Changes["scope"]][] = [
+    [emptyChanges(), emptyChanges(), "slides"],
+    [emptyChanges(), content, "slides"],
+    [emptyChanges(), inserted, "deck"],
+    [emptyChanges(), theme, "all"],
+    [content, content, "slides"],
+    [order, content, "deck"],
+    [order, inserted, "deck"],
+    [order, settings, "deck"],
+    [order, theme, "all"],
+    [content, inserted, "deck"],
+    [content, theme, "all"],
+    [inserted, settings, "deck"],
+    [inserted, theme, "all"],
+  ];
+  for (const [a, b, scope] of cases) {
+    expect(mergeChanges(a, b).scope).toBe(scope);
+    expect(mergeChanges(b, a).scope).toBe(scope);
+    expect(mergeChanges(mergeChanges(a, b), a).scope).toBe(scope);
   }
 });
 
@@ -66,20 +81,7 @@ it("ページの追加・削除は既存本文を計測せず、新規ページ�
   expect(editor.deck).toEqual(inserted);
 });
 
-it("ページ限定の通知は通常の内容変更と結合でき、共通設定や旧形式の通知を含むと全体を対象にする", () => {
-  const local: Changes = { deck: true, allSlides: false, slides: ["new"], elements: ["new-text"] };
-  const content: Changes = { deck: false, slides: ["a"], elements: ["text"] };
-  for (const other of [emptyChanges(), content, order, local]) {
-    expect(mergeChanges(local, other).allSlides).toBe(false);
-    expect(mergeChanges(other, local).allSlides).toBe(false);
-  }
-  for (const other of [
-    { deck: true, slides: [], elements: [] },
-    { deck: true, allSlides: true, slides: [], elements: [] },
-  ]) {
-    expect(mergeChanges(local, other).allSlides).not.toBe(false);
-    expect(mergeChanges(other, local).allSlides).not.toBe(false);
-  }
+it("measures every slide when an inserted slide comes with a change to the theme", () => {
   const measure = vi.fn(() => ({ width: 500000, height: 200000 }));
   const editor = new Editor(fixture(), { deriveOperations: (deck, changes) => deriveTextBoxLayout(deck, changes, measure) });
   const result = editor.transact({
@@ -89,7 +91,7 @@ it("ページ限定の通知は通常の内容変更と結合でき、共通設�
     ],
   });
   expect(result.ok).toBe(true);
-  expect(result.ok && result.changes.allSlides).not.toBe(false);
+  expect(result.ok && result.changes.scope).toBe("all");
   expect(measure).toHaveBeenCalled();
 });
 
@@ -152,7 +154,7 @@ it("移動と同時の内容変更は通常どおり計測・検証し、導出�
   const editor = new Editor(fixture(), { deriveOperations: (deck, changes) => deriveTextBoxLayout(deck, changes, measure) });
   const move: Operation = { type: "moveSlide", slideId: "a", index: 1 };
   const result = editor.transact({ operations: [move, { type: "setElementProps", elementId: "text", props: { name: "変更" } }] });
-  expect(result.ok && result.changes.orderOnly).toBeUndefined();
+  expect(result.ok && result.changes.scope).toBe("deck");
   expect(measure).toHaveBeenCalled();
   const invalid: Operation = { type: "setSlideProps", slideId: "a", props: { layout: { type: "element", elementId: "missing" } } };
   const before = editor.deck;

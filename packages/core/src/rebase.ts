@@ -15,18 +15,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { place } from "./rebase/place.ts";
-import {
-  changed,
-  dependencies,
-  describe,
-  differs,
-  type Index,
-  index,
-  layoutDependencies,
-  masterDependencies,
-  same,
-  type Target,
-} from "./rebase/targets.ts";
+import { changed, dependencies, describe, differs, type Index, index, named, same, type Target } from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -120,13 +109,14 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     for (let i = proposal.length; i > 0; i--) if (differs(target, proposed(i - 1), proposed(i))) return i - 1;
     return proposal.length - 1;
   };
-  const deleted = (target: Target) => b.holders.has(target) && !l.holders.has(target) && !target.startsWith("order:");
+  const deleted = (target: Target) => b.holders.has(target) && !l.holders.has(target);
   const conflict = (target: Target, at: number, message: string): Conflict => ({
     index: at,
     code: deleted(target) ? "target-deleted" : "concurrent-edit",
-    target,
+    target: named(target),
     message,
   });
+  const fail = (conflict: Conflict): RebaseResult => ({ ok: false, conflicts: [conflict], errors: [] });
   const both = [...own].filter((target) => human.has(target));
   if (both.length) {
     const conflicts = both.map((target) =>
@@ -134,81 +124,21 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     );
     return { ok: false, conflicts: conflicts.sort((x, y) => x.index - y.index), errors: [] };
   }
-  // Check dependencies in both directions:
-  // 1) What the proposal changed may depend on targets, layouts, or masters that a person deleted concurrently.
-  for (const target of own) {
-    const missing = dependencies(target, p).find((needed) => b.holders.has(needed) && !l.holders.has(needed));
-    if (missing)
-      return {
-        ok: false,
-        conflicts: [conflict(missing, changedBy(target), `${sentence(describe(missing, b))} was deleted concurrently.`)],
-        errors: [],
-      };
-    const missingLayout = layoutDependencies(target, p).find((id) => b.masterLayoutIds.has(id) && !l.masterLayoutIds.has(id));
-    if (missingLayout)
-      return {
-        ok: false,
-        conflicts: [
-          {
-            index: changedBy(target),
-            code: "target-deleted",
-            target: "deck:masterLayouts",
-            message: `Master layout ${missingLayout} was deleted concurrently.`,
-          },
-        ],
-        errors: [],
-      };
-    const missingMaster = masterDependencies(target, p).find((id) => b.masterIds.has(id) && !l.masterIds.has(id));
-    if (missingMaster)
-      return {
-        ok: false,
-        conflicts: [
-          {
-            index: changedBy(target),
-            code: "target-deleted",
-            target: "deck:masters",
-            message: `Slide master ${missingMaster} was deleted concurrently.`,
-          },
-        ],
-        errors: [],
-      };
-  }
-  // 2) What a person changed may depend on targets, layouts, or masters that the stale proposal deletes.
-  for (const target of human) {
-    const missing = dependencies(target, l).find((needed) => b.holders.has(needed) && !p.holders.has(needed));
-    if (missing)
-      return {
-        ok: false,
-        conflicts: [conflict(missing, changedBy(missing), `${sentence(describe(target, l))} now depends on ${describe(missing, b)}.`)],
-        errors: [],
-      };
-    const missingLayout = layoutDependencies(target, l).find((id) => b.masterLayoutIds.has(id) && !p.masterLayoutIds.has(id));
-    if (missingLayout)
-      return {
-        ok: false,
-        conflicts: [
-          conflict(
-            "deck:masterLayouts",
-            changedBy("deck:masterLayouts"),
-            `${sentence(describe(target, l))} now depends on master layout ${missingLayout}.`,
-          ),
-        ],
-        errors: [],
-      };
-    const missingMaster = masterDependencies(target, l).find((id) => b.masterIds.has(id) && !p.masterIds.has(id));
-    if (missingMaster)
-      return {
-        ok: false,
-        conflicts: [
-          conflict(
-            "deck:masters",
-            changedBy("deck:masters"),
-            `${sentence(describe(target, l))} now depends on slide master ${missingMaster}.`,
-          ),
-        ],
-        errors: [],
-      };
-  }
+  // Check dependencies in both directions: what the proposal changed may need a target that a person deleted
+  // concurrently, and what a person changed may need a target that the stale proposal deletes.
+  for (const [targets, at, without] of [
+    [own, p, l],
+    [human, l, p],
+  ] as const)
+    for (const target of targets) {
+      const needed = dependencies(target, at).find((dependency) => b.holders.has(dependency) && !without.holders.has(dependency));
+      if (!needed) continue;
+      return fail(
+        targets === own
+          ? conflict(needed, changedBy(target), `${sentence(describe(needed, b))} was deleted concurrently.`)
+          : conflict(needed, changedBy(named(needed)), `${sentence(describe(target, l))} now depends on ${describe(needed, b)}.`),
+      );
+    }
   // Apply the operations to the latest version. Only the place of an insertion or a move among siblings changes.
   const operations: Operation[] = [];
   const merged: Deck[] = [];
@@ -220,27 +150,19 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       continue;
     }
     const mapped = place(op, steps[i + 1]!, latest);
-    if ("conflict" in mapped) {
-      const message = `The edit cannot preserve ${describe(mapped.conflict, b)} after a concurrent reorder.`;
-      return { ok: false, conflicts: [conflict(mapped.conflict, i, message)], errors: [] };
-    }
+    if ("conflict" in mapped)
+      return fail(conflict(mapped.conflict, i, `The edit cannot preserve ${describe(mapped.conflict, b)} after a concurrent reorder.`));
     try {
       latest = applyOperation(latest, mapped).deck;
       operations.push(mapped);
     } catch (error) {
       if (!(error instanceof OperationError)) throw error;
-      return {
-        ok: false,
-        conflicts: [
-          {
-            index: i,
-            code: error.code === "not-found" ? "target-deleted" : "concurrent-edit",
-            target: blockedTarget(op, latest),
-            message: `The concurrent changes prevent this edit: ${error.message}`,
-          },
-        ],
-        errors: [],
-      };
+      return fail({
+        index: i,
+        code: error.code === "not-found" ? "target-deleted" : "concurrent-edit",
+        target: blockedTarget(op, latest),
+        message: `The concurrent changes prevent this edit: ${error.message}`,
+      });
     }
     merged.push(latest);
   }
@@ -250,28 +172,19 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   for (const target of new Set([...human, ...own])) {
     if (same(target, m, own.has(target) ? p : l)) continue;
     const at = own.has(target) ? changedBy(target) : merged.findIndex((deck) => !same(target, index(deck), l));
-    const message = `The edits cannot be combined: ${describe(target, b)}`;
-    return { ok: false, conflicts: [conflict(target, at < 0 ? proposal.length - 1 : at, message)], errors: [] };
+    return fail(conflict(target, at < 0 ? proposal.length - 1 : at, `The edits cannot be combined: ${describe(target, b)}`));
   }
   // The merged document must be valid. Two edits can introduce a duplicate ID across any entity kinds, or together
   // leave a group empty.
   const duplicate = m.duplicates[0];
   if (duplicate !== undefined) {
     const target = own.has(duplicate.second) ? duplicate.second : own.has(duplicate.first) ? duplicate.first : duplicate.second;
-    return {
-      ok: false,
-      conflicts: [conflict(target, changedBy(target), `The edits would create a duplicate ID (${duplicate.id}).`)],
-      errors: [],
-    };
+    return fail(conflict(target, changedBy(target), `The edits would create a duplicate ID (${duplicate.id}).`));
   }
   for (const [target, members] of m.orders) {
-    const group = `element:${target.slice("order:".length)}`;
+    const group: Target = `element:${target.slice("order:".length)}`;
     if (members.length || !m.holders.has(group) || !l.orders.get(target)?.length || !p.orders.get(target)?.length) continue;
-    return {
-      ok: false,
-      conflicts: [conflict(target, changedBy(target), `The edits would leave ${describe(group, b)} empty.`)],
-      errors: [],
-    };
+    return fail(conflict(target, changedBy(target), `The edits would leave ${describe(group, b)} empty.`));
   }
   return { ok: true, operations };
 }

@@ -1,5 +1,6 @@
 import type { Operation } from "../drawing-operations.ts";
 import type { Deck, SlideElement } from "../drawing-view.ts";
+import type { Target } from "./targets.ts";
 
 type Placing = Extract<Operation, { type: "insertSlide" | "moveSlide" | "insertElement" | "moveElement" }>;
 
@@ -24,7 +25,7 @@ function members(deck: Deck, slideId: string | undefined, parentId: string | nul
  * gap so concurrent insertions at the same place come first. If the two sides cross, return
  * the order that prevents the placement.
  */
-export function place(op: Operation, proposed: Deck, latest: Deck): Operation | { conflict: string } {
+export function place(op: Operation, proposed: Deck, latest: Deck): Operation | { conflict: Target } {
   if (op.type !== "insertSlide" && op.type !== "moveSlide" && op.type !== "insertElement" && op.type !== "moveElement") return op;
   const placing = op as Placing;
   const id =

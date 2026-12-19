@@ -3,12 +3,13 @@
 import { isDeepStrictEqual } from "node:util";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
-import type { CustomElement, TableElement } from "./drawing-view.ts";
+import type { CustomElement, SlideElement, TableElement } from "./drawing-view.ts";
 import { isConnectionTarget } from "./element-traits.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import {
   addConnector,
   applyOperation,
+  type Changes,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -270,6 +271,63 @@ function generatedElements(deck: Deck): string[] {
   return ids;
 }
 
+/**
+ * The slides and elements whose objects differ between two versions of a document, without the children of a group,
+ * which are not its own. An element that changes slides or groups differs.
+ */
+function identityDifferences(before: Deck, after: Deck) {
+  type Place = { element: SlideElement; slide: string; parent: string | null };
+  const places = (deck: Deck) => {
+    const out = new Map<string, Place>();
+    const visit = (list: readonly SlideElement[], slide: string, parent: string | null) => {
+      for (const element of list) {
+        out.set(element.id, { element, slide, parent });
+        if (element.type === "group") visit(element.children, slide, element.id);
+      }
+    };
+    for (const slide of deck.slides) visit(slide.elements, slide.id, null);
+    return out;
+  };
+  const own = (element: SlideElement) => Object.entries(element).filter(([key]) => !(element.type === "group" && key === "children"));
+  const sameOwn = (a: SlideElement, b: SlideElement) => {
+    const [x, y] = [own(a), own(b)];
+    return x.length === y.length && x.every(([key, value]) => (b as unknown as Record<string, unknown>)[key] === value);
+  };
+  const [a, b] = [places(before), places(after)];
+  const elements = [...new Set([...a.keys(), ...b.keys()])].filter((id) => {
+    const [x, y] = [a.get(id), b.get(id)];
+    return !x || !y || x.slide !== y.slide || x.parent !== y.parent || !sameOwn(x.element, y.element);
+  });
+  /** The groups that hold an element in either version. */
+  const groups = (id: string) => {
+    const out: string[] = [];
+    for (const at of [a, b]) for (let parent = at.get(id)?.parent; parent; parent = at.get(parent)?.parent) out.push(parent);
+    return out;
+  };
+  const slidesBefore = new Map(before.slides.map((slide) => [slide.id, slide]));
+  const slidesAfter = new Map(after.slides.map((slide) => [slide.id, slide]));
+  const slides = [...new Set([...slidesBefore.keys(), ...slidesAfter.keys()])].filter((id) => slidesBefore.get(id) !== slidesAfter.get(id));
+  return { slides, elements, groups };
+}
+
+/**
+ * Hosts redraw, measure and validate only what changes names, so it must name every slide and element whose object
+ * changed. A group stands for the elements in it, as hosts measure them again when it changes. A change to every slide
+ * names none. A change to the slides alone or to their order keeps every other value of the deck, and a change to the
+ * slides alone keeps their order.
+ */
+function expectCovered(before: Deck, after: Deck, changes: Changes) {
+  if (changes.scope === "all") return;
+  const differences = identityDifferences(before, after);
+  expect(differences.slides.filter((id) => !changes.slides.includes(id))).toEqual([]);
+  const named = (id: string) => [id, ...differences.groups(id)].some((element) => changes.elements.includes(element));
+  expect(differences.elements.filter((id) => !named(id))).toEqual([]);
+  if (changes.scope === "deck") return;
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  expect([...keys].filter((key) => key !== "slides" && before[key as keyof Deck] !== after[key as keyof Deck])).toEqual([]);
+  if (changes.scope === "slides") expect(after.slides.map((slide) => slide.id)).toEqual(before.slides.map((slide) => slide.id));
+}
+
 describe("undo and redo of every operation type", () => {
   it("has a generator for each operation type", () => {
     expect(Object.keys(generators).sort()).toEqual(Object.keys(OPERATIONS).sort());
@@ -307,7 +365,12 @@ describe("undo and redo of every operation type", () => {
       if (!operations.length) continue;
       const mergeKey = rand() < 0.3 ? pick(rand, ["drag", "typing"]) : undefined;
       const version = editor.version;
-      if (editor.transact({ operations, ...(mergeKey ? { mergeKey } : {}) }).ok) committed.add(type);
+      const before = editor.deck;
+      const result = editor.transact({ operations, ...(mergeKey ? { mergeKey } : {}) });
+      if (result.ok) {
+        committed.add(type);
+        expectCovered(before, editor.deck, result.changes);
+      }
       expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
       if (editor.version === version) continue;
       const requested = new Set(operations.map((op) => ("elementId" in op ? op.elementId : undefined)));
@@ -323,14 +386,20 @@ describe("undo and redo of every operation type", () => {
     const expectDeck = (expected: Deck) => {
       if (!isDeepStrictEqual(editor.deck, expected)) expect(editor.deck).toEqual(expected);
     };
+    const expectStep = (step: () => ReturnType<Editor["undo"]>) => {
+      const before = editor.deck;
+      const result = step();
+      expect(result?.ok).toBe(true);
+      if (result?.ok) expectCovered(before, editor.deck, result.changes);
+    };
     for (let i = steps.length - 1; i > 0; i--) {
       expectDeck(steps[i]!);
-      expect(editor.undo()?.ok).toBe(true);
+      expectStep(() => editor.undo());
     }
     expect(editor.deck).toEqual(initial);
     expect(editor.canUndo).toBe(false);
     for (const expected of steps.slice(1)) {
-      expect(editor.redo()?.ok).toBe(true);
+      expectStep(() => editor.redo());
       expectDeck(expected);
     }
     expect(editor.canRedo).toBe(false);

@@ -25,10 +25,10 @@ export function viewDeck(deck: Deck, slides: Slide[]): Deck {
 }
 
 export function textMeasurement(proposal: ProposalPreview): ProposalPreview | undefined {
-  if (proposal.changes.orderOnly) return;
+  if (proposal.changes.scope === "order") return;
   const deck = proposal.preview;
   if (!deck) return;
-  const allSlides = proposal.changes.deck && proposal.changes.allSlides !== false;
+  const allSlides = proposal.changes.scope === "all";
   const changed = new Set(proposal.changes.elements);
   const containsText = (elements: SlideElement[], inherited = allSlides): boolean =>
     elements.some((element) =>

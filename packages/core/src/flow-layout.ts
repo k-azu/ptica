@@ -134,8 +134,8 @@ export function reflowSlide(deck: Deck, slideId: string, measure?: TextMeasurer)
 
 /** 配置構造と自由配置の文字枠を共通の計測で更新し、元の編集と同じUndoへ含める。 */
 export function deriveTextBoxLayout(deck: Deck, changes: Changes, measure: TextMeasurer): Operation[] {
-  if (changes.orderOnly) return [];
-  const allSlides = changes.deck && changes.allSlides !== false;
+  if (changes.scope === "order") return [];
+  const allSlides = changes.scope === "all";
   const operations: Operation[] = [],
     changed = new Set(changes.elements);
   const numberIds = new Set(deck.slides.map((slide) => pageNumberElement(slide)?.id).filter((id) => id !== undefined));
