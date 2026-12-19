@@ -181,18 +181,19 @@ export class FormatPanel {
     });
     if (this._inspectorParts.scopeBar) this._inspectorParts.scopeBar.append(this.scopeBar.element);
     if (this._inspectorParts.issues) this._inspectorParts.issues.append(this.issues.element);
-    // 再描画で開いた（閉じた）ものは数えず、利用者が要約を押したときだけ覚える。
-    this.element.addEventListener("click", (event) => {
-      const summary = (event.target as Element).closest("summary");
-      const details = summary?.parentElement;
-      if (!(details instanceof this._doc.defaultView!.HTMLDetailsElement) || !details.dataset.details) return;
-      const key = details.dataset.details;
-      // 開閉はクリックの既定動作で変わるので、終わった後の状態を覚える。
-      queueMicrotask(() => {
-        if (details.open) this._openDetails.add(key);
-        else this._openDetails.delete(key);
-      });
-    });
+    // Remember the details that the user opens or closes. A browser opens or closes them after the click and after the
+    // microtasks that the click queued, so the panel reads the state when the details say they toggled. A redraw opens
+    // only the details that the panel remembers, so its toggles change nothing.
+    this.element.addEventListener(
+      "toggle",
+      (event) => {
+        const details = event.target;
+        if (!(details instanceof this._doc.defaultView!.HTMLDetailsElement) || !details.dataset.details) return;
+        if (details.open) this._openDetails.add(details.dataset.details);
+        else this._openDetails.delete(details.dataset.details);
+      },
+      true,
+    );
   }
 
   /** Isolate host-supplied EditorUiExtension callbacks so one failing extension cannot break the format panel. */

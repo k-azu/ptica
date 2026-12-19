@@ -45,11 +45,16 @@ const headings = (panel: HTMLElement, tab: string) =>
     .filter((h) => !h.closest("details"))
     .map((h) => h.firstChild?.textContent);
 const tabs = (panel: HTMLElement) => [...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
-/** ブラウザと同じく、要約を押すと開閉する（happy-dom は開閉しないので補う）。 */
-function toggle(details: HTMLDetailsElement) {
+/**
+ * Press the summary as a browser does. happy-dom opens or closes the details while the click bubbles, before the
+ * listeners of the panel. A browser does it after the click, and after the microtasks that its listeners queued.
+ */
+async function toggle(details: HTMLDetailsElement) {
   const before = details.open;
+  details.addEventListener("click", (event) => event.preventDefault(), { once: true });
   details.querySelector("summary")!.click();
-  if (details.open === before) details.open = !before;
+  await Promise.resolve();
+  details.open = !before;
 }
 
 it("文字を持つ図形は、普段の項目を見せ、細かい設定を節ごとの詳細に入れる", () => {
@@ -110,18 +115,16 @@ it("下線のトグルは一重にし、二重の下線は詳細で選べる", a
   expect(panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!.checked).toBe(true);
 });
 
-it("開いた詳細は、別の要素を選んでも開いたままにする", async () => {
+it("keeps the details that the user opened open when another element is selected", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);
   const open = (name: string) => panel.querySelector<HTMLDetailsElement>(`details[data-details="${name}"]`)!;
-  toggle(open("文字の詳細"));
-  await Promise.resolve();
+  await toggle(open("文字の詳細"));
   expect(open("文字の詳細").open).toBe(true);
   ui.canvas.select(["b"]);
   expect(open("文字の詳細").open).toBe(true);
   expect(open("余白").open).toBe(false);
-  toggle(open("文字の詳細"));
-  await Promise.resolve();
+  await toggle(open("文字の詳細"));
   ui.canvas.select(["a"]);
   expect(open("文字の詳細").open).toBe(false);
 });
