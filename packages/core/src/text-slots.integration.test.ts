@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   type CustomElement,
   createEmptyDeck,
@@ -22,7 +21,8 @@ import {
   setTextStyle,
   validateDeck,
   withColorAlpha,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 function sample() {
   const deck = createEmptyDeck();

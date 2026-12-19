@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,7 +13,8 @@ import {
   pasteElements,
   surfaceAssetIds,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 const crop = { left: 0, top: 0, right: 0, bottom: 0 };
 const asset = (id: string, mimeType: ImageAsset["mimeType"] = "image/png"): ImageAsset => ({

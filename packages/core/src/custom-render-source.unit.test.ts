@@ -1,8 +1,8 @@
+import { createEmptyDeck, createFrame, createSlide } from "@ptica/core";
 import { expect, it, vi } from "vitest";
 import { applyOperation } from "./apply.ts";
 import { customRenderSource } from "./custom-render-source.ts";
 import type { CustomElement, Deck } from "./drawing-view.ts";
-import { createEmptyDeck, createFrame, createSlide } from "./index.ts";
 import { copyJson, freezeSnapshot } from "./snapshot.ts";
 
 const chart = (id: string, data: CustomElement["data"], assets: Record<string, string> = {}): CustomElement => ({

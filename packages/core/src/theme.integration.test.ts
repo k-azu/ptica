@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   applyMasterLayout,
   type CustomElement,
@@ -20,7 +19,8 @@ import {
   slideTheme,
   themedDeck,
   upsertSlideMaster,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 function fixture() {
   const deck = createEmptyDeck();

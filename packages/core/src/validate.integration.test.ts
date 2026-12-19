@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -16,7 +15,8 @@ import {
   type SlideElement,
   validateDeck,
   validateSlideChanges,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 function deckWith(...elements: SlideElement[]): Deck {
   const deck = createEmptyDeck();

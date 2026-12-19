@@ -1,8 +1,27 @@
+import {
+  addTextBox,
+  applyOperation,
+  autoFitTextBox,
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  Editor,
+  fitTextBox,
+  getTextBody,
+  inspectSlide,
+  resolvedTextBody,
+  setPlainText,
+  shapeTextRect,
+  type TextMeasurer,
+} from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { addTextBox, createEmptyDeck, createFrame, createSlide, Editor, fitTextBox, type TextMeasurer } from "./index.ts";
 
-it("元の行間を保ち、自動縮小の行間削減を描画・再計測に一度だけ適用する", async () => {
-  const { autoFitTextBox, getTextBody, resolvedTextBody } = await import("./index.ts");
+it("元の行間を保ち、自動縮小の行間削減を描画・再計測に一度だけ適用する", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const editor = new Editor(deck);
@@ -56,8 +75,7 @@ it("文字の最小寸法を守って縮小し、Undoできる。収まらない
   expect(editor.deck.slides[0]!.elements[0]!.frame.cy).toBe(measure(original.text!, 1000000).height);
 });
 
-it("自動調整は元の文字サイズを保ち、削除で縮小率を戻し、Undoで寸法と本文を一緒に戻す", async () => {
-  const { autoFitTextBox, resolvedTextBody, setPlainText } = await import("./index.ts");
+it("自動調整は元の文字サイズを保ち、削除で縮小率を戻し、Undoで寸法と本文を一緒に戻す", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const measure: TextMeasurer = (body) => {
@@ -91,8 +109,7 @@ it("自動調整は元の文字サイズを保ち、削除で縮小率を戻し�
   expect(restored.type === "shape" && restored.text!.autofit).toEqual({ kind: "shrinkText", fontScale: 100000 });
 });
 
-it("折り返しONでは幅を固定し、中央・下揃えの基準点を保って高さを変える", async () => {
-  const { autoFitTextBox } = await import("./index.ts");
+it("折り返しONでは幅を固定し、中央・下揃えの基準点を保って高さを変える", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const editor = new Editor(deck);
@@ -105,9 +122,7 @@ it("折り返しONでは幅を固定し、中央・下揃えの基準点を保�
   expect(() => autoFitTextBox(editor.deck, "t", () => ({ width: NaN, height: 0 }))).toThrow("Invalid text measurement");
 });
 
-it("ひし形では内側の文字領域を使って自動拡張・縮小・はみ出しを判定する", async () => {
-  const { createShape, createTextBody, createParagraph, createTextRun, autoFitTextBox, applyOperation, inspectSlide, shapeTextRect } =
-    await import("./index.ts");
+it("ひし形では内側の文字領域を使って自動拡張・縮小・はみ出しを判定する", () => {
   const deck = createEmptyDeck();
   const shape = createShape("diamond", "diamond", createFrame(0, 0, 1000000, 500000), {
     text: createTextBody([createParagraph([createTextRun("本文")])], { autofit: { kind: "resizeShape" }, wrap: false }),
@@ -122,8 +137,7 @@ it("ひし形では内側の文字領域を使って自動拡張・縮小・は�
   expect(result.issues.find((i) => i.code === "text-overflow")?.available).toEqual({ width: 500000, height: 250000 });
 });
 
-it("縮小率は前回の値から探しても、前回の値がない場合と同じ結果になり、計測が少ない", async () => {
-  const { autoFitTextBox, resolvedTextBody, setPlainText } = await import("./index.ts");
+it("縮小率は前回の値から探しても、前回の値がない場合と同じ結果になり、計測が少ない", () => {
   let calls = 0;
   // 文字数に比例して高さが増え、縮小率に応じて段階的に（行の折り返しのように）変わる計測。
   const measure: TextMeasurer = (body) => {
@@ -175,8 +189,7 @@ it("縮小率は前回の値から探しても、前回の値がない場合と�
   }
 });
 
-it("空のテキストボックスは1emと余白の幅・計測した高さになり、全削除とUndoでも戻る", async () => {
-  const { autoFitTextBox, setPlainText } = await import("./index.ts");
+it("空のテキストボックスは1emと余白の幅・計測した高さになり、全削除とUndoでも戻る", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const measure: TextMeasurer = (body) => ({ width: body.paragraphs[0]!.inlines.length ? 1000000 : 0, height: 200000 });
@@ -196,8 +209,7 @@ it("空のテキストボックスは1emと余白の幅・計測した高さに�
   expect(autoFitTextBox(e.deck, "t", measure)).toEqual([]);
 });
 
-it("空でも折り返しの幅・固定枠・入力枠を保ち、改行は1行へ潰さない", async () => {
-  const { autoFitTextBox, createTextBox, createTextBody, createParagraph } = await import("./index.ts");
+it("空でも折り返しの幅・固定枠・入力枠を保ち、改行は1行へ潰さない", () => {
   const frame = createFrame(0, 0, 1000000, 800000);
   for (const mode of ["wrap", "none", "placeholder", "shape", "lines"] as const) {
     const body = createTextBody(mode === "lines" ? [createParagraph([]), createParagraph([])] : [createParagraph([])], {

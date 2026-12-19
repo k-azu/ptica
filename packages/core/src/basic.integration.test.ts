@@ -1,8 +1,8 @@
 import * as basic from "@ptica/core";
+import { type Fill, type Operation, createShape as officeShape } from "@ptica/core/engine";
 import storedSchema from "@ptica/core/schema/deck.v9.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
-import { type Fill, type Operation, createShape as officeShape } from "./index.ts";
 
 // Compiles the published JSON Schemas with Ajv as an independent validator.
 // It takes over a second in a full run, so give it room under concurrent load.
@@ -46,7 +46,9 @@ it("保存スキーマ・初期化・提案・確定・Undoで同じ図形と塗
   const rejected = editor.propose({ baseVersion: 0, operations });
   expect(rejected.errors[0]?.code).toBe("invalid-operation");
   const erased = [...operations, { type: "setElementProps" as const, elementId: "a", props: { fill: gradient } }];
-  expect(basic.validateOperations(erased).length).toBeGreaterThan(0);
+  expect(basic.validateOperations(erased)).toContainEqual(
+    expect.objectContaining({ code: "invalid-operation", path: ["operations", 0, "props", "fill", "flip"] }),
+  );
   expect(editor.transact({ operations: erased }).ok).toBe(false);
   expect(editor.transact({ operations }).ok).toBe(false);
   expect(editor.deck).toBe(initial);

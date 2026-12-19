@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -15,7 +14,8 @@ import {
   setSelectionFillEdit,
   setSelectionLineEdit,
   solidLine,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const red: Color = { kind: "theme", value: "accent1", alpha: 20000, transforms: [{ kind: "lumMod", value: 60000 }] };
 const blue: Color = { kind: "rgb", value: "0000FF", alpha: 80000 };

@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   autoFitTextBox,
   createEmptyDeck,
@@ -14,7 +13,8 @@ import {
   insertText,
   type ShapeElement,
   TEXT_VERTICAL_MODES,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 function setup(vertical: (typeof TEXT_VERTICAL_MODES)[number]) {
   const deck = createEmptyDeck();

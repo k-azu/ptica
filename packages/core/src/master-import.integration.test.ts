@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addSlide,
   addStandardMaster,
@@ -16,7 +15,8 @@ import {
   masterPlaceholder,
   upsertSlideMaster,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 function source() {
   const deck = createEmptyDeck();

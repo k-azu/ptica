@@ -1,6 +1,6 @@
 // Since schema v9, the strings that reach a PPTX part exclude the characters XML 1.0 cannot represent and lone
 // surrogates. packages/ooxml/src/xml-safe-strings.integration.test.ts checks that this covers every such string.
-import { describe, expect, it } from "vitest";
+
 import {
   createEmptyDeck,
   createFrame,
@@ -13,7 +13,8 @@ import {
   migrateDeck,
   SCHEMA_VERSION,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core";
+import { describe, expect, it } from "vitest";
 
 /** A v8 document with characters that v9 excludes, in document text, metadata and extension data. */
 function v8Deck() {

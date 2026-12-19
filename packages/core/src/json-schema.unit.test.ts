@@ -1,6 +1,6 @@
+import { jsonSchemaOf } from "@ptica/core/app-api";
 import Type from "typebox";
 import { expect, it } from "vitest";
-import { jsonSchemaOf } from "./index.ts";
 import { Paragraph } from "./schema.ts";
 
 it("keeps no definitions for a schema without references to shared types", () => {

@@ -2,7 +2,6 @@
 // conflicts, accepting one keeps every change of both sides, a conflict leaves the document unchanged, and undo
 // restores the document before the accept.
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
 import {
   applyOperation,
   createEmptyDeck,
@@ -19,7 +18,8 @@ import {
   moveBy,
   type Operation,
   type SlideElement,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 function rng(seed: number) {
   return () => {

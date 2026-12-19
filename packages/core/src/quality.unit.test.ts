@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,7 +9,8 @@ import {
   createTextBody,
   createTextRun,
   inspectSlide,
-} from "./index.ts";
+} from "@ptica/core";
+import { expect, it } from "vitest";
 
 it("スライド外と結合セルのはみ出しをID付きで返し、未計測を区別する", () => {
   const d = createEmptyDeck();

@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   bulletNumbers,
   createEmptyDeck,
@@ -17,7 +16,8 @@ import {
   replaceTextRange,
   setParagraphStyle,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const para = (startAt = 3, level = 0, restart?: boolean) =>
   createParagraph([createTextRun("本文")], {

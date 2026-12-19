@@ -1,9 +1,9 @@
+import { createDeck, createFrame, createSlide } from "@ptica/core";
 import Type from "typebox";
 import { expect, it, vi } from "vitest";
 import { makeCheckSchemas } from "./check-schemas.ts";
 import type { CustomElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
-import { createDeck, createFrame, createSlide } from "./index.ts";
 import { checkSlideSchema } from "./initialize.ts";
 import * as Core from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";

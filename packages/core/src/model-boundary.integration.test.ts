@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,7 +11,8 @@ import {
   type GroupElement,
   validateDeck,
   validateOperations,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 it("グラフは登録した拡張が所有し、Coreの保存形式と操作に専用欄を持たない", () => {
   const frame = createFrame(0, 0, 1000, 1000);
@@ -26,10 +26,12 @@ it("グラフは登録した拡張が所有し、Coreの保存形式と操作に
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const editor = new Editor(deck);
-  expect(validateDeck({ ...deck, slides: [{ ...deck.slides[0], elements: [{ ...base, type: "chart", chart }] }] }).length).toBeGreaterThan(
-    0,
+  expect(validateDeck({ ...deck, slides: [{ ...deck.slides[0], elements: [{ ...base, type: "chart", chart }] }] })).toContainEqual(
+    expect.objectContaining({ code: "schema", path: ["slides", 0, "elements", 0, "type"] }),
   );
-  expect(validateOperations([{ type: "setElementProps", elementId: "c", props: { chart } }]).length).toBeGreaterThan(0);
+  expect(validateOperations([{ type: "setElementProps", elementId: "c", props: { chart } }])).toEqual([
+    expect.objectContaining({ code: "invalid-operation", path: ["operations", 0, "props", "chart"] }),
+  ]);
   expect(JSON.stringify(deckJsonSchema()).includes('"bubbleSizes"')).toBe(false);
   expect(
     editor.transact({

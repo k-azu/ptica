@@ -1,4 +1,3 @@
-import { expect, it, vi } from "vitest";
 import {
   type Changes,
   createEmptyDeck,
@@ -14,7 +13,8 @@ import {
   emptyChanges,
   mergeChanges,
   type Operation,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it, vi } from "vitest";
 
 const order: Changes = { scope: "order", slides: [], elements: [] };
 

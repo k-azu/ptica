@@ -1,15 +1,11 @@
 // Randomized undo and redo over every operation type. Each type needs a generator here, so a new operation fails this
 // test until it joins the randomized checks (AGENTS.md: "Add new operations to the randomized undo and redo tests").
 import { isDeepStrictEqual } from "node:util";
-import Type from "typebox";
-import { describe, expect, it } from "vitest";
-import type { CustomElement, SlideElement, TableElement } from "./drawing-view.ts";
-import { isConnectionTarget } from "./element-traits.ts";
-import { ExtensionRegistry } from "./extensions.ts";
 import {
   addConnector,
   applyOperation,
   type Changes,
+  type CustomElement,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -21,12 +17,20 @@ import {
   createTextRun,
   type Deck,
   Editor,
+  ExtensionRegistry,
+  getTextBody,
   insertText,
+  isConnectionTarget,
   locateElement,
   type Operation,
+  type SlideElement,
+  type TableElement,
+  textLength,
   validateDeck,
-} from "./index.ts";
-import { OPERATIONS } from "./operations.ts";
+} from "@ptica/core/engine";
+import { OPERATIONS } from "@ptica/core/operations";
+import Type from "typebox";
+import { describe, expect, it } from "vitest";
 
 function rng(seed: number) {
   return () => {
@@ -45,20 +49,25 @@ const picture = (id: string) => ({
   pixelHeight: 1,
 });
 
+const body = (text: string) => createTextBody([createParagraph([createTextRun(text)])]);
+const customElement = (id: string): CustomElement => ({
+  type: "custom",
+  id,
+  name: "Custom",
+  role: "none",
+  description: "",
+  frame: createFrame(0, 0, 1000000, 1000000),
+  extension: EXTENSION,
+  dataVersion: 1,
+  data: { value: 0 },
+  references: { assets: {}, elements: {} },
+  textSlots: { title: body("Slot") },
+});
+
 function sampleDeck(): Deck {
   let deck = createEmptyDeck();
-  const custom: CustomElement = {
-    type: "custom",
-    id: "custom",
-    name: "Custom",
-    role: "none",
-    description: "",
-    frame: createFrame(0, 0, 1000000, 1000000),
-    extension: EXTENSION,
-    dataVersion: 1,
-    data: { value: 0 },
-    references: { assets: {}, elements: {} },
-  };
+  const table = createTable("t", createFrame(0, 1000000, 2000000, 1000000), 2, 2);
+  for (const cell of table.cells) cell.text = body("Cell");
   deck.slides.push(
     createSlide("s1", [
       createShape("title", "rect", createFrame(0, 0, 2000000, 400000), {
@@ -68,11 +77,11 @@ function sampleDeck(): Deck {
         createShape("g1", "rect", createFrame(0, 500000, 100000, 100000)),
         createShape("g2", "rect", createFrame(200000, 500000, 100000, 100000)),
       ]),
-      createTable("t", createFrame(0, 1000000, 2000000, 1000000), 2, 2),
+      table,
       createShape("a", "rect", createFrame(3000000, 0, 500000, 500000)),
       createShape("b", "rect", createFrame(5000000, 1500000, 500000, 500000)),
     ]),
-    createSlide("s2", [custom]),
+    createSlide("s2", [customElement("custom")]),
   );
   deck.assets.push(picture("picture"));
   for (const op of addConnector(deck, "connector", "a", "b", "elbow")) deck = applyOperation(deck, op).deck;
@@ -134,9 +143,11 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
         ]
       : [];
   },
-  insertSlide: (deck, rand) => [
-    { type: "insertSlide", index: Math.floor(rand() * (deck.slides.length + 1)), slide: createSlide(fresh(rand)) },
-  ],
+  insertSlide: (deck, rand) => {
+    const elements = rand() < 0.5 ? [createShape(fresh(rand), "rect", createFrame(0, 0, 100000, 100000))] : [];
+    return [{ type: "insertSlide", index: Math.floor(rand() * (deck.slides.length + 1)), slide: createSlide(fresh(rand), elements) }];
+  },
+  // Generated slides, with or without elements.
   deleteSlide: (deck, rand) => {
     const generated = deck.slides.filter((s) => s.id.startsWith("n"));
     return generated.length ? [{ type: "deleteSlide", slideId: pick(rand, generated).id }] : [];
@@ -159,25 +170,44 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
       }
     }
     const intoGroup = rand() < 0.3 && locateElement(deck, "g");
+    const id = fresh(rand);
+    const frame = createFrame(0, 0, 100000, 100000);
+    // A shape, group, table or custom element. Later steps move and delete them.
+    const element = pick(rand, [
+      () => createShape(id, "ellipse", frame),
+      () => createGroup(id, [createShape(`${id}a`, "rect", frame), createShape(`${id}b`, "rect", createFrame(200000, 0, 100000, 100000))]),
+      () => createTable(id, frame, 2, 2),
+      () => customElement(id),
+    ])();
     return [
       {
         type: "insertElement",
         slideId: intoGroup ? deck.slides[locateElement(deck, "g")!.slideIndex]!.id : pick(rand, deck.slides).id,
         parentId: intoGroup ? "g" : null,
         index: 0,
-        element: createShape(fresh(rand), "ellipse", createFrame(0, 0, 100000, 100000)),
+        element,
       },
     ];
   },
+  // Generated elements, usually a group, table or custom element when there is one.
   deleteElement: (deck, rand) => {
     const generated = generatedElements(deck);
-    return generated.length ? [{ type: "deleteElement", elementId: pick(rand, generated) }] : [];
+    const containers = generated.filter((id) => locateElement(deck, id)!.element.type !== "shape");
+    const from = containers.length && rand() < 0.7 ? containers : generated;
+    return from.length ? [{ type: "deleteElement", elementId: pick(rand, from) }] : [];
   },
+  // Generated elements, to the top of a slide or into a group of their slide.
   moveElement: (deck, rand) => {
     const generated = generatedElements(deck);
-    return generated.length
-      ? [{ type: "moveElement", elementId: pick(rand, generated), slideId: pick(rand, deck.slides).id, parentId: null, index: 0 }]
-      : [];
+    if (!generated.length) return [];
+    const elementId = pick(rand, generated);
+    const groups = deck.slides.flatMap((slide) => groupsOf(slide.elements).map((group) => ({ slide, group })));
+    if (rand() < 0.4 && groups.length) {
+      const { slide, group } = pick(rand, groups);
+      const index = Math.floor(rand() * (group.children.length + 1));
+      return [{ type: "moveElement", elementId, slideId: slide.id, parentId: group.id, index }];
+    }
+    return [{ type: "moveElement", elementId, slideId: pick(rand, deck.slides).id, parentId: null, index: 0 }];
   },
   setElementProps: (deck, rand) => {
     const connectorsOf = (slide: Deck["slides"][number]) =>
@@ -210,16 +240,25 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     }
     return [{ type: "setElementProps", elementId: "title", props: { name: fresh(rand), description: fresh(rand) } }];
   },
-  replaceText: (deck, rand) => insertText(deck, "title", Math.floor(rand() * 5), pick(rand, ["x", "あい", "\n"])),
-  formatText: (_, rand) => [
-    { type: "formatText", elementId: "title", from: 0, to: 3, style: { bold: rand() < 0.5, size: pick(rand, [1200, 2400]) } },
-  ],
-  setParagraphProps: (_, rand) => [
-    { type: "setParagraphProps", elementId: "title", index: 0, props: { align: pick(rand, ["left", "center", "right"] as const) } },
-  ],
-  setTextBodyProps: (_, rand) => [
-    { type: "setTextBodyProps", elementId: "title", props: { anchor: pick(rand, ["top", "middle", "bottom"] as const) } },
-  ],
+  replaceText: (deck, rand) => {
+    const target = textTarget(deck, rand);
+    const at = Math.floor(rand() * (target.length + 1));
+    return insertText(deck, target.elementId, at, pick(rand, ["x", "あい", "\n"]), target.cellId, target.textSlot);
+  },
+  formatText: (deck, rand) => {
+    const { length, ...target } = textTarget(deck, rand);
+    return [
+      { type: "formatText", ...target, from: 0, to: Math.min(3, length), style: { bold: rand() < 0.5, size: pick(rand, [1200, 2400]) } },
+    ];
+  },
+  setParagraphProps: (deck, rand) => {
+    const { length: _, ...target } = textTarget(deck, rand);
+    return [{ type: "setParagraphProps", ...target, index: 0, props: { align: pick(rand, ["left", "center", "right"] as const) } }];
+  },
+  setTextBodyProps: (deck, rand) => {
+    const { length: _, ...target } = textTarget(deck, rand);
+    return [{ type: "setTextBodyProps", ...target, props: { anchor: pick(rand, ["top", "middle", "bottom"] as const) } }];
+  },
   setDeckProps: (deck, rand) => {
     switch (Math.floor(rand() * 4)) {
       case 0:
@@ -259,6 +298,19 @@ function tableOf(deck: Deck): TableElement | undefined {
   const table = locateElement(deck, "t")?.element;
   return table?.type === "table" ? table : undefined;
 }
+/** The title, a cell of the fixture table or the text slot of the fixture custom element. */
+function textTarget(deck: Deck, rand: () => number): { elementId: string; cellId?: string; textSlot?: string; length: number } {
+  const table = tableOf(deck);
+  const target = pick(rand, [
+    { elementId: "title" },
+    ...(table ? [{ elementId: table.id, cellId: pick(rand, table.cells).id }] : []),
+    ...(locateElement(deck, "custom") ? [{ elementId: "custom", textSlot: "title" }] : []),
+  ]);
+  return { ...target, length: textLength(getTextBody(deck, target.elementId, target.cellId, target.textSlot)) };
+}
+function groupsOf(list: readonly SlideElement[]): Extract<SlideElement, { type: "group" }>[] {
+  return list.flatMap((element) => (element.type === "group" ? [element, ...groupsOf(element.children)] : []));
+}
 function generatedElements(deck: Deck): string[] {
   const ids: string[] = [];
   const visit = (list: readonly Deck["slides"][number]["elements"][number][]) => {
@@ -270,6 +322,23 @@ function generatedElements(deck: Deck): string[] {
   for (const slide of deck.slides) visit(slide.elements);
   return ids;
 }
+
+/**
+ * The shapes of a committed transaction that the generators aim at beyond the operation types: text in table cells and
+ * text slots, moves into a group, and deletions of groups, tables, custom elements and slides that hold elements.
+ */
+function shapesOf(before: Deck, operations: readonly Operation[]): string[] {
+  return operations.flatMap((op): string[] => {
+    if ("cellId" in op && op.cellId !== undefined) return ["cell text"];
+    if ("textSlot" in op && op.textSlot !== undefined) return ["slot text"];
+    if (op.type === "moveElement" && op.parentId !== null) return ["move into group"];
+    if (op.type === "deleteElement") return [`delete ${locateElement(before, op.elementId)!.element.type}`];
+    if (op.type === "deleteSlide" && before.slides.find((slide) => slide.id === op.slideId)!.elements.length)
+      return ["delete slide with elements"];
+    return [];
+  });
+}
+const SHAPES = ["cell text", "slot text", "move into group", "delete group", "delete table", "delete custom", "delete slide with elements"];
 
 /**
  * The slides and elements whose objects differ between two versions of a document, without the children of a group,
@@ -335,10 +404,11 @@ describe("undo and redo of every operation type", () => {
 
   /**
    * Run random steps from one seed and check undo and redo. Some steps share a mergeKey, so one undo step can hold several
-   * transactions. Returns the operation types that were committed and what the run exercised.
+   * transactions. Returns the operation types and shapes that were committed and what the run exercised.
    */
   function run(seed: number) {
     const committed = new Set<string>();
+    const shapes = new Set<string>();
     let connectorUpdates = 0;
     let merged = 0;
     const rand = rng(seed);
@@ -369,6 +439,7 @@ describe("undo and redo of every operation type", () => {
       const result = editor.transact({ operations, ...(mergeKey ? { mergeKey } : {}) });
       if (result.ok) {
         committed.add(type);
+        for (const shape of shapesOf(before, operations)) shapes.add(shape);
         expectCovered(before, editor.deck, result.changes);
       }
       expect(validateDeck(editor.deck).filter((d) => d.severity === "error")).toEqual([]);
@@ -405,15 +476,17 @@ describe("undo and redo of every operation type", () => {
     expect(editor.canRedo).toBe(false);
     expect(editor.deck).toEqual(final);
     expect(JSON.stringify(replica)).toBe(JSON.stringify(final));
-    return { committed, connectorUpdates, merged };
+    return { committed, shapes, connectorUpdates, merged };
   }
 
-  // Six seeds of 150 random transactions, each validated, then a full undo and redo: about 0.7 s alone and over 1 s
+  // Six seeds of 150 random transactions, each validated, then a full undo and redo: about 0.8 s alone and over 1 s
   // beside other test files. The work is the test, so it has its own timeout.
-  it("restores the document exactly and commits every operation type", { timeout: 15_000 }, () => {
+  it("restores the document exactly and commits every operation type and shape", { timeout: 15_000 }, () => {
     const runs = [1, 2, 3, 4, 5, 6].map(run);
     const committed = new Set(runs.flatMap((r) => [...r.committed]));
     expect(Object.keys(OPERATIONS).filter((type) => !committed.has(type))).toEqual([]);
+    const shapes = new Set(runs.flatMap((r) => [...r.shapes]));
+    expect(SHAPES.filter((shape) => !shapes.has(shape))).toEqual([]);
     // The seeds also reach connectors that follow their ends and undo steps that hold several transactions. A change to
     // the generators that stops reaching them fails here.
     expect(runs.reduce((sum, r) => sum + r.connectorUpdates, 0)).toBeGreaterThan(5);

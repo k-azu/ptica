@@ -24,7 +24,7 @@
 //
 // Each describe block states one promise. proposal-property.integration.test.ts and
 // proposal-values.integration.test.ts check them on random edits, and the rebase*.test.ts files hold more examples.
-import { describe, expect, it } from "vitest";
+
 import {
   addConnector,
   createEmptyDeck,
@@ -53,7 +53,8 @@ import {
   type ShapeElement,
   setPageNumbering,
   ungroupElements,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 const paragraphs = (text: string) => [createParagraph([createTextRun(text)])];
@@ -586,7 +587,7 @@ describe("Errors are not conflicts", () => {
       [rename("a", "Edited")],
     );
     expect(proposal.conflicts).toEqual([]);
-    expect(proposal.errors.length).toBeGreaterThan(0);
+    expect(proposal.errors.map((d) => d.code)).toEqual(["invalid-operation"]);
   });
 
   it("reports a base version older than the editor's log", () => {

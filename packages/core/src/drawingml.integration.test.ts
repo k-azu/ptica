@@ -1,6 +1,6 @@
+import { Color as CoreColor, Theme as CoreTheme, createEmptyDeck, resolveColor as resolveCoreColor } from "@ptica/core/app-api";
 import { Color, resolveColor, Theme } from "@ptica/drawingml";
 import { expect, it } from "vitest";
-import { Color as CoreColor, Theme as CoreTheme, createEmptyDeck, resolveColor as resolveCoreColor } from "./index.ts";
 
 it("既存のCoreとDrawingMLがテーマと色変換の定義を共有する", () => {
   const theme = createEmptyDeck().theme;

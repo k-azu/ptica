@@ -4,7 +4,6 @@
 // that a person changed, even alike, and must keep every change of both sides. Two histories that end in the same
 // document must give the same outcome.
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
 import {
   applyOperation,
   changeTableAxis,
@@ -32,7 +31,8 @@ import {
   surfaceAssetIds,
   type TextBody,
   ungroupElements,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 function rng(seed: number) {
   return () => {

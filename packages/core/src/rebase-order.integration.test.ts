@@ -1,6 +1,7 @@
 // 提案の並び順の添字（挿入・移動の位置）の載せ直し。
+
+import { createEmptyDeck, createFrame, createGroup, createShape, createSlide, Editor, type Operation } from "@ptica/core";
 import { describe, expect, it } from "vitest";
-import { createEmptyDeck, createFrame, createGroup, createShape, createSlide, Editor, type Operation } from "./index.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 

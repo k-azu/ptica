@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,7 +13,8 @@ import {
   type ShapeElement,
   validateDeck,
   validateTemplateSet,
-} from "./index.ts";
+} from "@ptica/core";
+import { expect, it } from "vitest";
 
 function source() {
   const e = new Editor(createEmptyDeck());

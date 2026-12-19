@@ -1,8 +1,8 @@
+import { createDeck, createFrame, createSlide } from "@ptica/core";
 import Type from "typebox";
 import { expect, it } from "vitest";
 import type { CustomElement } from "./drawing-view.ts";
 import { ExtensionRegistry } from "./extensions.ts";
-import { createDeck, createFrame, createSlide } from "./index.ts";
 import { freezeSnapshot } from "./snapshot.ts";
 
 const card = (id: string, data: { value: number }): CustomElement => ({

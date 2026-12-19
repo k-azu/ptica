@@ -1,6 +1,6 @@
 // A stale proposal that would refer to something a concurrent edit took away, or take away something a concurrent edit
 // started to use, is returned as a conflict instead of failing when it is applied.
-import { describe, expect, it } from "vitest";
+
 import {
   addConnector,
   addStandardMaster,
@@ -24,7 +24,8 @@ import {
   setDefaultMasterLayout,
   upsertMasterLayout,
   upsertSlideMaster,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 const imageFill: Fill = { kind: "image", assetId: "img", crop: { left: 0, top: 0, right: 0, bottom: 0 } };

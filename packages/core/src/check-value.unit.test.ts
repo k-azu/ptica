@@ -1,6 +1,7 @@
 import Type, { type TSchema } from "typebox";
 import Value from "typebox/value";
 import { expect, it } from "vitest";
+import { timeBudget } from "../../../tools/timing-budget.ts";
 import { checkValue, isJsonValue } from "./check-schemas.ts";
 import { JsonValue } from "./schema.ts";
 import { copyJson, freezeSnapshot } from "./snapshot.ts";
@@ -81,7 +82,8 @@ it("checks JSON values in a schema like Value.Check", () => {
 
 it("checks a large data set without checking each nested value through the recursive schema", () => {
   // The shape of a map: 400 regions with 100 points each, about 600,000 characters. Value.Check took 2.6 s for it, and
-  // checkValue takes about 10 ms. The limit leaves room for a machine that is busy with other tests.
+  // checkValue takes about 10 ms. The budget leaves room for a machine that is busy with other tests, and CI records it
+  // without failing.
   const schema = Type.Object({ spec: Type.Record(Type.String(), JsonValue) });
   const regions = Array.from({ length: 400 }, (_, region) => ({
     type: "Feature",
@@ -91,6 +93,6 @@ it("checks a large data set without checking each nested value through the recur
   const data = { spec: { data: { values: regions }, mark: "geoshape" } };
   const start = performance.now();
   expect(checkValue(schema, data)).toBe(true);
-  expect(performance.now() - start).toBeLessThan(500);
+  timeBudget("checkValue of a large data set", performance.now() - start, 500);
   expect(checkValue(schema, { spec: { data: { values: [...regions, { value: Number.NaN }] } } })).toBe(false);
 });

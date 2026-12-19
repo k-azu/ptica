@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,7 +11,8 @@ import {
   type Deck,
   Editor,
   type Operation,
-} from "./index.ts";
+} from "@ptica/core";
+import { describe, expect, it } from "vitest";
 
 function sampleDeck(): Deck {
   const deck = createEmptyDeck();
@@ -39,7 +39,7 @@ describe("入力と履歴の独立性", () => {
     expect(editor.redo()?.ok).toBe(true);
     expect(editor.deck.slides[0]!.notes).toBe("確定");
     const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "提案" } }] });
-    expect(proposal.conflicts.length).toBeGreaterThan(0);
+    expect(proposal.conflicts.map((c) => c.code)).toEqual(["concurrent-edit"]);
   });
 
   it("初期文書と挿入要素をコピーし、公開した版を変更から保護する", () => {

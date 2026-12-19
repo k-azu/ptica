@@ -1,9 +1,7 @@
 // Every kind of reference from one element to another (elementReferences) is followed by each feature that reads
 // references: validation, rebasing a proposal, copying elements and exporting custom elements as built-in ones. A new kind
 // of reference needs a scenario here.
-import Type from "typebox";
-import { describe, expect, it } from "vitest";
-import type { ElementReference } from "./element-traits.ts";
+
 import {
   addConnector,
   type CustomElement,
@@ -22,7 +20,10 @@ import {
   pasteElements,
   type SlideElement,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import Type from "typebox";
+import { describe, expect, it } from "vitest";
+import type { ElementReference } from "./element-traits.ts";
 
 const card = (id: string, x: number, elements: Record<string, string> = {}): CustomElement => ({
   type: "custom",

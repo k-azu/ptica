@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
 import {
+  applyMasterLayout,
   createEmptyDeck,
+  createFrame,
   createMasterLayout,
   createSlide,
   type Deck,
@@ -8,12 +9,15 @@ import {
   Editor,
   type HeaderFooter,
   headerFooterElement,
+  masterPlaceholder,
   type Operation,
   setHeaderFooter,
   setPlainText,
   setSlideHeaderFooter,
+  upsertSlideMaster,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 const settings = (footer: string, date = ""): HeaderFooter => ({
   footer: { enabled: !!footer, text: footer },
@@ -89,8 +93,7 @@ describe("フッターと日付", () => {
     expect(result.ok ? [] : result.errors.map((d) => d.code)).toEqual(["date-field-text"]);
   });
 
-  it("レイアウトの枠の位置と書式を引き継ぎ、レイアウトを当てただけでは枠を足さない", async () => {
-    const { masterPlaceholder, applyMasterLayout, createFrame, upsertSlideMaster } = await import("./index.ts");
+  it("レイアウトの枠の位置と書式を引き継ぎ、レイアウトを当てただけでは枠を足さない", () => {
     const e = editorWith(1);
     const master = {
       id: "m",

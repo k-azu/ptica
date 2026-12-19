@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addSlide,
   changeListLevel,
@@ -20,7 +19,8 @@ import {
   setTextStyle,
   upsertSlideMaster,
   withColorAlpha,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 it("文字範囲・本文全体・空セルの書式を区別し、段落境界を越えて変更しない", () => {
   const deck = createEmptyDeck();

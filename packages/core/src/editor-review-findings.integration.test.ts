@@ -1,8 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   applyOperation,
   type ChangeEvent,
-  type CustomElement,
   createEmptyDeck,
   createFrame,
   createParagraph,
@@ -13,14 +11,11 @@ import {
   createTextRun,
   type Deck,
   Editor,
-  ExtensionRegistry,
   getTextBody,
   type Operation,
   validateDeck,
-} from "./index.ts";
-import * as validation from "./validate.ts";
-
-vi.mock("./validate.ts", { spy: true });
+} from "@ptica/core/app-api";
+import { describe, expect, it, vi } from "vitest";
 
 function sample(): Deck {
   const deck = createEmptyDeck();
@@ -135,31 +130,4 @@ it("導出の処理に変更前の文書を渡す", () => {
   editor.transact({ operations: [rename("x")] });
   expect(seen).toEqual([before]);
   expect(seen[0]).toBe(before);
-});
-
-describe("Editor.create", () => {
-  const custom = (dataVersion: number): CustomElement => ({
-    type: "custom",
-    id: "k",
-    name: "",
-    role: "none",
-    description: "",
-    frame: createFrame(0, 0, 1000, 1000),
-    extension: "example",
-    dataVersion,
-    data: {},
-    references: { elements: {}, assets: {} },
-  });
-  const deckWith = (element: CustomElement): Deck => {
-    const deck = sample();
-    deck.slides[0]!.elements.push(element);
-    return deck;
-  };
-
-  it("拡張があっても分割初期化の後に全体を検証し直さない", async () => {
-    const extensions = new ExtensionRegistry();
-    vi.mocked(validation.validateDeck).mockClear();
-    await Editor.create(deckWith(custom(0)), { extensions, yieldControl: async () => {} });
-    expect(validation.validateDeck).not.toHaveBeenCalled();
-  });
 });

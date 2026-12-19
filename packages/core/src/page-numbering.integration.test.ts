@@ -1,4 +1,3 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   addSlide,
   createEmptyDeck,
@@ -20,7 +19,8 @@ import {
   setPageNumbering,
   setPlainText,
   setSlideNumberVisibility,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it, vi } from "vitest";
 
 function setup() {
   const deck = createEmptyDeck();

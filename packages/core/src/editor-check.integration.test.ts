@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +10,8 @@ import {
   type EditorOptions,
   type Operation,
   type TransactionCheck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 function deck() {
   const d = createEmptyDeck();
