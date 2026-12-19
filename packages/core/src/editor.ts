@@ -15,6 +15,7 @@ import { sectionOperations } from "./sections.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { normalizeDeck } from "./text.ts";
 import {
+  changedSlideIds,
   type DeckDiagnostics,
   type Diagnostic,
   deckDiagnostics,
@@ -262,7 +263,8 @@ export class Editor {
     if (reuse.model) {
       const view = this.drawingDeck(document);
       // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
-      // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
+      // only the changed slides when the rest of the document is unchanged, and reuse the other parts. A slide that
+      // changed without being named fails unchangedOutside, which checks the whole view instead.
       const parts =
         (check && previous?.parts && check.changes.scope === "slides"
           ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
@@ -690,13 +692,14 @@ export class Editor {
         return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
       }
     // The previous version is valid, so a change that does not reach every slide needs only the changed slides checked,
-    // and a change of the order alone keeps every slide and setting as they were checked.
+    // and a change of the order alone keeps every slide and setting as they were checked. The slides to check are those
+    // whose objects changed, whatever the changes name.
     const diagnostics =
       changes.scope === "order"
         ? []
         : changes.scope === "all"
           ? validateDeck(next, this.validation)
-          : validateSlideChanges(next, changes.slides, deck, this.validation);
+          : validateSlideChanges(next, changedSlideIds(deck, next), deck, this.validation);
     // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);
