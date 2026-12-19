@@ -1,5 +1,6 @@
 // Report the active handles of a Node verification script that exceeds its deadline.
-// Preloaded by guard-run.ts through NODE_OPTIONS. HANG_GUARD_SECONDS controls the diagnostic timer.
+// pnpm verify (tools/testing-policy.ts) preloads it through NODE_OPTIONS for each check that has a deadline.
+// HANG_GUARD_SECONDS controls the diagnostic timer.
 
 const seconds = Number(process.env.HANG_GUARD_SECONDS ?? 180);
 // NODE_OPTIONS は pnpm や開発サーバーにも引き継がれる。検証のスクリプト（tools/ の .ts）にだけ効かせる。

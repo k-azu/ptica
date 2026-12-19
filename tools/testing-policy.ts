@@ -6,6 +6,7 @@ import { globSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { printDecks } from "../tests/visual/powerpoint-check.ts";
+import { runInGroup } from "./harness/process.ts";
 
 export interface Check {
   evidence: string;
@@ -159,18 +160,40 @@ export function pptxSnapshot(pattern: string, cwd = root): Map<string, string> {
 }
 
 type Run = (args: string[], guardSeconds?: number) => boolean;
+const hangGuard = resolve(import.meta.dirname, "hang-guard.cjs");
 function run(args: string[], guardSeconds?: number): boolean {
+  // pnpm verify runs as a pnpm script, so npm_execpath names the pnpm that started it, even where PATH has another
+  // or where only a shell could start pnpm by name (Windows).
   const pnpm = process.env.npm_execpath || "pnpm";
-  const command = /\.[cm]?js$/i.test(pnpm) ? [process.execPath, pnpm, ...args] : [pnpm, ...args];
-  if (guardSeconds && process.platform !== "win32") command.unshift(process.execPath, "tools/guard-run.ts");
-  const [executable, ...argv] = command;
-  const result = spawnSync(executable!, argv, {
+  const [executable, ...argv] = /\.[cm]?js$/i.test(pnpm) ? [process.execPath, pnpm, ...args] : [pnpm, ...args];
+  if (!guardSeconds || process.platform === "win32") {
+    const result = spawnSync(executable!, argv, { cwd: root, stdio: "inherit" });
+    if (result.error) console.error(result.error.message);
+    return result.status === 0;
+  }
+  const command = [executable, ...argv].join(" ");
+  const result = runInGroup(executable!, argv, {
     cwd: root,
+    // Pass NODE_OPTIONS in the child environment because GitHub Actions restricts it in GITHUB_ENV.
+    env: {
+      ...process.env,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${hangGuard}`.trim(),
+      HANG_GUARD_SECONDS: process.env.HANG_GUARD_SECONDS ?? String(Math.max(1, guardSeconds - 30)),
+    },
     stdio: "inherit",
-    env: { ...process.env, GUARD_RUN_SECONDS: String(guardSeconds ?? 180) },
+    timeout: guardSeconds * 1000,
+    settle: 1000,
   });
-  if (result.error) console.error(result.error.message);
-  return result.status === 0;
+  const leftovers = result.leftovers.map((line) => `  ${line}`).join("\n");
+  if (result.timedOut) {
+    console.error(`::error title=Check did not finish within ${guardSeconds} s::${command}`);
+    console.error(`Processes left in the check's process group:\n${leftovers}`);
+  } else if (leftovers) {
+    // A descendant can hold CI output pipes open after the command exits.
+    console.log(`::warning title=Processes remain after the check finished::${command}`);
+    console.log(leftovers);
+  } else if (result.error) console.error(result.error.message);
+  return result.ok;
 }
 
 // Validate only exports written by this invocation, including any produced before a failing case.
