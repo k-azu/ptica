@@ -8,6 +8,7 @@ import {
   collectEntrySignatures,
   internalDeclarationReferences,
   MAIN_ENTRY_AUDIENCE,
+  NO_PUBLIC_API,
   parseClassMemberSignatures,
   publicApi,
   publicApiSignatures,
@@ -119,6 +120,17 @@ it("公開する全てのサブパスに利用者を決めている", () => {
   expect(Object.keys(SUBPATH_AUDIENCE).filter((path) => !paths.includes(path))).toEqual([]);
   const api = publicApi();
   expect(Object.keys(MAIN_ENTRY_AUDIENCE).filter((name) => !(name in api))).toEqual([]);
+});
+
+it("records the entries of every package under packages/", () => {
+  const recorded = Object.keys(JSON.parse(readFileSync("tools/public-api.json", "utf8")));
+  for (const file of globSync("packages/*/package.json")) {
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    const dir = file.split(/[\\/]/)[1]!;
+    if (NO_PUBLIC_API.includes(dir)) expect(manifest.publishConfig, dir).toBeUndefined();
+    else expect(recorded, dir).toContain(manifest.name);
+  }
+  expect(NO_PUBLIC_API.filter((dir) => !globSync(`packages/${dir}/package.json`).length)).toEqual([]);
 });
 
 it("offers the same application API through @ptica/core and the Office model, and more to extensions", () => {

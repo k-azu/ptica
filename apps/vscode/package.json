@@ -132,23 +132,20 @@
   },
   "dependencies": {
     "@ptica/core": "workspace:*",
-    "@ptica/document": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
     "@ptica/host-tools": "workspace:*",
-    "@ptica/ooxml": "workspace:*",
-    "@ptica/renderer": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@ptica/example-kpi": "workspace:*",
     "@ptica/extension-vega-lite": "workspace:*",
     "@ptica/canvas": "workspace:*",
     "@ptica/example-text-card": "workspace:*",
-    "@ptica/extension-chart": "workspace:*",
-    "@ptica/extension-smartart": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },
   "devDependencies": {
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/ooxml": "workspace:*",
     "@types/vscode": "1.100.0",
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.0"
