@@ -181,19 +181,6 @@ export class FormatPanel {
     });
     if (this._inspectorParts.scopeBar) this._inspectorParts.scopeBar.append(this.scopeBar.element);
     if (this._inspectorParts.issues) this._inspectorParts.issues.append(this.issues.element);
-    // Remember the details that the user opens or closes. A browser opens or closes them after the click and after the
-    // microtasks that the click queued, so the panel reads the state when the details say they toggled. A redraw opens
-    // only the details that the panel remembers, so its toggles change nothing.
-    this.element.addEventListener(
-      "toggle",
-      (event) => {
-        const details = event.target;
-        if (!(details instanceof this._doc.defaultView!.HTMLDetailsElement) || !details.dataset.details) return;
-        if (details.open) this._openDetails.add(details.dataset.details);
-        else this._openDetails.delete(details.dataset.details);
-      },
-      true,
-    );
   }
 
   /** Isolate host-supplied EditorUiExtension callbacks so one failing extension cannot break the format panel. */
@@ -247,7 +234,7 @@ export class FormatPanel {
   private _writingNotes = false;
   private _propertyContext = "";
   private _alignToSlide = false;
-  /** 利用者が開いた詳細設定。別の要素を選んでも開いたままにする。 */
+  /** The details that the user left open. They stay open when another element is selected. */
   private _openDetails = new Set<string>();
   private _gradientStop: GradientStopState = { index: 0 };
   /** The line that the table border buttons draw, shared by the panel and the bubble. */
@@ -519,6 +506,11 @@ export class FormatPanel {
     const blocked = this.#blocked(immediate);
     if (blocked === "typing") this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
     if (blocked) return;
+    // Read the details that the user opened or closed from the details themselves. A browser sends their toggle event
+    // only after the next frame, and a redraw can come first.
+    for (const details of this.element.querySelectorAll<HTMLDetailsElement>("details[data-details]"))
+      if (details.open) this._openDetails.add(details.dataset.details!);
+      else this._openDetails.delete(details.dataset.details!);
     if (this.canvas.state.selection.length) this._documentScope = false;
     const scope = this.inspectorScope;
     const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;

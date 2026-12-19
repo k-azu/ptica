@@ -46,8 +46,8 @@ const headings = (panel: HTMLElement, tab: string) =>
     .map((h) => h.firstChild?.textContent);
 const tabs = (panel: HTMLElement) => [...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
 /**
- * Press the summary as a browser does. happy-dom opens or closes the details while the click bubbles, before the
- * listeners of the panel. A browser does it after the click, and after the microtasks that its listeners queued.
+ * Press the summary as a browser does. happy-dom opens or closes the details while the click bubbles. A browser does it
+ * after the click, and after the microtasks that its listeners queued.
  */
 async function toggle(details: HTMLDetailsElement) {
   const before = details.open;
