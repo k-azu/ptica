@@ -78,14 +78,19 @@ function axisFields(
   grid: boolean | undefined,
 ) {
   fields.details(heading);
-  if (title) fields.input(`${prefix}Title`, "軸ラベル", axis?.title ?? "", "text");
-  fields.input(`${prefix}Hidden`, "軸を隠す", !!axis?.hidden, "checkbox");
-  if (grid !== undefined) fields.input(`${prefix}Grid`, "目盛り線", axis?.gridlines ?? grid, "checkbox");
+  // Every axis has the same fields. Their accessible names include the axis, so that the focus returns to the field of
+  // the same axis after the panel redraws. The section heading names the axis on the screen.
+  const name = (label: string) => `${heading}の${label}`;
+  const input = (key: string, label: string, value: string | number | boolean, type: string) =>
+    fields.input(`${prefix}${key}`, name(label), value, type, { caption: label });
+  if (title) input("Title", "軸ラベル", axis?.title ?? "", "text");
+  input("Hidden", "軸を隠す", !!axis?.hidden, "checkbox");
+  if (grid !== undefined) input("Grid", "目盛り線", axis?.gridlines ?? grid, "checkbox");
   if (scale) {
-    fields.input(`${prefix}Min`, "最小値", axis?.min ?? "", "number").step = "any";
-    fields.input(`${prefix}Max`, "最大値", axis?.max ?? "", "number").step = "any";
-    fields.input(`${prefix}Unit`, "目盛りの間隔", axis?.majorUnit ?? "", "number").step = "any";
-    fields.select(`${prefix}Format`, "表示形式", NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "");
+    input("Min", "最小値", axis?.min ?? "", "number").step = "any";
+    input("Max", "最大値", axis?.max ?? "", "number").step = "any";
+    input("Unit", "目盛りの間隔", axis?.majorUnit ?? "", "number").step = "any";
+    fields.select(`${prefix}Format`, name("表示形式"), NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "", { caption: "表示形式" });
   }
 }
 

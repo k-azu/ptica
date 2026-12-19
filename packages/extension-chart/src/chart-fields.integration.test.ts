@@ -126,3 +126,44 @@ it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し
   while (ui.canvas.editor.canUndo) ui.canvas.undo();
   expect(chart()).toEqual((deck.slides[0]!.elements[0] as ChartElement).data);
 });
+
+it("keeps the focus on the field of the axis that changed, and names the fields of each axis apart", async () => {
+  const color = { kind: "theme" as const, value: "accent1" as const };
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createChart("c", createFrame(0, 0, 4000000, 3000000), {
+        kind: "bar",
+        title: "",
+        categories: ["A", "B"],
+        series: [
+          { name: "a", values: [1, 2], color },
+          { name: "b", values: [3, 4], color, kind: "line", secondaryAxis: true },
+        ],
+      }),
+    ]),
+  );
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeEditorExtension) });
+  ui.canvas.select(["c"]);
+  await frame();
+  const section = (summary: string) =>
+    [...root.querySelectorAll<HTMLDetailsElement>(".pg-inspector details")].find(
+      (d) => d.querySelector("summary")?.textContent === summary,
+    )!;
+  const hidden = section("値の軸").querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  hidden.focus();
+  hidden.checked = true;
+  hidden.dispatchEvent(new Event("input", { bubbles: true }));
+  hidden.dispatchEvent(new Event("change", { bubbles: true }));
+  await frame();
+  await frame();
+  expect((ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data.valueAxis?.hidden).toBe(true);
+  expect(document.activeElement?.closest("details")?.querySelector("summary")?.textContent).toBe("値の軸");
+  // Each axis has the same fields, which the focus finds again by their accessible names after the panel redraws.
+  const names = ["分類の軸", "値の軸", "第2軸"].flatMap((axis) =>
+    [...section(axis).querySelectorAll("input, select")].map((field) => field.getAttribute("aria-label")),
+  );
+  expect(new Set(names).size).toBe(names.length);
+});

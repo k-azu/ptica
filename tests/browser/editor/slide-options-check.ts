@@ -182,11 +182,11 @@ test("slide-options-check", async ({ context }) => {
   assert.deepEqual((await chart()).dataLabels, { value: true, category: false, percent: false });
   await (await revealEditorControl(page, page.getByLabel("ラベルの位置", { exact: true }))).selectOption("center");
   assert.equal((await chart()).dataLabels?.position, "center");
-  const title = await revealEditorControl(page, page.getByLabel("軸ラベル", { exact: true }).first());
+  const title = await revealEditorControl(page, page.getByLabel("分類の軸の軸ラベル", { exact: true }));
   await title.fill("月");
   await title.press("Enter");
   assert.equal((await chart()).categoryAxis?.title, "月");
-  const maximum = await revealEditorControl(page, page.getByLabel("最大値", { exact: true }).first());
+  const maximum = await revealEditorControl(page, page.getByLabel("値の軸の最大値", { exact: true }));
   await maximum.fill("100");
   await maximum.press("Enter");
   assert.equal((await chart()).valueAxis?.max, 100);
