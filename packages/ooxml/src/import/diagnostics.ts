@@ -12,6 +12,9 @@ export interface ImportDiagnostic extends Diagnostic {
   count: number;
 }
 
+/** Reports a diagnostic at the location the reporter was made for. */
+export type Warn = (code: string, message: string, action?: ImportDiagnostic["action"]) => void;
+
 export class PptxImportError extends Error {
   readonly code: string;
   readonly part: string | undefined;
@@ -25,7 +28,6 @@ export class PptxImportError extends Error {
 
 export class ImportDiagnostics {
   readonly items: ImportDiagnostic[] = [];
-  location: ImportSource | undefined;
   private readonly groups = new Map<string, ImportDiagnostic>();
   private readonly limit: number;
 
@@ -33,8 +35,8 @@ export class ImportDiagnostics {
     this.limit = limit;
   }
 
-  add(code: string, message: string, part: string, action: ImportDiagnostic["action"]): void {
-    const key = JSON.stringify([code, part, action]);
+  add(code: string, message: string, source: ImportSource, action: ImportDiagnostic["action"]): void {
+    const key = JSON.stringify([code, source.part, action]);
     const existing = this.groups.get(key);
     if (existing) {
       existing.count++;
@@ -57,11 +59,16 @@ export class ImportDiagnostics {
       code,
       message,
       path: [],
-      source: this.location?.part === part ? { ...this.location } : { part },
+      source: { ...source },
       action,
       count: 1,
     };
     this.items.push(diagnostic);
     this.groups.set(key, diagnostic);
+  }
+
+  /** Returns a reporter whose diagnostics name source, approximated unless the call says otherwise. */
+  reporter(source: ImportSource): Warn {
+    return (code, message, action = "approximated") => this.add(code, message, source, action);
   }
 }

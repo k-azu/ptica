@@ -57,3 +57,10 @@ it("reports an inherited background on each part that resolves it, without an el
     { code: "unsupported-fill", source: { part: LAYOUT }, count: 1 },
   ]);
 });
+
+it("names the slide of a slide part that falls back from an XML extension", () => {
+  const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const content = `<mc:AlternateContent xmlns:mc="${mc}"><mc:Choice xmlns:x="urn:example:unknown" Requires="x">${rect(2)}</mc:Choice><mc:Fallback>${rect(3)}</mc:Fallback></mc:AlternateContent>`;
+  const { diagnostics } = importPptx(fixture(content + rect(4, 3000000)));
+  expect(diagnostics).toEqual([expect.objectContaining({ code: "alternate-content-fallback", source: { part: SLIDE, slideNumber: 1 } })]);
+});

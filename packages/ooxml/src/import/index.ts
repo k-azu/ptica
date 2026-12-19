@@ -59,7 +59,16 @@ export class PptxPackage {
   constructor(bytes: Uint8Array, options: Partial<ImportLimits> = {}, lazySlides = false) {
     this.archive = new PptxArchive(bytes, options);
     this.diagnostics = new ImportDiagnostics(this.archive.limits.diagnostics);
-    this.context = { limits: this.archive.limits, diagnostics: this.diagnostics, nodes: 0, resolveAlternateContent: resolveChartStyle };
+    this.context = {
+      limits: this.archive.limits,
+      diagnostics: this.diagnostics,
+      sourceOf: (part) => {
+        const index = this.slides.findIndex((slide) => partKey(slide.part) === partKey(part));
+        return index < 0 ? { part } : { part, slideNumber: index + 1 };
+      },
+      nodes: 0,
+      resolveAlternateContent: resolveChartStyle,
+    };
     this.readContentTypes();
     if (!this.archive.has("_rels/.rels"))
       throw new PptxImportError("missing-part", "The package relationships part is missing.", "_rels/.rels");
@@ -176,7 +185,7 @@ export class PptxPackage {
           this.diagnostics.add(
             rel.type === REL.image ? "missing-media" : "missing-related-part",
             "The target part does not exist.",
-            relPart,
+            { part: relPart },
             "missing",
           );
       }

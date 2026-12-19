@@ -34,7 +34,7 @@ export function readSections(pkg: PptxPackage, root: XmlNode, deck: Deck): Secti
     pkg.diagnostics.add(
       "invalid-sections",
       "Did not import sections because their slide membership does not follow the slide order.",
-      pkg.presentationPart,
+      { part: pkg.presentationPart },
       "omitted",
     );
     return;

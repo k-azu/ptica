@@ -17,7 +17,7 @@ function setup() {
   deck.slides.push(createSlide("s"));
   const pkg = openPptxPackage(exportPptx(deck).data),
     part = pkg.slides[0]!.part;
-  return { pkg, styles: new Styles(pkg, part, pkg.readSlide(part)) };
+  return { pkg, styles: new Styles(pkg, part, pkg.readSlide(part), pkg.diagnostics.reporter({ part })) };
 }
 const color = (hex: string, transforms: [string, string][]) =>
   node("solidFill", {}, [

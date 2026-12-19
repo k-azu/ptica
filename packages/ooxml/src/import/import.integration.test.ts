@@ -273,11 +273,11 @@ describe("部品参照とpresentation", () => {
   });
 });
 
-it("診断の反復を数え、上限を超えて蓄積しない", () => {
+it("counts repeated diagnostics and stops collecting them at the limit", () => {
   const diagnostics = new ImportDiagnostics(2);
-  for (let i = 0; i < 10; i++) diagnostics.add("missing", "欠落", "a.xml", "missing");
-  diagnostics.add("other", "省略", "b.xml", "omitted");
-  diagnostics.add("third", "省略", "c.xml", "omitted");
+  for (let i = 0; i < 10; i++) diagnostics.add("missing", "欠落", { part: "a.xml" }, "missing");
+  diagnostics.add("other", "省略", { part: "b.xml" }, "omitted");
+  diagnostics.add("third", "省略", { part: "c.xml" }, "omitted");
   expect(diagnostics.items).toHaveLength(2);
   expect(diagnostics.items.map((item) => [item.code, item.count])).toEqual([
     ["missing", 10],
