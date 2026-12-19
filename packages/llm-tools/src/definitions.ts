@@ -600,18 +600,34 @@ export const ADVERTISED_EDITS: readonly string[] = [
   ...Operation.anyOf.map((op) => op.properties.type.const as string),
 ].filter((type) => !HOST_ONLY_EDITS.includes(type));
 
-// Only identifiers are sent at first, and get_edit_schema returns the arguments and examples of each. Each operation's own
-// schema validates it when it runs.
-export const ProposeEditsInput: TSchema = Type.Object(
+// The definition lists the edits, and get_edit_schema returns the arguments and examples of each. Each edit is checked
+// against its own schema when it runs, which explains a wrong edit better than a check of the whole list.
+export const ProposeEditsInput = Type.Object(
   {
     baseVersion: Type.Integer({ minimum: 0, description: "Version returned by read_deck" }),
     proposalId: Type.Optional(Id),
     label: Type.String({ description: "Short description of the proposal for the reviewer" }),
-    edits: Type.Array(Type.Object({ type: Type.String({ enum: [...ADVERTISED_EDITS] }) }, { additionalProperties: true }), {
+    edits: Type.Array(Type.Unknown(), {
       minItems: 1,
       description:
-        "Edits to apply in order. Each object contains a type and its arguments. Use get_edit_schema({type}) for arguments and examples.",
+        "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples.",
     }),
+  },
+  { additionalProperties: false },
+);
+
+export const GetExtensionsInput = Type.Object({}, { additionalProperties: false });
+
+export const ProposeExtensionInput = Type.Object(
+  {
+    baseVersion: Type.Integer({ minimum: 0 }),
+    proposalId: Type.Optional({
+      ...Id,
+      description: "Supply proposalId to add the command's changes to a pending proposal as a revision. Use the latest baseVersion.",
+    }),
+    command: Type.String(),
+    arguments: Type.Unknown(),
+    label: Type.String(),
   },
   { additionalProperties: false },
 );
@@ -673,8 +689,6 @@ function proposeEditsAdvertised() {
       ...base.properties,
       edits: {
         ...base.properties.edits,
-        description:
-          "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples.",
         items: {
           anyOf: [
             ...INLINE_TYPES.map(editSchema),
@@ -752,29 +766,20 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
       name: "get_extensions",
       description:
         "List registered extension versions, creatable custom elements with schemas and default aspect ratios, and registered command argument schemas.",
-      input_schema: { type: "object", additionalProperties: false, properties: {} },
+      input_schema: plainSchema(GetExtensionsInput),
     },
   ];
-  if (commands.length)
+  if (commands.length) {
+    const schema = plainSchema(ProposeExtensionInput) as { properties: Record<string, unknown> };
     definitions.push({
       name: "propose_extension",
       description:
         "Propose a change through a registered command. The deck changes on acceptance. Get the argument schema with get_extensions.",
-      input_schema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["baseVersion", "command", "arguments", "label"],
-        properties: {
-          baseVersion: { type: "integer", minimum: 0 },
-          proposalId: {
-            ...(proposeEditsAdvertised() as { properties: Record<string, unknown> }).properties.proposalId!,
-            description: "Supply proposalId to add the command's changes to a pending proposal as a revision. Use the latest baseVersion.",
-          },
-          command: { type: "string", enum: commands.map((c) => c.name) },
-          arguments: {},
-          label: { type: "string" },
-        },
-      },
+      input_schema: { ...schema, properties: { ...schema.properties, command: { type: "string", enum: commands.map((c) => c.name) } } },
     });
+  }
   return definitions;
 }
+
+/** A TypeBox schema that uses no document types is JSON Schema already. This drops its internal markers. */
+const plainSchema = (schema: TSchema): Record<string, unknown> => JSON.parse(JSON.stringify(schema));

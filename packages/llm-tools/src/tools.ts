@@ -83,9 +83,20 @@ import {
   tableCellsInRange,
 } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
-import { type Static, type TSchema, Type } from "typebox";
+import type { Static, TSchema } from "typebox";
 import { colorShorthand, contentColor } from "./content-format.ts";
-import { ADVERTISED_EDITS, COMMANDS, type Command, GetEditSchemaInput, ReadDeckInput, type Rect, toolDefinitions } from "./definitions.ts";
+import {
+  ADVERTISED_EDITS,
+  COMMANDS,
+  type Command,
+  GetEditSchemaInput,
+  GetExtensionsInput,
+  ProposeEditsInput,
+  ProposeExtensionInput,
+  ReadDeckInput,
+  type Rect,
+  toolDefinitions,
+} from "./definitions.ts";
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
 import { editHelp, editLookup, searchEditHelp } from "./edit-help.ts";
 import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts";
@@ -231,16 +242,6 @@ export interface ProposalTarget {
   followedFrom?: string;
 }
 
-const ProposeShape = Type.Object(
-  {
-    baseVersion: Type.Integer({ minimum: 0 }),
-    label: Type.String(),
-    proposalId: Type.Optional(Type.String()),
-    edits: Type.Array(Type.Unknown(), { minItems: 1 }),
-  },
-  { additionalProperties: false },
-);
-
 export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}): DeckTools {
   return buildDeckTools(editor, options, false).tools;
 }
@@ -369,15 +370,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       eastAsian: catalog.filter((font) => font.script === "eastAsian").map((font) => font.family),
     };
   };
-  // Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
-  const fail = (code: string, message: string, details: Record<string, unknown> = {}): ToolResult => ({
-    content: JSON.stringify({ error: message, ...details, code }),
-    isError: true,
-  });
-
-  function readDeck(input: unknown, prepared?: Proposal): ToolResult {
-    const invalid = check(ReadDeckInput, input);
-    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
+  function readDeck(input: Static<typeof ReadDeckInput>, prepared?: Proposal): ToolResult {
     remember();
     const {
       slideId,
@@ -390,18 +383,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       includePalette,
       includeModel,
       includeFonts,
-    } = input as {
-      includeModel?: boolean;
-      slideId?: string;
-      elementId?: string;
-      elementIds?: string[];
-      includeElements?: boolean;
-      includeFonts?: boolean;
-      proposalId?: string;
-      includePt?: boolean;
-      includeDesigns?: boolean;
-      includePalette?: boolean;
-    };
+    } = input;
     // 同時に送られた部分修正の後でも置き換え先を、承認の後でも承認した内容を読めるようにする。
     const target = requested === undefined ? undefined : proposalTarget(requested, prepared);
     if (target && "isError" in target) return target;
@@ -521,14 +503,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
   }
 
   function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, ToolResult, Operation[]> {
-    const invalid = check(ProposeShape, input);
-    if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-    const { baseVersion, label, edits, proposalId } = input as {
-      baseVersion: number;
-      label: string;
-      edits: unknown[];
-      proposalId?: string;
-    };
+    const parsed = parse(ProposeEditsInput, input);
+    if ("isError" in parsed) return parsed;
+    const { baseVersion, label, edits, proposalId } = parsed;
     const unrevisable = proposalId === undefined ? undefined : revisionError(proposalId, baseVersion);
     if (unrevisable) return unrevisable;
     let deck = snapshots.get(baseVersion) ?? (baseVersion === editor.version ? editor.deck : undefined);
@@ -666,8 +643,8 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     isCommand(edit) ? expand(deck, edit, options, editor.extensions, editor.validation) : [edit];
   function execute(name: string, input: unknown): ToolResult {
     if (name === "get_extensions") {
-      const invalid = check(Type.Object({}, { additionalProperties: false }), input ?? {});
-      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
+      const parsed = parse(GetExtensionsInput, input ?? {});
+      if ("isError" in parsed) return parsed;
       return ok({
         elements: editor.extensions.capabilities(),
         creatable: editor.extensions.creatable(),
@@ -676,19 +653,8 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       });
     }
     if (name === "propose_extension") {
-      const schema = Type.Object(
-        {
-          baseVersion: Type.Integer({ minimum: 0 }),
-          proposalId: Type.Optional(Type.String()),
-          command: Type.String(),
-          arguments: Type.Unknown(),
-          label: Type.String(),
-        },
-        { additionalProperties: false },
-      );
-      const invalid = check(schema, input);
-      if (invalid) return fail("invalid-input", "Invalid extension proposal input.", { diagnostics: invalid });
-      const value = input as { baseVersion: number; proposalId?: string; command: string; arguments: unknown; label: string };
+      const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
+      if ("isError" in value) return value;
       let deck = snapshots.get(value.baseVersion) ?? (value.baseVersion === editor.version ? editor.deck : undefined);
       // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
       if (value.proposalId !== undefined) {
@@ -715,11 +681,14 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         edits,
       });
     }
-    if (name === "read_deck") return readDeck(input ?? {});
+    if (name === "read_deck") {
+      const parsed = parse(ReadDeckInput, input ?? {});
+      return "isError" in parsed ? parsed : readDeck(parsed);
+    }
     if (name === "get_edit_schema") {
-      const invalid = check(GetEditSchemaInput, input ?? {});
-      if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-      const { type, extension, command, query } = (input ?? {}) as { type?: string; extension?: string; command?: string; query?: string };
+      const parsed = parse(GetEditSchemaInput, input ?? {});
+      if ("isError" in parsed) return parsed;
+      const { type, extension, command, query } = parsed;
       if (query !== undefined) {
         if (type !== undefined || extension !== undefined || command !== undefined || !query.trim())
           return fail("invalid-input", "Supply query alone and describe one task.");
@@ -824,13 +793,12 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     execute,
     async executeAsync(name, input, resolveLayout, resolveProposal) {
       if (name === "read_deck" && resolveProposal) {
-        const invalid = check(ReadDeckInput, input ?? {});
-        if (invalid) return fail("invalid-input", "Invalid input.", { diagnostics: invalid });
-        const requested = (input as { proposalId?: string } | undefined)?.proposalId;
-        const id = requested === undefined ? undefined : latestProposal(requested);
+        const parsed = parse(ReadDeckInput, input ?? {});
+        if ("isError" in parsed) return parsed;
+        const id = parsed.proposalId === undefined ? undefined : latestProposal(parsed.proposalId);
         if (id !== undefined) {
-          if (!proposals.has(id)) return readDeck(input);
-          return readDeck(input, await resolveProposal(id));
+          if (!proposals.has(id)) return readDeck(parsed);
+          return readDeck(parsed, await resolveProposal(id));
         }
       }
       if (name !== "propose_edits") return execute(name, input);
@@ -889,9 +857,20 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
   return { tools, prepare, beginAccept };
 }
 
-/** 入力がスキーマに合わなければ診断を返す。 */
+// Every error names a code, which agents and hosts branch on. See "An error includes" in skills/ptica/SKILL.md.
+function fail(code: string, message: string, details: Record<string, unknown> = {}): ToolResult {
+  return { content: JSON.stringify({ error: message, ...details, code }), isError: true };
+}
+
+/** The diagnostics of input that does not match the schema, or undefined when it matches. */
 function check(schema: TSchema, input: unknown, prefix: (string | number)[] = []): Diagnostic[] | undefined {
   return checkValue(schema, input) ? undefined : schemaErrors(schema, input, "invalid-input", prefix);
+}
+
+/** The input as the type of its schema, or an invalid-input error with the diagnostics that show what to fix. */
+function parse<T extends TSchema>(schema: T, input: unknown, message = "Invalid input."): Static<T> | ToolResult {
+  const diagnostics = check(schema, input);
+  return diagnostics ? fail("invalid-input", message, { diagnostics }) : (input as Static<T>);
 }
 
 function isCommand(edit: unknown): edit is Command {
