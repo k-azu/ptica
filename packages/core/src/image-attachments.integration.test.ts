@@ -1,7 +1,7 @@
 // 画像の一部に結び付けた囲みが、画像の移動・拡大縮小・切り抜きの変更に追従することを確かめる。
 import { describe, expect, it } from "vitest";
 import { applyOperation, locateElement } from "./apply.ts";
-import type { Deck, ShapeElement } from "./drawing-view.ts";
+import { type Deck, SCHEMA_VERSION, type ShapeElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createGroup, createImage, createShape, createSlide } from "./factory.ts";
 import { addStandardMaster } from "./masters.ts";
@@ -148,8 +148,7 @@ it("画像・囲みの移動、切り抜き、結び付けの付け外し、削�
   }
 });
 
-it("v7の文書は変えずにv8へ移し、v7に画像への結び付けを紛れ込ませない", async () => {
-  const { migrateDeck, SCHEMA_VERSION } = await import("./index.ts");
+it("v7の文書は変えずにv8へ移し、v7に画像への結び付けを紛れ込ませない", () => {
   const plain = { ...createEmptyDeck(), schemaVersion: 7 };
   expect(migrateDeck(plain)).toEqual({ ...plain, schemaVersion: SCHEMA_VERSION });
   const attached = { ...setup().deck, schemaVersion: 7 };

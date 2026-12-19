@@ -1,6 +1,5 @@
 // 独自要素の検証を、変わった要素だけに行うことを確かめる。編集のたびに全独自要素を検証し直さない。
-import Type from "typebox";
-import { expect, it } from "vitest";
+
 import {
   type CustomElement,
   createDeck,
@@ -10,7 +9,9 @@ import {
   customElements,
   Editor,
   ExtensionRegistry,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import Type from "typebox";
+import { expect, it } from "vitest";
 
 const card = (id: string, value: number): CustomElement => ({
   type: "custom",

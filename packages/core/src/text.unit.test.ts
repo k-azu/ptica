@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createParagraph,
   createTextBody,
@@ -11,7 +10,8 @@ import {
   styleAt,
   type TextBody,
   textLength,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 const plain = (body: TextBody) => body.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "↵")).join("")).join("¶");
 

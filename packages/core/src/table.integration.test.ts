@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   applyTablePreset,
   changeTableAxis,
@@ -32,7 +31,8 @@ import {
   tableCellFrame,
   tableToTsv,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 function setup(rows = 3, columns = 3) {
   const deck = createEmptyDeck();

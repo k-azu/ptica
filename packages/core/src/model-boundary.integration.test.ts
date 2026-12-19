@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,7 +11,8 @@ import {
   type GroupElement,
   validateDeck,
   validateOperations,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 it("グラフは登録した拡張が所有し、Coreの保存形式と操作に専用欄を持たない", () => {
   const frame = createFrame(0, 0, 1000, 1000);

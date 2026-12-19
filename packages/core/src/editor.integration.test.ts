@@ -1,4 +1,3 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   addConnector,
   addImage,
@@ -63,7 +62,8 @@ import {
   ungroupElements,
   validateDeck,
   visualBounds,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it, vi } from "vitest";
 import { setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
 
 function sampleDeck(): Deck {

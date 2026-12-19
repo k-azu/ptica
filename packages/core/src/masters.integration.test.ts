@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addSlide,
   addStandardMaster,
@@ -14,12 +13,14 @@ import {
   masterGraphics,
   masterPlaceholder,
   type Operation,
+  prepareMasterStyles,
   resetMasterLayout,
   setDefaultMasterLayout,
   setPlainText,
   upsertMasterLayout,
   upsertSlideMaster,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const run = (e: Editor, operations: Operation[]) => expect(e.transact({ operations })).toMatchObject({ ok: true });
 
@@ -307,8 +308,7 @@ it("親の入力枠を後から増やしても既存レイアウトに重複枠�
   expect(e.deck.masterLayouts!.map((l) => l.elements.length)).toEqual(counts);
 });
 
-it("既存の独立した書式枠を参照付きに整え、個別書式・配置を保持し繰り返しても変わらない", async () => {
-  const { prepareMasterStyles } = await import("./index.ts");
+it("既存の独立した書式枠を参照付きに整え、個別書式・配置を保持し繰り返しても変わらない", () => {
   const old = createDeck();
   old.masters![0]!.elements = [];
   for (const layout of old.masterLayouts!) for (const el of layout.elements) if (el.placeholder) delete el.placeholder.sourceId;

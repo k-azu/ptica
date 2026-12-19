@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -7,13 +6,15 @@ import {
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
   type Deck,
   Editor,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 // Collects TypeBox schema errors for many invalid documents.
 // It takes over a second in a full run, so give it room under concurrent load.
@@ -190,7 +191,6 @@ it("同時に初期化しても文書が混ざらない", async () => {
 });
 
 it("表も同期初期化と同じ正規化・検証を行い、導出操作を維持する", async () => {
-  const { createTable } = await import("./index.ts");
   const deck = createEmptyDeck();
   const table = createTable("table", createFrame(0, 0, 2000000, 1000000), 2, 2);
   table.cells[0]!.text = createTextBody([createParagraph([createTextRun("前"), createTextRun("後")])]);

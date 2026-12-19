@@ -1,5 +1,5 @@
 // Proposals that replace a whole list or change properties implicitly must not overwrite concurrent edits.
-import { describe, expect, it } from "vitest";
+
 import {
   createEmptyDeck,
   createFrame,
@@ -15,7 +15,8 @@ import {
   locateElement,
   type Operation,
   type SlideElement,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 const frame = (x = 0) => createFrame(x, 0, 100000, 100000);
 

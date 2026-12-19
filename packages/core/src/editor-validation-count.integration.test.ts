@@ -1,6 +1,6 @@
+import { createEmptyDeck, createFrame, createShape, createSlide, Editor, ExtensionRegistry } from "@ptica/core/app-api";
 import { expect, it } from "vitest";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
-import { createEmptyDeck, createFrame, createShape, createSlide, Editor, ExtensionRegistry } from "./index.ts";
 
 /** A model that counts whole-document schema checks. */
 function countingModel() {

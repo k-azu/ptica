@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +10,8 @@ import {
   inspectSlide,
   minimumTextHeight,
   type TEXT_VERTICAL_MODES,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 function setup(vertical: (typeof TEXT_VERTICAL_MODES)[number]) {
   const deck = createEmptyDeck();

@@ -1,5 +1,5 @@
+import { createEmptyDeck, type Deck, type Operation, rebase } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { createEmptyDeck, type Deck, type Operation, rebase } from "./index.ts";
 import { moved } from "./rebase/targets.ts";
 
 it("returns the proposal without reading the document when nothing was committed since its base version", () => {

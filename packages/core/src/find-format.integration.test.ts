@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   applyFormat,
   copyFormat,
@@ -19,7 +18,8 @@ import {
   type Operation,
   replaceMatches,
   type ShapeElement,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 const frame = createFrame(0, 0, 3000000, 1000000);
 const box = (id: string, ...paragraphs: Parameters<typeof createTextRun>[0][]) =>

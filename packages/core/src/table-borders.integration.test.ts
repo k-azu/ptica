@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -16,7 +15,8 @@ import {
   type TableRange,
   tableBorderSides,
   wholeTableRange,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const frame = createFrame(0, 0, 3000000, 1500000);
 function deckOf(table: TableElement): Deck {

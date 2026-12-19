@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +10,8 @@ import {
   imagePlacement,
   panImageCrop,
   resizeImage,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 function setup() {
   const deck = createEmptyDeck();

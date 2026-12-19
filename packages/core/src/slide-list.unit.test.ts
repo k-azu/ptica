@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   allSlidesHidden,
   canResetSlideLayouts,
@@ -9,7 +8,8 @@ import {
   type SlideSelection,
   slideMoveTargets,
   toggleSlidesHidden,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const order = ["a", "b", "c", "d"];
 const state = (selected: string[], anchor: string | undefined, active: number): SlideSelection => ({

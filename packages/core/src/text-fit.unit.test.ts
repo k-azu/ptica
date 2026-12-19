@@ -1,5 +1,5 @@
+import { createParagraph, createTextBody, createTextRun, createTextStyle, resolvedTextBody } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { createParagraph, createTextBody, createTextRun, createTextStyle, resolvedTextBody } from "./index.ts";
 
 it.each([
   [37281, 900],

@@ -1,5 +1,3 @@
-import Type from "typebox";
-import { describe, expect, it } from "vitest";
 import {
   type CustomElement,
   createDeck,
@@ -16,7 +14,9 @@ import {
   type Operation,
   type OperationOf,
   pasteElements,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import Type from "typebox";
+import { describe, expect, it } from "vitest";
 
 const schema = Type.Object({ value: Type.Number() }, { additionalProperties: false });
 const element = (): CustomElement => ({

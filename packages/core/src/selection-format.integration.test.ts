@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -35,7 +34,8 @@ import {
   textFormat,
   underlineFor,
   uniformCellBorders,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 const frame = createFrame(100, 200, 1000, 2000);
 const red: Fill = { kind: "solid", color: { kind: "rgb", value: "FF0000" } };

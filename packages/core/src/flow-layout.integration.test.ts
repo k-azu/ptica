@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -19,7 +18,8 @@ import {
   setPlainText,
   type TextMeasurer,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
 
 const measure: TextMeasurer = (body, width) => ({ width, height: points(body.paragraphs.length * 20) });
 function fixture(): Deck {

@@ -1,11 +1,6 @@
 // Randomized undo and redo over every operation type. Each type needs a generator here, so a new operation fails this
 // test until it joins the randomized checks (AGENTS.md: "Add new operations to the randomized undo and redo tests").
 import { isDeepStrictEqual } from "node:util";
-import Type from "typebox";
-import { describe, expect, it } from "vitest";
-import type { CustomElement, SlideElement, TableElement } from "./drawing-view.ts";
-import { isConnectionTarget } from "./element-traits.ts";
-import { ExtensionRegistry } from "./extensions.ts";
 import {
   addConnector,
   applyOperation,
@@ -25,7 +20,12 @@ import {
   locateElement,
   type Operation,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import Type from "typebox";
+import { describe, expect, it } from "vitest";
+import type { CustomElement, SlideElement, TableElement } from "./drawing-view.ts";
+import { isConnectionTarget } from "./element-traits.ts";
+import { ExtensionRegistry } from "./extensions.ts";
 import { OPERATIONS } from "./operations.ts";
 
 function rng(seed: number) {

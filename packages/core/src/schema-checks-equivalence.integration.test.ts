@@ -6,7 +6,7 @@ it("generated validators accept and reject the same inputs as their source schem
   const { default: Value } = await import("typebox/value");
   const { checkSchemas } = await import("./check-schemas.ts");
   const { schemaChecks } = await import("./schema-checks.generated.ts");
-  const { createDeck, createSlide, createTable, createFrame, createGroup } = await import("./index.ts");
+  const { createDeck, createSlide, createTable, createFrame, createGroup } = await import("@ptica/core/app-api");
   const deck = createDeck();
   deck.slides.push(createSlide("s", [createTable("t", createFrame(0, 0, 100000, 100000), 2, 2)]));
   const table = deck.slides[0]!.elements[0]!;

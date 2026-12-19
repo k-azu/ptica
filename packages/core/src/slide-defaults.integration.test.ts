@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addSlide,
   addStandardMaster,
@@ -10,7 +9,8 @@ import {
   setPlainText,
   upsertMasterLayout,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 it("新規文書は標準マスター・6レイアウト・既定を持ち、通常の原本追加と同じ構造になる", () => {
   const deck = createDeck(),

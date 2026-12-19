@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   applyFormat,
   copyFormat,
@@ -12,7 +11,8 @@ import {
   Editor,
   getTextBody,
   setTextStyle,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 it("大文字指定が異なる隣接ランを混ぜず、書式変更とUndoで元の文字列・書式を保つ", () => {
   const deck = createEmptyDeck();

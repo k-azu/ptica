@@ -1,4 +1,3 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   applyOperation,
   type ChangeEvent,
@@ -17,7 +16,8 @@ import {
   getTextBody,
   type Operation,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it, vi } from "vitest";
 import * as validation from "./validate.ts";
 
 vi.mock("./validate.ts", { spy: true });

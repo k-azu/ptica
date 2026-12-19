@@ -1,6 +1,6 @@
 // A host can pass objects that contain themselves. JSON cannot, so these come only from code. The checks report where the
 // cycle closes instead of overflowing the stack, and leave the editor as it was.
-import { describe, expect, it } from "vitest";
+
 import {
   addStandardMaster,
   createEmptyDeck,
@@ -17,7 +17,8 @@ import {
   validateDeck,
   validateOperations,
   validateTemplateSet,
-} from "./index.ts";
+} from "@ptica/core";
+import { describe, expect, it } from "vitest";
 
 const frame = createFrame(0, 0, 1000, 1000);
 const shape = (id: string) => createShape(id, "rect", frame);

@@ -1,5 +1,5 @@
+import { bulletNumbers, createParagraph, createTextRun } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { bulletNumbers, createParagraph, createTextRun } from "./index.ts";
 
 const para = (startAt = 3, level = 0, restart?: boolean) =>
   createParagraph([createTextRun("本文")], {

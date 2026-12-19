@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   applyOperation,
   createEmptyDeck,
@@ -12,7 +11,8 @@ import {
   resizeImage,
   resizeShape,
   snapResize,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 function fixture() {
   const deck = createEmptyDeck();

@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   applyTablePreset,
   createEmptyDeck,
@@ -10,7 +9,8 @@ import {
   Editor,
   insertTemplateSlide,
   pasteTableTsv,
-} from "./index.ts";
+} from "@ptica/core";
+import { expect, it } from "vitest";
 
 it("テンプレートの複製と表書式は内容を保ち、Undoで戻る", () => {
   const source = new Editor(createEmptyDeck());

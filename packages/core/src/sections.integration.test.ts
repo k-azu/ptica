@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addSection,
   createEmptyDeck,
@@ -10,7 +9,8 @@ import {
   removeSection,
   renameSection,
   validateDeck,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { expect, it } from "vitest";
 
 function setup() {
   const deck = createEmptyDeck();

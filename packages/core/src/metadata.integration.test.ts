@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   changeTableAxis,
   createEmptyDeck,
@@ -15,14 +14,17 @@ import {
   locateElement,
   type MetadataTarget,
   mergeTableCells,
+  migrateDeck,
   type Operation,
   resizeTableAxis,
+  resolveThemeReferences,
   setPlainText,
   splitTableCell,
   type TableElement,
   validateDeck,
   validateOperations,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 function setup() {
   const deck = createEmptyDeck();
@@ -217,8 +219,7 @@ it("削除・親グループ削除・行列構造・セクション置換との�
     }
 });
 
-it("テーマ解決と旧版の変換でもメタデータ内の予約語を解釈しない", async () => {
-  const { migrateDeck, resolveThemeReferences } = await import("./index.ts");
+it("テーマ解決と旧版の変換でもメタデータ内の予約語を解釈しない", () => {
   const deck = createEmptyDeck();
   deck.metadata = { app: { type: "custom", fallback: true, color: { kind: "theme", value: "accent1" } } };
   expect(migrateDeck({ ...deck, schemaVersion: 1 }).metadata).toEqual(deck.metadata);

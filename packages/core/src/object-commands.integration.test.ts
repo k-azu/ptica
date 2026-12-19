@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   addShape,
   addTextBox,
@@ -27,7 +26,8 @@ import {
   ungroupElements,
   validateDeck,
   visualBounds,
-} from "./index.ts";
+} from "@ptica/core/engine";
+import { expect, it } from "vitest";
 
 it("表・画像・グループの複製でIDだけを作り直し、アセットと結合を保つ", () => {
   const deck = createEmptyDeck();
@@ -115,8 +115,7 @@ it("表と入れ子のグループを比例拡大し、文字とUndo/Redoを保�
   expect(() => resizeGroup(editor.deck, "g", "se", NaN, 1)).toThrow();
 });
 
-it("回転・反転したグループでも固定した対角と子の比率を保つ", async () => {
-  const { createShape, visualBounds } = await import("./index.ts");
+it("回転・反転したグループでも固定した対角と子の比率を保つ", () => {
   const d = createEmptyDeck();
   const group = createGroup("g", [createShape("s", "rect", createFrame(1000000, 1000000, 2000000, 1000000))]);
   group.frame.rot = 5400000;

@@ -1,7 +1,7 @@
 // What accepting a proposal and replaying history promise. A proposal is prepared once: accepting it at the version it
 // was prepared at commits the previewed document, and undo and redo return to documents that the editor already
 // accepted, so the policies that checked each step are not applied again to the flattened history entry.
-import { describe, expect, it } from "vitest";
+
 import {
   createDeck,
   createFrame,
@@ -14,7 +14,8 @@ import {
   ExtensionRegistry,
   type GroupElement,
   type Operation,
-} from "./index.ts";
+} from "@ptica/core/app-api";
+import { describe, expect, it } from "vitest";
 
 const groups = ["test:a", "test:b"].map((id) => ({ id, version: 1, validate: () => [] }));
 const binding = (extension: string) => ({ extension, dataVersion: 1, data: {}, elements: { item: "child" } });

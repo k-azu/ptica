@@ -1,8 +1,8 @@
 import * as basic from "@ptica/core";
+import { type Fill, type Operation, createShape as officeShape } from "@ptica/core/engine";
 import storedSchema from "@ptica/core/schema/deck.v9.schema.json" with { type: "json" };
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, it } from "vitest";
-import { type Fill, type Operation, createShape as officeShape } from "./index.ts";
 
 // Compiles the published JSON Schemas with Ajv as an independent validator.
 // It takes over a second in a full run, so give it room under concurrent load.
