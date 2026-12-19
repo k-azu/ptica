@@ -6,7 +6,7 @@ import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
 import { testApi } from "./scenario-document.ts";
-import { editorFrame, until } from "./wait.ts";
+import { editorFrame, until, untilEqual } from "./wait.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
@@ -85,7 +85,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   await waitDirty(true);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VSCodeの破棄コマンドはCustomDocumentの非同期再読込を待たずに戻る。
-  await until(async () => (await read()).slide.notes === withImage.notes, "The revert reads the file again");
+  await untilEqual(async () => (await read()).slide.notes, withImage.notes, "The revert reads the file again");
   assert.deepEqual((await read()).slide, withImage);
   assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab!.isDirty, false);
   const created = (await bridgeRequest(root.fsPath, "/call", {

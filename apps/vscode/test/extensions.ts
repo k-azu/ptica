@@ -7,7 +7,7 @@ import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { editorFrame, findFrame, hasElement, sleep, until } from "./wait.ts";
+import { editorFrame, findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("ptica");
@@ -255,7 +255,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await body.dblclick();
     await frame.page().keyboard.press("Control+a");
     await frame.page().keyboard.insertText("人間の本文");
-    await until(async () => (await textValue("body")) === "人間の本文", "Text typed in a named slot reaches the document");
+    await untilEqual(() => textValue("body"), "人間の本文", "Text typed in a named slot reaches the document");
     await frame.page().keyboard.press("Escape");
     const titleProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,

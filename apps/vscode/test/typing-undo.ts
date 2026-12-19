@@ -13,7 +13,7 @@ import {
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
-import { findFrame, hasElement, sleep, until } from "./wait.ts";
+import { findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
 const ELEMENT = "typing-undo-text";
 
@@ -44,7 +44,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
     getTextBody(doc.deck, ELEMENT)
       .paragraphs.flatMap((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")))
       .join("");
-  const waitForText = (expected: string, message: string) => until(() => text() === expected, message);
+  const waitForText = (expected: string, message: string) => untilEqual(text, expected, message);
   const edit = async () => {
     if (await frame.locator('[contenteditable="true"]').count()) await keyboard.press("Escape");
     await frame.locator(`.pg-canvas [data-element-id="${ELEMENT}"]`).first().dblclick();

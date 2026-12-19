@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import type { Browser, Frame } from "playwright";
 
 /** How long `until` waits before it fails. Generous, since concurrent checks slow VS Code several times. */
@@ -12,6 +13,17 @@ export async function until(check: () => unknown, message: string): Promise<void
   const deadline = Date.now() + TIMEOUT_MS;
   while (!(await check())) {
     if (Date.now() >= deadline) assert.fail(message);
+    await sleep(INTERVAL_MS);
+  }
+}
+
+/** Wait until the read value deeply equals the expected one, and fail with both values when it does not in time. */
+export async function untilEqual<T>(read: () => T | PromiseLike<T>, expected: T, message: string): Promise<void> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  for (;;) {
+    const actual = await read();
+    if (isDeepStrictEqual(actual, expected)) return;
+    if (Date.now() >= deadline) assert.deepStrictEqual(actual, expected, message);
     await sleep(INTERVAL_MS);
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as vscode from "vscode";
 import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
-import { sleep, until } from "./wait.ts";
+import { sleep, until, untilEqual } from "./wait.ts";
 
 /**
  * VS Code decides from its own undo stack whether a document has unsaved edits. It keeps the position of its save point
@@ -65,7 +65,7 @@ export async function checkSavePoint(root: vscode.Uri): Promise<void> {
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VS Code shows the document as saved before the extension has read the file.
-  await until(() => notes() === "B", "The revert reads the file");
+  await untilEqual(notes, "B", "The revert reads the file");
   await settle();
   assert.equal(doc.isDirty, false);
   assert.equal(tab()?.isDirty, false, "VS Code shows a reverted document as saved");

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { isDeepStrictEqual } from "node:util";
 import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import {
@@ -19,7 +18,7 @@ import type { Browser } from "playwright";
 import { PNG } from "pngjs";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
-import { editorFrame, until } from "./wait.ts";
+import { editorFrame, until, untilEqual } from "./wait.ts";
 
 /** 0.5pt幅の歯を持つ図形。200%なら1画素幅の縦線が8本見える。 */
 function zoomSample() {
@@ -110,7 +109,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
   assert.equal(connectorPathPoints(await shape())[1]!.x, 3200000, "入れ子グループ内の辺へ吸着する");
   assert.deepEqual(lineEndpoints(await shape()), lineEndpoints(c));
   await vscode.commands.executeCommand("undo");
-  await until(async () => isDeepStrictEqual(await shape(), c), "Native undo returns to the shape before it snapped");
+  await untilEqual(shape, c, "Native undo returns to the shape before it snapped");
   await drag(delta, 0, false, true);
   assert.ok(connectorPathPoints(await shape())[1]!.x > 3200000 + (2 * deck.slideSize.cx) / canvas.width, "Altで吸着を解除できる");
   await drag(0, 45, false, true);
@@ -124,9 +123,9 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
   assert.deepEqual(lineEndpoints(added), lineEndpoints(c));
   assert.deepEqual(added.connections, c.connections);
   await vscode.commands.executeCommand("undo");
-  await until(async () => isDeepStrictEqual(await shape(), turned), "Native undo removes the added detour");
+  await untilEqual(shape, turned, "Native undo removes the added detour");
   await vscode.commands.executeCommand("redo");
-  await until(async () => isDeepStrictEqual(await shape(), added), "Native redo restores the detour");
+  await untilEqual(shape, added, "Native redo restores the detour");
   // 標準調整点のないL字でも、辺の中点を引くだけで迂回を追加できる。
   const elbow = async () => (await read()).slide.elements.find((el) => el.id === "elbow") as ShapeElement;
   const original = await elbow();
@@ -143,15 +142,15 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
   const detour = await elbow();
   assert.deepEqual(lineEndpoints(detour), lineEndpoints(original));
   await edge.dblclick();
-  await until(async () => isDeepStrictEqual(await elbow(), original), "A double-click returns to the original elbow");
+  await untilEqual(elbow, original, "A double-click returns to the original elbow");
   await vscode.commands.executeCommand("undo");
-  await until(async () => isDeepStrictEqual(await elbow(), detour), "Undoing the reset restores the detour");
+  await untilEqual(elbow, detour, "Undoing the reset restores the detour");
   await vscode.commands.executeCommand("workbench.action.files.save");
   const disk = async (): Promise<Deck> => {
     const bytes = await vscode.workspace.fs.readFile(uri);
     return loadDocument(bytes).deck;
   };
-  await until(async () => isDeepStrictEqual((await disk()).slides[0]!.elements[0], added), "The detour saves to the file");
+  await untilEqual(async () => (await disk()).slides[0]!.elements[0], added, "The detour saves to the file");
   await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   await open();
   await editorFrame(browser, "コネクタ検証");

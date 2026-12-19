@@ -5,7 +5,7 @@ import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/e
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
-import { sleep, until } from "./wait.ts";
+import { sleep, until, untilEqual } from "./wait.ts";
 
 /**
  * VS Code opens a renamed document again from its file, without its undo stack and its unsaved edits. So a rename of a
@@ -106,7 +106,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
   await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
   await vscode.commands.executeCommand("workbench.action.files.revert");
-  await until(() => notes(carried) === "Changed on disk", "The revert reads the change on disk");
+  await untilEqual(() => notes(carried), "Changed on disk", "The revert reads the change on disk");
   await settle();
   assert.equal(carried.isDirty, false);
   assert.equal(tabDirty(conflict), false);
@@ -143,7 +143,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(tabDirty(later), false);
     await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
     await vscode.commands.executeCommand("workbench.action.files.revert");
-    await until(() => notes(carried) === "Changed on disk again", "The revert reads the second change on disk");
+    await untilEqual(() => notes(carried), "Changed on disk again", "The revert reads the second change on disk");
     await settle();
     assert.equal(tabDirty(conflict), false);
   }

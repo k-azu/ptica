@@ -40,7 +40,7 @@ import { checkReviewFocus } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { editorFrame, sleep, until } from "./wait.ts";
+import { editorFrame, sleep, until, untilEqual } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -146,7 +146,7 @@ async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promi
   await element.click();
   await probe("after-text-copy");
   await vscode.commands.executeCommand("undo");
-  await until(() => doc.getText() === original, "Undo returns to the document before the clipboard checks after startup");
+  await untilEqual(() => doc.getText(), original, "Undo returns to the document before the clipboard checks after startup");
   await frame.evaluate(() => (window as unknown as { stopClipboardProbe: () => void }).stopClipboardProbe());
   console.log("VSCode実機: 起動直後・DOM範囲の作成と消去・文字編集後・文字コピー後の5条件で要素のコピペが合格");
 }
@@ -177,7 +177,7 @@ async function checkPasteStyle(frame: Frame, doc: ScenarioDocument): Promise<voi
   await keyboard.press("ControlOrMeta+a");
   await keyboard.press("ControlOrMeta+c");
   const clipboardText = async () => (await vscode.env.clipboard.readText()).replaceAll("\u200b", "");
-  await until(async () => (await clipboardText()) === source.text, "The copied text reaches the clipboard");
+  await untilEqual(clipboardText, source.text, "The copied text reaches the clipboard");
   await keyboard.press("Escape");
 
   for (const mode of ["文字の貼り付け", "貼り付け先の書式", "図形の書式"] as const) {
@@ -232,7 +232,7 @@ async function checkSlideClipboard(frame: Frame, doc: ScenarioDocument, viaHost:
   const initialCount = slides().length;
   const thumb = (id: string) => frame.locator(`.pg-thumb[data-slide-id="${id}"]`);
   const waitCount = (count: number) =>
-    until(() => slides().length === count, `The document has ${count} slides after a clipboard operation on thumbnails`);
+    untilEqual(() => slides().length, count, `The document has ${count} slides after a clipboard operation on thumbnails`);
   const clipboard = async (key: "c" | "x" | "v") => {
     if (viaHost) await vscode.commands.executeCommand(`editor.action.clipboard${{ c: "Copy", x: "Cut", v: "Paste" }[key]}Action`);
     else await frame.page().keyboard.press(`ControlOrMeta+${key}`);
@@ -287,8 +287,7 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   const original = doc.getText();
   const count = () => parseDeck(doc.getText()).slides[0]!.elements.length;
   const initialCount = count();
-  const waitCount = (expected: number) =>
-    until(() => count() === expected, `The slide has ${expected} elements after a clipboard operation`);
+  const waitCount = (expected: number) => untilEqual(count, expected, `The slide has ${expected} elements after a clipboard operation`);
   await frame.getByRole("button", { name: "テキストを挿入", exact: true }).click();
   await frame.page().keyboard.insertText("コピー対象");
   await frame.page().keyboard.press("Escape");
@@ -297,7 +296,7 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await frame.locator(`.pg-canvas [data-element-id="${id}"]`).first().click();
   await vscode.env.clipboard.writeText("コピー前");
   await clipboard("c");
-  await until(async () => (await vscode.env.clipboard.readText()) === "コピー対象", "Other applications get readable text");
+  await untilEqual(() => vscode.env.clipboard.readText(), "コピー対象", "Other applications get readable text");
   await clipboard("v");
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
@@ -626,7 +625,7 @@ export async function run(): Promise<void> {
         await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
       await frame.getByLabel("発表者ノート本文").fill(`禁則設定: ${String(strict)}`);
-      await until(() => parseDeck(doc.getText()).slides[0]!.notes === `禁則設定: ${String(strict)}`, "Typed notes reach the document");
+      await untilEqual(() => parseDeck(doc.getText()).slides[0]!.notes, `禁則設定: ${String(strict)}`, "Typed notes reach the document");
       assert.ok(await doc.save());
       const saved = loadDocument(await vscode.workspace.fs.readFile(uri)).deck;
       assert.equal(saved.strictFirstAndLastChars, strict);
@@ -649,7 +648,7 @@ export async function run(): Promise<void> {
     const beforeEnter = doc.getText();
     await frame.locator(".pg-thumb").first().click();
     await frame.page().keyboard.press("Enter");
-    await until(() => parseDeck(doc.getText()).slides.length === 2, "Enter on a thumbnail adds a slide to the document");
+    await untilEqual(() => parseDeck(doc.getText()).slides.length, 2, "Enter on a thumbnail adds a slide to the document");
     const enterSlides = parseDeck(doc.getText()).slides;
     assert.equal(enterSlides.length, 2, "サムネイルのEnterで追加した1枚をホストへ同期する");
     assert.equal(enterSlides[1]!.masterLayoutId, enterSlides[0]!.masterLayoutId);
@@ -812,7 +811,7 @@ export async function run(): Promise<void> {
     await slideImport.getByLabel("1枚目を選択", { exact: true }).check();
     assert.equal(doc.getText(), uiBefore, "追加元の読み込み・選択は文書を書き換えない");
     await slideImport.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();
-    await until(() => parseDeck(doc.getText()).slides.length === 2, "A slide added from another document reaches the host");
+    await untilEqual(() => parseDeck(doc.getText()).slides.length, 2, "A slide added from another document reaches the host");
     const withLayout = doc.getText();
     await vscode.commands.executeCommand("undo");
     await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
@@ -1367,7 +1366,7 @@ export async function run(): Promise<void> {
         reused: table === document.querySelector('.pg-canvas [data-element-id="dense-table"]'),
       };
     });
-    await until(() => parseDeck(doc.getText()).slides.at(-1)?.id === "slide-1", "Moving the first slide to the end reaches the document");
+    await untilEqual(() => parseDeck(doc.getText()).slides.at(-1)?.id, "slide-1", "Moving the first slide to the end reaches the document");
     assert.equal(moveTime.reused, true);
     timeBudget("40枚の並べ替えの表示処理", moveTime.layout, 100);
     console.log(`VSCode実機: 40枚の並べ替え ${JSON.stringify(moveTime)} ホスト反映 ${Math.round(performance.now() - moveStarted)} ms`);
@@ -1387,7 +1386,7 @@ export async function run(): Promise<void> {
         document.querySelector(".pg-canvas")!.getBoundingClientRect();
         return performance.now() - start;
       }, label);
-      await until(() => parseDeck(doc.getText()).slides.length === expectedCount, `${label} reaches the document`);
+      await untilEqual(() => parseDeck(doc.getText()).slides.length, expectedCount, `${label} reaches the document`);
       timeBudget(`40枚で${label}の表示処理`, layout, 100);
       console.log(`VSCode実機: ${label} 表示 ${Math.round(layout)} ms / ホスト反映 ${Math.round(performance.now() - started)} ms`);
     }
@@ -1639,11 +1638,11 @@ export async function run(): Promise<void> {
     const fromDisk = parseDeck(valid);
     fromDisk.slides[0]!.notes = "Changed on disk";
     await vscode.workspace.fs.writeFile(uri, saveDocument(fromDisk, loadDocument(disk).images));
-    await until(() => parseDeck(doc.getText()).slides[0]!.notes === "Changed on disk", "A change on disk reaches the document");
+    await untilEqual(() => parseDeck(doc.getText()).slides[0]!.notes, "Changed on disk", "A change on disk reaches the document");
     assert.deepEqual(parseDeck(doc.getText()), fromDisk, "A change on disk appears while the document has no unsaved edits");
     assert.equal(doc.isDirty, false);
     await vscode.workspace.fs.writeFile(uri, disk);
-    await until(() => doc.getText() === valid, "The restored file reaches the document");
+    await untilEqual(() => doc.getText(), valid, "The restored file reaches the document");
     // Notes typed just before a change on disk reach the document first and stay unsaved. Undo back to the saved version
     // then reads the change.
     const view = await editorFrame(browser, "presentation");
@@ -1672,7 +1671,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(parseDeck(doc.getText()), afterTyping, "Undo back to the saved version reads the change on disk");
     assert.equal(doc.isDirty, false);
     await vscode.workspace.fs.writeFile(uri, disk);
-    await until(() => doc.getText() === valid, "The restored file reaches the document");
+    await untilEqual(() => doc.getText(), valid, "The restored file reaches the document");
     const fresh = await tool("read_deck");
     const installedSkill = await readFile(join(root.fsPath, agentSkill), "utf8");
     const chartExample = [...installedSkill.matchAll(/^```json\r?\n([\s\S]*?)\r?\n```$/gm)]
