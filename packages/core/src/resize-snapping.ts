@@ -1,6 +1,6 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Deck, Frame } from "./drawing-view.ts";
-import { visualBounds } from "./geometry.ts";
+import { frameVectorToParent, parentVectorToFrame, visualBounds } from "./geometry.ts";
 import { resizeImage } from "./image.ts";
 import { resizeShape } from "./object-commands.ts";
 import type { SnapGuide } from "./snapping.ts";
@@ -11,15 +11,8 @@ export type ResizeDirection = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 export function resizeHandlePoint(frame: Frame, direction: ResizeDirection): { x: number; y: number } {
   const sx = direction.includes("w") ? -1 : direction.includes("e") ? 1 : 0;
   const sy = direction.includes("n") ? -1 : direction.includes("s") ? 1 : 0;
-  const offset = toWorld(frame, (sx * frame.cx) / 2, (sy * frame.cy) / 2);
+  const offset = frameVectorToParent(frame, { x: (sx * frame.cx) / 2, y: (sy * frame.cy) / 2 });
   return { x: frame.x + frame.cx / 2 + offset.x, y: frame.y + frame.cy / 2 + offset.y };
-}
-
-function toWorld(f: Frame, x: number, y: number) {
-  const rad = (f.rot / 60000) * (Math.PI / 180);
-  const a = x * (f.flipH ? -1 : 1),
-    b = y * (f.flipV ? -1 : 1);
-  return { x: a * Math.cos(rad) - b * Math.sin(rad), y: a * Math.sin(rad) + b * Math.cos(rad) };
 }
 
 /** ローカル座標のリサイズ量を補正する。対向辺・対角と、画像・グループの縦横比を保つ。 */
@@ -74,7 +67,7 @@ export function snapResize(
     }
   } else {
     // 辺は法線上、比例拡縮は対角線上しか動けない。ガイドまでの実際の移動距離で候補を選ぶ。
-    const vector = toWorld(f, proportional ? sx * f.cx : sx, proportional ? sy * f.cy : sy);
+    const vector = frameVectorToParent(f, { x: proportional ? sx * f.cx : sx, y: proportional ? sy * f.cy : sy });
     const length = Math.hypot(vector.x, vector.y);
     let distance = Infinity;
     let chosen: SnapGuide | undefined;
@@ -93,9 +86,9 @@ export function snapResize(
     if (chosen) guides.push(chosen);
   }
   if (!guides.length) return { dx, dy, guides: [] };
-  const rad = (f.rot / 60000) * (Math.PI / 180);
-  const x = sx * (raw.cx - f.cx) + (correction.x * Math.cos(rad) + correction.y * Math.sin(rad)) * (f.flipH ? -1 : 1);
-  const y = sy * (raw.cy - f.cy) + (-correction.x * Math.sin(rad) + correction.y * Math.cos(rad)) * (f.flipV ? -1 : 1);
+  const local = parentVectorToFrame(f, correction);
+  const x = sx * (raw.cx - f.cx) + local.x;
+  const y = sy * (raw.cy - f.cy) + local.y;
   const final = resizeHandlePoint(resize(x, y), direction);
   // 最小寸法や整数丸めで届かなかった線は、吸着したと表示しない。
   const matched = guides.filter((g) => Math.abs(final[g.axis] - g.position) <= 1);

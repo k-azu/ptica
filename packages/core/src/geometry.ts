@@ -8,6 +8,62 @@ export interface Rect {
   cy: number;
 }
 
+/** A point or a vector, in EMU. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** An angle in 1/60000 degree, in radians. */
+export function angleRadians(rot: number): number {
+  return (rot / 60000) * (Math.PI / 180);
+}
+
+/** Brings an angle in 1/60000 degree into [0, 21600000). */
+export function normalizeAngle(rot: number): number {
+  return ((rot % 21600000) + 21600000) % 21600000;
+}
+
+/** Turns a vector along a frame's own axes into its parent's axes. The frame flips first, then rotates clockwise. */
+export function frameVectorToParent(f: Pick<Frame, "rot" | "flipH" | "flipV">, v: Point): Point {
+  const rad = angleRadians(f.rot),
+    x = v.x * (f.flipH ? -1 : 1),
+    y = v.y * (f.flipV ? -1 : 1);
+  return { x: x * Math.cos(rad) - y * Math.sin(rad), y: x * Math.sin(rad) + y * Math.cos(rad) };
+}
+
+/** Turns a vector along a frame's parent's axes into the frame's own axes, undoing frameVectorToParent. */
+export function parentVectorToFrame(f: Pick<Frame, "rot" | "flipH" | "flipV">, v: Point): Point {
+  const rad = angleRadians(f.rot);
+  return {
+    x: (v.x * Math.cos(rad) + v.y * Math.sin(rad)) * (f.flipH ? -1 : 1),
+    y: (-v.x * Math.sin(rad) + v.y * Math.cos(rad)) * (f.flipV ? -1 : 1),
+  };
+}
+
+/**
+ * Maps a point in a frame's local coordinates to its parent's. Local coordinates start at the frame's top-left corner,
+ * before the frame flips and rotates about its center.
+ */
+export function framePointToParent(f: Frame, p: Point): Point {
+  const rad = angleRadians(f.rot),
+    x = (p.x - f.cx / 2) * (f.flipH ? -1 : 1),
+    y = (p.y - f.cy / 2) * (f.flipV ? -1 : 1);
+  return { x: f.x + f.cx / 2 + x * Math.cos(rad) - y * Math.sin(rad), y: f.y + f.cy / 2 + x * Math.sin(rad) + y * Math.cos(rad) };
+}
+
+/** Maps a point in a frame's parent's coordinates to the frame's local coordinates, undoing framePointToParent. */
+export function parentPointToFrame(f: Frame, p: Point): Point {
+  const v = parentVectorToFrame(f, { x: p.x - f.x - f.cx / 2, y: p.y - f.y - f.cy / 2 });
+  return { x: f.cx / 2 + v.x, y: f.cy / 2 + v.y };
+}
+
+/** Places a rectangle given in a frame's local coordinates in the parent, flipped and rotated like the frame. */
+export function localRectFrame(f: Frame, r: Rect): Frame {
+  const center = framePointToParent(f, { x: r.x + r.cx / 2, y: r.y + r.cy / 2 });
+  return { ...f, x: Math.round(center.x - r.cx / 2), y: Math.round(center.y - r.cy / 2), cx: r.cx, cy: r.cy };
+}
+
 /** 回転・反転を適用する前の矩形（frame の位置と大きさ）。要素はこの矩形の中心を軸に回転する。 */
 export function localBounds(el: SlideElement): Rect {
   return { x: el.frame.x, y: el.frame.y, cx: el.frame.cx, cy: el.frame.cy };
@@ -34,33 +90,19 @@ export function groupFrame(el: Extract<SlideElement, { type: "group" }>): Frame 
   return el.frame;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
 function visualPoints(el: SlideElement): Point[] {
   const f = el.frame;
-  // 途中で外接矩形にすると、入れ子の回転ごとに空白まで広がるため、頂点のまま変換する。
-  const points =
+  // Transform the corners themselves. A bounding box at each level would grow by its empty space at every nested rotation.
+  const local =
     el.type === "group"
-      ? el.children.flatMap(visualPoints)
+      ? el.children.flatMap(visualPoints).map((p) => ({ x: p.x - f.x, y: p.y - f.y }))
       : [
-          { x: f.x, y: f.y },
-          { x: f.x + f.cx, y: f.y },
-          { x: f.x + f.cx, y: f.y + f.cy },
-          { x: f.x, y: f.y + f.cy },
+          { x: 0, y: 0 },
+          { x: f.cx, y: 0 },
+          { x: f.cx, y: f.cy },
+          { x: 0, y: f.cy },
         ];
-  const rad = (f.rot / 60000) * (Math.PI / 180);
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const centerX = f.x + f.cx / 2;
-  const centerY = f.y + f.cy / 2;
-  return points.map((p) => {
-    const dx = (p.x - centerX) * (f.flipH ? -1 : 1);
-    const dy = (p.y - centerY) * (f.flipV ? -1 : 1);
-    return { x: centerX + dx * cos - dy * sin, y: centerY + dx * sin + dy * cos };
-  });
+  return local.map((p) => framePointToParent(f, p));
 }
 
 function union(rects: Rect[]): Rect {

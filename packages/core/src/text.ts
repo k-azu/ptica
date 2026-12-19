@@ -42,13 +42,6 @@ export function resolvePosition(body: TextBody, pos: number): { index: number; o
   throw new TextRangeError(`Text offset exceeds the text length: ${pos}`);
 }
 
-/** 段落の先頭の位置。 */
-export function paragraphStart(body: TextBody, index: number): number {
-  let start = 0;
-  for (let i = 0; i < index; i++) start += paragraphLength(body.paragraphs[i]!) + 1;
-  return start;
-}
-
 function assertNotInsideSurrogate(p: Paragraph, offset: number): void {
   let start = 0;
   for (const inline of p.inlines) {

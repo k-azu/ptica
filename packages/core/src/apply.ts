@@ -8,16 +8,7 @@ import { mapFlowLayout } from "./flow-layout.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { isSnapshot } from "./snapshot.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
-import {
-  extractText,
-  formatText,
-  fragmentLength,
-  normalizeTextBody,
-  replaceText,
-  resolvePosition,
-  TextRangeError,
-  textLength,
-} from "./text.ts";
+import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText, TextRangeError } from "./text.ts";
 
 export class OperationError extends Error {
   readonly code: string;
@@ -662,17 +653,6 @@ function applyTextOperation(deck: Deck, op: TextOperation, changes: Changes): Ap
     inverse,
     changes,
   };
-}
-
-/** テキストの位置が有効かを確かめる（コマンドの組み立て用）。 */
-export function isValidTextPosition(body: TextBody, pos: number): boolean {
-  if (pos > textLength(body)) return false;
-  try {
-    resolvePosition(body, pos);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** 図形・表セル・独自要素の名前付き本文を取得する。セルと本文領域は安定したIDで指定する。 */

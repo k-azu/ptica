@@ -1,6 +1,7 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Frame, ImageAsset, ImageElement } from "./drawing-view.ts";
+import { localRectFrame } from "./geometry.ts";
 
 /** 縦横比を保ち、全体を枠内に収めるか、中央で切り取って枠を埋める。 */
 export function imagePlacement(
@@ -53,20 +54,6 @@ export function fitImage(deck: Deck, id: string, mode: "contain" | "cover"): Ope
   return [{ type: "setElementProps", elementId: id, props: imagePlacement(image.frame, asset, mode) }];
 }
 
-/** 枠と切り取り範囲の相対位置を回転・反転に合わせて更新する。 */
-function shiftedFrame(frame: Frame, x: number, y: number, cx: number, cy: number): Frame {
-  const dx = (x + (cx - frame.cx) / 2) * (frame.flipH ? -1 : 1);
-  const dy = (y + (cy - frame.cy) / 2) * (frame.flipV ? -1 : 1);
-  const rad = ((frame.rot / 60000) * Math.PI) / 180;
-  return {
-    ...frame,
-    x: Math.round(frame.x + frame.cx / 2 + dx * Math.cos(rad) - dy * Math.sin(rad) - cx / 2),
-    y: Math.round(frame.y + frame.cy / 2 + dx * Math.sin(rad) + dy * Math.cos(rad) - cy / 2),
-    cx,
-    cy,
-  };
-}
-
 /** ローカル座標での角の移動量（EMU）。対角を固定し、縦横比を保つ。 */
 export function resizeImage(
   image: Pick<ImageElement, "id" | "frame">,
@@ -84,7 +71,7 @@ export function resizeImage(
     {
       type: "setElementProps",
       elementId: image.id,
-      props: { frame: shiftedFrame(f, sx < 0 ? f.cx - cx : 0, sy < 0 ? f.cy - cy : 0, cx, cy) },
+      props: { frame: localRectFrame(f, { x: sx < 0 ? f.cx - cx : 0, y: sy < 0 ? f.cy - cy : 0, cx, cy }) },
     },
   ];
 }
@@ -115,7 +102,12 @@ export function cropImageEdge(image: ImageElement, edge: keyof ImageElement["cro
       elementId: image.id,
       props: {
         crop,
-        frame: shiftedFrame(f, horizontal ? start : 0, horizontal ? 0 : start, horizontal ? extent : f.cx, horizontal ? f.cy : extent),
+        frame: localRectFrame(f, {
+          x: horizontal ? start : 0,
+          y: horizontal ? 0 : start,
+          cx: horizontal ? extent : f.cx,
+          cy: horizontal ? f.cy : extent,
+        }),
       },
     },
   ];

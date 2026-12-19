@@ -22,6 +22,7 @@ import type {
   Theme,
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
+import { normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
@@ -151,21 +152,6 @@ export function withSolidAlpha<T extends Fill | Line | TableBorder>(paint: T, al
   return paint.kind === "solid" ? { ...paint, color: applyColorEdit(paint.color, { kind: "alpha", alpha }) } : paint;
 }
 
-/** 選択の単色の塗りの不透明度だけを変える。色は要素ごとに保ち、単色でない塗りは変えない。 */
-export function setSelectionFillAlpha(deck: Deck, ids: readonly string[], alpha: number): Operation[] {
-  return setSelectionFillEdit(deck, ids, { kind: "alpha", alpha });
-}
-
-/** 選択の線の不透明度だけを変える。色・太さ・線種は要素ごとに保ち、線がなければ変えない。 */
-export function setSelectionLineAlpha(deck: Deck, ids: readonly string[], alpha: number): Operation[] {
-  return setSelectionLineEdit(deck, ids, { kind: "alpha", alpha });
-}
-
-/** 選択の塗りを同じ色の単色にする。すでに単色の要素は、それぞれの不透明度を保つ。 */
-export function setSelectionFillColor(deck: Deck, ids: readonly string[], color: Color): Operation[] {
-  return setSelectionFillEdit(deck, ids, { kind: "color", color });
-}
-
 /** 変更した項目だけを選択の線に重ねる。指定しなかった項目と不透明度は要素ごとに保ち、線がなければ既定の線を付ける。 */
 export function setSelectionLinePatch(deck: Deck, ids: readonly string[], patch: LinePatch): Operation[] {
   return selected(deck, ids)
@@ -175,11 +161,6 @@ export function setSelectionLinePatch(deck: Deck, ids: readonly string[], patch:
       const line = color ? applyLineEdit(el.line, { kind: "color", color }) : el.line;
       return setProps([el], { line: patchLine(line, rest) });
     });
-}
-
-/** セルの四辺の罫線の不透明度だけを変える。辺ごとの色・太さは保つ。 */
-export function cellBordersWithAlpha(borders: TableCell["borders"], alpha: number): TableCell["borders"] {
-  return patchCellBorders(borders, { paint: { kind: "alpha", alpha } });
 }
 
 /** セル罫線の部分変更。省略した項目は辺ごとに保つ。 */
@@ -303,7 +284,7 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   const el = locateElement(deck, id)?.element;
   if (!el) throw new OperationError("not-found", `Element not found: ${id}`);
   const frame = { ...el.frame, ...patch };
-  if (patch.rot !== undefined) frame.rot = ((patch.rot % 21600000) + 21600000) % 21600000;
+  if (patch.rot !== undefined) frame.rot = normalizeAngle(patch.rot);
   if (el.type === "table") return resizeTable(deck, el.id, frame);
   if (el.type !== "group") return setProps([el], { frame });
   const moved = moveBy(deck, [el.id], frame.x - el.frame.x, frame.y - el.frame.y);
