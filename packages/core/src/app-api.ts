@@ -78,7 +78,7 @@ export {
 export * from "./migrate.ts";
 export * from "./object-commands.ts";
 export { pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
-export { PRESET_NAMES } from "./preset-geometry.ts";
+export { PRESET_NAMES, shapeTextRect } from "./preset-geometry.ts";
 export * from "./quality.ts";
 export type { Conflict } from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";

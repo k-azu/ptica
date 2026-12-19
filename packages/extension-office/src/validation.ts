@@ -1,7 +1,6 @@
-import { commonSchemaNames, createSchemaWriter, geometryOutline, isLineGeometry } from "@ptica/core/engine";
 import * as Core from "@ptica/core/schema";
-import { type ModelValidation, makeCheckSchemas } from "@ptica/core/validation";
-import { geometryGuideValues } from "@ptica/drawingml/geometry";
+import { commonSchemaNames, createSchemaWriter, type ModelValidation, makeCheckSchemas } from "@ptica/core/validation";
+import { geometryGuideValues, geometryOutline, isLineGeometry } from "@ptica/drawingml/geometry";
 import * as S from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
 export const checkSchemas = makeCheckSchemas({ ...S, CustomElement: Core.CustomElement }, S.operations);

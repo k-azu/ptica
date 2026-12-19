@@ -759,6 +759,7 @@
     "setTextStyle",
     "setTheme",
     "shapeAdjustmentHandles",
+    "shapeTextRect",
     "slideMasterLayout",
     "slideTheme",
     "splitTableCell",
@@ -1301,7 +1302,16 @@
     "SetTextBodyProps",
     "SettableElementProps"
   ],
-  "@ptica/core/validation": ["ModelValidation", "checkSchemas", "checkValue", "coreValidation", "isJsonValue", "makeCheckSchemas"],
+  "@ptica/core/validation": [
+    "ModelValidation",
+    "checkSchemas",
+    "checkValue",
+    "commonSchemaNames",
+    "coreValidation",
+    "createSchemaWriter",
+    "isJsonValue",
+    "makeCheckSchemas"
+  ],
   "@ptica/core/drawing": [
     "Deck",
     "Fill",
@@ -1958,6 +1968,7 @@
     "setTextStyle",
     "setTheme",
     "shapeAdjustmentHandles",
+    "shapeTextRect",
     "slideMasterLayout",
     "slideTheme",
     "splitTableCell",

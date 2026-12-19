@@ -289,14 +289,3 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
   });
   return [...new Set(found)];
 }
-
-/**
- * The first-party extensions that still import internal entry points, one line per file as internalEntryImports reports
- * it. Extension authors outside the repository cannot use these entries, so each line is a gap in the extension entries.
- * Remove a line when its file stops importing the entry; a test fails while a line matches no import.
- */
-export const INTERNAL_ENTRY_EXCEPTIONS: readonly string[] = [
-  "packages/extension-office/src/validation.ts: imports the internal entry point @ptica/core/engine",
-  "packages/extension-smartart/src/smartart.ts: imports the internal entry point @ptica/core/engine",
-  "packages/extension-smartart/src/write-smartart.ts: imports the internal entry point @ptica/core/engine",
-];

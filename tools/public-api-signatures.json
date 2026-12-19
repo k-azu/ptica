@@ -875,6 +875,7 @@
     "export interface ShapeAdjustmentHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: ShapeAdjustment[] }",
     "export declare function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHandle[]",
     "export type ShapeElement = Omit<S.ShapeElement, \"fill\" | \"geometry\"> & { fill: Fill; geometry: PresetGeometry; customGeometry?: CustomGeometry }",
+    "export declare function shapeTextRect(shape: ShapeElement): PresetOutline[\"textRect\"]",
     "export type Slide = Surface<S.Slide>",
     "export type SlideElement = ShapeElement | ImageElement | TableElement | GroupElement | S.CustomElement",
     "export interface SlideIssue { code: \"outside-slide\" | \"text-overflow\" | \"text-line-overlap\" | \"image-distorted\"; elementId: string; cellId?: string; message: string; available?: TextExtent; required?: TextExtent; excess?: TextExtent; overflow?: { left: number; top: number; right: number; bottom: number }; withinInsets?: boolean; suggestions: { action: \"move\" | \"resize\" | \"resize-text\" | \"resize-cell\" | \"shorten-text\" | \"increase-line-spacing\"; message: string; dx?: number; dy?: number; width?: number; height?: number }[] }",
@@ -1028,7 +1029,9 @@
   "@ptica/core/validation": [
     "export declare const checkSchemas: { json: Type.TCyclic< { JsonValue: Type.TUnion<[Type.TNull, Type.TBoolean, Type.TNumber, Type.TString, TArray<Type.TRef<\"JsonValue\">>, Type.TRecord<\"^.*$\", Type.TRef<\"JsonValue\">>]> }, \"JsonValue\"> }",
     "export declare function checkValue(schema: TSchema, value: unknown): boolean",
+    "export declare const commonSchemaNames: Readonly<Record<string, TSchema>>",
     "export declare const coreValidation: ModelValidation",
+    "export declare function createSchemaWriter(shapes: Readonly<Record<string, TSchema>>, basicShapes?: Readonly<Record<string, string>>, extraProps?: readonly string[], aliases?: Readonly<Record<string, string>>): (schema: TSchema, options?: { id?: string; drawingProfile?: \"basic\" | \"office\" })=> Record<string, unknown>",
     "export declare function isJsonValue(value: unknown): value is Core.JsonValue",
     "export declare function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record<string, TSchema>>): Record<NamedSchema | string, TSchema>",
     "export interface ModelValidation { commandSchema?(schema: TSchema): TSchema; acceptsFocusArea?: boolean; checkShape?(shape: import(\"./drawing-view.ts\").ShapeElement, path: (string | number)[]): import(\"./validate.ts\").Diagnostic[]; schemas: Readonly<Record<string, TSchema>>; checks: Readonly<Record<string, (value: unknown)=> boolean>>; deck: TSchema; slide: TSchema }"
@@ -1680,6 +1683,7 @@
     "export interface ShapeAdjustmentHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: ShapeAdjustment[] }",
     "export declare function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHandle[]",
     "export declare const ShapeElement: TypeBox schema 7f60cd2bba15 export type ShapeElement = Static<typeof ShapeElement>",
+    "export declare function shapeTextRect(shape: ShapeElement): PresetOutline[\"textRect\"]",
     "export declare const Slide: TypeBox schema 88ea53d272cd export type Slide = Static<typeof Slide>",
     "export declare const SlideElement: TypeBox schema 0280946e9a12 export type SlideElement = Static<typeof SlideElement>",
     "export interface SlideIssue { code: \"outside-slide\" | \"text-overflow\" | \"text-line-overlap\" | \"image-distorted\"; elementId: string; cellId?: string; message: string; available?: TextExtent; required?: TextExtent; excess?: TextExtent; overflow?: { left: number; top: number; right: number; bottom: number }; withinInsets?: boolean; suggestions: { action: \"move\" | \"resize\" | \"resize-text\" | \"resize-cell\" | \"shorten-text\" | \"increase-line-spacing\"; message: string; dx?: number; dy?: number; width?: number; height?: number }[] }",
