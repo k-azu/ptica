@@ -1,5 +1,5 @@
 import type { CanvasDrawingContext } from "@ptica/canvas";
-import { createFreeform, type FreeformNode } from "@ptica/extension-office/model";
+import { createFreeform, type FreeformNode } from "./freeform.ts";
 
 export function drawFreeform(context: CanvasDrawingContext) {
   const drawing = new FreeformDrawing({

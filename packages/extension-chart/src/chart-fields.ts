@@ -1,4 +1,4 @@
-import { applyColorEdit, type Deck, resolveColor } from "@ptica/core/engine";
+import type { Deck } from "@ptica/core/app-api";
 import {
   AXIS_CHART_KINDS,
   type ChartData,
@@ -7,9 +7,8 @@ import {
   chartSeriesKind,
   chartSeriesLabels,
 } from "@ptica/drawingml/chart";
-import type { ChartElement } from "@ptica/extension-chart";
-import { colorEdit, enableColorAlpha } from "./color-picker.ts";
-import { detailsBlock, PropertyFields } from "./property-fields.ts";
+import { detailsBlock, PropertyFields } from "@ptica/editor-ui";
+import type { ChartElement } from "./model.ts";
 
 export const CHART_KIND_OPTIONS = [
   ["bar", "棒"],
@@ -79,14 +78,19 @@ function axisFields(
   grid: boolean | undefined,
 ) {
   fields.details(heading);
-  if (title) fields.input(`${prefix}Title`, "軸ラベル", axis?.title ?? "", "text");
-  fields.input(`${prefix}Hidden`, "軸を隠す", !!axis?.hidden, "checkbox");
-  if (grid !== undefined) fields.input(`${prefix}Grid`, "目盛り線", axis?.gridlines ?? grid, "checkbox");
+  // Every axis has the same fields. Their accessible names include the axis, so that the focus returns to the field of
+  // the same axis after the panel redraws. The section heading names the axis on the screen.
+  const name = (label: string) => `${heading}の${label}`;
+  const input = (key: string, label: string, value: string | number | boolean, type: string) =>
+    fields.input(`${prefix}${key}`, name(label), value, type, { caption: label });
+  if (title) input("Title", "軸ラベル", axis?.title ?? "", "text");
+  input("Hidden", "軸を隠す", !!axis?.hidden, "checkbox");
+  if (grid !== undefined) input("Grid", "目盛り線", axis?.gridlines ?? grid, "checkbox");
   if (scale) {
-    fields.input(`${prefix}Min`, "最小値", axis?.min ?? "", "number").step = "any";
-    fields.input(`${prefix}Max`, "最大値", axis?.max ?? "", "number").step = "any";
-    fields.input(`${prefix}Unit`, "目盛りの間隔", axis?.majorUnit ?? "", "number").step = "any";
-    fields.select(`${prefix}Format`, "表示形式", NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "");
+    input("Min", "最小値", axis?.min ?? "", "number").step = "any";
+    input("Max", "最大値", axis?.max ?? "", "number").step = "any";
+    input("Unit", "目盛りの間隔", axis?.majorUnit ?? "", "number").step = "any";
+    fields.select(`${prefix}Format`, name("表示形式"), NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "", { caption: "表示形式" });
   }
 }
 
@@ -167,7 +171,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     note.className = "pg-field-help";
     note.textContent = "番号は保存とPowerPointへの書き出しに使います。スタイル番号による外観はプレビューに反映されません。";
     styleBody.append(note);
-    fields.input("styleEnabled", "スタイル番号を指定", !!chart.style, "checkbox").closest("label")!.classList.add("pg-field-wide");
+    fields.input("styleEnabled", "スタイル番号を指定", !!chart.style, "checkbox", { wide: true });
     const settings = parent.ownerDocument.createElement("div");
     settings.className = "pg-details-body pg-details-group";
     settings.hidden = !chart.style;
@@ -177,10 +181,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
       legacy.min = "1";
       legacy.max = "48";
       legacy.step = "1";
-      fields
-        .input("styleModernEnabled", "拡張スタイルを使う", chart.style?.modern !== undefined, "checkbox")
-        .closest("label")!
-        .classList.add("pg-field-wide");
+      fields.input("styleModernEnabled", "拡張スタイルを使う", chart.style?.modern !== undefined, "checkbox", { wide: true });
       if (chart.style?.modern !== undefined) {
         const modern = fields.input("styleModern", "拡張番号 (101〜148)", chart.style.modern, "number");
         modern.min = "101";
@@ -209,10 +210,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
         ],
         chart.bubbleSizeRepresents ?? "area",
       );
-      fields
-        .input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox")
-        .closest("label")!
-        .classList.add("pg-field-wide");
+      fields.input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox", { wide: true });
     });
   }
   fields.within(detailsBlock(fields.parent, "データラベル"), () => {
@@ -221,10 +219,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
     fields.input("labelCategory", chart.kind === "scatter" || bubble ? "X値を表示" : "項目名を表示", !!labels?.category, "checkbox");
     if (bubble) fields.input("labelBubbleSize", "大きさを表示", !!labels?.bubbleSize, "checkbox");
     fields.input("labelSeriesName", "系列名を表示", !!labels?.seriesName, "checkbox");
-    fields
-      .input("labelLegendKey", "ラベルに凡例マーカーを表示", !!labels?.legendKey, "checkbox")
-      .closest("label")!
-      .classList.add("pg-field-wide");
+    fields.input("labelLegendKey", "ラベルに凡例マーカーを表示", !!labels?.legendKey, "checkbox", { wide: true });
     fields.input("labelSeparator", "ラベルの区切り", labels?.separator ?? ", ");
     if (circular) fields.input("labelPercent", "割合を表示", !!labels?.percent, "checkbox");
     if (labels) {
@@ -261,7 +256,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
           series.bubbleInvertIfNegative === undefined ? "auto" : String(series.bubbleInvertIfNegative),
         );
       }
-      enableColorAlpha(fields.input(`series${i}`, `${name}の色`, `#${resolveColor(series.color, deck.theme)}`, "color"), series.color);
+      fields.color(`series${i}`, `${name}の色`, series.color, deck.theme);
       if (axis) {
         fields.select(`seriesKind${i}`, `${name}の種類`, SERIES_KIND_OPTIONS, series.kind ?? "");
         fields.input(`secondary${i}`, `${name}を第2軸に表示`, !!series.secondaryAxis, "checkbox");
@@ -442,8 +437,8 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
         const value = fields.value(`bubbleInvert${i}`);
         s = value === "auto" ? rest : { ...rest, bubbleInvertIfNegative: value === "true" };
       }
-      const edit = colorEdit(event, fields.fields.get(`series${i}`) as HTMLInputElement);
-      if (edit && edit.kind !== "none") s = { ...s, color: applyColorEdit(s.color, edit) };
+      const color = fields.changedColor(`series${i}`, event, s.color);
+      if (color) s = { ...s, color };
       if (fields.dirty.has(`seriesKind${i}`)) {
         const { kind: _, ...rest } = s;
         const value = fields.value(`seriesKind${i}`);

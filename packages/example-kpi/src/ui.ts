@@ -4,34 +4,34 @@ import { KPI_ID, type KpiData } from "./index.ts";
 // 参考実装（StandardEditor）の書式パネルへの対応。編集は本体の example.kpi.update Command で行う。
 export const kpiUi: EditorUiExtension = {
   id: KPI_ID,
-  version: 1,
   label: "KPIカード",
-  properties(host, element, canvas) {
-    const data = element.data as KpiData;
-    // 書式パネルの他の節と同じ見た目にするため、共通の PropertyFields で節と欄を作る。
-    const fields = new PropertyFields(host, "KPI");
-    for (const [key, label] of [
-      ["title", "KPIの見出し"],
-      ["value", "KPIの値"],
-      ["unit", "KPIの単位"],
-      ["color", "KPIの色"],
-    ] as const) {
-      const input = fields.input(key, label, String(data[key]), key === "value" ? "number" : "text");
-      if (key === "title") input.closest("label")!.classList.add("pg-field-wide");
-      // An empty or non-numeric value fails validation, and fields.onChange then skips the change.
-      if (key === "value") input.required = true;
-    }
-    fields.onChange(() => {
-      canvas.executeCommand("example.kpi.update", {
-        elementId: element.id,
-        data: {
-          title: fields.value("title"),
-          value: fields.number("value"),
-          unit: fields.value("unit"),
-          color: fields.value("color").toUpperCase(),
-        },
+  customElement: {
+    version: 1,
+    properties(host, element, { canvas }) {
+      const data = element.data as KpiData;
+      // 書式パネルの他の節と同じ見た目にするため、共通の PropertyFields で節と欄を作る。
+      const fields = new PropertyFields(host, "KPI");
+      for (const [key, label] of [
+        ["title", "KPIの見出し"],
+        ["value", "KPIの値"],
+        ["unit", "KPIの単位"],
+        ["color", "KPIの色"],
+      ] as const) {
+        const input = fields.input(key, label, String(data[key]), key === "value" ? "number" : "text", { wide: key === "title" });
+        // An empty or non-numeric value fails validation, and fields.onChange then skips the change.
+        if (key === "value") input.required = true;
+      }
+      fields.onChange(() => {
+        canvas.executeCommand("example.kpi.update", {
+          elementId: element.id,
+          data: {
+            title: fields.value("title"),
+            value: fields.number("value"),
+            unit: fields.value("unit"),
+            color: fields.value("color").toUpperCase(),
+          },
+        });
       });
-    });
-    return undefined;
+    },
   },
 };

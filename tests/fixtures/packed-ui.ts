@@ -5,26 +5,22 @@ import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type CanvasState, createDocumentEditor, SlideCanvas } from "@ptica/canvas";
 import type { Deck } from "@ptica/core";
-import { StandardEditor } from "@ptica/editor-ui";
-import { officeUi } from "@ptica/editor-ui/office";
+import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { createBarChartRenderers } from "@ptica/extension-bar-chart/renderer";
 import { barChartUi } from "@ptica/extension-bar-chart/ui";
 import { createChartRenderers } from "@ptica/extension-chart/renderer";
-import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { chartEditorExtension } from "@ptica/extension-chart/ui";
+import { officeEditorExtension } from "@ptica/extension-office/ui";
+import { smartArtEditorExtension } from "@ptica/extension-smartart/ui";
 import { createVegaLiteRenderers } from "@ptica/extension-vega-lite/renderer";
 import { vegaLiteUi } from "@ptica/extension-vega-lite/ui";
 import { DragSession } from "@ptica/interaction";
 import { renderSlide } from "@ptica/renderer";
-import { createRenderSdk } from "@ptica/sdk/render";
 import { TextEditing } from "@ptica/text-editor";
 
 /** The standard editor with the Office extension, as the playground mounts it. */
 export function mountEditor(root: HTMLElement, deck: Deck): StandardEditor {
-  return new StandardEditor(root, {
-    deck,
-    sdk: createRenderSdk(officeRenderExtension),
-    uiExtensions: officeUi,
-  });
+  return new StandardEditor(root, { deck, sdk: createEditorSdk(officeEditorExtension) });
 }
 
 /** The canvas alone, for a host that brings its own panels. */
@@ -66,7 +62,8 @@ for (const value of [
 ])
   assert.equal(typeof value, "function");
 assert.ok(barChartUi && vegaLiteUi);
-assert.ok(officeUi.length > 0);
+// The Office bundle carries the UI of the chart and SmartArt bundles, and the SDK checks their elements without a page.
+assert.equal(createEditorSdk(officeEditorExtension).ui.length, chartEditorExtension.ui.length + smartArtEditorExtension.ui.length + 1);
 // A host links or bundles these style sheets through the package's exports.
 for (const sheet of ["@ptica/canvas/canvas.css", "@ptica/editor-ui/style.css"])
   assert.ok(statSync(fileURLToPath(import.meta.resolve(sheet))).size > 0, `${sheet} is empty`);

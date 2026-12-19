@@ -1,5 +1,5 @@
+import type { Deck, Fill } from "@ptica/core/app-api";
 import { applyColorEdit, type ColorEdit, resolveColor } from "@ptica/core/engine";
-import type { Deck, Fill } from "@ptica/extension-office/model";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { CENTER_FOCUS, convertFill, type FillKindChoice } from "./fill-kinds.ts";
 import { insertStop, moveStop, reverseStops, type StopEdit, stopCss, stopsCss, widestGapCenter } from "./gradient-stops.ts";
@@ -158,11 +158,11 @@ export function gradientFields(
   fields: PropertyFields,
   fill: Gradient,
   deck: Deck,
+  profile: "basic" | "office",
   apply?: ApplyFill,
   state: GradientStopState = { index: 0 },
   /** 指定すると、帯やボタンの変更を要素ごとに適用する。 */
   applyEdit?: ApplyGradient,
-  profile: "basic" | "office" = "office",
 ): (event?: Event) => Fill {
   const doc = fields.parent.ownerDocument;
   const theme = deck.theme;

@@ -1,4 +1,17 @@
 import {
+  type Color,
+  type Deck,
+  type Fill,
+  type Frame,
+  type Line,
+  lineEndpoints,
+  type Operation,
+  type ShapeElement,
+  type SlideElement,
+  setShapeAdjustments,
+  shapeAdjustmentHandles,
+} from "@ptica/core/app-api";
+import {
   applyFillEdit,
   applyLineEdit,
   frameCapabilities,
@@ -11,19 +24,6 @@ import {
   setSelectionFill,
   setSelectionLine,
 } from "@ptica/core/engine";
-import { lineEndpoints } from "@ptica/extension-office/app-api";
-import {
-  type Color,
-  type Deck,
-  type Fill,
-  type Frame,
-  type Line,
-  type Operation,
-  type ShapeElement,
-  type SlideElement,
-  setShapeAdjustments,
-  shapeAdjustmentHandles,
-} from "@ptica/extension-office/model";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import {
   convertFill,
@@ -78,8 +78,8 @@ export function fillFields(
   fill: Fill,
   deck: Deck,
   label: string,
+  drawingProfile: "basic" | "office",
   set?: {
-    drawingProfile?: "basic" | "office";
     apply: ApplyFill;
     initial: Fill;
     heading: string;
@@ -183,7 +183,7 @@ export function fillFields(
   if (fill.kind === "gradient" || fill.kind === "pattern") {
     const value =
       fill.kind === "gradient"
-        ? gradientFields(fields, fill, deck, set?.apply, set?.stop, set?.applyGradient, set?.drawingProfile)
+        ? gradientFields(fields, fill, deck, drawingProfile, set?.apply, set?.stop, set?.applyGradient)
         : patternFields(fields, fill, deck, (c) => rgb(c, deck));
     if (!set) fields.input("none", `${label}なし`, false, "checkbox");
     return (event) => (!set && fields.checked("none") ? { kind: "none" } : value(event));
@@ -284,18 +284,17 @@ export function styleProperties(
   parent: HTMLElement,
   deck: Deck,
   el: SlideElement,
+  drawingProfile: "basic" | "office",
   apply: (run: () => Operation[], label: string, mergeKey?: string) => void,
   stop?: GradientStopState,
   chooseFillImage?: (shape: ShapeElement) => void,
-  drawingProfile: "basic" | "office" = "office",
 ): void {
   if (el.type !== "shape" && el.type !== "image") return;
   const line = el.type === "shape" && isLineGeometry(el.geometry);
   if (el.type === "shape" && !line) {
     const fillSection = new PropertyFields(parent, "塗り");
-    const fill = fillFields(fillSection, el.fill, deck, "図形の塗り", {
+    const fill = fillFields(fillSection, el.fill, deck, "図形の塗り", drawingProfile, {
       heading: "塗り",
-      drawingProfile,
       initial: DEFAULT_SHAPE_FILL,
       ...(stop ? { stop } : {}),
       ...(chooseFillImage ? { chooseImage: () => chooseFillImage(el) } : {}),

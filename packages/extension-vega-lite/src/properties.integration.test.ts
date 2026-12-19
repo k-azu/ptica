@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { SlideCanvas } from "@ptica/canvas";
+import type { EditorUiContext } from "@ptica/editor-ui";
 import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateElement } from "@ptica/extension-office/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,6 +10,12 @@ import { vegaLiteProperties } from "./properties.ts";
 
 let canvas: SlideCanvas;
 let dispose: (() => void) | undefined;
+/** The editing context that StandardEditor gives the properties of a UI extension. */
+const uiOf = (canvas: SlideCanvas): EditorUiContext => ({
+  canvas,
+  edit: (run, label) => canvas.editStructure(() => canvas.editor.storeDrawingOperations(run()), { label }),
+  selectTab: () => {},
+});
 afterEach(() => {
   dispose?.();
   canvas?.dispose();
@@ -36,7 +43,7 @@ function setup(captureData: () => Promise<JsonValue> = async () => ({ spec: samp
     ]),
   });
   canvas.select([element.id]);
-  dispose = vegaLiteProperties(host, element, canvas, { chart: host, data: host });
+  dispose = vegaLiteProperties(host, element, uiOf(canvas), { chart: host, data: host });
   const button = (name: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === name)!;
   return {
     host,
@@ -144,7 +151,7 @@ it("builds the panel again without writing out an unchanged specification", () =
   const build = () => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = vegaLiteProperties(host, element, canvas, { chart: host, data: host });
+    const close = vegaLiteProperties(host, element, uiOf(canvas), { chart: host, data: host });
     close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
@@ -166,7 +173,7 @@ it("shows the current specification when it is not frozen all the way down or is
   const build = (spec: unknown) => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = vegaLiteProperties(host, { ...element, data: { spec } } as typeof element, canvas, { chart: host, data: host });
+    const close = vegaLiteProperties(host, { ...element, data: { spec } } as typeof element, uiOf(canvas), { chart: host, data: host });
     close?.();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };

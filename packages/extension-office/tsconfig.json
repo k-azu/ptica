@@ -31,6 +31,12 @@
     },
     {
       "path": "../sdk"
+    },
+    {
+      "path": "../editor-ui"
+    },
+    {
+      "path": "../canvas"
     }
   ]
 }

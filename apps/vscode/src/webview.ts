@@ -1,7 +1,6 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
-import { officeCanvasOptions } from "@ptica/extension-office/canvas";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import type { ProposalPreview } from "@ptica/host-tools";
 import { disposeRenderedSlide, renderSlide } from "@ptica/renderer";
@@ -47,7 +46,6 @@ const vscode = acquireVsCodeApi();
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
-const customRenderers = sdk.customRenderers;
 /** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
 function documentEditor(deck: StoredDeck): Editor {
   return createDocumentEditor(deck, {
@@ -287,9 +285,8 @@ function install(state: Snapshot): void {
     };
     if (document.body.dataset.layout === "canvas")
       ui = new SlideCanvas(root, {
-        ...officeCanvasOptions,
+        ...sdk.canvasOptions(),
         ...options,
-        customRenderers,
         drawStaticImagesAhead: true,
         editor: documentEditor(state.deck),
         images: receivedImages,

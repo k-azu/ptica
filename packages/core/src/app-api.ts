@@ -26,6 +26,7 @@ export {
   moveLineEnd,
   resetConnectorRoute,
 } from "./connectors.ts";
+export * from "./custom-geometry.ts";
 export * from "./deck.ts";
 export type { Operation } from "./drawing-operations.ts";
 export * from "./drawing-view.ts";
@@ -82,6 +83,7 @@ export * from "./quality.ts";
 export type { Conflict } from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
 export type { PaintEdit, TableBorderTarget, TextFormat } from "./selection-format.ts";
+export * from "./shape-adjustments.ts";
 export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";

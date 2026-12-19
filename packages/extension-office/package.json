@@ -15,7 +15,8 @@
     "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
     "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
     "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
-    "./canvas": "./src/canvas.ts"
+    "./canvas": "./src/canvas.ts",
+    "./ui": "./src/ui.ts"
   },
   "files": [
     "dist",
@@ -65,11 +66,29 @@
       "./canvas": {
         "types": "./dist/canvas.d.ts",
         "default": "./dist/canvas.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
       }
     }
   },
   "devDependencies": {
     "ajv": "8.20.0",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/editor-ui": {
+      "optional": true
+    },
+    "@ptica/canvas": {
+      "optional": true
+    }
   }
 }

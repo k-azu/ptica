@@ -7,7 +7,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./office": "./src/office-ui.ts",
     "./style.css": "./style.css"
   },
   "publishConfig": {
@@ -15,10 +14,6 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      },
-      "./office": {
-        "types": "./dist/office-ui.d.ts",
-        "default": "./dist/office-ui.js"
       },
       "./style.css": "./style.css"
     }
@@ -32,13 +27,12 @@
     "@ptica/renderer": "workspace:*",
     "@ptica/document": "workspace:*",
     "@ptica/canvas": "workspace:*",
-    "@ptica/drawingml": "workspace:*",
-    "@ptica/extension-chart": "workspace:*",
-    "@ptica/extension-smartart": "workspace:*",
-    "@ptica/extension-office": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },
   "devDependencies": {
-    "@ptica/llm-tools": "workspace:*"
+    "@ptica/llm-tools": "workspace:*",
+    "@ptica/extension-chart": "workspace:*",
+    "@ptica/extension-smartart": "workspace:*",
+    "@ptica/extension-office": "workspace:*"
   }
 }

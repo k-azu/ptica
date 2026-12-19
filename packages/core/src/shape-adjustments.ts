@@ -1,15 +1,11 @@
-import {
-  connectorBendAxis,
-  connectorLocalPoints,
-  connectorPathProps,
-  moveConnectorBend,
-  OperationError,
-  shapeAdjustmentValues,
-  shapeGeometry,
-} from "@ptica/core/engine";
 import { geometryGuideValues, presetDefinition } from "@ptica/drawingml/geometry";
+import { OperationError } from "./apply.ts";
+import { connectorBendAxis, connectorPathProps, moveConnectorBend } from "./connector-edit.ts";
+import { connectorLocalPoints } from "./connector-path.ts";
 import { customGeometryVertices, moveCustomGeometryVertex } from "./custom-geometry.ts";
-import type { Operation, ShapeElement } from "./schema.ts";
+import type { Operation } from "./drawing-operations.ts";
+import type { ShapeElement } from "./drawing-view.ts";
+import { shapeAdjustmentValues, shapeGeometry } from "./preset-geometry.ts";
 
 export interface ShapeAdjustment {
   name: string;

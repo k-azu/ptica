@@ -1,7 +1,8 @@
-import { createFrame, createShape, shapeAdjustmentValues } from "@ptica/core/engine";
 import { PRESET_NAMES } from "@ptica/drawingml";
 import { expect, it } from "vitest";
-import type { ShapeElement } from "./schema.ts";
+import type { ShapeElement } from "./drawing-view.ts";
+import { createFrame, createShape } from "./factory.ts";
+import { shapeAdjustmentValues } from "./preset-geometry.ts";
 import { moveShapeAdjustment, setShapeAdjustments, shapeAdjustmentHandles } from "./shape-adjustments.ts";
 
 const shape = (name: ShapeElement["geometry"]) => createShape("shape", name, createFrame(0, 0, 2000000, 1000000));

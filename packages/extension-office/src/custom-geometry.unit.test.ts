@@ -1,8 +1,7 @@
 import { createEmptyDeck, createFrame, createShape, createSlide, shapeOutline, shapeTextRect } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { validateDeck } from "./model.ts";
+import { shapeAdjustmentHandles, validateDeck } from "./model.ts";
 import type { CustomGeometry } from "./schema.ts";
-import { shapeAdjustmentHandles } from "./shape-adjustments.ts";
 
 const geometry: CustomGeometry = {
   adjustments: [["bend", "val 50"]],

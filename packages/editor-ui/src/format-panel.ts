@@ -1,6 +1,29 @@
 import { type CanvasMode, readImageFile, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import {
+  addConnector,
+  align,
+  distribute,
+  type Fill,
+  fitImage,
+  fitTableRows,
+  getTextBody,
+  groupElements,
+  type Line,
+  locateElement,
+  type Operation,
+  type PresetGeometry,
+  reorderElements,
+  type ShapeElement,
+  type Slide,
+  type SlideElement,
+  setParagraphStyle,
+  slideTheme,
+  type TableElement,
+  type TextBody,
+  ungroupElements,
+} from "@ptica/core/app-api";
+import {
   changeListLevel,
   isConnectionTarget,
   mixedTextKeys,
@@ -15,34 +38,12 @@ import {
   slideThemeOwner,
   themedDeck,
 } from "@ptica/core/engine";
-import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
-import {
-  addConnector,
-  align,
-  distribute,
-  type Fill,
-  fitImage,
-  fitTableRows,
-  groupElements,
-  type Line,
-  type Operation,
-  type PresetGeometry,
-  reorderElements,
-  type ShapeElement,
-  type Slide,
-  type SlideElement,
-  setParagraphStyle,
-  slideTheme,
-  type TableElement,
-  type TextBody,
-  ungroupElements,
-} from "@ptica/extension-office/model";
 import { measureTextBody } from "@ptica/renderer/adapter";
 import { bulletProperties } from "./bullet-properties.ts";
 import { type ColorPicker, colorEdit, markColorMixed } from "./color-picker.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { elementInfoFields } from "./element-info.ts";
-import type { EditorUiContext } from "./extensions.ts";
+import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import { patternEdit } from "./fill-kinds.ts";
 import type { GradientEdit, GradientStopState } from "./gradient-fields.ts";
 import { documentHeaderFooterFields, slideHeaderFooterFields } from "./header-footer.ts";
@@ -58,7 +59,7 @@ import {
 } from "./inspector-parts.ts";
 import { documentPageNumberingFields, slidePageNumberFields } from "./page-numbering.ts";
 import { decoratePropertyControls, propertyNumber } from "./property-controls.ts";
-import { PropertyFields } from "./property-fields.ts";
+import { keepsPanel, PropertyFields } from "./property-fields.ts";
 import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import {
   DEFAULT_BACKGROUND,
@@ -85,6 +86,11 @@ const IMAGE_GEOMETRY_OPTIONS = [
   ["ellipse", "楕円"],
   ["triangle", "二等辺三角形"],
   ["diamond", "ひし形"],
+  ["", "その他"],
+] as const;
+/** The crop shapes beyond the basic geometries, which only the Office drawing stores. */
+const OFFICE_IMAGE_GEOMETRY_OPTIONS = [
+  ...IMAGE_GEOMETRY_OPTIONS.slice(0, -1),
   ["hexagon", "六角形"],
   ["star5", "星"],
   ["heart", "ハート"],
@@ -101,6 +107,9 @@ export interface FormatPanelHost {
   propertyEditing(): boolean;
   renderBubble(): void;
   openLayoutChange(): void;
+  readonly ui: EditorUiContext;
+  /** The parts of the standard UI that the SDK registers. */
+  readonly uiExtensions: readonly EditorUiExtension[];
 }
 
 /** 標準UIの書式パネル。判断はCoreの関数に任せ、ここは欄の組み立てだけを行う。公開しない。 */
@@ -146,11 +155,7 @@ export class FormatPanel {
   }
   /** UI拡張へ渡す編集の口。 */
   private _uiContext(): EditorUiContext {
-    return {
-      canvas: this.canvas,
-      edit: (run, label) => this._editDrawing(run, label),
-      selectTab: (id, tab) => this._selectElementTab(id, tab),
-    };
+    return this._host.ui;
   }
   private _executeDrawing(operations: Operation[], label: string, mergeKey?: string) {
     return this.canvas.execute(this.canvas.editor.storeDrawingOperations(operations), label, mergeKey);
@@ -164,7 +169,7 @@ export class FormatPanel {
     this._doc = host.canvas.view.layout.surface.ownerDocument;
     this.element = this._el("div", "pg-properties");
     this.canvas.subscribe((change) => {
-      if (change.kind === "view" && !change.orderOnly && this._propertyEvent) this._propertyFocus?.focus({ preventScroll: true });
+      if (change.kind === "view" && !change.orderOnly) this.#fieldChange?.focus?.focus({ preventScroll: true });
     });
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "選択要素の書式");
@@ -176,18 +181,6 @@ export class FormatPanel {
     });
     if (this._inspectorParts.scopeBar) this._inspectorParts.scopeBar.append(this.scopeBar.element);
     if (this._inspectorParts.issues) this._inspectorParts.issues.append(this.issues.element);
-    // 再描画で開いた（閉じた）ものは数えず、利用者が要約を押したときだけ覚える。
-    this.element.addEventListener("click", (event) => {
-      const summary = (event.target as Element).closest("summary");
-      const details = summary?.parentElement;
-      if (!(details instanceof this._doc.defaultView!.HTMLDetailsElement) || !details.dataset.details) return;
-      const key = details.dataset.details;
-      // 開閉はクリックの既定動作で変わるので、終わった後の状態を覚える。
-      queueMicrotask(() => {
-        if (details.open) this._openDetails.add(key);
-        else this._openDetails.delete(key);
-      });
-    });
   }
 
   /** Isolate host-supplied EditorUiExtension callbacks so one failing extension cannot break the format panel. */
@@ -209,7 +202,8 @@ export class FormatPanel {
 
   /** 予約した処理を止める。Canvasの破棄の途中で予約された分も残さないよう、破棄の後に呼ぶ。 */
   stopTimers(): void {
-    if (this._propertyFrame !== undefined) this._doc.defaultView!.cancelAnimationFrame(this._propertyFrame);
+    if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
+    this.#fieldChange = undefined;
     clearTimeout(this._propertyTimer);
     clearTimeout(this._issueScanTimer);
   }
@@ -232,14 +226,15 @@ export class FormatPanel {
 
   private _propertyTimer: ReturnType<typeof setTimeout> | undefined;
   private _issueScanTimer: ReturnType<typeof setTimeout> | undefined;
-  private _propertyEvent = false;
-  /** The field that had the focus when its change began. Drawing the canvas again must not take the focus from it. */
-  private _propertyFocus: HTMLElement | undefined;
-  private _propertyFrame: number | undefined;
+  /**
+   * The change of a field whose redraw waits for the next frame, and the field that had the focus when the change began.
+   * Drawing the canvas again must not take the focus from that field.
+   */
+  #fieldChange: { frame: number; focus: HTMLElement | undefined } | undefined;
   private _writingNotes = false;
   private _propertyContext = "";
   private _alignToSlide = false;
-  /** 利用者が開いた詳細設定。別の要素を選んでも開いたままにする。 */
+  /** The details that the user left open. They stay open when another element is selected. */
   private _openDetails = new Set<string>();
   private _gradientStop: GradientStopState = { index: 0 };
   /** The line that the table border buttons draw, shared by the panel and the bubble. */
@@ -280,19 +275,12 @@ export class FormatPanel {
     container.addEventListener(
       "change",
       (event) => {
-        // 値を別の適用ボタンで反映する欄（UI拡張のJSONなど）は、確定前の入力を描き直しで失わないようにする。
-        // 変更の処理の中で自分で描き直す欄（data-renders-panel）は、ここで描き直しを重ねない。
-        if ((event.target as Element | null)?.closest?.("[data-pending-apply], [data-renders-panel]")) return;
-        this._propertyEvent = true;
+        // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
+        // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
+        if (keepsPanel(event.target)) return;
         const focused = this._doc.activeElement;
-        this._propertyFocus =
-          focused instanceof this._doc.defaultView!.HTMLElement &&
-          (this.element.contains(focused) || this._host.bubble()?.contains(focused))
-            ? focused
-            : undefined;
-        if (this._propertyFrame !== undefined) this._doc.defaultView!.cancelAnimationFrame(this._propertyFrame);
-        this._propertyFrame = this._doc.defaultView!.requestAnimationFrame(() => {
-          this._propertyFrame = undefined;
+        if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
+        const frame = this._doc.defaultView!.requestAnimationFrame(() => {
           const active = this._doc.activeElement;
           // 文字の編集中にマウスで選んだ値（記号・番号形式・フォントなど）は、描き直した後に編集へフォーカスを戻す。
           const keepEditing =
@@ -302,8 +290,7 @@ export class FormatPanel {
           const label = container.contains(active) && !keepEditing ? active?.getAttribute("aria-label") : null;
           const input = active instanceof this._doc.defaultView!.HTMLInputElement ? active : null;
           const selection = input ? [input.selectionStart, input.selectionEnd] : undefined;
-          this._propertyEvent = false;
-          this._propertyFocus = undefined;
+          this.#fieldChange = undefined;
           this.renderPanels();
           const next = label
             ? [...container.querySelectorAll<HTMLElement>("[aria-label]")].find((n) => n.getAttribute("aria-label") === label)
@@ -319,6 +306,14 @@ export class FormatPanel {
             next.setSelectionRange(selection[0]!, selection[1]!);
           if (keepEditing) this.canvas.text.focus();
         });
+        this.#fieldChange = {
+          frame,
+          focus:
+            focused instanceof this._doc.defaultView!.HTMLElement &&
+            (this.element.contains(focused) || this._host.bubble()?.contains(focused))
+              ? focused
+              : undefined,
+        };
       },
       true,
     );
@@ -465,7 +460,7 @@ export class FormatPanel {
           this.canvas.state.selection.length > 1
             ? `${this.canvas.state.selection.length}個の要素`
             : selected
-              ? ((this._options.uiExtensions ?? [])
+              ? (this._host.uiExtensions
                   .map((extension) => this._safeExtension(() => extension.elementLabel?.(selected), undefined))
                   .find((label) => !!label) ??
                 {
@@ -476,8 +471,8 @@ export class FormatPanel {
                   // 独自要素は、UI拡張の名前（例: Vega-Liteのグラフ）で示す。
                   custom:
                     selected.type === "custom"
-                      ? (this._options.uiExtensions?.find(
-                          (extension) => extension.id === selected.extension && extension.version === selected.dataVersion,
+                      ? (this._host.uiExtensions.find(
+                          (extension) => extension.id === selected.extension && extension.customElement?.version === selected.dataVersion,
                         )?.label ?? "独自要素")
                       : "独自要素",
                 }[selected.type])
@@ -487,29 +482,40 @@ export class FormatPanel {
     return items;
   }
 
+  /**
+   * Why the panel must not redraw now, if it must not:
+   * - typing: text is being edited. The panel redraws 150 ms after the last change, with immediate.
+   * - drag: a control of the panel is being dragged. The change that ends the drag redraws it.
+   * - notes: the notes are being written. The redraw is dropped, so that it does not break the input.
+   * - field-change: a field changed. The frame that the change reserved redraws the panel.
+   * - focus: an immediate redraw while the focus is in the panel or the bubble. The redraw is dropped.
+   */
+  #blocked(immediate: boolean): "typing" | "drag" | "notes" | "field-change" | "focus" | undefined {
+    if (this._textMode() && !immediate) return "typing";
+    if (this._host.propertyEditing()) return "drag";
+    if (this._writingNotes) return "notes";
+    if (this.#fieldChange) return "field-change";
+    const focused = this._doc.activeElement;
+    if (immediate && (this.element.contains(focused) || this._host.bubble()?.contains(focused))) return "focus";
+    return undefined;
+  }
+
   renderPanels(immediate = false): void {
     if (!this.element) return;
     clearTimeout(this._propertyTimer);
-    if (this._textMode() && !immediate) {
-      this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
-      return;
-    }
-    // 書式パネルの部品をドラッグしている間は、操作中の要素を消さないよう作り直さない。確定の変更で描き直す。
-    if (this._host.propertyEditing()) return;
-    if (
-      this._writingNotes ||
-      this._propertyEvent ||
-      (immediate && (this.element.contains(this._doc.activeElement) || this._host.bubble()?.contains(this._doc.activeElement)))
-    )
-      return;
+    const blocked = this.#blocked(immediate);
+    if (blocked === "typing") this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
+    if (blocked) return;
+    // Read the details that the user opened or closed from the details themselves. A browser sends their toggle event
+    // only after the next frame, and a redraw can come first.
+    for (const details of this.element.querySelectorAll<HTMLDetailsElement>("details[data-details]"))
+      if (details.open) this._openDetails.add(details.dataset.details!);
+      else this._openDetails.delete(details.dataset.details!);
     if (this.canvas.state.selection.length) this._documentScope = false;
     const scope = this.inspectorScope;
     const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;
     const sameContext = context === this._propertyContext;
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
-    const expanded = sameContext
-      ? [...this.element.querySelectorAll("details")].map((d) => ({ title: d.querySelector("summary")?.textContent, open: d.open }))
-      : [];
     this._propertyContext = context;
     if (!sameContext) this._gradientStop.index = 0;
     try {
@@ -560,11 +566,9 @@ export class FormatPanel {
       if (info && arrange) elementInfoFields(arrange, info.element, (run, label) => this._editDrawing(run, label));
       decoratePropertyControls(this.element);
       this._host.renderBubble();
-      for (const details of this.element.querySelectorAll("details")) {
-        const previous = expanded.find((d) => d.title === details.querySelector("summary")?.textContent);
-        if (previous) details.open = previous.open;
-        else if (details.dataset.details && this._openDetails.has(details.dataset.details)) details.open = true;
-      }
+      // The details start closed, and only the user opens or closes them, so the panel opens those the user left open.
+      for (const details of this.element.querySelectorAll("details"))
+        if (details.dataset.details && this._openDetails.has(details.dataset.details)) details.open = true;
       this._shell.design.scrollTop = scroll;
     }
   }
@@ -706,7 +710,7 @@ export class FormatPanel {
     const location = single ? locateElement(deck, this.canvas.state.selection[0]!) : undefined;
     const el = location?.element;
     const owner = location?.parentId ? locateElement(deck, location.parentId)?.element : undefined;
-    const extensions = this._options.uiExtensions ?? [];
+    const extensions = this._host.uiExtensions;
     const ui = this._uiContext();
     // Extensions can customize scope headers and visible tabs based on element and owner (e.g. SmartArt items).
     const scope = el
@@ -739,10 +743,14 @@ export class FormatPanel {
     // Custom elements render into the tabs declared by their UI extension (defaulting to the style tab).
     const extension =
       el?.type === "custom"
-        ? this._options.uiExtensions?.find((extension) => extension.id === el.extension && extension.version === el.dataVersion)
+        ? extensions.find((extension) => extension.id === el.extension && extension.customElement?.version === el.dataVersion)
         : undefined;
     const extensionTabs: readonly InspectorTab[] =
-      el?.type === "custom" ? (extension?.propertyTabs?.length ? extension.propertyTabs : [{ id: "style", label: "スタイル" }]) : [];
+      el?.type === "custom"
+        ? extension?.customElement?.tabs?.length
+          ? extension.customElement.tabs
+          : [{ id: "style", label: "スタイル" }]
+        : [];
     if (el?.type === "custom" && !panel) tabs.push(...extensionTabs);
     else if ((el && (panel?.style || extensionSections.some(({ tab }) => tab.id === "style")) && styled) || commonStyle)
       tabs.push({ id: "style", label: "スタイル" });
@@ -757,7 +765,8 @@ export class FormatPanel {
     if (el?.type === "custom" && !panel) {
       const hosts = Object.fromEntries(extensionTabs.map((tab) => [tab.id, panels[tab.id]!]));
       this._disposeExtensionProperties =
-        this._safeExtension(() => extension?.properties?.(hosts[extensionTabs[0]!.id]!, el, this.canvas, hosts), undefined) || undefined;
+        this._safeExtension(() => extension?.customElement?.properties(hosts[extensionTabs[0]!.id]!, el, ui, hosts), undefined) ||
+        undefined;
     } else if (panels.style) {
       if (el) {
         for (const { tab, render } of extensionSections)
@@ -785,7 +794,7 @@ export class FormatPanel {
   }
 
   /** 明示的なパネル移動では、描き直しの後も移動先からキーボード操作を続けられるようにする。 */
-  private _selectElementTab(id: string, tab: string): void {
+  selectElementTab(id: string, tab: string): void {
     this._inspectorTab = tab;
     this.canvas.select([id]);
     this._doc.defaultView!.requestAnimationFrame(() => {
@@ -816,11 +825,11 @@ export class FormatPanel {
         parent,
         themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
         el,
+        this.canvas.editor.drawingProfile,
         apply,
         this._gradientStop,
         (shape) =>
           this.canvas.images.chooseFill(shape.frame, (fill) => [{ type: "setElementProps", elementId: shape.id, props: { fill } }]),
-        this.canvas.editor.drawingProfile,
       );
     return {
       shape: {
@@ -875,16 +884,22 @@ export class FormatPanel {
     const lineAll = (next: Line) => this._editDrawing(() => setSelectionLine(this.canvas.editor.drawingDeck(), ids, next), "線の変更");
     if (fill) {
       const section = new PropertyFields(parent, "塗り");
-      const value = fillFields(section, fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value, deck, "図形の塗り", {
-        drawingProfile: this.canvas.editor.drawingProfile,
-        heading: "塗り",
-        initial: DEFAULT_SHAPE_FILL,
-        stop: this._gradientStop,
-        chooseImage: () =>
-          this.canvas.images.chooseFill(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
-        apply: fillAll,
-        applyGradient: gradientAll,
-      });
+      const value = fillFields(
+        section,
+        fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value,
+        deck,
+        "図形の塗り",
+        this.canvas.editor.drawingProfile,
+        {
+          heading: "塗り",
+          initial: DEFAULT_SHAPE_FILL,
+          stop: this._gradientStop,
+          chooseImage: () =>
+            this.canvas.images.chooseFill(elements[0]!.frame, (next) => setSelectionFill(this.canvas.editor.drawingDeck(), ids, next)),
+          apply: fillAll,
+          applyGradient: gradientAll,
+        },
+      );
       const input = section.fields.get("fill") as HTMLInputElement | undefined;
       if (fill.mixed && input) markColorMixed(input);
       section.onChange((event) => {
@@ -951,12 +966,8 @@ export class FormatPanel {
       else this.canvas.startCropping(el.id);
     });
     const shape = el.geometry ?? "rect";
-    const shapes = fields.select(
-      "imageGeometry",
-      "切り抜く形",
-      IMAGE_GEOMETRY_OPTIONS,
-      IMAGE_GEOMETRY_OPTIONS.some(([v]) => v === shape) ? shape : "",
-    );
+    const options = this.canvas.editor.drawingProfile === "office" ? OFFICE_IMAGE_GEOMETRY_OPTIONS : IMAGE_GEOMETRY_OPTIONS;
+    const shapes = fields.select("imageGeometry", "切り抜く形", options, options.some(([v]) => v === shape) ? shape : "");
     shapes.onchange = () => {
       const value = shapes.value;
       if (!value) return;
@@ -1172,8 +1183,8 @@ export class FormatPanel {
       slide.background,
       themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
       "スライド背景",
+      this.canvas.editor.drawingProfile,
       {
-        drawingProfile: this.canvas.editor.drawingProfile,
         heading: "背景",
         initial: DEFAULT_BACKGROUND,
         stop: this._gradientStop,
@@ -1219,10 +1230,10 @@ export class FormatPanel {
         "書式を編集する階層",
         body.paragraphs.map((p, i) => [String(i), `第${p.level + 1}レベル`]),
         String(this.canvas.text.designLevel(target.elementId)),
+        { rebuildOnChange: false },
       );
       // 変更の処理の中で描き直すので、書式パネル全体の変更の監視（watchChanges）による次のフレームの描き直しを重ねない。
       // 重ねると、階層を選んだ直後に別の欄へ入力している途中で欄が作り直され、入力が元の値に書き足される。
-      level.dataset.rendersPanel = "";
       level.onchange = () => {
         this.canvas.text.setDesignLevel(target.elementId, Number(level.value));
         level.blur();

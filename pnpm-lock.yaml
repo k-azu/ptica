@@ -122,9 +122,6 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../../packages/llm-tools
-      '@ptica/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
     devDependencies:
       '@anthropic-ai/sdk':
         specifier: 1.3.0
@@ -276,9 +273,13 @@ importers:
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
-      '@ptica/drawingml':
+      '@ptica/renderer':
         specifier: workspace:*
-        version: link:../drawingml
+        version: link:../renderer
+      '@ptica/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+    devDependencies:
       '@ptica/extension-chart':
         specifier: workspace:*
         version: link:../extension-chart
@@ -288,13 +289,6 @@ importers:
       '@ptica/extension-smartart':
         specifier: workspace:*
         version: link:../extension-smartart
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
-      '@ptica/sdk':
-        specifier: workspace:*
-        version: link:../sdk
-    devDependencies:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../llm-tools
@@ -422,6 +416,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/editor-ui':
+        specifier: workspace:*
+        version: link:../editor-ui
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
@@ -456,6 +453,12 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/canvas':
+        specifier: workspace:*
+        version: link:../canvas
+      '@ptica/editor-ui':
+        specifier: workspace:*
+        version: link:../editor-ui
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -478,6 +481,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/editor-ui':
+        specifier: workspace:*
+        version: link:../editor-ui
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
