@@ -59,22 +59,26 @@ const violationsIn = (dir: string) => {
 };
 
 describe("依存の方針の検出", () => {
-  it("規則を満たす構成では違反がない", () => {
+  it("reports nothing for a workspace that follows the rules", () => {
     const packages = [
       ...base,
-      pkg("@ptica/editor-ui", { runtime: ["@ptica/core", "@ptica/extension-a"] }),
+      pkg("@ptica/editor-ui", { runtime: ["@ptica/core"], dev: ["@ptica/extension-a"] }),
       pkg(
         "@ptica/extension-a",
         { runtime: ["@ptica/core", "@ptica/editor-ui"], optional: ["@ptica/editor-ui"] },
         { ".": "src/index.ts", "./ui": "src/ui.ts" },
       ),
+      pkg("@ptica/extension-b", { runtime: ["@ptica/extension-a"] }),
+      { ...pkg("@ptica/playground", { runtime: ["@ptica/extension-b"], references: [] }), dir: "apps/playground" },
     ];
     const edges = [
       edge("packages/core/src/index.ts", "@ptica/drawingml"),
       edge("packages/extension-a/src/index.ts", "@ptica/core"),
       edge("packages/extension-a/src/ui.ts", "@ptica/editor-ui"),
+      edge("packages/extension-b/src/index.ts", "@ptica/extension-a"),
       edge("packages/editor-ui/src/index.ts", "@ptica/core"),
-      edge("packages/editor-ui/src/index.ts", "@ptica/extension-a"),
+      edge("packages/editor-ui/src/index.unit.test.ts", "@ptica/extension-a", "test"),
+      edge("apps/playground/src/main.ts", "@ptica/extension-b"),
     ];
     expect(dependencyViolations(packages, edges)).toEqual([]);
   });
@@ -129,8 +133,17 @@ describe("依存の方針の検出", () => {
     expect(found).toContain("packages/canvas/src/index.ts: do not import the extension @ptica/extension-a");
   });
 
-  it("fails when the SDK or a package it assembles depends on an extension", () => {
-    for (const name of ["@ptica/ooxml", "@ptica/renderer", "@ptica/llm-tools", "@ptica/sdk"]) {
+  it("fails when a package other than the apps and the extensions depends on an extension", () => {
+    // A package that the workspace does not have yet stays free of extensions too.
+    for (const name of [
+      "@ptica/ooxml",
+      "@ptica/renderer",
+      "@ptica/llm-tools",
+      "@ptica/sdk",
+      "@ptica/host-tools",
+      "@ptica/editor-ui",
+      "@ptica/new",
+    ]) {
       const dir = `packages/${name.slice("@ptica/".length)}/src/index.ts`;
       const packages = [...base, pkg("@ptica/extension-a"), pkg(name, { runtime: ["@ptica/extension-a"] })];
       const found = dependencyViolations(packages, [edge(dir, "@ptica/extension-a")]);

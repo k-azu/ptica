@@ -153,19 +153,6 @@ export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> 
 }
 
 const UI_ONLY = "@ptica/editor-ui";
-// Packages that hosts combine with extensions of their choice. They work through the extension points and leave the
-// choice of extensions to the host: the editing parts on the DOM, the document archive, the PPTX reader and writer,
-// the renderer, the AI tools and the SDK that assembles them. Their tests may still use extensions.
-const EXTENSION_FREE = [
-  "@ptica/canvas",
-  "@ptica/interaction",
-  "@ptica/text-editor",
-  "@ptica/document",
-  "@ptica/ooxml",
-  "@ptica/renderer",
-  "@ptica/llm-tools",
-  "@ptica/sdk",
-];
 // The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
 // Packages that must not depend on others, directly or through their runtime dependencies. The .ptica archive stays
@@ -175,6 +162,9 @@ const NEVER_REACHES: Record<string, string[]> = { "@ptica/document": ["@ptica/oo
 const isApp = (pkg: WorkspacePackage) => pkg.dir.startsWith("apps/");
 // The example packages (example-kpi, example-text-card) are extensions as well: hosts add them with createSlideSdk.
 const isExtension = (name: string) => /^@ptica\/(?:extension|example)-/.test(name);
+// Only the apps and the extensions choose extensions. Every other package works through the extension points and leaves
+// that choice to the host, so a new package starts out free of extensions. Tests may still use extensions.
+const choosesExtensions = (pkg: WorkspacePackage) => isApp(pkg) || isExtension(pkg.name);
 
 /** roles で import と宣言を照合するファイルの種類を選ぶ。試験・作例は devDependencies も宣言として数える。 */
 export function dependencyViolations(
@@ -194,7 +184,7 @@ export function dependencyViolations(
     }
     if (!isApp(pkg) && pkg.name !== UI_ONLY && pkg.runtime.has(UI_ONLY) && !pkg.optional.has(UI_ONLY))
       failures.push(`${pkg.name}: ${UI_ONLY} is a reference implementation. Outside apps, make it an optional peerDependency.`);
-    if (EXTENSION_FREE.includes(pkg.name))
+    if (!choosesExtensions(pkg))
       for (const name of runtime.filter(isExtension)) failures.push(`${pkg.name}: do not depend on the extension ${name}`);
     for (const name of NEVER_REACHES[pkg.name] ?? []) {
       const path = runtimePath(byName, pkg.name, name);
@@ -231,7 +221,7 @@ export function dependencyViolations(
     }
     const declared = edge.role === "source" ? pkg.runtime : new Set([...pkg.runtime, ...pkg.dev]);
     if (!declared.has(edge.target)) failures.push(`${edge.file}: imports ${edge.target}, which package.json does not declare`);
-    if (edge.role === "source" && EXTENSION_FREE.includes(pkg.name) && isExtension(edge.target))
+    if (edge.role === "source" && !choosesExtensions(pkg) && isExtension(edge.target))
       failures.push(`${edge.file}: do not import the extension ${edge.target}`);
   }
   // 4. 省略可能にした参考実装へ、ui 以外の入口から届かない。
