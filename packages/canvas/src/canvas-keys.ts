@@ -5,36 +5,39 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
-import type { TableElement, TableRange } from "@ptica/core/app-api";
+import { locateElement, parentVectorToFrame } from "@ptica/core/engine";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
-import type { TextEditing } from "@ptica/text-editor";
 import type { CanvasGesture } from "./canvas-api.ts";
-import type { CanvasPointer } from "./canvas-pointer.ts";
-import { handleCanvasShortcut } from "./canvas-shortcuts.ts";
-import type { CellRange } from "./canvas-state.ts";
-import type { SlideCanvas } from "./slide-canvas.ts";
+import type { CanvasHost } from "./canvas-host.ts";
+import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
 
-/** What the keys use of the canvas besides its public API. */
-export interface KeyHost {
-  readonly canvas: SlideCanvas;
-  readonly root: HTMLElement;
-  readonly surface: HTMLElement;
-  readonly slide: HTMLElement;
-  readonly pointer: CanvasPointer;
-  readonly findPanel: boolean;
-  readonly disposed: boolean;
-  readonly editing: TextEditing | null;
-  readonly cells: CellRange | null;
-  readonly hasCopiedFormat: boolean;
-  /** Moves the selected elements by CSS pixels on the screen. */
-  nudge(dx: number, dy: number): void;
-  keyDownPlugins(event: KeyboardEvent): boolean;
-  openFind(replace: boolean): void;
-  selectedTable(): { table: TableElement; range: TableRange } | undefined;
-  /** Moves an adjustment handle by a key press and focuses the handle drawn for the result. */
-  adjustByKey(id: string, handle: string, key: string, step: number): void;
-  openObjectMenu(x: number, y: number): void;
-}
+/** What the keys use of the canvas. */
+export type KeyHost = ShortcutHost &
+  Pick<
+    CanvasHost,
+    | "root"
+    | "surface"
+    | "slideElement"
+    | "options"
+    | "editing"
+    | "disposed"
+    | "formatCopied"
+    | "pointer"
+    | "zoom"
+    | "emuPerPx"
+    | "editable"
+    | "batch"
+    | "afterCommit"
+    | "exitMode"
+    | "setFormatBrush"
+    | "copyFormat"
+    | "pasteFormat"
+    | "closeProposal"
+    | "openFind"
+    | "openObjectMenu"
+    | "keyDownPlugins"
+    | "selectedTable"
+  >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
 type Step = (e: KeyboardEvent) => true | undefined;
@@ -80,7 +83,7 @@ export class CanvasKeys {
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
-      !h.canvas.canExecute("edit") ||
+      !h.editable() ||
       takesKeys(h.pointer.gesture)
     )
       return;
@@ -90,17 +93,17 @@ export class CanvasKeys {
   /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
-    if (e.isComposing || e.keyCode === 229 || !h.canvas.canExecute("edit") || e.key !== "Tab") return;
+    if (e.isComposing || e.keyCode === 229 || !h.editable() || e.key !== "Tab") return;
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
-    const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.cells!.focus));
+    const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
     const next = cells[index + (e.shiftKey ? -1 : 1)];
-    h.canvas.batch(() => {
-      h.canvas.exitMode("text");
-      if (next) h.canvas.startEditing(selected.table.id, { cellId: next.id });
-      else h.canvas.select([selected.table.id]);
+    h.batch(() => {
+      h.exitMode("text");
+      if (next) h.startEditing(selected.table.id, { cellId: next.id });
+      else h.select([selected.table.id]);
     });
   };
 
@@ -110,14 +113,14 @@ export class CanvasKeys {
     if (!this.handleStateKey(e)) this.handleShortcut(e);
   };
 
-  /** See SlideCanvas.handleStateKey. */
+  /** The public handleStateKey of the canvas. */
   handleStateKey(e: KeyboardEvent): boolean {
     if (this.#h.disposed) return false;
     for (const step of this.#stateSteps) if (step(e)) return true;
     return false;
   }
 
-  /** See SlideCanvas.handleShortcut. */
+  /** The public handleShortcut of the canvas. */
   handleShortcut(e: KeyboardEvent): boolean {
     const h = this.#h;
     if (h.disposed) return false;
@@ -126,27 +129,50 @@ export class CanvasKeys {
     const adjustment = target(e)?.closest?.<HTMLElement>('[data-handle^="adjust:"]');
     if (adjustment && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
       taken(e);
-      h.adjustByKey(adjustment.dataset.elementId!, adjustment.dataset.handle!, key, e.shiftKey ? 10 : 1);
+      this.#adjustByKey(adjustment.dataset.elementId!, adjustment.dataset.handle!, key, e.shiftKey ? 10 : 1);
       return true;
     }
     if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && h.surface.contains(e.target as Node)) {
       if (h.editing?.busy) return true;
       taken(e);
-      const bounds = h.slide.getBoundingClientRect();
+      const bounds = h.slideElement.getBoundingClientRect();
       h.openObjectMenu(bounds.left + 32, bounds.top + 32);
       return true;
     }
-    if (!handleCanvasShortcut(h.canvas, e, key, mod, h.nudge)) return false;
+    if (!handleCanvasShortcut(h, e, key, mod)) return false;
     taken(e);
     return true;
   }
 
+  /** Moves an adjustment handle of a shape by a key press, and focuses the handle drawn for the result. */
+  #adjustByKey(id: string, handle: string, key: string, step: number): void {
+    const h = this.#h;
+    h.batch(() => {
+      h.editStructure(
+        () => {
+          const element = locateElement(h.editor.drawingDeck(), id)?.element;
+          if (element?.type !== "shape") return [];
+          const adjustments = h.options.adjustments;
+          const point = adjustments?.handles(element)[Number(handle.split(":")[1])];
+          if (!point || !adjustments) return [];
+          const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * h.emuPerPx()) / h.zoom;
+          const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * h.emuPerPx()) / h.zoom;
+          const moved = parentVectorToFrame(element.frame, { x, y });
+          return h.editor.storeDrawingOperations(adjustments.move(element, point.index, { x: point.x + moved.x, y: point.y + moved.y }));
+        },
+        { label: "図形の形状変更" },
+      );
+      // The handle is drawn again, so focus the new one.
+      h.afterCommit(() => h.slideElement.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
+    });
+  }
+
   /** Keys in a custom element that takes input belong to it. Escape gives the input back to the canvas. */
   #customElement(e: KeyboardEvent): true | undefined {
-    const canvas = this.#h.canvas;
-    if (canvas.state.mode.kind !== "custom" || !inInteractiveCustom(target(e))) return undefined;
+    const h = this.#h;
+    if (h.model.mode.kind !== "custom" || !inInteractiveCustom(target(e))) return undefined;
     if (e.key === "Escape") {
-      canvas.exitMode("custom");
+      h.exitMode("custom");
       e.preventDefault();
     }
     e.stopPropagation();
@@ -183,25 +209,25 @@ export class CanvasKeys {
 
   /** Escape ends cropping or vertex editing. */
   #mode(e: KeyboardEvent): true | undefined {
-    const canvas = this.#h.canvas;
+    const h = this.#h;
     if (e.key !== "Escape") return undefined;
-    const { kind } = canvas.state.mode;
+    const { kind } = h.model.mode;
     if (kind !== "crop" && kind !== "vertices") return undefined;
-    canvas.exitMode(kind);
+    h.exitMode(kind);
     return taken(e);
   }
 
   /** Tab moves between the selected cells when the key comes from outside the slide, as from a host panel. */
   #cellTab(e: KeyboardEvent): true | undefined {
-    if (e.key !== "Tab" || !this.#h.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
+    if (e.key !== "Tab" || !this.#h.model.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
     this.onCellKeyDown(e);
     return true;
   }
 
   #brush(e: KeyboardEvent): true | undefined {
-    const canvas = this.#h.canvas;
-    if (e.key !== "Escape" || !canvas.state.brush) return undefined;
-    canvas.setFormatBrush(null);
+    const h = this.#h;
+    if (e.key !== "Escape" || !h.model.brush) return undefined;
+    h.setFormatBrush(null);
     return taken(e);
   }
 
@@ -211,12 +237,12 @@ export class CanvasKeys {
     if (target(e)?.closest?.("input, textarea, select") || !(e.ctrlKey || e.metaKey) || e.altKey) return undefined;
     const letter = e.key.toLowerCase();
     let handled = false;
-    if (h.findPanel && !e.shiftKey && (letter === "f" || letter === "h")) {
+    if (h.options.findPanel !== false && !e.shiftKey && (letter === "f" || letter === "h")) {
       h.openFind(letter === "h");
       handled = true;
-    } else if (e.shiftKey && letter === "c") handled = h.canvas.copyFormat();
-    else if (e.shiftKey && letter === "v" && h.hasCopiedFormat) {
-      h.canvas.pasteFormat();
+    } else if (e.shiftKey && letter === "c") handled = h.copyFormat();
+    else if (e.shiftKey && letter === "v" && h.formatCopied) {
+      h.pasteFormat();
       handled = true;
     }
     return handled ? taken(e) : undefined;
@@ -229,12 +255,12 @@ export class CanvasKeys {
 
   /** A shown proposal is not edited. Escape closes it, and PageUp and PageDown move between its slides. */
   #proposal(e: KeyboardEvent): true | undefined {
-    const canvas = this.#h.canvas;
-    if (canvas.previewId === null) return undefined;
+    const h = this.#h;
+    if (h.model.preview === null) return undefined;
     const mod = e.ctrlKey || e.metaKey;
-    if (e.key === "Escape") canvas.showProposal(null);
-    else if (e.key === "PageDown" && !mod && !e.altKey) canvas.selectSlide(canvas.state.slideIndex + 1);
-    else if (e.key === "PageUp" && !mod && !e.altKey) canvas.selectSlide(canvas.state.slideIndex - 1);
+    if (e.key === "Escape") h.closeProposal();
+    else if (e.key === "PageDown" && !mod && !e.altKey) h.selectSlide(h.model.slideIndex + 1);
+    else if (e.key === "PageUp" && !mod && !e.altKey) h.selectSlide(h.model.slideIndex - 1);
     else return true;
     return taken(e);
   }

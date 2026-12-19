@@ -2,11 +2,13 @@
 
 import type {
   Color,
+  Editor,
   Fill,
   ImageElement,
   Operation,
   Paragraph,
   ShapeElement,
+  SlideElement,
   TableBorder,
   TableBorderTarget,
   TableCell,
@@ -18,8 +20,12 @@ import type {
   TextTarget,
 } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
-import type { DrawStaticImages, RenderOptions } from "@ptica/renderer/adapter";
+import type { CustomRendererRegistry, DrawStaticImages, RenderOptions } from "@ptica/renderer/adapter";
 import type { outputSlideInspection, PrintOptions } from "./canvas-output.ts";
+import type { ClipboardContent } from "./clipboard.ts";
+import type { MenuItem } from "./context-menu.ts";
+import type { CanvasDocumentCodec } from "./document-codec.ts";
+import type { CanvasPlugin } from "./plugins.ts";
 
 /** An adjustment handle of a shape. x and y are in EMU from the top left of the shape before rotation and flips. */
 export interface ShapeHandle {
@@ -207,3 +213,85 @@ export interface CanvasOutputApi {
    */
   drawStaticImages: DrawStaticImages;
 }
+
+/** What a drawing tool gets while it has the input (see SlideCanvas.startDrawing). */
+export interface CanvasDrawingContext {
+  /**
+   * Aborts when the drawing is finished or canceled, another document opens, or the canvas is disposed. The tool then
+   * removes its input and its preview.
+   */
+  signal: AbortSignal;
+  canvas: HTMLElement;
+  surface: HTMLElement;
+  size: { cx: number; cy: number };
+  finish(element: SlideElement, label: string): void;
+  cancel(): void;
+}
+
+export interface SlideCanvasOptions {
+  adjustments?: ShapeAdjustments;
+  configureRendering?: (options: RenderOptions) => RenderOptions;
+  documentCodec?: CanvasDocumentCodec;
+  plugins?: readonly CanvasPlugin[];
+  onPluginError?: (id: string, error: unknown) => void;
+  customRenderers?: CustomRendererRegistry;
+  /**
+   * Draw the static images of custom elements ahead while the user pauses, so that outputs such as a PDF or a PPTX draw
+   * only the elements changed since. It takes work from the page, so turn it on in a host that offers those outputs.
+   */
+  drawStaticImagesAhead?: boolean;
+  /** Translates text before the menu, the status line or the find panel shows it. A sentence with values comes whole. */
+  translate?: (text: string) => string;
+  /** The default context menu: false shows none, and a function changes its items. */
+  contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);
+  /** false turns off the default find panel and Ctrl/⌘+F and H. A host can build its own with findText and the like. */
+  findPanel?: boolean;
+  /** The document of record. The app creates it, and the canvas does not dispose of it. */
+  editor: Editor;
+  /** Editing masters and layouts: the canvas does not open master management inside itself. */
+  designMode?: boolean;
+  /** The bytes of the image assets, by asset id. The app owns it, and inserted images go into it. See createImageStore. */
+  images?: ImageStore;
+  /** The width at which the slide is drawn, in CSS pixels. */
+  width?: number;
+  /** The name of the document shown in the header. */
+  title?: string;
+  /** Fit the slide to the editing area at first. The size of the document does not change. */
+  fitToViewport?: boolean;
+  /** Writes to the system clipboard for the host. Without it, the canvas uses the browser API. */
+  writeClipboard?: (content: ClipboardContent) => Promise<void>;
+}
+
+/**
+ * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
+ * One public call, one DOM event or one change of the document from elsewhere sends at most one view change, after the
+ * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view, then
+ * layout.
+ *
+ * A subscriber may change the canvas while it is notified. The change applies at once, so canvas.state shows it, and
+ * its notification comes after every subscriber has had the current one. During a notification, canvas.state may
+ * therefore be newer than change.state.
+ * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
+ *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
+ *   that a drag of elements, handles or table cells is in progress: a panel that rebuilds its fields can wait for the
+ *   change that ends it.
+ * - text-selection: the selection in the text being edited changed.
+ * - state: other state that a host may show changed, such as the format brush.
+ * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
+ * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
+ *   selection; imagesChanged means that image bytes changed. A view change follows.
+ * - proposal: the canvas started showing the proposal with this id in place of the document. A view change follows.
+ * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
+ *   slide, which the canvas does not show.
+ */
+export type CanvasChange = CanvasChangeKind & { readonly state: CanvasState };
+
+/** A change without the state that a notification adds to it. */
+export type CanvasChangeKind =
+  | { kind: "view"; orderOnly: boolean; dragging: boolean }
+  | { kind: "text-selection" }
+  | { kind: "state" }
+  | { kind: "layout" }
+  | { kind: "replace"; preserveView: boolean; imagesChanged: boolean }
+  | { kind: "proposal"; id: string }
+  | { kind: "find-match"; notes: boolean };

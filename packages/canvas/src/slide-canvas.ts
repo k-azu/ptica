@@ -1,6 +1,5 @@
 import { sameJson, themedDeck } from "@ptica/core/app-api";
-import type { CustomRendererRegistry, RenderOptions } from "@ptica/renderer/adapter";
-import { type CanvasPlugin, CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
+import { CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 
 // 周辺パネルを持たない編集領域。文書の変更はすべて共有Editorへ渡す。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
@@ -50,7 +49,6 @@ import {
 } from "@ptica/core/app-api";
 import {
   mapTextColor,
-  parentVectorToFrame,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
@@ -73,6 +71,9 @@ import {
 import { TextEditing } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
+  CanvasChange,
+  CanvasChangeKind,
+  CanvasDrawingContext,
   CanvasImagesApi,
   CanvasMode,
   CanvasOutputApi,
@@ -81,13 +82,13 @@ import type {
   CanvasTextApi,
   CanvasViewApi,
   CanvasViewportInsets,
-  ShapeAdjustments,
+  SlideCanvasOptions,
   ViewGuides,
 } from "./canvas-api.ts";
 import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts";
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
+import type { CanvasHost } from "./canvas-host.ts";
 import { CanvasImages } from "./canvas-images.ts";
-import type { CanvasInternals } from "./canvas-internals.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
 import { CanvasMenu } from "./canvas-menu.ts";
 import {
@@ -113,70 +114,26 @@ import {
   changeKind,
   enterMode,
   exitMode,
-  type FormatBrush,
   initialModel,
   type ModeState,
   normalize,
+  selectedSlideIds,
   slideElements,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
-import type { ClipboardContent } from "./clipboard.ts";
-import { ContextMenu, type MenuItem } from "./context-menu.ts";
-import type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.ts";
+import { ContextMenu } from "./context-menu.ts";
+import type { CanvasDocumentData } from "./document-codec.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
-export interface CanvasDrawingContext {
-  /** 確定・取消・文書の切り替え・破棄で終了する。ツールは入力やプレビューをここで解除する。 */
-  signal: AbortSignal;
-  canvas: HTMLElement;
-  surface: HTMLElement;
-  size: { cx: number; cy: number };
-  finish(element: SlideElement, label: string): void;
-  cancel(): void;
-}
-
-export interface SlideCanvasOptions {
-  adjustments?: ShapeAdjustments;
-  configureRendering?: (options: RenderOptions) => RenderOptions;
-  documentCodec?: CanvasDocumentCodec;
-  plugins?: readonly CanvasPlugin[];
-  onPluginError?: (id: string, error: unknown) => void;
-  customRenderers?: CustomRendererRegistry;
-  /**
-   * Draw the static images of custom elements ahead while the user pauses, so that outputs such as a PDF or a PPTX draw
-   * only the elements changed since. It takes work from the page, so turn it on in a host that offers those outputs.
-   */
-  drawStaticImagesAhead?: boolean;
-  /** 表示する文言の変換。メニュー・状態の行・検索パネルへ出す前に呼ぶ。動的な値を含む文は全文を渡す。 */
-  translate?: (text: string) => string;
-  /** 既定の右クリックメニュー。falseで出さず、関数で項目を変更できる。 */
-  contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);
-  /** falseで標準の検索パネルとCtrl/⌘+F・Hの処理を止める。検索はfindTextなどで独自に作れる。 */
-  findPanel?: boolean;
-  /** 文書の正本。アプリが作って渡す。Canvasは破棄しない。 */
-  editor: Editor;
-  /** 原本編集ではマスター管理を再帰的に開かない。 */
-  designMode?: boolean;
-  /** 画像アセットのバイト列（アセットIDから）。アプリが持ち、挿入した画像もここへ入る。createImageStoreで作る。 */
-  images?: ImageStore;
-  /** スライドを描く幅（px）。 */
-  width?: number;
-  /** ヘッダーに表示する文書名。 */
-  title?: string;
-  /** 初期表示を編集領域に合わせる（文書の寸法は変えない）。 */
-  fitToViewport?: boolean;
-  /** システムクリップボードへの書き込みをホストで提供する。未指定時はブラウザAPI。 */
-  writeClipboard?: (content: ClipboardContent) => Promise<void>;
-}
-
-const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
-
 export type {
   CanvasCellRange,
+  CanvasChange,
+  CanvasChangeKind,
+  CanvasDrawingContext,
   CanvasGesture,
   CanvasImagesApi,
   CanvasMode,
@@ -186,42 +143,9 @@ export type {
   CanvasTextApi,
   CanvasViewApi,
   CanvasViewportInsets,
+  SlideCanvasOptions,
   ViewGuides,
 } from "./canvas-api.ts";
-
-/**
- * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
- * One public call, one DOM event or one change of the document from elsewhere sends at most one view change, after the
- * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view, then
- * layout.
- *
- * A subscriber may change the canvas while it is notified. The change applies at once, so canvas.state shows it, and
- * its notification comes after every subscriber has had the current one. During a notification, canvas.state may
- * therefore be newer than change.state.
- * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
- *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
- *   that a drag of elements, handles or table cells is in progress: a panel that rebuilds its fields can wait for the
- *   change that ends it.
- * - text-selection: the selection in the text being edited changed.
- * - state: other state that a host may show changed, such as the format brush.
- * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
- * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
- *   selection; imagesChanged means that image bytes changed. A view change follows.
- * - proposal: the canvas started showing the proposal with this id in place of the document. A view change follows.
- * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
- *   slide, which the canvas does not show.
- */
-export type CanvasChange = CanvasChangeKind & { readonly state: CanvasState };
-
-/** A change without the state that a notification adds to it. */
-export type CanvasChangeKind =
-  | { kind: "view"; orderOnly: boolean; dragging: boolean }
-  | { kind: "text-selection" }
-  | { kind: "state" }
-  | { kind: "layout" }
-  | { kind: "replace"; preserveView: boolean; imagesChanged: boolean }
-  | { kind: "proposal"; id: string }
-  | { kind: "find-match"; notes: boolean };
 
 export type { CanvasProposal } from "./canvas-state.ts";
 
@@ -412,9 +336,6 @@ export class SlideCanvas {
   private get _previewId(): string | null {
     return this._preview?.id ?? null;
   }
-  private get _formatBrush(): FormatBrush | null {
-    return this._model.brush;
-  }
   /** The documents that the state is normalized against. */
   private _decks(model: CanvasModel): CanvasDecks {
     return { shown: this.editor.drawingDeck(model.preview?.proposal.proposal.preview ?? this.editor.deck), document: this.editor.deck };
@@ -508,121 +429,105 @@ export class SlideCanvas {
     this._status.setAttribute("role", "status");
     this._status.hidden = true;
     this._translate = options.translate ?? ((text) => text);
-    const internals: CanvasInternals = {
-      canvas: this,
+    // The one host of the internal modules. Each module takes the part of it that it uses.
+    const canvas = this;
+    const host: CanvasHost = {
       doc: this._doc,
       root,
-      element: this._canvas,
+      surface: this._surface,
+      slideElement: this._canvas,
+      marqueeLayer: this._marqueeLayer,
+      stage: this._stage,
+      preview: this._gesture,
       options,
       translate: this._translate,
-      notify: (change) => this._notify(change),
-      batch: (run) => this._batch(run),
-      afterCommit: (run) => this._afterCommit(run),
-      commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
-      render: () => this._render(),
       el: (tag, className) => this._el(tag, className),
-      selectedTable: () => this._selectedTable(),
-      selectedCells: (table) => this._selectedCells(table),
-      setStatus: (text, error) => this._setStatus(text, error),
-      documentGeneration: () => this._documentGeneration,
-      editable: () => this._editable(),
-      editing: () => this._editing,
-      topLevelId: (id) => this._topLevelId(id),
-      nudge: (dx, dy) => this._nudge(dx, dy),
-      insertImages: (files) => this._imageInsertion.insertFiles(files),
-    };
-    this._finder = new CanvasFind(internals);
-    this._clipboard = new CanvasClipboard(internals);
-    this._menu = new CanvasMenu(internals);
-    this._imageInsertion = new CanvasImages(internals);
-    // ポインター操作の状態はCanvasPointerが持つ。選択と表のセルの選択だけを書き換えさせる。
-    const canvas = this;
-    this._pointer = new CanvasPointer(this, {
-      adjustments: options.adjustments,
-      doc: this._doc,
-      root,
-      canvasElement: this._canvas,
-      surface: this._surface,
-      get stage() {
-        return canvas._stage;
+      get editor() {
+        return canvas.editor;
       },
-      preview: this._gesture,
-      marqueeLayer: this._marqueeLayer,
-      options,
+      get model() {
+        return canvas._model;
+      },
+      get editing() {
+        return canvas._editing;
+      },
+      get images() {
+        return canvas._images;
+      },
       get width() {
         return canvas._width;
       },
       get zoom() {
         return canvas._zoom;
       },
-      get slideIndex() {
-        return canvas._slideIndex;
+      get guides() {
+        return canvas._viewGuides;
       },
-      get previewId() {
-        return canvas._previewId;
+      get disposed() {
+        return canvas._disposed;
       },
-      get editing() {
-        return canvas._editing;
+      get formatCopied() {
+        return canvas._copiedFormat !== null;
       },
-      get formatBrush() {
-        return canvas._formatBrush;
+      get generation() {
+        return canvas._documentGeneration;
       },
-      get mode() {
-        return canvas._model.mode;
+      get pointer() {
+        return canvas._pointer;
       },
-      get selection() {
-        return canvas._selection;
+      get clipboard() {
+        return canvas._clipboard;
       },
-      get cells() {
-        return canvas._cells;
-      },
-      select: (ids) => this.select([...ids]),
-      selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
-      emuPerPx: () => this._emuPerPx(),
-      point: (e) => this._point(e),
-      hit: (target) => this._hit(target),
-      el: (tag, className) => this._el(tag, className),
-      dragGrid: () => this._dragGrid(),
+      shownDeck: () => this.shownDeck(),
       editable: () => this._editable(),
+      emuPerPx: () => this._emuPerPx(),
+      renderOptions: () => this._renderOptions(),
+      hit: (target) => this._hit(target),
+      selectedTable: () => this._selectedTable(),
+      selectedCells: (table) => this._selectedCells(table),
+      batch: (run) => this._batch(run),
+      afterCommit: (run) => this._afterCommit(run),
+      notify: (change) => this._notify(change),
+      render: () => this._render(),
+      setStatus: (text, error) => this._setStatus(text, error),
       gestureChanged: () => {
         this._round.state = true;
         this._store.invalidate();
       },
-      openLink: (url) => this._openLink(url),
-      render: () => this._render(),
-      setStatus: (text, error) => this._setStatus(text, error),
-    });
-    this._keys = new CanvasKeys({
-      canvas: this,
-      root: this._root,
-      surface: this._surface,
-      slide: this._canvas,
-      pointer: this._pointer,
-      findPanel: options.findPanel !== false,
-      get disposed() {
-        return canvas._disposed;
-      },
-      get editing() {
-        return canvas._editing;
-      },
-      get cells() {
-        return canvas._cells;
-      },
-      get hasCopiedFormat() {
-        return canvas._copiedFormat !== null;
-      },
-      nudge: (dx, dy) => this._nudge(dx, dy),
-      keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
+      select: (ids) => this.select([...ids]),
+      selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
+      selectSlide: (index) => this.selectSlide(index),
+      exitMode: (kind) => this.exitMode(kind),
+      startEditing: (id, startOptions) => this.startEditing(id, startOptions),
+      startCropping: (id) => this.startCropping(id),
+      startCustomInteraction: (id) => this.startCustomInteraction(id),
+      setFormatBrush: (brush) => this.setFormatBrush(brush),
+      copyFormat: () => this.copyFormat(),
+      closeProposal: () => this.showProposal(null),
       openFind: (replace) => this._finder.open(replace),
-      selectedTable: () => this._selectedTable(),
-      adjustByKey: (id, handle, key, step) =>
-        this._batch(() => {
-          this._adjustByKey(id, handle, key, step);
-          // The handle is drawn again, so focus the new one.
-          this._afterCommit(() => this._overlay.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
-        }),
       openObjectMenu: (x, y) => this._openObjectMenu(x, y),
-    });
+      keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
+      commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
+      editStructure: (run, structureOptions) => this.editStructure(run, structureOptions),
+      pasteFormat: (target) => this.pasteFormat(target),
+      deleteSelection: () => this.deleteSelection(),
+      undo: () => this.undo(),
+      redo: () => this.redo(),
+      nudge: (dx, dy) => this._nudge(dx, dy),
+      insertBasic: (kind) => this.insertBasic(kind),
+      insertTable: () => this.tables.insert(),
+      textTargets: () => this._textTargets(),
+      formatText: (style) => this._formatSelection(style),
+      chooseImage: (replaceId) => this._imageInsertion.choose(replaceId),
+      insertImages: (files) => this._imageInsertion.insertFiles(files),
+    };
+    this._finder = new CanvasFind(host);
+    this._clipboard = new CanvasClipboard(host);
+    this._menu = new CanvasMenu(host);
+    this._imageInsertion = new CanvasImages(host);
+    // The pointer holds the gesture in progress. It changes the selection only through select and selectCells.
+    this._pointer = new CanvasPointer(host);
+    this._keys = new CanvasKeys(host);
     this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => this._editing?.formatParagraph({ marginLeft, indent }));
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
@@ -808,7 +713,7 @@ export class SlideCanvas {
     return deepFreeze({
       slideId: model.slideId,
       slideIndex: model.slideIndex,
-      slides: { ids: this._selectedSlideIds(), anchor: model.slides.anchor ?? null },
+      slides: { ids: selectedSlideIds(model, this.editor.deck), anchor: model.slides.anchor ?? null },
       selection: [...model.elements.ids],
       cells: model.cells ? { ...model.cells } : null,
       mode,
@@ -1120,10 +1025,6 @@ export class SlideCanvas {
   selectSlide(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
     if (this._editing?.busy) return;
     this._update((model, deck) => canvasState.selectSlide(model, deck, index, options));
-  }
-
-  private _selectedSlideIds(): string[] {
-    return this.editor.deck.slides.filter((slide) => this._model.slides.selected.has(slide.id)).map((slide) => slide.id);
   }
 
   /** Replaces the selection of the slide list. The shown slide stays. */
@@ -1863,16 +1764,6 @@ export class SlideCanvas {
     return { textLeft, marginLeft: paragraph.marginLeft, indent: paragraph.indent };
   }
 
-  private _dragGrid(): { gridSpacing?: number } {
-    return this._viewGuides.snapToGrid ? { gridSpacing: this._viewGuides.gridSpacing } : {};
-  }
-
-  private _topLevelId(id: string): string {
-    const slide = this.editor.deck.slides[this._slideIndex];
-    const contains = (el: SlideElement): boolean => el.id === id || (el.type === "group" && el.children.some(contains));
-    return slide?.elements.find(contains)?.id ?? id;
-  }
-
   // -------------------------------------------------------------------------
   // 書式のコピー
 
@@ -2191,23 +2082,8 @@ export class SlideCanvas {
     return drawnSlideElementAt(this._stage.element, target);
   }
 
-  private _openLink(url: string): void {
-    // 文書は LLM や外部のファイルから来るので、javascript: などのスキームは開かない。
-    const scheme = URL.canParse(url) ? new URL(url).protocol : "";
-    if (!SAFE_LINK_SCHEMES.has(scheme)) {
-      this._setStatus(`このリンクは開けません（http・https・mailto 以外）: ${url}`, true);
-      return;
-    }
-    this._doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
-  }
-
   private _emuPerPx(): number {
     return this.editor.deck.slideSize.cx / this._width;
-  }
-
-  private _point(e: PointerEvent): { x: number; y: number } {
-    const bounds = this._canvas.getBoundingClientRect();
-    return { x: e.clientX - bounds.x, y: e.clientY - bounds.y };
   }
 
   private _selectedTable(): { table: TableElement; range: TableRange } | undefined {
@@ -2235,24 +2111,6 @@ export class SlideCanvas {
    */
   handleShortcut(e: KeyboardEvent): boolean {
     return this._keys.handleShortcut(e);
-  }
-
-  /** Moves an adjustment handle of a shape by a key press. */
-  private _adjustByKey(id: string, handle: string, key: string, step: number): void {
-    this.editStructure(
-      () => {
-        const element = locateElement(this.editor.drawingDeck(), id)?.element;
-        if (element?.type !== "shape") return [];
-        const adjustments = this._options.adjustments;
-        const h = adjustments?.handles(element)[Number(handle.split(":")[1])];
-        if (!h || !adjustments) return [];
-        const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * this._emuPerPx()) / this._zoom;
-        const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * this._emuPerPx()) / this._zoom;
-        const moved = parentVectorToFrame(element.frame, { x, y });
-        return this.editor.storeDrawingOperations(adjustments.move(element, h.index, { x: h.x + moved.x, y: h.y + moved.y }));
-      },
-      { label: "図形の形状変更" },
-    );
   }
 
   // -------------------------------------------------------------------------

@@ -1,0 +1,141 @@
+// The one connection between SlideCanvas and its internal modules. Each module takes the part it uses as a Pick of
+// CanvasHost, so a reader sees what a module may read and change, and no module depends on SlideCanvas. SlideCanvas
+// builds one host and passes it to every module. The package does not export it.
+import type {
+  Deck,
+  Editor,
+  Operation,
+  ShapeElement,
+  TableCell,
+  TableElement,
+  TableRange,
+  TextStylePatch,
+  TextTarget,
+} from "@ptica/core/app-api";
+import type { ImageStore } from "@ptica/document";
+import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
+import type { CanvasChangeKind, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
+import type { CanvasClipboardApi } from "./canvas-clipboard.ts";
+import type { CanvasPointer } from "./canvas-pointer.ts";
+import type { CanvasPreview } from "./canvas-preview.ts";
+import type { CanvasModel, CellRange, FormatBrush, ModeState } from "./canvas-state.ts";
+
+/**
+ * What the modules read of the text being edited. It is narrower than TextEditing so that the declarations of the
+ * package name no internal entry point.
+ */
+export interface EditingText {
+  readonly busy: boolean;
+  readonly elementId: string;
+  readonly cellId: string | undefined;
+  readonly textSlot: string | undefined;
+  readonly selection: { readonly anchor: number; readonly focus: number };
+}
+
+export interface CanvasHost {
+  // -- The page
+
+  readonly doc: Document;
+  /** The root that the host gave the canvas. An event from inside it belongs to this canvas. */
+  readonly root: HTMLElement;
+  /** The scrolling area around the slide. */
+  readonly surface: HTMLElement;
+  /** The element that draws the slide at the zoom. It takes the keyboard focus of the canvas. */
+  readonly slideElement: HTMLElement;
+  /** The layer over the surface that holds the marquee and the find panel. */
+  readonly marqueeLayer: HTMLElement;
+  /** The drawn slide. */
+  readonly stage: SlideView;
+  /** Shows what a pointer gesture changes while it lasts. Drawing the state replaces it. */
+  readonly preview: CanvasPreview;
+  readonly options: SlideCanvasOptions;
+  /** Translates text for the screen, as SlideCanvasOptions.translate. */
+  translate(text: string): string;
+  el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
+
+  // -- Reading the state
+
+  readonly editor: Editor;
+  readonly model: CanvasModel;
+  /** The text being edited, the resource of the text mode, or null. */
+  readonly editing: EditingText | null;
+  /** The bytes of the images of the document, by asset id. */
+  readonly images: ImageStore;
+  /** The width in CSS pixels at which the slide shows at a zoom of 1. */
+  readonly width: number;
+  readonly zoom: number;
+  readonly guides: ViewGuides;
+  readonly disposed: boolean;
+  /** A format was copied, so pasting a format can do something. */
+  readonly formatCopied: boolean;
+  /** Grows each time the canvas opens another document, so that work started before can tell. */
+  readonly generation: number;
+  readonly pointer: CanvasPointer;
+  readonly clipboard: CanvasClipboardApi;
+  /** The document as drawn: the proposed document while a proposal is shown. */
+  shownDeck(): Deck;
+  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
+  editable(): boolean;
+  /** EMU per CSS pixel of the slide at a zoom of 1. */
+  emuPerPx(): number;
+  renderOptions(): RenderOptions;
+  /** The element of the shown slide under target, or the group that holds it. */
+  hit(target: EventTarget | null): string | undefined;
+  /** The selected table and its range of cells, when the selection is one table with selected cells. */
+  selectedTable(): { table: TableElement; range: TableRange } | undefined;
+  selectedCells(table: TableElement): TableCell[];
+
+  // -- Showing and telling
+
+  /** Runs changes as one: the canvas shows the final state and notifies once. */
+  batch<T>(run: () => T): T;
+  /** Runs work that needs the DOM of the new state once the canvas has drawn it. */
+  afterCommit(run: () => void): void;
+  /** Tells the subscribers about a change once the state is shown, after the view. */
+  notify(change: CanvasChangeKind): void;
+  /** Draws everything again with the next flush. */
+  render(): void;
+  /** Shows a message on the status line once the canvas has drawn the current change. */
+  setStatus(text: string, error?: boolean): void;
+  /** The kind of pointer gesture in progress changed. */
+  gestureChanged(): void;
+
+  // -- Changing the state
+
+  select(ids: readonly string[]): void;
+  selectCells(range: CellRange | null): void;
+  selectSlide(index: number): void;
+  exitMode(kind?: ModeState["kind"]): void;
+  startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
+  startCropping(id: string): void;
+  startCustomInteraction(id: string): boolean;
+  setFormatBrush(brush: FormatBrush | null): void;
+  copyFormat(): boolean;
+  /** Stops showing the proposal and shows the document again. */
+  closeProposal(): void;
+  openFind(replace: boolean): void;
+  openObjectMenu(x: number, y: number): void;
+  /** Gives a key to the plugins. Returns true when one took it. */
+  keyDownPlugins(event: KeyboardEvent): boolean;
+
+  // -- Editing the document
+
+  /** Commits operations and shows a failure on the status line. Returns whether the commit succeeded. */
+  commit(operations: Operation[], label: string, mergeKey?: string): boolean;
+  editStructure(run: () => Operation[], options: { label: string; keepSlides?: string[]; mergeKey?: string }): void;
+  pasteFormat(target?: TextTarget): boolean;
+  deleteSelection(): void;
+  undo(): void;
+  redo(): void;
+  /** Moves the selected elements by CSS pixels on the screen, as the arrow keys do. */
+  nudge(dx: number, dy: number): void;
+  insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void;
+  insertTable(): void;
+  /** The text that formatText changes: the selected range while text is edited, or else the selected elements. */
+  textTargets(): TextTarget[];
+  formatText(style: TextStylePatch): void;
+  /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
+  chooseImage(replaceId?: string): void;
+  /** Inserts dropped or pasted image files on the slide and into the picture placeholder selected at the call. */
+  insertImages(files: readonly File[]): Promise<void>;
+}
