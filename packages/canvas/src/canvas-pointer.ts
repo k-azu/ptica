@@ -13,8 +13,9 @@ import {
 import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import type { TextEditing } from "@ptica/text-editor";
+import { handleMode } from "./canvas-overlay.ts";
 import type { CanvasPreview, ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
-import type { CellRange } from "./canvas-state.ts";
+import type { CellRange, ModeState } from "./canvas-state.ts";
 import type { SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
@@ -61,9 +62,7 @@ export interface PointerHost {
   readonly previewId: string | null;
   readonly editing: TextEditing | null;
   readonly formatBrush: "once" | "sticky" | null;
-  readonly customInteractionId: string | null;
-  readonly cropId: string | null;
-  readonly vertexId: string | null;
+  readonly mode: ModeState;
   readonly selection: readonly string[];
   readonly cells: CellRange | null;
   select(ids: readonly string[]): void;
@@ -169,8 +168,9 @@ export class CanvasPointer {
 
   readonly onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 || this._h.previewId !== null) return;
-    if (this._h.customInteractionId) {
-      if (this._h.hit(e.target) === this._h.customInteractionId && !(e.target as Element).closest("[data-handle]")) return;
+    const { mode } = this._h;
+    if (mode.kind === "custom") {
+      if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
       this._c.exitMode("custom");
     }
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
@@ -372,15 +372,12 @@ export class CanvasPointer {
       this._h.preview.draw(deck, deck.slides[this._h.slideIndex]!);
       const element = locateElement(deck, handle.id)!.element as Parameters<typeof createHandles>[1];
       this._h.preview.handles(
-        createHandles(
-          this._h.doc,
-          element,
-          this._h.emuPerPx(),
-          this._h.cropId === element.id,
-          this._h.zoom,
-          this._h.vertexId === element.id,
-          this._h.adjustments,
-        ),
+        createHandles(this._h.doc, element, {
+          scale: this._h.emuPerPx(),
+          zoom: this._h.zoom,
+          mode: handleMode(this._h.mode, element.id),
+          adjustments: this._h.adjustments,
+        }),
       );
       this._renderSnapGuides(preview);
       if (handle.end && element.type === "shape" && !keys.altKey) {

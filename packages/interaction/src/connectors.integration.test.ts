@@ -6,10 +6,10 @@ import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { createHandles, DragSession } from "./index.ts";
 
-it.each(PRESET_NAMES.filter(isLineGeometry))("%s は形状に対応するコネクタ用ハンドルを表示する", (geometry) => {
+it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of its geometry", (geometry) => {
   const window = new Window();
   const shape = { ...createLine("c", { x: 0, y: 0 }, { x: 1000, y: 1000 }), geometry };
-  const handles = createHandles(window.document as unknown as Document, shape, 10, false, 1, false, officeCanvasOptions.adjustments);
+  const handles = createHandles(window.document as unknown as Document, shape, { scale: 10, adjustments: officeCanvasOptions.adjustments });
   expect(handles.querySelectorAll('[data-handle^="line:"]')).toHaveLength(2);
   expect(handles.querySelector('[data-handle="rotate"]')).toBeNull();
   expect(handles.querySelector('[data-handle^="shape:"]')).toBeNull();

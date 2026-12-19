@@ -3,16 +3,17 @@ import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement 
 import { connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
-/** ハンドルを要素のローカル座標に置き、回転・反転も描画と揃える。 */
+/**
+ * Places the handles of an element in its local coordinates, turned and flipped as it is drawn. scale is EMU per CSS
+ * px. mode chooses the image's crop handles or the shape's vertex handles in place of the ordinary ones.
+ */
 export function createHandles(
   doc: Document,
   element: ImageElement | TableElement | ShapeElement | GroupElement | CustomElement,
-  scale: number,
-  crop = false,
-  zoom = 1,
-  vertices = false,
-  adjustments?: ShapeAdjustments,
+  options: { scale: number; zoom?: number; mode?: "normal" | "crop" | "vertices"; adjustments?: ShapeAdjustments | undefined },
 ): HTMLElement {
+  const { scale, zoom = 1, mode = "normal", adjustments } = options;
+  const crop = mode === "crop";
   const f = element.frame;
   const host = doc.createElement("div");
   host.dataset.elementId = element.id;
@@ -261,7 +262,7 @@ export function createHandles(
       }
     }
     for (const h of adjustments?.handles(element) ?? []) {
-      if (h.kind === "vertex" && !vertices) continue;
+      if (h.kind === "vertex" && mode !== "vertices") continue;
       handle(
         `adjust:${h.index}`,
         `${h.kind === "vertex" ? "頂点・制御点" : "図形の調整"} ${h.index + 1}`,

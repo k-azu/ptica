@@ -406,19 +406,6 @@ export class SlideCanvas {
   private get _formatBrush(): FormatBrush | null {
     return this._model.brush;
   }
-  private _modeTarget(kind: "crop" | "vertices" | "custom"): string | null {
-    const mode = this._model.mode;
-    return mode.kind === kind ? mode.elementId : null;
-  }
-  private get _cropId(): string | null {
-    return this._modeTarget("crop");
-  }
-  private get _vertexId(): string | null {
-    return this._modeTarget("vertices");
-  }
-  private get _customInteractionId(): string | null {
-    return this._modeTarget("custom");
-  }
   /** The documents that the state is normalized against. */
   private _decks(model: CanvasModel): CanvasDecks {
     return { shown: this.editor.drawingDeck(model.preview?.proposal.proposal.preview ?? this.editor.deck), document: this.editor.deck };
@@ -495,7 +482,10 @@ export class SlideCanvas {
     this._stage = createSlideView({
       ...this._renderOptions(),
       showOutsideSlide: true,
-      customInteractive: (id) => id === this._customInteractionId && this._previewId === null,
+      customInteractive: (id) => {
+        const mode = this._model.mode;
+        return mode.kind === "custom" && mode.elementId === id && this._previewId === null;
+      },
     });
     this._surface = this._el("main", "pg-stage");
     this._marqueeLayer = this._el("div", "pg-marquee-layer");
@@ -572,14 +562,8 @@ export class SlideCanvas {
       get formatBrush() {
         return canvas._formatBrush;
       },
-      get customInteractionId() {
-        return canvas._customInteractionId;
-      },
-      get cropId() {
-        return canvas._cropId;
-      },
-      get vertexId() {
-        return canvas._vertexId;
+      get mode() {
+        return canvas._model.mode;
       },
       get selection() {
         return canvas._selection;
@@ -653,7 +637,10 @@ export class SlideCanvas {
     );
     this._canvasScroll = new CanvasScroll(
       this._surface,
-      () => !options.designMode && !this._busy && !this._interacting && !this._cropId && !this._customInteractionId,
+      () => {
+        const { kind } = this._model.mode;
+        return !options.designMode && !this._busy && !this._interacting && kind !== "crop" && kind !== "custom";
+      },
       (direction) =>
         this._batch(() => {
           const before = this._slideIndex;
@@ -1165,7 +1152,8 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type !== "custom" || !this._options.customRenderers?.get(element.extension)?.interactive) return false;
     if (!this.editor.deck.slides[this._slideIndex]?.elements.some((element) => element.id === id)) return false;
-    if (this._customInteractionId === id) return true;
+    const mode = this._model.mode;
+    if (mode.kind === "custom" && mode.elementId === id) return true;
     this._batch(() => {
       this._pointer.cancel();
       this._update((model, deck) => enterMode(model, deck, { kind: "custom", elementId: id }));
@@ -2089,9 +2077,7 @@ export class SlideCanvas {
           selection: this._selection,
           scale: this._emuPerPx(),
           zoom: this._zoom,
-          cropId: this._cropId,
-          vertexId: this._vertexId,
-          customId: this._customInteractionId,
+          mode: this._model.mode,
           adjustments: this._options.adjustments,
           changed: this._preview?.proposal.changes.elements ?? null,
         }),
@@ -2132,7 +2118,7 @@ export class SlideCanvas {
     else if (previewing)
       this._showMode(`提案「${this._preview!.label}」のプレビュー中（青い枠が変わる要素）。右のパネルで承認・破棄できます。Esc で戻る`);
     else if (this._drawing) this._showMode(this._drawing.status);
-    else if (this._customInteractionId) this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
+    else if (this._model.mode.kind === "custom") this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
     else {
       const names = this._selection.map((id) => visible.get(id)?.name ?? id);
       this._showMode(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
