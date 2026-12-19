@@ -1,6 +1,8 @@
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   dependencyViolations,
   type FileRole,
@@ -27,12 +29,34 @@ function pkg(
     runtime: new Set(options.runtime ?? []),
     optional: new Set(options.optional ?? []),
     dev: new Set(options.dev ?? []),
+    aliases: new Map<string, string>(),
+    project: true,
     references: new Set(options.references ?? options.runtime ?? []),
     exports: new Map(Object.entries(exports).map(([path, file]) => [path, `${dir}/${file}`])),
   } satisfies WorkspacePackage;
 }
 const edge = (file: string, target: string, role: FileRole = "source"): ImportEdge => ({ file, role, specifier: target, target });
 const base = [pkg("@ptica/drawingml"), pkg("@ptica/core", { runtime: ["@ptica/drawingml"] })];
+
+// A workspace written to a temporary directory, for the checks that read package.json, tsconfig.json and source files.
+const workspaces: string[] = [];
+afterEach(() => {
+  for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function workspace(files: Record<string, unknown>): string {
+  const dir = mkdtempSync(join(tmpdir(), "dependency-policy-"));
+  workspaces.push(dir);
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), typeof content === "string" ? content : JSON.stringify(content));
+  }
+  return dir;
+}
+const manifest = (name: string, dependencies: Record<string, string> = {}) => ({ name, dependencies });
+const violationsIn = (dir: string) => {
+  const packages = workspacePackages(dir);
+  return dependencyViolations(packages, importEdges(dir, packages));
+};
 
 describe("依存の方針の検出", () => {
   it("規則を満たす構成では違反がない", () => {
@@ -138,6 +162,27 @@ describe("依存の方針の検出", () => {
     // Tests may still read and write PPTX through devDependencies.
     const dev = [...base, ooxml, pkg("@ptica/document", { runtime: ["@ptica/core"], dev: ["@ptica/ooxml"] })];
     expect(dependencyViolations(dev, []).filter((f) => f.includes("must not depend"))).toEqual([]);
+  });
+
+  it("applies the rules to a dependency that installs a workspace package under another name", () => {
+    const dir = workspace({
+      "packages/drawingml/package.json": manifest("@ptica/drawingml"),
+      "packages/vega-runtime/package.json": manifest("@ptica/vega-runtime"),
+      "packages/extension-a/package.json": manifest("@ptica/extension-a"),
+      "packages/ooxml/package.json": manifest("@ptica/ooxml"),
+      "packages/core/package.json": manifest("@ptica/core", { "@ptica/drawingml": "workspace:*", vega: "workspace:@ptica/vega-runtime@*" }),
+      "packages/core/src/index.ts": 'import "@ptica/drawingml";\nimport { View } from "vega";\n',
+      "packages/canvas/package.json": manifest("@ptica/canvas", { office: "workspace:@ptica/extension-a@*" }),
+      "packages/canvas/src/index.ts": 'import { panel } from "office/ui";\n',
+      "packages/document/package.json": manifest("@ptica/document", { pptx: "workspace:@ptica/ooxml@*" }),
+    });
+    expect(violationsIn(dir).sort()).toEqual([
+      "@ptica/canvas: do not depend on the extension @ptica/extension-a",
+      "@ptica/core: may depend only on [@ptica/drawingml] (@ptica/vega-runtime)",
+      "@ptica/document: declares unused workspace dependency @ptica/ooxml",
+      "@ptica/document: must not depend on @ptica/ooxml (@ptica/document → @ptica/ooxml)",
+      "packages/canvas/src/index.ts: do not import the extension @ptica/extension-a",
+    ]);
   });
 
   it("reports app dependencies that only tests and decks use, or that nothing uses", () => {
@@ -276,6 +321,10 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(packages.map((p) => p.name)).toContain("@ptica/core");
   const edges = importEdges(root, packages);
   expect(edges.length).toBeGreaterThan(0);
+  // The Vega-Lite extension installs @ptica/vega-runtime as vega, so the rules see that edge too.
+  expect(edges).toContainEqual(
+    expect.objectContaining({ file: "packages/extension-vega-lite/src/renderer.ts", target: "@ptica/vega-runtime" }),
+  );
   // 試験・作例が上の層を使うときも、devDependencies に宣言して依存の向きを見えるようにする。
   expect(dependencyViolations(packages, edges)).toEqual([]);
 });

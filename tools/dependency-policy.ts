@@ -6,17 +6,24 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve } from "node:path";
 
 export interface WorkspacePackage {
-  /** リポジトリ相対のディレクトリ（packages/core など）。 */
+  /** The directory relative to the repository root, such as packages/core. */
   dir: string;
   name: string;
-  /** dependencies と peerDependencies。実行時に解決される依存。 */
+  /** dependencies and peerDependencies, which resolve at run time. A renamed dependency counts as the package it installs. */
   runtime: Set<string>;
-  /** peerDependenciesMeta で optional とした依存。 */
+  /** The dependencies that peerDependenciesMeta makes optional. */
   optional: Set<string>;
   dev: Set<string>;
-  /** exports の公開パス（"." や "./ui"）からリポジトリ相対のファイルへの対応。 */
+  /**
+   * Dependencies that install a workspace package under another name, from the name that code imports to the package:
+   * "vega": "workspace:@ptica/vega-runtime@*" maps vega to @ptica/vega-runtime.
+   */
+  aliases: Map<string, string>;
+  /** Whether the package has a tsconfig.json, which tsc -b builds and references can point to. */
+  project: boolean;
+  /** The files of the exports, by public path ("." or "./ui"), relative to the repository root. */
   exports: Map<string, string>;
-  /** tsconfig.json の references が指すパッケージ名。 */
+  /** The packages that the references of tsconfig.json point to. */
   references: Set<string>;
 }
 
@@ -34,38 +41,45 @@ export interface ImportEdge {
   resolved?: string;
 }
 
+/** The package.json of a directory, with the references left empty. */
+function readPackage(root: string, dir: string): WorkspacePackage {
+  const json = JSON.parse(readFileSync(resolve(root, dir, "package.json"), "utf8"));
+  const aliases = new Map<string, string>();
+  for (const [key, spec] of Object.entries({ ...json.dependencies, ...json.peerDependencies, ...json.devDependencies })) {
+    const installed = /^workspace:((?:@[^/@]+\/)?[^@]+)@/.exec(String(spec))?.[1];
+    if (installed && installed !== key) aliases.set(key, installed);
+  }
+  const keys = (value: unknown) => Object.keys((value ?? {}) as object).map((key) => aliases.get(key) ?? key);
+  const exports = new Map<string, string>();
+  const raw = json.exports;
+  if (typeof raw === "string") exports.set(".", posix.join(dir, raw));
+  else for (const [path, target] of Object.entries(raw ?? {})) if (typeof target === "string") exports.set(path, posix.join(dir, target));
+  return {
+    dir,
+    name: json.name as string,
+    runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
+    optional: new Set(
+      Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
+        (meta as { optional?: boolean }).optional ? [aliases.get(name) ?? name] : [],
+      ),
+    ),
+    dev: new Set(keys(json.devDependencies)),
+    aliases,
+    project: existsSync(resolve(root, dir, "tsconfig.json")),
+    exports,
+    references: new Set<string>(),
+  };
+}
+
 export function workspacePackages(root: string): WorkspacePackage[] {
   return globSync(["packages/*/package.json", "apps/*/package.json"], { cwd: root })
-    .map((file) => file.replaceAll("\\", "/"))
+    .map((file) => posix.dirname(file.replaceAll("\\", "/")))
     .sort()
-    .map((file) => {
-      const dir = posix.dirname(file);
-      const json = JSON.parse(readFileSync(resolve(root, file), "utf8"));
-      const keys = (value: unknown) => Object.keys((value ?? {}) as object);
-      const exports = new Map<string, string>();
-      const raw = json.exports;
-      if (typeof raw === "string") exports.set(".", posix.join(dir, raw));
-      else
-        for (const [path, target] of Object.entries(raw ?? {})) if (typeof target === "string") exports.set(path, posix.join(dir, target));
-      return {
-        dir,
-        name: json.name as string,
-        runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
-        optional: new Set(
-          Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
-            (meta as { optional?: boolean }).optional ? [name] : [],
-          ),
-        ),
-        dev: new Set(keys(json.devDependencies)),
-        exports,
-        references: new Set<string>(),
-      };
-    })
+    .map((dir) => readPackage(root, dir))
     .map((pkg, _, all) => {
-      const tsconfig = resolve(root, pkg.dir, "tsconfig.json");
-      if (!existsSync(tsconfig)) return pkg;
-      // tsconfig はコメントを含まない JSON として書かれている。
-      const json = JSON.parse(readFileSync(tsconfig, "utf8")) as { references?: { path: string }[] };
+      if (!pkg.project) return pkg;
+      // tsconfig.json files are plain JSON without comments.
+      const json = JSON.parse(readFileSync(resolve(root, pkg.dir, "tsconfig.json"), "utf8")) as { references?: { path: string }[] };
       for (const { path } of json.references ?? []) {
         const dir = posix.normalize(posix.join(pkg.dir, path));
         const target = all.find((other) => other.dir === dir);
@@ -111,7 +125,8 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
           const owner = packages.find((other) => edge.resolved!.startsWith(`${other.dir}/`));
           if (owner && owner !== pkg) edge.target = owner.name;
         } else {
-          const target = names.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+          const within = (name: string) => specifier === name || specifier.startsWith(`${name}/`);
+          const target = [...pkg.aliases].find(([alias]) => within(alias))?.[1] ?? names.find(within);
           if (target) edge.target = target;
         }
         edges.push(edge);
@@ -193,8 +208,10 @@ export function dependencyViolations(
       ),
     );
     if (!isApp(pkg)) {
+      // A package without a tsconfig.json, such as @ptica/vega-runtime, ships its declarations as they are.
       for (const name of imported)
-        if (!pkg.references.has(name)) failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
+        if (byName.get(name)?.project && !pkg.references.has(name))
+          failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
       for (const name of pkg.references)
         if (!pkg.runtime.has(name)) failures.push(`${pkg.name}: ${name} in tsconfig.json references is not in dependencies`);
     }
