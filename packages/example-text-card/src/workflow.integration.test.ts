@@ -2,14 +2,14 @@
 
 import { SlideCanvas } from "@ptica/canvas";
 import { officeExtension } from "@ptica/extension-office";
-import { Editor, getTextBody } from "@ptica/extension-office/app-api";
+import { Editor, getTextBody, insertionFrame } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide, setPlainText } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, expect, it } from "vitest";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { createTextCard, createTextCardExtensions, textCardExtension } from "./index.ts";
+import { createTextCard, createTextCardExtensions, TEXT_CARD_ID, textCardExtension } from "./index.ts";
 import { textCardEditorExtension } from "./ui.ts";
 
 const mounted: SlideCanvas[] = [];
@@ -75,12 +75,14 @@ it("本文領域を直接編集して部分書式・Undo・別の領域への切
   expect(plain(editor, "body")).toBe("入力");
   expect(plain(editor, "title")).toBe("見出し");
 });
-it("入力プラグインのCommandがLLMと同じRegistryを使い、Undoできる", () => {
+it("inserts a card with the canvas key through the definition's create, at its aspect ratio, and undoes it", () => {
   const { canvas, root, editor } = setup();
   root
     .querySelector(".pg-canvas")!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "T", code: "KeyT", altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
-  expect(editor.deck.slides[0]!.elements).toHaveLength(2);
+  const card = editor.deck.slides[0]!.elements[1]!;
+  expect(card).toMatchObject({ extension: TEXT_CARD_ID, frame: insertionFrame(editor.deck.slideSize, 16 / 9) });
+  expect(canvas.state.selection).toEqual([card.id]);
   canvas.undo();
   expect(editor.deck.slides[0]!.elements).toHaveLength(1);
 });
@@ -113,13 +115,13 @@ it("拡張Commandを知らない汎用LLMツールも本文領域を編集でき
   expect(plain(editor, "title")).toBe("見出し");
 });
 
-it("LLMが複数行と空行を持つ本文を挿入できる", () => {
+it("an LLM adds a card whose body has several lines and an empty line", () => {
   const { tools, editor } = setup();
-  const response = tools.execute("propose_extension", {
+  const input = { title: "", body: "一行目\r\n\r\n三行目" };
+  const response = tools.execute("propose_edits", {
     baseVersion: 0,
-    command: "example.textCard.insert",
     label: "複数行",
-    arguments: { slideId: "s", id: "multiline", title: "", body: "一行目\r\n\r\n三行目" },
+    edits: [{ type: "addContent", slideId: "s", content: { type: "custom", extension: TEXT_CARD_ID, id: "multiline", width: 320, input } }],
   });
   expect(response.isError, response.content).toBe(false);
   expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);

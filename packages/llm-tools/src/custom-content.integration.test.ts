@@ -270,6 +270,13 @@ describe("extensions that cannot do what the agent asked", () => {
     expect(tools.pending()).toEqual([]);
   });
 
+  it("points a command that is not registered, such as a removed insert command, to the commands and to addContent", () => {
+    const { tools } = setup();
+    const result = body(tools.execute("propose_extension", { baseVersion: 0, command: "vegaLite.insert", arguments: {}, label: "Run" }));
+    expect(result).toMatchObject({ code: "unknown-edit", commands: ["test.addSlide"] });
+    expect(result.error).toContain("addContent");
+  });
+
   it("adds the changes of a command to a pending proposal, as the definition offers", () => {
     const { editor, tools } = setup();
     const first = JSON.parse(

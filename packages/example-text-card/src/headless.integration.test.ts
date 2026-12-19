@@ -8,7 +8,7 @@ import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it } from "vitest";
-import { createTextCardExtensions, textCardExtension } from "./index.ts";
+import { createTextCardExtensions, TEXT_CARD_ID, textCardExtension } from "./index.ts";
 
 // Runs the .NET Open XML SDK validator in a child process.
 // It takes over four seconds in a full run, so give it room under concurrent load.
@@ -21,10 +21,15 @@ it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open X
   const extensions = createTextCardExtensions(),
     editor = new Editor(deck, { extensions }),
     tools = createDeckTools(editor);
-  const response = tools.execute("propose_extension", {
+  const response = tools.execute("propose_edits", {
     baseVersion: 0,
-    command: "example.textCard.insert",
-    arguments: { slideId: "s", id: "c", title: "見出し", body: "本文" },
+    edits: [
+      {
+        type: "addContent",
+        slideId: "s",
+        content: { type: "custom", extension: TEXT_CARD_ID, id: "c", width: 320, input: { title: "見出し", body: "本文" } },
+      },
+    ],
     label: "追加",
   });
   expect(response.isError, response.content).toBe(false);

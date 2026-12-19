@@ -27,8 +27,6 @@ export const KpiData = Type.Object(
   { additionalProperties: false },
 );
 export type KpiData = Static<typeof KpiData>;
-/** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
-const KPI_SIZE = { width: 260, height: 140 };
 export function createKpi(id: string, frame: Frame, data: KpiData): CustomElement {
   return {
     type: "custom",
@@ -54,7 +52,7 @@ const kpiElement = defineCustomElement({
   create: {
     description: "KPI card with { title, value, unit, color }. Use six uppercase hexadecimal digits for color.",
     schema: KpiData,
-    aspectRatio: KPI_SIZE.width / KPI_SIZE.height,
+    aspectRatio: 13 / 7,
     build: (input) => ({ data: input, name: input.title, description: "KPI card" }),
   },
   migrate(data, from) {
@@ -90,24 +88,6 @@ export function createKpiExtensions(): ExtensionRegistry {
   return new ExtensionRegistry({
     elements: [kpiElement],
     commands: [
-      defineCommand({
-        name: "example.kpi.insert",
-        description: "Insert a KPI card.",
-        schema: Type.Object({ slideId: Type.String(), id: Type.String(), data: KpiData }, { additionalProperties: false }),
-        execute(deck, { slideId, id, data }) {
-          const slide = deck.slides.find((s) => s.id === slideId);
-          if (!slide) throw new Error("Target slide not found.");
-          return [
-            {
-              type: "insertElement",
-              slideId,
-              parentId: null,
-              index: slide.elements.length,
-              element: createKpi(id, createFrame(points(80), points(80), points(KPI_SIZE.width), points(KPI_SIZE.height)), data),
-            },
-          ];
-        },
-      }),
       defineCommand({
         name: "example.kpi.update",
         description: "Change the value, title, unit, or color of a KPI card.",

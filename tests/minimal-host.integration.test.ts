@@ -35,17 +35,19 @@ describe.each(Object.entries(hosts))("SDKとCanvasだけのホスト（%s）", (
       plugins: textCardEditorExtension.canvas.plugins,
       writeClipboard: async () => {},
     });
-    const card = () => editor.deck.slides[0]!.elements.find((el) => el.id === "card");
-    const node = () => root.querySelector<HTMLElement>('.cx-element[data-element-id="card"]');
+    let id = "";
+    const card = () => editor.deck.slides[0]!.elements.find((el) => el.id === id);
+    const node = () => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`);
     const xml = async () => strFromU8(unzipSync((await sdk.exportPptx(editor.deck, canvas.images.store)).data)["ppt/slides/slide1.xml"]!);
     try {
-      expect(canvas.executeCommand("example.textCard.insert", { slideId: "s", id: "card", title: "最小ホスト", body: "本文" })).toBe(true);
+      canvas.insertCustomElement(TEXT_CARD_ID, { title: "最小ホスト", body: "本文" });
+      id = canvas.state.selection[0]!;
       expect(card()).toMatchObject({ type: "custom", extension: TEXT_CARD_ID, data: { color: "E8F0FF" } });
       expect(node()).toBeTruthy();
       expect(node()!.textContent).toContain("最小ホスト");
 
       expect(
-        editor.transact({ operations: [{ type: "setCustomData", elementId: "card", dataVersion: 1, data: { color: "FFE8E8" } }] }).ok,
+        editor.transact({ operations: [{ type: "setCustomData", elementId: id, dataVersion: 1, data: { color: "FFE8E8" } }] }).ok,
       ).toBe(true);
       expect(card()).toMatchObject({ data: { color: "FFE8E8" } });
       // 拡張の toNative で、PowerPointで編集できる図形と文字として書き出す。

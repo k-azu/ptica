@@ -17,8 +17,6 @@ import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 
 export const TEXT_CARD_ID = "example:text-card";
-/** 挿入時の既定の大きさ（pt）。作成の縦横比にも使う。 */
-const TEXT_CARD_SIZE = { width: 320, height: 180 };
 const Data = Type.Object({ color: Type.String({ pattern: "^[0-9A-F]{6}$" }) }, { additionalProperties: false });
 /** The data of a text card: its background color as six uppercase hexadecimal digits. */
 export type TextCardData = Static<typeof Data>;
@@ -65,7 +63,7 @@ const textCardElement = defineCustomElement({
   create: {
     description: "Card with directly editable title and body. Supply { title, body }.",
     schema: Type.Object({ title: Type.String(), body: Type.String() }, { additionalProperties: false }),
-    aspectRatio: TEXT_CARD_SIZE.width / TEXT_CARD_SIZE.height,
+    aspectRatio: 16 / 9,
     build({ title, body }, { frame }) {
       const { data, name, description, textSlots, references } = createTextCard("card", frame, title, body);
       return { data, name, description, references, ...(textSlots ? { textSlots } : {}) };
@@ -99,32 +97,6 @@ export function createTextCardExtensions(): ExtensionRegistry {
   return new ExtensionRegistry({
     elements: [textCardElement],
     commands: [
-      defineCommand({
-        name: "example.textCard.insert",
-        description: "Add a card with directly editable title and body.",
-        schema: Type.Object(
-          { slideId: Type.String(), id: Type.String(), title: Type.String(), body: Type.String() },
-          { additionalProperties: false },
-        ),
-        execute(deck, input) {
-          const slide = deck.slides.find((slide) => slide.id === input.slideId);
-          if (!slide) throw new Error("Target slide not found.");
-          return [
-            {
-              type: "insertElement",
-              slideId: slide.id,
-              parentId: null,
-              index: slide.elements.length,
-              element: createTextCard(
-                input.id,
-                createFrame(points(80), points(80), points(TEXT_CARD_SIZE.width), points(TEXT_CARD_SIZE.height)),
-                input.title,
-                input.body,
-              ),
-            },
-          ];
-        },
-      }),
       defineCommand({
         name: "example.textCard.title",
         description: "Update the card title using the shared text operations.",
