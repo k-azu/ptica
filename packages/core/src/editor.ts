@@ -117,6 +117,13 @@ export interface TransactionCheck {
 
 type DrawingStep = Pick<TransactionCheck, "before" | "operations" | "changes">;
 
+/** The drawing's diagnostics of one version, and the parts they came from when the validation reuses each slide's. */
+interface DrawingDiagnostics {
+  reuse: DrawingDiagnosticReuse;
+  diagnostics: Diagnostic[];
+  parts?: DeckDiagnostics | undefined;
+}
+
 interface DrawingDiagnosticReuse {
   readonly resolve: EditorDrawing["resolve"];
   readonly validate: NonNullable<EditorDrawing["validate"]>;
@@ -187,6 +194,11 @@ export class Editor {
   static readonly #prepared = new WeakSet<Deck>();
   /** What this editor prepared for each successful proposal it issued, and the version it prepared it at. */
   readonly #issued = new WeakMap<Proposal, { version: number; applied: Applied }>();
+  /**
+   * The drawing's diagnostics of each version. A proposal does not advance the document, so an edit from the same
+   * version, a proposal or a transaction, starts from the diagnostics of that version and returns its warnings too.
+   */
+  readonly #drawingDiagnostics = new WeakMap<Deck, DrawingDiagnostics>();
   #deck: Deck;
   #inHook = false;
   #hookReentered = false;
@@ -197,9 +209,8 @@ export class Editor {
   #listeners = new Set<(e: ChangeEvent) => void>();
   #pendingEvents: ChangeEvent[] = [];
   #notifying = false;
-  readonly #deriveOperations: EditorOptions["deriveOperations"];
-  readonly #checkTransaction: EditorOptions["checkTransaction"];
-  readonly #followDrawing: (after: Deck, step: DrawingStep) => void;
+  readonly #hostDeriveOperations: EditorOptions["deriveOperations"];
+  readonly #hostCheckTransaction: EditorOptions["checkTransaction"];
   readonly #historyLimit: number;
   readonly #logLimit: number;
   readonly #onListenerError: (error: unknown, event: ChangeEvent) => void;
@@ -226,63 +237,71 @@ export class Editor {
     }
     // Validate after freezing so cached results can be reused on subsequent edits. Normalization leaves custom data intact.
     if (options.extensions) requireValid(this.#runHook(() => this.extensions.diagnostics(this.#deck)));
-    // 提案は正本を進めない。各版に診断を結び、同じ版からの編集には既存の警告もそのまま返す。
-    const drawingDiagnostics = new WeakMap<
-      Deck,
-      { reuse: DrawingDiagnosticReuse; diagnostics: Diagnostic[]; parts?: DeckDiagnostics | undefined }
-    >();
-    const validateDrawing = (document: Deck, check?: DrawingStep): Diagnostic[] => {
-      const drawing = this.drawing;
-      if (!drawing?.validate) return [];
-      const reuse = drawing.diagnosticReuse;
-      if (!reuse || reuse.resolve !== drawing.resolve || reuse.validate !== drawing.validate)
-        return drawing.validate(this.drawingDeck(document));
-      const stored = check && drawingDiagnostics.get(check.before);
-      const previous = stored?.reuse === reuse ? stored : undefined;
-      if (check && previous && reuse.preservesDiagnostics(check.operations)) {
-        drawingDiagnostics.set(document, previous);
-        return previous.diagnostics;
-      }
-      let entry: NonNullable<typeof stored>;
-      if (reuse.model) {
-        const view = this.drawingDeck(document);
-        // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
-        // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
-        const parts =
-          (check && previous?.parts && !check.changes.deck && !check.changes.orderOnly
-            ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
-            : undefined) ?? deckDiagnostics(view, reuse.model);
-        entry = { reuse, parts, diagnostics: copyJson(flattenDiagnostics(parts)) };
-      } else entry = { reuse, diagnostics: copyJson(drawing.validate(this.drawingDeck(document))) };
-      drawingDiagnostics.set(document, entry);
-      return entry.diagnostics;
-    };
-    requireValid(validateDrawing(this.#deck));
-    // Undo and redo skip the transaction check, so their version would have no diagnostics to start from, and every move
-    // of a drag after undo would validate the whole view. Derive them from the previous version, which takes only the
-    // changed slides unless the step reorders slides or changes the whole document, as the edit it reverts did.
-    this.#followDrawing = (after, step) => {
-      if (!this.drawing?.diagnosticReuse?.model || !drawingDiagnostics.get(step.before)?.parts) return;
-      try {
-        this.#runHook(() => validateDrawing(after, step));
-      } catch {
-        // The next edit from this version validates it again and reports the failure.
-      }
-    };
-    this.#deriveOperations = (next, changes, previous) => {
-      const extra = this.extensions.derive(next, changes, previous, this.validation);
-      let current = next;
-      for (const op of extra) current = applyOperation(current, op).deck;
-      return [...extra, ...(options.deriveOperations?.(freezeSnapshot(current), changes, previous) ?? [])];
-    };
-    this.#checkTransaction = (check) => [
-      ...validateDrawing(check.after, check),
-      ...this.extensions.checkHooks(check),
-      ...(options.checkTransaction?.(check) ?? []),
-    ];
+    requireValid(this.#validateDrawing(this.#deck));
+    this.#hostDeriveOperations = options.deriveOperations;
+    this.#hostCheckTransaction = options.checkTransaction;
     this.#historyLimit = options.historyLimit ?? 500;
     this.#logLimit = options.logLimit ?? 1000;
     this.#onListenerError = options.onListenerError ?? reportListenerError;
+  }
+
+  /** Validates a version for the drawing. An edit from a version with diagnostics reuses them where it can. */
+  #validateDrawing(document: Deck, check?: DrawingStep): Diagnostic[] {
+    const drawing = this.drawing;
+    if (!drawing?.validate) return [];
+    const reuse = drawing.diagnosticReuse;
+    if (!reuse || reuse.resolve !== drawing.resolve || reuse.validate !== drawing.validate)
+      return drawing.validate(this.drawingDeck(document));
+    const stored = check && this.#drawingDiagnostics.get(check.before);
+    const previous = stored?.reuse === reuse ? stored : undefined;
+    if (check && previous && reuse.preservesDiagnostics(check.operations)) {
+      this.#drawingDiagnostics.set(document, previous);
+      return previous.diagnostics;
+    }
+    let entry: DrawingDiagnostics;
+    if (reuse.model) {
+      const view = this.drawingDeck(document);
+      // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
+      // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
+      const parts =
+        (check && previous?.parts && !check.changes.deck && !check.changes.orderOnly
+          ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
+          : undefined) ?? deckDiagnostics(view, reuse.model);
+      entry = { reuse, parts, diagnostics: copyJson(flattenDiagnostics(parts)) };
+    } else entry = { reuse, diagnostics: copyJson(drawing.validate(this.drawingDeck(document))) };
+    this.#drawingDiagnostics.set(document, entry);
+    return entry.diagnostics;
+  }
+
+  /**
+   * Undo and redo skip the transaction check, so their version would have no diagnostics to start from, and every move
+   * of a drag after undo would validate the whole view. Derive them from the previous version, which takes only the
+   * changed slides unless the step reorders slides or changes the whole document, as the edit it reverts did.
+   */
+  #followDrawing(after: Deck, step: DrawingStep): void {
+    if (!this.drawing?.diagnosticReuse?.model || !this.#drawingDiagnostics.get(step.before)?.parts) return;
+    try {
+      this.#runHook(() => this.#validateDrawing(after, step));
+    } catch {
+      // The next edit from this version validates it again and reports the failure.
+    }
+  }
+
+  /** The operations that the extensions and then the host derive from a checked change. */
+  #deriveOperations(next: Deck, changes: Changes, previous: Deck): Operation[] {
+    const extra = this.extensions.derive(next, changes, previous, this.validation);
+    let current = next;
+    for (const op of extra) current = applyOperation(current, op).deck;
+    return [...extra, ...(this.#hostDeriveOperations?.(freezeSnapshot(current), changes, previous) ?? [])];
+  }
+
+  /** The drawing's diagnostics, then the checks of the extensions and of the host. */
+  #checkTransaction(check: TransactionCheck): Diagnostic[] {
+    return [
+      ...this.#validateDrawing(check.after, check),
+      ...this.extensions.checkHooks(check),
+      ...(this.#hostCheckTransaction?.(check) ?? []),
+    ];
   }
 
   /**
@@ -599,10 +618,9 @@ export class Editor {
     kind: TransactionCheck["kind"],
     origin: string,
   ): Diagnostic[] {
-    if (!this.#checkTransaction) return [];
     try {
       const result = this.#runHook(() =>
-        this.#checkTransaction!(
+        this.#checkTransaction(
           freezeSnapshot({
             before: this.#deck,
             after: freezeSnapshot(applied.deck),
@@ -637,23 +655,21 @@ export class Editor {
    * Replay skips the checks of extensions too: they passed each step on the way to that state, and a merged entry
    * replays several steps as one, which a check of extension transitions would judge as a single change.
    */
-  #applyAll(
-    deck: Deck,
-    operations: Operation[],
-    mode: "edit" | "derived" | "replay",
-  ):
-    | { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] }
-    | { ok: false; errors: Diagnostic[] } {
+  #applyAll(deck: Deck, operations: Operation[], mode: "edit" | "derived" | "replay"): Applied | { ok: false; errors: Diagnostic[] } {
     let next = deck;
     let changes = emptyChanges();
     const committed: CommittedOperation[] = [];
-    for (let i = 0; i < operations.length; i++) {
-      const op = operations[i]!;
+    const applyEach = (each: readonly Operation[]) => {
+      for (const op of each) {
+        const result = applyOperation(next, op);
+        next = result.deck;
+        changes = mergeChanges(changes, result.changes);
+        committed.push({ op, inverse: result.inverse });
+      }
+    };
+    for (const [i, op] of operations.entries()) {
       try {
-        const r = applyOperation(next, op);
-        next = r.deck;
-        changes = mergeChanges(changes, r.changes);
-        committed.push({ op, inverse: r.inverse });
+        applyEach([op]);
       } catch (e) {
         if (!(e instanceof OperationError)) throw e;
         return { ok: false, errors: [{ severity: "error", code: e.code, message: e.message, path: ["operations", i] }] };
@@ -662,32 +678,12 @@ export class Editor {
     let layoutChanges = changes;
     if (mode !== "replay")
       try {
-        for (const op of [...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]) {
-          const result = applyOperation(next, op);
-          next = result.deck;
-          changes = mergeChanges(changes, result.changes);
-          committed.push({ op, inverse: result.inverse });
-        }
-        // 画像に結び付けた囲みを先に動かし、その囲みにつないだ線も同じ編集で追従させる。
-        for (const op of attachmentOperations(deck, next, changes.slides)) {
-          const result = applyOperation(next, op);
-          next = result.deck;
-          changes = mergeChanges(changes, result.changes);
-          committed.push({ op, inverse: result.inverse });
-        }
-        for (const op of connectionOperations(deck, next, changes.slides)) {
-          const result = applyOperation(next, op);
-          next = result.deck;
-          changes = mergeChanges(changes, result.changes);
-          committed.push({ op, inverse: result.inverse });
-        }
+        applyEach([...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]);
+        // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
+        applyEach(attachmentOperations(deck, next, changes.slides));
+        applyEach(connectionOperations(deck, next, changes.slides));
         layoutChanges = changes;
-        for (const op of [...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]) {
-          const result = applyOperation(next, op);
-          next = result.deck;
-          changes = mergeChanges(changes, result.changes);
-          committed.push({ op, inverse: result.inverse });
-        }
+        applyEach([...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]);
       } catch (error) {
         // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
         if (!(error instanceof OperationError)) throw error;
@@ -720,11 +716,11 @@ export class Editor {
     }
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length) return { ok: false, errors };
-    if (mode === "edit" && this.#deriveOperations) {
+    if (mode === "edit") {
       let extra: Operation[];
       try {
         // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
-        extra = this.#runHook(() => this.#deriveOperations!(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
+        extra = this.#runHook(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
         const invalid = validateOperations(extra, this.validation);
         if (invalid.length) return { ok: false, errors: invalid };
         extra = freezeSnapshot(copyJson(extra));
@@ -756,7 +752,7 @@ export class Editor {
   }
 
   #commit(
-    applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] },
+    applied: Applied,
     kind: ChangeEvent["kind"],
     origin: string,
     mergeKey?: string,
