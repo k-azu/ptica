@@ -182,7 +182,8 @@ export type {
 /**
  * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
  * One public call, one DOM event or one change of the document from elsewhere sends at most one view change, after the
- * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view.
+ * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view, then
+ * layout.
  *
  * A subscriber may change the canvas while it is notified. The change applies at once, so canvas.state shows it, and
  * its notification comes after every subscriber has had the current one. During a notification, canvas.state may
@@ -193,7 +194,7 @@ export type {
  *   change that ends it.
  * - text-selection: the selection in the text being edited changed.
  * - state: other state that a host may show changed, such as the format brush.
- * - layout: the zoom or the space around the slide changed without drawing it again, so the slide moved on the screen.
+ * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
  * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
  *   selection; imagesChanged means that image bytes changed. A view change follows.
  * - proposal: the canvas started showing the proposal with this id in place of the document. A view change follows.
@@ -222,12 +223,16 @@ interface Round {
   order: boolean;
   /** Only other state that a host shows changed, such as the format brush. */
   state: boolean;
+  /** The zoom or the space around the slide changed. */
+  layout: boolean;
+  /** Draw everything again without a change of the view, as for handles at a new zoom. */
+  draw: boolean;
   /** Changes told before the view: another document, or a proposal shown. */
   changes: CanvasChangeKind[];
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
 }
-const newRound = (): Round => ({ view: false, order: false, state: false, changes: [], documents: [] });
+const newRound = (): Round => ({ view: false, order: false, state: false, layout: false, draw: false, changes: [], documents: [] });
 
 /** Freezes a value of plain objects and arrays, with everything in it. */
 function deepFreeze<T>(value: T): T {
@@ -629,7 +634,6 @@ export class SlideCanvas {
     this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => this._editing?.formatParagraph({ marginLeft, indent }));
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
-    this._listeners.add(this._onViewChange);
     root.replaceChildren(this._surface, this._marqueeLayer, this._status);
     this._contextMenu = new ContextMenu(root, this._translate);
     this._canvasZoom = new CanvasZoom(
@@ -642,21 +646,23 @@ export class SlideCanvas {
         return true;
       },
       (factor, point) => this._zoomAt(factor, point),
+      (run) => this._batch(run),
     );
     this._canvasScroll = new CanvasScroll(
       this._surface,
       () => !options.designMode && !this._busy && !this._interacting && !this._cropId && !this._customInteractionId,
-      (direction) => {
-        const before = this._slideIndex;
-        const next = before + direction;
-        if (next < 0 || next >= this.shownDeck().slides.length) return false;
-        const left = this._surface.scrollLeft;
-        this.selectSlide(next);
-        if (this._slideIndex === before) return false;
-        this._surface.scrollTop = direction > 0 ? 0 : this._surface.scrollHeight;
-        this._surface.scrollLeft = left;
-        return true;
-      },
+      (direction) =>
+        this._batch(() => {
+          const before = this._slideIndex;
+          const next = before + direction;
+          if (next < 0 || next >= this.shownDeck().slides.length) return false;
+          const left = this._surface.scrollLeft;
+          this.selectSlide(next);
+          if (this._slideIndex === before) return false;
+          this._surface.scrollTop = direction > 0 ? 0 : this._surface.scrollHeight;
+          this._surface.scrollLeft = left;
+          return true;
+        }),
     );
     const Observer = this._doc.defaultView?.ResizeObserver;
     if (Observer) {
@@ -681,7 +687,7 @@ export class SlideCanvas {
     this._listen(this._canvas, "drop", this._onDrop);
     // TextEditing has entered composition. Notify controls without redrawing the editable DOM until onSettled.
     this._canvas.addEventListener("compositionstart", () => {
-      if (!this._disposed && this._busy) this._notify({ kind: "state" });
+      if (!this._disposed && this._busy) this._send({ kind: "state" }, this.state);
     });
     this._listen(this._doc, "keydown", this._keys.onKeyDown);
     this._listen(this._doc, "keyup", this._pointer.onKeyUp);
@@ -736,9 +742,9 @@ export class SlideCanvas {
       this._pointer.cancel();
       this._fit = value === "fit";
       if (typeof value === "number") this._zoom = value;
-      this._fitCanvas();
       // Handles are drawn for the zoom.
-      this._render();
+      this._round.draw = true;
+      this._fitCanvas();
     });
   }
 
@@ -855,14 +861,10 @@ export class SlideCanvas {
   focus(): void {
     this._canvas.focus({ preventScroll: true });
   }
-  /** Tells the subscribers about a change. During a change of the state, it waits until the state is shown. */
+  /** Tells the subscribers about a change once the state is shown, after the view. */
   private _notify(change: CanvasChangeKind): void {
-    if (this._store.busy) {
-      this._lateChanges.push(change);
-      this._store.invalidate();
-      return;
-    }
-    this._send(change, this.state);
+    this._lateChanges.push(change);
+    this._store.invalidate();
   }
 
   private _send(change: CanvasChangeKind, state: CanvasState): void {
@@ -910,12 +912,11 @@ export class SlideCanvas {
       old = this._zoom;
     this._fit = false;
     this._zoom = Math.max(0.1, Math.min(4, old * factor));
-    this._layoutCanvas(false);
+    this._layoutCanvas();
     const after = this._canvas.getBoundingClientRect(),
       ratio = this._zoom / old;
     this._surface.scrollLeft += after.left + (point.x - before.left) * ratio - point.x;
     this._surface.scrollTop += after.top + (point.y - before.top) * ratio - point.y;
-    this._notify({ kind: "layout" });
   }
 
   /** The shown slide. The error refuses the person's action, so it is UI text, in Japanese like the rest of the UI. */
@@ -1780,8 +1781,10 @@ export class SlideCanvas {
     this._updateCanvasSpace(deck);
     this._updateGrid();
     this._updateRulers();
-    // A redraw tells subscribers about the view when it ends.
-    if (notify) this._notify({ kind: "layout" });
+    if (notify) {
+      this._round.layout = true;
+      this._store.invalidate();
+    }
   }
 
   /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
@@ -1865,13 +1868,6 @@ export class SlideCanvas {
   private _dragGrid(): { gridSpacing?: number } {
     return this._viewGuides.snapToGrid ? { gridSpacing: this._viewGuides.gridSpacing } : {};
   }
-
-  private _onViewChange = (): void => {
-    this._updateRulers();
-    this._finder.refresh();
-    // During a change, the flush updates the plugins once it is shown.
-    if (!this._busy && !this._disposed && !this._store.busy) this._plugins?.update({ kind: "view" });
-  };
 
   private _topLevelId(id: string): string {
     const slide = this.editor.deck.slides[this._slideIndex];
@@ -2032,7 +2028,7 @@ export class SlideCanvas {
     // The order of the slides in a proposal does not follow the document, so draw the proposal again.
     if (round.order && this._previewId !== null) round.view = true;
     this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
-    if (round.view && !this._renderView()) {
+    if ((round.view || round.draw) && !this._renderView()) {
       // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
       this._store.update((model) => exitMode(model, "text"));
       this._round = newRound();
@@ -2043,8 +2039,11 @@ export class SlideCanvas {
       if (this._disposed) return true;
     }
     const late = this._lateChanges.splice(0);
-    const shows = round.view || round.order || round.state || round.documents.length > 0 || round.changes.length > 0 || late.length > 0;
+    const shows =
+      round.view || round.order || round.state || round.layout || round.documents.length > 0 || round.changes.length > 0 || late.length > 0;
     if (!shows) return true;
+    this._updateRulers();
+    this._finder.refresh();
     // Every notification of this round carries the state as it was shown.
     const state = this.state;
     for (const change of round.changes) {
@@ -2054,6 +2053,7 @@ export class SlideCanvas {
     for (const event of round.documents) this._plugins?.update({ kind: "document", event });
     if (round.view || round.order) this._send({ kind: "view", orderOnly: !round.view, dragging: this._dragging() }, state);
     else if (round.state) this._send({ kind: "state" }, state);
+    if (round.layout) this._send({ kind: "layout" }, state);
     for (const change of late) this._send(change, state);
     if (!this._disposed && this._plugins) {
       if (this._plugins.element.parentElement !== this._canvas) this._canvas.append(this._plugins.element);
@@ -2092,7 +2092,7 @@ export class SlideCanvas {
         }),
       );
       this._stage.update(deck, slide);
-      // The view notification of this round tells about the layout as well.
+      // Drawing keeps the zoom and the insets. A change of either tells layout where it is made.
       this._layoutCanvas(false);
       const content = this._stage.element;
       if (content.parentElement !== this._canvas) this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._overlay);

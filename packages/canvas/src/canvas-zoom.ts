@@ -2,19 +2,27 @@ type Point = { x: number; y: number };
 /**
  * Turns zoom gestures on an element into zoom factors around a point in client coordinates. Chromium delivers a
  * trackpad pinch as Ctrl+wheel; on touch screens, the distance between two fingers sets the factor. `begin` runs when
- * a gesture starts and cancels it by returning false. Gestures on interactive custom elements are left to them.
+ * a gesture starts and cancels it by returning false. Gestures on interactive custom elements are left to them. batch
+ * runs the handling of each event, so that a host can show what one event changed once.
  */
 export class CanvasZoom {
   readonly #surface: HTMLElement;
   readonly #change: (factor: number, point: Point) => void;
   readonly #begin: () => boolean;
+  readonly #batch: <T>(run: () => T) => T;
   readonly #touches = new Map<number, Point>();
   #distance = 0;
   #pinching = false;
-  constructor(surface: HTMLElement, begin: () => boolean, change: (factor: number, point: Point) => void) {
+  constructor(
+    surface: HTMLElement,
+    begin: () => boolean,
+    change: (factor: number, point: Point) => void,
+    batch: <T>(run: () => T) => T = (run) => run(),
+  ) {
     this.#surface = surface;
     this.#begin = begin;
     this.#change = change;
+    this.#batch = batch;
     surface.addEventListener("wheel", this.#wheel, { passive: false });
     surface.addEventListener("pointerdown", this.#down, true);
     surface.addEventListener("pointermove", this.#move, true);
@@ -27,9 +35,10 @@ export class CanvasZoom {
     if (!event.ctrlKey || event.deltaY === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!this.#begin()) return;
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.#surface.clientHeight : 1);
-    this.#change(Math.exp(-Math.max(-240, Math.min(240, delta)) * 0.002), { x: event.clientX, y: event.clientY });
+    this.#batch(() => {
+      if (this.#begin()) this.#change(Math.exp(-Math.max(-240, Math.min(240, delta)) * 0.002), { x: event.clientX, y: event.clientY });
+    });
   };
   #span(): number {
     const [a, b] = [...this.#touches.values()];
@@ -40,7 +49,7 @@ export class CanvasZoom {
     if (event.pointerType !== "touch") return;
     this.#touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.#touches.size < 2) return;
-    if (!this.#pinching && !this.#begin()) return;
+    if (!this.#pinching && !this.#batch(this.#begin)) return;
     this.#pinching = true;
     this.#distance = this.#span();
     event.preventDefault();
@@ -55,7 +64,8 @@ export class CanvasZoom {
     event.stopPropagation();
     const distance = this.#span(),
       [a, b] = [...this.#touches.values()];
-    if (a && b && this.#distance > 0 && distance > 0) this.#change(distance / this.#distance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    if (a && b && this.#distance > 0 && distance > 0)
+      this.#batch(() => this.#change(distance / this.#distance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
     this.#distance = distance;
   };
   #up = (event: PointerEvent) => {
