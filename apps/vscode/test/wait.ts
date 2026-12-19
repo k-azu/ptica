@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+import type { Browser, Frame } from "playwright";
+
+/** How long `until` waits before it fails. Generous, since concurrent checks slow VS Code several times. */
+const TIMEOUT_MS = 10_000;
+const INTERVAL_MS = 20;
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Wait until the check passes, and fail with the message when it does not pass in time. */
+export async function until(check: () => unknown, message: string): Promise<void> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  while (!(await check())) {
+    if (Date.now() >= deadline) assert.fail(message);
+    await sleep(INTERVAL_MS);
+  }
+}
+
+/** Wait until the read value deeply equals the expected one, and fail with both values when it does not in time. */
+export async function untilEqual<T>(read: () => T | PromiseLike<T>, expected: T, message: string): Promise<void> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  for (;;) {
+    const actual = await read();
+    if (isDeepStrictEqual(actual, expected)) return;
+    if (Date.now() >= deadline) assert.deepStrictEqual(actual, expected, message);
+    await sleep(INTERVAL_MS);
+  }
+}
+
+/** Wait for a frame of the VS Code window that the test accepts, and return it. Of several, the last one wins. */
+export async function findFrame(browser: Browser, accepts: (frame: Frame) => Promise<unknown>, message: string): Promise<Frame> {
+  let found: Frame | undefined;
+  await until(async () => {
+    found = undefined;
+    for (const frame of browser.contexts().flatMap((context) => context.pages().flatMap((page) => page.frames())))
+      if (await accepts(frame).catch(() => false)) found = frame;
+    return found;
+  }, message);
+  return found!;
+}
+
+export const hasElement = (selector: string) => async (frame: Frame) => (await frame.locator(selector).count()) > 0;
+
+/** Wait until the visible slide editor of the document with the title takes input, and return its frame. */
+export const editorFrame = (browser: Browser, title: string): Promise<Frame> =>
+  findFrame(
+    browser,
+    async (frame) =>
+      (await frame
+        .locator(".pg-document-title > button")
+        .evaluateAll((nodes, title) => nodes.some((node) => node.textContent === title), title)) &&
+      (await frame.evaluate(() => {
+        const app = document.getElementById("app");
+        return app !== null && !app.inert;
+      })) &&
+      (await frame.frameElement().then((element) => element.isVisible())),
+    `The slide editor of ${title} opens`,
+  );

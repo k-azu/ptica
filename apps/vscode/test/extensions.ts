@@ -3,10 +3,11 @@ import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { type CustomElement, createEmptyDeck, createFrame, createSlide, type Slide } from "@ptica/extension-office/model";
 import { createVegaLite, sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { unzipSync } from "fflate";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { editorFrame, findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("ptica");
@@ -48,22 +49,10 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       });
     };
     const card = async () => (await read()).slide.elements.find((e): e is CustomElement => e.type === "custom");
-    let frame: Frame | undefined;
-    for (let i = 0; i < 60 && !frame; i++) {
-      for (const context of browser.contexts())
-        for (const page of context.pages())
-          for (const candidate of page.frames())
-            if (
-              await candidate
-                .locator(layout === "canvas" ? '[data-canvas-toolbar="true"]' : ".pg-document-title")
-                .filter(layout === "canvas" ? {} : { hasText: "拡張-standard" })
-                .count()
-                .catch(() => 0)
-            )
-              frame = candidate;
-      if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    assert.ok(frame);
+    const frame =
+      layout === "canvas"
+        ? await findFrame(browser, hasElement('[data-canvas-toolbar="true"]'), "The canvas layout opens")
+        : await editorFrame(browser, "拡張-standard");
     if (layout === "canvas") assert.equal(await frame.locator("#app header, #app .pg-inspector, #app .pg-slides").count(), 0);
     for (const name of ["KPIカードを挿入", "Vega-Liteグラフを挿入", "一系列の棒グラフを挿入"])
       assert.equal(
@@ -85,9 +74,9 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
     for (let i = 0; i < 20; i++) {
       assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep(50);
     }
-    for (let i = 0; i < 40 && !(await card()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    await until(card, "The accepted proposal adds the KPI card");
     const initial = (await card())!;
     assert.equal(initial.extension, "example:kpi");
     assert.equal((initial.data as { value: number }).value, 120);
@@ -96,9 +85,10 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       await frame.locator(`.pg-canvas .cx-element[data-element-id="${initial.id}"]`).click();
       await frame.getByLabel("KPIの値", { exact: true }).fill("240");
       await frame.getByLabel("KPIの値", { exact: true }).press("Tab");
-      for (let i = 0; i < 40 && (await card())!.data && ((await card())!.data as { value: number }).value !== 240; i++)
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.equal(((await card())!.data as { value: number }).value, 240);
+      await until(
+        async () => ((await card())!.data as { value: number }).value === 240,
+        "The KPI value from the property panel reaches the document",
+      );
     }
     const before = await card();
     const state = await read();
@@ -151,9 +141,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     // an image of the chart and did not reach the text within a minute.
     await frame.locator(`.pg-canvas .cx-element[data-element-id="${firstGraph.id}"]`).first().click({ force: true });
     await frame.page().keyboard.press("ArrowRight");
-    for (let i = 0; i < 50 && (await graph())!.frame.x === firstGraph.frame.x; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.notEqual((await graph())!.frame.x, firstGraph.frame.x, "Moving a chart reaches the document.");
+    await until(async () => (await graph())!.frame.x !== firstGraph.frame.x, "Moving a chart reaches the document.");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), firstGraph, "One undo moves the chart back.");
     const graphProposal = (await call("propose_extension", {
@@ -176,10 +164,11 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await range.dispatchEvent("input");
     assert.deepEqual(await graph(), changedGraph, "内部の操作だけでは文書に保存しない");
     await frame.getByRole("button", { name: "現在の状態を保存", exact: true }).click();
-    for (let i = 0; i < 80 && ((await graph())!.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value !== 40; i++)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(
+      async () => ((await graph())!.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value === 40,
+      "The chart state saved in the view reaches the document",
+    );
     const savedStateGraph = (await graph())!;
-    assert.equal((savedStateGraph.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value, 40);
     await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), changedGraph, "One undo restores the chart state saved in the view.");
@@ -266,8 +255,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await body.dblclick();
     await frame.page().keyboard.press("Control+a");
     await frame.page().keyboard.insertText("人間の本文");
-    for (let i = 0; i < 40 && (await textValue("body")) !== "人間の本文"; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(await textValue("body"), "人間の本文");
+    await untilEqual(() => textValue("body"), "人間の本文", "Text typed in a named slot reaches the document");
     await frame.page().keyboard.press("Escape");
     const titleProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
@@ -316,21 +304,11 @@ async function checkChartExportTime(root: vscode.Uri, browser: Browser): Promise
   const uri = vscode.Uri.joinPath(root, "slides/charts.ptica");
   await vscode.workspace.fs.writeFile(uri, saveDocument(deck, {}));
   await vscode.commands.executeCommand("vscode.open", uri);
-  let ready = false;
-  for (let i = 0; i < 100 && !ready; i++) {
-    for (const context of browser.contexts())
-      for (const page of context.pages())
-        for (const frame of page.frames())
-          if (
-            await frame
-              .locator('.pg-canvas [data-element-id="chart-0"] [data-vega-ready="true"]')
-              .count()
-              .catch(() => 0)
-          )
-            ready = true;
-    if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.ok(ready, "The editor shows the first chart.");
+  await findFrame(
+    browser,
+    hasElement('.pg-canvas [data-element-id="chart-0"] [data-vega-ready="true"]'),
+    "The editor shows the first chart.",
+  );
   const file = vscode.Uri.joinPath(root, "charts.pptx");
   const start = performance.now();
   await vscode.commands.executeCommand("ptica.exportPptx", file);

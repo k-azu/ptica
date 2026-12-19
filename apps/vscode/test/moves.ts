@@ -5,6 +5,7 @@ import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/e
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { sleep, until, untilEqual } from "./wait.ts";
 
 /**
  * VS Code opens a renamed document again from its file, without its undo stack and its unsaved edits. So a rename of a
@@ -15,9 +16,9 @@ import { ScenarioDocument, testApi } from "./scenario-document.ts";
 export async function checkMoves(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const png = sampleImages.gradient!;
-  const settle = (ms = 500) => new Promise((resolve) => setTimeout(resolve, ms));
+  const settle = () => sleep(500);
   const open = async (uri: vscode.Uri) => {
-    for (let i = 0; i < 100 && !api.document(uri); i++) await settle(100);
+    await until(() => api.document(uri), `The extension opens ${uri.path}`);
     return new ScenarioDocument(api, uri);
   };
   const tabDirty = (uri: vscode.Uri) =>
@@ -98,16 +99,14 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   assert.match(api.errors().slice(errors).join("\n"), /before the rename/, "the failed save before the rename is reported");
   assert.equal(notes(carried), "Unsaved over a change on disk", "edits that could not be saved move with the document");
   assert.ok(carried.isDirty);
-  for (let i = 0; i < 100 && !tabDirty(conflict); i++) await settle(20);
-  assert.equal(tabDirty(conflict), true, "VS Code shows the edits of the renamed document as unsaved");
+  await until(() => tabDirty(conflict), "VS Code shows the edits of the renamed document as unsaved");
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
   await assert.rejects(() => carried.save(), /changed externally/, "a save does not write over the change on disk");
   assert.ok(carried.isDirty);
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
   await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
   await vscode.commands.executeCommand("workbench.action.files.revert");
-  for (let i = 0; i < 100 && notes(carried) !== "Changed on disk"; i++) await settle(20);
-  assert.equal(notes(carried), "Changed on disk");
+  await untilEqual(() => notes(carried), "Changed on disk", "The revert reads the change on disk");
   await settle();
   assert.equal(carried.isDirty, false);
   assert.equal(tabDirty(conflict), false);
@@ -132,8 +131,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(renamed, false, "the rename into a folder that cannot be written fails");
     assert.equal(notes(carried), "Unsaved when the rename fails", "the edits stay with the document at its path");
     assert.ok(carried.isDirty);
-    for (let i = 0; i < 100 && !tabDirty(conflict); i++) await settle(20);
-    assert.equal(tabDirty(conflict), true, "VS Code shows the document as unsaved after its rename failed");
+    await until(() => tabDirty(conflict), "VS Code shows the document as unsaved after its rename failed");
     const own = structuredClone(again);
     own.slides[0]!.notes = "Its own content";
     await vscode.workspace.fs.writeFile(later, saveDocument(own, { photo: png }));
@@ -145,8 +143,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     assert.equal(tabDirty(later), false);
     await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
     await vscode.commands.executeCommand("workbench.action.files.revert");
-    for (let i = 0; i < 100 && notes(carried) !== "Changed on disk again"; i++) await settle(20);
-    assert.equal(notes(carried), "Changed on disk again");
+    await untilEqual(() => notes(carried), "Changed on disk again", "The revert reads the second change on disk");
     await settle();
     assert.equal(tabDirty(conflict), false);
   }

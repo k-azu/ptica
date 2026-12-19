@@ -2,6 +2,7 @@ import { resolveOfficeDocument, saveDocument } from "@ptica/extension-office/doc
 import { addSlide, createDeck, type Deck, Editor, migrateDeck } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
 import type { PticaTestApi } from "../src/extension.ts";
+import { until } from "./wait.ts";
 
 /** The functions the extension returns in the test mode of extensions. */
 export async function testApi(): Promise<PticaTestApi> {
@@ -43,8 +44,7 @@ export class ScenarioDocument {
   }
   /** Wait until the extension finishes reading the file again after the given count. */
   async reloaded(after: number): Promise<void> {
-    for (let i = 0; i < 100 && this.reloads <= after; i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    if (this.reloads <= after) throw new Error(`The file was not read again: ${this.uri.toString()}`);
+    await until(() => this.reloads > after, `The file was not read again: ${this.uri.toString()}`);
   }
   async save(): Promise<boolean> {
     return Boolean(await vscode.workspace.save(this.uri));

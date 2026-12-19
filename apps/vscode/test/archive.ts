@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { loadDocument, saveDocument } from "@ptica/extension-office/document";
 import { createEmptyDeck, createSlide, type Slide } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
 import { testApi } from "./scenario-document.ts";
+import { editorFrame, until, untilEqual } from "./wait.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/画像同梱.ptica");
@@ -14,12 +15,13 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
   const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
   const waitDirty = async (dirty: boolean) => {
-    for (let i = 0; i < 50 && vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty !== dirty; i++)
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(
+      () => vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty === dirty,
+      `VS Code shows the document as ${dirty ? "unsaved" : "saved"}`,
+    );
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab!;
     assert.ok(tab.input instanceof vscode.TabInputCustom);
     assert.equal(tab.input.uri.toString(), uri.toString());
-    assert.equal(tab.isDirty, dirty);
   };
   const original = await vscode.workspace.fs.readFile(uri);
   const initial = await read();
@@ -39,19 +41,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   await vscode.commands.executeCommand("redo");
   assert.equal((await read()).slide.notes, "AIからの変更");
 
-  let frame: Frame | undefined;
-  for (const context of browser.contexts())
-    for (const page of context.pages())
-      for (const candidate of page.frames())
-        if (
-          await candidate
-            .locator(".pg-document-title")
-            .filter({ hasText: "画像同梱" })
-            .count()
-            .catch(() => 0)
-        )
-          frame = candidate;
-  assert.ok(frame);
+  const frame = await editorFrame(browser, "画像同梱");
   const assetFiles = async () => {
     try {
       return await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(root, "slides/assets"));
@@ -65,10 +55,8 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   const choosing = frame.page().waitForEvent("filechooser");
   await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
   await (await choosing).setFiles({ name: "archive.png", mimeType: "image/png", buffer: png });
-  for (let i = 0; i < 50 && !(await read()).slide.elements.some((el) => el.type === "image"); i++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  await until(async () => (await read()).slide.elements.some((el) => el.type === "image"), "The inserted image reaches the document");
   const withImage = (await read()).slide;
-  assert.ok(withImage.elements.some((el) => el.type === "image"));
   await vscode.commands.executeCommand("undo");
   assert.ok(!(await read()).slide.elements.some((el) => el.type === "image"));
   await vscode.commands.executeCommand("redo");
@@ -97,7 +85,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   await waitDirty(true);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VSCodeの破棄コマンドはCustomDocumentの非同期再読込を待たずに戻る。
-  for (let i = 0; i < 50 && (await read()).slide.notes !== withImage.notes; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilEqual(async () => (await read()).slide.notes, withImage.notes, "The revert reads the file again");
   assert.deepEqual((await read()).slide, withImage);
   assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab!.isDirty, false);
   const created = (await bridgeRequest(root.fsPath, "/call", {

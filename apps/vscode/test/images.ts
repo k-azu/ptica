@@ -4,11 +4,12 @@ import type { Deck, Slide } from "@ptica/extension-office/model";
 import { exportPptx } from "@ptica/extension-office/pptx";
 import { ToolError } from "@ptica/host-tools";
 import { strFromU8, unzipSync } from "fflate";
-import type { Browser, Frame } from "playwright";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { parseDeck, testApi } from "./scenario-document.ts";
+import { editorFrame, until } from "./wait.ts";
 
 export async function checkImages(root: vscode.Uri, browser: Browser): Promise<void> {
   const source = vscode.Uri.joinPath(root, "mcp-source.png");
@@ -83,26 +84,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     (error: unknown) => error instanceof ToolError && error.body.code === "stale-version",
   );
   await call("open_document");
-  let frame: Frame | undefined;
-  for (let attempt = 0; attempt < 60 && !frame; attempt++) {
-    for (const context of browser.contexts())
-      for (const page of context.pages())
-        for (const candidate of page.frames())
-          if (
-            (await candidate
-              .locator(".pg-document-title")
-              .filter({ hasText: "MCP画像" })
-              .count()
-              .catch(() => 0)) &&
-            (await candidate
-              .frameElement()
-              .then((element) => element.isVisible())
-              .catch(() => false))
-          )
-            frame = candidate;
-    if (!frame) await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.ok(frame);
+  const frame = await editorFrame(browser, "MCP画像");
   await frame.locator("#proposal img").first().waitFor({ state: "visible" });
   assert.ok(
     await frame
@@ -149,10 +131,12 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
       },
       [...bytes],
     );
-    for (let i = 0; i < 50 && (await read()).slide.elements.filter((el) => el.type === "image").length < 2; i++) {
-      if ((await frame.locator(".pg-status").textContent())?.includes("読み込み中に文書が切り替わりました")) break;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await until(
+      async () =>
+        (await read()).slide.elements.filter((el) => el.type === "image").length >= 2 ||
+        (await frame.locator(".pg-status").textContent())?.includes("読み込み中に文書が切り替わりました"),
+      "The pasted image reaches the document, or the view reports that the document changed during the paste",
+    );
     if ((await read()).slide.elements.filter((el) => el.type === "image").length >= 2) break;
   }
   const pasted = (await read()).slide;
