@@ -16,6 +16,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
+import { statusText } from "./refusal.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
@@ -149,7 +150,7 @@ export class CanvasPointer {
     } catch (error) {
       session.cancel();
       this._h.render();
-      this._h.setStatus(String(error), true);
+      this._h.setStatus(statusText(error), true);
     }
   }
 
@@ -375,7 +376,7 @@ export class CanvasPointer {
       }
     } catch (error) {
       this.onPointerCancel();
-      this._h.setStatus(String(error), true);
+      this._h.setStatus(statusText(error), true);
     }
   }
 

@@ -398,7 +398,7 @@ export class StandardEditor {
         this._savedDownload = true;
       }
     } catch (error) {
-      if (!this._disposed) this.canvas.setStatus(String(error), true);
+      if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
     } finally {
       this._saving = false;
       if (!this._disposed) this._renderFileState();
@@ -686,7 +686,7 @@ export class StandardEditor {
           if (!this._disposed) this._download(data, "slide.png", "image/png");
         })
         .catch((error) => {
-          if (!this._disposed) this.canvas.setStatus(String(error), true);
+          if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
         });
     });
     this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
@@ -696,7 +696,7 @@ export class StandardEditor {
           if (!this._disposed) this._download(data, "slides.pdf", "application/pdf");
         })
         .catch((error) => {
-          if (!this._disposed) this.canvas.setStatus(String(error), true);
+          if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
         });
     });
     this._button(exportMenu, "PPTX をダウンロード", "", () => this.downloadPptx());

@@ -200,7 +200,7 @@ export class CanvasClipboard {
   }
   private _writeCopiedText(content: { text: string; html: string }): void {
     void this._writeClipboard(textClipboardContent(content)).catch((error) =>
-      this._h.setStatus(`アプリ内にはコピーしました。外部へのコピーに失敗しました: ${String(error)}`, true),
+      this._h.setStatus(`アプリ内にはコピーしました。外部へのコピーに失敗しました: ${statusText(error)}`, true),
     );
   }
   copyImage(target: "selection" | "slide"): void {
@@ -336,7 +336,7 @@ export class CanvasClipboard {
     if (images.length) {
       event.preventDefault();
       event.stopPropagation();
-      void this._h.insertImages(images).catch((error) => this._h.setStatus((error as Error).message, true));
+      void this._h.insertImages(images).catch((error) => this._h.setStatus(statusText(error), true));
       return;
     }
     if (this._h.editing) return;
@@ -354,7 +354,7 @@ export class CanvasClipboard {
         "セルの貼り付け",
       );
     } catch (error) {
-      this._h.setStatus((error as Error).message, true);
+      this._h.setStatus(statusText(error), true);
     }
   };
 

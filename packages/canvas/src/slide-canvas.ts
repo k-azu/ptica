@@ -682,7 +682,7 @@ export class SlideCanvas {
       return;
     }
     void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => {
-      if (!this._disposed) this._setStatus(String(error), true);
+      if (!this._disposed) this._setStatus(statusText(error), true);
     });
   };
   private _fitCanvas(): void {
@@ -780,7 +780,7 @@ export class SlideCanvas {
     try {
       return this.execute(this.editor.command(name, input), label);
     } catch (error) {
-      this._setStatus(String(error), true);
+      this._setStatus(statusText(error), true);
       return false;
     }
   }
@@ -1109,7 +1109,7 @@ export class SlideCanvas {
         );
       })
       .catch((error) => {
-        if (!this._disposed && this._documentGeneration === generation) this._setStatus(String(error), true);
+        if (!this._disposed && this._documentGeneration === generation) this._setStatus(statusText(error), true);
       });
   }
 
@@ -1154,7 +1154,7 @@ export class SlideCanvas {
       return this.execute([{ type: "setCustomData", elementId: id, dataVersion: element.dataVersion, data }], "グラフの表示状態を保存");
     } catch (error) {
       // A failure of work for a document that is no longer shown says nothing about the current one.
-      if (current()) this._setStatus(String(error), true);
+      if (current()) this._setStatus(statusText(error), true);
       return false;
     }
   }
