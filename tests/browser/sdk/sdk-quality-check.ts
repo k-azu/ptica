@@ -15,8 +15,8 @@ test("sdk-quality-check", async ({ context }) => {
   const result = await build({
     stdin: {
       contents: `
-    import { createDeck, createSlide, createLine } from './packages/extension-office/src/model.ts';
-    import { renderSlide } from './packages/renderer/src/adapter.ts';
+    import { createDeck, createSlide, createLine } from '@ptica/extension-office/model';
+    import { renderSlide } from '@ptica/renderer/adapter';
     import { officeRenderOptions } from './tests/fixtures/office-render-options.ts';
     const deck = createDeck();
     const line = createLine('same', {x:952500,y:952500}, {x:1905000,y:952500}, {arrow:true});

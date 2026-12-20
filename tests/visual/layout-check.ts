@@ -13,7 +13,7 @@ import {
   inches,
   type Spacing,
   type TextBody,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { measurementFonts, test } from "../playwright/fixtures.ts";
 import { preparePage } from "./browser.ts";
 import type { LayoutHost } from "./layout-host.ts";

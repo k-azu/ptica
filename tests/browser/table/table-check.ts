@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tableCellFrame } from "@ptica/core/engine";
+import type { TableElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
-import { tableCellFrame } from "../../../packages/core/src/index.ts";
-import type { TableElement } from "../../../packages/extension-office/src/model.ts";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, setEditorProperty } from "../../playwright/editor-controls.ts";

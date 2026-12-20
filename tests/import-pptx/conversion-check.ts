@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
+import { createParagraph, createTextRun, Editor, type SlideElement } from "@ptica/extension-office/model";
 import { unzipSync } from "fflate";
-import { createParagraph, createTextRun, Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { openPptxPackage } from "../../packages/ooxml/src/import/index.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 import { type Fixture, generateFixture, hash, manifest, verifyBytes, verifyInventory } from "./fixtures.ts";

@@ -1,4 +1,3 @@
-import { PNG } from "pngjs";
 import {
   createEmptyDeck,
   createFrame,
@@ -8,7 +7,8 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { PNG } from "pngjs";
 import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 

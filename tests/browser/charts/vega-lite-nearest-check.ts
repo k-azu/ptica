@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { loadDocument } from "../../../packages/document/src/index.ts";
+import { loadDocument } from "@ptica/document";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 

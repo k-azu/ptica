@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { validateDeck } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
-import { validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
 import type { PdfTextItem } from "./compare.ts";

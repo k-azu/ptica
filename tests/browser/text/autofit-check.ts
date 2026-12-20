@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createEmptyDeck, createParagraph, createTextBody, createTextRun, type ShapeElement } from "@ptica/extension-office/model";
+import type { measureTextBody } from "@ptica/renderer/adapter";
 import { build } from "esbuild";
-import {
-  createEmptyDeck,
-  createParagraph,
-  createTextBody,
-  createTextRun,
-  type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
-import type { measureTextBody } from "../../../packages/renderer/src/adapter.ts";
 import { clickEditorButton, panelField, revealProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -159,7 +153,7 @@ test("autofit-check", async ({ context }) => {
 test("行末の折り返し空白を本文のはみ出しに数えず、折り返さない空白幅は保つ", async ({ page }) => {
   const bundle = await build({
     stdin: {
-      contents: 'import {measureTextBody} from "./packages/renderer/src/adapter.ts"; window.autofitMeasure={measureTextBody};',
+      contents: 'import {measureTextBody} from "@ptica/renderer/adapter"; window.autofitMeasure={measureTextBody};',
       resolveDir: process.cwd(),
     },
     bundle: true,

@@ -9,7 +9,7 @@ import {
   createTextBody,
   createTextRun,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { checkArgs, serverURL, test } from "../../playwright/fixtures.ts";
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { TableElement } from "../../../packages/extension-office/src/model.ts";
+import type { TableElement } from "@ptica/extension-office/model";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 

@@ -1,7 +1,6 @@
 // ブラウザの中で動く部分。run.ts が esbuild でまとめ、Playwright のページに読み込む。
 
-import * as pdfjs from "pdfjs-dist";
-import { type Deck, Editor, type Operation } from "../../packages/extension-office/src/model.ts";
+import { type Deck, Editor, type Operation } from "@ptica/extension-office/model";
 import {
   createPrintDocument,
   deriveTextLayout,
@@ -9,8 +8,9 @@ import {
   printDeck,
   refreshTextLayout,
   renderSlide,
-} from "../../packages/renderer/src/adapter.ts";
-import { type MeasuredTextBox, measureTextLayout } from "../../packages/renderer/src/engine.ts";
+} from "@ptica/renderer/adapter";
+import { type MeasuredTextBox, measureTextLayout } from "@ptica/renderer/engine";
+import * as pdfjs from "pdfjs-dist";
 import { officeRenderOptions } from "../fixtures/office-render-options.ts";
 import type { PdfTextItem } from "./compare.ts";
 

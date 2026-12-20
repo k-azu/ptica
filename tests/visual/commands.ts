@@ -2,10 +2,10 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { basename, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import type { Deck } from "@ptica/extension-office/model";
+import type { MeasuredTextBox } from "@ptica/renderer/engine";
 import type { Page } from "playwright";
 import { PNG } from "pngjs";
-import type { Deck } from "../../packages/extension-office/src/model.ts";
-import type { MeasuredTextBox } from "../../packages/renderer/src/engine.ts";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 import type { TextAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";

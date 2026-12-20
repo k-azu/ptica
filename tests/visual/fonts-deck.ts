@@ -7,7 +7,7 @@ import {
   createTextBox,
   createTextRun,
   inches,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import type { TextAnchor } from "./anchors.ts";
 import * as fidelity from "./fidelity-deck.ts";
 import * as punctuation from "./punctuation-deck.ts";

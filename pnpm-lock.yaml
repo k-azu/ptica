@@ -23,12 +23,18 @@ importers:
       '@ptica/core':
         specifier: workspace:*
         version: link:packages/core
+      '@ptica/document':
+        specifier: workspace:*
+        version: link:packages/document
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:packages/drawingml
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:packages/editor-ui
+      '@ptica/example-text-card':
+        specifier: workspace:*
+        version: link:packages/example-text-card
       '@ptica/extension-bar-chart':
         specifier: workspace:*
         version: link:packages/extension-bar-chart

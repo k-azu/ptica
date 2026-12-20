@@ -9,7 +9,7 @@ import {
   createTextBody,
   createTextRun,
   type Fill,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 
 type Gradient = Extract<Fill, { kind: "gradient" }>;
 const frame = (x: number, y: number, w: number, h: number) => createFrame(x * 9525, y * 9525, w * 9525, h * 9525);

@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { moveShapeAdjustment, shapeAdjustmentHandles } from "../../../packages/core/src/app-api.ts";
-import { shapeAdjustmentValues } from "../../../packages/core/src/index.ts";
-import {
-  createEmptyDeck,
-  createFrame,
-  createShape,
-  createSlide,
-  points,
-  type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
+import { moveShapeAdjustment, shapeAdjustmentHandles } from "@ptica/core/app-api";
+import { shapeAdjustmentValues } from "@ptica/core/engine";
+import { createEmptyDeck, createFrame, createShape, createSlide, points, type ShapeElement } from "@ptica/extension-office/model";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";

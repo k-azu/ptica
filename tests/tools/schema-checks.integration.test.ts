@@ -1,22 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import * as office from "../../packages/extension-office/src/validation.ts";
-import { DiagramData } from "../../packages/extension-smartart/src/schema.ts";
-import { schemaCheckCode } from "../../tools/schema-check-code.ts";
+import { generatedSchemaFiles } from "../../tools/gen-schema.ts";
 
-it("事前生成した検証器が正本のスキーマ・Operationと一致する", async () => {
-  expect(await readFile(new URL("../../packages/extension-smartart/src/schema-checks.generated.ts", import.meta.url), "utf8")).toBe(
-    await schemaCheckCode({ diagram: DiagramData }),
-  );
-  expect(await readFile(new URL("../../packages/extension-office/src/schema-checks.generated.ts", import.meta.url), "utf8")).toBe(
-    await schemaCheckCode(office.checkSchemas, office.jsonSchemaOf),
-  );
-  expect(await readFile(new URL("../../packages/core/src/schema-checks.generated.ts", import.meta.url), "utf8")).toBe(
-    await schemaCheckCode(),
-  );
+it("matches the schemas and static validators that pnpm gen-schema writes", async () => {
+  for (const [path, content] of await generatedSchemaFiles())
+    expect(await readFile(new URL(`../../${path}`, import.meta.url), "utf8"), path).toBe(content);
 });
-it("動的コード生成が禁止されても文書と操作を検証できる", () => {
+it("validates documents and operations where code generation from strings is disallowed", () => {
   const result = execFileSync(
     process.execPath,
     [
@@ -25,7 +16,7 @@ it("動的コード生成が禁止されても文書と操作を検証できる"
       "-e",
       `
     import assert from 'node:assert/strict';
-    import { createEmptyDeck, createSlide, createShape, createFrame, Editor, moveBy } from './packages/core/src/index.ts';
+    import { createEmptyDeck, createSlide, createShape, createFrame, Editor, moveBy } from '@ptica/core/engine';
     const deck = createEmptyDeck(); deck.slides.push(createSlide('s', [createShape('a', 'rect', createFrame(0, 0, 100, 100))]));
     const editor = new Editor(deck);
     assert(editor.transact({operations: moveBy(editor.deck, ['a'], 10, 20)}).ok);

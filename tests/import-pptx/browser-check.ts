@@ -1,9 +1,9 @@
 import { strict as assert } from "node:assert";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { loadDocument } from "@ptica/document";
 import { build } from "esbuild";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { loadDocument } from "../../packages/document/src/index.ts";
 import { images, deck as sampleDeck } from "../../packages/ooxml/examples/sample-deck.ts";
 import { tableDeck } from "../../packages/ooxml/examples/table-deck.ts";
 import { exportPptx } from "../fixtures/office-sdk.ts";

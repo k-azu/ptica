@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { createEmptyDeck, createFrame, createShape, createSlide, Editor } from "../../../packages/extension-office/src/model.ts";
-import { createDeckTools } from "../../../packages/llm-tools/src/index.ts";
+import { createEmptyDeck, createFrame, createShape, createSlide, Editor } from "@ptica/extension-office/model";
+import { createDeckTools } from "@ptica/llm-tools";
 
 const gc = (globalThis as { gc?: () => void }).gc;
 if (!gc) throw new Error("node --expose-gc tests/browser/performance/core-retention-check.ts で実行してください");

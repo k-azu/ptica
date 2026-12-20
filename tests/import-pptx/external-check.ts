@@ -4,8 +4,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { loadDocument } from "@ptica/document";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { loadDocument } from "../../packages/document/src/index.ts";
 import { importPptx } from "../fixtures/office-sdk.ts";
 import { fontEnvironment, fontEvidence, hash } from "../visual/environment.ts";
 import { sourceInventory } from "../visual/source-inventory.ts";
@@ -137,7 +137,7 @@ for (const entry of entries) {
       const modulePath = resolve(directory, "deck.ts");
       await writeFile(
         modulePath,
-        `import { readFileSync } from "node:fs";\nimport { loadDocument } from ${JSON.stringify(pathToFileURL(resolve(root, "packages/document/src/index.ts")).href)};\nimport { selectPublicPairPages } from ${JSON.stringify(pathToFileURL(resolve(root, "tests/import-pptx/public-pairs.ts")).href)};\nconst imported = loadDocument(new Uint8Array(readFileSync(${JSON.stringify(preparedPath)})));\nexport const deck = selectPublicPairPages(imported.deck, ${JSON.stringify(pages)});\nexport const images = imported.images;\nexport const originalPptx = ${JSON.stringify({ path: pptxPath, sha256: entry.pptx.sha256 })};\n`,
+        `import { readFileSync } from "node:fs";\nimport { loadDocument } from ${JSON.stringify(import.meta.resolve("@ptica/document"))};\nimport { selectPublicPairPages } from ${JSON.stringify(pathToFileURL(resolve(root, "tests/import-pptx/public-pairs.ts")).href)};\nconst imported = loadDocument(new Uint8Array(readFileSync(${JSON.stringify(preparedPath)})));\nexport const deck = selectPublicPairPages(imported.deck, ${JSON.stringify(pages)});\nexport const images = imported.images;\nexport const originalPptx = ${JSON.stringify({ path: pptxPath, sha256: entry.pptx.sha256 })};\n`,
       );
       stage = "compare";
       const processResult = spawnSync(

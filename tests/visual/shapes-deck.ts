@@ -1,7 +1,7 @@
-import { isLineGeometry } from "../../packages/core/src/index.ts";
+import { isLineGeometry } from "@ptica/core/engine";
+
 // 標準図形と濃淡の PowerPoint desktop 比較用資料。
 
-import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-gallery.ts";
 import {
   type Color,
   createEmptyDeck,
@@ -13,7 +13,8 @@ import {
   createTextBox,
   createTextRun,
   points,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-gallery.ts";
 export const deck = createEmptyDeck();
 export const images = {};
 const line = {

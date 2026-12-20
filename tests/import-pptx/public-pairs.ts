@@ -1,15 +1,16 @@
-import type { Deck } from "../../packages/extension-office/src/model.ts";
-import { bool } from "../../packages/ooxml/src/import/helpers.ts";
+import type { Deck } from "@ptica/extension-office/model";
 import { PptxPackage } from "../../packages/ooxml/src/import/index.ts";
 
 import type { ExternalDeck } from "./external.ts";
 
 type PageMap = Pick<ExternalDeck, "slides"> & Pick<NonNullable<ExternalDeck["publisher"]>, "hiddenSlides" | "pages">;
+// The show attribute of p:sld is an xsd:boolean that defaults to true.
+const isHidden = (show: string | undefined) => show !== undefined && show !== "true" && show !== "1";
 
 /** PDFにない非表示スライドだけを除く。ページ対応を順序や見た目の推測でずらさない。 */
 export function publicPairPages(bytes: Uint8Array, pair: PageMap): number[] {
   const pkg = new PptxPackage(bytes);
-  const hidden = pkg.slides.flatMap((s, i) => (bool(pkg.xml(s.part).attributes.show, true) ? [] : [i + 1]));
+  const hidden = pkg.slides.flatMap((s, i) => (isHidden(pkg.xml(s.part).attributes.show) ? [i + 1] : []));
   if (pkg.slides.length !== pair.slides || JSON.stringify(hidden) !== JSON.stringify(pair.hiddenSlides))
     throw new Error("PPTXの枚数または非表示スライドが資料の記録と一致しません");
   const pages = pkg.slides.flatMap((_, i) => (hidden.includes(i + 1) ? [] : [i + 1]));

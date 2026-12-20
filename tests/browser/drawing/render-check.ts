@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isChartElement } from "@ptica/extension-chart";
-import { build } from "esbuild";
-import { PNG } from "pngjs";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,10 +12,12 @@ import {
   createTextRun,
   type Deck,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import type { renderSlide, renderSlidePng } from "@ptica/renderer/adapter";
+import { build } from "esbuild";
+import { PNG } from "pngjs";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { chartDeck } from "../../../packages/ooxml/examples/chart-deck.ts";
-import type { renderSlide, renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { checkArgs, measurementFonts, test } from "../../playwright/fixtures.ts";
 import * as fonts from "../../visual/fonts-deck.ts";
 import * as gradients from "../../visual/gradients-deck.ts";
@@ -42,7 +42,7 @@ test("render-check", async ({ context }) => {
   deck.slides.push(slide);
   const bundle = await build({
     stdin: {
-      contents: `import { renderSlide, renderSlidePng } from "./packages/renderer/src/adapter.ts";
+      contents: `import { renderSlide, renderSlidePng } from "@ptica/renderer/adapter";
         import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts";
         window.renderer = {
           renderSlide: (deck, slide, options) => renderSlide(deck, slide, officeRenderOptions(options)),

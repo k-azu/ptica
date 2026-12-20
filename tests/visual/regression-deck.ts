@@ -13,7 +13,7 @@ import {
   createTextRun,
   degrees,
   inches,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { images, deck as sample } from "../../packages/ooxml/examples/sample-deck.ts";
 
 export { images };

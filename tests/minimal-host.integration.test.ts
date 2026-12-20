@@ -4,14 +4,14 @@
 import { resolve } from "node:path";
 import { SlideCanvas } from "@ptica/canvas";
 import { createEmptyDeck, createSlide, type Deck } from "@ptica/core";
+import { TEXT_CARD_ID } from "@ptica/example-text-card";
+import { textCardRenderExtension } from "@ptica/example-text-card/renderer";
+import { textCardEditorExtension } from "@ptica/example-text-card/ui";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { build } from "esbuild";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { TEXT_CARD_ID } from "../packages/example-text-card/src/index.ts";
-import { textCardRenderExtension } from "../packages/example-text-card/src/renderer.ts";
-import { textCardEditorExtension } from "../packages/example-text-card/src/ui.ts";
 import { workspacePackages } from "../tools/dependency-policy.ts";
 
 // happy-dom の環境では import.meta.url が file: ではないので、Vitest の作業ディレクトリ（リポジトリ）を使う。
@@ -80,8 +80,8 @@ it("SDKとCanvasだけのホストは、参考実装と未登録の拡張をバ�
       contents: `
         import { SlideCanvas } from "@ptica/canvas";
         import { createRenderSdk } from "@ptica/sdk/render";
-        import { textCardRenderExtension } from "./packages/example-text-card/src/renderer.ts";
-        import { textCardEditorExtension } from "./packages/example-text-card/src/ui.ts";
+        import { textCardRenderExtension } from "@ptica/example-text-card/renderer";
+        import { textCardEditorExtension } from "@ptica/example-text-card/ui";
         export { SlideCanvas, createRenderSdk, textCardRenderExtension, textCardEditorExtension };
       `,
     },

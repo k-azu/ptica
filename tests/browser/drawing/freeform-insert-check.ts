@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { shapeOutline } from "../../../packages/core/src/index.ts";
-import { createEmptyDeck, createSlide, type ShapeElement, validateDeck } from "../../../packages/extension-office/src/model.ts";
+import { shapeOutline } from "@ptica/core/engine";
+import { createEmptyDeck, createSlide, type ShapeElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
 import { clickEditorButton } from "../../playwright/editor-controls.ts";

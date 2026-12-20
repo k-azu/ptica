@@ -1,4 +1,4 @@
-import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import { zipFixture } from "./zip-fixture.ts";
 

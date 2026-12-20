@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { bulletNumbers } from "../../../packages/core/src/index.ts";
-import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
+import { bulletNumbers } from "@ptica/core/engine";
+import { getTextBody } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +11,7 @@ import {
   createTextBox,
   createTextRun,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
 import { panelField, revealProperty } from "../../playwright/editor-controls.ts";

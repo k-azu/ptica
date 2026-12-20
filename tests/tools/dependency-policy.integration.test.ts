@@ -11,6 +11,7 @@ import {
   internalEntryImports,
   parseImports,
   rootViolations,
+  testSourceImports,
   type WorkspacePackage,
   workspacePackages,
 } from "../../tools/dependency-policy.ts";
@@ -376,6 +377,27 @@ describe("依存の方針の検出", () => {
     ]);
   });
 
+  it("reports tests that import package source files by relative path, and allowances no test needs", () => {
+    // The specifiers are built at run time, so that this file does not import what it describes.
+    const [up, here] = ["..", "."];
+    const dir = workspace({
+      "tests/a.integration.test.ts": [
+        'import { Editor } from "@ptica/core/engine";',
+        `import { parse } from "${up}/packages/core/src/parse.ts";`,
+        `import { PptxPackage } from "${up}/packages/ooxml/src/import/index.ts";`,
+        `import { chartDeck } from "${up}/packages/ooxml/examples/chart-deck.ts";`,
+        // Code that a test bundles from the root.
+        `const bundle = 'import { renderSlide } from "${here}/packages/renderer/src/adapter.ts";';`,
+      ].join("\n"),
+    });
+    const allowed = { "packages/ooxml/src/import/index.ts": "reason", "packages/zip/src/index.ts": "reason" };
+    expect(testSourceImports(dir, allowed)).toEqual([
+      "tests/a.integration.test.ts: imports ../packages/core/src/parse.ts by relative path. Import the package entry instead.",
+      "tests/a.integration.test.ts: imports ./packages/renderer/src/adapter.ts by relative path. Import the package entry instead.",
+      "packages/zip/src/index.ts: no test imports it any more",
+    ]);
+  });
+
   it("reads the specifiers of imports, exports and dynamic imports, and which of them TypeScript erases", () => {
     const text = [
       'import { a } from "@ptica/core";',
@@ -421,4 +443,15 @@ it("keeps apps, extensions, example packages and examples off internal entry poi
   const packages = workspacePackages(root);
   // Extension authors outside the repository cannot use these entries, so the first-party extensions do without them too.
   expect(internalEntryImports(packages, importEdges(root, packages), internal)).toEqual([]);
+});
+
+// The package source files that tests under tests/ still import by relative path, because no entry exports what they read.
+const TEST_SOURCE_IMPORTS = {
+  "packages/ooxml/src/import/index.ts": "The import checks count the parts that the PPTX reader opens through PptxPackage.",
+  "packages/renderer/src/style.ts": "The visual checks list the font families that the renderer asks for with fontName.",
+  "packages/editor-ui/src/shape-gallery.ts": "The PowerPoint shape reference deck lays out the gallery's SHAPE_CATALOG in its order.",
+};
+
+it("keeps the root's tests on package entries", () => {
+  expect(testSourceImports(root, TEST_SOURCE_IMPORTS)).toEqual([]);
 });

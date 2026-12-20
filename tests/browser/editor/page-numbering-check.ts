@@ -10,7 +10,7 @@ import {
   createTextRun,
   pageNumberElement,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 import { panelField, pinSlideSidebar } from "../../playwright/editor-controls.ts";

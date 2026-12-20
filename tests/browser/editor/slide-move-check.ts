@@ -9,7 +9,7 @@ import {
   createTextBox,
   createTextRun,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { checkArgs, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1440, height: 960 } });

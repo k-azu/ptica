@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { Editor, type Operation } from "@ptica/extension-office/model";
 import { build } from "esbuild";
-import { Editor, type Operation } from "../../packages/extension-office/src/model.ts";
 import { importPptx, officeSdk } from "../fixtures/office-sdk.ts";
 
 import { openPage } from "../visual/browser.ts";
@@ -19,7 +19,7 @@ const editor = new Editor(imported.deck);
 const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
-    contents: `import { prepareImportedTables } from './packages/renderer/src/adapter.ts';
+    contents: `import { prepareImportedTables } from '@ptica/renderer/adapter';
       window.prepareTables = (deck, metrics) => prepareImportedTables(deck, { document, fontMetrics: family => metrics[family] });`,
   },
   bundle: true,

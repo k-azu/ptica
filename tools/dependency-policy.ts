@@ -1,5 +1,6 @@
 // Compare workspace imports and TypeScript references with the dependencies declared by each package and by the root,
-// enforce the direction of the layers, and keep the apps, the extensions and the examples off internal entry points.
+// enforce the direction of the layers, keep the apps, the extensions and the examples off internal entry points, and keep
+// the root's tests on package entries.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
@@ -317,6 +318,28 @@ export function rootViolations(root: string, packages: WorkspacePackage[]): stri
       failures.push(`package.json: the root's tests and tools import ${name}, which devDependencies do not declare`);
   for (const name of declared) if (!imported.has(name)) failures.push(`package.json: declares unused workspace devDependency ${name}`);
   return failures;
+}
+
+/**
+ * Relative imports of package source files from the root's tests, as "file: specifier" lines. Tests reach a package
+ * through its entries, as hosts and extensions do; an internal entry such as @ptica/core/engine serves a test that needs
+ * more. Code that a test bundles or runs from the root ("./packages/<name>/src/...") counts too. `allowed` maps the
+ * source files that tests may still import to the reason; one that no test imports any more is reported as well.
+ */
+export function testSourceImports(root: string, allowed: Readonly<Record<string, string>>): string[] {
+  const found: string[] = [];
+  const imported = new Set<string>();
+  for (const file of globSync("tests/**/*.{ts,mts}", { cwd: root })
+    .map((path) => path.replaceAll("\\", "/"))
+    .sort())
+    for (const { specifier } of parseImports(readFileSync(resolve(root, file), "utf8"))) {
+      const source = /^(?:\.\.?\/)+(packages\/[^/]+\/src\/.+)$/.exec(specifier)?.[1];
+      if (!source) continue;
+      imported.add(source);
+      if (!(source in allowed)) found.push(`${file}: imports ${specifier} by relative path. Import the package entry instead.`);
+    }
+  for (const source of Object.keys(allowed)) if (!imported.has(source)) found.push(`${source}: no test imports it any more`);
+  return found;
 }
 
 /**

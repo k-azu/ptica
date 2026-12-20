@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { getTextBody } from "../../../packages/extension-office/src/app-api.ts";
-import { createParagraph, createTextRun, points } from "../../../packages/extension-office/src/model.ts";
+import { getTextBody } from "@ptica/extension-office/app-api";
+import { createParagraph, createTextRun, points } from "@ptica/extension-office/model";
 import { bulletDeck } from "../../../packages/ooxml/examples/bullet-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";

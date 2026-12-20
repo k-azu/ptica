@@ -14,11 +14,11 @@ test("table-measure-check", async ({ context }) => {
     stdin: {
       resolveDir: process.cwd(),
       contents: `
-    import { createDeck, createSlide, createTextRun, createTable, createFrame, Editor, setPlainText, mergeTableCells } from './packages/extension-office/src/model.ts';
-    import { loadDocument, saveDocument } from './packages/document/src/index.ts';
+    import { createDeck, createSlide, createTextRun, createTable, createFrame, Editor, setPlainText, mergeTableCells } from '@ptica/extension-office/model';
+    import { loadDocument, saveDocument } from '@ptica/document';
     import { exportPptx, importPptx } from './tests/fixtures/office-sdk.ts';
-    import { prepareImportedTables } from './packages/renderer/src/adapter.ts';
-    import { measureTableCellHeights } from './packages/renderer/src/engine.ts';
+    import { prepareImportedTables } from '@ptica/renderer/adapter';
+    import { measureTableCellHeights } from '@ptica/renderer/engine';
     globalThis.tableMeasurementDone=(async()=>{
     const results=[]; const equal=(a,b)=>Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>a[k]===b[k]);
     for (const [rows, columns] of [[4,5],[20,20],[30,40]]) {

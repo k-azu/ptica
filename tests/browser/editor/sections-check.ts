@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { addSlide, createDeck, Editor } from "../../../packages/extension-office/src/model.ts";
+import { addSlide, createDeck, Editor } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
 import { pinSlideSidebar } from "../../playwright/editor-controls.ts";

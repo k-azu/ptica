@@ -8,7 +8,7 @@ import {
   customGeometryVertices,
   points,
   type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

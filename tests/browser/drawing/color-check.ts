@@ -12,7 +12,7 @@ import {
   points,
   type ShapeElement,
   type TableElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { clickEditorButton, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 

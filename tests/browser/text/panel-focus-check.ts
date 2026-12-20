@@ -10,7 +10,7 @@ import {
   createTextRun,
   type ShapeElement,
   type TableElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({

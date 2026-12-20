@@ -16,7 +16,7 @@ it("keeps Node alive with the default listener error reporter", { timeout: HEAVY
       "-e",
       `
     import assert from 'node:assert/strict';
-    import { Editor, createEmptyDeck, createSlide } from './packages/extension-office/src/model.ts';
+    import { Editor, createEmptyDeck, createSlide } from '@ptica/extension-office/model';
     const deck = createEmptyDeck();
     deck.slides = [createSlide('s')];
     const editor = new Editor(deck);

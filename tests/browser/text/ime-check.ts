@@ -1,5 +1,5 @@
+import type { Editor, ShapeElement } from "@ptica/extension-office/model";
 import type { CDPSession, Page } from "playwright";
-import type { Editor, ShapeElement } from "../../../packages/extension-office/src/model.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({

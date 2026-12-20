@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
+import { createEmptyDeck, createFrame, createShape, createSlide, type Fill } from "@ptica/extension-office/model";
+import type { renderSlidePng } from "@ptica/renderer/adapter";
 import { build } from "esbuild";
 import { PNG } from "pngjs";
-import { createEmptyDeck, createFrame, createShape, createSlide, type Fill } from "../../../packages/extension-office/src/model.ts";
-import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { test } from "../../playwright/fixtures.ts";
 
 test("image-tile-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
       contents:
-        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.renderPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
+        'import { renderSlidePng } from "@ptica/renderer/adapter"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.renderPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,

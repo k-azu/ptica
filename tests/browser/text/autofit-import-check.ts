@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { strToU8, zipSync } from "fflate";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,7 +9,8 @@ import {
   createTextBox,
   createTextRun,
   type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { strToU8, zipSync } from "fflate";
 import { exportPptx, exportPptxParts, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
