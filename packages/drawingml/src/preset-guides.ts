@@ -1,3 +1,4 @@
+import { OperationError } from "./errors.ts";
 import type { PresetDefinition } from "./geometry.ts";
 import { PRESET_DEFINITIONS } from "./preset-data.ts";
 import type { PresetGeometry } from "./preset-names.ts";
@@ -156,12 +157,12 @@ export function geometryGuideValues(
   }
   for (const d of [2, 4, 8]) for (let n = 1; n < d; n++) vars[i++] = (FULL * n) / d;
   const formula = (f: CompiledFormula): number => {
-    if (f.undefinedToken !== undefined) throw new Error(`Undefined shape guide: ${name}.${f.undefinedToken}`);
+    if (f.undefinedToken !== undefined) throw new OperationError("invalid-geometry", `Undefined shape guide: ${name}.${f.undefinedToken}`);
     const x = f.slot0 >= 0 ? vars[f.slot0]! : f.const0,
       y = f.slot1 >= 0 ? vars[f.slot1]! : f.const1,
       z = f.slot2 >= 0 ? vars[f.slot2]! : f.const2;
     // Some standard presets have extra trailing 0 arguments. Use only the arguments the operator needs, as before.
-    if (f.invalid) throw new Error(`Invalid shape guide formula argument: ${name}.${f.source}`);
+    if (f.invalid) throw new OperationError("invalid-geometry", `Invalid shape guide formula argument: ${name}.${f.source}`);
     switch (f.code) {
       case 0: // val
         return x;
@@ -198,11 +199,11 @@ export function geometryGuideValues(
       case 16: // sqrt
         return Math.sqrt(Math.max(0, x));
       default:
-        throw new Error(`Unsupported shape guide formula: ${f.op}`);
+        throw new OperationError("invalid-geometry", `Unsupported shape guide formula: ${f.op}`);
     }
   };
   const set = (key: string, slot: number, result: number) => {
-    if (!Number.isFinite(result)) throw new Error(`Nonfinite shape guide: ${name}.${key}`);
+    if (!Number.isFinite(result)) throw new OperationError("invalid-geometry", `Nonfinite shape guide: ${name}.${key}`);
     if (slot >= 0) vars[slot] = result;
   };
   for (const { key, slot, formula: f } of compiled.adjustmentFormulas)
@@ -214,7 +215,8 @@ export function geometryGuideValues(
     const at = slots.get(s);
     if (at !== undefined) return vars[at]!;
     const n = Number(s);
-    if (!/^[+-]?\d+$/u.test(s) || !Number.isSafeInteger(n)) throw new Error(`Undefined shape guide: ${name}.${s}`);
+    if (!/^[+-]?\d+$/u.test(s) || !Number.isSafeInteger(n))
+      throw new OperationError("invalid-geometry", `Undefined shape guide: ${name}.${s}`);
     return n;
   };
 }

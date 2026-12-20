@@ -1,8 +1,7 @@
 import type { Frame, GroupElement } from "@ptica/core";
 import { createParagraph, createShape, createTextBody, createTextBox, createTextRun, OperationError } from "@ptica/core";
-import { createVennDefinition, VENN_LAYOUT_ID } from "@ptica/drawingml/diagram";
+import { createVennDefinition, smartArtCompositeFrames, VENN_LAYOUT_ID } from "@ptica/drawingml/diagram";
 import { bindSmartArt, type SmartArt } from "./binding.ts";
-import { smartArtCompositeFrames } from "./smartart-layout.ts";
 
 export { VENN_LAYOUT_ID } from "@ptica/drawingml/diagram";
 
