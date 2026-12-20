@@ -2,7 +2,7 @@
 // ブラウザの上でだけ動く（レイアウトの計算が必要なため）。
 import { textAxes } from "./text-axes.ts";
 
-export interface MeasuredLine {
+interface MeasuredLine {
   text: string;
   /** スライドの左上からの位置（px）。 */
   x: number;

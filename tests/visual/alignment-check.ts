@@ -13,8 +13,8 @@ import {
   type Inline,
   TEXT_VERTICAL_MODES,
 } from "@ptica/extension-office/model";
-import type * as Renderer from "@ptica/renderer/adapter";
-import type * as RendererEngine from "@ptica/renderer/engine";
+import type { refreshTextLayout } from "@ptica/renderer/adapter";
+import type { domFromTextPosition, textPositionFromDom } from "@ptica/renderer/engine";
 import { build } from "esbuild";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
@@ -27,7 +27,11 @@ import { referencePolicy } from "./reference-policy.ts";
 
 declare global {
   interface Window {
-    alignmentTest: typeof Renderer & typeof RendererEngine;
+    alignmentTest: {
+      refreshTextLayout: typeof refreshTextLayout;
+      domFromTextPosition: typeof domFromTextPosition;
+      textPositionFromDom: typeof textPositionFromDom;
+    };
   }
 }
 
@@ -81,8 +85,11 @@ test("alignment-check", async ({ page }) => {
   await preparePage(page);
   const bridge = await build({
     stdin: {
-      contents:
-        'import * as renderer from "@ptica/renderer/adapter"; import * as engine from "@ptica/renderer/engine"; window.alignmentTest = { ...renderer, ...engine };',
+      contents: [
+        'import { refreshTextLayout } from "@ptica/renderer/adapter";',
+        'import { domFromTextPosition, textPositionFromDom } from "@ptica/renderer/engine";',
+        "window.alignmentTest = { refreshTextLayout, domFromTextPosition, textPositionFromDom };",
+      ].join("\n"),
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

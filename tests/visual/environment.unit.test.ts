@@ -17,9 +17,13 @@ describe("比較対象フォントの確認", () => {
     expect(() => assertRequiredFonts([{ ...fonts[0]!, requested: "Meiryo UI" }], ["Meiryo UI"])).toThrow("Meiryo UI");
   });
   it("代替フォント・未計測・対象の欠落を合格にしない", () => {
-    expect(() => assertRequiredFonts([{ requested: "Meiryo", family: "Liberation Sans", fileSha256: "hash" }], ["Meiryo"])).toThrow();
-    expect(() => assertRequiredFonts([{ requested: "Meiryo", error: "未計測" }], ["Meiryo"])).toThrow();
-    expect(() => assertRequiredFonts([], ["Meiryo"])).toThrow();
+    expect(() => assertRequiredFonts([{ requested: "Meiryo", family: "Liberation Sans", fileSha256: "hash" }], ["Meiryo"])).toThrow(
+      "比較に必要なフォントを確認できません",
+    );
+    expect(() => assertRequiredFonts([{ requested: "Meiryo", error: "未計測" }], ["Meiryo"])).toThrow(
+      "比較に必要なフォントを確認できません",
+    );
+    expect(() => assertRequiredFonts([], ["Meiryo"])).toThrow("比較に必要なフォントを確認できません");
   });
 });
 

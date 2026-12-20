@@ -199,7 +199,7 @@ it("stays unsaved when a save fails or is canceled, and keeps the open version w
   await expect(doc.save({ isCancellationRequested: true } as CancellationToken)).rejects.toThrow("canceled");
   const before = doc.data;
   files.set(path.toString(), new Uint8Array([0]));
-  await expect(doc.revert()).rejects.toThrow();
+  await expect(doc.revert()).rejects.toThrow(expect.objectContaining({ code: "invalid-archive" }));
   expect(doc.data).toBe(before);
   expect(doc.isDirty).toBe(true);
 });
@@ -446,7 +446,7 @@ it("opens a backup whose file is gone or does not open, and writes the file agai
   await overBroken.saveAs(uri("/rescued.ptica"));
   expect(onDisk(uri("/rescued.ptica"))).toBe("unsaved");
   // Without unsaved edits, a file that does not open or is gone fails to open.
-  await expect(SlideDocument.open(path, storage)).rejects.toThrow();
+  await expect(SlideDocument.open(path, storage)).rejects.toThrow(expect.objectContaining({ code: "invalid-archive" }));
   files.delete(path.toString());
   await expect(SlideDocument.open(path, storage)).rejects.toThrow("File not found");
 });

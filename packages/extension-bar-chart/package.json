@@ -10,25 +10,30 @@
     "./ui": "./src/ui.ts"
   },
   "dependencies": {
-    "@ptica/core": "workspace:*",
     "@ptica/ooxml": "workspace:*",
-    "@ptica/renderer": "workspace:*",
     "typebox": "1.4.3",
     "fflate": "0.8.3",
     "@ptica/drawingml": "workspace:*",
     "@ptica/extension-chart": "workspace:*"
   },
   "devDependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
     "@ptica/document": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },
   "peerDependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@ptica/renderer": {
+      "optional": true
+    },
     "@ptica/editor-ui": {
       "optional": true
     },

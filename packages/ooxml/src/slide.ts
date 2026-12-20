@@ -53,7 +53,7 @@ export interface InheritedDesign {
 }
 
 /** One part that holds slide content: a slide, master or layout, or a drawing part of an extension. */
-export interface PartOptions {
+interface PartOptions {
   readonly path: (string | number)[];
   readonly guidScope: { scope: GuidScope; index: number };
   /** The relationships of the part before its content adds its own, such as the one to its layout. */

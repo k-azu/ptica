@@ -39,6 +39,7 @@ test("panel-focus-check", async ({ context }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  // Lets the panel and the text editor take in each change before the check reads the state.
   const settle = () => page.waitForTimeout(250);
   const state = () =>
     page.evaluate(() => {
