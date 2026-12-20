@@ -17,7 +17,10 @@ export interface ModuleExports {
   stars: string[];
 }
 
-/** What a file imports from one module: some names, or every name through a namespace or a dynamic import. */
+/**
+ * What a file imports from one module: some names, or every name when a namespace or a dynamic import leaves the file's
+ * sight, such as `f(ns)`, `{ ...ns }` or `typeof ns`.
+ */
 export interface ModuleImport {
   specifier: string;
   names: string[] | "all";
@@ -58,16 +61,59 @@ export function parseExports(text: string): ModuleExports {
   return module;
 }
 
+/**
+ * The names that a file reads from a namespace object bound to `local`: each `local.name`, or every name when the file
+ * uses the object itself. `skip` is the range of the declaration that binds it.
+ */
+function namespaceReads(text: string, local: string, skip: [number, number]): string[] | "all" {
+  const names = new Set<string>();
+  const escaped = local.replaceAll("$", "\\$");
+  for (const match of text.matchAll(new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])(?:\\s*\\.\\s*([A-Za-z_$][\\w$]*))?`, "g"))) {
+    if (match.index >= skip[0] && match.index < skip[1]) continue;
+    if (!match[1]) return "all";
+    names.add(match[1]);
+  }
+  return [...names];
+}
+
+/** The names that a dynamic import at `index`, `length` characters long, takes from its module. */
+function dynamicReads(text: string, index: number, length: number): string[] | "all" {
+  const before = text.slice(0, index);
+  const after = text.slice(index + length);
+  // const { a, b: c } = await import("x")
+  const destructured = /(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*(?:await\s+)?$/.exec(before);
+  if (destructured) {
+    const keys = destructured[1]!.split(",").map((item) => item.trim().split(/\s*[:=]\s*/)[0]!);
+    return keys.some((key) => key.startsWith("...")) ? "all" : keys.filter(Boolean);
+  }
+  // const m = await import("x"), then m.a
+  const bound = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?$/.exec(before);
+  if (bound) return namespaceReads(text, bound[1]!, [bound.index, index + length]);
+  // (await import("x")).a, or import("x").A in a type
+  const member = /^\s*\)?\s*\.\s*([A-Za-z_$][\w$]*)/.exec(after);
+  if (member) return [member[1]!];
+  // await import("x"); for its effects alone
+  if (/(?:^|[;{}])\s*await\s+$/.test(before) && /^\s*;/.test(after)) return [];
+  return "all";
+}
+
 export function parseModuleImports(text: string): ModuleImport[] {
   const found: ModuleImport[] = [];
-  for (const [, clause, specifier] of text.matchAll(IMPORT)) {
+  for (const match of text.matchAll(IMPORT)) {
+    const [statement, clause, specifier] = match;
     const braces = /\{([^}]*)\}/.exec(clause!);
     const names = braces ? listItems(braces[1]!).map(([imported]) => imported) : [];
     const rest = clause!.replace(/\{[^}]*\}/, "").trim();
-    if (rest.includes("*")) found.push({ specifier: specifier!, names: "all" });
-    else found.push({ specifier: specifier!, names: /^[\w$]+/.test(rest) ? [...names, "default"] : names });
+    const namespace = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(rest)?.[1];
+    if (/^[A-Za-z_$][\w$]*/.test(rest) && !rest.startsWith("*")) names.push("default");
+    const reads = namespace ? namespaceReads(text, namespace, [match.index, match.index + statement.length]) : [];
+    found.push({ specifier: specifier!, names: reads === "all" ? "all" : [...names, ...reads] });
   }
-  for (const [, specifier] of text.matchAll(DYNAMIC)) found.push({ specifier: specifier!, names: "all" });
+  for (const match of text.matchAll(DYNAMIC)) {
+    // The pattern may take the character before import.
+    const start = match.index + match[0].indexOf("import");
+    found.push({ specifier: match[1]!, names: dynamicReads(text, start, match.index + match[0].length - start) });
+  }
   return found;
 }
 
@@ -96,8 +142,9 @@ const USERS = ["packages/*/{src,examples,test}/**/*.ts", "apps/**/*.ts", "tests/
 
 /**
  * The exports of the non-test source files under packages/<name>/src that no other file imports, as "file: name" lines.
- * A name counts as used when a file imports it, through a namespace or a dynamic import too, when a used re-export
- * forwards it, or when an app or extension entry exports it. A module's own use of a name does not count.
+ * A name counts as used when a file imports it, reads it from a namespace or a dynamic import, or lets such a namespace
+ * leave its sight, when a used re-export forwards it, or when an app or extension entry exports it. A module's own use of
+ * a name does not count.
  */
 export function unusedExports(root: string): string[] {
   const packages = workspacePackages(root);
