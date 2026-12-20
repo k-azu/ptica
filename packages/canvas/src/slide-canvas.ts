@@ -675,7 +675,7 @@ export class SlideCanvas {
   /** Leave room for host UI that covers the canvas surface. The canvas keeps the insets until they are set again. */
   private _setViewportInsets(insets: CanvasViewportInsets): void {
     if (insets.bottom !== undefined && !(Number.isFinite(insets.bottom) && insets.bottom >= 0))
-      throw new Error("A viewport inset must be a finite number of pixels, zero or more.");
+      throw new OperationError("invalid-inset", "A viewport inset must be a finite number of pixels, zero or more.");
     this._insets = { ...insets };
     this._layoutCanvas();
   }
@@ -683,7 +683,7 @@ export class SlideCanvas {
 
   private _setZoom(value: number | "fit"): void {
     if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
-      throw new Error('The zoom must be between 0.1 and 4, or "fit".');
+      throw new OperationError("invalid-zoom", 'The zoom must be between 0.1 and 4, or "fit".');
     if (!this._movable()) return;
     this._batch(() => {
       this._stopEditing();
@@ -781,7 +781,7 @@ export class SlideCanvas {
       try {
         const result: unknown = run();
         if (result && typeof (result as PromiseLike<unknown>).then === "function")
-          throw new Error("batch runs synchronous work only: run returned a promise.");
+          throw new OperationError("invalid-batch", "batch runs synchronous work only: run returned a promise.");
       } finally {
         this._mergeKey = previous;
       }
@@ -852,7 +852,7 @@ export class SlideCanvas {
   /** The shown slide, for an output that a host calls without a slide id. */
   private _currentSlideId(): string {
     const id = this._model.slideId;
-    if (!id) throw new Error("There is no shown slide. Pass the id of a slide.");
+    if (!id) throw new OperationError("needs-slide", "There is no shown slide. Pass the id of a slide.");
     return id;
   }
 
@@ -875,7 +875,10 @@ export class SlideCanvas {
       if (!operations.length) return;
       const currentSlide = this._model.slideId;
       const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
-      if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
+      if (!result.ok) {
+        this._setStatus(result.errors.map((e) => e.message).join(" / "), true);
+        return;
+      }
       if (result.changes.scope === "order") return;
       const inserted = operations.find((op) => op.type === "insertSlide");
       const slideId = inserted?.type === "insertSlide" ? inserted.slide.id : currentSlide;
@@ -1279,7 +1282,7 @@ export class SlideCanvas {
   startVertexEditing(id: string): void {
     const element = locateElement(this.editor.drawingDeck(), id)?.element;
     if (element?.type !== "shape" || !this._options.adjustments?.handles(element).some((handle) => handle.kind === "vertex"))
-      throw new Error(`The element has no vertices to edit: ${id}`);
+      throw new OperationError("invalid-target", `The element has no vertices to edit: ${id}`);
     if (this._editable()) this._update((model, deck) => enterMode(model, deck, { kind: "vertices", elementId: id }));
   }
 
@@ -1542,7 +1545,7 @@ export class SlideCanvas {
    * says why the document refused them. Throws in design mode, and when slideIds or the images of source are wrong.
    */
   insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean {
-    if (this._options.designMode) throw new Error("Slides cannot be inserted in design mode.");
+    if (this._options.designMode) throw new OperationError("invalid-mode", "Slides cannot be inserted in design mode.");
     const result = planSlideImport(
       this.editor.deck,
       this.editor.drawing?.store(source.deck) ?? source.deck,
@@ -1553,7 +1556,7 @@ export class SlideCanvas {
     const images = Object.fromEntries(
       Object.entries(result.assetIds).map(([id, original]) => {
         const bytes = source.images[original];
-        if (!bytes?.length) throw new Error(`The source has no image bytes for the asset: ${original}`);
+        if (!bytes?.length) throw new OperationError("missing-media", `The source has no image bytes for the asset: ${original}`);
         return [id, bytes.slice()];
       }),
     );
@@ -1576,7 +1579,8 @@ export class SlideCanvas {
    * text did not change.
    */
   setDocument(editor: Editor, images: ImageStore, options: { preserveView?: boolean } = {}): void {
-    if (this._editing?.busy) throw new Error("Cannot replace the document while text is being composed. Wait until busy is false.");
+    if (this._editing?.busy)
+      throw new OperationError("busy", "Cannot replace the document while text is being composed. Wait until busy is false.");
     const preserveView = !!options.preserveView;
     this._batch(() => {
       if (!preserveView) this._documentGeneration++;
@@ -1739,7 +1743,8 @@ export class SlideCanvas {
   // ルーラーとグリッド線（文書には保存しない表示の設定）
 
   private _setViewGuides(guides: Partial<ViewGuides>): void {
-    if (guides.gridSpacing !== undefined && !(guides.gridSpacing > 0)) throw new Error("The grid spacing must be a positive number.");
+    if (guides.gridSpacing !== undefined && !(guides.gridSpacing > 0))
+      throw new OperationError("invalid-grid-spacing", "The grid spacing must be a positive number.");
     this._batch(() => {
       this._viewGuides = { ...this._viewGuides, ...guides };
       this._updateGrid();

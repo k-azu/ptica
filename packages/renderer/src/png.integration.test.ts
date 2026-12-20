@@ -1,20 +1,20 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { encodePng } from "./png.ts";
 
-function canvas(mode: "success" | "error" | "timeout" | "unavailable") {
+function canvas(mode: "success" | "error" | "failure" | "timeout" | "unavailable") {
   const close = vi.fn(),
     terminate = vi.fn(),
     revokeObjectURL = vi.fn();
   const toBlob = vi.fn((done: (value: Blob) => void) => done(new Blob([new Uint8Array([1, 2, 3])])));
   class Worker {
-    onmessage?: (event: { data: ArrayBuffer }) => void;
+    onmessage?: (event: { data: ArrayBuffer | null }) => void;
     onerror?: (event: { preventDefault: () => void }) => void;
     terminate = terminate;
     postMessage() {
       if (mode === "timeout") return;
       queueMicrotask(() => {
         if (mode === "error") this.onerror?.({ preventDefault: () => {} });
-        else this.onmessage?.({ data: new Uint8Array([4, 5, 6]).buffer });
+        else this.onmessage?.({ data: mode === "failure" ? null : new Uint8Array([4, 5, 6]).buffer });
       });
     }
   }
@@ -44,11 +44,15 @@ it("Workerの結果を返し、画素・Worker・URLを解放する", async () =
   expect(c.revokeObjectURL).toHaveBeenCalledWith("blob:png");
 });
 
-it.each(["error", "unavailable"] as const)("Workerが%sでも従来方式で出力する", async (mode) => {
+it.each([
+  { mode: "error", when: "cannot start" },
+  { mode: "failure", when: "cannot encode the PNG" },
+  { mode: "unavailable", when: "is unavailable" },
+] as const)("encodes with canvas.toBlob when the Worker $when", async ({ mode }) => {
   const c = canvas(mode);
   expect(await encodePng(c.element)).toEqual(new Uint8Array([1, 2, 3]));
   expect(c.toBlob).toHaveBeenCalledOnce();
-  if (mode === "error") {
+  if (mode !== "unavailable") {
     expect(c.terminate).toHaveBeenCalledOnce();
     expect(c.revokeObjectURL).toHaveBeenCalledOnce();
   }

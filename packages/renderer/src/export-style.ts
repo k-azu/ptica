@@ -10,15 +10,17 @@ interface ExternalStyle {
 function externalStyles(root: HTMLElement): ExternalStyle[] | undefined {
   const result: ExternalStyle[] = [];
   const seen = new Set<CSSStyleSheet>();
-  const sheet = (value: CSSStyleSheet): void => {
-    if (seen.has(value) || value.disabled) return;
+  // Each returns false when a rule cannot be copied as written.
+  const sheet = (value: CSSStyleSheet): boolean => {
+    if (seen.has(value) || value.disabled) return true;
     seen.add(value);
-    rules(value.cssRules);
+    return rules(value.cssRules);
   };
-  const rules = (values: CSSRuleList): void => {
+  const rules = (values: CSSRuleList): boolean => {
     for (const rule of values) {
-      if (rule.type === root.ownerDocument.defaultView!.CSSRule.KEYFRAMES_RULE) throw new Error("Animations need their computed values.");
-      if ("styleSheet" in rule && rule.styleSheet) sheet(rule.styleSheet as CSSStyleSheet);
+      // Animations need their computed values.
+      if (rule.type === root.ownerDocument.defaultView!.CSSRule.KEYFRAMES_RULE) return false;
+      if ("styleSheet" in rule && rule.styleSheet && !sheet(rule.styleSheet as CSSStyleSheet)) return false;
       if ("selectorText" in rule && "style" in rule) {
         const selector = String(rule.selectorText);
         if (root.closest(selector) || root.querySelector(selector)) {
@@ -27,18 +29,20 @@ function externalStyles(root: HTMLElement): ExternalStyle[] | undefined {
             name,
             important: declaration.getPropertyPriority(name) === "important",
           }));
-          if (properties.some((prop) => prop.name === "all")) throw new Error("The all shorthand needs every computed property.");
+          // The all shorthand needs every computed property.
+          if (properties.some((prop) => prop.name === "all")) return false;
           result.push({ selector, properties });
         }
       }
-      if ("cssRules" in rule) rules(rule.cssRules as CSSRuleList);
+      if ("cssRules" in rule && !rules(rule.cssRules as CSSRuleList)) return false;
     }
+    return true;
   };
   try {
     const doc = root.ownerDocument;
-    for (const value of [...doc.styleSheets, ...doc.adoptedStyleSheets]) sheet(value);
-    return result;
+    return [...doc.styleSheets, ...doc.adoptedStyleSheets].every(sheet) ? result : undefined;
   } catch {
+    // Reading the rules of a cross-origin style sheet throws.
     return undefined;
   }
 }

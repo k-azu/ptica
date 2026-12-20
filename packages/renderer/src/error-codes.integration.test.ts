@@ -6,6 +6,7 @@ import {
   createImage,
   createParagraph,
   createSlide,
+  createTable,
   createTextBody,
   createTextRun,
   type Deck,
@@ -13,6 +14,7 @@ import {
 } from "@ptica/core";
 import { type CustomRenderer, CustomRendererRegistry, createSlideView, prepareCustomAssets } from "@ptica/renderer";
 import { createPrintDocument, encodePng, exportPdf, renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
+import { measureTableCellHeights } from "@ptica/renderer/engine";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 
@@ -194,4 +196,9 @@ it("names the code of a view that cannot update or save the state of an element"
 
 it("names the code of renderers that it cannot combine", () => {
   expect(() => new CustomRendererRegistry([live("test:same"), live("test:same")])).toThrow(coded("duplicate-id"));
+});
+
+it("names the code of a measurement batch size that it refuses", () => {
+  const table = createTable("table", createFrame(0, 0, 1000000, 1000000));
+  expect(() => measureTableCellHeights(deckWith(table), table, { document: page(), batchSize: 0 })).toThrow(coded("invalid-batch-size"));
 });

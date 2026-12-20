@@ -1,4 +1,6 @@
 // 画像の挿入・差し替え・塗りへの設定と、画像の大きさとトリミングの変更。
+
+import { OperationError } from "@ptica/core/app-api";
 import {
   createFrame,
   createImage,
@@ -97,7 +99,7 @@ export class CanvasImages {
     if (replaceId) {
       const element = locateElement(this._h.editor.deck, replaceId)?.element;
       if (element?.type !== "image" && element?.placeholder?.kind !== "picture")
-        throw new Error(`The element to replace is neither an image nor a picture placeholder: ${replaceId}`);
+        throw new OperationError("invalid-target", `The element to replace is neither an image nor a picture placeholder: ${replaceId}`);
     }
     if (!files.length || !this._h.editable()) return false;
     const generation = this._h.generation;
@@ -211,7 +213,10 @@ export class CanvasImages {
       crop.left + crop.right >= 100000 ||
       crop.top + crop.bottom >= 100000
     )
-      throw new Error("A crop takes 0 to 99999 from each side, and two opposite sides together take less than 100000.");
+      throw new OperationError(
+        "invalid-crop",
+        "A crop takes 0 to 99999 from each side, and two opposite sides together take less than 100000.",
+      );
     const deck = this._h.editor.deck;
     const el = locateElement(deck, id)?.element;
     if (el?.type !== "image" || !this._h.editable()) return;
@@ -250,7 +255,7 @@ export class CanvasImages {
     const result = this._h.editor.transact({ operations, label, origin: "user" });
     if (!result.ok) {
       for (const id of Object.keys(bytes)) delete images[id];
-      throw new Error(result.errors.map((e) => e.message).join(" / "));
+      throw new OperationError(result.errors[0]!.code, result.errors.map((e) => e.message).join(" / "));
     }
   }
 }

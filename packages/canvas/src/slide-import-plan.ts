@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core/app-api";
 import { applyOperation, type Deck, insertTemplateSlide, mapElementAssets, mapFillAssets, type Operation } from "@ptica/core/engine";
 
 /**
@@ -8,7 +9,7 @@ export function planSlideImport(deck: Deck, source: Deck, ids: string[], index: 
   const selected = new Set(ids);
   const slides = source.slides.filter((s) => selected.has(s.id));
   if (!slides.length || slides.length !== selected.size)
-    throw new Error(`The slides to insert must be slides of the source, each once: ${ids.join(", ")}`);
+    throw new OperationError("invalid-target", `The slides to insert must be slides of the source, each once: ${ids.join(", ")}`);
   const operations: Operation[] = [],
     slideIds: string[] = [],
     assetIds: Record<string, string> = {},

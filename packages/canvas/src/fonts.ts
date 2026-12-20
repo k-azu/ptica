@@ -1,4 +1,4 @@
-import { type FontCatalog, type FontCatalogEntry, standardFontCatalog } from "@ptica/core/app-api";
+import { type FontCatalog, type FontCatalogEntry, OperationError, standardFontCatalog } from "@ptica/core/app-api";
 import { findCatalogFont, fontFamilyNames } from "@ptica/core/engine";
 export interface FontChoice {
   family: string;
@@ -97,7 +97,8 @@ export async function getFontChoices(
  */
 export async function queryLocalFontFamilies(win: Window): Promise<{ family: string; aliases: string[] }[]> {
   const query = (win as FontWindow).queryLocalFonts;
-  if (typeof query !== "function") throw new Error("This browser cannot list local fonts: the Local Font Access API is unavailable.");
+  if (typeof query !== "function")
+    throw new OperationError("unsupported-environment", "This browser cannot list local fonts: the Local Font Access API is unavailable.");
   const families = new Map<string, Set<string>>();
   for (const font of await query.call(win)) {
     const family = font.family.trim();
