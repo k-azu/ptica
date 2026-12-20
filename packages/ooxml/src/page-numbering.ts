@@ -21,8 +21,3 @@ function uint24Hex(value: number): string {
 export function scopedGuid(scope: GuidScope, partIndex: number, itemId: number): string {
   return `{43555050-5458-4000-${GUID_SCOPE_GROUP[scope]}-${uint24Hex(partIndex)}${uint24Hex(itemId)}}`.toUpperCase();
 }
-
-/** Deterministic slide field GUID derived from slide index and drawing ID. */
-export function pageNumberFieldId(slideIndex: number, drawingId: number): string {
-  return scopedGuid("slide", slideIndex, drawingId);
-}

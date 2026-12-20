@@ -302,6 +302,8 @@
     "createFrame",
     "degrees",
     "inches",
+    "linearRgbHex",
+    "normalizeAngle",
     "percent",
     "points",
     "resolveColor",
@@ -505,7 +507,7 @@
     "parseClipboardHtml",
     "serializeClipboardHtml"
   ],
-  "@ptica/zip": ["ZipErrorCode", "ZipLimits", "ZipReader", "ZipReaderOptions"],
+  "@ptica/zip": ["ZipEntries", "ZipErrorCode", "ZipLimits", "ZipReader", "ZipReaderOptions", "writeZip"],
   "@ptica/core/app-api": [
     "AlignEdge",
     "Angle",

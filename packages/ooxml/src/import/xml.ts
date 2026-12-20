@@ -1,3 +1,4 @@
+import { EMU_PER_INCH, EMU_PER_POINT } from "@ptica/drawingml";
 import { SaxesParser } from "saxes";
 import { type ImportDiagnostics, type ImportSource, PptxImportError } from "./diagnostics.ts";
 import { xmlText } from "./encoding.ts";
@@ -26,7 +27,15 @@ export function transitionalName(uri: string): string | undefined {
   return `http://schemas.openxmlformats.org/${kind}/2006/${[name, ...rest].join("/")}`;
 }
 
-const EMU_PER_UNIT: Record<string, number> = { mm: 36000, cm: 360000, in: 914400, pt: 12700, pc: 152400, pi: 152400 };
+// Each factor is an exact integer: 914400 / 25.4 is 36000 in floating point too.
+const EMU_PER_UNIT: Record<string, number> = {
+  mm: EMU_PER_INCH / 25.4,
+  cm: EMU_PER_INCH / 2.54,
+  in: EMU_PER_INCH,
+  pt: EMU_PER_POINT,
+  pc: EMU_PER_POINT * 12,
+  pi: EMU_PER_POINT * 12,
+};
 
 /** Local attribute names that carry OOXML Strict measures or percentages (never free-text attributes like name/descr/typeface). */
 const STRICT_MEASURE_ATTRIBUTES = new Set([

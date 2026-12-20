@@ -27,6 +27,8 @@ export interface ImportLabels {
   layoutName: string;
   /** The name of the text box made from the text of a SmartArt shape. */
   smartArtText: string;
+  /** The name of a section without one. */
+  sectionName: string;
 }
 
 export const DEFAULT_IMPORT_LABELS: Readonly<ImportLabels> = Object.freeze({
@@ -41,6 +43,7 @@ export const DEFAULT_IMPORT_LABELS: Readonly<ImportLabels> = Object.freeze({
   masterName: "マスター",
   layoutName: "レイアウト",
   smartArtText: "SmartArtの本文",
+  sectionName: "セクション",
 });
 
 /** Names in the document are at most 120 characters, the limit of master and layout names. */

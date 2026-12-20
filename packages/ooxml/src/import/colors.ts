@@ -1,5 +1,5 @@
 import { type Color, type ColorTransform, transformRgb, VALUELESS_COLOR_TRANSFORMS } from "@ptica/core/engine";
-import { ColorTransform as ColorTransformSchema } from "@ptica/drawingml";
+import { ColorTransform as ColorTransformSchema, linearRgbHex } from "@ptica/drawingml";
 import { isOneOf, literals } from "../enums.ts";
 import { nodes, number, percentage } from "./helpers.ts";
 import { NS, type XmlNode } from "./xml.ts";
@@ -102,20 +102,9 @@ export function systemColor(name: string | undefined): string | undefined {
   return name === undefined ? undefined : SYSTEM_COLORS[name];
 }
 
-const hex = (rgb: readonly number[]) =>
-  rgb
-    .map((x) =>
-      Math.round(Math.max(0, Math.min(1, x)) * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")
-    .toUpperCase();
-const toSrgb = (value: number) => (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
-
 /** scrgbClr は線形RGBの百分率。 */
 export function scrgbColor(node: XmlNode, part: string): string {
-  return hex(["r", "g", "b"].map((key) => toSrgb(Math.max(0, Math.min(1, percentage(node.attributes[key] ?? "0", part))))));
+  return linearRgbHex(["r", "g", "b"].map((key) => percentage(node.attributes[key] ?? "0", part)));
 }
 
 /** hslClr の色相は1/60000度、彩度・明度は百分率。 */

@@ -8,11 +8,15 @@ export const p = (node: XmlNode | undefined, name: string) => child(node, NS.pre
 export const nodes = (node: XmlNode | undefined) => (node ? elements(node) : []);
 export const textOf = (node: XmlNode | undefined): string =>
   node?.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("") ?? "";
+/** The value of an OOXML integer, or undefined when the text is not one, such as "1e5" or "0x10". */
+export function integerOf(value: string | undefined): number | undefined {
+  return value !== undefined && /^[+-]?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
+}
 export function number(value: string | undefined, fallback: number, part: string): number {
   if (value === undefined) return fallback;
-  if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
-    throw new PptxImportError("invalid-value", "Invalid OOXML integer.", part);
-  return Number(value);
+  const result = integerOf(value);
+  if (result === undefined) throw new PptxImportError("invalid-value", "Invalid OOXML integer.", part);
+  return result;
 }
 export function percentage(value: string | undefined, part: string): number {
   if (value !== undefined && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%$/.test(value)) {

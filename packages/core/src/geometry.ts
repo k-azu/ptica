@@ -1,5 +1,7 @@
 import type { Frame, SlideElement } from "./drawing-view.ts";
 
+export { normalizeAngle } from "@ptica/drawingml";
+
 /** 回転を含まない、軸に平行な矩形。 */
 export interface Rect {
   x: number;
@@ -17,11 +19,6 @@ export interface Point {
 /** An angle in 1/60000 degree, in radians. */
 export function angleRadians(rot: number): number {
   return (rot / 60000) * (Math.PI / 180);
-}
-
-/** Brings an angle in 1/60000 degree into [0, 21600000). */
-export function normalizeAngle(rot: number): number {
-  return ((rot % 21600000) + 21600000) % 21600000;
 }
 
 /** Turns a vector along a frame's own axes into its parent's axes. The frame flips first, then rotates clockwise. */

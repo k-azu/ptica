@@ -2,8 +2,10 @@ import type { PresetDefinition } from "./geometry.ts";
 import { PRESET_DEFINITIONS } from "./preset-data.ts";
 import type { PresetGeometry } from "./preset-names.ts";
 
-const RAD = Math.PI / 10800000;
-const FULL = 21600000;
+/** Radians per unit of a DrawingML angle, which is 1/60000 degree. */
+export const RAD = Math.PI / 10800000;
+/** A full turn as a DrawingML angle. */
+export const FULL = 21600000;
 const FORMULA_ARGS: Record<string, number> = {
   val: 1,
   "+-": 3,

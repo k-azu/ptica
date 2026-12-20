@@ -3,7 +3,7 @@ import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chart
 import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import type { ImportCode } from "./diagnostics.ts";
-import { nodes, textOf } from "./helpers.ts";
+import { integerOf, nodes, textOf } from "./helpers.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { NS, type XmlNode } from "./xml.ts";
 
@@ -47,12 +47,13 @@ function points(source: XmlNode | undefined): { values: (string | undefined)[]; 
     cs(c(c(source, "multiLvlStrRef"), "multiLvlStrCache"), "lvl").at(0),
   ].find(Boolean);
   if (!cache) return undefined;
-  const count = Number(val(c(cache, "ptCount")) ?? cs(cache, "pt").length);
-  if (!Number.isSafeInteger(count) || count < 0) return undefined;
+  const declared = val(c(cache, "ptCount"));
+  const count = declared === undefined ? cs(cache, "pt").length : integerOf(declared);
+  if (count === undefined || count < 0) return undefined;
   const values: (string | undefined)[] = new Array(Math.min(count, 10000)).fill(undefined);
   for (const pt of cs(cache, "pt")) {
-    const index = Number(pt.attributes.idx);
-    if (Number.isSafeInteger(index) && index >= 0 && index < values.length) values[index] = textOf(c(pt, "v"));
+    const index = integerOf(pt.attributes.idx);
+    if (index !== undefined && index >= 0 && index < values.length) values[index] = textOf(c(pt, "v"));
   }
   return { values, count };
 }
@@ -269,8 +270,8 @@ export function readChart(
     const lined = groupKind === "line" || groupKind === "scatter" || (groupKind === "radar" && val(c(group, "radarStyle")) !== "filled");
     const source = lined ? (line ?? markerFill ?? fill) : (fill ?? line);
     // 色の指定がなければ、PowerPointと同じく系列の番号（c:idx）の順にアクセント色を使い、一巡したら明度を変える。
-    const idx = Number(val(c(ser, "idx")));
-    const auto = chartAutoColor(Number.isSafeInteger(idx) && idx >= 0 ? idx : index);
+    const idx = integerOf(val(c(ser, "idx")));
+    const auto = chartAutoColor(idx !== undefined && idx >= 0 ? idx : index);
     const series: ChartData["series"][number] = { name, values: numbers, color: source ? styles.color(source) : auto };
     if (kind === "bubble") {
       const sizes = points(c(ser, "bubbleSize"));

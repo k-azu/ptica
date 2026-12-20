@@ -17,6 +17,7 @@ async function source(): Promise<Uint8Array> {
     series: [{ name: "Named", values: [1, 2], color: { kind: "theme", value: "accent1" } }],
   } as ChartElement["data"]);
   deck.slides.push(createSlide("s", [chart]));
+  deck.sections = [{ id: "section", name: "Section", slideIds: ["s"] }];
   const parts = Object.fromEntries((await exportPptxParts(deck)).data) as Record<string, string | Uint8Array>;
   const edit = (path: string, change: (xml: string) => string) => {
     parts[path] = change(parts[path] as string);
@@ -25,6 +26,7 @@ async function source(): Promise<Uint8Array> {
   edit("ppt/theme/theme1.xml", (xml) => xml.replace(' name="Ptica"', ""));
   edit("ppt/slideLayouts/slideLayout1.xml", (xml) => xml.replace(/<p:cSld name="[^"]*">/, "<p:cSld>"));
   edit("ppt/charts/chart1.xml", (xml) => xml.replace(/(<c:ser>.*?)<c:tx>.*?<\/c:tx>/, "$1"));
+  edit("ppt/presentation.xml", (xml) => xml.replace('<p14:section name="Section"', '<p14:section name=""'));
   // Content that import cannot convert: an image without data, a group without child extents and an unknown element.
   edit("ppt/slides/slide1.xml", (xml) =>
     xml.replace(
@@ -52,6 +54,7 @@ function written(deck: Deck) {
     theme: deck.theme.name,
     master: deck.masters?.[0]?.name,
     layout: deck.masterLayouts?.[0]?.name,
+    section: deck.sections?.[0]?.name,
   };
 }
 
@@ -62,6 +65,7 @@ it("keeps the Japanese text by default", async () => {
     theme: "インポート",
     master: "マスター",
     layout: "レイアウト",
+    section: "セクション",
   });
 });
 
@@ -74,6 +78,7 @@ it("writes the host's labels into the document", async () => {
     themeName: "Imported",
     masterName: "Master",
     layoutName: "Layout",
+    sectionName: "Section",
   };
   const { deck } = importPptx(await source(), { labels });
   expect(written(deck)).toEqual({
@@ -82,6 +87,7 @@ it("writes the host's labels into the document", async () => {
     theme: "Imported",
     master: "Master",
     layout: "Layout",
+    section: "Section",
   });
 });
 
@@ -92,6 +98,7 @@ it.each<[string, Partial<ImportLabels>, string]>([
   ["a frame text with a line break", { unsupportedElement: "Two\nlines" }, "unsupportedElement"],
   ["a control character", { unreadableImage: "Image\u0001" }, "unreadableImage"],
   ["a lone surrogate", { themeName: "Theme\uD800" }, "themeName"],
+  ["a section name longer than 120 characters", { sectionName: "x".repeat(121) }, "sectionName"],
 ])("refuses %s with the label's key, before the document would be invalid", async (_, labels, key) => {
   let error: unknown;
   try {

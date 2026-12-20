@@ -10,7 +10,8 @@ import {
   validateDeck,
 } from "@ptica/core/app-api";
 import { resolvePageNumbers } from "@ptica/core/engine";
-import { strToU8, type Zippable } from "fflate";
+import { writeZip, type ZipEntries } from "@ptica/zip";
+import { strToU8 } from "fflate";
 import { ElementLocator } from "./element-paths.ts";
 import { DeckValidationError, writingElement } from "./errors.ts";
 import { GraphicFrameWriters, type PptxDiagramGroupWriter, type PptxGraphicFrameWriter } from "./graphic-frames.ts";
@@ -24,7 +25,7 @@ import {
   layoutRels,
   masterRels,
 } from "./masters.ts";
-import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship, zipParts } from "./package.ts";
+import { CONTENT_TYPE, PackageBuilder, type PartData, REL, type Relationship } from "./package.ts";
 import {
   footerKinds,
   footerPlaceholders,
@@ -155,7 +156,13 @@ function writeLocated(
   profile: PptxExportProfile,
   locator: ElementLocator,
 ): ExportResult<Map<string, PartData>> {
-  const validate = profile.validateDocument ?? validateDeck;
+  const check = profile.validateDocument ?? validateDeck;
+  // Converting custom elements validates the document that it returns, and the checks after it need the same result.
+  let last: { deck: Deck; diagnostics: Diagnostic[] } | undefined;
+  const validate = (document: Deck): Diagnostic[] => {
+    if (last?.deck !== document) last = { deck: document, diagnostics: check(document) };
+    return last.diagnostics;
+  };
   const initialValidation = validate(deck);
   const initialErrors = initialValidation.filter((d) => d.severity === "error");
   if (initialErrors.length) throw new DeckValidationError(initialErrors);
@@ -410,12 +417,12 @@ function writeLocated(
  */
 export function writePptx(deck: Deck, options: ExportOptions, profile: PptxExportProfile): ExportResult<Uint8Array> {
   const { data: parts, diagnostics } = writeParts(deck, options, profile);
-  const files: Zippable = {};
+  const files: ZipEntries = {};
   for (const [path, data] of parts) {
     // 画像（PNG・JPEG・GIF）と埋め込みのxlsxは圧縮済みなので、もう一度圧縮せずに格納する。
     // 大きな画像を含む文書で、出力時間の大半が縮まない再圧縮に使われていた。
     const level = typeof data === "string" ? 6 : 0;
     files[path] = [typeof data === "string" ? strToU8(data) : data, { level }];
   }
-  return { data: zipParts(files), diagnostics };
+  return { data: writeZip(files), diagnostics };
 }
