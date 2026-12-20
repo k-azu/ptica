@@ -1715,6 +1715,7 @@
     "export interface CustomRenderInstance<D = JsonValue> { element: HTMLElement; update(element: Omit<CustomElement, \"data\"> & { data: D }, context: CustomRenderContext): void; captureData?(): Promise<D>; dispose(): void }",
     "export declare function deriveTextLayout(deck: Deck, changes: Changes, options?: Pick<RenderOptions, \"document\" | \"fontMetrics\"> & { previous?: Deck }): Operation[]",
     "export type DrawStaticImages =(deck: Deck, images: Readonly<Record<string, Uint8Array>>, ids: ReadonlySet<string>)=> Promise<PreparedCustomDocument>",
+    "export declare const EMU_PER_PX = 9525",
     "export declare function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array>",
     "export declare function exportPdf(deck: Deck, options?: RenderOptions & { includeHidden?: boolean }): Promise<Uint8Array>",
     "export interface FontMetrics { ascent: number; descent: number; lineGap?: number; lineHeight?: number }",

@@ -1983,6 +1983,7 @@
     "CustomRenderer",
     "CustomRendererRegistry",
     "DrawStaticImages",
+    "EMU_PER_PX",
     "FontMetrics",
     "FontMetricsProvider",
     "PreparedCustomDocument",

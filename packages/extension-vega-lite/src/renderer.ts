@@ -1,7 +1,7 @@
 import type { CustomElement } from "@ptica/core";
 import { isSnapshot, OperationError } from "@ptica/core/app-api";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
-import { encodePng } from "@ptica/renderer/adapter";
+import { EMU_PER_PX, encodePng } from "@ptica/renderer/adapter";
 import type { RenderExtension } from "@ptica/sdk/render";
 import { loader, logger, parse, View } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
@@ -10,8 +10,6 @@ import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVeg
 import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
 
-/** EMU per CSS pixel at 96 dpi, the size that Vega draws a chart for. */
-const EMU_PER_PX = 9525;
 type Theme = NonNullable<CustomRenderContext["theme"]>;
 type VegaLiteElement = CustomElement<VegaLiteData>;
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
