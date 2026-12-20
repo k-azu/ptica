@@ -169,7 +169,7 @@ const writing = (part: PptxGraphicPart) =>
     },
   });
 /** The error of an export that a writer's part makes fail, with the diagnostic codes and the code of the cause. */
-const refusal = async (part: PptxGraphicPart, elements = [widget()]) => {
+const refusal = async (part: PptxGraphicPart, elements: Deck["slides"][number]["elements"] = [widget()]) => {
   const error = await writing(part)
     .exportPptx(deckWith(...elements), { a1: PNG })
     .catch((e: unknown) => e);

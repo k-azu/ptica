@@ -4,7 +4,9 @@ import {
   type CustomElement,
   createEmptyDeck,
   createFrame,
+  createParagraph,
   createSlide,
+  createTextBody,
   defineCommand,
   Editor,
   ExtensionRegistry,
@@ -64,7 +66,7 @@ it("keeps the error of an extension's command, creation and migration as the cau
 });
 
 it("throws a TextRangeError that is an OperationError with the code invalid-range", () => {
-  const error = thrown(() => replaceText({ paragraphs: [{ inlines: [] }] }, 5, 9, []));
+  const error = thrown(() => replaceText(createTextBody([createParagraph([])]), 5, 9, []));
   expect(error).toBeInstanceOf(TextRangeError);
   expect(error).toBeInstanceOf(OperationError);
   expect(error).toMatchObject({ name: "TextRangeError", code: "invalid-range" });
