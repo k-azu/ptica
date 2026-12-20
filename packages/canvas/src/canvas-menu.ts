@@ -18,60 +18,77 @@ import {
   ungroupElements,
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
-import type { CanvasInternals } from "./canvas-internals.ts";
+import type { CanvasHost } from "./canvas-host.ts";
 import type { MenuItem } from "./context-menu.ts";
-import type { SlideCanvas } from "./slide-canvas.ts";
+
+/** What the context menu uses of the canvas. */
+export type MenuHost = Pick<
+  CanvasHost,
+  | "doc"
+  | "editor"
+  | "model"
+  | "clipboard"
+  | "selectedTable"
+  | "selectedCells"
+  | "editStructure"
+  | "undo"
+  | "redo"
+  | "select"
+  | "insertBasic"
+  | "insertTable"
+  | "chooseImage"
+  | "startEditing"
+  | "startCropping"
+>;
 
 /** 右クリックメニューの既定の項目。 */
 export class CanvasMenu {
-  private readonly _h: CanvasInternals;
-  private readonly _c: SlideCanvas;
+  private readonly _h: MenuHost;
 
-  constructor(internals: CanvasInternals) {
-    this._h = internals;
-    this._c = internals.canvas;
+  constructor(host: MenuHost) {
+    this._h = host;
   }
 
   items(): (MenuItem | null)[] {
-    const deck = this._c.editor.deck,
-      slide = deck.slides[this._c.state.slideIndex];
-    const ids = this._c.state.selection.slice(),
+    const deck = this._h.editor.deck,
+      slide = deck.slides[this._h.model.slideIndex];
+    const ids = this._h.model.elements.ids.slice(),
       elements = slide?.elements.filter((el) => ids.includes(el.id)) ?? [];
     const single = elements.length === 1 ? elements[0] : undefined;
     const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
       label,
       disabled,
-      run: () => this._c.editStructure(run, { label }),
+      run: () => this._h.editStructure(run, { label }),
     });
     const items: (MenuItem | null)[] = [
-      { id: "undo", label: "元に戻す", disabled: !this._c.editor.canUndo, run: () => this._c.undo() },
-      { id: "redo", label: "やり直し", disabled: !this._c.editor.canRedo, run: () => this._c.redo() },
+      { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
+      { id: "redo", label: "やり直し", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
       null,
-      { id: "cut", label: "要素を切り取り", disabled: !ids.length, run: () => this._c.clipboard.copySelection(true) },
-      { id: "copy", label: "要素をコピー", disabled: !ids.length, run: () => this._c.clipboard.copySelection() },
-      { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._c.clipboard.copyImage("selection") },
+      { id: "cut", label: "要素を切り取り", disabled: !ids.length, run: () => this._h.clipboard.copySelection(true) },
+      { id: "copy", label: "要素をコピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
+      { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._h.clipboard.copyImage("selection") },
       {
         id: "paste",
         label: "要素を貼り付け",
-        disabled: !this._c.clipboard.elementClipboard || !slide,
-        run: () => this._c.clipboard.pasteElements(this._c.clipboard.elementClipboard!),
+        disabled: !this._h.clipboard.elementClipboard || !slide,
+        run: () => this._h.clipboard.pasteElements(this._h.clipboard.elementClipboard!),
       },
-      { id: "duplicate", ...action("要素を複製", () => duplicateElements(this._c.editor.deck, ids), !ids.length) },
+      { id: "duplicate", ...action("要素を複製", () => duplicateElements(this._h.editor.deck, ids), !ids.length) },
       { id: "delete", ...action("要素を削除", () => ids.map((elementId) => ({ type: "deleteElement", elementId })), !ids.length) },
       {
         id: "select-all",
         label: "すべて選択",
         disabled: !slide?.elements.length,
-        run: () => this._c.select(slide!.elements.map((el) => el.id)),
+        run: () => this._h.select(slide!.elements.map((el) => el.id)),
       },
     ];
     if (!ids.length)
       return [
         ...items,
         null,
-        { id: "insert-text", label: "テキストを挿入", run: () => this._c.insertBasic("text") },
-        { id: "insert-image", label: "画像を挿入", run: () => this._c.images.choose() },
-        { id: "insert-table", label: "表を挿入", run: () => this._c.tables.insert() },
+        { id: "insert-text", label: "テキストを挿入", run: () => this._h.insertBasic("text") },
+        { id: "insert-image", label: "画像を挿入", run: () => this._h.chooseImage() },
+        { id: "insert-table", label: "表を挿入", run: () => this._h.insertTable() },
       ];
     items.push(
       null,
@@ -79,10 +96,10 @@ export class CanvasMenu {
         id: "order",
         label: "重なり順",
         children: [
-          action("最前面へ", () => reorderElements(this._c.editor.deck, ids, "front")),
+          action("最前面へ", () => reorderElements(this._h.editor.deck, ids, "front")),
           action("前面へ", () => this._stepOrder(ids, 1)),
           action("背面へ", () => this._stepOrder(ids, -1)),
-          action("最背面へ", () => reorderElements(this._c.editor.deck, ids, "back")),
+          action("最背面へ", () => reorderElements(this._h.editor.deck, ids, "back")),
         ],
       },
       {
@@ -99,31 +116,31 @@ export class CanvasMenu {
               ["bottom", "下揃え"],
             ] as const
           ).map(([edge, label]) =>
-            action(label, () => align(this._c.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined)),
+            action(label, () => align(this._h.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined)),
           ),
-          action("左右に等間隔", () => distribute(this._c.editor.deck, ids, "horizontal"), ids.length < 3),
-          action("上下に等間隔", () => distribute(this._c.editor.deck, ids, "vertical"), ids.length < 3),
+          action("左右に等間隔", () => distribute(this._h.editor.deck, ids, "horizontal"), ids.length < 3),
+          action("上下に等間隔", () => distribute(this._h.editor.deck, ids, "vertical"), ids.length < 3),
         ],
       },
       {
         id: "group",
-        ...action("グループ化", () => groupElements(this._c.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
+        ...action("グループ化", () => groupElements(this._h.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
       },
       {
         id: "ungroup",
-        ...action("グループ解除", () => ungroupElements(this._c.editor.deck, ids), !elements.every((el) => el.type === "group")),
+        ...action("グループ解除", () => ungroupElements(this._h.editor.deck, ids), !elements.every((el) => el.type === "group")),
       },
     );
     if (elements.length === 2 && elements.every(isConnectionTarget))
       items.push(
         {
           id: "connect",
-          ...action("図形を矢印で接続", () => addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
+          ...action("図形を矢印で接続", () => addConnector(this._h.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
         },
         {
           id: "connect-auto",
           ...action("自動折れ線で接続", () =>
-            addConnector(this._c.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto"),
+            addConnector(this._h.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto"),
           ),
         },
       );
@@ -133,39 +150,39 @@ export class CanvasMenu {
         ...action("通常の文字に変換", () => [{ type: "setElementProps", elementId: single.id, props: { pageNumber: null } }]),
       });
     if (single?.type === "shape" && single.text && !single.pageNumber)
-      items.push({ id: "edit-text", label: "テキストを編集", run: () => this._c.startEditing(single.id) });
+      items.push({ id: "edit-text", label: "テキストを編集", run: () => this._h.startEditing(single.id) });
     if (single?.type === "image")
       items.push({
         id: "image",
         label: "画像",
         children: [
-          { label: "画像を差し替え", run: () => this._c.images.choose(single.id) },
+          { label: "画像を差し替え", run: () => this._h.chooseImage(single.id) },
           {
             label: "トリミング",
             run: () => {
-              this._c.startCropping(single.id);
+              this._h.startCropping(single.id);
             },
           },
-          action("画像全体を表示", () => fitImage(this._c.editor.deck, single.id, "contain")),
-          action("枠いっぱいに表示", () => fitImage(this._c.editor.deck, single.id, "cover")),
+          action("画像全体を表示", () => fitImage(this._h.editor.deck, single.id, "contain")),
+          action("枠いっぱいに表示", () => fitImage(this._h.editor.deck, single.id, "cover")),
         ],
       });
     if (single?.type === "table") {
       const selected = this._h.selectedTable(),
         range = selected?.range,
-        cell = single.cells.find((c) => c.id === this._c.state.cells?.focus);
+        cell = single.cells.find((c) => c.id === this._h.model.cells?.focus);
       const children: (MenuItem | null)[] = [
         action("内容に合わせて行高を調整", () =>
           fitTableRows(
-            this._c.editor.deck,
+            this._h.editor.deck,
             single.id,
-            measureTableCellHeights(themedDeck(this._c.editor.deck, this._c.state.slideId), single, { document: this._h.doc }),
+            measureTableCellHeights(themedDeck(this._h.editor.deck, this._h.model.slideId), single, { document: this._h.doc }),
             "fit",
           ),
         ),
         action("行高を均等に", () =>
           distributeTableAxis(
-            this._c.editor.deck,
+            this._h.editor.deck,
             single.id,
             "row",
             range?.row ?? 0,
@@ -174,7 +191,7 @@ export class CanvasMenu {
         ),
         action("列幅を均等に", () =>
           distributeTableAxis(
-            this._c.editor.deck,
+            this._h.editor.deck,
             single.id,
             "column",
             range?.column ?? 0,
@@ -185,19 +202,19 @@ export class CanvasMenu {
       if (range && cell) {
         children.push(
           null,
-          { label: "セルの文字を編集", run: () => this._c.startEditing(single.id, { cellId: cell.id }) },
-          action("セルの内容を消去", () => clearTableCells(this._c.editor.deck, single.id, range)),
-          action("セルを結合", () => mergeTableCells(this._c.editor.deck, single.id, range), this._h.selectedCells(single).length < 2),
-          action("結合を解除", () => splitTableCell(this._c.editor.deck, single.id, cell.id), cell.rowSpan === 1 && cell.columnSpan === 1),
+          { label: "セルの文字を編集", run: () => this._h.startEditing(single.id, { cellId: cell.id }) },
+          action("セルの内容を消去", () => clearTableCells(this._h.editor.deck, single.id, range)),
+          action("セルを結合", () => mergeTableCells(this._h.editor.deck, single.id, range), this._h.selectedCells(single).length < 2),
+          action("結合を解除", () => splitTableCell(this._h.editor.deck, single.id, cell.id), cell.rowSpan === 1 && cell.columnSpan === 1),
         );
         for (const [axis, label, index, span, count] of [
           ["row", "行", cell.row, cell.rowSpan, single.rows.map((r) => r.height).length],
           ["column", "列", cell.column, cell.columnSpan, single.columns.map((c) => c.width).length],
         ] as const)
           children.push(
-            action(`${label}を前に追加`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index, "insert")),
-            action(`${label}を後に追加`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index + span, "insert")),
-            action(`${label}を削除`, () => changeTableAxis(this._c.editor.deck, single.id, axis, index, "delete"), count <= 1),
+            action(`${label}を前に追加`, () => changeTableAxis(this._h.editor.deck, single.id, axis, index, "insert")),
+            action(`${label}を後に追加`, () => changeTableAxis(this._h.editor.deck, single.id, axis, index + span, "insert")),
+            action(`${label}を削除`, () => changeTableAxis(this._h.editor.deck, single.id, axis, index, "delete"), count <= 1),
           );
       }
       items.push({ id: "table", label: "表・セル", children });
@@ -206,7 +223,7 @@ export class CanvasMenu {
   }
 
   private _stepOrder(ids: string[], direction: -1 | 1): Operation[] {
-    const slide = this._c.editor.deck.slides[this._c.state.slideIndex]!;
+    const slide = this._h.editor.deck.slides[this._h.model.slideIndex]!;
     const order = slide.elements.map((el) => el.id),
       selected = new Set(ids),
       operations: Operation[] = [];

@@ -1,11 +1,12 @@
 import { applyOperation, createEmptyDeck, createSlide, type Deck, pasteElements, slideTheme } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
+import { Refusal } from "./refusal.ts";
 
 export const ELEMENT_CLIPBOARD = "application/x-ptica-elements";
 const PREFIX = "ptica-elements:";
 export function encodeElements(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
   const slide = deck.slides.find((s) => s.elements.some((e) => ids.includes(e.id)));
-  if (!slide) throw new Error("コピーする要素を選んでください");
+  if (!slide) throw new Refusal("select-elements", "Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),
     theme: slideTheme(deck, slide),

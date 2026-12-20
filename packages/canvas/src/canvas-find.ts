@@ -1,27 +1,56 @@
-import { type Deck, extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
+import {
+  type Deck,
+  extractText,
+  type FindOptions,
+  findText,
+  getTextBody,
+  replaceMatches,
+  type SlideElement,
+  type TextMatch,
+} from "@ptica/core/app-api";
 import { domFromTextPosition } from "@ptica/renderer/engine";
-import type { CanvasInternals } from "./canvas-internals.ts";
+import type { CanvasHost } from "./canvas-host.ts";
 import { findTextHost } from "./canvas-text-host.ts";
 import { FindPanel } from "./find-panel.ts";
-import type { SlideCanvas } from "./slide-canvas.ts";
 
 /** 検索と置換の操作。 */
 export type CanvasFindApi = Pick<CanvasFind, "open" | "close" | "search" | "next" | "replaceCurrent" | "replaceAll">;
+
+/** What find and replace use of the canvas. */
+export type FindHost = Pick<
+  CanvasHost,
+  | "doc"
+  | "slideElement"
+  | "translate"
+  | "el"
+  | "editor"
+  | "model"
+  | "editing"
+  | "zoom"
+  | "shownDeck"
+  | "editable"
+  | "batch"
+  | "afterCommit"
+  | "notify"
+  | "commit"
+  | "setStatus"
+  | "exitMode"
+  | "selectSlide"
+  | "select"
+>;
 
 /** 検索と置換。検索の状態と一致の表示を持つ。 */
 export class CanvasFind {
   /** 一致の位置を示す層。 */
   readonly layer: HTMLElement;
   private readonly _panel: FindPanel;
-  private readonly _h: CanvasInternals;
-  private readonly _c: SlideCanvas;
+  private readonly _h: FindHost;
 
-  constructor(internals: CanvasInternals) {
-    this._h = internals;
-    this._c = internals.canvas;
-    this.layer = internals.el("div", "pg-find-hits");
+  constructor(host: FindHost) {
+    this._h = host;
+    this.layer = host.el("div", "pg-find-hits");
     this._panel = new FindPanel(
-      internals.doc,
+      host.doc,
       {
         search: (query, options) => this.search(query, options),
         move: (direction) => this.next(direction),
@@ -29,7 +58,7 @@ export class CanvasFind {
         replaceAll: (text) => this.replaceAll(text),
         close: () => this.close(),
       },
-      internals.translate,
+      (text) => host.translate(text),
     );
   }
 
@@ -56,14 +85,14 @@ export class CanvasFind {
   /** 検索の窓を開く。文字の編集中は選択中の文字を検索語にする。 */
   open(replace = false): void {
     if (!this._h.editable()) return;
-    const editing = this._h.editing();
+    const editing = this._h.editing;
     const selection = editing?.selection;
-    const body = editing && getTextBody(this._c.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
+    const body = editing && getTextBody(this._h.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
     const from = selection ? Math.min(selection.anchor, selection.focus) : 0,
       to = selection ? Math.max(selection.anchor, selection.focus) : 0;
     const text =
       body && from !== to ? extractText(body, from, to).map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")) : [];
-    this._c.exitMode("text");
+    this._h.exitMode("text");
     this._panel.open(replace, text.length === 1 ? text[0] : undefined);
   }
 
@@ -72,14 +101,14 @@ export class CanvasFind {
     this._shownMatch = undefined;
     this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
-    this._h.element.focus({ preventScroll: true });
+    this._h.slideElement.focus({ preventScroll: true });
   }
 
   search(query: string, options: FindOptions): void {
-    const source = this._c.shownDeck();
+    const source = this._h.shownDeck();
     const matches = findText(source, query, options);
     // Start at the first match on the shown slide or after it.
-    const current = source.slides[this._c.state.slideIndex]?.id;
+    const current = source.slides[this._h.model.slideIndex]?.id;
     const order = new Map(source.slides.map((s, i) => [s.id, i]));
     const start = order.get(current ?? "") ?? 0;
     const index = matches.findIndex((m) => order.get(m.slideId)! >= start);
@@ -103,7 +132,7 @@ export class CanvasFind {
    * changed since then, it finds the matches again and shows the current one instead, since the person has not seen it.
    */
   replaceCurrent(text: string): void {
-    if (this._c.previewId !== null) return;
+    if (!this._h.editable()) return;
     this._findAgain();
     const match = this._find.matches[this._find.index];
     if (!match || match !== this._shownMatch) {
@@ -115,19 +144,19 @@ export class CanvasFind {
 
   /** Replaces every match, found again first when the document changed since the search. */
   replaceAll(text: string): void {
-    if (this._c.previewId !== null) return;
+    if (!this._h.editable()) return;
     this._findAgain();
     const { matches } = this._find;
     if (!matches.length) return;
-    if (this._replaceMatches(matches, text, "すべて置換")) this._c.setStatus(`${matches.length}件を置換しました`);
+    if (this._replaceMatches(matches, text, "すべて置換")) this._h.setStatus(`${matches.length}件を置換しました`);
   }
 
   private _replaceMatches(matches: readonly TextMatch[], text: string, label: string): boolean {
     return this._h.batch(() => {
-      this._c.exitMode("text");
-      const done = this._h.commit(replaceMatches(this._c.editor.deck, matches, text), label);
+      this._h.exitMode("text");
+      const done = this._h.commit(replaceMatches(this._h.editor.deck, matches, text), label);
       const { query, options } = this._find;
-      const source = this._c.shownDeck();
+      const source = this._h.shownDeck();
       const remaining = findText(source, query, options);
       const index = remaining.length ? this._find.index % remaining.length : -1;
       this._find = { ...this._find, matches: remaining, index, source };
@@ -148,7 +177,7 @@ export class CanvasFind {
    * batch or in another document at the same version. Returns whether it did.
    */
   private _findAgain(): boolean {
-    const source = this._c.shownDeck();
+    const source = this._h.shownDeck();
     if (!this._find.query || this._find.source === source) return false;
     const { query, options } = this._find;
     const matches = findText(source, query, options);
@@ -166,15 +195,15 @@ export class CanvasFind {
     this._shownMatch = match;
     if (!match) return;
     this._h.batch(() => {
-      const slide = this._c.shownDeck().slides.findIndex((s) => s.id === match.slideId);
-      if (slide !== this._c.state.slideIndex) this._c.selectSlide(slide);
+      const slide = this._h.shownDeck().slides.findIndex((s) => s.id === match.slideId);
+      if (slide !== this._h.model.slideIndex) this._h.selectSlide(slide);
       if (match.notes) {
-        this._c.select([]);
+        this._h.select([]);
         this._h.notify({ kind: "find-match", notes: true });
-        this._c.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
+        this._h.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
         return;
       }
-      this._c.select([this._h.topLevelId(match.elementId)]);
+      this._h.select([topLevelId(this._h.editor.deck, this._h.model.slideIndex, match.elementId)]);
       this._h.afterCommit(() => {
         // Another match may have been shown in the meantime.
         if (this._find.matches[this._find.index] === match) this._drawMatch(match);
@@ -185,26 +214,32 @@ export class CanvasFind {
 
   /** 検索の窓に入力を続けられるよう、文字の編集を始めず、一致の範囲に印を重ねる。 */
   private _drawMatch(match: Extract<TextMatch, { elementId: string }>): void {
-    const root = findTextHost(this._h.element, match, undefined);
+    const root = findTextHost(this._h.slideElement, match, undefined);
     if (!root) return;
     const start = domFromTextPosition(root, match.from),
       end = domFromTextPosition(root, match.to);
     const range = this._h.doc.createRange();
     range.setStart(start.node, start.offset);
     range.setEnd(end.node, end.offset);
-    const origin = this._h.element.getBoundingClientRect();
+    const origin = this._h.slideElement.getBoundingClientRect();
     let first: HTMLElement | undefined;
     for (const rect of range.getClientRects()) {
       const node = this._h.el("div", "pg-find-hit");
       Object.assign(node.style, {
-        left: `${(rect.left - origin.left) / this._c.state.view.zoom}px`,
-        top: `${(rect.top - origin.top) / this._c.state.view.zoom}px`,
-        width: `${rect.width / this._c.state.view.zoom}px`,
-        height: `${rect.height / this._c.state.view.zoom}px`,
+        left: `${(rect.left - origin.left) / this._h.zoom}px`,
+        top: `${(rect.top - origin.top) / this._h.zoom}px`,
+        width: `${rect.width / this._h.zoom}px`,
+        height: `${rect.height / this._h.zoom}px`,
       });
       first ??= node;
       this.layer.append(node);
     }
     first?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
+}
+
+/** The element of the slide at slideIndex that contains id: id itself, or the group it is in. */
+function topLevelId(deck: Deck, slideIndex: number, id: string): string {
+  const contains = (el: SlideElement): boolean => el.id === id || (el.type === "group" && el.children.some(contains));
+  return deck.slides[slideIndex]?.elements.find(contains)?.id ?? id;
 }

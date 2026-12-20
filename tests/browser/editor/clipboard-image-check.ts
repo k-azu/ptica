@@ -88,13 +88,11 @@ test("clipboard-image-check", async ({ context }) => {
           release = resolve;
         });
         Object.defineProperty(file, "arrayBuffer", { value: () => delayed });
-        const pending = pg.canvas.images.insert(file).then(
-          () => "ok",
-          (error: Error) => error.message,
-        );
+        const pending = pg.canvas.images.insert(file);
         pg.replaceDocument(deck, {}, { preserveView });
         release(new Uint8Array(data).buffer);
-        return { status: await pending, count: pg.canvas.editor.deck.assets.length };
+        const inserted = await pending;
+        return { status: inserted ? "ok" : pg.canvas.view.layout.status.textContent, count: pg.canvas.editor.deck.assets.length };
       },
       { data: [...bytes], deck, preserveView },
     );

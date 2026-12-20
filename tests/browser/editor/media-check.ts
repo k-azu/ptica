@@ -320,19 +320,16 @@ test("images dropped on a picture placeholder go where they were dropped", async
         operations: [{ type: "moveElement", elementId: "drop-b", slideId: first.id, parentId: null, index: 0 }],
       });
       if (!moved.ok) throw new Error(JSON.stringify(moved.errors));
-      const rejected = await pending.then(
-        () => false,
-        () => true,
-      );
+      const refused = (await pending) === false;
       return {
         ...initial,
-        rejected,
+        refused,
         unchanged: canvas.editor.deck.assets.length === deck.assets.length && canvas.editor.deck.slides[0]!.elements[0]!.type === "shape",
       };
     },
     [...PNG.sync.write(png)],
   );
-  assert.ok(result.rejected && result.unchanged, "moving the target cancels insertion without adding an asset");
+  assert.ok(result.refused && result.unchanged, "moving the target cancels insertion without adding an asset");
   assert.deepEqual(result.first, [
     { id: "drop-a", type: "image", name: "drop-a" },
     { id: "new", type: "image", name: "second.png" },

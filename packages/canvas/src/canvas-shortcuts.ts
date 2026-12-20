@@ -1,24 +1,36 @@
-// スライドの編集領域のキーボードショートカット。入力の開始・書式・選択・Undo/Redo・削除・移動。
-// ドラッグ中・プレビュー中・形状の調整などの状態ごとの処理は SlideCanvas が先に済ませる。
+// Keyboard shortcuts of the slide editing area: starting to type, formats, selection, undo and redo, delete and moves.
+// The keys handle the state first, such as a drag, a shown proposal or an adjustment handle.
 import { duplicateElements, getTextBody, locateElement, styleAt } from "@ptica/core/engine";
-import type { SlideCanvas } from "./slide-canvas.ts";
+import type { CanvasHost } from "./canvas-host.ts";
+
+/** What the shortcuts use of the canvas. */
+export type ShortcutHost = Pick<
+  CanvasHost,
+  | "editor"
+  | "model"
+  | "startEditing"
+  | "textTargets"
+  | "formatText"
+  | "select"
+  | "editStructure"
+  | "undo"
+  | "redo"
+  | "deleteSelection"
+  | "selectSlide"
+  | "nudge"
+>;
 
 /**
- * 公開の操作だけでショートカットを実行する。処理したら true を返し、呼び出し側が既定の動作と伝播を止める。
- * 文字の入力を始めたときは、最初の文字をネイティブの入力へ渡すため、ここで伝播だけを止めて false を返す。
+ * Runs a shortcut. Returns true when it handled the key, and the caller then stops the default action and the
+ * propagation. When the key starts typing, it stops only the propagation and returns false, so that the first character
+ * goes to the native input.
  */
-export function handleCanvasShortcut(
-  canvas: SlideCanvas,
-  e: KeyboardEvent,
-  key: string,
-  mod: boolean,
-  nudge: (dx: number, dy: number) => void,
-): boolean {
+export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent, key: string, mod: boolean): boolean {
   const plainKey = !mod && !e.altKey;
   const control = (e.target as Element | null)?.closest?.("button, summary, a");
-  const selection = canvas.state.selection;
+  const selection = canvas.model.elements.ids;
   if (
-    canvas.state.mode.kind !== "text" &&
+    canvas.model.mode.kind !== "text" &&
     !control &&
     selection.length === 1 &&
     ((plainKey && (e.key.length === 1 || key === "Enter" || key === "F2" || key === "Dead" || key === "Process" || e.keyCode === 229)) ||
@@ -41,11 +53,11 @@ export function handleCanvasShortcut(
     ArrowUp: [0, -step],
     ArrowDown: [0, step],
   };
-  const slideIndex = canvas.state.slideIndex;
-  if (mod && !e.altKey && !e.shiftKey && ["b", "i", "u"].includes(key) && canvas.text.targets().length) {
-    const target = canvas.text.targets()[0]!;
+  const slideIndex = canvas.model.slideIndex;
+  if (mod && !e.altKey && !e.shiftKey && ["b", "i", "u"].includes(key) && canvas.textTargets().length) {
+    const target = canvas.textTargets()[0]!;
     const style = styleAt(getTextBody(canvas.editor.deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0);
-    canvas.text.format(
+    canvas.formatText(
       key === "b"
         ? { bold: !style.bold }
         : key === "i"
@@ -55,7 +67,7 @@ export function handleCanvasShortcut(
   } else if (mod && !e.altKey && !e.shiftKey && key === "a")
     canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
   else if (mod && !e.altKey && !e.shiftKey && key === "d")
-    canvas.editStructure(() => duplicateElements(canvas.editor.deck, [...canvas.state.selection]), { label: "要素の複製" });
+    canvas.editStructure(() => duplicateElements(canvas.editor.deck, [...canvas.model.elements.ids]), { label: "要素の複製" });
   else if (mod && !e.altKey && key === "z") {
     if (e.shiftKey) canvas.redo();
     else canvas.undo();
@@ -64,7 +76,7 @@ export function handleCanvasShortcut(
   else if (plainKey && key === "Escape") canvas.select([]);
   else if (plainKey && key === "PageDown") canvas.selectSlide(slideIndex + 1);
   else if (plainKey && key === "PageUp") canvas.selectSlide(slideIndex - 1);
-  else if (plainKey && arrows[key] && selection.length) nudge(...arrows[key]);
+  else if (plainKey && arrows[key] && selection.length) canvas.nudge(...arrows[key]);
   else return false;
   return true;
 }

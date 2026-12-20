@@ -94,6 +94,11 @@ export function initialModel(deck: Deck, sessions = 0): CanvasModel {
   };
 }
 
+/** The slides selected in the slide list, in the order of the document. */
+export function selectedSlideIds(model: CanvasModel, deck: Deck): string[] {
+  return deck.slides.filter((slide) => model.slides.selected.has(slide.id)).map((slide) => slide.id);
+}
+
 // ---------------------------------------------------------------------------
 // Normalization
 

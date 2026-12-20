@@ -10,8 +10,9 @@ import {
   locateElement,
   type Operation,
 } from "@ptica/core/engine";
-import type { CanvasInternals } from "./canvas-internals.ts";
+import type { CanvasHost } from "./canvas-host.ts";
 import { readInsertableImage } from "./image-file.ts";
+import { Refusal, statusText } from "./refusal.ts";
 
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
@@ -21,75 +22,111 @@ type ImageInsertTarget =
   | { kind: "placeholder"; slideId: string; elementId: string }
   | { kind: "replace"; elementId: string };
 
-export class CanvasImages {
-  private readonly _h: CanvasInternals;
+/** What inserting images uses of the canvas. */
+export type ImagesHost = Pick<
+  CanvasHost,
+  | "doc"
+  | "options"
+  | "editor"
+  | "model"
+  | "images"
+  | "generation"
+  | "disposed"
+  | "editable"
+  | "commit"
+  | "setStatus"
+  | "exitMode"
+  | "selectSlide"
+  | "select"
+>;
 
-  constructor(internals: CanvasInternals) {
-    this._h = internals;
+export class CanvasImages {
+  private readonly _h: ImagesHost;
+
+  constructor(host: ImagesHost) {
+    this._h = host;
   }
 
   choose(replaceId?: string): void {
-    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.setStatus(error.message, true)));
+    if (!this._h.editable()) return;
+    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.setStatus(statusText(error), true)));
   }
 
-  /** 画像を選び、枠を覆うように切り取った塗りを作る。SVGは代替のPNGで塗る（PPTXの塗りがSVGを持てないため）。 */
+  /**
+   * Lets the person choose an image and makes a fill of it that covers size, cropped. An SVG image fills with its PNG
+   * fallback, since a fill in PPTX cannot hold SVG.
+   */
   chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void {
+    if (!this._h.editable()) return;
     this._pick((file) => {
-      const generation = this._h.documentGeneration();
+      const generation = this._h.generation;
       void readInsertableImage(file, this._h.doc)
         .then((image) => {
-          if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
-          this._assertIdle();
+          this._assertCurrent(generation);
           const asset = imageAsset(image);
           const { crop } = imagePlacement(createFrame(0, 0, Math.max(1, size.cx), Math.max(1, size.cy)), asset, "cover");
           this._transact(
             [
-              { type: "insertAsset", index: this._h.canvas.editor.deck.assets.length, asset },
+              { type: "insertAsset", index: this._h.editor.deck.assets.length, asset },
               ...target({ kind: "image", assetId: asset.id, crop }),
             ],
             "画像の塗り",
             { [asset.id]: image.bytes },
           );
         })
-        .catch((error) => this._h.setStatus(error.message, true));
+        .catch((error) => {
+          if (!this._h.disposed) this._h.setStatus(statusText(error), true);
+        });
     });
   }
 
-  /** 挿入と画像アセットの登録を1回のUndoにまとめる。差し替え前の画像もUndo用に保持する。 */
-  async insert(file: File, replaceId?: string): Promise<void> {
-    await this.insertFiles([file], replaceId);
+  /** Inserts one image file: see insertFiles. */
+  insert(file: File, replaceId?: string): Promise<boolean> {
+    return this.insertFiles([file], replaceId);
   }
 
   /**
    * Inserts image files one after another, each with one step of undo. The slide and the image to replace are those
    * of the call, since the person may select something else while the files are read: replaceId, or else a selected
    * picture placeholder, takes the first file, and the other files go on the same slide as new images.
+   *
+   * Resolves false when the canvas cannot edit at the call, and when a change while the files are read stops the
+   * insertion; the status line then says why. A file that is not a readable image rejects.
    */
-  async insertFiles(files: readonly File[], replaceId?: string): Promise<void> {
-    if (!files.length) return;
-    this._assertIdle();
-    const canvas = this._h.canvas;
-    const generation = this._h.documentGeneration();
-    const { slideId, selection } = canvas.state;
+  async insertFiles(files: readonly File[], replaceId?: string): Promise<boolean> {
+    if (replaceId) {
+      const element = locateElement(this._h.editor.deck, replaceId)?.element;
+      if (element?.type !== "image" && element?.placeholder?.kind !== "picture")
+        throw new Error(`The element to replace is neither an image nor a picture placeholder: ${replaceId}`);
+    }
+    if (!files.length || !this._h.editable()) return false;
+    const generation = this._h.generation;
+    const { slideId } = this._h.model;
+    const selection = this._h.model.elements.ids;
     let target: ImageInsertTarget = replaceId ? { kind: "replace", elementId: replaceId } : { kind: "new", slideId: slideId ?? undefined };
     if (!replaceId && slideId && !this._h.options.designMode && selection.length === 1) {
-      const selected = locateElement(canvas.editor.deck, selection[0]!)?.element;
+      const selected = locateElement(this._h.editor.deck, selection[0]!)?.element;
       if (selected?.placeholder?.kind === "picture") target = { kind: "placeholder", slideId, elementId: selected.id };
     }
-    for (const file of files) {
-      const image = await readInsertableImage(file, this._h.doc);
-      if (this._h.documentGeneration() !== generation) throw new Error("読み込み中に文書が切り替わりました");
-      this._assertIdle();
-      // A file inserted on a document without slides adds one, which takes the files after it.
-      target = { kind: "new", slideId: this._place(image, file.name, target) };
+    try {
+      for (const file of files) {
+        const image = await readInsertableImage(file, this._h.doc);
+        this._assertCurrent(generation);
+        // A file inserted on a document without slides adds one, which takes the files after it.
+        target = { kind: "new", slideId: this._place(image, file.name, target) };
+      }
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      if (!this._h.disposed) this._h.setStatus(statusText(error), true);
+      return false;
     }
+    return true;
   }
 
   /** Inserts or replaces one image that has been read, selects it, and returns the id of its slide. */
   private _place(image: InsertableImage, fileName: string, target: ImageInsertTarget): string {
-    const canvas = this._h.canvas;
-    canvas.exitMode("text");
-    const deck = canvas.editor.deck;
+    this._h.exitMode("text");
+    const deck = this._h.editor.deck;
     const asset = imageAsset(image);
     const operations: Operation[] = [{ type: "insertAsset", index: deck.assets.length, asset }];
     const bytes: Record<string, Uint8Array> = { [asset.id]: image.bytes };
@@ -107,7 +144,7 @@ export class CanvasImages {
         target.kind === "placeholder" &&
         (!location || deck.slides[location.slideIndex]?.id !== target.slideId || old?.placeholder?.kind !== "picture")
       )
-        throw new Error("挿入先の画像プレースホルダーが変更されました");
+        throw new Refusal("placeholder-changed", "The picture placeholder to fill moved or changed while the image was read.");
       if (old?.type === "shape" && old.placeholder?.kind === "picture") {
         id = old.id;
         const slide = deck.slides.find((s) => s.elements.includes(old))!;
@@ -127,7 +164,7 @@ export class CanvasImages {
           },
         );
       } else {
-        if (old?.type !== "image") throw new Error("差し替える画像がありません");
+        if (old?.type !== "image") throw new Refusal("image-gone", "The image to replace was removed while the new one was read.");
         id = old.id;
         operations.push({
           type: "setElementProps",
@@ -138,7 +175,7 @@ export class CanvasImages {
     } else {
       const { slideId } = target;
       let slide = deck.slides.find((slide) => slide.id === slideId);
-      if (slideId && !slide) throw new Error("挿入先のスライドが削除されました");
+      if (slideId && !slide) throw new Refusal("slide-deleted", "The slide to insert on was deleted while the image was read.");
       if (!slide) {
         slide = createSlide(`slide-${crypto.randomUUID()}`);
         operations.push({ type: "insertSlide", index: deck.slides.length, slide });
@@ -161,23 +198,23 @@ export class CanvasImages {
       });
     }
     this._transact(operations, target.kind === "new" ? "画像の挿入" : "画像の差し替え", bytes);
-    const placed = locateElement(canvas.editor.deck, id)!;
-    const placedSlideId = canvas.editor.deck.slides[placed.slideIndex]!.id;
-    canvas.selectSlide(placed.slideIndex);
-    canvas.select([id]);
+    const placed = locateElement(this._h.editor.deck, id)!;
+    const placedSlideId = this._h.editor.deck.slides[placed.slideIndex]!.id;
+    this._h.selectSlide(placed.slideIndex);
+    this._h.select([id]);
     return placedSlideId;
   }
 
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void {
-    const deck = this._h.canvas.editor.deck;
-    const el = locateElement(deck, id)?.element;
-    if (el?.type !== "image" || this._h.canvas.previewId !== null) return;
     if (
       Object.values(crop).some((v) => !Number.isInteger(v) || v < 0 || v >= 100000) ||
       crop.left + crop.right >= 100000 ||
       crop.top + crop.bottom >= 100000
     )
-      throw new Error("切り取る割合は各辺0%以上、対向する2辺の合計100%未満にしてください");
+      throw new Error("A crop takes 0 to 99999 from each side, and two opposite sides together take less than 100000.");
+    const deck = this._h.editor.deck;
+    const el = locateElement(deck, id)?.element;
+    if (el?.type !== "image" || !this._h.editable()) return;
     const asset = deck.assets.find((a) => a.id === el.assetId)!;
     const height = Math.round(
       (width * asset.pixelHeight * (100000 - crop.top - crop.bottom)) / (asset.pixelWidth * (100000 - crop.left - crop.right)),
@@ -199,15 +236,18 @@ export class CanvasImages {
     input.click();
   }
 
-  private _assertIdle(): void {
-    if (!this._h.editable()) throw new Error("編集中の変換や提案のプレビューを終えてください");
+  /** Refuses to go on with an image read for another document, or when the canvas cannot edit any more. */
+  private _assertCurrent(generation: number): void {
+    if (this._h.generation !== generation) throw new Refusal("document-switched", "The document was replaced while the image was read.");
+    if (!this._h.editable())
+      throw new Refusal("not-editable", "The canvas cannot edit now: it shows a proposal or text is being composed.");
   }
 
   /** 画像の内容を登録してから確定する。失敗したら登録を戻し、文書から参照されない内容を残さない。 */
   private _transact(operations: Operation[], label: string, bytes: Record<string, Uint8Array>): void {
-    const images = this._h.canvas.images.store;
+    const images = this._h.images;
     Object.assign(images, bytes);
-    const result = this._h.canvas.editor.transact({ operations, label, origin: "user" });
+    const result = this._h.editor.transact({ operations, label, origin: "user" });
     if (!result.ok) {
       for (const id of Object.keys(bytes)) delete images[id];
       throw new Error(result.errors.map((e) => e.message).join(" / "));

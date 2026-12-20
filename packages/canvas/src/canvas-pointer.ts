@@ -1,5 +1,5 @@
-// スライドの上のポインター操作。要素の移動・ハンドルでの変形・範囲選択・表のセルの選択と、そのプレビュー・吸着の表示。
-// 操作中の状態はこのクラスが持ち、SlideCanvas は状態を読むだけにする。
+// Pointer gestures on the slide: moving elements, dragging handles, the marquee and ranges of table cells, with their
+// preview and snap guides. This class holds the gesture in progress; the canvas only reads its kind.
 import {
   type Deck,
   isElementVisible,
@@ -10,18 +10,16 @@ import {
   type SlideElement,
   visualBounds,
 } from "@ptica/core/engine";
-import { createHandles, DragSession, type ShapeAdjustments } from "@ptica/interaction";
-import type { SlideView } from "@ptica/renderer/adapter";
+import { createHandles, DragSession } from "@ptica/interaction";
 import { drawnCellAt, drawnElementId, drawnTextSlotAt } from "@ptica/renderer/engine";
-import type { TextEditing } from "@ptica/text-editor";
 import type { CanvasGesture } from "./canvas-api.ts";
+import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
-import type { CanvasPreview, ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
-import type { CellRange, ModeState } from "./canvas-state.ts";
-import type { SlideCanvas, SlideCanvasOptions } from "./slide-canvas.ts";
+import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
+const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
 /** A move of elements. */
 interface Drag {
@@ -47,44 +45,39 @@ interface Drag {
   shift?: "add" | "remove";
 }
 
-/** The parts of SlideCanvas that the pointer uses. The selection changes only through select and selectCells. */
-export interface PointerHost {
-  adjustments: ShapeAdjustments | undefined;
-  readonly doc: Document;
-  readonly root: HTMLElement;
-  /** スライドを描く要素。 */
-  readonly canvasElement: HTMLElement;
-  readonly surface: HTMLElement;
-  readonly stage: SlideView;
-  /** Shows what a gesture changes while it lasts. The pointer does not change the drawn slide or overlay itself. */
-  readonly preview: CanvasPreview;
-  readonly marqueeLayer: HTMLElement;
-  readonly options: SlideCanvasOptions;
-  readonly width: number;
-  readonly zoom: number;
-  readonly slideIndex: number;
-  readonly previewId: string | null;
-  readonly editing: TextEditing | null;
-  readonly formatBrush: "once" | "sticky" | null;
-  readonly mode: ModeState;
-  readonly selection: readonly string[];
-  readonly cells: CellRange | null;
-  select(ids: readonly string[]): void;
-  selectCells(range: CellRange | null): void;
-  emuPerPx(): number;
-  point(e: PointerEvent): { x: number; y: number };
-  hit(target: EventTarget | null): string | undefined;
-  el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K];
-  dragGrid(): { gridSpacing?: number };
-  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
-  editable(): boolean;
-  openLink(url: string): void;
-  render(): void;
-  /** Shows a message on the status line once the canvas has drawn the current change. */
-  setStatus(text: string, error?: boolean): void;
-  /** The kind of gesture in progress changed. */
-  gestureChanged(): void;
-}
+/** What the pointer uses of the canvas. The selection changes only through select and selectCells. */
+export type PointerHost = Pick<
+  CanvasHost,
+  | "doc"
+  | "root"
+  | "slideElement"
+  | "surface"
+  | "stage"
+  | "preview"
+  | "marqueeLayer"
+  | "options"
+  | "editor"
+  | "model"
+  | "editing"
+  | "width"
+  | "zoom"
+  | "guides"
+  | "emuPerPx"
+  | "hit"
+  | "editable"
+  | "render"
+  | "setStatus"
+  | "gestureChanged"
+  | "select"
+  | "selectCells"
+  | "exitMode"
+  | "pasteFormat"
+  | "setFormatBrush"
+  | "editStructure"
+  | "startCustomInteraction"
+  | "startEditing"
+  | "chooseImage"
+>;
 
 /** A drag of a handle. */
 type HandleDrag = {
@@ -121,17 +114,36 @@ export class CanvasPointer {
     this.#gesture = gesture;
     if (this.gesture !== before) this._h.gestureChanged();
   }
-  private readonly _c: SlideCanvas;
   private readonly _h: PointerHost;
 
-  constructor(canvas: SlideCanvas, host: PointerHost) {
-    this._c = canvas;
+  constructor(host: PointerHost) {
     this._h = host;
+  }
+
+  /** The point of a pointer event in CSS pixels from the top left of the drawn slide, at the zoom. */
+  private _point(e: PointerEvent): { x: number; y: number } {
+    const bounds = this._h.slideElement.getBoundingClientRect();
+    return { x: e.clientX - bounds.x, y: e.clientY - bounds.y };
+  }
+
+  private _dragGrid(): { gridSpacing?: number } {
+    const { snapToGrid, gridSpacing } = this._h.guides;
+    return snapToGrid ? { gridSpacing } : {};
+  }
+
+  private _openLink(url: string): void {
+    // The document comes from an LLM or an outside file, so do not open schemes such as javascript:.
+    const scheme = URL.canParse(url) ? new URL(url).protocol : "";
+    if (!SAFE_LINK_SCHEMES.has(scheme)) {
+      this._h.setStatus(`このリンクは開けません（http・https・mailto 以外）: ${url}`, true);
+      return;
+    }
+    this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
   }
 
   private _commitDrag(session: DragSession, e: PointerEvent): void {
     try {
-      const result = session.commit(this._h.point(e), !e.altKey, e.shiftKey);
+      const result = session.commit(this._point(e), !e.altKey, e.shiftKey);
       if (!result?.ok) this._h.render();
       if (result && !result.ok) this._h.setStatus(result.errors.map((error) => error.message).join(" / "), true);
     } catch (error) {
@@ -142,16 +154,16 @@ export class CanvasPointer {
   }
 
   readonly onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0 || this._h.previewId !== null) return;
-    const { mode } = this._h;
+    if (e.button !== 0 || this._h.model.preview !== null) return;
+    const { mode } = this._h.model;
     if (mode.kind === "custom") {
       if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
-      this._c.exitMode("custom");
+      this._h.exitMode("custom");
     }
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
     if (handle && !this._h.editing?.busy) {
-      this._c.exitMode("text");
-      const element = locateElement(this._c.editor.drawingDeck(), handle.dataset.elementId!)?.element;
+      this._h.exitMode("text");
+      const element = locateElement(this._h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
       if (
         element?.type === "image" ||
         element?.type === "table" ||
@@ -160,7 +172,7 @@ export class CanvasPointer {
         element?.type === "custom"
       ) {
         e.preventDefault();
-        this._h.canvasElement.focus({ preventScroll: true });
+        this._h.slideElement.focus({ preventScroll: true });
         const drag: HandleDrag = {
           kind: "resize",
           pointerId: e.pointerId,
@@ -168,33 +180,33 @@ export class CanvasPointer {
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
           ...(handle.dataset.handle!.startsWith("line:") ? { end: handle.dataset.handle!.split(":")[1] as "start" | "end" } : {}),
           session: new DragSession({
-            adjustments: this._h.adjustments,
-            editor: this._c.editor,
+            adjustments: this._h.options.adjustments,
+            editor: this._h.editor,
             elementIds: [element.id],
             handle: handle.dataset.handle!,
             snap: true,
-            ...this._h.dragGrid(),
-            start: this._h.point(e),
+            ...this._dragGrid(),
+            start: this._point(e),
             emuPerPixel: this._h.emuPerPx() / this._h.zoom,
           }),
         };
         this.#setGesture(drag);
-        if (handle.dataset.handle!.startsWith("table:")) this._c.select([element.id]);
-        (drag.routePress ? handle : this._h.canvasElement).setPointerCapture?.(e.pointerId);
+        if (handle.dataset.handle!.startsWith("table:")) this._h.select([element.id]);
+        (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
       return;
     }
     const id = this._h.hit(e.target);
     const cellId = drawnCellAt(e.target)?.cellId;
-    if (this._h.formatBrush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
+    if (this._h.model.brush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
       e.preventDefault();
       if (id) {
-        this._c.exitMode("text");
-        this._c.pasteFormat({ elementId: id, ...(cellId ? { cellId } : {}) });
-        this._c.select([id]);
+        this._h.exitMode("text");
+        this._h.pasteFormat({ elementId: id, ...(cellId ? { cellId } : {}) });
+        this._h.select([id]);
       }
       // 要素のない所を押したら貼り付けずに終える。
-      if (!id || this._h.formatBrush === "once") this._c.setFormatBrush(null);
+      if (!id || this._h.model.brush === "once") this._h.setFormatBrush(null);
       return;
     }
     if ((e.target as Element | null)?.closest("[data-element-move]")) e.preventDefault();
@@ -202,21 +214,21 @@ export class CanvasPointer {
     if (this._h.editing) {
       // 編集中のテキストの中のクリックは、ブラウザにカーソルを動かさせる。
       if ((e.target as Element | null)?.closest?.('[contenteditable="true"]')) return;
-      this._c.exitMode("text");
+      this._h.exitMode("text");
     }
-    this._h.canvasElement.focus({ preventScroll: true });
+    this._h.slideElement.focus({ preventScroll: true });
     // PowerPoint の編集画面と同じく、リンクは Ctrl+クリックで開く（ただのクリックは選択）。
     const link = (e.ctrlKey || e.metaKey) && (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
     if (link) {
-      this._h.openLink(link.dataset.href!);
+      this._openLink(link.dataset.href!);
       return;
     }
     if (!id) {
-      if (!this._c.editor.deck.slides.length) return;
+      if (!this._h.editor.deck.slides.length) return;
       e.preventDefault();
-      const original = this._h.selection;
-      if (!e.shiftKey) this._c.select([]);
-      const bounds = this._h.canvasElement.getBoundingClientRect();
+      const original = this._h.model.elements.ids;
+      if (!e.shiftKey) this._h.select([]);
+      const bounds = this._h.slideElement.getBoundingClientRect();
       const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
       if (zoom <= 0) return;
       this.#setGesture({
@@ -229,26 +241,26 @@ export class CanvasPointer {
       this._h.surface.setPointerCapture?.(e.pointerId);
       return;
     }
-    if (cellId && !e.altKey && locateElement(this._c.editor.deck, id)?.element.type === "table") {
+    if (cellId && !e.altKey && locateElement(this._h.editor.deck, id)?.element.type === "table") {
       this.#setGesture({ kind: "cells", pointerId: e.pointerId, tableId: id, x: e.clientX, y: e.clientY });
       this._h.selectCells({
         tableId: id,
-        anchor: e.shiftKey && this._h.cells?.tableId === id ? this._h.cells.anchor : cellId,
+        anchor: e.shiftKey && this._h.model.cells?.tableId === id ? this._h.model.cells.anchor : cellId,
         focus: cellId,
       });
-      this._h.canvasElement.setPointerCapture?.(e.pointerId);
+      this._h.slideElement.setPointerCapture?.(e.pointerId);
       return;
     }
     // PowerPoint と同じく、Shift で押した要素は選択に加えて選択全体をドラッグできる（動かさずに離せば選択の切り替え）。
     const wholeTable = Boolean((e.target as Element | null)?.closest("[data-table-move]"));
-    const selected = this._h.selection.includes(id);
+    const selected = this._h.model.elements.ids.includes(id);
     const ids = e.shiftKey
       ? selected
-        ? [...this._h.selection]
-        : [...this._h.selection, id]
+        ? [...this._h.model.elements.ids]
+        : [...this._h.model.elements.ids, id]
       : wholeTable || !selected
         ? [id]
-        : [...this._h.selection];
+        : [...this._h.model.elements.ids];
     this.#setGesture({
       kind: "move",
       pointerId: e.pointerId,
@@ -263,17 +275,17 @@ export class CanvasPointer {
       guides: "",
       ...(e.shiftKey ? { shift: selected ? ("remove" as const) : ("add" as const) } : {}),
       session: new DragSession({
-        adjustments: this._h.adjustments,
-        editor: this._c.editor,
+        adjustments: this._h.options.adjustments,
+        editor: this._h.editor,
         elementIds: ids,
-        start: this._h.point(e),
+        start: this._point(e),
         emuPerPixel: this._h.emuPerPx() / this._h.zoom,
         snap: true,
-        ...this._h.dragGrid(),
+        ...this._dragGrid(),
       }),
     });
-    if (e.shiftKey ? !selected : wholeTable || !selected) this._c.select(ids);
-    this._h.canvasElement.setPointerCapture?.(e.pointerId);
+    if (e.shiftKey ? !selected : wholeTable || !selected) this._h.select(ids);
+    this._h.slideElement.setPointerCapture?.(e.pointerId);
   };
 
   readonly onPointerMove = (e: PointerEvent): void => {
@@ -281,7 +293,7 @@ export class CanvasPointer {
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {
       const marquee = gesture;
-      const bounds = this._h.canvasElement.getBoundingClientRect();
+      const bounds = this._h.slideElement.getBoundingClientRect();
       const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
       if (zoom <= 0) return;
       const point = { x: (e.clientX - bounds.x) / zoom, y: (e.clientY - bounds.y) / zoom };
@@ -291,12 +303,12 @@ export class CanvasPointer {
         cy = Math.abs(point.y - marquee.start.y);
       if (Math.hypot(cx, cy) * zoom < DRAG_THRESHOLD) return;
       const scale = this._h.emuPerPx();
-      const ids = this._c.editor.deck.slides[this._h.slideIndex]!.elements.filter((el) => {
-        if (!isElementVisible(this._c.editor.deck, el)) return false;
+      const ids = this._h.editor.deck.slides[this._h.model.slideIndex]!.elements.filter((el) => {
+        if (!isElementVisible(this._h.editor.deck, el)) return false;
         const b = visualBounds(el);
         return b.x >= x * scale && b.y >= y * scale && b.x + b.cx <= (x + cx) * scale && b.y + b.cy <= (y + cy) * scale;
       }).map((el) => el.id);
-      this._c.select([...new Set([...marquee.initial, ...ids])]);
+      this._h.select([...new Set([...marquee.initial, ...ids])]);
       const layer = this._h.marqueeLayer.getBoundingClientRect();
       this._h.preview.marquee({
         left: bounds.x + x * zoom - layer.x,
@@ -312,9 +324,9 @@ export class CanvasPointer {
       if (handle.routePress) {
         if (Math.hypot(e.clientX - handle.routePress.x, e.clientY - handle.routePress.y) < DRAG_THRESHOLD) return;
         delete handle.routePress;
-        this._h.canvasElement.setPointerCapture?.(e.pointerId);
+        this._h.slideElement.setPointerCapture?.(e.pointerId);
       }
-      this._previewHandle(handle, this._h.point(e), e);
+      this._previewHandle(handle, this._point(e), e);
       e.preventDefault();
       return;
     }
@@ -322,8 +334,8 @@ export class CanvasPointer {
       const cells = gesture;
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
       const cell = drawnCellAt(this._h.doc.elementFromPoint(e.clientX, e.clientY));
-      if (cell?.tableId === cells.tableId && this._h.cells && this._h.cells.focus !== cell.cellId)
-        this._h.selectCells({ ...this._h.cells, focus: cell.cellId });
+      if (cell?.tableId === cells.tableId && this._h.model.cells && this._h.model.cells.focus !== cell.cellId)
+        this._h.selectCells({ ...this._h.model.cells, focus: cell.cellId });
       e.preventDefault();
       return;
     }
@@ -333,7 +345,7 @@ export class CanvasPointer {
     if (!drag.moved && Math.hypot(drag.dx, drag.dy) < DRAG_THRESHOLD) return;
     drag.moved = true;
     // ブラウザの予測位置（getPredictedEvents）は行き過ぎと戻りを繰り返して図形がぶれるため、実際の位置で描く。
-    this._previewMove(drag, this._h.point(e), e);
+    this._previewMove(drag, this._point(e), e);
   };
 
   private _previewHandle(handle: HandleDrag, point: { x: number; y: number }, keys: { altKey: boolean; shiftKey: boolean }): void {
@@ -344,15 +356,15 @@ export class CanvasPointer {
         this.onPointerCancel();
         return;
       }
-      const deck = this._c.editor.drawingDeck(preview.deck);
-      this._h.preview.draw(deck, deck.slides[this._h.slideIndex]!);
+      const deck = this._h.editor.drawingDeck(preview.deck);
+      this._h.preview.draw(deck, deck.slides[this._h.model.slideIndex]!);
       const element = locateElement(deck, handle.id)!.element as Parameters<typeof createHandles>[1];
       this._h.preview.handles(
         createHandles(this._h.doc, element, {
           scale: this._h.emuPerPx(),
           zoom: this._h.zoom,
-          mode: handleMode(this._h.mode, element.id),
-          adjustments: this._h.adjustments,
+          mode: handleMode(this._h.model.mode, element.id),
+          adjustments: this._h.options.adjustments,
         }),
       );
       this._renderSnapGuides(preview);
@@ -373,8 +385,8 @@ export class CanvasPointer {
     const connected = line.connections?.[end];
     const marks: ConnectionSiteMark[] = [];
     const nearby = new Set(
-      deck.slides[this._h.slideIndex]!.elements.filter((el) => {
-        if (!isElementVisible(this._c.editor.deck, el)) return false;
+      deck.slides[this._h.model.slideIndex]!.elements.filter((el) => {
+        if (!isElementVisible(this._h.editor.deck, el)) return false;
         const b = visualBounds(el);
         return point.x >= b.x - margin && point.x <= b.x + b.cx + margin && point.y >= b.y - margin && point.y <= b.y + b.cy + margin;
       }).map((el) => el.id),
@@ -395,12 +407,12 @@ export class CanvasPointer {
       this.onPointerCancel();
       return;
     }
-    const before = locateElement(this._c.editor.deck, drag.ids[0]!)!.element.frame;
+    const before = locateElement(this._h.editor.deck, drag.ids[0]!)!.element.frame;
     const after = locateElement(preview.deck, drag.ids[0]!)!.element.frame;
     const scale = this._h.emuPerPx();
     const offset = `${(after.x - before.x) / scale}px ${(after.y - before.y) / scale}px`;
-    const slide = this._c.editor.deck.slides[this._h.slideIndex]!;
-    const shown = preview.deck.slides[this._h.slideIndex]!;
+    const slide = this._h.editor.deck.slides[this._h.model.slideIndex]!;
+    const shown = preview.deck.slides[this._h.model.slideIndex]!;
     // 対象が平行移動しただけなら、DOM の位置（left/top）を変えずに translate で動かす。
     // 合成だけで済み、スライドのペイント・ラスタをやり直さない。コネクタの追従などで他も変わったら描き直す。
     drag.composited &&=
@@ -413,8 +425,8 @@ export class CanvasPointer {
     drag.nodes ??= [...this._h.stage.element.children].filter((node): node is HTMLElement => drag.ids.includes(drawnElementId(node) ?? ""));
     if (drag.composited) this._h.preview.translate(drag.nodes, drag.ids, offset);
     else {
-      const drawing = this._c.editor.drawingDeck(preview.deck);
-      this._h.preview.draw(drawing, drawing.slides[this._h.slideIndex]!);
+      const drawing = this._h.editor.drawingDeck(preview.deck);
+      this._h.preview.draw(drawing, drawing.slides[this._h.model.slideIndex]!);
       delete drag.nodes;
       // The selection frames move with the elements.
       this._h.preview.translate([], drag.ids, offset);
@@ -465,26 +477,26 @@ export class CanvasPointer {
         drag.session.cancel();
         return;
       }
-      if (this._h.canvasElement.hasPointerCapture?.(e.pointerId)) this._h.canvasElement.releasePointerCapture(e.pointerId);
+      if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
       this._commitDrag(drag.session, e);
       return;
     }
     if (gesture.kind === "cells") {
       this.onPointerMove(e);
       this.#setGesture(null);
-      if (this._h.canvasElement.hasPointerCapture?.(e.pointerId)) this._h.canvasElement.releasePointerCapture(e.pointerId);
+      if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
       this._h.render();
       return;
     }
     const drag = gesture;
     this.onPointerMove(e);
     this.#setGesture(null);
-    if (this._h.canvasElement.hasPointerCapture?.(e.pointerId)) this._h.canvasElement.releasePointerCapture(e.pointerId);
+    if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
     if (!drag.moved) {
       drag.session.cancel();
-      if (drag.shift === "remove") this._c.select(this._h.selection.filter((s) => s !== drag.pressed));
+      if (drag.shift === "remove") this._h.select(this._h.model.elements.ids.filter((s) => s !== drag.pressed));
       else if (drag.shift) this._h.render();
-      else if (drag.ids.length > 1) this._c.select([drag.pressed]);
+      else if (drag.ids.length > 1) this._h.select([drag.pressed]);
       else this._h.render();
       return;
     }
@@ -495,11 +507,11 @@ export class CanvasPointer {
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
     if (!handle || !this._h.editable() || e.button !== 0) return;
     e.preventDefault();
-    this._c.editStructure(
+    this._h.editStructure(
       () => {
-        const deck = this._c.editor.drawingDeck();
+        const deck = this._h.editor.drawingDeck();
         const el = locateElement(deck, handle.dataset.elementId!)?.element;
-        return el?.type === "shape" ? this._c.editor.storeDrawingOperations(resetConnectorRoute(el, deck)) : [];
+        return el?.type === "shape" ? this._h.editor.storeDrawingOperations(resetConnectorRoute(el, deck)) : [];
       },
       { label: "コネクタの経路を初期化" },
     );
@@ -514,19 +526,19 @@ export class CanvasPointer {
     const id = this._h.hit(e.target);
     if (!id) return;
     const textSlot = drawnTextSlotAt(e.target);
-    if (!textSlot && this._c.startCustomInteraction(id)) {
+    if (!textSlot && this._h.startCustomInteraction(id)) {
       e.preventDefault();
       return;
     }
     // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。
     e.preventDefault();
     if (this.#gesture?.kind === "cells") this.#setGesture(null);
-    if (locateElement(this._c.editor.deck, id)?.element.placeholder?.kind === "picture" && !this._h.options.designMode) {
-      this._c.images.choose(id);
+    if (locateElement(this._h.editor.deck, id)?.element.placeholder?.kind === "picture" && !this._h.options.designMode) {
+      this._h.chooseImage(id);
       return;
     }
     const cellId = drawnCellAt(e.target)?.cellId;
-    this._c.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
+    this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
   };
 
   /**

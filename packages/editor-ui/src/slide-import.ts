@@ -7,7 +7,8 @@ interface Options {
   sdk: RenderSdk;
   slideSize(): DocumentData["deck"]["slideSize"];
   load?: (() => Promise<DocumentData | undefined>) | undefined;
-  insert(source: DocumentData, slideIds: string[]): void;
+  /** Returns false when the editor cannot take the slides now, as while a proposal is shown. */
+  insert(source: DocumentData, slideIds: string[]): boolean;
 }
 
 export class SlideImport {
@@ -206,11 +207,15 @@ export class SlideImport {
     const accept = button("選択したスライドを追加", () => {
       if (!source || busy) return;
       try {
-        this.#options.insert(
+        const inserted = this.#options.insert(
           source,
           [...choices].filter(([, check]) => check.checked).map(([id]) => id),
         );
-        this.#dialog.close();
+        if (inserted) this.#dialog.close();
+        else {
+          status.setAttribute("role", "alert");
+          status.textContent = "編集中の入力や提案を確定してから追加してください";
+        }
       } catch (error) {
         status.setAttribute("role", "alert");
         status.textContent = error instanceof Error ? error.message : String(error);

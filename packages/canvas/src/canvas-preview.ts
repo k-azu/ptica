@@ -1,7 +1,7 @@
 // What a pointer gesture shows while it lasts, outside the state: slide elements moved by translate only, the slide
 // drawn from a preview document, the handles of the element being changed, snap guides, connection sites and the
 // marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
-import type { Deck, Slide } from "@ptica/core/engine";
+import type { Deck, Slide } from "@ptica/core/app-api";
 import type { SlideView } from "@ptica/renderer/adapter";
 
 export interface SnapGuide {
