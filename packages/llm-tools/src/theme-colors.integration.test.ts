@@ -12,6 +12,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 const measure = (_deck: unknown, body: { paragraphs: unknown[] }, width: number) => ({ width, height: body.paragraphs.length * 300000 });
@@ -30,7 +31,7 @@ it("グラデーションをpt表示で塗りなしと誤表示せず正本の�
   };
   deck.slides.push(createSlide("s", [shape]));
   const tools = createDeckTools(new Editor(deck));
-  const result = JSON.parse(tools.execute("read_deck", { includePt: true }).content);
+  const result = toolValue(tools.execute("read_deck", { includePt: true }));
   expect(result.pt.slides[0].elements[0].gradient).toEqual(shape.fill);
   expect(result.pt.slides[0].elements[0]).not.toHaveProperty("fill");
 });
@@ -42,7 +43,7 @@ it("read_deckは使われているテーマの配色・フォントと各スラ�
   master.theme = { ...deck.theme, name: "ブランド", colors: { ...deck.theme.colors, accent1: "112233" } };
   deck.slides.push({ ...createSlide("brand"), masterLayoutId: deck.masterLayouts![0]!.id }, createSlide("plain"));
   const tools = createDeckTools(new Editor(deck));
-  const view = JSON.parse(tools.execute("read_deck", {}).content);
+  const view = toolValue(tools.execute("read_deck", {}));
   expect(view.themes.map((t: { id: string; colors: { accent1: string } }) => [t.id, t.colors.accent1])).toEqual([
     ["document", deck.theme.colors.accent1],
     [master.id, "112233"],
@@ -52,7 +53,7 @@ it("read_deckは使われているテーマの配色・フォントと各スラ�
     ["brand", master.id],
     ["plain", "document"],
   ]);
-  const palette = JSON.parse(tools.execute("read_deck", { includePalette: true }).content).themes[1].palette;
+  const palette = toolValue(tools.execute("read_deck", { includePalette: true })).themes[1].palette;
   const accent = palette.find((p: { name: string }) => p.name === "accent1");
   expect(accent.rgb).toBe("112233");
   expect(accent.variants.map((v: { tone: string }) => v.tone)).toEqual(["明るく80%", "明るく60%", "明るく40%", "暗く25%", "暗く50%"]);
@@ -64,7 +65,7 @@ it("read_deckは使われているテーマの配色・フォントと各スラ�
   });
   expect(themePalette(master.theme).find((p) => p.name === "hlink")!.variants).toEqual([]);
   // スライドの詳細には、そのスライドに効いているテーマを添える。
-  expect(JSON.parse(tools.execute("read_deck", { includeModel: true, slideId: "brand" }).content).theme).toMatchObject({
+  expect(toolValue(tools.execute("read_deck", { includeModel: true, slideId: "brand" })).theme).toMatchObject({
     id: master.id,
     colors: { accent1: "112233" },
   });
@@ -101,7 +102,7 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
     ],
   });
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   const text = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(text.text!.paragraphs[0]!.inlines[0]!.style.color).toEqual({ kind: "theme", value: "accent1" });
   expect(text.text!.paragraphs[0]!.inlines[0]!.style.fonts).toEqual({
@@ -121,7 +122,7 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
   tools.execute("read_deck", {});
   expect(fixed.isError, fixed.content).toBe(false);
 
-  const pt = JSON.parse(tools.execute("read_deck", { includeModel: true, slideId: "s", includePt: true }).content).pt.slides[0].elements;
+  const pt = toolValue(tools.execute("read_deck", { includeModel: true, slideId: "s", includePt: true })).pt.slides[0].elements;
   expect(pt[0]).toMatchObject({
     color: { kind: "theme", value: "accent1" },
     colorRgb: deck.theme.colors.accent1,

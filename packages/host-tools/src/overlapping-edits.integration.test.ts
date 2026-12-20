@@ -17,6 +17,7 @@ import {
 import { createProposalSession, type DeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { DocumentSession } from "./session.ts";
 
 const sdk = createSlideSdk(officeExtension);
@@ -96,10 +97,8 @@ const moving: Operation[] = [
 
 /** The ID of the new proposal, or the code of the error. */
 function propose(host: Host, edits: unknown[], baseVersion = host.version(), proposalId?: string): string {
-  const result = JSON.parse(
-    host.tools.execute("propose_edits", { baseVersion, label: "AI", edits, ...(proposalId ? { proposalId } : {}) }).content,
-  );
-  return result.proposalId ?? `error:${result.code}`;
+  const result = host.tools.execute("propose_edits", { baseVersion, label: "AI", edits, ...(proposalId ? { proposalId } : {}) });
+  return result.isError ? `error:${toolError(result).code}` : toolValue(result).proposalId;
 }
 function body(deck: Deck) {
   const element = deck.slides[0]!.elements.find((e) => e.id === "body");
@@ -179,7 +178,7 @@ describe.each([
     expect(text(host.deck())).toBe("orig");
     // Accepted is the fact that the proposal was committed at that version.
     expect(host.tools.proposalStatus(id)).toEqual({ status: "accepted", version: acceptedVersion });
-    const read = JSON.parse(host.tools.execute("read_deck", { proposalId: id, slideId: "A", includeModel: true }).content);
+    const read = toolValue(host.tools.execute("read_deck", { proposalId: id, slideId: "A", includeModel: true }));
     expect(read).toMatchObject({ status: "accepted", acceptedVersion, version: host.version() });
     expect(text({ ...host.deck(), slides: [read.slide] })).toBe("AI");
     expect(propose(host, notes("A", "agent"), host.version(), id)).toBe("error:proposal-accepted");

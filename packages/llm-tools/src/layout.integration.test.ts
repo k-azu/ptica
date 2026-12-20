@@ -7,10 +7,12 @@ import {
   createTextBox,
   createTextRun,
   Editor,
+  OperationError,
   points,
   validateOperations,
 } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, expandLayout, type LayoutCommand } from "./index.ts";
 
 const text = (id: string, height?: number) => ({ type: "text" as const, id, text: "本文", ...(height === undefined ? {} : { height }) });
@@ -120,7 +122,7 @@ it("同一提案のテーマ変更を計測に渡し、承認前は不変、承�
   });
   expect(result.isError, result.content).toBe(false);
   expect(editor.deck).toBe(before);
-  expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   expect(editor.deck.slides).toHaveLength(1);
   editor.undo();
   expect(editor.deck).toEqual(before);
@@ -138,6 +140,24 @@ it("非同期計測中に版が変わったら提案を登録しない", async (
   expect(tools.pending()).toHaveLength(0);
 });
 
+it("reports a measurement that the host refuses as a refused edit, and throws any other failure of the host", async () => {
+  const editor = new Editor(createEmptyDeck());
+  const tools = createDeckTools(editor);
+  const edits = [{ type: "addSlide", id: "first" }, command];
+  const refused = await tools.executeAsync("propose_edits", { baseVersion: 0, label: "layout", edits }, async () => {
+    throw new OperationError("invalid-layout", "The view cannot lay out this command.");
+  });
+  expect(refused.isError).toBe(true);
+  expect(toolError(refused)).toMatchObject({ code: "invalid-layout", index: 1 });
+  const broken = tools.executeAsync("propose_edits", { baseVersion: 0, label: "layout", edits }, async () => {
+    throw new Error("The view closed.");
+  });
+  await expect(broken).rejects.toThrow("The view closed.");
+  expect(tools.pending()).toHaveLength(0);
+  // Without a measuring host, the same edits run synchronously.
+  expect(tools.execute("propose_edits", { baseVersion: 0, label: "plain", edits: [edits[0]] }).isError).toBe(false);
+});
+
 it("未承認の提案を部分修正し、失敗では元の提案を残し、古い提案の修正を拒否する", () => {
   const deck = createEmptyDeck();
   deck.slides.push(
@@ -145,9 +165,8 @@ it("未承認の提案を部分修正し、失敗では元の提案を残し、�
   );
   const editor = new Editor(deck),
     tools = createDeckTools(editor);
-  const first = JSON.parse(
-    tools.execute("propose_edits", { baseVersion: 0, label: "first", edits: [{ type: "setPlainText", elementId: "body", text: "提案" }] })
-      .content,
+  const first = toolValue(
+    tools.execute("propose_edits", { baseVersion: 0, label: "first", edits: [{ type: "setPlainText", elementId: "body", text: "提案" }] }),
   );
   const bad = tools.execute("propose_edits", {
     baseVersion: 0,
@@ -167,7 +186,7 @@ it("未承認の提案を部分修正し、失敗では元の提案を残し、�
   expect(editor.deck).toEqual(deck);
   expect(tools.pending()).toHaveLength(1);
   expect(tools.accept(first.proposalId).ok).toBe(false);
-  const revised = JSON.parse(result.content).proposalId;
+  const revised = toolValue(result).proposalId;
   expect(tools.accept(revised).ok).toBe(true);
   editor.undo();
   expect(editor.deck).toEqual(deck);
@@ -185,7 +204,7 @@ it("部分修正の非同期計測中に破棄された提案を復活させな�
   const editor = new Editor(createEmptyDeck()),
     tools = createDeckTools(editor);
   const first = tools.execute("propose_edits", { baseVersion: 0, label: "first", edits: [{ type: "addSlide", id: "s" }] });
-  const proposalId = JSON.parse(first.content).proposalId;
+  const proposalId = toolValue(first).proposalId;
   const result = await tools.executeAsync(
     "propose_edits",
     {
@@ -200,7 +219,7 @@ it("部分修正の非同期計測中に破棄された提案を復活させな�
     },
   );
   expect(result.isError).toBe(true);
-  expect(JSON.parse(result.content)).toMatchObject({ code: "proposal-rejected", proposal: { id: proposalId, status: "rejected" } });
+  expect(toolError(result)).toMatchObject({ code: "proposal-rejected", proposal: { id: proposalId, status: "rejected" } });
   expect(tools.pending()).toHaveLength(0);
   expect(editor.deck.slides).toHaveLength(0);
 });
@@ -209,17 +228,17 @@ it("文書更新後も競合しない未承認提案は最新の版へ載せ直�
   const editor = new Editor(createEmptyDeck()),
     tools = createDeckTools(editor);
   const first = tools.execute("propose_edits", { baseVersion: 0, label: "first", edits: [{ type: "addSlide", id: "s" }] });
-  const proposalId = JSON.parse(first.content).proposalId;
+  const proposalId = toolValue(first).proposalId;
   editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("user") }], origin: "user" });
   const edits = [{ type: "setSlideProps", slideId: "s", props: { notes: "修正" } }];
   const old = tools.execute("propose_edits", { baseVersion: 0, proposalId, label: "revision", edits });
   expect(old.isError).toBe(true);
-  expect(JSON.parse(old.content).code).toBe("stale-base");
+  expect(toolError(old).code).toBe("stale-base");
   expect(tools.pending()[0]!.id).toBe(proposalId);
   const result = tools.execute("propose_edits", { baseVersion: editor.version, proposalId, label: "revision", edits });
   expect(result.isError, result.content).toBe(false);
   expect(editor.deck.slides.map((s) => s.id)).toEqual(["user"]);
-  const revised = JSON.parse(result.content).proposalId;
+  const revised = toolValue(result).proposalId;
   expect(tools.proposalStatus(proposalId)).toEqual({ status: "replaced", replacedBy: revised });
   expect(tools.accept(revised).ok).toBe(true);
   expect(editor.deck.slides.map((s) => [s.id, s.notes])).toEqual([
@@ -233,11 +252,11 @@ it("pt編集と未承認読み取りが再配置済みの本文・フッター�
   const tools = createDeckTools(editor, { measureText: (_deck, body, width) => ({ width, height: points(body.paragraphs.length * 20) }) });
   const first = tools.execute("propose_edits", { baseVersion: 0, label: "配置", edits: [command] });
   expect(first.isError, first.content).toBe(false);
-  const proposalId = JSON.parse(first.content).proposalId;
-  const initial = JSON.parse(tools.execute("read_deck", { includeModel: true, proposalId, slideId: "new" }).content);
+  const proposalId = toolValue(first).proposalId;
+  const initial = toolValue(tools.execute("read_deck", { includeModel: true, proposalId, slideId: "new" }));
   expect(initial.status).toBe("pending");
   expect(initial.slide.layout.type).toBe("rows");
-  expect(JSON.parse(tools.execute("read_deck", {}).content).slides).toEqual([]);
+  expect(toolValue(tools.execute("read_deck", {})).slides).toEqual([]);
   const revised = tools.execute("propose_edits", {
     baseVersion: 0,
     proposalId,
@@ -254,8 +273,8 @@ it("pt編集と未承認読み取りが再配置済みの本文・フッター�
     ],
   });
   expect(revised.isError, revised.content).toBe(false);
-  const nextId = JSON.parse(revised.content).proposalId;
-  const pending = JSON.parse(tools.execute("read_deck", { includeModel: true, proposalId: nextId, slideId: "new" }).content);
+  const nextId = toolValue(revised).proposalId;
+  const pending = toolValue(tools.execute("read_deck", { includeModel: true, proposalId: nextId, slideId: "new" }));
   const [title, left, right, footer] = pending.slide.elements;
   expect(title).toEqual(initial.slide.elements[0]);
   expect(right).toEqual(initial.slide.elements[2]);
@@ -272,11 +291,11 @@ it("pt編集と未承認読み取りが再配置済みの本文・フッター�
   expect(footer.frame.y).toBeGreaterThan(initial.slide.elements[3].frame.y);
   expect(editor.deck.slides).toEqual([]);
   // 置き換わった提案の読み取りは、置き換え先を読む。
-  expect(JSON.parse(tools.execute("read_deck", { proposalId }).content)).toMatchObject({ proposalId: nextId, followedFrom: proposalId });
+  expect(toolValue(tools.execute("read_deck", { proposalId }))).toMatchObject({ proposalId: nextId, followedFrom: proposalId });
   expect(tools.accept(nextId).ok).toBe(true);
   expect(editor.deck.slides[0]).toEqual(pending.slide);
   // 承認後は、置き換え元のIDでも承認した直後の文書を読む。
-  expect(JSON.parse(tools.execute("read_deck", { proposalId }).content)).toMatchObject({
+  expect(toolValue(tools.execute("read_deck", { proposalId }))).toMatchObject({
     proposalId: nextId,
     followedFrom: proposalId,
     status: "accepted",
@@ -292,7 +311,7 @@ it("updateContentの寸法はptで制約へ反映し、座標指定は手動配�
     edits: [command, { type: "updateContent", elementId: "left", width: 200, height: 100 }, { type: "reflowSlide", slideId: "new" }],
   });
   expect(proposed.isError, proposed.content).toBe(false);
-  const id = JSON.parse(proposed.content).proposalId;
+  const id = toolValue(proposed).proposalId;
   const preview = tools.pending()[0]!.proposal.preview!;
   expect(preview.slides[0]!.elements[1]!.frame).toMatchObject({ cx: points(200), cy: points(100) });
   tools.accept(id);
@@ -308,7 +327,7 @@ it("updateContentの寸法はptで制約へ反映し、座標指定は手動配�
   const rotatedSlide = tools.pending()[0]!.proposal.preview!.slides[0]!;
   expect(rotatedSlide.elements[1]!.frame).toMatchObject({ rot: 1800000 });
   expect(rotatedSlide.layout).toEqual(editor.deck.slides[0]!.layout);
-  tools.accept(JSON.parse(rotated.content).proposalId);
+  tools.accept(toolValue(rotated).proposalId);
   const moved = tools.execute("propose_edits", {
     baseVersion: editor.version,
     label: "移動",
@@ -323,7 +342,7 @@ it("非同期read_deckはホストの計測済み提案を読み、計測中に�
   const editor = new Editor(createEmptyDeck()),
     tools = createDeckTools(editor);
   const first = tools.execute("propose_edits", { baseVersion: 0, label: "追加", edits: [{ type: "addSlide", id: "pending" }] });
-  const proposalId = JSON.parse(first.content).proposalId;
+  const proposalId = toolValue(first).proposalId;
   const prepared = editor.propose({
     baseVersion: 0,
     operations: [{ type: "insertSlide", index: 0, slide: { ...createSlide("pending"), notes: "計測済み" } }],
@@ -335,7 +354,7 @@ it("非同期read_deckはホストの計測済み提案を読み、計測中に�
     async () => prepared,
   );
   expect(read.isError).toBe(false);
-  expect(JSON.parse(read.content).slide.notes).toBe("計測済み");
+  expect(toolValue(read).slide.notes).toBe("計測済み");
   expect(editor.deck.slides).toEqual([]);
   const stale = await tools.executeAsync(
     "read_deck",
@@ -353,7 +372,7 @@ it("計測付きSDKでは削除後も残りの行を再配置する", () => {
   const editor = new Editor(createEmptyDeck());
   const tools = createDeckTools(editor, { measureText: (_d, _b, width) => ({ width, height: points(20) }) });
   const first = tools.execute("propose_edits", { baseVersion: 0, label: "配置", edits: [command] });
-  tools.accept(JSON.parse(first.content).proposalId);
+  tools.accept(toolValue(first).proposalId);
   const old = editor.deck.slides[0]!.elements.at(-1)!.frame.y;
   const removed = tools.execute("propose_edits", {
     baseVersion: editor.version,
@@ -379,11 +398,11 @@ it("未承認読み取りは他ページの編集を保持して載せ直し、�
     label: "本文",
     edits: [{ type: "updateContent", elementId: "body", text: "提案の本文" }],
   });
-  const proposalId = JSON.parse(first.content).proposalId;
+  const proposalId = toolValue(first).proposalId;
   editor.transact({ operations: [{ type: "setSlideProps", slideId: "other", props: { notes: "人の追記" } }] });
   const rebased = tools.execute("read_deck", { includeModel: true, proposalId, slideId: "other" });
   expect(rebased.isError).toBe(false);
-  expect(JSON.parse(rebased.content)).toMatchObject({ version: editor.version, status: "pending", slide: { notes: "人の追記" } });
+  expect(toolValue(rebased)).toMatchObject({ version: editor.version, status: "pending", slide: { notes: "人の追記" } });
   editor.transact({
     operations: [{ type: "replaceText", elementId: "body", from: 0, to: 4, paragraphs: [createParagraph([createTextRun("人の本文")])] }],
   });

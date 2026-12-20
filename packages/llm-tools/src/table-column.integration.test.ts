@@ -11,6 +11,7 @@ import {
   tableCellAt,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 const PT = 12700;
@@ -29,7 +30,7 @@ function setup() {
     });
   const accept = (result: ReturnType<typeof propose>) => {
     expect(result.isError, result.content).toBe(false);
-    expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+    expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   };
   return { editor, table, tools, propose, accept };
 }
@@ -98,7 +99,7 @@ it("維持できない幅、範囲外の値、結合済みセルへの上書き�
   ] as const) {
     const result = propose(fields);
     expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content).error).toContain(expected);
+    expect(toolError(result).error).toContain(expected);
   }
   expect(editor.deck).toBe(before);
   expect(tools.pending()).toHaveLength(0);

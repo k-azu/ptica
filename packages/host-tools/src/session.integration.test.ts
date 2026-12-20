@@ -20,6 +20,7 @@ import {
 import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { DocumentSession } from "./session.ts";
 
 const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);
@@ -92,10 +93,13 @@ it("AIの提案は承認前に文書を変えず、並行変更で競合する",
   const initial = sample();
   const session = new DocumentSession(sdk, initial, async () => true);
   await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "本文"), 0);
-  session.execute("read_deck", {});
-  const proposal = JSON.parse(
-    session.execute("propose_edits", { baseVersion: 1, label: "AI", edits: [{ type: "setPlainText", elementId: "t", text: "AI本文" }] })
-      .content,
+  session.tools.execute("read_deck", {});
+  const proposal = toolValue(
+    session.tools.execute("propose_edits", {
+      baseVersion: 1,
+      label: "AI",
+      edits: [{ type: "setPlainText", elementId: "t", text: "AI本文" }],
+    }),
   );
   const before = session.editor.deck;
   expect(session.editor.deck).toBe(before);
@@ -109,12 +113,12 @@ it("書き込み失敗・計測中の変更では提案を確定しない", asyn
   await expect(failed.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000, 1000)), 0)).rejects.toThrow();
   expect(failed.editor.version).toBe(0);
   const session = new DocumentSession(sdk, initial, async () => true);
-  const p = JSON.parse(
-    session.execute("propose_edits", {
+  const p = toolValue(
+    session.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "追加",
       edits: [{ type: "addTable", slideId: "s", id: "t", rect: { x: 0, y: 0, width: 236, height: 158 }, rows: 2, columns: 2 }],
-    }).content,
+    }),
   );
   await expect(
     session.accept(p.proposalId, async () => {
@@ -129,12 +133,12 @@ it("書き込み失敗・計測中の変更では提案を確定しない", asyn
 it("表の計測をプレビューと確定に共通で適用し、承認前は文書を変えない", async () => {
   const initial = sample();
   const session = new DocumentSession(sdk, initial, async () => true);
-  const p = JSON.parse(
-    session.execute("propose_edits", {
+  const p = toolValue(
+    session.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "表",
       edits: [{ type: "addTable", slideId: "s", id: "t", rect: { x: 0, y: 0, width: 236, height: 15 }, rows: 1, columns: 1 }],
-    }).content,
+    }),
   );
   const measure = vi.fn(async (proposal: import("@ptica/extension-office/model").Proposal) => {
     const table = proposal.preview!.slides[0]!.elements[0]!;
@@ -153,12 +157,12 @@ it("表の計測をプレビューと確定に共通で適用し、承認前は�
 
 it("計測は同時要求で共有し、文書・計測関数の変更と失敗では再実行する", async () => {
   const session = new DocumentSession(sdk, sample(), async () => true);
-  const p = JSON.parse(
-    session.execute("propose_edits", {
+  const p = toolValue(
+    session.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "表",
       edits: [{ type: "addTable", slideId: "s", id: "t", rect: { x: 0, y: 0, width: 236, height: 15 }, rows: 1, columns: 1 }],
-    }).content,
+    }),
   );
   const measure = vi.fn(async () => []);
   const [a, b] = await Promise.all([session.prepareProposal(p.proposalId, measure), session.prepareProposal(p.proposalId, measure)]);
@@ -183,24 +187,24 @@ it("計測は同時要求で共有し、文書・計測関数の変更と失敗�
 
 it("計測済みでも後の競合を無視せず、承認に失敗した提案は再試行できる", async () => {
   const session = new DocumentSession(sdk, sample(), vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true));
-  const p = JSON.parse(
-    session.execute("propose_edits", {
+  const p = toolValue(
+    session.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "表",
       edits: [{ type: "addTable", slideId: "s", id: "t", rect: { x: 0, y: 0, width: 236, height: 15 }, rows: 1, columns: 1 }],
-    }).content,
+    }),
   );
   const measure = vi.fn(async () => []);
   await session.prepareProposal(p.proposalId, measure);
   await expect(session.accept(p.proposalId, measure)).rejects.toThrow("write the document");
   await session.accept(p.proposalId, measure);
   expect(measure).toHaveBeenCalledTimes(1);
-  const next = JSON.parse(
-    session.execute("propose_edits", {
+  const next = toolValue(
+    session.tools.execute("propose_edits", {
       baseVersion: 1,
       label: "本文",
       edits: [{ type: "setPlainText", elementId: "t", cellId: "t.r0c0", text: "AI" }],
-    }).content,
+    }),
   );
   await session.prepareProposal(next.proposalId, measure);
   await session.apply([{ type: "deleteElement", elementId: "t" }], 1);
@@ -371,24 +375,22 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
     acceptAsset: (asset) => staged.has(asset.id) && asset.uri === `asset:${asset.id}`,
   });
   const propose = (asset: object) =>
-    JSON.parse(
-      session.execute("propose_edits", {
-        baseVersion: 0,
-        label: "画像",
-        edits: [
-          { type: "insertAsset", index: 0, asset: { kind: "image", mimeType: "image/png", pixelWidth: 10, pixelHeight: 10, ...asset } },
-        ],
-      }).content,
-    ) as { proposalId?: string; code?: string };
-  session.execute("read_deck", {});
-  expect(propose({ id: "image-1", uri: "asset:image-1" }).proposalId).toBeDefined();
-  expect(propose({ id: "fake", uri: "screens/dashboard.png" }).code).toBe("asset-not-imported");
-  expect(propose({ id: "image-1", uri: "data:image/png;base64,AAAA" }).code).toBe("asset-not-imported");
+    session.tools.execute("propose_edits", {
+      baseVersion: 0,
+      label: "画像",
+      edits: [
+        { type: "insertAsset", index: 0, asset: { kind: "image", mimeType: "image/png", pixelWidth: 10, pixelHeight: 10, ...asset } },
+      ],
+    });
+  session.tools.execute("read_deck", {});
+  expect(toolValue(propose({ id: "image-1", uri: "asset:image-1" })).proposalId).toBeDefined();
+  expect(toolError(propose({ id: "fake", uri: "screens/dashboard.png" })).code).toBe("asset-not-imported");
+  expect(toolError(propose({ id: "image-1", uri: "data:image/png;base64,AAAA" })).code).toBe("asset-not-imported");
   // 判定を渡さないホストでは、画像を登録できない。
   const plain = new DocumentSession(sdk, initial, async () => true);
-  plain.execute("read_deck", {});
-  const result = JSON.parse(
-    plain.execute("propose_edits", {
+  plain.tools.execute("read_deck", {});
+  const result = toolError(
+    plain.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "画像",
       edits: [
@@ -398,7 +400,7 @@ it("LLMの提案には、ホストが読み込み済みの画像だけを登録�
           asset: { id: "image-1", kind: "image", uri: "asset:image-1", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 },
         },
       ],
-    }).content,
+    }),
   );
   expect(result.code).toBe("asset-not-imported");
 });
@@ -548,11 +550,11 @@ describe("decisions while a proposal is being accepted", () => {
       writes++;
       return write.promise;
     });
-    const { proposalId } = JSON.parse(session.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }).content);
+    const { proposalId } = toolValue(session.tools.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }));
     return { session, proposalId: proposalId as string, writes: () => writes, finishWrite: () => write.resolve(true) };
   }
   const revise = (session: DocumentSession, proposalId: string) =>
-    JSON.parse(session.execute("propose_edits", { baseVersion: 0, proposalId, label: "Table v2", edits: [table("t2")] }).content);
+    session.tools.execute("propose_edits", { baseVersion: 0, proposalId, label: "Table v2", edits: [table("t2")] });
   const ids = (session: DocumentSession) => session.editor.deck.slides[0]!.elements.map((element) => element.id);
 
   it("refuses a revision during measurement and writes the proposal the user accepted", async () => {
@@ -564,7 +566,7 @@ describe("decisions while a proposal is being accepted", () => {
       return measured.promise;
     });
     await started.promise;
-    expect(revise(session, proposalId).code).toBe("proposal-busy");
+    expect(toolError(revise(session, proposalId)).code).toBe("proposal-busy");
     expect(() => session.tools.reject(proposalId)).toThrow("being applied");
     expect(session.tools.proposalStatus(proposalId).status).toBe("pending");
     measured.resolve([]);
@@ -596,7 +598,7 @@ describe("decisions while a proposal is being accepted", () => {
     const accepting = session.accept(proposalId);
     await vi.waitFor(() => expect(writes()).toBe(1));
     layout.resolve([]);
-    expect(JSON.parse((await revising).content).code).toBe("proposal-busy");
+    expect(toolError(await revising).code).toBe("proposal-busy");
     finishWrite();
     await accepting;
     expect(writes()).toBe(1);
@@ -611,7 +613,7 @@ describe("decisions while a proposal is being accepted", () => {
     await vi.waitFor(() => expect(writes()).toBe(1));
     await expect(session.accept(proposalId)).rejects.toThrow("being applied");
     expect(() => session.tools.reject(proposalId)).toThrow("being applied");
-    expect(revise(session, proposalId).code).toBe("proposal-busy");
+    expect(toolError(revise(session, proposalId)).code).toBe("proposal-busy");
     finishWrite();
     await accepting;
     expect(writes()).toBe(1);
@@ -621,9 +623,9 @@ describe("decisions while a proposal is being accepted", () => {
 
   it("allows decisions again after an accept fails", async () => {
     const session = new DocumentSession(sdk, sample(), async () => false);
-    const { proposalId } = JSON.parse(session.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }).content);
+    const { proposalId } = toolValue(session.tools.execute("propose_edits", { baseVersion: 0, label: "Table", edits: [table("t")] }));
     await expect(session.accept(proposalId)).rejects.toThrow("Could not write");
-    expect(revise(session, proposalId).proposalId).toBeDefined();
+    expect(toolValue(revise(session, proposalId)).proposalId).toBeDefined();
     expect(session.tools.proposalStatus(proposalId).status).toBe("replaced");
   });
 });
@@ -635,13 +637,13 @@ describe("accepting through the host", () => {
     return deck;
   }
   function proposeNotes(session: DocumentSession): string {
-    const result = session.execute("propose_edits", {
+    const result = session.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "Notes",
       edits: [{ type: "setSlideProps", slideId: "A", props: { notes: "agent" } }],
     });
     expect(result.isError, result.content).toBe(false);
-    return JSON.parse(result.content).proposalId;
+    return toolValue(result).proposalId;
   }
   const notes = (deck: { slides: { notes?: string }[] }, index: number) => deck.slides[index]!.notes ?? "";
 
@@ -773,7 +775,7 @@ describe("accepting through the host", () => {
       { status: "accepted", version: 1 },
     ]);
     expect(session.tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
-    const read = JSON.parse(session.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }).content);
+    const read = toolValue(session.tools.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }));
     expect(read).toMatchObject({ status: "accepted", acceptedVersion: 1, version: 2 });
     expect(read.slide.notes).toBe("");
   });

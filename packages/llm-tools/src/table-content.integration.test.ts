@@ -1,5 +1,6 @@
 import { createEmptyDeck, createFrame, createTable, Editor, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 const table = {
@@ -34,8 +35,8 @@ it("値・列幅・テーマ書式を一括指定して標準表を提案し、�
   const { editor, tools, result } = setup(table);
   expect(result.isError, result.content).toBe(false);
   const before = editor.deck;
-  const id = JSON.parse(result.content).proposalId;
-  const read = JSON.parse(tools.execute("read_deck", { includeModel: true, slideId: "s", proposalId: id }).content);
+  const id = toolValue(result).proposalId;
+  const read = toolValue(tools.execute("read_deck", { includeModel: true, slideId: "s", proposalId: id }));
   const el = read.slide.elements[0];
   expect(el.type).toBe("table");
   expect(el.columns.map((c: { width: number }) => c.width)).toEqual(table.columnWidths.map(points));

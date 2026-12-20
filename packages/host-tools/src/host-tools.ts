@@ -5,10 +5,18 @@
 // uses no API of VS Code, of Node.js or of the DOM.
 import type { Editor } from "@ptica/core";
 import type { Deck, Operation, Proposal, SlideIssue } from "@ptica/core/app-api";
-import { DeckToolError, type DeckTools, type LayoutCommand, type ToolOutcome, withEditSuggestions } from "@ptica/llm-tools";
+import {
+  DeckToolError,
+  type DeckTools,
+  type LayoutCommand,
+  proposalMetadata,
+  type ToolDefinition,
+  type ToolOutcome,
+  withEditSuggestions,
+} from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
 import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
-import { type ImageProposalInput, imageProposalFrame, ProposeImageInput, proposeImageTool } from "./image-proposal.ts";
+import { type ImageProposalInput, imageProposalRect, ProposeImageInput } from "./image-proposal.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
 import { uniqueId } from "./unique-id.ts";
@@ -76,20 +84,42 @@ const viewDescription = (render: boolean) =>
     render ? "render" : "inspect"
   } all slides (up to ${MAX_BATCH_SLIDES}) at the same version. Supply version to reject a stale request.`;
 
-/** A tool that the host implements. input is both the published definition and the check at run time; message is the text for invalid input. */
-const HOST_TOOLS = {
-  propose_image: {
-    description: proposeImageTool.description,
+/** A tool that the MCP server offers: its published definition and how it runs a call. */
+interface HostTool {
+  definition: McpToolDefinition;
+  call(workspace: HostWorkspace, args: unknown): Promise<unknown>;
+}
+/**
+ * A tool that the host implements. It checks the arguments against input, which is also the published definition,
+ * before it looks up the document. message is the error for input that does not match.
+ */
+function hostTool<T extends TSchema>(
+  name: string,
+  tool: { description: string; input: T; message: string; run: (workspace: HostWorkspace, input: Static<T>) => Promise<unknown> },
+): HostTool {
+  const { description, input, message, run } = tool;
+  return {
+    definition: { name, description, inputSchema: publicSchema(input) },
+    call: (workspace, args) => run(workspace, checkInput(input, args ?? {}, message)),
+  };
+}
+
+const HOST_TOOLS: HostTool[] = [
+  hostTool("propose_image", {
+    description:
+      "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
     input: ProposeImageInput,
     message: "Supply baseVersion, slideId, path, and valid image insertion options.",
-  },
-  list_documents: {
+    run: (workspace, input) => inDocument(workspace, input, (host) => propose(host, { image: input })),
+  }),
+  hostTool("list_documents", {
     description:
       "List workspace slide documents, including closed files. Use the document URI for edits. Call open_document for a closed file.",
     input: Type.Object({}, { additionalProperties: false }),
     message: "list_documents takes no arguments.",
-  },
-  create_document: {
+    run: (workspace) => workspace.listDocuments(),
+  }),
+  hostTool("create_document", {
     description:
       "Create and open a .ptica slide document at a new workspace path, e.g. slides/report.ptica. Use propose_edits to change its content.",
     input: Type.Object(
@@ -106,13 +136,20 @@ const HOST_TOOLS = {
       { additionalProperties: false },
     ),
     message: "Supply path and optionally workspace and template (standard or empty).",
-  },
-  open_document: {
+    run: (workspace, input) =>
+      workspace.createDocument({
+        path: input.path,
+        ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+        template: input.template ?? "standard",
+      }),
+  }),
+  hostTool("open_document", {
     description: "Open an existing document by URI from list_documents and preserve unsaved changes.",
     input: Type.Object({ document: DocumentUri }, { additionalProperties: false }),
     message: "Supply document.",
-  },
-  list_fonts: {
+    run: (workspace, input) => workspace.openDocument(input.document),
+  }),
+  hostTool("list_fonts", {
     description:
       "List editor-supported fonts and check availability on the display device. Choose status=available. supported=false indicates a name outside the catalog. Glyph coverage varies by font.",
     input: Type.Object(
@@ -123,41 +160,46 @@ const HOST_TOOLS = {
       { additionalProperties: false },
     ),
     message: "Supply up to 100 font family names of at most 200 characters each.",
-  },
-  inspect_slide: {
+    run: (workspace, input) => inDocument(workspace, input, (host) => host.listFonts(input.families)),
+  }),
+  hostTool("inspect_slide", {
     description: viewDescription(false),
     input: InspectSlideInput,
     message: "Use slideId for one slide or slideIds for distinct slide IDs. See diagnostics for the input location.",
-  },
-  render_slide: {
+    run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "inspect_slide", input)),
+  }),
+  hostTool("render_slide", {
     description: viewDescription(true),
     input: RenderSlideInput,
     message:
       "Use slideId for one slide or slideIds for distinct slide IDs. Render width must be 64–2048. See diagnostics for the input location.",
-  },
-} satisfies Record<string, { description: string; input: TSchema; message: string }>;
-/** The input of a host's tool, checked against the schema that it publishes. */
-const hostInput = <T extends TSchema>(tool: { input: T; message: string }, args: unknown) =>
-  checkInput(tool.input, args ?? {}, tool.message);
+    run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "render_slide", input)),
+  }),
+];
+
+/**
+ * A tool of llm-tools. get_edit_schema describes edits without a document, so it runs on the workspace's reference tools.
+ * Every other tool runs on the open document that its document argument names.
+ */
+function deckTool({ name, description, input_schema }: ToolDefinition): HostTool {
+  if (name === "get_edit_schema")
+    return {
+      definition: { name, description, inputSchema: input_schema },
+      call: async (workspace, args) => resultOf(workspace.reference.run(name, args)),
+    };
+  const inputSchema = {
+    ...input_schema,
+    properties: { ...(input_schema.properties as object), document: publicSchema(DocumentUri) },
+    required: [...((input_schema.required as string[] | undefined) ?? []), "document"],
+  };
+  return { definition: { name, description, inputSchema }, call: (workspace, args) => onDocument(workspace, name, args) };
+}
+
+/** Every tool that the server offers, in the order it lists them. */
+const hostTools = (reference: DeckTools): HostTool[] => [...HOST_TOOLS, ...reference.definitions.map(deckTool)];
 
 export function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefinition[] } {
-  return {
-    tools: [
-      ...Object.entries(HOST_TOOLS).map(([name, tool]) => ({ name, description: tool.description, inputSchema: publicSchema(tool.input) })),
-      ...reference.definitions.map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema:
-          t.name === "get_edit_schema"
-            ? t.input_schema
-            : {
-                ...t.input_schema,
-                properties: { ...(t.input_schema.properties as object), document: publicSchema(DocumentUri) },
-                required: [...((t.input_schema.required as string[] | undefined) ?? []), "document"],
-              },
-      })),
-    ],
-  };
+  return { tools: hostTools(reference).map((tool) => tool.definition) };
 }
 
 const invalid = (message: string) => toolError("invalid-input", message);
@@ -173,34 +215,13 @@ function resultOf(outcome: ToolOutcome): unknown {
 
 /** Calls a tool. Errors are thrown as ToolError ({error, code, ...}). */
 export async function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
-  if (name === "get_edit_schema") return resultOf(workspace.reference.run(name, args));
-  // The host's tools are checked against the schema that they publish, before the document is looked up. llm-tools
-  // checks the arguments of its own operations.
-  if (name === "list_documents") {
-    hostInput(HOST_TOOLS[name], args);
-    return workspace.listDocuments();
-  }
-  if (name === "create_document") {
-    const input = hostInput(HOST_TOOLS[name], args);
-    return workspace.createDocument({
-      path: input.path,
-      ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
-      template: input.template ?? "standard",
-    });
-  }
-  if (name === "open_document") return workspace.openDocument(hostInput(HOST_TOOLS[name], args).document);
-  if (name === "list_fonts") {
-    const input = hostInput(HOST_TOOLS[name], args);
-    return inDocument(workspace, input, (host) => host.listFonts(input.families));
-  }
-  if (name === "render_slide" || name === "inspect_slide") {
-    const input = hostInput(HOST_TOOLS[name], args);
-    return inDocument(workspace, input, (host) => viewSlides(host, name, input));
-  }
-  if (name === "propose_image") {
-    const input = hostInput(HOST_TOOLS[name], args);
-    return inDocument(workspace, input, (host) => propose(host, { image: input }));
-  }
+  const tool = hostTools(workspace.reference).find((candidate) => candidate.definition.name === name);
+  // The tools of the document's llm-tools report a name that no tool has.
+  return tool ? tool.call(workspace, args) : onDocument(workspace, name, args);
+}
+
+/** Runs a tool of llm-tools on the document that args names. llm-tools checks the other arguments. */
+async function onDocument(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
   if (!args || typeof args !== "object" || !("document" in args) || typeof args.document !== "string")
     throw invalid("Specify the target document.");
   const { document, ...input } = args as Record<string, unknown> & { document: string };
@@ -277,24 +298,24 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   for (const slideId of ids) {
     const view = viewDeck(deck, [deck.slides.find((s) => s.id === slideId)!]);
     // The rendering comes with the check results of the same version, so that one call shows a broken look that passes the check, and the reverse.
-    const inspected = await host.inspect(view, slideId, version);
+    // The host repeats the version, which the result states once.
+    const { version: _, ...inspected } = await host.inspect(view, slideId, version);
     const issues = withEditSuggestions(deck, slideId, inspected.issues);
-    results.push(
-      name === "inspect_slide"
-        ? { slideId, version, ...inspected, issues }
-        : { slideId, version, ...(await host.render(view, slideId, version, params.width ?? 1280)), issues },
-    );
+    if (name === "inspect_slide") results.push({ slideId, ...inspected, issues });
+    else {
+      const { mimeType, data } = await host.render(view, slideId, version, params.width ?? 1280);
+      results.push({ slideId, mimeType, data, issues });
+    }
   }
+  // The result starts with the version that it shows, the current version when the document moved on, and the state of
+  // the proposal, in the order of read_deck.
   const latest = editor.version;
-  const meta = {
+  const head = {
     version,
-    ...(proposalId ? { proposalId } : {}),
-    ...(target?.status === "accepted" ? { status: "accepted", nextBaseVersion: editor.version } : {}),
-    ...(proposalId !== params.proposalId ? { followedFrom: params.proposalId } : {}),
     ...(latest !== version ? { latestVersion: latest } : {}),
+    ...(target === undefined ? {} : proposalMetadata(target, latest)),
   };
-  if (params.single) return { ...results[0], ...meta };
-  return { ...meta, slides: results.map(({ version: _, ...rest }) => rest) };
+  return params.single ? { ...head, ...results[0] } : { ...head, slides: results };
 }
 
 /** The input of render_slide and inspect_slide. slideId asks for one slide (the original form of result); slideIds, or neither, for several. */
@@ -349,7 +370,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
       const assetId = asset.id;
       importedImage = { assetId, elementId };
       const size = params.crop ? { pixelWidth: params.crop.width, pixelHeight: params.crop.height } : (vector ?? asset);
-      const frame = imageProposalFrame(deck, size, params.frame);
+      const rect = imageProposalRect(deck, size, params.frame);
       input = {
         baseVersion: params.baseVersion,
         label: params.label ?? "Insert image",
@@ -367,10 +388,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
                   assetId,
                   ...(vector ? { vectorAssetId: vector.id } : {}),
                   ...(params.crop ? { crop: params.crop } : { mode: params.mode ?? "contain" }),
-                  x: frame.x / 12700,
-                  y: frame.y / 12700,
-                  width: frame.cx / 12700,
-                  height: frame.cy / 12700,
+                  ...rect,
                 },
               }
             : {
@@ -378,7 +396,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
                 slideId: params.slideId,
                 id: elementId,
                 assetId,
-                rect: { x: frame.x / 12700, y: frame.y / 12700, width: frame.cx / 12700, height: frame.cy / 12700 },
+                rect,
                 mode: params.mode ?? "contain",
               },
         ],

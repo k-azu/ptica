@@ -2,6 +2,7 @@ import { CHART_ID, chartExtension } from "@ptica/extension-chart";
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, points, type ShapeElement } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { toolDefinitions } from "./definitions.ts";
 import { createDeckTools } from "./index.ts";
 
@@ -9,12 +10,12 @@ const background = { kind: "solid", color: { kind: "theme", value: "lt1" } };
 function propose(tools: ReturnType<typeof createDeckTools>, editor: Editor, edits: unknown[]) {
   tools.execute("read_deck", {});
   const result = tools.execute("propose_edits", { baseVersion: editor.version, label: "原本", edits });
-  return { result, error: result.isError ? JSON.parse(result.content) : undefined };
+  return { result, error: result.isError ? toolError(result) : undefined };
 }
 function accept(tools: ReturnType<typeof createDeckTools>, editor: Editor, edits: unknown[]) {
   const { result } = propose(tools, editor, edits);
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
 }
 
 it("空の文書にptでマスター・レイアウトの入力枠を作り、スライドが引き継ぐ", () => {
@@ -71,7 +72,7 @@ it("空の文書にptでマスター・レイアウトの入力枠を作り、�
     anchor: "middle",
     insets: { top: 0, bottom: 0, left: points(8), right: points(8) },
   });
-  const view = JSON.parse(tools.execute("read_deck", { includePt: true, includeDesigns: true }).content);
+  const view = toolValue(tools.execute("read_deck", { includePt: true, includeDesigns: true }));
   expect(view.pt.designs.find((d: { id: string }) => d.id === "cover").elements[0]).toMatchObject({
     verticalAlign: "middle",
     insets: { top: 0, bottom: 0, left: 8, right: 8 },
@@ -132,7 +133,7 @@ it("表・グラフ・図形はrect（pt）で追加し、EMUのframeと位置�
   const [table, chart] = editor.deck.slides[0]!.elements;
   expect(table!.frame).toMatchObject({ x: points(48), y: points(120), cx: points(624) });
   expect(chart!.frame).toMatchObject({ y: points(300), cy: points(160) });
-  const outline = JSON.parse(tools.execute("read_deck", { includeElements: true }).content);
+  const outline = toolValue(tools.execute("read_deck", { includeElements: true }));
   expect(outline.slides[0].elements[1].custom).toMatchObject({
     extension: CHART_ID,
     dataVersion: 1,
@@ -160,7 +161,7 @@ it("includePtとincludeDesignsで原本の要素をptで読む", () => {
       content: { type: "text", id: "m.body", text: "", x: 40, y: 120, width: 640, height: 240, fontSize: 18 },
     },
   ]);
-  const view = JSON.parse(tools.execute("read_deck", { includePt: true, includeDesigns: true }).content);
+  const view = toolValue(tools.execute("read_deck", { includePt: true, includeDesigns: true }));
   expect(view.pt.designs).toEqual([
     {
       id: "m",
@@ -170,5 +171,5 @@ it("includePtとincludeDesignsで原本の要素をptで読む", () => {
       ],
     },
   ]);
-  expect(JSON.parse(tools.execute("read_deck", { includePt: true }).content).pt.designs).toBeUndefined();
+  expect(toolValue(tools.execute("read_deck", { includePt: true })).pt.designs).toBeUndefined();
 });

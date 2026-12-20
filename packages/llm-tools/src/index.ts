@@ -10,13 +10,15 @@ export {
   type ProposalView,
   proposalDisplay,
 } from "./proposal-session.ts";
-export type {
-  AcceptResult,
-  ClosedProposalStatus,
-  PendingProposal,
-  ProposalAcceptance,
-  ProposalStatus,
-  ProposalTarget,
+export {
+  type AcceptResult,
+  type ClosedProposalStatus,
+  type PendingProposal,
+  type ProposalAcceptance,
+  type ProposalMetadata,
+  type ProposalStatus,
+  type ProposalTarget,
+  proposalMetadata,
 } from "./proposal-store.ts";
 export { type DeckOutline, outline } from "./read-view.ts";
 export { DECK_TOOL_ERRORS, DeckToolError, type DeckToolErrorCode, type ToolErrorBody } from "./tool-error.ts";

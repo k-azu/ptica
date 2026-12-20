@@ -100,8 +100,9 @@ import {
   type ProposalStatus,
   ProposalStore,
   type ProposalTarget,
+  proposalMetadata,
 } from "./proposal-store.ts";
-import { readPoints } from "./read-points.ts";
+import { pt, readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
 import { DECK_TOOL_ERRORS, DeckToolError, editError, fail } from "./tool-error.ts";
@@ -290,18 +291,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     const target = requested === undefined ? undefined : store.target(requested, prepared);
     if (target instanceof DeckToolError) return target;
     const deck = target?.deck ?? editor.deck;
-    const metadata = {
-      ...(target === undefined
-        ? {}
-        : {
-            proposalId: target.proposalId,
-            status: target.status,
-            ...(target.followedFrom ? { followedFrom: target.followedFrom } : {}),
-            // 承認済みなら、続きの提案に使う版を示す（承認で版が進んでいる）。
-            ...(target.status === "accepted" ? { acceptedVersion: target.version, nextBaseVersion: editor.version } : {}),
-          }),
-      ...(includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {}),
-    };
+    // Each result starts with the current version and, when it shows a proposal, the state of the proposal.
+    const head = { version: editor.version, ...(target === undefined ? {} : proposalMetadata(target, editor.version)) };
+    const designs = includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {};
     if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
       // 指定した要素だけを、スライドごとにまとめて返す。表のセル・独自要素の値は省略しない。
@@ -327,9 +319,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       const view = readPoints(deck, surfaces, includeDesigns, { fullData: true });
       const parents = found.filter(({ at }) => at!.parentId).map(({ id, at }) => ({ elementId: id, parentId: at!.parentId }));
       return {
-        version: editor.version,
+        ...head,
         themes: [...themes.values()],
-        ...metadata,
+        ...designs,
         ...(parents.length ? { parents } : {}),
         ...(includeModel ? { elements: found.map(({ at }) => at!.element) } : {}),
         ...(includeModel && !includePt
@@ -344,12 +336,12 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
       return {
-        version: editor.version,
+        ...head,
         slideId: slide.id,
         ...(includeModel ? { element: found.element } : {}),
         parentId: found.parentId,
         theme: slideThemeSummary(deck, slide, !!includePalette),
-        ...metadata,
+        ...designs,
         ...(includeModel && !includePt ? {} : { pt: view }),
       };
     }
@@ -367,13 +359,16 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           : {};
       const issues = fontIssues(deck);
       // 要素の一覧とptを両方求められたら、要素はptだけに返し、slidesは目次にする（同じ要素を2回返さない）。
-      return {
-        ...(includeElements && !includePt
+      const { version: _, ...summary } =
+        includeElements && !includePt
           ? outline(deck, editor.version, { palette: !!includePalette, extensions: editor.extensions })
-          : overview(deck, editor.version, !!includePalette)),
+          : overview(deck, editor.version, !!includePalette);
+      return {
+        ...head,
+        ...summary,
         ...(includeFonts ? { fontCatalog: fontCatalog() } : {}),
         ...(issues.length ? { fontIssues: issues } : {}),
-        ...metadata,
+        ...designs,
         ...pending,
         ...(includePt ? { pt: readPoints(deck, deck.slides, includeDesigns, { cells: false }) } : {}),
       };
@@ -383,16 +378,16 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
     // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
     return {
-      version: editor.version,
+      ...head,
       ...(includeModel ? { slide } : { slideId: slide.id }),
       // 要素の色はテーマの参照のまま返すので、解決に使う配色（とincludePaletteなら濃淡の一覧）を添える。
       theme: slideThemeSummary(deck, slide, !!includePalette),
-      ...metadata,
+      ...designs,
       ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns) }),
     };
   }
 
-  function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, unknown, Operation[]> {
+  function* proposeEdits(input: unknown): Generator<ExpansionStep, unknown, Operation[]> {
     const parsed = parse(ProposeEditsInput, input);
     if (parsed instanceof DeckToolError) return parsed;
     const { baseVersion, label, edits, proposalId } = parsed;
@@ -503,10 +498,11 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             .map((s) => ({ slideId: s.id, masterLayoutId: s.masterLayoutId ?? null }))
         : [];
     return {
-      proposalId: pending.id,
-      ...(addedSlides.length ? { addedSlides } : {}),
       version: proposal.version,
-      status: "Awaiting user approval. The document changes when the user accepts.",
+      proposalId: pending.id,
+      status: "pending",
+      note: "The document changes when the user accepts the proposal.",
+      ...(addedSlides.length ? { addedSlides } : {}),
       changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
       ...(proposalId !== undefined ? { revisionChanges: { slides: changes.slides, elements: changes.elements } } : {}),
       ...(added.length ? { fontIssues: added } : {}),
@@ -522,16 +518,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       return parsed instanceof DeckToolError ? parsed : readDeck(parsed);
     },
     propose_edits(input) {
-      const task = proposeEdits(input);
-      let step = task.next();
-      while (!step.done) {
-        try {
-          step = task.next(expandEdit(step.value.deck, step.value.edit));
-        } catch (error) {
-          step = task.throw(error);
-        }
-      }
-      return step.value;
+      return runSteps(proposeEdits(input), ({ deck, edit }) => expandEdit(deck, edit));
     },
     get_edit_schema(input) {
       const parsed = parse(GetEditSchemaInput, input ?? {});
@@ -626,20 +613,14 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     if (name !== "propose_edits") return call(name, input);
     const version = editor.version;
-    const task = proposeEdits(input);
-    let step = task.next();
-    while (!step.done) {
-      try {
-        const { deck, edit } = step.value;
-        const ops = isLayoutCommand(edit) ? await resolveLayout(deck, edit) : expandEdit(deck, edit);
+    return runSteps(proposeEdits(input), ({ deck, edit }) => {
+      if (!isLayoutCommand(edit)) return expandEdit(deck, edit);
+      return resolveLayout(deck, edit).then((operations) => {
         if (editor.version !== version)
           throw editError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
-        step = task.next(ops);
-      } catch (error) {
-        step = task.throw(error);
-      }
-    }
-    return step.value;
+        return operations;
+      });
+    });
   }
   const tools: DeckTools = {
     get definitions() {
@@ -659,6 +640,45 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     proposalTarget: (id) => store.target(id),
   };
   return { tools, prepare: (id, extra) => store.prepare(id, extra), beginAccept: (id) => store.beginAccept(id) };
+}
+
+/** One edit of propose_edits, with the document as the edits before it left it, to expand into operations. */
+type ExpansionStep = { deck: Deck; edit: ExpandableCommand | Operation };
+
+/**
+ * Runs propose_edits to its result. Each step gets the operations that expand returns for its edit, and an error that
+ * expand throws goes back into the step, which reports the refused edit. The run stays synchronous until expand returns a
+ * promise, so a host that measures nothing gets its result at once.
+ */
+function runSteps<T>(task: Generator<ExpansionStep, T, Operation[]>, expand: (step: ExpansionStep) => Operation[]): T;
+function runSteps<T>(
+  task: Generator<ExpansionStep, T, Operation[]>,
+  expand: (step: ExpansionStep) => Operation[] | Promise<Operation[]>,
+): T | Promise<T>;
+function runSteps<T>(
+  task: Generator<ExpansionStep, T, Operation[]>,
+  expand: (step: ExpansionStep) => Operation[] | Promise<Operation[]>,
+): T | Promise<T> {
+  const resume = (next: () => IteratorResult<ExpansionStep, T>): T | Promise<T> => {
+    let step = next();
+    while (!step.done) {
+      let operations: Operation[] | Promise<Operation[]>;
+      try {
+        operations = expand(step.value);
+      } catch (error) {
+        step = task.throw(error);
+        continue;
+      }
+      if (operations instanceof Promise)
+        return operations.then(
+          (value) => resume(() => task.next(value)),
+          (error: unknown) => resume(() => task.throw(error)),
+        );
+      step = task.next(operations);
+    }
+    return step.value;
+  };
+  return resume(() => task.next());
 }
 
 /** An edit that core, an extension or the expansion of a command refused, with the code of its error. */
@@ -811,7 +831,6 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
   const label = edit.label;
   if (label) {
     const labelId = label.id ?? `${edit.id}.label`;
-    const pt = (n: number) => n / 12700;
     const labelWidth = label.width ?? 200;
     const gap = 24;
     const slideWidth = pt(deck.slideSize.cx);
@@ -893,7 +912,7 @@ function connect(deck: Deck, edit: Extract<Command, { type: "addConnector" }>, o
     size = edit.labelFontSize ?? 12;
   const width = Math.max(24, Math.min(240, [...edit.label].length * size * 1.1)),
     height = size * 1.6;
-  const mid = { x: (frame.x + frame.cx / 2) / 12700, y: (frame.y + frame.cy / 2) / 12700 };
+  const mid = { x: pt(frame.x + frame.cx / 2), y: pt(frame.y + frame.cy / 2) };
   // 線の上に重ならないよう、水平な線の上・垂直な線の右に置く。
   const vertical = frame.cy > frame.cx;
   const label = {

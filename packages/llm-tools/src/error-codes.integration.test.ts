@@ -10,6 +10,7 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, DECK_TOOL_ERRORS, toolDefinitions } from "./index.ts";
 
 function setup() {
@@ -21,7 +22,7 @@ function setup() {
 }
 const errorOf = (result: { content: string; isError: boolean }) => {
   expect(result.isError).toBe(true);
-  return JSON.parse(result.content) as { error: string; code: string };
+  return toolError<{ error: string; code: string }>(result);
 };
 
 it("names a code for each way a call can fail", async () => {
@@ -78,7 +79,7 @@ it("names a code for each way a call can fail", async () => {
     ["unknown-tool", tools.execute("no_such_tool", {})],
   ];
   // A revision at an old version, and a proposal against content that a person changed after the read.
-  const first = JSON.parse(propose([text("title", "draft")]).content) as { proposalId: string };
+  const first = toolValue<{ proposalId: string }>(propose([text("title", "draft")]));
   editor.transact({ operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "later" } }] });
   cases.push(["stale-base", propose([text("title", "again")], { baseVersion: 0, proposalId: first.proposalId })]);
   tools.execute("read_deck", {});
@@ -97,13 +98,13 @@ it("names a code for each way a call can fail", async () => {
 it("names each state of a proposal with its own listed code", () => {
   const { editor, tools } = setup();
   const propose = (text: string, extra: object = {}, elementId = "title") =>
-    JSON.parse(
+    toolValue(
       tools.execute("propose_edits", {
         baseVersion: editor.version,
         label: text,
         edits: [{ type: "setPlainText", elementId, text }],
         ...extra,
-      }).content,
+      }),
     ).proposalId as string;
   // Every proposal but this one changes the same title, so the accepted one conflicts with the last.
   const pending = propose("pending", {}, "other");
@@ -129,9 +130,9 @@ it("names each state of a proposal with its own listed code", () => {
 it("answers an unknown edit type with the commands and operations an agent can send", () => {
   const { tools } = setup();
   tools.execute("read_deck", {});
-  const result = JSON.parse(
-    tools.execute("propose_edits", { baseVersion: 0, label: "test", edits: [{ type: "insertTextBox" }] }).content,
-  ) as { diagnostics: { message: string; path: unknown[] }[] };
+  const result = toolError<{ diagnostics: { message: string; path: unknown[] }[] }>(
+    tools.execute("propose_edits", { baseVersion: 0, label: "test", edits: [{ type: "insertTextBox" }] }),
+  );
   const [diagnostic] = result.diagnostics;
   expect(diagnostic!.path).toEqual(["edits", 0, "type"]);
   expect(diagnostic!.message).toContain('Unknown edit type "insertTextBox"');
@@ -145,12 +146,12 @@ it("does not advertise insertAsset, which agents cannot use to register an image
   const propose = toolDefinitions().find((t) => t.name === "propose_edits")!;
   expect(JSON.stringify(propose.input_schema)).not.toContain('"insertAsset"');
   expect(JSON.stringify(propose.input_schema)).toContain('"deleteAsset"');
-  const catalog = JSON.parse(tools.execute("get_edit_schema", {}).content) as { edits: { type: string }[] };
+  const catalog = toolValue<{ edits: { type: string }[] }>(tools.execute("get_edit_schema", {}));
   expect(catalog.edits.map((e) => e.type)).not.toContain("insertAsset");
   expect(catalog.edits.map((e) => e.type)).toContain("deleteAsset");
-  const search = JSON.parse(tools.execute("get_edit_schema", { query: "register an image asset" }).content) as {
+  const search = toolValue<{
     matches: { type: string }[];
-  };
+  }>(tools.execute("get_edit_schema", { query: "register an image asset" }));
   expect(search.matches.map((m) => m.type)).not.toContain("insertAsset");
   // Asked for by name, it is still described, with the way to place an image.
   expect(tools.execute("get_edit_schema", { type: "insertAsset" }).isError).toBe(false);

@@ -5,6 +5,7 @@ import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import Type from "typebox";
 import { expect, it } from "vitest";
+import { toolError } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 function setup() {
@@ -51,13 +52,13 @@ it("refuses a proposalId that the published schema forbids, as read_deck does", 
       expect(published(input(proposalId)), `${name} ${JSON.stringify(proposalId)}`).toBe(false);
       const result = tools.execute(name, input(proposalId));
       expect(result.isError).toBe(true);
-      expect(JSON.parse(result.content), `${name} ${JSON.stringify(proposalId)}`).toMatchObject({
+      expect(toolError(result), `${name} ${JSON.stringify(proposalId)}`).toMatchObject({
         code: "invalid-input",
         diagnostics: expect.arrayContaining([expect.objectContaining({ path: ["proposalId"] })]),
       });
     }
     // An ID of the published form reaches the proposal lookup.
     expect(published(input("p9"))).toBe(true);
-    expect(JSON.parse(tools.execute(name, input("p9")).content).code).toBe("proposal-unknown");
+    expect(toolError(tools.execute(name, input("p9"))).code).toBe("proposal-unknown");
   }
 });

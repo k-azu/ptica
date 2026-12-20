@@ -150,7 +150,7 @@ describe("Ptica専用の自動保存", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(host.save).toHaveBeenCalledTimes(2);
   });
-  it("保存APIの失敗結果も通知し、連続失敗では通知を繰り返さない", async () => {
+  it("reports a save that the API refuses, in English, and does not repeat the report for consecutive failures", async () => {
     const { autoSave, host } = setup();
     host.save.mockResolvedValue(false);
     autoSave.changed();
@@ -158,6 +158,7 @@ describe("Ptica専用の自動保存", () => {
     autoSave.changed();
     await vi.advanceTimersByTimeAsync(1000);
     expect(host.error).toHaveBeenCalledTimes(1);
+    expect(host.error).toHaveBeenCalledWith(new Error("Could not save the document."));
   });
   it("文書を閉じた後の同期失敗は通知しない", async () => {
     const { autoSave, host } = setup();

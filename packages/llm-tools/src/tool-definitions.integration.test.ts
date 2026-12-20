@@ -1,5 +1,6 @@
 import { createEmptyDeck, Editor } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
+import { toolError } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 it("builds the tool definitions on first use and shares them with the unknown tool error", () => {
@@ -12,8 +13,7 @@ it("builds the tool definitions on first use and shares them with the unknown to
   const first = tools.definitions;
   expect(tools.definitions).toBe(first);
   expect(commands).toHaveBeenCalledTimes(1);
-  expect(unknown.isError).toBe(true);
-  const body = JSON.parse(unknown.content as string);
+  const body = toolError(unknown);
   expect(body.code).toBe("unknown-tool");
   expect(body.tools).toEqual(first.map((tool) => tool.name));
 });

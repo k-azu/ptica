@@ -14,6 +14,7 @@ import {
 } from "@ptica/extension-office/model";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { beforeAll, describe, expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, toolDefinitions } from "./index.ts";
 
 function sampleDeck(): Deck {
@@ -34,7 +35,7 @@ function setup() {
   const tools = createDeckTools(editor);
   const call = (name: string, input: unknown) => {
     const r = tools.execute(name, input);
-    return { ...r, value: JSON.parse(r.content) };
+    return { ...r, value: r.isError ? toolError(r) : toolValue(r) };
   };
   return { editor, tools, call };
 }
@@ -49,7 +50,7 @@ beforeAll(() => {
 
 describe("全操作の単独スキーマとpropose_editsの例の一致", () => {
   const tools = createDeckTools(new Editor(createEmptyDeck()));
-  const list = JSON.parse(tools.execute("get_edit_schema", {}).content);
+  const list = toolValue(tools.execute("get_edit_schema", {}));
   let accepts: ReturnType<typeof ajv.compile>;
   beforeAll(() => {
     const propose = definitions.find((d) => d.name === "propose_edits")!;
@@ -57,7 +58,7 @@ describe("全操作の単独スキーマとpropose_editsの例の一致", () => 
     expect(list.edits.length).toBeGreaterThan(40);
   });
   it.each(list.edits as { type: string }[])("$type", ({ type }) => {
-    const help = JSON.parse(tools.execute("get_edit_schema", { type }).content);
+    const help = toolValue(tools.execute("get_edit_schema", { type }));
     expect(ajv.validate(help.schema, help.example), `${type}: ${ajv.errorsText()}`).toBe(true);
     expect(accepts({ baseVersion: 0, label: type, edits: [help.example] }), type).toBe(true);
   });
@@ -75,10 +76,10 @@ describe("toolDefinitions", () => {
       [new Editor(createEmptyDeck()), true],
     ] as const) {
       const tools = createDeckTools(editor);
-      const help = JSON.parse(tools.execute("get_edit_schema", { type: "addShape" }).content);
+      const help = toolValue(tools.execute("get_edit_schema", { type: "addShape" }));
       expect(ajv.validate(help.schema, { ...help.example, geometry: "roundRect" })).toBe(true);
       expect(ajv.validate(help.schema, { ...help.example, geometry: "star5" })).toBe(rich);
-      const props = JSON.parse(tools.execute("get_edit_schema", { type: "setElementProps" }).content);
+      const props = toolValue(tools.execute("get_edit_schema", { type: "setElementProps" }));
       expect(JSON.stringify(props.schema).includes('"customGeometry"')).toBe(rich);
     }
   });
@@ -248,7 +249,7 @@ it("表・画像・図形・書式を一つの提案にまとめ、承認とUndo
   const editor = new Editor(deck),
     before = editor.deck,
     tools = createDeckTools(editor);
-  const outline = JSON.parse(tools.execute("read_deck", {}).content);
+  const outline = toolValue(tools.execute("read_deck", {}));
   expect(outline.assets).toEqual([{ id: "photo", mimeType: "image/png", pixelWidth: 800, pixelHeight: 400 }]);
   const rect = { x: 8, y: 16, width: 240, height: 157.5 };
   const edits = [
@@ -298,7 +299,7 @@ it("表・画像・図形・書式を一つの提案にまとめ、承認とUndo
     frame: { cx: 3048000, cy: 1524000 },
     crop: { left: 0, right: 0, top: 0, bottom: 0 },
   });
-  const id = JSON.parse(result.content).proposalId;
+  const id = toolValue(result).proposalId;
   expect(tools.accept(id)).toEqual({ ok: true });
   expect(editor.deck).toEqual(preview);
   const after = editor.deck;
@@ -313,7 +314,7 @@ it("表・画像・図形・書式を一つの提案にまとめ、承認とUndo
     edits: [{ type: "splitTableCell", elementId: "table", cellId: "table.r0c0" }],
   });
   expect(split.isError, split.content).toBe(false);
-  expect(tools.accept(JSON.parse(split.content).proposalId)).toEqual({ ok: true });
+  expect(tools.accept(toolValue(split).proposalId)).toEqual({ ok: true });
   expect((locateElement(editor.deck, "table")!.element as typeof table).cells).toHaveLength(6);
 });
 
@@ -488,7 +489,7 @@ describe("フォントの一覧と診断", () => {
     const tools = createDeckTools(editor, {
       fonts: { catalog: [{ family: "メイリオ", script: "eastAsian", category: "sans", bundled: ["windows"] }], targets: ["windows"] },
     });
-    const read = JSON.parse(tools.execute("read_deck", { includeFonts: true }).content);
+    const read = toolValue(tools.execute("read_deck", { includeFonts: true }));
     expect(read.fontCatalog).toEqual({ latin: [], eastAsian: ["メイリオ"] });
     // 既定のテーマのフォントも、ホストの一覧に無ければ一覧外になる。
     expect(read.fontIssues.map((issue: { font: string }) => issue.font)).toEqual(["Aptos Display", "游ゴシック", "Aptos"]);
@@ -510,6 +511,6 @@ it("reports invalid content for the core model as an invalid edit", async () => 
       ],
     });
     expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content).error).toMatch(/^Invalid edit/);
+    expect(toolError(result).error).toMatch(/^Invalid edit/);
   }
 });

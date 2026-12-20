@@ -14,6 +14,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { runAssistant, type SendTurn } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
 import { createPlayground, type Playground } from "./playground.ts";
@@ -60,7 +61,7 @@ describe("runAssistant", () => {
     const send = scripted(
       () => ({ ...call("t1", "read_deck", {}), texts: ["読みます"] }),
       (request) => {
-        const version = JSON.parse(toolResults(request)[0]!.content).version;
+        const version = toolValue(toolResults(request)[0]!).version;
         const edits = [{ type: "setPlainText", elementId: "title", text: "新しい" }];
         return call("t2", "propose_edits", { baseVersion: version, label: "変更", edits });
       },

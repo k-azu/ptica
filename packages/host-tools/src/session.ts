@@ -10,7 +10,7 @@ import {
   validateDeck,
 } from "@ptica/core/app-api";
 import type { SettableElementProps } from "@ptica/core/operations";
-import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance, type ToolResult } from "@ptica/llm-tools";
+import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
 
@@ -121,9 +121,6 @@ export class DocumentSession {
       throw toolError("stale-write", "The document changed. Retry with the current view.", { version: this.editor.version });
     const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
     await this.exclusive(() => this.commit(this.editor.propose({ baseVersion, operations, origin: "user" }), change));
-  }
-  execute(name: string, args: unknown): ToolResult {
-    return this.tools.execute(name, args);
   }
   proposal(id: string): Proposal {
     const pending = this.tools.pending().find((p) => p.id === id);

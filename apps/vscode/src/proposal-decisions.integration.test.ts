@@ -2,6 +2,7 @@
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { DocumentSession } from "@ptica/host-tools";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { documentSdk } from "./extensions.ts";
 import { acceptWithImages, type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 
@@ -16,12 +17,12 @@ function setup() {
     return true;
   });
   const propose = (id: string) =>
-    JSON.parse(
-      session.execute("propose_edits", {
+    toolValue(
+      session.tools.execute("propose_edits", {
         baseVersion: session.editor.version,
         label: id,
         edits: [{ type: "addTextBox", slideId: "s", id, rect: { x: 0, y: 0, width: 100, height: 40 }, text: id }],
-      }).content,
+      }),
     ).proposalId as string;
   const decisions = new ProposalDecisions();
   // 拡張ホストと同じく、状態から結果を決めてから実行する。

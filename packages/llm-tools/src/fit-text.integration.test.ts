@@ -11,6 +11,7 @@ import {
   type TextBody,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, withEditSuggestions } from "./index.ts";
 
 // 段落1つにつき高さ 300000 EMU を要する計測。
@@ -37,7 +38,7 @@ it("fitTextは収まらない枠だけを必要な高さまで広げ、縦揃え
   const { editor, tools } = setup();
   const result = tools.execute("propose_edits", { baseVersion: 0, label: "収める", edits: [{ type: "fitText", slideId: "s" }] });
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   const [over, centered, roomy] = editor.deck.slides[0]!.elements as Extract<
     (typeof editor.deck.slides)[0]["elements"][number],
     { type: "shape" }
@@ -59,7 +60,7 @@ it("検査結果のresize-textにfitTextの編集を付け、そのまま提案�
   expect(edit).toEqual({ type: "fitText", slideId: "s", elementIds: ["over"] });
   const result = tools.execute("propose_edits", { baseVersion: 0, label: "収める", edits: [edit] });
   expect(result.isError, result.content).toBe(false);
-  expect(JSON.parse(result.content).changes.elements).toEqual(["over"]);
+  expect(toolValue(result).changes.elements).toEqual(["over"]);
 });
 
 it("計測できないホストと、直下でない要素の指定はエラーにする", () => {

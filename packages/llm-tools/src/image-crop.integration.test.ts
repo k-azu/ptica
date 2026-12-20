@@ -2,6 +2,7 @@ import { reflowSlide } from "@ptica/core/engine";
 // 画像の切り抜き範囲（元画像のpx）と配置枠（pt）を一度に指定し、縦横比を保って配置できることを確かめる。
 import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, withEditSuggestions } from "./index.ts";
 
 const asset = { id: "shot", kind: "image" as const, uri: "asset:shot", mimeType: "image/png" as const, pixelWidth: 400, pixelHeight: 300 };
@@ -11,7 +12,7 @@ function setup() {
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = JSON.parse(tools.execute("propose_edits", { baseVersion: editor.version, label: "画像", edits }).content);
+    const result = toolValue(tools.execute("propose_edits", { baseVersion: editor.version, label: "画像", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
     expect(tools.accept(result.proposalId).ok).toBe(true);
   };
@@ -93,8 +94,7 @@ it("updateContentで表示範囲を変えても今の枠に収め、幅だけ変
 it("元画像の外に出る範囲と、画像以外へのcropを拒否する", () => {
   const { editor } = setup();
   const tools = createDeckTools(editor);
-  const error = (edits: unknown[]) =>
-    JSON.parse(tools.execute("propose_edits", { baseVersion: 0, label: "x", edits }).content).error as string;
+  const error = (edits: unknown[]) => toolError(tools.execute("propose_edits", { baseVersion: 0, label: "x", edits })).error as string;
   expect(
     error([
       { type: "addSlide", id: "s" },

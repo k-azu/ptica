@@ -2,6 +2,7 @@ import { chartExtension } from "@ptica/extension-chart";
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, points, type TextBody } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 // Tool responses must be English, as documented for the MCP interface. Kana indicates leftover Japanese
@@ -29,7 +30,7 @@ it("reports invalid layouts in English", () => {
     },
   ]);
   expect(result.isError).toBe(true);
-  expect(JSON.parse(result.content).error).toContain("The number of widths must match the number of children.");
+  expect(toolError(result).error).toContain("The number of widths must match the number of children.");
   expect(result.content).not.toMatch(japanese);
 });
 
@@ -39,13 +40,13 @@ it("reports conflicts with concurrent edits in English", () => {
     { type: "addSlide", id: "s" },
     { type: "addContent", slideId: "s", content: { type: "text", id: "t", text: "Hello", width: 100, fontSize: 14 } },
   ]);
-  expect(tools.accept(JSON.parse(created.content).proposalId).ok).toBe(true);
+  expect(tools.accept(toolValue(created).proposalId).ok).toBe(true);
   const base = editor.version;
   expect(editor.transact({ operations: [{ type: "deleteElement", elementId: "t" }], origin: "user" }).ok).toBe(true);
 
   const result = propose(base, [{ type: "updateContent", elementId: "t", fontSize: 20 }]);
   expect(result.isError).toBe(true);
-  const body = JSON.parse(result.content) as { conflicts: { code: string; message: string }[] };
+  const body = toolError<{ conflicts: { code: string; message: string }[] }>(result);
   expect(body.conflicts.map((c) => [c.code, c.message])).toEqual([
     ["target-deleted", expect.stringMatching(/^Element t\b.* was deleted concurrently\.$/)],
   ]);
@@ -72,6 +73,6 @@ it("reports invalid extension input in English", () => {
     },
   ]);
   expect(result.isError).toBe(true);
-  expect(JSON.parse(result.content).error).toContain("(accepted shape:");
+  expect(toolError(result).error).toContain("(accepted shape:");
   expect(result.content).not.toMatch(japanese);
 });
