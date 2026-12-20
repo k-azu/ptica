@@ -1,12 +1,11 @@
 import type { CustomElement } from "@ptica/core";
-import { OperationError } from "@ptica/core/app-api";
+import { isSnapshot, OperationError } from "@ptica/core/app-api";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
 import { encodePng } from "@ptica/renderer/adapter";
 import type { RenderExtension } from "@ptica/sdk/render";
 import { loader, logger, parse, View } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
 import { compile, type TopLevelSpec } from "vega-lite";
-import { isDeeplyFrozen } from "./frozen.ts";
 import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVegaLite, vegaLiteExtension } from "./index.ts";
 import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
@@ -259,7 +258,7 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
       // Writing a large data set took tens of milliseconds for each edit. Data that was shown while frozen all the way
       // down is unchanged.
       const nextDataKey = next.data === shownData ? dataKey : JSON.stringify(next.data);
-      shownData = isDeeplyFrozen(next.data) ? next.data : undefined;
+      shownData = isSnapshot(next.data) ? next.data : undefined;
       dataKey = nextDataKey;
       const wanted: Drawing = {
         key: JSON.stringify([ctx.interactive, ctx.theme]),

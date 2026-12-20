@@ -1,19 +1,10 @@
-import type { Deck, TableElement } from "@ptica/core/app-api";
+import { type Deck, isSnapshot, type TableElement } from "@ptica/core/app-api";
 import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
 import { fontCaches } from "./font-caches.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
 import { renderTextBody, textContext } from "./text.ts";
 import { measureTextBody, measuringHost } from "./text-measure.ts";
 import { createUnits, EMU_PER_PX } from "./units.ts";
-
-const immutable = new WeakSet<object>();
-function isDeeplyFrozen(value: unknown): boolean {
-  if (!value || typeof value !== "object") return true;
-  if (immutable.has(value)) return true;
-  if (!Object.isFrozen(value) || !Object.values(value).every(isDeeplyFrozen)) return false;
-  immutable.add(value);
-  return true;
-}
 
 /** DOMの書込と高さの読取をバッチ内で分離する。凍結済み本文だけを差分計測に利用する。 */
 export function measureTableCellHeights(
@@ -27,7 +18,7 @@ export function measureTableCellHeights(
     throw new Error("The measurement batch size must be an integer from 1 to 10000.");
   const scale = 1 / EMU_PER_PX;
   const cache = fontCaches(doc);
-  const cacheable = options.cache !== false && isDeeplyFrozen(deck.theme) && isDeeplyFrozen(deck.assets) && doc.fonts?.status !== "loading";
+  const cacheable = options.cache !== false && isSnapshot(deck.theme) && isSnapshot(deck.assets) && doc.fonts?.status !== "loading";
   const host = measuringHost(doc);
   const heights: Record<string, number> = {};
   const positions = [0];
@@ -35,7 +26,7 @@ export function measureTableCellHeights(
   const pending: { cell: TableElement["cells"][number]; width: number }[] = [];
   for (const cell of table.cells) {
     const width = positions[cell.column + cell.columnSpan]! - positions[cell.column]!;
-    const old = cacheable && isDeeplyFrozen(cell.text) ? cache.cells.get(cell.text)?.get(width) : undefined;
+    const old = cacheable && isSnapshot(cell.text) ? cache.cells.get(cell.text)?.get(width) : undefined;
     if (
       old &&
       old.theme === deck.theme &&
@@ -74,7 +65,7 @@ export function measureTableCellHeights(
       for (const { cell, width, box } of batch) {
         const height = box ? Math.max(1, Math.ceil(box.getBoundingClientRect().height / scale)) : heights[cell.id]!;
         heights[cell.id] = height;
-        if (cacheable && isDeeplyFrozen(cell.text)) {
+        if (cacheable && isSnapshot(cell.text)) {
           let sizes = cache.cells.get(cell.text);
           if (!sizes) {
             sizes = new Map();

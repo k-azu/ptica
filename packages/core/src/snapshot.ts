@@ -79,7 +79,11 @@ export function memoizeOnSnapshot<K extends object, V>(compute: (key: K) => V): 
   };
 }
 
-/** コピー済みの値と内部で生成した値だけを渡す。外部の浅い凍結値はcopyJsonを先に通す。 */
+/**
+ * Freezes the value with everything in it, and records documents and values with an ID for isSnapshot. It skips values
+ * that are frozen already, so a value that a host froze only on the outside can still change inside: copy it with
+ * copyJson first.
+ */
 export function freezeSnapshot<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     if (Array.isArray(value)) {

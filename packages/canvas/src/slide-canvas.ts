@@ -48,6 +48,7 @@ import {
   validateOperations,
 } from "@ptica/core/app-api";
 import {
+  freezeSnapshot,
   mapTextColor,
   resolvePosition,
   setTableBorders,
@@ -172,15 +173,6 @@ interface Round {
 }
 const newRound = (): Round => ({ view: false, order: false, state: false, layout: false, draw: false, changes: [], documents: [] });
 
-/** Freezes a value of plain objects and arrays, with everything in it. */
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const item of Object.values(value)) deepFreeze(item);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 /**
  * Everything that the public state shows, as one value. The state is a pure function of it (readState), so a value
  * that the state shows cannot be missing from what the canvas compares to keep the state.
@@ -219,7 +211,7 @@ function readState(view: StateView): CanvasState {
   else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
   else mode = { kind: current.kind, elementId: current.elementId };
   const preview = model.preview?.proposal;
-  return deepFreeze({
+  return freezeSnapshot({
     slideId: model.slideId,
     slideIndex: model.slideIndex,
     slides: { ids: selectedSlideIds(model, view.deck), anchor: model.slides.anchor ?? null },

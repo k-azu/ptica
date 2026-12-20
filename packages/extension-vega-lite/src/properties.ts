@@ -1,6 +1,6 @@
 import type { CustomElement, JsonValue } from "@ptica/core";
+import { isSnapshot } from "@ptica/core/app-api";
 import { type EditorUiContext, PropertyFields } from "@ptica/editor-ui";
-import { isDeeplyFrozen } from "./frozen.ts";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
 /** 書式パネルのタブ。操作と表示状態を「グラフ」、パラメーターと仕様を組み込みのグラフと同じ「データ」に置く。 */
@@ -19,7 +19,7 @@ let shownSpec: object | undefined,
 function specText(spec: VegaLiteData["spec"]): string {
   if (spec !== shownSpec || shownSpec === undefined) {
     shownText = JSON.stringify(spec, null, 2);
-    shownSpec = spec !== null && typeof spec === "object" && isDeeplyFrozen(spec) ? spec : undefined;
+    shownSpec = spec !== null && typeof spec === "object" && isSnapshot(spec) ? spec : undefined;
   }
   return shownText;
 }

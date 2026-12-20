@@ -112,7 +112,7 @@ export * from "./selection-format.ts";
 export * from "./slide-issues.ts";
 export * from "./slide-list.ts";
 export * from "./snapping.ts";
-export { copyJson, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
+export { copyJson, freezeSnapshot, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
 export {
   changeTableAxis,
   createTable,
