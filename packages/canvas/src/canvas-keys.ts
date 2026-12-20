@@ -44,6 +44,8 @@ type KeyHost = ShortcutHost &
 type Step = (e: KeyboardEvent) => true | undefined;
 
 const target = (e: KeyboardEvent) => e.target as Element | null;
+/** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
+const DRAWING_KEYS = new Set(["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 /** A move, a resize or a marquee: Escape cancels it, and plugins get no keys while it lasts. A drag over table cells does neither. */
 const takesKeys = (gesture: CanvasGesture | null) => gesture !== null && gesture !== "cells";
 const taken = (e: KeyboardEvent): true => {
@@ -127,6 +129,8 @@ export class CanvasKeys {
     if (h.disposed) return false;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    // A drawing tool has these keys. The selection shows no handles then, so they would edit what the person cannot see.
+    if (h.model.mode.kind === "draw" && DRAWING_KEYS.has(key)) return false;
     const node = target(e)?.closest?.<HTMLElement>("[data-handle]");
     const handle = node ? parseHandle(node.dataset.handle!) : undefined;
     if (node && handle?.kind === "adjust" && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
@@ -210,12 +214,12 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Escape ends cropping or vertex editing. */
+  /** Escape ends cropping, vertex editing or drawing, and leaves the selection. */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (e.key !== "Escape") return undefined;
     const { kind } = h.model.mode;
-    if (kind !== "crop" && kind !== "vertices") return undefined;
+    if (kind !== "crop" && kind !== "vertices" && kind !== "draw") return undefined;
     h.exitMode(kind);
     return taken(e);
   }
