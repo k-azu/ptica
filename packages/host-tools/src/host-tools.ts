@@ -215,9 +215,11 @@ function resultOf(outcome: ToolOutcome): unknown {
 
 /** Calls a tool. Errors are thrown as ToolError ({error, code, ...}). */
 export async function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
-  const tool = hostTools(workspace.reference).find((candidate) => candidate.definition.name === name);
-  // The tools of the document's llm-tools report a name that no tool has.
-  return tool ? tool.call(workspace, args) : onDocument(workspace, name, args);
+  const tools = hostTools(workspace.reference);
+  const tool = tools.find((candidate) => candidate.definition.name === name);
+  // A name that no tool has gets the names of every tool, before any check of the arguments.
+  if (!tool) throw toolError("unknown-tool", `Unknown tool: ${name}`, { tools: tools.map((candidate) => candidate.definition.name) });
+  return tool.call(workspace, args);
 }
 
 /** Runs a tool of llm-tools on the document that args names. llm-tools checks the other arguments. */
