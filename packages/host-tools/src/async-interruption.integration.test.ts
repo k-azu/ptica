@@ -4,6 +4,7 @@ import { createEmptyDeck, createFrame, createShape, createSlide, type Operation,
 import { officeExtension } from "@ptica/extension-office";
 import { createSlideSdk } from "@ptica/sdk";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { DocumentSession } from "./session.ts";
 import { ToolError } from "./tool-error.ts";
 
@@ -97,6 +98,6 @@ it("keeps a session usable and its document valid when edits, accepts and reload
     edits: [{ type: "addSlide", id: "last" }],
   });
   expect(proposed.isError, proposed.content).toBe(false);
-  await session.accept((JSON.parse(proposed.content) as { proposalId: string }).proposalId);
+  await session.accept(toolValue<{ proposalId: string }>(proposed).proposalId);
   expect(session.editor.deck.slides.map((s) => s.id)).toContain("last");
 });

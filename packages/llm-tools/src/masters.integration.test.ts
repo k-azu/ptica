@@ -9,6 +9,7 @@ import {
   slideTheme,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 it("簡易IFでマスターのテーマ色を参照し、作成・部分編集・配色変更でも参照を保持する", () => {
@@ -20,7 +21,7 @@ it("簡易IFでマスターのテーマ色を参照し、作成・部分編集�
   const submit = (edits: unknown[]) => {
     const result = tools.execute("propose_edits", { baseVersion: e.version, label: "配色", edits });
     expect(result.isError, result.content).toBe(false);
-    expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+    expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   };
   submit([
     { type: "addSlide", id: "s", masterLayoutId: "standard.layout6" },
@@ -90,8 +91,8 @@ it("MCPでも未使用マスターを配下ごと削除し、承認前は文書�
     edits: [{ type: "deleteSlideMaster", masterId: "spare" }],
   });
   expect(result.isError, result.content).toBe(false);
-  const id = JSON.parse(result.content).proposalId;
-  const preview = JSON.parse(tools.execute("read_deck", { proposalId: id, includeDesigns: true }).content);
+  const id = toolValue(result).proposalId;
+  const preview = toolValue(tools.execute("read_deck", { proposalId: id, includeDesigns: true }));
   expect(preview.masters).toHaveLength(1);
   expect(preview.masterLayouts).toHaveLength(6);
   expect(e.deck).toEqual(before);
@@ -105,7 +106,7 @@ it("原本・枠・セクションを1つの提案で作り、未承認原本を
   deck.slides.push(createSlide("s"));
   const e = new Editor(deck),
     tools = createDeckTools(e);
-  const help = JSON.parse(tools.execute("get_edit_schema", { type: "upsertSlideMaster" }).content);
+  const help = toolValue(tools.execute("get_edit_schema", { type: "upsertSlideMaster" }));
   help.example.master.elements = [masterPlaceholder("title", "title")];
   help.example.master.theme = {
     ...deck.theme,
@@ -124,8 +125,8 @@ it("原本・枠・セクションを1つの提案で作り、未承認原本を
     ],
   });
   expect(result.isError, result.content).toBe(false);
-  const id = JSON.parse(result.content).proposalId;
-  const preview = JSON.parse(tools.execute("read_deck", { proposalId: id, includeDesigns: true, includePt: true }).content);
+  const id = toolValue(result).proposalId;
+  const preview = toolValue(tools.execute("read_deck", { proposalId: id, includeDesigns: true, includePt: true }));
   expect(preview.masters[0].elements[0].placeholder.kind).toBe("title");
   expect(preview.masters[0].theme.name).toBe("専用テーマ");
   expect(preview.pt.slides[0].elements[0].fontFamily).toBe("Arial");
@@ -133,7 +134,7 @@ it("原本・枠・セクションを1つの提案で作り、未承認原本を
   expect(preview.sections[0].slideIds).toEqual(["s"]);
   expect(e.deck).toEqual(deck);
   expect(tools.accept(id).ok).toBe(true);
-  const read = JSON.parse(tools.execute("read_deck", {}).content);
+  const read = toolValue(tools.execute("read_deck", {}));
   expect(read.designs.masters[0].theme.colors.accent1).toBe("123456");
   expect(e.deck.theme).toEqual(deck.theme);
   expect(e.undo()?.ok).toBe(true);
@@ -155,8 +156,8 @@ it("LLMも文書の既定で追加し、明示指定と白紙を選べる", () =
     ],
   });
   expect(result.isError, result.content).toBe(false);
-  const id = JSON.parse(result.content).proposalId;
-  const preview = JSON.parse(tools.execute("read_deck", { proposalId: id }).content);
+  const id = toolValue(result).proposalId;
+  const preview = toolValue(tools.execute("read_deck", { proposalId: id }));
   expect(preview.defaultMasterLayoutId).toBe("standard.layout2");
   expect(preview.slides.map((s: { masterLayoutId?: string }) => s.masterLayoutId)).toEqual([
     "standard.layout2",
@@ -180,7 +181,7 @@ it("keeps the template title and reflows two sections inside the chosen body fra
   const compose = { type: "composeSlide", slideId: "brief", withinPlaceholder: "body", layout };
   const result = tools.execute("propose_edits", { baseVersion: 0, label: "Briefing", edits: [add, compose] });
   expect(result.isError, result.content).toBe(false);
-  expect(JSON.parse(result.content).addedSlides).toEqual([{ slideId: "brief", masterLayoutId: source.id }]);
+  expect(toolValue(result).addedSlides).toEqual([{ slideId: "brief", masterLayoutId: source.id }]);
   const first = tools.pending()[0]!;
   const slide = first.proposal.preview!.slides[0]!;
   const title = slide.elements.find((e) => e.placeholder?.kind === "title")!;
@@ -196,12 +197,12 @@ it("keeps the template title and reflows two sections inside the chosen body fra
     edits: [{ type: "updateLayout", slideId: "brief", path: [0], gap: 20 }],
   });
   expect(revision.isError, revision.content).toBe(false);
-  expect(JSON.parse(revision.content).addedSlides).toBeUndefined();
+  expect(toolValue(revision).addedSlides).toBeUndefined();
   const next = tools.pending()[0]!.proposal.preview!.slides[0]!;
   expect(next.elements.find((e) => e.id === title.id)).toEqual(title);
   expect(next.elements.at(-1)!.frame.cx).toBe((slot.frame.cx - 254000) / 2);
-  expect(JSON.parse(revision.content).revisionChanges.elements).not.toContain(title.id);
-  expect(JSON.parse(revision.content).changes.elements).toContain(title.id);
+  expect(toolValue(revision).revisionChanges.elements).not.toContain(title.id);
+  expect(toolValue(revision).changes.elements).toContain(title.id);
   expect(deck.slides).toHaveLength(0);
 });
 

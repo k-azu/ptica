@@ -17,6 +17,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createPlayground, type Playground } from "./playground.ts";
 
 /** 幅 960px で描くので、1px は 12700 EMU。 */
@@ -381,7 +382,7 @@ it("提案した星形を承認・Undo・Redo・再読込の各段階で表示�
     label: "星形に変更",
   });
   expect(response.isError, response.content).toBe(false);
-  expect(pg.proposals.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  expect(pg.proposals.accept(toolValue(response).proposalId).ok).toBe(true);
   const shown = () => locateElement(pg.canvas.shownDeck(), "a")!.element;
   expect(shown()).toMatchObject({ geometry: "star5" });
   pg.canvas.undo();

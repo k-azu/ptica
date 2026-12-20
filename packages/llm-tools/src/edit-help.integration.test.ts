@@ -14,6 +14,7 @@ import {
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Type } from "typebox";
 import { expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { annotationExample, nativeChartExample } from "./edit-examples.ts";
 import { createDeckTools } from "./index.ts";
 
@@ -48,8 +49,8 @@ function setup(withChart = true) {
   expect(editor.transact({ operations: applyTablePreset(editor.deck, "table", "banded") }).ok).toBe(true);
   const tools = createDeckTools(editor, { measureText: () => ({ width: 1000000, height: 300000 }) });
   const call = (name: string, input: unknown) => {
-    const { isError, content } = tools.execute(name, input);
-    return { isError, value: JSON.parse(content) };
+    const result = tools.execute(name, input);
+    return { isError: result.isError, value: result.isError ? toolError(result) : toolValue(result) };
   };
   return {
     call,

@@ -3,6 +3,7 @@ import { createEmptyDeck } from "@ptica/extension-office/model";
 import { hostToolDefinitions } from "@ptica/host-tools";
 import { createDeckTools } from "@ptica/llm-tools";
 import { describe, expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { documentExtensions } from "./extensions.ts";
 
 // @ptica/host-tools checks its own descriptions with the Office extension only. The catalog that this extension ships
@@ -17,7 +18,7 @@ function nonEnglishDescriptions(value: unknown): string[] {
     return nonEnglishDescriptions(child);
   });
 }
-const schema = (args: Record<string, unknown>) => JSON.parse(tools.execute("get_edit_schema", args).content) as unknown;
+const schema = (args: Record<string, unknown>) => toolValue<unknown>(tools.execute("get_edit_schema", args));
 
 describe("the MCP documentation of the shipped extensions", () => {
   const catalog = schema({}) as {

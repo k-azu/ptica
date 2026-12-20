@@ -4,6 +4,7 @@ import { Editor, ExtensionRegistry, locateElement, type Operation } from "@ptica
 import { addStandardMaster, type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 const registry = () =>
@@ -38,7 +39,7 @@ function setup() {
   const tools = createDeckTools(editor, { measureText: () => ({ width: 100000, height: 254000 }) });
   const propose = (edits: unknown[]) => {
     const result = tools.execute("propose_edits", { baseVersion: editor.version, label: "テスト", edits });
-    return { result, body: JSON.parse(result.content) as { proposalId?: string; error?: string } };
+    return { result, body: result.isError ? toolError(result) : toolValue<{ proposalId: string }>(result) };
   };
   return { editor, tools, propose };
 }
@@ -63,7 +64,7 @@ describe("独自要素を含む配置", () => {
       const before = editor.deck;
       const proposal = tools.execute("propose_edits", { baseVersion: editor.version, label: "入力の保持", edits: [edit] });
       expect(proposal.isError, proposal.content).toBe(false);
-      expect(tools.accept(JSON.parse(proposal.content).proposalId)).toEqual({ ok: true });
+      expect(tools.accept(toolValue(proposal).proposalId)).toEqual({ ok: true });
       expect((locateElement(editor.deck, id)!.element as CustomElement).data).toEqual(supplied ? null : {});
       const after = editor.deck;
       expect(editor.undo()?.ok).toBe(true);
@@ -75,13 +76,13 @@ describe("独自要素を含む配置", () => {
 
   it("作成できる独自要素と引数の形、既定の縦横比をget_extensionsで返す", () => {
     const { tools } = setup();
-    const creatable = JSON.parse(tools.execute("get_extensions", {}).content).creatable;
+    const creatable = toolValue(tools.execute("get_extensions", {})).creatable;
     expect(creatable.map((c: { extension: string; aspectRatio?: number }) => [c.extension, c.aspectRatio])).toEqual([
       ["test:chart", 2],
       ["test:note", undefined],
     ]);
     expect(creatable[0].inputSchema.properties.values.type).toBe("array");
-    const detail = (extension: string) => JSON.parse(tools.execute("get_edit_schema", { type: "addContent", extension }).content);
+    const detail = (extension: string) => toolValue(tools.execute("get_edit_schema", { type: "addContent", extension }));
     expect(detail("test:chart").schema.properties.content.required).toEqual(["type", "id", "extension", "input", "width"]);
     expect(detail("test:note").schema.properties.content.required).toEqual(["type", "id", "extension", "width", "height"]);
   });
@@ -213,10 +214,7 @@ describe("extensions that cannot do what the agent asked", () => {
     const editor = new Editor(deck, { extensions: extensions() });
     return { editor, tools: createDeckTools(editor) };
   };
-  const body = (result: { content: string; isError: boolean }) => {
-    expect(result.isError, result.content).toBe(true);
-    return JSON.parse(result.content) as { code: string; error: string; index?: number };
-  };
+  const body = (result: { content: string; isError: boolean }) => toolError<{ index?: number }>(result);
 
   it("reports an extension that throws or returns invalid content as an error of that edit", () => {
     const { tools } = setup();
@@ -279,9 +277,9 @@ describe("extensions that cannot do what the agent asked", () => {
 
   it("adds the changes of a command to a pending proposal, as the definition offers", () => {
     const { editor, tools } = setup();
-    const first = JSON.parse(
-      tools.execute("propose_edits", { baseVersion: 0, label: "Add s2", edits: [{ type: "addSlide", id: "s2" }] }).content,
-    ) as { proposalId: string };
+    const first = toolValue<{ proposalId: string }>(
+      tools.execute("propose_edits", { baseVersion: 0, label: "Add s2", edits: [{ type: "addSlide", id: "s2" }] }),
+    );
     const run = (extra: object) =>
       tools.execute("propose_extension", {
         baseVersion: editor.version,
@@ -292,7 +290,7 @@ describe("extensions that cannot do what the agent asked", () => {
       });
     const revised = run({ proposalId: first.proposalId });
     expect(revised.isError, revised.content).toBe(false);
-    const { proposalId } = JSON.parse(revised.content) as { proposalId: string };
+    const { proposalId } = toolValue<{ proposalId: string }>(revised);
     expect(tools.proposalStatus(first.proposalId)).toMatchObject({ status: "replaced", replacedBy: proposalId });
     expect(
       tools
@@ -307,7 +305,7 @@ describe("extensions that cannot do what the agent asked", () => {
     expect(body(run({ proposalId: first.proposalId })).code).toBe("proposal-replaced");
     const again = run({ proposalId, arguments: { id: "s4" } });
     expect(again.isError, again.content).toBe(false);
-    const latest = (JSON.parse(again.content) as { proposalId: string }).proposalId;
+    const latest = toolValue<{ proposalId: string }>(again).proposalId;
     expect(
       tools
         .pending()

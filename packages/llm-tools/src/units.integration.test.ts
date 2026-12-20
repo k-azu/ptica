@@ -1,6 +1,7 @@
 import { getTextBody, locateElement } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, Editor, inspectSlide, points } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, toolDefinitions, withEditSuggestions } from "./index.ts";
 
 function setup() {
@@ -8,7 +9,7 @@ function setup() {
   const tools = createDeckTools(editor);
   const propose = (edits: unknown[]) => {
     const result = tools.execute("propose_edits", { baseVersion: editor.version, label: "単位", edits });
-    return { isError: result.isError, value: JSON.parse(result.content) };
+    return { isError: result.isError, value: result.isError ? toolError(result) : toolValue(result) };
   };
   const accept = (edits: unknown[]) => {
     const { isError, value } = propose(edits);
@@ -28,20 +29,20 @@ it("一覧の位置と寸法・スライド寸法をptで返し、回転は度�
   const { editor, tools } = setup();
   const frame = { ...locateElement(editor.deck, "box")!.element.frame, rot: 2700000 };
   editor.transact({ operations: [{ type: "setElementProps", elementId: "box", props: { frame } }] });
-  const read = JSON.parse(tools.execute("read_deck", { includeElements: true }).content);
+  const read = toolValue(tools.execute("read_deck", { includeElements: true }));
   expect(read.slideSize).toEqual({ width: 960, height: 540 });
   expect(read.slides[0].elements[0].rect).toEqual({ x: 10, y: 20, width: 100, height: 30, rotation: 45 });
   expect(read.slides[0].elements[0]).not.toHaveProperty("frame");
-  expect(JSON.parse(tools.execute("read_deck", {}).content).slideSize).toEqual({ width: 960, height: 540 });
+  expect(toolValue(tools.execute("read_deck", {})).slideSize).toEqual({ width: 960, height: 540 });
 });
 
 it("読み取った位置・寸法・回転をそのまま使い、内部単位の端数を保って更新・作成できる", () => {
   const { editor, tools, accept, el } = setup();
   const frame = { ...el("box").frame, x: 123457, y: 7, cx: 1234567, cy: 999999, rot: 2700001 };
   editor.transact({ operations: [{ type: "setElementProps", elementId: "box", props: { frame } }] });
-  const { rect } = JSON.parse(tools.execute("read_deck", { includeElements: true }).content).slides[0].elements[0];
-  const detail = JSON.parse(tools.execute("read_deck", { elementId: "box" }).content).pt.slides[0].elements[0];
-  const slide = JSON.parse(tools.execute("read_deck", { slideId: "s" }).content).pt.slides[0];
+  const { rect } = toolValue(tools.execute("read_deck", { includeElements: true })).slides[0].elements[0];
+  const detail = toolValue(tools.execute("read_deck", { elementId: "box" })).pt.slides[0].elements[0];
+  const slide = toolValue(tools.execute("read_deck", { slideId: "s" })).pt.slides[0];
   expect(detail.rotation).toBe(rect.rotation);
   expect(slide.elements[0].rotation).toBe(rect.rotation);
   accept([
@@ -179,7 +180,7 @@ it("表セルの縦揃え・余白をptで変え、塗りにテーマ色の名�
     fill: { kind: "solid", color: { kind: "theme", value: "accent1" } },
     text: { anchor: "middle", insets: { top: points(2.5), left } },
   });
-  const view = JSON.parse(tools.execute("read_deck", { slideId: "s" }).content).pt.slides[0].elements;
+  const view = toolValue(tools.execute("read_deck", { slideId: "s" })).pt.slides[0].elements;
   expect(view.find((e: { elementId: string }) => e.elementId === "table").cells[0].verticalAlign).toBe("middle");
   // 既存のColorの形も同じ意味で通る。
   accept([
@@ -200,7 +201,7 @@ it("表セルの縦揃え・余白をptで変え、塗りにテーマ色の名�
 it("発表者ノートを読み書きし、空文字で消せる", () => {
   const { editor, tools, accept, propose } = setup();
   accept([{ type: "setSpeakerNotes", slideId: "s", text: "話す内容\n二行目" }]);
-  expect(JSON.parse(tools.execute("read_deck", { slideId: "s" }).content).pt.slides[0].notes).toBe("話す内容\n二行目");
+  expect(toolValue(tools.execute("read_deck", { slideId: "s" })).pt.slides[0].notes).toBe("話す内容\n二行目");
   accept([{ type: "setSpeakerNotes", slideId: "s", text: "" }]);
   expect(editor.deck.slides[0]!.notes).toBe("");
   expect(propose([{ type: "setSpeakerNotes", slideId: "missing", text: "x" }]).isError).toBe(true);

@@ -5,6 +5,7 @@ import { Editor, ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { type CustomElement, createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import Type from "typebox";
 import { expect, it, vi } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { toolDefinitions } from "./definitions.ts";
 import { createDeckTools } from "./index.ts";
 import { OMITTED_DEFAULTS } from "./read-points.ts";
@@ -44,7 +45,7 @@ function setup() {
       ["西", 2],
     ],
   });
-  const created = JSON.parse(
+  const created = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "準備",
@@ -67,12 +68,12 @@ function setup() {
           },
         },
       ],
-    }).content,
+    }),
   );
   expect(tools.accept(created.proposalId).ok).toBe(true);
   const read = (args: Record<string, unknown>) => {
     const result = tools.execute("read_deck", args);
-    return { ...result, value: JSON.parse(result.content) };
+    return { ...result, value: result.isError ? toolError(result) : toolValue(result) };
   };
   return { editor, read };
 }

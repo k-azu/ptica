@@ -1,5 +1,6 @@
 import { createEmptyDeck, Editor, points, type ShapeElement, type TextBody } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 // フォントサイズと本文量への追従を、DOMに依存しない計測で確かめる。
@@ -18,12 +19,12 @@ function setup() {
       ...(proposalId ? { proposalId } : {}),
     });
     expect(result.isError, result.content).toBe(false);
-    return JSON.parse(result.content).proposalId as string;
+    return toolValue(result).proposalId as string;
   };
   const read = (proposalId?: string) => {
     const result = tools.execute("read_deck", { slideId: "s", includePt: true, includeModel: true, ...(proposalId ? { proposalId } : {}) });
     expect(result.isError, result.content).toBe(false);
-    return JSON.parse(result.content);
+    return toolValue(result);
   };
   return { editor, tools, propose, read };
 }
@@ -264,15 +265,15 @@ it("pt併記は正本を変えず、混在した文字サイズを単一値と�
   expect(view.fontSize).toBeUndefined();
   expect(view.fontFamily).toBe("Meiryo UI");
   expect(points(view.width)).toBe(result.slide.elements[0].frame.cx);
-  expect(JSON.parse(tools.execute("read_deck", { includeModel: true, proposalId: id, slideId: "s" }).content)).toEqual({
+  expect(toolValue(tools.execute("read_deck", { includeModel: true, proposalId: id, slideId: "s" }))).toEqual({
     version: 0,
     proposalId: id,
     status: "pending",
     slide: result.slide,
     theme: expect.objectContaining({ id: "document" }),
   });
-  expect(JSON.parse(tools.execute("read_deck", { includePt: true }).content).pt.slides).toEqual([]);
-  expect(JSON.parse(tools.execute("read_deck", { proposalId: id, includePt: true }).content).pt.slides[0]).toEqual(result.pt.slides[0]);
+  expect(toolValue(tools.execute("read_deck", { includePt: true })).pt.slides).toEqual([]);
+  expect(toolValue(tools.execute("read_deck", { proposalId: id, includePt: true })).pt.slides[0]).toEqual(result.pt.slides[0]);
 });
 
 it("先行した本文編集の再配置を確定してから参照を外し、未計測の高さに戻さない", () => {

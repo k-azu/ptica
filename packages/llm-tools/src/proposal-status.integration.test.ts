@@ -9,6 +9,7 @@ import {
   Editor,
 } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools, createHostDeckTools, DeckToolError, SVG_ELEMENTS, toolDefinitions } from "./index.ts";
 
 function setup() {
@@ -20,11 +21,9 @@ function setup() {
   return { editor, tools: createDeckTools(editor) };
 }
 const propose = (tools: ReturnType<typeof createDeckTools>, version: number, text: string) =>
-  JSON.parse(
-    tools.execute("propose_edits", { baseVersion: version, label: text, edits: [{ type: "setPlainText", elementId: "body", text }] })
-      .content,
+  toolValue(
+    tools.execute("propose_edits", { baseVersion: version, label: text, edits: [{ type: "setPlainText", elementId: "body", text }] }),
   ).proposalId as string;
-const error = (content: string) => JSON.parse(content) as { code: string; error: string; proposal: { status: string } };
 
 it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで区別する", () => {
   const { editor, tools } = setup();
@@ -34,19 +33,19 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
   const replaced = propose(tools, 0, "置換");
   expect(tools.proposalStatus(conflicted)).toEqual({ status: "pending", version: 0 });
   tools.reject(rejected);
-  const revised = JSON.parse(
+  const revised = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       proposalId: replaced,
       label: "修正",
       edits: [{ type: "setSlideProps", slideId: "s", props: { notes: "注" } }],
-    }).content,
+    }),
   ).proposalId;
   expect(tools.accept(accepted).ok).toBe(true);
 
-  const read = (id: string) => error(tools.execute("read_deck", { proposalId: id }).content);
+  const read = (id: string) => toolError<{ proposal: { status: string } }>(tools.execute("read_deck", { proposalId: id }));
   // 承認済みの提案は、承認した直後の文書として読める（承認とAIの確認が前後しても使える）。
-  expect(JSON.parse(tools.execute("read_deck", { proposalId: accepted }).content)).toMatchObject({
+  expect(toolValue(tools.execute("read_deck", { proposalId: accepted }))).toMatchObject({
     proposalId: accepted,
     status: "accepted",
   });
@@ -67,7 +66,7 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
     label: "追加",
     edits: [{ type: "setSlideProps", slideId: "s", props: { notes: "注" } }],
   });
-  expect(error(partial.content).code).toBe("proposal-accepted");
+  expect(toolError(partial).code).toBe("proposal-accepted");
   const again = tools.accept(accepted);
   expect(again.ok).toBe(false);
   expect(!again.ok && again.errors[0]!.code).toBe("proposal-accepted");
@@ -93,7 +92,7 @@ function proposeNotes(tools: ReturnType<typeof createDeckTools>, baseVersion: nu
     ...(proposalId ? { proposalId } : {}),
   });
   expect(result.isError, result.content).toBe(false);
-  return JSON.parse(result.content).proposalId;
+  return toolValue(result).proposalId;
 }
 const notes = (editor: Editor, index: number) => editor.deck.slides[index]!.notes ?? "";
 
@@ -120,7 +119,7 @@ it("records the version and document of the accept itself when a listener edits 
   expect(editor.version).toBe(2);
   expect(notes(editor, 1)).toBe("later");
   expect(tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
-  const read = JSON.parse(tools.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }).content);
+  const read = toolValue(tools.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }));
   // The read starts with the version and the state of the proposal, as inspect_slide and render_slide do.
   expect(Object.entries(read).slice(0, 5)).toEqual(
     Object.entries({ version: 2, proposalId: id, status: "accepted", acceptedVersion: 1, nextBaseVersion: 2 }),
@@ -135,7 +134,7 @@ it("reports a proposal as accepted to the listeners of its accept", () => {
   const seen: unknown[] = [];
   editor.subscribe(() => {
     seen.push(tools.proposalStatus(id));
-    const read = JSON.parse(tools.execute("read_deck", { proposalId: id, slideId: "A", includeModel: true }).content);
+    const read = toolValue(tools.execute("read_deck", { proposalId: id, slideId: "A", includeModel: true }));
     seen.push([read.status, read.acceptedVersion, read.slide.notes]);
   });
   tools.accept(id);
@@ -188,7 +187,7 @@ it("records a proposal that a host accepts through beginAccept", () => {
     label: "Revise",
     edits: [{ type: "addSlide", id: "C" }],
   });
-  expect(JSON.parse(revision.content).code).toBe("proposal-busy");
+  expect(toolError(revision).code).toBe("proposal-busy");
   // Until the commit, the proposal is pending: the document does not have it yet.
   expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 0 });
   expect(acceptance.commit(tools.proposal(id))).toEqual({ ok: true });
@@ -248,9 +247,9 @@ it("概要に未承認提案の状態を返し、載せ直せる提案は最新�
   const { editor, tools } = setup();
   const id = propose(tools, 0, "提案");
   editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "利用者" } }], origin: "user" });
-  const outline = JSON.parse(tools.execute("read_deck", {}).content);
+  const outline = toolValue(tools.execute("read_deck", {}));
   expect(outline.proposals).toEqual([{ id, label: "提案", status: "pending", version: editor.version }]);
-  const view = JSON.parse(tools.execute("read_deck", { includeModel: true, proposalId: id, slideId: "s" }).content);
+  const view = toolValue(tools.execute("read_deck", { includeModel: true, proposalId: id, slideId: "s" }));
   expect(view.slide.notes).toBe("利用者");
 });
 
@@ -259,7 +258,7 @@ it("LLM向けの読み取りと入力：既定のptの要約・置き換え先�
   const tools = createDeckTools(editor);
   const propose = (edits: unknown[], proposalId?: string) =>
     tools.execute("propose_edits", { baseVersion: editor.version, label: "編集", edits, ...(proposalId ? { proposalId } : {}) });
-  const created = JSON.parse(
+  const created = toolValue(
     propose([
       { type: "addSlide", id: "s" },
       {
@@ -274,33 +273,33 @@ it("LLM向けの読み取りと入力：既定のptの要約・置き換え先�
         fontSize: 14,
       },
       { type: "addContent", slideId: "s", content: { type: "text", id: "body", x: 0, y: 200, width: 300, height: 40, text: "本文" } },
-    ]).content,
+    ]),
   );
   expect(tools.accept(created.proposalId).ok).toBe(true);
   // スライドの読み取りは既定でptの要約と表のセルを返し、正本はincludeModelのときだけ返す。
-  const compact = JSON.parse(tools.execute("read_deck", { slideId: "s" }).content);
+  const compact = toolValue(tools.execute("read_deck", { slideId: "s" }));
   expect(compact.slide).toBeUndefined();
   // 全セルで揃った書式は表のcellStyleに一度だけ返し、各セルには本文と異なる値だけを返す。
   expect(compact.pt.slides[0].elements[0].cellStyle).toMatchObject({ fontSize: 14 });
   expect(compact.pt.slides[0].elements[0].cells[3]).toEqual({ cellId: "t.r1c1", row: 1, column: 1, text: "d" });
-  const full = JSON.parse(tools.execute("read_deck", { slideId: "s", includeModel: true }).content);
+  const full = toolValue(tools.execute("read_deck", { slideId: "s", includeModel: true }));
   expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length / 2);
   // 低水準の書式の色の略記と、要素からスライドが決まる操作のslideIdを受け付ける。
-  const first = JSON.parse(propose([{ type: "setTextStyle", target: { elementId: "body" }, style: { color: "#ff0000" } }]).content);
+  const first = toolValue(propose([{ type: "setTextStyle", target: { elementId: "body" }, style: { color: "#ff0000" } }]));
   expect(first.proposalId).toBeDefined();
-  const slide = JSON.parse(propose([{ type: "updateContent", slideId: "x", elementId: "body", text: "新" }]).content);
+  const slide = toolError(propose([{ type: "updateContent", slideId: "x", elementId: "body", text: "新" }]));
   expect(slide.diagnostics[0].message).toContain("belongs to slide s, rather than x");
   // 部分修正で置き換わった提案の読み取りは置き換え先を読み、承認には古いIDを使わせない。
-  const second = JSON.parse(propose([{ type: "updateContent", slideId: "s", elementId: "body", text: "二" }], first.proposalId).content);
+  const second = toolValue(propose([{ type: "updateContent", slideId: "s", elementId: "body", text: "二" }], first.proposalId));
   expect(tools.latestProposal(first.proposalId)).toBe(second.proposalId);
-  expect(JSON.parse(tools.execute("read_deck", { proposalId: first.proposalId, slideId: "s" }).content)).toMatchObject({
+  expect(toolValue(tools.execute("read_deck", { proposalId: first.proposalId, slideId: "s" }))).toMatchObject({
     proposalId: second.proposalId,
     followedFrom: first.proposalId,
   });
   expect(tools.accept(first.proposalId).ok).toBe(false);
   // 部分修正で作成済みの操作を再送したときは、元の提案に続けて適用することを知らせる。
-  const added = JSON.parse(propose([{ type: "duplicateSlide", slideId: "s", id: "copy" }]).content);
-  const resent = JSON.parse(propose([{ type: "duplicateSlide", slideId: "s", id: "copy" }], added.proposalId).content);
+  const added = toolValue(propose([{ type: "duplicateSlide", slideId: "s", id: "copy" }]));
+  const resent = toolError(propose([{ type: "duplicateSlide", slideId: "s", id: "copy" }], added.proposalId));
   expect(resent.error).toContain("omit operations already included");
 });
 
@@ -312,7 +311,7 @@ it("propose_editsの広告はよく使う小さな操作の型だけを載せ、
       edits: { items: { anyOf: { properties: { type: { const?: string; enum?: string[] } } }[] } };
     }
   ).edits.items.anyOf;
-  const listed = JSON.parse(createDeckTools(new Editor(createEmptyDeck())).execute("get_edit_schema", {}).content).edits.map(
+  const listed = toolValue(createDeckTools(new Editor(createEmptyDeck())).execute("get_edit_schema", {})).edits.map(
     (e: { type: string }) => e.type,
   );
   const inline = variants.slice(0, -1).map((v) => v.properties.type.const as string);
@@ -328,7 +327,7 @@ it("接続は辺を位置関係から選び、辺・カギ線・線端・書式�
     slideId: "s",
     content: { type: "shape", id, geometry: "rect", x, y, width: 100, height: 50 },
   });
-  const proposed = JSON.parse(
+  const proposed = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "図",
@@ -350,7 +349,7 @@ it("接続は辺を位置関係から選び、辺・カギ線・線端・書式�
         },
         { type: "addConnector", id: "fixed", startId: "left", endId: "right", startSide: "top", endSide: "bottom" },
       ],
-    }).content,
+    }),
   );
   const deck = tools.pending().find((p) => p.id === proposed.proposalId)!.proposal.preview!;
   /** The parts of a connector or of its label that the test reads. */
@@ -398,7 +397,7 @@ it("SVGの内容はホストの登録で原本と代替画像を持つ画像に�
         { type: "addContent", slideId: "s", content: { type: "svg", id: "icon", x: 0, y: 0, width: 96, svg: markup } },
       ],
     });
-  const ok = JSON.parse(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12"><rect width="24" height="12"/></svg>').content);
+  const ok = toolValue(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12"><rect width="24" height="12"/></svg>'));
   const deck = tools.pending().find((p) => p.id === ok.proposalId)!.proposal.preview!;
   expect(deck.assets.map((a) => a.id)).toEqual(["icon.svg", "icon.png"]);
   expect(deck.slides[0]!.elements[0]).toMatchObject({
@@ -427,18 +426,19 @@ it("SVGの内容はホストの登録で原本と代替画像を持つ画像に�
       },
     ],
   });
-  expect(JSON.parse(unsupported.content).error).toContain("cannot create SVG");
+  expect(toolError(unsupported).error).toContain("cannot create SVG");
 });
 
 it("レイアウトからスライドを作るときに入力枠を種類で埋め、足りない入力枠はある種類を示して拒否する", () => {
   const editor = new Editor(createEmptyDeck());
   const tools = createDeckTools(editor);
-  const proposeSlides = (edits: unknown[]) =>
-    JSON.parse(tools.execute("propose_edits", { baseVersion: 0, label: "作成", edits }).content) as { proposalId?: string; error?: string };
-  const ok = proposeSlides([
-    { type: "addStandardMaster", id: "b" },
-    { type: "addSlide", id: "a", masterLayoutId: "b.layout1", placeholders: { title: "会社概要", body: "沿革\n拠点" } },
-  ]);
+  const proposeSlides = (edits: unknown[]) => tools.execute("propose_edits", { baseVersion: 0, label: "作成", edits });
+  const ok = toolValue<{ proposalId: string }>(
+    proposeSlides([
+      { type: "addStandardMaster", id: "b" },
+      { type: "addSlide", id: "a", masterLayoutId: "b.layout1", placeholders: { title: "会社概要", body: "沿革\n拠点" } },
+    ]),
+  );
   const preview = tools.pending().find((p) => p.id === ok.proposalId)!.proposal.preview;
   const texts = preview!.slides[0]!.elements.map((e) => [
     e.placeholder?.kind,
@@ -448,17 +448,19 @@ it("レイアウトからスライドを作るときに入力枠を種類で埋�
     ["title", ["会社概要"]],
     ["body", ["沿革", "拠点"]],
   ]);
-  const missing = proposeSlides([
-    { type: "addStandardMaster", id: "b" },
-    { type: "addSlide", id: "c", masterLayoutId: "b.layout5", placeholders: { body: "x" } },
-  ]);
+  const missing = toolError(
+    proposeSlides([
+      { type: "addStandardMaster", id: "b" },
+      { type: "addSlide", id: "c", masterLayoutId: "b.layout5", placeholders: { body: "x" } },
+    ]),
+  );
   expect(missing.error).toContain("Available kinds: title");
 });
 
 it("標準マスターの作成時に配色・フォント・背景・入力枠の書式を決め、レイアウトから作ったスライドが継承する", () => {
   const editor = new Editor(createEmptyDeck());
   const tools = createDeckTools(editor);
-  const result = JSON.parse(
+  const result = toolValue<{ proposalId: string }>(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "ブランド",
@@ -474,8 +476,8 @@ it("標準マスターの作成時に配色・フォント・背景・入力枠�
         },
         { type: "addSlide", id: "a", masterLayoutId: "brand.layout1", placeholders: { title: "会社概要" } },
       ],
-    }).content,
-  ) as { proposalId: string };
+    }),
+  );
   expect(tools.accept(result.proposalId).ok).toBe(true);
   const master = editor.deck.masters!.find((m) => m.id === "brand")!;
   expect(master.theme?.colors.accent1).toBe("1F3864");
@@ -485,14 +487,14 @@ it("標準マスターの作成時に配色・フォント・背景・入力枠�
   const run = JSON.stringify(title);
   expect(run).toContain('"size":3600');
   expect(run).toContain('"accent1"');
-  const read = JSON.parse(tools.execute("read_deck", { slideId: "a" }).content);
+  const read = toolValue(tools.execute("read_deck", { slideId: "a" }));
   expect(JSON.stringify(read)).toContain("会社概要");
 });
 
 it("図形の内容に文字を持たせると、中央揃えで塗りの濃さに合う文字色になる", () => {
   const editor = new Editor(createEmptyDeck());
   const tools = createDeckTools(editor);
-  const result = JSON.parse(
+  const result = toolValue<{ proposalId: string }>(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "図形",
@@ -520,8 +522,8 @@ it("図形の内容に文字を持たせると、中央揃えで塗りの濃さ�
           },
         },
       ],
-    }).content,
-  ) as { proposalId: string };
+    }),
+  );
   expect(tools.accept(result.proposalId).ok).toBe(true);
   const shapes = editor.deck.slides[0]!.elements.filter((e) => e.type === "shape");
   const look = (id: string) => {
@@ -550,20 +552,20 @@ it("図形の内容に文字を持たせると、中央揃えで塗りの濃さ�
 it("承認後も提案IDで、その提案を承認した直後の文書を読める。その後の変更や置き換え元のIDでも同じ内容を返す", () => {
   const { editor, tools } = setup();
   const first = propose(tools, 0, "初案");
-  const revised = JSON.parse(
+  const revised = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       proposalId: first,
       label: "修正",
       edits: [{ type: "setPlainText", elementId: "body", text: "修正案" }],
-    }).content,
+    }),
   ).proposalId as string;
   expect(tools.accept(revised).ok).toBe(true);
   const acceptedVersion = editor.version;
   // ユーザーがその後に別の変更を承認しても、承認した提案の状態を確かめられる。
   expect(tools.accept(propose(tools, editor.version, "ユーザーの変更")).ok).toBe(true);
   for (const id of [revised, first]) {
-    const read = JSON.parse(tools.execute("read_deck", { slideId: "s", proposalId: id }).content);
+    const read = toolValue(tools.execute("read_deck", { slideId: "s", proposalId: id }));
     expect(read).toMatchObject({ proposalId: revised, status: "accepted", acceptedVersion, version: editor.version });
     expect(JSON.stringify(read)).toContain("修正案");
     expect(JSON.stringify(read)).not.toContain("ユーザーの変更");
@@ -577,12 +579,12 @@ it("承認後も提案IDで、その提案を承認した直後の文書を読�
     followedFrom: first,
   });
   // 承認した版をもとに、続けて提案できる。
-  const next = JSON.parse(
+  const next = toolValue(
     tools.execute("propose_edits", {
       baseVersion: acceptedVersion,
       label: "続き",
       edits: [{ type: "setSlideProps", slideId: "s", props: { notes: "続き" } }],
-    }).content,
+    }),
   );
   expect(next.error).toBeUndefined();
 });
@@ -592,7 +594,7 @@ it("承認済みの提案を読むと続きの提案に使う版を示し、古�
   const tools = createDeckTools(editor);
   // 実際の会話と同じく、最初に読んだ版をもとに提案する。
   tools.execute("read_deck", {});
-  const first = JSON.parse(
+  const first = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "見出し",
@@ -600,19 +602,19 @@ it("承認済みの提案を読むと続きの提案に使う版を示し、古�
         { type: "addSlide", id: "s" },
         { type: "addTextBox", slideId: "s", id: "heading", rect: { x: 0, y: 0, width: 300, height: 40 }, text: "見出し" },
       ],
-    }).content,
+    }),
   ).proposalId as string;
   expect(tools.accept(first).ok).toBe(true);
-  expect(JSON.parse(tools.execute("read_deck", { slideId: "s", proposalId: first }).content)).toMatchObject({
+  expect(toolValue(tools.execute("read_deck", { slideId: "s", proposalId: first }))).toMatchObject({
     status: "accepted",
     nextBaseVersion: editor.version,
   });
-  const stale = JSON.parse(
+  const stale = toolError(
     tools.execute("propose_edits", {
       baseVersion: 0,
       label: "太字",
       edits: [{ type: "setTextStyle", target: { elementId: "heading" }, style: { bold: true } }],
-    }).content,
+    }),
   );
   expect(stale.latestVersion).toBe(editor.version);
   expect(stale.error).toContain(`baseVersion ${editor.version}`);
@@ -632,22 +634,20 @@ it("SVGの内容は、ホストの安全化と同じ要素の一覧で先に検�
     prepareSvg: (_, id) => ({ vector: asset(`${id}.svg`, "image/svg+xml"), raster: asset(`${id}.png`, "image/png") }),
   });
   const propose = (svg: string) =>
-    JSON.parse(
-      tools.execute("propose_edits", {
-        baseVersion: 0,
-        label: "アイコン",
-        edits: [
-          { type: "addSlide", id: "s" },
-          { type: "addContent", slideId: "s", content: { type: "svg", id: "icon", svg, x: 0, y: 0, width: 48, height: 48 } },
-        ],
-      }).content,
-    ) as { proposalId?: string; error?: string };
+    tools.execute("propose_edits", {
+      baseVersion: 0,
+      label: "アイコン",
+      edits: [
+        { type: "addSlide", id: "s" },
+        { type: "addContent", slideId: "s", content: { type: "svg", id: "icon", svg, x: 0, y: 0, width: 48, height: 48 } },
+      ],
+    });
   const gradient =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0" stop-color="#1F3864"/></linearGradient></defs><circle cx="12" cy="12" r="10" fill="url(#g)"/></svg>';
-  expect(propose(gradient).proposalId).toBeDefined();
+  expect(toolValue(propose(gradient)).proposalId).toBeDefined();
   const shadow =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><filter id="f"><feGaussianBlur stdDeviation="2"/></filter><circle cx="12" cy="12" r="10" filter="url(#f)"/></svg>';
-  const error = propose(shadow).error!;
+  const error = toolError(propose(shadow)).error;
   expect(error).toContain("Unsupported SVG elements: filter, feGaussianBlur");
   expect(error).toContain(SVG_ELEMENTS.join(", "));
   // LLM向けの説明にも同じ一覧を載せる。
@@ -663,13 +663,13 @@ it("ホストが渡した採番で提案IDを振り、部分修正の置き換�
   const tools = createDeckTools(new Editor(deck), { proposalId: () => ids.shift()! });
   const first = propose(tools, 0, "最初");
   expect(first).toBe("doc-a:1");
-  const revised = JSON.parse(
+  const revised = toolValue(
     tools.execute("propose_edits", {
       baseVersion: 0,
       proposalId: first,
       label: "修正",
       edits: [{ type: "setPlainText", elementId: "body", text: "修正" }],
-    }).content,
+    }),
   ).proposalId;
   expect(revised).toBe("doc-a:2");
   expect(tools.latestProposal(first)).toBe("doc-a:2");

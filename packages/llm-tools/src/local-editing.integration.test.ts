@@ -1,5 +1,6 @@
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 function setup() {
@@ -11,7 +12,7 @@ function setup() {
   const apply = (...edits: unknown[]) => {
     const result = propose(edits);
     expect(result.isError, result.content).toBe(false);
-    expect(tools.accept(JSON.parse(result.content).proposalId).ok).toBe(true);
+    expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   };
   return { editor, tools, propose, apply };
 }

@@ -8,6 +8,7 @@ import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { TOOL_ERRORS } from "./error-codes.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
 import { DocumentSession } from "./session.ts";
@@ -441,11 +442,11 @@ function nonEnglishDescriptions(value: unknown): string[] {
 
 describe("public MCP documentation", () => {
   const { call } = setup();
-  const catalog = JSON.parse(reference.execute("get_edit_schema", {}).content) as {
+  const catalog = toolValue<{
     edits: { type: string }[];
     creatable: { extension: string }[];
     commands: { arguments: { command: string } }[];
-  };
+  }>(reference.execute("get_edit_schema", {}));
   it("uses English for tool and catalog descriptions", () => {
     expect(nonEnglishDescriptions(hostToolDefinitions(reference))).toEqual([]);
     expect(nonEnglishDescriptions(catalog)).toEqual([]);
