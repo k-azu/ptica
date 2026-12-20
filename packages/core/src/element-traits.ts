@@ -3,7 +3,7 @@
 
 import type { CustomElement, Deck, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
-import { isSnapshot } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 
 /** 要素と、グループの中の要素のID。文書順（親が先）。表の行・列・セルは含めない。 */
 export function elementIds(element: SlideElement): string[] {
@@ -41,18 +41,15 @@ export function ownedIds(element: SlideElement): string[] {
   return out;
 }
 
-/** Remembered for each frozen surface, so that adding or deleting a slide does not walk every other slide. */
-const surfaceIdSets = new WeakMap<object, ReadonlySet<string>>();
-
-/** The IDs of a master, layout or slide and of everything its elements hold (ownedIds). */
-export function surfaceIds(surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> {
-  const cached = surfaceIdSets.get(surface);
-  if (cached) return cached;
+/**
+ * The IDs of a master, layout or slide and of everything its elements hold (ownedIds). Remembered for each frozen
+ * surface, so that adding or deleting a slide does not walk every other slide.
+ */
+export const surfaceIds = memoizeOnSnapshot((surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> => {
   const ids = new Set<string>([surface.id]);
   for (const el of surface.elements) for (const id of ownedIds(el)) ids.add(id);
-  if (isSnapshot(surface)) surfaceIdSets.set(surface, ids);
   return ids;
-}
+});
 
 /**
  * The IDs that must be unique across the document: those of the sections and assets, and surfaceIds of every master,
@@ -285,12 +282,12 @@ export function supportsFlowLayout(element: SlideElement): boolean {
 
 type Surface = Deck["slides"][number] | NonNullable<Deck["masters"]>[number] | NonNullable<Deck["masterLayouts"]>[number];
 
-/** 凍結済みの面（スライド・原本）の独自要素。編集のたびに全スライドを辿らないよう、面ごとに覚える。 */
+/**
+ * The custom elements and bound groups of a slide, master or layout. Remembered for each frozen one, so that an edit does
+ * not walk every slide.
+ */
 type SurfaceExtensions = { elements: CustomElement[]; groups: Extract<SlideElement, { type: "group" }>[] };
-const surfaceExtensions = new WeakMap<Surface, SurfaceExtensions>();
-function extensionsOf(surface: Surface): SurfaceExtensions {
-  const cached = surfaceExtensions.get(surface);
-  if (cached) return cached;
+const extensionsOf = memoizeOnSnapshot((surface: Surface): SurfaceExtensions => {
   const result: SurfaceExtensions = { elements: [], groups: [] };
   const visit = (elements: SlideElement[]) => {
     for (const el of elements) {
@@ -302,9 +299,8 @@ function extensionsOf(surface: Surface): SurfaceExtensions {
     }
   };
   visit(surface.elements);
-  if (isSnapshot(surface)) surfaceExtensions.set(surface, result);
   return result;
-}
+});
 
 export function customElements(deck: Deck): CustomElement[] {
   return [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap((surface) => extensionsOf(surface).elements);

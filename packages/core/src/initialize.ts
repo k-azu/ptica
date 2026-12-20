@@ -17,21 +17,6 @@ const checkedByModel = new WeakMap<ModelValidation, WeakSet<object>>();
  */
 const checkedData = new WeakSet<object>();
 
-/**
- * Whether every object in the value is frozen. A host can freeze only the outside of a value, so the check of a frozen
- * element does not show it. Checked once for each value that is remembered.
- */
-function frozenThroughout(value: object): boolean {
-  const pending: unknown[] = [value];
-  while (pending.length) {
-    const next = pending.pop();
-    if (typeof next !== "object" || next === null) continue;
-    if (!Object.isFrozen(next)) return false;
-    pending.push(...Object.values(next));
-  }
-  return true;
-}
-
 function checkCustom(element: object, checks: ModelValidation["checks"]): boolean {
   if (!checks.customHeader) return checks.custom!(element);
   if (!checks.customHeader(element)) return false;
@@ -39,7 +24,7 @@ function checkCustom(element: object, checks: ModelValidation["checks"]): boolea
   const stored = typeof data === "object" && data !== null;
   if (stored && checkedData.has(data)) return true;
   if (!isJsonValue(data)) return false;
-  if (stored && frozenThroughout(data)) checkedData.add(data);
+  if (stored && isSnapshot(data)) checkedData.add(data);
   return true;
 }
 

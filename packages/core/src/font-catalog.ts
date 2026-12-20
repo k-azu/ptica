@@ -3,7 +3,7 @@
 
 import type { Deck, Theme } from "./drawing-view.ts";
 import { fontFamilyNames } from "./font-names.ts";
-import { isSnapshot } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
 /** 標準で入っている環境。office は Windows・macOS とも Office に付属する（クラウドフォントを含む）。 */
@@ -116,13 +116,11 @@ export function extendFontCatalog(
 
 type Path = (string | number)[];
 
-/** Fonts named in a frozen slide, master or layout, with paths from it. Unchanged parts of a new version reuse them. */
-const partFonts = new WeakMap<object, Map<string, Path>>();
-
-/** The fonts named in a slide, master or layout, with the first place of each, relative to it. */
-function fontsIn(part: object): Map<string, Path> {
-  const cached = partFonts.get(part);
-  if (cached) return cached;
+/**
+ * The fonts named in a slide, master or layout, with the first place of each, relative to it. Remembered for each frozen
+ * part, so that the unchanged parts of a new version reuse them.
+ */
+const fontsIn = memoizeOnSnapshot((part: object): Map<string, Path> => {
   const found = new Map<string, Path>();
   // Only font references (FontRef) have kind "name". Values of the host (metadata and the data of custom elements) are
   // not formatting of the document, so they are skipped.
@@ -150,9 +148,8 @@ function fontsIn(part: object): Map<string, Path> {
     }
   };
   walk(part, []);
-  if (isSnapshot(part)) partFonts.set(part, found);
   return found;
-}
+});
 
 /**
  * The fonts that the document names, with the first place of each, including the fonts of its themes. The fonts of
