@@ -19,7 +19,7 @@ import {
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
 import { CONNECTOR_NS, isElbowPreset, presetAdjustments, presetDimensions } from "../connector-preset.ts";
 import type { ImportCode } from "./diagnostics.ts";
-import { a, child, nodes } from "./helpers.ts";
+import { a, child, integerOf, nodes } from "./helpers.ts";
 import { NS, type XmlNode } from "./xml.ts";
 
 export interface ConnectorLink {
@@ -193,8 +193,8 @@ export function restoreConnectorRoutes(
   for (let i = 0; i < elements.length; i++) {
     const marker = links.get(elements[i]!.id)?.marker?.attributes;
     if (!marker?.chain || marker.index !== "0") continue;
-    const count = Number(marker.count);
-    if (!Number.isInteger(count) || count < 2 || count > 32 || i + 2 * count - 1 > elements.length) continue;
+    const count = integerOf(marker.count);
+    if (count === undefined || count < 2 || count > 32 || i + 2 * count - 1 > elements.length) continue;
     const pieces: ShapeElement[] = [];
     const joints: string[] = [];
     for (let j = 0; j < count; j++) {
