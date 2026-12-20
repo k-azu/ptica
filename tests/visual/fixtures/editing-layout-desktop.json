@@ -1,7 +1,13 @@
 {
   "source": "PowerPoint desktop through tests/visual/editing-office.ps1: the lines and row heights of the PPTX that tests/visual/editing-deck.ts exports for Windows fonts, before and after its edits",
   "command": "pnpm browser-check editing-layout-check --update-baseline",
-  "recorded": "Added in 132fd55 (2026-11-28) without the PowerPoint build, the PPTX digests or the commit it was measured at. Run the command on Windows with PowerPoint to measure it again and record them.",
+  "recorded": "Measured on 2026-12-20",
+  "powerpoint": "16.0 build 10417, Microsoft Windows NT 10.0.26100.0",
+  "commit": "c48fafbe600c5b689d0e655d7101a67224077ced",
+  "pptxSha256": {
+    "before": "e7b5f707c5630ef04ae3e25a0ed7e9285c0f96b1879caeb41fdf4e503084be23",
+    "after": "b52dd32a7b83faac5173b1d27354f4578caf37548b5dbc89631afdafa5527347"
+  },
   "before": {
     "lines": {
       "body": ["資料の作成を進めます。Q2のレ", "ビューは6月に実施します。"],
