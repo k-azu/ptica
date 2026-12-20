@@ -10,10 +10,10 @@ import {
   setDefaultMasterLayout,
 } from "@ptica/core";
 import { importMasters } from "@ptica/core/engine";
+import * as office from "@ptica/extension-office/model";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { tableDeck } from "../../ooxml/examples/table-deck.ts";
 import { DEFAULT_MAX_DOCUMENT_BYTES, loadDocument, saveDocument } from "./index.ts";
 
 const deck = createEmptyDeck();
@@ -47,9 +47,41 @@ describe("文書ファイル", () => {
     expect(restored.deck.slides[0]!.masterLayoutId).toBe(id);
     expect(restored.deck.slides[0]!.elements).toHaveLength(3);
   });
-  it("結合表の構造・文字・書式を保存して復元する", () => {
-    const source = officeSdk.storeDocument(tableDeck());
-    expect(loadDocument(saveDocument(source, {})).deck).toEqual(source);
+  it("saves and restores the structure, text and formatting of merged tables", () => {
+    const source = office.createEmptyDeck();
+    for (const id of ["merged", "split"])
+      source.slides.push(office.createSlide(`slide-${id}`, [office.createTable(id, office.createFrame(0, 0, 4572000, 2286000), 4, 4)]));
+    const editor = new office.Editor(source);
+    const apply = (operations: office.Operation[]) => expect(editor.transact({ operations }).ok).toBe(true);
+    const cells = (id: string) =>
+      (editor.deck.slides.find((slide) => slide.id === `slide-${id}`)!.elements[0] as office.TableElement).cells;
+    // One table keeps a merged cell. The other is merged, changed and split again, which leaves new rows and cells.
+    for (const id of ["merged", "split"]) {
+      apply(office.mergeTableCells(editor.deck, id, { row: 0, column: 0, rowSpan: 2, columnSpan: 2 }));
+      if (id === "split") {
+        apply(office.changeTableAxis(editor.deck, id, "row", 1, "insert"));
+        apply(office.changeTableAxis(editor.deck, id, "column", 0, "delete"));
+        apply(office.splitTableCell(editor.deck, id, cells(id)[0]!.id));
+      }
+      for (const cell of cells(id)) apply(office.setPlainText(editor.deck, id, `Row ${cell.row + 1}, column ${cell.column + 1}`, cell.id));
+      const { id: cellId, text } = cells(id)[0]!;
+      const paragraphs = text.paragraphs.map((paragraph) => ({
+        ...paragraph,
+        align: "center" as const,
+        inlines: paragraph.inlines.map((inline) =>
+          inline.type === "text" ? { ...inline, style: { ...inline.style, bold: true } } : inline,
+        ),
+      }));
+      apply(
+        office.setTableCellProps(editor.deck, id, cellId, {
+          fill: { kind: "solid", color: { kind: "rgb", value: "D9EAF7" } },
+          text: { ...text, anchor: "middle", paragraphs },
+        }),
+      );
+    }
+    expect(cells("merged")[0]).toMatchObject({ rowSpan: 2, columnSpan: 2 });
+    const stored = officeSdk.storeDocument(editor.deck);
+    expect(loadDocument(saveDocument(stored, {})).deck).toEqual(stored);
   });
   it("v1文書をv2へ変換して画像も復元する", () => {
     const parts = unzipSync(saveDocument(deck, images));
