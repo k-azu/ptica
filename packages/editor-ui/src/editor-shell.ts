@@ -1,3 +1,5 @@
+import { strokeIcon } from "./icon-controls.ts";
+
 const paths = {
   menu: "M4 6h16M4 12h16M4 18h16",
   slides: "M4 3h16v18H4zM8 7h8M8 12h8M8 17h5",
@@ -23,23 +25,7 @@ const paths = {
 } as const;
 export type IconName = keyof typeof paths;
 export function icon(doc: Document, name: IconName): SVGSVGElement {
-  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [key, value] of Object.entries({
-    viewBox: "0 0 24 24",
-    width: "18",
-    height: "18",
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": "1.7",
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-    "aria-hidden": "true",
-  }))
-    svg.setAttribute(key, value);
-  const path = doc.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name]);
-  svg.append(path);
-  return svg;
+  return strokeIcon(doc, paths[name], 18);
 }
 export function decorateButton(button: HTMLButtonElement, name: IconName, label?: string): void {
   const full = button.textContent ?? "";

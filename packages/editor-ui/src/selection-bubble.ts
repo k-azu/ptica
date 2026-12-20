@@ -29,6 +29,7 @@ import {
 import { decoratePropertyControls } from "./property-controls.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { lineFields } from "./shape-properties.ts";
+import { OPAQUE } from "./units.ts";
 
 export interface SelectionBubbleContext {
   element: SlideElement;
@@ -125,7 +126,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     const paint = () => {
       painted.setAttribute("fill", ring ? "none" : input.value);
       painted.setAttribute("stroke", ring ? input.value : "var(--pg-bubble-swatch-border)");
-      painted.setAttribute("opacity", String(Number(input.dataset.colorAlpha ?? 100000) / 100000));
+      painted.setAttribute("opacity", String(Number(input.dataset.colorAlpha ?? OPAQUE) / OPAQUE));
       input.title = input.dataset.empty === "true" ? `${label}（${none}）` : label;
     };
     for (const event of ["input", "change", COLOR_DISPLAY_EVENT]) input.addEventListener(event, paint);
@@ -284,7 +285,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     enableColorAlpha(input, text.style.color);
     const paint = () => {
       bar.style.background = input.value;
-      bar.style.opacity = String(Number(input.dataset.colorAlpha) / 100000);
+      bar.style.opacity = String(Number(input.dataset.colorAlpha) / OPAQUE);
     };
     paint();
     input.addEventListener("input", paint);

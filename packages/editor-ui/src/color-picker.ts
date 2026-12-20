@@ -2,9 +2,9 @@ import { type Color, type PaintEdit, resolveColor, type Theme, themePalette } fr
 import { applyColorEdit, withColorAlpha } from "@ptica/core/engine";
 
 import { PropertyEditSession } from "./property-edit.ts";
+import { OPAQUE } from "./units.ts";
 
 const selected = new WeakMap<HTMLInputElement, Color>();
-const OPAQUE = 100000;
 /** 色見本の表示を更新させるイベント。文書の変更には使わない。 */
 export const COLOR_DISPLAY_EVENT = "ptica-color-display";
 const storageKey = "ptica.recent-colors";

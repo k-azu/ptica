@@ -1,6 +1,7 @@
 import type { FontChoiceOptions } from "@ptica/canvas";
 import {
   type Bullet,
+  EMU_PER_POINT,
   type ImageAsset,
   type Paragraph,
   points,
@@ -179,8 +180,8 @@ export function bulletProperties(
   if (importImage) fields.button("画像を箇条書きに使う…", importImage);
   // 段落の間隔・インデント・タブは、同じ節の別の詳細にまとめる（記号と本文の位置は箇条書きと一緒に調整するため）。
   const paragraphs = new PropertyFields(detailsBlock(fields.parent, "段落の間隔・インデント・タブ", "paragraphDetails"));
-  numeric("marginLeft", "本文位置 (pt)", p.marginLeft / 12700, 0, 4032, "any", paragraphs);
-  numeric("marker", "記号・1行目の位置 (pt)", (p.marginLeft + p.indent) / 12700, -12096, 16128, "any", paragraphs);
+  numeric("marginLeft", "本文位置 (pt)", p.marginLeft / EMU_PER_POINT, 0, 4032, "any", paragraphs);
+  numeric("marker", "記号・1行目の位置 (pt)", (p.marginLeft + p.indent) / EMU_PER_POINT, -12096, 16128, "any", paragraphs);
   for (const [key, label] of [
     ["spaceBefore", "段落前"],
     ["spaceAfter", "段落後"],
@@ -300,12 +301,12 @@ export function bulletProperties(
     dirty.clear();
   });
   const tabs = new PropertyFields(paragraphs.parent.parentElement!, "タブ位置");
-  const step = tabs.input("step", "既定のタブ間隔 (pt)", (p.defaultTabSize ?? points(36)) / 12700, "number");
+  const step = tabs.input("step", "既定のタブ間隔 (pt)", (p.defaultTabSize ?? points(36)) / EMU_PER_POINT, "number");
   step.min = "0.1";
   step.max = "4032";
   step.required = true;
   for (const [i, tab] of (p.tabs ?? []).entries()) {
-    const pos = tabs.input(`pos${i}`, `タブ${i + 1}の位置 (pt)`, tab.position / 12700, "number");
+    const pos = tabs.input(`pos${i}`, `タブ${i + 1}の位置 (pt)`, tab.position / EMU_PER_POINT, "number");
     pos.min = "0";
     pos.max = "4032";
     pos.required = true;

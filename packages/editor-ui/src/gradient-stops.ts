@@ -1,4 +1,5 @@
 import { type Color, type Fill, resolveColor, sameJson, type Theme } from "@ptica/core/engine";
+import { OPAQUE } from "./units.ts";
 
 export type GradientStop = Extract<Fill, { kind: "gradient" }>["stops"][number];
 /** 移動・追加の後の分岐点と、対象の分岐点の新しい番号。 */
@@ -7,7 +8,6 @@ export interface StopEdit {
   index: number;
 }
 
-const OPAQUE = 100000;
 const channels = (color: Color, theme: Theme): number[] => {
   const hex = resolveColor(color, theme);
   return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));

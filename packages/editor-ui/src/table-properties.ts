@@ -8,6 +8,7 @@ import {
   type Color,
   changeTableAxis,
   distributeTableAxis,
+  EMU_PER_POINT,
   type Fill,
   fitTableRows,
   locateElement,
@@ -35,6 +36,7 @@ import { propertyNumber } from "./property-controls.ts";
 import { PropertyFields } from "./property-fields.ts";
 import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import { LINE_DASHES } from "./shape-properties.ts";
+import { EMU_PER_CM } from "./units.ts";
 
 /** Style tab: the table preset, and the fill and borders of the selected cells, or of every cell when none are selected. */
 export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, pen: TableBorderPen): void {
@@ -107,7 +109,7 @@ const TABLE_BORDER_BUTTONS: readonly { target: TableBorderTarget | "none"; icon:
 ];
 
 type TableLine = Extract<TableBorder, { kind: "solid" }>;
-const DEFAULT_LINE: TableLine = { kind: "solid", color: { kind: "rgb", value: "000000" }, width: 12700, dash: "solid" };
+const DEFAULT_LINE: TableLine = { kind: "solid", color: { kind: "rgb", value: "000000" }, width: EMU_PER_POINT, dash: "solid" };
 
 /**
  * The line that the border buttons draw, like PowerPoint's pen. Until the author changes it, it is the first line of
@@ -131,7 +133,7 @@ export class TableBorderPen {
 }
 
 /** The widest table border, in points. PPTX writes each side as a:lnL and the like, whose ST_LineWidth allows 20116800 EMU. */
-const MAX_BORDER_POINTS = 20116800 / 12700;
+const MAX_BORDER_POINTS = 20116800 / EMU_PER_POINT;
 
 const TABLE_DASHES = TABLE_BORDER_DASHES.map((dash) => [dash, LINE_DASHES.find(([value]) => value === dash)?.[1] ?? dash] as const);
 
@@ -155,7 +157,7 @@ function tableBorderFields(
     color = fields.input("borderColor", "罫線色", hexColor(canvas, line.color), "color");
     enableColorAlpha(color, line.color);
   }
-  const width = fields.input("borderWidth", "罫線(pt)", line.width / 12700, "number");
+  const width = fields.input("borderWidth", "罫線(pt)", line.width / EMU_PER_POINT, "number");
   width.min = "0.25";
   width.max = String(MAX_BORDER_POINTS);
   const dash = fields.select("borderDash", "罫線の線種", TABLE_DASHES, line.dash);
@@ -203,7 +205,7 @@ function tableBorderFields(
       // A width the document cannot store would make every button fail, so the pen keeps its width instead.
       const points = width.value.trim() ? propertyNumber(width) : Number.NaN;
       if (Number.isFinite(points) && points > 0 && points <= MAX_BORDER_POINTS)
-        pen.change(table, range, { width: Math.round(points * 12700) });
+        pen.change(table, range, { width: Math.round(points * EMU_PER_POINT) });
     } else if (event.target === dash) pen.change(table, range, { dash: dash.value as TableLine["dash"] });
   });
 }
@@ -247,8 +249,8 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
     fields.parent.append(row);
   }
   if (!format) return;
-  const width = fields.input("columnWidth", "列幅(cm)", format.columnWidth / 360000, "number");
-  const height = fields.input("rowHeight", "行高(cm)", format.rowHeight / 360000, "number");
+  const width = fields.input("columnWidth", "列幅(cm)", format.columnWidth / EMU_PER_CM, "number");
+  const height = fields.input("rowHeight", "行高(cm)", format.rowHeight / EMU_PER_CM, "number");
   for (const input of [width, height]) {
     input.step = "0.1";
     input.min = "0.1";
@@ -257,8 +259,8 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
     canvas.editStructure(
       () =>
         setTableCellSize(table, format.cell.id, {
-          width: Math.round(propertyNumber(width) * 360000),
-          height: Math.round(propertyNumber(height) * 360000),
+          width: Math.round(propertyNumber(width) * EMU_PER_CM),
+          height: Math.round(propertyNumber(height) * EMU_PER_CM),
         }),
       { label: "セルの寸法変更" },
     ),
