@@ -20,15 +20,9 @@ import {
   type TextBody,
   validateDeck,
 } from "@ptica/core/app-api";
-import {
-  connectorPathProps,
-  headerFooterElement,
-  isLineGeometry,
-  isPresetGeometry,
-  normalizeAngle,
-  resolvePageNumbers,
-} from "@ptica/core/engine";
+import { connectorPathProps, headerFooterElement, normalizeAngle, resolvePageNumbers } from "@ptica/core/engine";
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
+import { isLineGeometry, isPresetGeometry } from "@ptica/drawingml/geometry";
 import { isElbowPreset } from "../connector-preset.ts";
 import { readCustomGeometry } from "../custom-geometry.ts";
 import { elementPaths } from "../element-paths.ts";
