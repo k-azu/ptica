@@ -680,7 +680,7 @@ export class Editor {
         return failed("Return an array of diagnostics.");
       return copyJson(result);
     } catch (error) {
-      return failed(String(error));
+      return failed(error instanceof OperationError ? error.message : String(error));
     }
   }
 
@@ -782,7 +782,7 @@ export class Editor {
             {
               severity: "error",
               code: "derived-operation",
-              message: `Could not generate additional operations: ${String(error)}`,
+              message: `Could not generate additional operations: ${error instanceof OperationError ? error.message : String(error)}`,
               path: [],
             },
           ],
