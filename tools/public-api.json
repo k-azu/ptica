@@ -2024,19 +2024,7 @@
   ],
   "@ptica/sdk/render": ["RenderExtension", "RenderSdk", "createRenderSdk"],
   "CustomRendererRegistry": ["combine", "get"],
-  "DocumentSession": [
-    "accept",
-    "apply",
-    "editor",
-    "execute",
-    "ingest",
-    "prepareProposal",
-    "proposal",
-    "proposalError",
-    "sdk",
-    "tools",
-    "write"
-  ],
+  "DocumentSession": ["accept", "apply", "editor", "ingest", "prepareProposal", "proposal", "proposalError", "sdk", "tools", "write"],
   "Editor": [
     "accept",
     "acceptWithCommit",

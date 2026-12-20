@@ -8,7 +8,6 @@
     "accept(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>): Promise<void>",
     "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string }): Promise<void>",
     "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { acceptAsset?: (asset: ImageAsset)=> boolean; proposalId?: ()=> string })",
-    "execute(name: string, args: unknown): ToolResult",
     "ingest(deck: Deck): readonly Operation[]",
     "prepareProposal(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>): Promise<Proposal>",
     "proposal(id: string): Proposal",

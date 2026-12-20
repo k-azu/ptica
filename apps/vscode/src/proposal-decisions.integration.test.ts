@@ -17,7 +17,7 @@ function setup() {
   });
   const propose = (id: string) =>
     JSON.parse(
-      session.execute("propose_edits", {
+      session.tools.execute("propose_edits", {
         baseVersion: session.editor.version,
         label: id,
         edits: [{ type: "addTextBox", slideId: "s", id, rect: { x: 0, y: 0, width: 100, height: 40 }, text: id }],

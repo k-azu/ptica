@@ -91,7 +91,7 @@ it("keeps a session usable and its document valid when edits, accepts and reload
   refuseWrites = false;
   await session.apply([{ type: "setSlideProps", slideId: "s1", props: { notes: "final" } }], session.editor.version);
   expect(session.editor.deck.slides[0]!.notes).toBe("final");
-  const proposed = session.execute("propose_edits", {
+  const proposed = session.tools.execute("propose_edits", {
     baseVersion: session.editor.version,
     label: "Last",
     edits: [{ type: "addSlide", id: "last" }],
