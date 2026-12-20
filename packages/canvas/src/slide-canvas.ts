@@ -2131,8 +2131,9 @@ export class SlideCanvas {
   }
 
   /**
-   * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, the format
-   * brush or a proposal preview; Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
+   * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, drawing,
+   * the format brush or a proposal preview, and keeps the selection when it ends cropping, vertex editing or drawing;
+   * Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
    * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
    * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
    */
