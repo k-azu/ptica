@@ -130,8 +130,7 @@ export class StandardEditor {
    * 例えば利用者の操作で queryLocalFontFamilies を呼び、extendFontCatalog で足した一覧を渡す。開いている原本編集には反映しない。
    */
   setFonts(fonts: StandardEditorOptions["fonts"]): void {
-    if (fonts) this._options.fonts = fonts;
-    else delete this._options.fonts;
+    this._fonts = fonts;
     this._format.renderPanels();
   }
   showScope(scope: InspectorScope): void {
@@ -144,7 +143,9 @@ export class StandardEditor {
   /** 編集領域。選択・書式・履歴などの操作はここから行う。 */
   readonly canvas: SlideCanvas;
   private readonly _root: HTMLElement;
-  private readonly _options: StandardEditorOptions;
+  /** The options other than the fonts, which setFonts replaces. */
+  private readonly _options: Omit<StandardEditorOptions, "fonts">;
+  private _fonts: FontCheckOptions | undefined;
   private readonly _sdk: EditorSdk;
   private readonly _doc: Document;
   private _file: FileState;
@@ -397,8 +398,9 @@ export class StandardEditor {
   constructor(root: HTMLElement, options: StandardEditorOptions) {
     this._sdk = options.sdk ?? createEditorSdk();
     this._root = root;
-    // setFonts で一覧を差し替えるので、ホストの設定オブジェクトは書き換えずに複製を持つ。
+    // A copy, so that a later change to the host's object does not reach the editor.
     this._options = { ...options };
+    this._fonts = options.fonts;
     this._doc = root.ownerDocument;
     // The canvas owns only its own area: its keys, clipboard and menus. The editor decides what its other parts do.
     root.dataset.slideEditor = "true";
@@ -631,6 +633,7 @@ export class StandardEditor {
     this._format = new FormatPanel({
       canvas: this.canvas,
       options: this._options,
+      fonts: () => this._fonts,
       shell,
       bubble: () => this._bubble,
       colorPicker: () => this._colorPicker,
@@ -823,7 +826,7 @@ export class StandardEditor {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
-            ...(this._options.fonts ? { fonts: this._options.fonts } : {}),
+            ...(this._fonts ? { fonts: this._fonts } : {}),
             designMode: true,
             title: "原本編集",
             fitToViewport: true,
@@ -876,7 +879,7 @@ export class StandardEditor {
       ? this._bubble.querySelector(".pg-popover:popover-open")?.getAttribute("aria-label")
       : undefined;
     const shown =
-      (this._options as StandardEditorOptions).selectionBubble !== false &&
+      this._options.selectionBubble !== false &&
       this.canvas.previewId === null &&
       !!el &&
       renderSelectionBubble(this._bubble, {
@@ -1035,7 +1038,7 @@ export class StandardEditor {
         // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
         this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
         this.canvas.images.store,
-        { ...(this._options.fonts ? { fonts: this._options.fonts } : {}), drawStaticImages: this.canvas.output.drawStaticImages },
+        { ...(this._fonts ? { fonts: this._fonts } : {}), drawStaticImages: this.canvas.output.drawStaticImages },
       );
       if (this._disposed) return;
       const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));
