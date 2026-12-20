@@ -114,8 +114,8 @@ it("names the master or layout part of a document check's warning about one of i
   });
   const warnings = importPptx(bytes).diagnostics.filter((d) => d.code === "line-with-text");
   expect(warnings.map(({ path, source }) => ({ surface: path[0], source }))).toEqual([
-    { surface: "slides", source: { part: SLIDE, slideNumber: 1 } },
     { surface: "masters", source: { part: MASTER } },
     { surface: "masterLayouts", source: { part: LAYOUT } },
+    { surface: "slides", source: { part: SLIDE, slideNumber: 1 } },
   ]);
 });

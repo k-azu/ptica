@@ -24,6 +24,7 @@ export interface ImportSource {
 export interface ImportDiagnostic extends Diagnostic {
   source: ImportSource;
   action: "omitted" | "approximated" | "image" | "missing";
+  /** How many times the import found it. When it is 2 or more, source and path name the first place. */
   count: number;
 }
 
