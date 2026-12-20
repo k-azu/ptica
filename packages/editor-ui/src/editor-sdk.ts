@@ -1,6 +1,6 @@
 import type { CanvasPlugin, SlideCanvasOptions } from "@ptica/canvas";
 import type { Deck } from "@ptica/core";
-import { moveShapeAdjustment, shapeAdjustmentHandles } from "@ptica/core/app-api";
+import { moveShapeAdjustment, OperationError, shapeAdjustmentHandles } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { createRenderSdk, type RenderExtension, type RenderSdk } from "@ptica/sdk/render";
 import type { EditorUiExtension } from "./extensions.ts";
@@ -38,11 +38,12 @@ export function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: 
   const ui = extensions.flatMap((extension) => extension.ui ?? []);
   const ids = new Set<string>();
   for (const part of ui) {
-    if (ids.has(part.id)) throw new Error(`Duplicate UI extension ID: ${part.id}`);
+    if (ids.has(part.id)) throw new OperationError("duplicate-id", `Duplicate UI extension ID: ${part.id}`);
     ids.add(part.id);
     const custom = part.customElement;
     if (custom && sdk.extensions.definition(part.id)?.version !== custom.version)
-      throw new Error(
+      throw new OperationError(
+        "unknown-extension",
         `The SDK does not register version ${custom.version} of the custom element ${part.id}. Add its extension to createEditorSdk.`,
       );
   }

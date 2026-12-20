@@ -143,3 +143,16 @@ it("入力キャンセルは変更せず、外部更新後の名前確定を拒�
   expect(root.querySelector('dialog.pg-section-name [role="status"]')!.textContent).toContain("文書が更新");
   expect(ui.canvas.editor.deck.sections).toBeUndefined();
 });
+
+it("asks for a section name without closing the dialog, then adds the section", () => {
+  const root = setup();
+  context(slide(root, "s0"));
+  button(root, "このスライドからセクションを追加").click();
+  const dialog = root.querySelector<HTMLDialogElement>("dialog.pg-section-name")!;
+  name(root, " ");
+  expect(dialog.querySelector('[role="status"]')!.textContent).toBe("セクション名を入力してください");
+  expect(dialog.open).toBe(true);
+  name(root, "章");
+  expect(dialog.isConnected).toBe(false);
+  expect(ui.canvas.editor.deck.sections?.map((s) => s.name)).toEqual(["章"]);
+});

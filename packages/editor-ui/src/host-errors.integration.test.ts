@@ -37,7 +37,7 @@ it("refuses replaceDocument during composition with the error of the canvas and 
   const { ui, root } = mount();
   const editor = ui.canvas.editor;
   compose(ui, root);
-  expect(() => ui.replaceDocument(deck(), {})).toThrow(new Error(COMPOSING));
+  expect(() => ui.replaceDocument(deck(), {})).toThrow(new OperationError("busy", COMPOSING));
   expect(ui.canvas.editor).toBe(editor);
 });
 
@@ -47,7 +47,8 @@ it("refuses open during composition in English and keeps the document", async ()
   const editor = ui.canvas.editor;
   compose(ui, root);
   await expect(ui.open(bytes)).rejects.toThrow(
-    new Error(
+    new OperationError(
+      "busy",
       "Cannot open the document: the editor was disposed, the document changed while the file was read, or text is being composed.",
     ),
   );
@@ -56,7 +57,9 @@ it("refuses open during composition in English and keeps the document", async ()
 
 it("rejects UI extensions with the same ID in English", () => {
   const part = { id: "same", label: "拡張" };
-  expect(() => createEditorSdk({ id: "a", ui: [part] }, { id: "b", ui: [part] })).toThrow(new Error("Duplicate UI extension ID: same"));
+  expect(() => createEditorSdk({ id: "a", ui: [part] }, { id: "b", ui: [part] })).toThrow(
+    new OperationError("duplicate-id", "Duplicate UI extension ID: same"),
+  );
 });
 
 it("rejects a UI part whose custom element the SDK does not register at its version", () => {
@@ -69,8 +72,8 @@ it("rejects a UI part whose custom element the SDK does not register at its vers
     ]),
   };
   const missing = "The SDK does not register version 1 of the custom element test.card. Add its extension to createEditorSdk.";
-  expect(() => createEditorSdk({ id: "host.ui", ui: [part(1)] })).toThrow(new Error(missing));
-  expect(() => createEditorSdk({ ...card, ui: [part(1)] })).toThrow(new Error(missing));
+  expect(() => createEditorSdk({ id: "host.ui", ui: [part(1)] })).toThrow(new OperationError("unknown-extension", missing));
+  expect(() => createEditorSdk({ ...card, ui: [part(1)] })).toThrow(new OperationError("unknown-extension", missing));
   expect(createEditorSdk({ ...card, ui: [part(2)] }).ui.map((p) => p.id)).toEqual(["test.card"]);
 });
 

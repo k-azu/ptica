@@ -1,6 +1,6 @@
 // The proposals of one Editor through their life: pending, being accepted, closed with the reason. It also keeps the
 // documents that a proposal can start from or that an accept made. The tools read and change proposals only through it.
-import type { Conflict, Deck, Diagnostic, Editor, Operation, Proposal } from "@ptica/core/app-api";
+import { type Conflict, type Deck, type Diagnostic, type Editor, type Operation, OperationError, type Proposal } from "@ptica/core/app-api";
 import { sameJson } from "@ptica/core/engine";
 import { type DeckToolError, type DeckToolErrorCode, fail } from "./tool-error.ts";
 import type { DeckToolsOptions } from "./tools.ts";
@@ -306,7 +306,7 @@ export class ProposalStore {
         if (this.#record(id, status, editor.deck)) this.#options.onProposalClosed?.(id, status);
       },
       commit: (proposal) => {
-        if (ended) throw new Error(`The accept of proposal ${id} has ended.`);
+        if (ended) throw new OperationError("accept-ended", `The accept of proposal ${id} has ended.`);
         if (!this.#pending.has(id)) return refusedBy(this.error(id));
         if (!belongs(proposal)) return refused("proposal-mismatch", "The prepared proposal does not belong to this acceptance.");
         if (editor.version !== source.version) return refused("stale-proposal", "The document changed during acceptance.");
@@ -367,7 +367,7 @@ export class ProposalStore {
   }
 
   #assertNotAccepting(id: string): void {
-    if (this.#accepting.has(id)) throw new Error(`Proposal ${id} is being applied. Decide again after it finishes.`);
+    if (this.#accepting.has(id)) throw fail("proposal-busy", `Proposal ${id} is being applied. Decide again after it finishes.`);
   }
 }
 

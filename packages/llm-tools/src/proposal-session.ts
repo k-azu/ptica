@@ -1,7 +1,7 @@
 // Connects the flow of proposals to an app's view. It also works without a view, and does not depend on the canvas types.
 
 import type { Deck, Editor, EditorOptions, Proposal, TextBody, TextExtent } from "@ptica/core/app-api";
-import { Editor as BasicEditor } from "@ptica/core/app-api";
+import { Editor as BasicEditor, OperationError } from "@ptica/core/app-api";
 import type { ClosedProposalStatus, PendingProposal } from "./proposal-store.ts";
 import { createDeckTools, type DeckTools, type DeckToolsOptions } from "./tools.ts";
 
@@ -106,7 +106,7 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
     for (const listener of [...listeners]) if (listeners.has(listener)) listener(event);
   };
   const requireTools = (): DeckTools => {
-    if (!tools) throw new Error("Create the editor with createEditor.");
+    if (!tools) throw new OperationError("not-ready", "Create the editor with createEditor.");
     return tools;
   };
   /** A pending proposal rebased on the current version, or undefined when it is not pending or no longer applies. */

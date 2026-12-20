@@ -40,14 +40,16 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     b.onclick = run;
     return b;
   };
-  const run = async (work: () => Promise<void>) => {
+  /** Runs work that returns the message to show when it cannot go on. Errors from below show their message too. */
+  const run = async (work: () => Promise<string | undefined>) => {
     if (busy) return;
     busy = true;
     browse.disabled = true;
     accept.disabled = true;
     status.textContent = "読み込み中…";
     try {
-      await work();
+      const message = await work();
+      if (message !== undefined) status.textContent = message;
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : String(error);
     } finally {
@@ -56,12 +58,13 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
       accept.disabled = !source || ![...choices.values()].some((c) => c.checked);
     }
   };
-  const show = (data: DocumentData) => {
+  /** Shows the masters of a document, or returns why it cannot. */
+  const show = (data: DocumentData): string | undefined => {
     if (!panel.isConnected) return;
     clearSource();
     if (data.deck.slideSize.cx !== options.deck().slideSize.cx || data.deck.slideSize.cy !== options.deck().slideSize.cy)
-      throw new Error("スライド寸法が異なるため取り込めません。同じ寸法の文書を選んでください。");
-    if (!data.deck.masters?.length) throw new Error("この文書にはマスターがありません。");
+      return "スライド寸法が異なるため取り込めません。同じ寸法の文書を選んでください。";
+    if (!data.deck.masters?.length) return "この文書にはマスターがありません。";
     source = data;
     for (const master of data.deck.masters) {
       const card = doc.createElement("label");
@@ -91,8 +94,8 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     if (!selected) return;
     void run(async () => {
       clearSource();
-      if (selected.size > 100 * 1024 * 1024) throw new Error("文書ファイルは100MiB以内にしてください");
-      show(loadDocument(new Uint8Array(await selected.arrayBuffer())));
+      if (selected.size > 100 * 1024 * 1024) return "文書ファイルは100MiB以内にしてください";
+      return show(loadDocument(new Uint8Array(await selected.arrayBuffer())));
     });
     file.value = "";
   };
@@ -101,8 +104,8 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
       void run(async () => {
         clearSource();
         const data = await options.load!();
-        if (data) show(data);
-        else status.textContent = "ファイルの選択をキャンセルしました。";
+        if (data) return show(data);
+        status.textContent = "ファイルの選択をキャンセルしました。";
       });
     else file.click();
   });
@@ -121,10 +124,10 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
         const images: DocumentData["images"] = {};
         for (const [id, originalId] of Object.entries(imported.assetIds)) {
           const bytes = data.images[originalId];
-          if (!bytes?.length) throw new Error(`画像データがありません: ${originalId}`);
+          if (!bytes?.length) return `画像データがありません: ${originalId}`;
           const asset = data.deck.assets.find((a) => a.id === originalId)!;
           const image = await readImageFile(new File([bytes as Uint8Array<ArrayBuffer>], originalId), doc, { allowSvg: true });
-          if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${originalId}`);
+          if (!imageMatchesAsset(image, asset)) return `画像と文書内の寸法・形式が一致しません: ${originalId}`;
           images[id] = bytes.slice();
         }
         if (!panel.isConnected) return;

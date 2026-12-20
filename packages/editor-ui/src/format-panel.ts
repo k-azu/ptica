@@ -1352,8 +1352,10 @@ export class FormatPanel {
           if (!file) return;
           void (async () => {
             const image = await readImageFile(file, this._doc);
-            if (editor !== this.canvas.editor || editor.version !== version || this.canvas.previewId !== null || this.canvas.state.busy)
-              throw new Error("文書が変更されました。画像を選び直してください");
+            if (editor !== this.canvas.editor || editor.version !== version || this.canvas.previewId !== null || this.canvas.state.busy) {
+              this.canvas.setStatus("文書が変更されました。画像を選び直してください", true);
+              return;
+            }
             const id = `image-${crypto.randomUUID()}`;
             const operations: Operation[] = [
               {
@@ -1376,7 +1378,7 @@ export class FormatPanel {
             const result = editor.transact({ operations, label: "画像の箇条書き", origin: "user" });
             if (!result.ok) {
               delete this.canvas.images.store[id];
-              throw new Error(result.errors.map((e) => e.message).join(" / "));
+              this.canvas.setStatus(result.errors.map((e) => e.message).join(" / "), true);
             }
           })().catch((error) => this.canvas.setStatus(error.message, true));
         };

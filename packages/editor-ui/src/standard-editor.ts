@@ -31,6 +31,7 @@ import {
   locateElement,
   moveSlides,
   type Operation,
+  OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
 import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
@@ -228,7 +229,8 @@ export class StandardEditor {
 
   /** 別の文書へ切り替える。ホストの更新を反映するときはpreserveViewで表示を保つ。 */
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
-    if (this.canvas.state.busy) throw new Error("Cannot replace the document while text is being composed. Wait until busy is false.");
+    if (this.canvas.state.busy)
+      throw new OperationError("busy", "Cannot replace the document while text is being composed. Wait until busy is false.");
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
@@ -1005,10 +1007,19 @@ export class StandardEditor {
       const image = await readImageFile(new File([data.images[asset.id]! as Uint8Array<ArrayBuffer>], asset.id), this._doc, {
         allowSvg: true,
       });
-      if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+      if (!imageMatchesAsset(image, asset))
+        throw new OperationError("invalid-image", `画像と文書内の寸法・形式が一致しません: ${asset.id}`);
     }
-    if (this._disposed || this.canvas.editor !== previous || this.canvas.state.busy)
-      throw new Error(
+    const refusal = this._disposed
+      ? "view-disposed"
+      : this.canvas.editor !== previous
+        ? "document-changed"
+        : this.canvas.state.busy
+          ? "busy"
+          : undefined;
+    if (refusal)
+      throw new OperationError(
+        refusal,
         "Cannot open the document: the editor was disposed, the document changed while the file was read, or text is being composed.",
       );
     this.replaceDocument(data.deck, data.images);

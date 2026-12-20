@@ -122,6 +122,11 @@ export class DocumentTitle {
     const width = this.element.getBoundingClientRect().width;
     if (width > 0) this.element.style.setProperty("--pg-title-floor", `${Math.max(width, this.#measure.scrollWidth + 2)}px`);
   }
+  #showError(message: string): void {
+    this.error.textContent = message;
+    this.error.hidden = false;
+    this.input.setAttribute("aria-invalid", "true");
+  }
   #clearError(): void {
     this.error.hidden = true;
     this.input.removeAttribute("aria-invalid");
@@ -140,17 +145,17 @@ export class DocumentTitle {
     if (!this.#editing || this.#pending || !this.#rename || this.#disposed) return;
     const name = this.input.value.trim();
     if (name === this.#title) return this.#close(focus);
+    if (
+      !name ||
+      /[\\/:*?"<>|]/.test(name) ||
+      /[. ]$/.test(name) ||
+      [...name].some((c) => c.charCodeAt(0) < 32) ||
+      name === "." ||
+      name === ".."
+    )
+      return this.#showError("ファイル名に使える名前を入力してください");
     const revision = this.#revision;
     try {
-      if (
-        !name ||
-        /[\\/:*?"<>|]/.test(name) ||
-        /[. ]$/.test(name) ||
-        [...name].some((c) => c.charCodeAt(0) < 32) ||
-        name === "." ||
-        name === ".."
-      )
-        throw new Error("ファイル名に使える名前を入力してください");
       this.#pending = name;
       this.input.readOnly = true;
       this.element.setAttribute("aria-busy", "true");
@@ -164,11 +169,7 @@ export class DocumentTitle {
         this.#close(focus);
       }
     } catch (error) {
-      if (revision === this.#revision && !this.#disposed) {
-        this.error.textContent = error instanceof Error ? error.message : String(error);
-        this.error.hidden = false;
-        this.input.setAttribute("aria-invalid", "true");
-      }
+      if (revision === this.#revision && !this.#disposed) this.#showError(error instanceof Error ? error.message : String(error));
     } finally {
       if (revision === this.#revision) this.#clearPending();
     }
