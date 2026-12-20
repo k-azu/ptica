@@ -59,6 +59,7 @@ test("scale-check", async ({ context }) => {
       document.querySelector(".pg-canvas")!.getBoundingClientRect();
       return { initial: performance.now() - t, initialThumbnails: document.querySelectorAll(".pg-thumb .cx-element").length };
     }, deck);
+    // Lets the drawing that follows the first one, such as the slide list, finish before the measured steps.
     await page.waitForTimeout(250);
     const cdp = await page.context().newCDPSession(page);
     if (profiling) {

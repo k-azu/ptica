@@ -90,8 +90,8 @@ it("内側の罫線を変え、上辺のリサイズでは自動拡張後も下�
 });
 it("rejects coordinates that are not numbers and a row that does not exist, and widens a range to merged cells", () => {
   const e = editor();
-  expect(() => session(e).preview({ x: NaN, y: 0 })).toThrow();
-  expect(() => session(e, { kind: "row", index: 8 }).commit({ x: 0, y: 10 })).toThrow();
+  expect(() => session(e).preview({ x: NaN, y: 0 })).toThrow(expect.objectContaining({ code: "invalid-drag" }));
+  expect(() => session(e, { kind: "row", index: 8 }).commit({ x: 0, y: 10 })).toThrow(expect.objectContaining({ code: "invalid-drag" }));
   e.transact({ operations: mergeTableCells(e.deck, "t", { row: 0, column: 1, rowSpan: 2, columnSpan: 1 }) });
   const t = e.deck.slides[0]!.elements[0] as TableElement;
   expect(tableSelectionRange(t, "t.r0c0", "t.r0c2")).toEqual({ row: 0, column: 0, rowSpan: 2, columnSpan: 3 });

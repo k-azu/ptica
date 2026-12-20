@@ -117,7 +117,7 @@ describe("文書ファイル", () => {
     const parts = unzipSync(saveDocument(deck, images));
     parts["document.json"] = strToU8(JSON.stringify({ format: "ptica", version: 1, deck: { ...deck, schemaVersion: 999 } }));
     expect(() => loadDocument(zipSync(parts))).toThrow("Unsupported document schema version");
-    expect(() => loadDocument(new Uint8Array([1, 2, 3]))).toThrow();
+    expect(() => loadDocument(new Uint8Array([1, 2, 3]))).toThrow(expect.objectContaining({ code: "invalid-archive" }));
     const saved = saveDocument(deck, images);
     expect(() => loadDocument(saved, saved.length)).toThrow("limit");
   });

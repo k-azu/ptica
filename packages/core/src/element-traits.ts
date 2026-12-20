@@ -91,7 +91,7 @@ export function documentElementIds(deck: Deck): Set<string> {
 }
 
 /** 本文の場所。Operation の対象の指定（elementId・cellId・textSlot）と同じ形。 */
-export interface TextBodyLocation {
+interface TextBodyLocation {
   elementId: string;
   cellId?: string;
   textSlot?: string;

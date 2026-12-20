@@ -1,15 +1,11 @@
 import { fileURLToPath } from "node:url";
-import type * as Engine from "@ptica/core/engine";
-import type * as Core from "@ptica/extension-office/model";
-import type * as Renderer from "@ptica/renderer/adapter";
-import type * as RendererEngine from "@ptica/renderer/engine";
-import type * as TextEditor from "@ptica/text-editor";
 import { build } from "esbuild";
 import { preparePage } from "./browser.ts";
+import type { viewTest } from "./view-bridge.ts";
 
 declare global {
   interface Window {
-    viewTest: Omit<typeof Engine, keyof typeof Core> & typeof Core & typeof Renderer & typeof RendererEngine & typeof TextEditor;
+    viewTest: typeof viewTest;
   }
 }
 
@@ -22,21 +18,7 @@ test("view-check", async ({ page }) => {
   await preparePage(page);
   const bridge = await build({
     stdin: {
-      contents: `import * as engine from "@ptica/core/engine";
-        import * as core from "@ptica/extension-office/model";
-        import * as renderer from "@ptica/renderer/adapter";
-        import * as rendererEngine from "@ptica/renderer/engine";
-        import * as editor from "@ptica/text-editor";
-        import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts";
-        window.viewTest = {
-          ...engine,
-          ...core,
-          ...renderer,
-          createSlideView: (options) => renderer.createSlideView(officeRenderOptions(options)),
-          renderSlide: (deck, slide, options) => renderer.renderSlide(deck, slide, officeRenderOptions(options)),
-          ...rendererEngine,
-          ...editor,
-        };`,
+      contents: 'import { viewTest } from "./tests/visual/view-bridge.ts"; window.viewTest = viewTest;',
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

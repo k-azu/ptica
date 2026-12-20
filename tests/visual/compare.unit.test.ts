@@ -78,14 +78,20 @@ describe("一致判定", () => {
     expect(compare([line("ABC"), line("DEF", 90)]).pitchMax).toBe(30);
   });
   it("ページ数・寸法の違いを切り詰めず拒否する", () => {
-    expect(() => assertSameSize([6], [5], "ページ数")).toThrow();
-    expect(() => assertSameSize([1280, 720], [1280, 700], "画像サイズ")).toThrow();
-    expect(() => comparePixels(new PNG({ width: 10, height: 10 }), new PNG({ width: 10, height: 11 }))).toThrow();
+    expect(() => assertSameSize([6], [5], "ページ数")).toThrow("ページ数が一致しません");
+    expect(() => assertSameSize([1280, 720], [1280, 700], "画像サイズ")).toThrow("画像サイズが一致しません");
+    expect(() => comparePixels(new PNG({ width: 10, height: 10 }), new PNG({ width: 10, height: 11 }))).toThrow("画像サイズが一致しません");
   });
   it("許容値と不正な座標を検査する", () => {
     expect(parseLimits({ widthPx: 2 }, DEFAULT_LIMITS).widthPx).toBe(2);
-    for (const v of [{ unknown: 1 }, { widthPx: -1 }, { pixelRatio: 2 }, { pitchPx: Infinity }, []]) {
-      expect(() => parseLimits(v, DEFAULT_LIMITS)).toThrow();
+    for (const [v, message] of [
+      [{ unknown: 1 }, "許容値が不正です: unknown"],
+      [{ widthPx: -1 }, "許容値が不正です: widthPx"],
+      [{ pixelRatio: 2 }, "許容値が不正です: pixelRatio"],
+      [{ pitchPx: Infinity }, "許容値が不正です: pitchPx"],
+      [[], "許容値はオブジェクトで指定してください"],
+    ] as const) {
+      expect(() => parseLimits(v, DEFAULT_LIMITS)).toThrow(message);
     }
     expect(compare([line("ABC", NaN), line("DEF", 60)]).issues).not.toEqual([]);
     expect(slidePassed([], [], 0.02, DEFAULT_LIMITS)).toBe(false);

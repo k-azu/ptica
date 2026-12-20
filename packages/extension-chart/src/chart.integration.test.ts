@@ -56,8 +56,8 @@ it("系列データの編集・複数の変更のUndo/Redoと不正な円グラ�
   expect(e.deck).toEqual(after);
   const wrong = chartFromTsv("項目\t系列\nA\t-1\nB\t2", "pie");
   expect(e.transact({ operations: [{ type: "setCustomData", elementId: "c2", dataVersion: 1, data: wrong }] }).ok).toBe(false);
-  expect(() => chartFromTsv("項目\t系列\nA\t", "bar")).toThrow();
-  expect(() => chartFromTsv("項目\t系列\nA\tNaN", "bar")).toThrow();
+  expect(() => chartFromTsv("項目\t系列\nA\t", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
+  expect(() => chartFromTsv("項目\t系列\nA\tNaN", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
 });
 
 it("画像への接続・経路の変更をUndoで元の省略状態へ戻す", async () => {
@@ -86,7 +86,7 @@ it("旧版を名乗るグラフとXMLで表現できない文字を拒否する"
   const { createChart } = await import("@ptica/extension-chart");
   const d = createEmptyDeck();
   d.slides.push(createSlide("s", [createChart("chart", createFrame(0, 0, 1000000, 1000000), chartFromTsv("項目\t系列\nA\t1", "bar"))]));
-  expect(() => migrateDeck({ ...d, schemaVersion: 1 })).toThrow();
+  expect(() => migrateDeck({ ...d, schemaVersion: 1 })).toThrow(expect.objectContaining({ code: "invalid-document" }));
   const chart = d.slides[0]!.elements[0]!;
   if (!isChartElement(chart)) throw new Error("グラフがありません");
   chart.data.title = "\ud800";

@@ -15,15 +15,25 @@ function plainErrors(source: string): number {
   return source.match(PLAIN)?.length ?? 0;
 }
 
+/** The source files of a package: TypeScript and JavaScript, without declarations and tests. */
+function isSource(name: string): boolean {
+  return /\.(?:ts|js|mjs|cjs)$/.test(name) && !/\.d\.ts$|\.test\.[cm]?[jt]s$/.test(name);
+}
+
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
+    .filter((entry) => entry.isFile() && isSource(entry.name))
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
 it("finds the errors that carry no code, and not the coded ones", () => {
   expect(plainErrors('throw new Error("a"); throw TypeError("b"); reject(new RangeError("c"));')).toBe(3);
   expect(plainErrors('throw new OperationError("not-found", "a"); throw new TextRangeError("b"); class X extends Error {}')).toBe(0);
+});
+
+it("reads the TypeScript and JavaScript sources, and not declarations or tests", () => {
+  expect(["a.ts", "a.js", "a.mjs", "a.cjs"].filter(isSource)).toEqual(["a.ts", "a.js", "a.mjs", "a.cjs"]);
+  expect(["a.d.ts", "a.unit.test.ts", "a.integration.test.js", "a.json", "a.md"].filter(isSource)).toEqual([]);
 });
 
 it("throws only coded errors from the packages", () => {

@@ -304,12 +304,6 @@ importers:
 
   packages/example-kpi:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -317,6 +311,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
@@ -329,18 +326,15 @@ importers:
       '@ptica/llm-tools':
         specifier: workspace:*
         version: link:../llm-tools
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
 
   packages/example-text-card:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       typebox:
         specifier: 1.4.3
         version: 1.4.3
@@ -348,6 +342,9 @@ importers:
       '@ptica/canvas':
         specifier: workspace:*
         version: link:../canvas
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
@@ -363,6 +360,9 @@ importers:
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -372,9 +372,6 @@ importers:
 
   packages/extension-bar-chart:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
@@ -384,9 +381,6 @@ importers:
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -394,6 +388,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
@@ -403,43 +400,43 @@ importers:
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
 
   packages/extension-chart:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       typebox:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:../editor-ui
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
 
   packages/extension-office:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
@@ -456,6 +453,9 @@ importers:
       '@ptica/canvas':
         specifier: workspace:*
         version: link:../canvas
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
@@ -474,9 +474,6 @@ importers:
 
   packages/extension-smartart:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
       '@ptica/drawingml':
         specifier: workspace:*
         version: link:../drawingml
@@ -487,6 +484,9 @@ importers:
         specifier: 1.4.3
         version: 1.4.3
     devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/editor-ui':
         specifier: workspace:*
         version: link:../editor-ui
@@ -499,12 +499,6 @@ importers:
 
   packages/extension-vega-lite:
     dependencies:
-      '@ptica/core':
-        specifier: workspace:*
-        version: link:../core
-      '@ptica/renderer':
-        specifier: workspace:*
-        version: link:../renderer
       typebox:
         specifier: 1.4.3
         version: 1.4.3
@@ -521,6 +515,9 @@ importers:
       '@ptica/canvas':
         specifier: workspace:*
         version: link:../canvas
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
       '@ptica/document':
         specifier: workspace:*
         version: link:../document
@@ -536,6 +533,9 @@ importers:
       '@ptica/ooxml':
         specifier: workspace:*
         version: link:../ooxml
+      '@ptica/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk

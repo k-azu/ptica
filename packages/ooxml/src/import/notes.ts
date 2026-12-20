@@ -13,7 +13,8 @@ const DEFAULT_VALUES: Record<string, string[]> = {
   baseline: ["0"],
   spc: ["0"],
 };
-const isFormatting = (key: string, value: string) => !PLAIN_RUN_ATTRIBUTES.has(key) && !DEFAULT_VALUES[key]?.includes(value);
+const isFormatting = (key: string, value: string) =>
+  !PLAIN_RUN_ATTRIBUTES.has(key) && !(Object.hasOwn(DEFAULT_VALUES, key) && DEFAULT_VALUES[key]!.includes(value));
 
 /**
  * 発表者ノートの本文を、Coreのノート（書式のない文字）にする。本文の入力枠（type="body"）だけを読み、

@@ -35,7 +35,7 @@ it("refuses to store extension data that an Editor would refuse to open", () => 
     );
     return deck;
   };
-  expect(() => new Editor(widget(99), sdk.editorOptions())).toThrow();
+  expect(() => new Editor(widget(99), sdk.editorOptions())).toThrow("Invalid document: extension-data");
   expect(() => sdk.storeDocument(widget(99))).toThrow(/count must be at most 10/u);
   // A host that opens the result in an Editor skips the check, as the option describes.
   expect(sdk.storeDocument(widget(99), { validate: false })).toBeDefined();

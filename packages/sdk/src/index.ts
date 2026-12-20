@@ -48,7 +48,9 @@ export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
   exporters?: readonly DocumentExporter[];
   /**
    * Maps the stored form of documents, basic values with the data of extensions, to the drawing form, the values that
-   * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK.
+   * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK. An
+   * editor freezes the values that resolve returns in place. Return new values or values of the input, and do not change
+   * them afterwards.
    */
   drawing?: Pick<EditorDrawing, "store" | "capabilities" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }

@@ -19,16 +19,19 @@ import { internalEntries } from "../../tools/public-api.ts";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
+/** A package whose runtime lists dependencies and peerDependencies alike; peers and optional name the peers among them. */
 function pkg(
   name: string,
-  options: Partial<Record<"runtime" | "optional" | "dev" | "references", string[]>> = {},
+  options: Partial<Record<"runtime" | "peers" | "optional" | "dev" | "references", string[]>> = {},
   exports: Record<string, string> = {},
 ) {
   const dir = `packages/${name.replace("@ptica/", "")}`;
+  const peers = [...(options.peers ?? []), ...(options.optional ?? [])];
   return {
     dir,
     name,
     runtime: new Set(options.runtime ?? []),
+    dependencies: new Set((options.runtime ?? []).filter((dependency) => !peers.includes(dependency))),
     optional: new Set(options.optional ?? []),
     dev: new Set(options.dev ?? []),
     aliases: new Map<string, string>(),
@@ -73,7 +76,7 @@ describe("依存の方針の検出", () => {
       pkg("@ptica/editor-ui", { runtime: ["@ptica/core"], dev: ["@ptica/extension-a"] }),
       pkg(
         "@ptica/extension-a",
-        { runtime: ["@ptica/core", "@ptica/editor-ui"], optional: ["@ptica/editor-ui"] },
+        { runtime: ["@ptica/core", "@ptica/editor-ui"], peers: ["@ptica/core"], optional: ["@ptica/editor-ui"], dev: ["@ptica/core"] },
         { ".": "src/index.ts", "./ui": "src/ui.ts" },
       ),
       pkg("@ptica/extension-b", { runtime: ["@ptica/extension-a"] }),
@@ -133,6 +136,70 @@ describe("依存の方針の検出", () => {
     expect(dependencyViolations(packages, edges)).toContain(
       "@ptica/extension-a: the entry point . imports @ptica/editor-ui through packages/extension-a/src/fields.ts",
     );
+  });
+
+  it("asks an extension to declare the packages it shares with the host as peers, optional when the main entry does not load them", () => {
+    const entries = { ".": "src/index.ts", "./renderer": "src/renderer.ts" };
+    const shared = ["@ptica/core", "@ptica/renderer"];
+    const packages = [
+      ...base,
+      pkg("@ptica/renderer", { runtime: ["@ptica/core"] }),
+      pkg("@ptica/extension-a", { runtime: shared, dev: shared }, entries),
+      pkg("@ptica/extension-b", { runtime: shared, peers: shared }, entries),
+      pkg("@ptica/extension-c", { runtime: shared, peers: shared, dev: shared }, entries),
+      pkg("@ptica/extension-d", { runtime: shared, peers: ["@ptica/core"], optional: ["@ptica/renderer"], dev: shared }, entries),
+    ];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      edge("packages/renderer/src/index.ts", "@ptica/core"),
+      ...["a", "b", "c", "d"].flatMap((id) => [
+        edge(`packages/extension-${id}/src/index.ts`, "@ptica/core"),
+        edge(`packages/extension-${id}/src/renderer.ts`, "@ptica/renderer"),
+      ]),
+    ];
+    expect(dependencyViolations(packages, edges)).toEqual([
+      "@ptica/extension-a: declare @ptica/core as a peerDependency and a devDependency, so that the host installs one copy",
+      "@ptica/extension-a: declare @ptica/renderer as a peerDependency and a devDependency, so that the host installs one copy",
+      "@ptica/extension-b: declare @ptica/core as a peerDependency and a devDependency, so that the host installs one copy",
+      "@ptica/extension-b: declare @ptica/renderer as a peerDependency and a devDependency, so that the host installs one copy",
+      "@ptica/extension-b: the main entry does not load the peer @ptica/renderer. Make it optional in peerDependenciesMeta.",
+      "@ptica/extension-c: the main entry does not load the peer @ptica/renderer. Make it optional in peerDependenciesMeta.",
+    ]);
+  });
+
+  it("lets only the renderer and UI entries load an optional peer, and only the one their hosts install", () => {
+    const optional = ["@ptica/canvas", "@ptica/editor-ui", "@ptica/renderer", "@ptica/sdk"];
+    const packages = [
+      ...base,
+      ...optional.map((name) => pkg(name, { runtime: ["@ptica/core"] })),
+      pkg(
+        "@ptica/extension-a",
+        { runtime: ["@ptica/core", ...optional], peers: ["@ptica/core"], optional, dev: ["@ptica/core", ...optional] },
+        { ".": "src/index.ts", "./renderer": "src/renderer.ts", "./ui": "src/ui.ts" },
+      ),
+    ];
+    const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
+      ...optional.map((name) => edge(`packages/${name.slice("@ptica/".length)}/src/index.ts`, "@ptica/core")),
+      edge("packages/extension-a/src/index.ts", "@ptica/core"),
+      // Types of an optional peer cost nothing at run time.
+      edge("packages/extension-a/src/index.ts", "@ptica/sdk", "source", true),
+      edge("packages/extension-a/src/renderer.ts", "@ptica/renderer"),
+      edge("packages/extension-a/src/ui.ts", "@ptica/renderer"),
+      edge("packages/extension-a/src/ui.ts", "@ptica/editor-ui"),
+      edge("packages/extension-a/src/ui.ts", "@ptica/canvas", "source", true),
+    ];
+    expect(dependencyViolations(packages, edges)).toEqual([]);
+    const loading = [
+      edge("packages/extension-a/src/index.ts", "@ptica/renderer"),
+      edge("packages/extension-a/src/renderer.ts", "@ptica/sdk"),
+      edge("packages/extension-a/src/ui.ts", "@ptica/canvas"),
+    ];
+    expect(dependencyViolations(packages, [...edges, ...loading])).toEqual([
+      "@ptica/extension-a: the entry point . loads the optional peer @ptica/renderer through packages/extension-a/src/index.ts. Import it only for types.",
+      "@ptica/extension-a: the entry point ./renderer loads the optional peer @ptica/sdk through packages/extension-a/src/renderer.ts. Import it only for types.",
+      "@ptica/extension-a: the entry point ./ui loads the optional peer @ptica/canvas through packages/extension-a/src/ui.ts. Import it only for types.",
+    ]);
   });
 
   it("DOM上の編集部品が拡張に依存すると失敗する", () => {
@@ -216,8 +283,13 @@ describe("依存の方針の検出", () => {
     const packages = [
       ...base,
       pkg("@ptica/sdk", { runtime: ["@ptica/core"] }),
-      pkg("@ptica/extension-a", { runtime: ["@ptica/core", "@ptica/sdk"] }),
-      pkg("@ptica/extension-b", { runtime: ["@ptica/core", "@ptica/sdk"], optional: ["@ptica/sdk"] }),
+      pkg("@ptica/extension-a", { runtime: ["@ptica/core", "@ptica/sdk"], peers: ["@ptica/core"], dev: ["@ptica/core"] }),
+      pkg("@ptica/extension-b", {
+        runtime: ["@ptica/core", "@ptica/sdk"],
+        peers: ["@ptica/core"],
+        optional: ["@ptica/sdk"],
+        dev: ["@ptica/core"],
+      }),
       { ...pkg("@ptica/playground", { runtime: ["@ptica/core"], references: [] }), dir: "apps/playground" },
     ];
     const edges = [
@@ -283,6 +355,7 @@ describe("依存の方針の検出", () => {
   it("宣言のない import・別パッケージへの相対 import・references の不一致を検出する", () => {
     const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core"], references: ["@ptica/core", "@ptica/drawingml"] })];
     const edges = [
+      edge("packages/core/src/index.ts", "@ptica/drawingml"),
       edge("packages/renderer/src/index.ts", "@ptica/core"),
       edge("packages/renderer/src/index.ts", "@ptica/drawingml"),
       {

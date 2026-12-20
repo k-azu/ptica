@@ -150,7 +150,7 @@ it("履歴の破損を通知し、不明な既存内容は上書きしない", a
 it("不正な共有設定は書き込み前に拒否する", async () => {
   await workspace(async (root, write, read) => {
     await write(".mcp.json", "{broken");
-    await expect(setupAI(root, bundle, skill)).rejects.toThrow();
+    await expect(setupAI(root, bundle, skill)).rejects.toThrow(SyntaxError);
     await expect(read(helper)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await read(".mcp.json")).toBe("{broken");
   });

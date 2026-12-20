@@ -1,4 +1,4 @@
-// Record package entry points, exports, and declaration-level public API signatures for review.
+// Record package entry points, exports, and declaration-level public API signatures, class members included, for review.
 // Run `pnpm gen-public-api` after an intended API change and review tools/public-api.json and tools/public-api-signatures.json.
 
 import { execFileSync } from "node:child_process";
@@ -140,15 +140,6 @@ export function internalDeclarationReferences(): string[] {
   return [...found].sort();
 }
 
-const CLASSES: Record<string, string> = {
-  CustomRendererRegistry: "packages/renderer/dist/custom.d.ts",
-  DocumentSession: "packages/host-tools/dist/session.d.ts",
-  Editor: "packages/core/dist/editor.d.ts",
-  ExtensionRegistry: "packages/core/dist/extensions.d.ts",
-  SlideCanvas: "packages/canvas/dist/slide-canvas.d.ts",
-  StandardEditor: "packages/editor-ui/dist/standard-editor.d.ts",
-};
-
 /**
  * The entries whose declarations tools/public-api-signatures.json records: every main entry and subpath for applications
  * and extensions, whose compatibility is promised. Internal entries may change in any release.
@@ -258,35 +249,40 @@ function splitDeclarationStatements(body: string): string[] {
 }
 
 /**
- * Extract normalized public and protected member signatures (including constructor) from an emitted .d.ts class
- * declaration. Subclasses can use protected members, so they are part of the API too.
+ * A class declaration split into its header and its normalized public and protected member signatures, constructor
+ * included. Subclasses can use protected members, so they are part of the API too. The body is the last top-level block,
+ * so a header such as `class Box<T extends { id: string }>` stays whole.
  */
-export function parseClassMemberSignatures(dtsSource: string, className: string): string[] {
-  const clean = stripDeclarationComments(dtsSource);
-  const header = new RegExp(`export\\s+(?:declare\\s+)?(?:abstract\\s+)?class\\s+${className}\\b[^{]*\\{`, "m").exec(clean);
-  if (!header) throw new Error(`Declaration for class ${className} not found.`);
-  let i = header.index + header[0].length;
-  let depth = 1;
+function splitClass(statement: string): { header: string; members: string[] } {
+  let open = -1;
+  let depth = 0;
   let quote: string | null = null;
-  const bodyStart = i;
-  while (i < clean.length && depth > 0) {
-    const ch = clean[i]!;
+  for (let i = 0; i < statement.length; i++) {
+    const ch = statement[i]!;
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = null;
-      i++;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") quote = ch;
-    else if (ch === "{") depth++;
+    else if (ch === "{" && depth++ === 0) open = i;
     else if (ch === "}") depth--;
-    i++;
   }
-  const body = clean.slice(bodyStart, i - 1);
-  return splitDeclarationStatements(body)
+  const members = splitDeclarationStatements(statement.slice(open + 1, statement.lastIndexOf("}")))
     .map(collapseWhitespace)
     .filter((member) => member.length > 0 && !member.startsWith("#") && !/^private\b/.test(member))
+    .map(shortenMember)
     .sort();
+  return { header: statement.slice(0, open).trim(), members };
+}
+
+// A member whose type the compiler spells out, such as a parameter whose default value gives its type, can take hundreds
+// of kilobytes. Keep a hash of it, which still changes with the type.
+const LONGEST_MEMBER = 2_000;
+function shortenMember(member: string): string {
+  if (member.length <= LONGEST_MEMBER) return member;
+  const name = /^[^(<:]*/.exec(member)![0].trim();
+  return `${name}: declaration of ${member.length} characters ${createHash("sha256").update(member).digest("hex").slice(0, 12)}`;
 }
 
 /** Extract member names (excluding constructor) from class member signatures, with "protected " before a protected one. */
@@ -333,8 +329,11 @@ function topLevelStatements(clean: string): string[] {
     let brace = 0;
     let paren = 0;
     let bracket = 0;
+    let angle = 0;
     let quote: string | null = null;
-    let sawBlock = false;
+    // Whether the block that is open at the top level can be a body: one inside type parameters, such as the constraint
+    // of class Box<T extends { id: string }>, cannot.
+    let body = false;
     while (i < clean.length) {
       const ch = clean[i]!;
       if (quote) {
@@ -349,11 +348,12 @@ function topLevelStatements(clean: string): string[] {
         continue;
       }
       if (ch === "{") {
-        brace++;
-        sawBlock = true;
-      } else if (ch === "}") {
+        if (brace++ === 0) body = angle === 0 && paren === 0 && bracket === 0;
+      } else if (ch === "<") angle++;
+      else if (ch === ">" && clean[i - 1] !== "=" && angle > 0) angle--;
+      else if (ch === "}") {
         brace--;
-        if (brace === 0 && paren === 0 && bracket === 0 && sawBlock) {
+        if (brace === 0 && paren === 0 && bracket === 0 && body) {
           const prefix = clean.slice(start, i + 1).trimStart();
           if (/^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:class|interface|enum|namespace|module|global)\b/.test(prefix)) {
             i++;
@@ -380,6 +380,8 @@ function topLevelStatements(clean: string): string[] {
 export interface DeclarationFile {
   /** Every top-level declaration by name, exported or not. Overloads and declarations that share a name are joined. */
   declarations: Map<string, string>;
+  /** The public and protected member signatures of each class among the declarations, by name. */
+  members: Map<string, string[]>;
   /** Names declared with export. */
   exported: Set<string>;
   /** Imported names, by local name. */
@@ -397,6 +399,7 @@ const DECLARATION = /^(export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:function|con
 export function parseDeclarationFile(dtsSource: string): DeclarationFile {
   const file: DeclarationFile = {
     declarations: new Map(),
+    members: new Map(),
     exported: new Set(),
     imports: new Map(),
     exportLists: new Map(),
@@ -431,8 +434,12 @@ export function parseDeclarationFile(dtsSource: string): DeclarationFile {
     const name = match[2]!;
     if (match[1]) file.exported.add(name);
     let text = match[1] ? statement : `export ${statement}`;
-    // For classes, keep only the header. CLASSES records the members of the classes that applications use most.
-    if (/^export\s+(?:declare\s+)?(?:abstract\s+)?class\b/.test(text)) text = text.slice(0, text.indexOf("{")).trim();
+    // A class keeps its header here and its members apart, so that the snapshot lists each member on a line of its own.
+    if (/^export\s+(?:declare\s+)?(?:abstract\s+)?class\b/.test(text)) {
+      const { header, members } = splitClass(text);
+      text = header;
+      file.members.set(name, members);
+    }
     // The declared type of a TypeBox schema spells out the whole schema: OPERATIONS alone takes 640 KB. Keep a hash of it,
     // which still changes with the schema.
     else if (text.length > 240 && /^export\s+declare\s+const\b/.test(text) && /\bType\.T\w+</.test(text))
@@ -464,34 +471,45 @@ function renamed(signature: string, from: string, to: string): string {
 const external = (specifier: string, from: string, to: string) =>
   `export { ${from === to ? from : `${from} as ${to}`} } from "${specifier}"`;
 
+/** The declarations of an exported name, and the members of the class among them. */
+interface Exported {
+  signature: string;
+  members?: string[] | undefined;
+}
+const exportedAs = (found: Exported, from: string, to: string): Exported => ({ ...found, signature: renamed(found.signature, from, to) });
+
 /** The declarations of a name as a declaration file exports it, following export lists, imports and re-exports. */
-function exportedSignature(path: string, name: string, seen = new Set<string>()): string | undefined {
+function exportedDeclaration(path: string, name: string, seen = new Set<string>()): Exported | undefined {
   const key = `${path}#${name}`;
   if (seen.has(key)) return undefined;
   seen.add(key);
   const file = declarationFile(path);
-  if (file.exported.has(name)) return file.declarations.get(name);
+  const declared = (local: string): Exported | undefined => {
+    const signature = file.declarations.get(local);
+    return signature === undefined ? undefined : { signature, members: file.members.get(local) };
+  };
+  if (file.exported.has(name)) return declared(name);
   const local = file.exportLists.get(name);
   if (local !== undefined) {
-    const declared = file.declarations.get(local);
-    if (declared) return renamed(declared, local, name);
+    const own = declared(local);
+    if (own) return exportedAs(own, local, name);
     const imported = file.imports.get(local);
     if (!imported) return undefined;
     const target = resolveDtsImport(path, imported.specifier);
-    if (!target) return external(imported.specifier, imported.name, name);
-    const found = exportedSignature(target, imported.name, seen);
-    return found && renamed(found, imported.name, name);
+    if (!target) return { signature: external(imported.specifier, imported.name, name) };
+    const found = exportedDeclaration(target, imported.name, seen);
+    return found && exportedAs(found, imported.name, name);
   }
   const reExport = file.reExports.get(name);
   if (reExport) {
     const target = resolveDtsImport(path, reExport.specifier);
-    if (!target) return external(reExport.specifier, reExport.name, name);
-    const found = exportedSignature(target, reExport.name, seen);
-    return found && renamed(found, reExport.name, name);
+    if (!target) return { signature: external(reExport.specifier, reExport.name, name) };
+    const found = exportedDeclaration(target, reExport.name, seen);
+    return found && exportedAs(found, reExport.name, name);
   }
   for (const specifier of file.stars) {
     const target = resolveDtsImport(path, specifier);
-    const found = target && exportedSignature(target, name, seen);
+    const found = target && exportedDeclaration(target, name, seen);
     if (found) return found;
   }
   return undefined;
@@ -509,13 +527,30 @@ function exportedNames(path: string, seen = new Set<string>()): Set<string> {
   return names;
 }
 
+/** The declarations of each name that a declaration entry exports. A name that cannot be resolved has none. */
+function entryDeclarations(dtsFile: string): Map<string, Exported> {
+  const result = new Map<string, Exported>();
+  for (const name of exportedNames(dtsFile)) {
+    const found = exportedDeclaration(dtsFile, name);
+    if (found) result.set(name, found);
+  }
+  return result;
+}
+
 /** The signature of each name that a declaration entry exports. A name that cannot be resolved has none. */
 export function collectEntrySignatures(dtsFile: string): Map<string, string> {
-  const result = new Map<string, string>();
-  for (const name of exportedNames(dtsFile)) {
-    const signature = exportedSignature(dtsFile, name);
-    if (signature) result.set(name, signature);
-  }
+  return new Map([...entryDeclarations(dtsFile)].map(([name, { signature }]) => [name, signature]));
+}
+
+/**
+ * The member signatures of every class that an app or extension entry exports, by "<entry>#<class>". Two entries can
+ * export different classes under one name, as @ptica/core and @ptica/extension-office/model both export Editor.
+ */
+function classMembers(): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  for (const entry of signatureEntries())
+    for (const [name, { members }] of [...entryDeclarations(dtsEntryFor(entry))].sort(([a], [b]) => a.localeCompare(b)))
+      if (members) result.set(`${entry}#${name}`, members);
   return result;
 }
 
@@ -568,24 +603,18 @@ export function publicApi(): Record<string, string[]> {
     api[`@ptica/${name}`] = unique(exportsOf(join(dir, typeof entry === "string" ? entry : "./src/index.ts")));
   }
   for (const [path, file] of subpathEntries()) api[path] = unique(exportsOf(file));
-  for (const [name, dtsFile] of Object.entries(CLASSES)) {
-    if (!existsSync(dtsFile)) throw new Error(`Missing declaration file ${dtsFile}. Run pnpm build.`);
-    api[name] = classMemberNames(parseClassMemberSignatures(readFileSync(dtsFile, "utf8"), name));
-  }
+  for (const [key, members] of classMembers()) api[key] = classMemberNames(members);
   return api;
 }
 
-/** Type-level declaration signatures for key public classes and primary application package entry points. */
+/** The declaration signatures of the app and extension entries, and the member signatures of the classes they export. */
 export function publicApiSignatures(): Record<string, string[]> {
   const result: Record<string, string[]> = {};
-  for (const [name, dtsFile] of Object.entries(CLASSES)) {
-    if (!existsSync(dtsFile)) throw new Error(`Missing declaration file ${dtsFile}. Run pnpm build.`);
-    result[name] = parseClassMemberSignatures(readFileSync(dtsFile, "utf8"), name);
-  }
   for (const entry of signatureEntries()) {
     const map = collectEntrySignatures(dtsEntryFor(entry));
     result[entry] = [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, sig]) => sig);
   }
+  for (const [key, members] of classMembers()) result[key] = members;
   return result;
 }
 

@@ -12,7 +12,7 @@ export interface SlideSelection {
   active: number;
 }
 
-export interface SlideSelectOptions {
+interface SlideSelectOptions {
   /** Ctrl/⌘。選択へ追加・解除する。 */
   toggle?: boolean;
   /** Shift。基点からの範囲を選ぶ。toggleと一緒なら今の選択へ加える。 */

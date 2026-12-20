@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { verify } from "../../../tools/harness/check.ts";
 
 const check = resolve(import.meta.dirname, "../../../tools/harness/check.ts");
 const roots: string[] = [];
@@ -50,4 +51,24 @@ it("keeps step output in the log and shows only its tail elsewhere", () => {
   expect(run.stderr).toContain("\n60");
   expect(run.stderr).not.toContain("AssertionError");
   expect(run.log).toContain("AssertionError: expected 3 to be 4");
+});
+
+it("takes over a lock that names no live check, and keeps one that does", () => {
+  const root = mkdtempSync(join(tmpdir(), "ptica-check-"));
+  roots.push(root);
+  const lock = join(root, ".harness/lock");
+  const passing = { run: () => true };
+  // A check that stopped between making the lock and writing its pid left the lock empty.
+  mkdirSync(lock, { recursive: true });
+  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  mkdirSync(lock);
+  writeFileSync(join(lock, "pid"), "");
+  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  mkdirSync(lock);
+  writeFileSync(join(lock, "pid"), String(process.pid));
+  expect(verify(root, "unit", passing)).toEqual({ ok: false, reason: expect.stringMatching(/^Another check is running/) });
+  // The check releases the lock it took and leaves no staged lock behind.
+  rmSync(lock, { recursive: true });
+  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  expect(readdirSync(join(root, ".harness")).filter((name) => name.startsWith("lock"))).toEqual([]);
 });
