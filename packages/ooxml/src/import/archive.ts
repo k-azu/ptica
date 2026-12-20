@@ -1,6 +1,4 @@
-import { ZipReader } from "@ptica/zip";
-import type { Zippable } from "fflate";
-import { zipParts } from "../package.ts";
+import { writeZip, type ZipEntries, ZipReader } from "@ptica/zip";
 import { PptxImportError } from "./diagnostics.ts";
 import { type ImportLimits, importLimits } from "./limits.ts";
 import { partKey, partName } from "./paths.ts";
@@ -45,8 +43,8 @@ export class PptxArchive {
   withPart(name: string, data: Uint8Array): Uint8Array {
     if (!this.has(name)) throw new PptxImportError("missing-part", "The part to replace does not exist.", name);
     const key = partKey(name);
-    const files: Zippable = Object.create(null);
+    const files: ZipEntries = Object.create(null);
     for (const part of this.names()) files[this.#zip.zipName(part)!] = partKey(part) === key ? data : this.read(part);
-    return zipParts(files);
+    return writeZip(files);
   }
 }

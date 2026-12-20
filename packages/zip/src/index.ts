@@ -1,8 +1,18 @@
 // Reads ZIP archives for the readers of slide documents and PPTX files, which must reject malformed and oversized
 // input before it costs memory or time. Each reader keeps the rules of its own format (which entry names are valid,
-// whether names ignore case, which errors to throw) and shares the checks of the archive here.
+// whether names ignore case, which errors to throw) and shares the checks of the archive here. The writers share
+// writeZip, which keeps their output deterministic.
 
-import { Inflate, strFromU8, strToU8 } from "fflate";
+import { Inflate, strFromU8, strToU8, zipSync } from "fflate";
+
+/** The entries of an archive to write, by name. An entry with level 0 is stored without compression, as an image is. */
+export type ZipEntries = Record<string, Uint8Array | [Uint8Array, { level: 0 | 6 }]>;
+
+/** Writes a ZIP archive whose bytes depend only on its entries: every entry has the same modification time. */
+export function writeZip(entries: ZipEntries): Uint8Array {
+  // ZIP stores local calendar fields, so construct midnight in the current time zone.
+  return zipSync(entries, { mtime: new Date(1980, 0, 1) });
+}
 
 /** Why reading an archive failed. A reader turns the code into the error of its format. */
 export type ZipErrorCode = "limit-exceeded" | "unsupported-format" | "invalid-archive" | "invalid-encoding" | "missing-part";

@@ -1,7 +1,7 @@
 {
   "name": "@ptica/zip",
   "version": "0.0.0",
-  "description": "Read ZIP archives with checks against malformed and oversized input, for the document and PPTX readers",
+  "description": "Read ZIP archives with checks against malformed and oversized input, and write them deterministically, for the document and PPTX formats",
   "license": "MIT",
   "private": true,
   "type": "module",

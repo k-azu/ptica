@@ -9,18 +9,18 @@ import {
   chartLabelPosition,
   chartSeriesKind,
 } from "@ptica/drawingml/chart";
-import { strToU8, type Zippable } from "fflate";
+import { writeZip, type ZipEntries } from "@ptica/zip";
+import { strToU8 } from "fflate";
 import { columnName } from "./chart-workbook.ts";
 import { colorXml } from "./color.ts";
 import { CHART_LABEL_POSITION, LEGEND_POSITION } from "./enums.ts";
 import { type PptxGraphicData, type PptxGraphicFrameContext, type PptxGraphicPart, sdkPart } from "./graphic-frames.ts";
 import { DEFAULT_GENERATED_LANGUAGE } from "./language.ts";
-import { zipParts } from "./package.ts";
+import { PackageBuilder, REL } from "./package.ts";
 import { attrs, escapeText, NS, XML_DECL } from "./xml.ts";
 
 const C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const R = "http://schemas.openxmlformats.org/package/2006/relationships";
 const color = (c: Color) => colorXml(c, false);
 const fill = (c: Color) => `<a:solidFill>${color(c)}</a:solidFill>`;
 
@@ -271,14 +271,20 @@ export function chartWorkbook(chart: ChartData): Uint8Array {
       ...(chart.kind === "bubble" ? chart.series.map((s) => s.bubbleSizes![i]!) : []),
     ]),
   ];
-  const files: Record<string, string> = {
-    "[Content_Types].xml": `${XML_DECL}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
-    "_rels/.rels": `${XML_DECL}<Relationships xmlns="${R}"><Relationship Id="rId1" Type="${NS.r}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `${XML_DECL}<workbook xmlns="${S}" xmlns:r="${NS.r}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `${XML_DECL}<Relationships xmlns="${R}"><Relationship Id="rId1" Type="${NS.r}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${columnName(c + 1)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
-  };
-  const zipped: Zippable = {};
-  for (const [path, xml] of Object.entries(files)) zipped[path] = strToU8(xml);
-  return zipParts(zipped);
+  const pkg = new PackageBuilder();
+  pkg.addRootRel({ id: "rId1", type: REL.officeDocument, target: "xl/workbook.xml" });
+  pkg.addPart(
+    "xl/workbook.xml",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    `${XML_DECL}<workbook xmlns="${S}" xmlns:r="${NS.r}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    [{ id: "rId1", type: `${NS.r}/worksheet`, target: "worksheets/sheet1.xml" }],
+  );
+  pkg.addPart(
+    "xl/worksheets/sheet1.xml",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+    `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${columnName(c + 1)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
+  );
+  const files: ZipEntries = {};
+  for (const [path, data] of pkg.files()) files[path] = typeof data === "string" ? strToU8(data) : data;
+  return writeZip(files);
 }
