@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core";
 import { expect, it } from "vitest";
 import { logger, parse, View } from "./index.js";
 
@@ -101,7 +102,7 @@ it("extentと出力フィールド名を尊重する", async () => {
     view.finalize();
   }
 });
-it("reports an extent that is not a finite range in English, with a code", async () => {
+it("reports an extent that is not a finite range as an OperationError, in English", async () => {
   const log = logger();
   const errors: unknown[] = [];
   log.error = (...args: unknown[]) => {
@@ -137,4 +138,5 @@ it("reports an extent that is not a finite range in English, with a code", async
       code: "render-failed",
     }),
   ]);
+  expect(errors[0]).toBeInstanceOf(OperationError);
 });

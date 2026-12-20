@@ -723,6 +723,10 @@ importers:
       vega-view-transforms:
         specifier: 5.2.2
         version: 5.2.2
+    devDependencies:
+      '@ptica/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/zip:
     dependencies:

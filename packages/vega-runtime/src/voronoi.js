@@ -1,13 +1,6 @@
+import { OperationError } from "@ptica/core";
 import { voronoi } from "d3-voronoi";
 import { Transform } from "vega-dataflow";
-
-/**
- * An error with the code that hosts branch on. This package depends on no Ptica package, so it cannot throw the
- * OperationError of @ptica/core; the Vega-Lite extension reports the error as OperationError("render-failed").
- */
-class VoronoiError extends Error {
-  code = "render-failed";
-}
 
 // Vega-Liteが生成する透明な選択領域を、許可ライセンスの計算実装で作る。
 export class Voronoi extends Transform {
@@ -39,7 +32,7 @@ export class Voronoi extends Transform {
             [1e5, 1e5],
           ]);
     if (!extent.flat().every(Number.isFinite) || extent[0][0] > extent[1][0] || extent[0][1] > extent[1][1])
-      throw new VoronoiError("The voronoi extent must be a finite range with its minimum before its maximum.");
+      throw new OperationError("render-failed", "The voronoi extent must be a finite range with its minimum before its maximum.");
     const sites = [];
     for (const tuple of source) {
       tuple[as] = null;

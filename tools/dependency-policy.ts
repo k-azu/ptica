@@ -111,7 +111,7 @@ export function parseImports(text: string): Import[] {
 }
 
 function role(path: string): FileRole {
-  if (/\.test\.ts$/.test(path) || /\/test\//.test(path)) return "test";
+  if (/\.test\.[cm]?[jt]sx?$/.test(path) || /\/test\//.test(path)) return "test";
   // The playground's decks are sample documents that its development server can open.
   if (/^packages\/[^/]+\/examples\//.test(path) || /^apps\/[^/]+\/decks\//.test(path)) return "example";
   return "source";
@@ -121,8 +121,9 @@ export function importEdges(root: string, packages: WorkspacePackage[]): ImportE
   const names = packages.map((pkg) => pkg.name).sort((a, b) => b.length - a.length);
   const edges: ImportEdge[] = [];
   for (const pkg of packages) {
-    // An app may also keep entry files, such as a development server, next to its package.json.
-    const patterns = [`${pkg.dir}/src/**/*.{ts,tsx,mts}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`];
+    // An app may also keep entry files, such as a development server, next to its package.json. A package may be written
+    // in JavaScript, as @ptica/vega-runtime is.
+    const patterns = [`${pkg.dir}/src/**/*.{ts,tsx,mts,js,mjs,cjs}`, `${pkg.dir}/examples/**/*.ts`, `${pkg.dir}/test/**/*.ts`];
     if (isApp(pkg)) patterns.push(`${pkg.dir}/*.{ts,mts}`, `${pkg.dir}/decks/**/*.ts`);
     const files = globSync(patterns, { cwd: root })
       .map((file) => file.replaceAll("\\", "/"))
@@ -231,8 +232,8 @@ export function dependencyViolations(
       (edge) => edge.role === "source" && edge.target && edge.target !== pkg.name && edge.file.startsWith(`${pkg.dir}/`),
     );
     const imported = new Set(own.map((edge) => edge.target!));
-    if (!isApp(pkg)) {
-      // A package without a tsconfig.json, such as @ptica/vega-runtime, ships its declarations as they are.
+    // A package without a tsconfig.json, such as @ptica/vega-runtime, ships its declarations as they are.
+    if (!isApp(pkg) && pkg.project) {
       for (const name of imported)
         if (byName.get(name)?.project && !pkg.references.has(name))
           failures.push(`${pkg.name}: tsconfig.json references do not include ${name}`);
