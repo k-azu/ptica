@@ -120,7 +120,7 @@ export {
   upsertMasterLayout,
   upsertSlideMaster,
 } from "./masters.ts";
-export * from "./migrate.ts";
+export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 // The names below narrow the document to the basic elements.
 export { Operation } from "./operations.ts";

@@ -75,7 +75,7 @@ export {
   upsertMasterLayout,
   upsertSlideMaster,
 } from "./masters.ts";
-export * from "./migrate.ts";
+export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 export { pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
 export { PRESET_NAMES, shapeTextRect } from "./preset-geometry.ts";
