@@ -44,6 +44,7 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/core/schema/template-set.schema.json": "app",
   "@ptica/canvas/canvas.css": "app",
   "@ptica/editor-ui/style.css": "app",
+  "@ptica/document/engine": "internal",
   "@ptica/drawingml/chart": "extension",
   "@ptica/drawingml/diagram": "extension",
   "@ptica/drawingml/geometry": "extension",

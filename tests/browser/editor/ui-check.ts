@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import type { StandardEditor } from "@ptica/editor-ui";
-import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "@ptica/extension-office/model";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { closeSlideSidebar, hoverSlideSidebar } from "../../playwright/editor-controls.ts";
@@ -77,6 +86,36 @@ test("バブルの塗りなしは均一な市松模様、線なしは枠で示�
     assert.deepEqual(pixel(4, 7), pixel(0, 0), "不透明度0%では色見本も透ける");
     assert.equal(await input.getAttribute("data-empty"), null, "透明な色と色なしを区別する");
   }
+});
+
+test("the bubble takes a font size between whole points without a status error", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = [
+    createSlide("sizes", [
+      createTextBox("text", createFrame(3000000, 2500000, 3000000, 600000), createTextBody([createParagraph([createTextRun("本文")])])),
+    ]),
+  ];
+  await page.evaluate((deck) => {
+    const pg = window.playground;
+    pg.replaceDocument(deck, {});
+    pg.canvas.select(["text"]);
+  }, deck);
+  const size = page.locator(".pg-bubble").getByLabel("文字の大きさ(pt)", { exact: true });
+  await size.fill("10.5");
+  await size.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const text = window.playground.canvas.editor.deck.slides[0]!.elements[0]!;
+        return text.type === "shape" ? text.text?.paragraphs[0]?.inlines[0] : undefined;
+      }),
+    )
+    .toMatchObject({ style: { size: 1050 } });
+  await expect(size).toHaveValue("10.5");
+  const status = page.locator(".pg-status");
+  await expect(status).not.toHaveAttribute("data-error");
+  await expect(status).not.toContainText("単位で入力してください");
 });
 
 test("表示・グラフメニューの文字と入力欄が揃い、重ならない", async ({ page }) => {

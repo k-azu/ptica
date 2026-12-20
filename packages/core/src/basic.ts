@@ -194,7 +194,7 @@ export class Editor extends DocumentEditor {
   override get deck(): Document {
     return super.deck as Document;
   }
-  override command(name: string, input: unknown, deck = this.deck): StoredOperation[] {
+  override command(name: string, input: unknown, deck: Document = this.deck): StoredOperation[] {
     return super.command(name, input, deck) as StoredOperation[];
   }
   override propose(input: ProposalInput): StoredProposal {

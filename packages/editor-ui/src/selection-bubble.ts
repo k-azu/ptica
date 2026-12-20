@@ -244,7 +244,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     size.className = "pg-bubble-size";
     size.min = "1";
     size.max = "4000";
-    size.step = "1";
+    // Any size, such as 10.5 pt, as in the format panel. The arrow keys and step buttons still change it by 1 pt.
+    size.step = "any";
     size.value = String(text.style.size / 100);
     size.title = "文字の大きさ(pt)";
     size.setAttribute("aria-label", "文字の大きさ(pt)");

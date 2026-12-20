@@ -387,6 +387,28 @@ describe("依存の方針の検出", () => {
     );
   });
 
+  it("reads the imports of JavaScript sources, and asks a package without a tsconfig.json for no references", () => {
+    const files = {
+      "packages/drawingml/package.json": manifest("@ptica/drawingml"),
+      "packages/core/package.json": manifest("@ptica/core"),
+      "packages/core/tsconfig.json": {},
+      "packages/runtime/src/index.js": 'export { a } from "./a.mjs";\n',
+      "packages/runtime/src/a.mjs": 'import { OperationError } from "@ptica/core";\n',
+      "packages/runtime/src/b.cjs": 'const { OperationError } = require("x"); import("@ptica/drawingml");\n',
+      "packages/runtime/src/index.d.ts": 'export type { Deck } from "@ptica/core";\n',
+    };
+    const undeclared = workspace({ ...files, "packages/runtime/package.json": manifest("@ptica/runtime") });
+    expect(violationsIn(undeclared)).toEqual([
+      "packages/runtime/src/a.mjs: imports @ptica/core, which package.json does not declare",
+      "packages/runtime/src/b.cjs: imports @ptica/drawingml, which package.json does not declare",
+    ]);
+    const declared = workspace({
+      ...files,
+      "packages/runtime/package.json": manifest("@ptica/runtime", { "@ptica/core": "workspace:*", "@ptica/drawingml": "workspace:*" }),
+    });
+    expect(violationsIn(declared)).toEqual([]);
+  });
+
   it("reports a workspace dependency that no source file imports, which would install with the package", () => {
     const packages = [...base, pkg("@ptica/renderer", { runtime: ["@ptica/core", "@ptica/drawingml"] })];
     const edges = [
@@ -505,6 +527,8 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
   expect(edges).toContainEqual(
     expect.objectContaining({ file: "packages/extension-vega-lite/src/renderer.ts", target: "@ptica/vega-runtime" }),
   );
+  // @ptica/vega-runtime is written in JavaScript.
+  expect(edges).toContainEqual(expect.objectContaining({ file: "packages/vega-runtime/src/voronoi.js", target: "@ptica/core" }));
   // Tests and examples that use higher layers declare them in devDependencies too, which keeps the direction visible.
   expect(dependencyViolations(packages, edges)).toEqual([]);
   expect(rootViolations(root, packages)).toEqual([]);

@@ -78,7 +78,9 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     start = rewind(current, concurrent);
   } catch (error) {
     if (!(error instanceof OperationError)) throw error;
-    throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`);
+    throw new OperationError("invalid-history", `The concurrent operations cannot be undone on the current document: ${error.message}`, {
+      cause: error,
+    });
   }
   if (sameJson(start, current)) return { ok: true, operations: [...proposal] };
   // The proposal is wrong by itself, whatever changed since, so this comes before any conflict.

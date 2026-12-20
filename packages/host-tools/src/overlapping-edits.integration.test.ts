@@ -116,10 +116,12 @@ const accepted = (host: Host, id: string) =>
     () => false,
   );
 
+// Each host refuses a proposal that conflicts with the person's edit in its own words: the playground with the code of
+// the conflict, VS Code with the status of the proposal.
 describe.each([
-  ["a ProposalSession", playground],
-  ["a DocumentSession", vscode],
-])("overlapping edits with %s", (_, make) => {
+  ["a ProposalSession", playground, "concurrent-edit"],
+  ["a DocumentSession", vscode, "proposal-conflicted"],
+])("overlapping edits with %s", (_, make, conflicted) => {
   it.each([
     ["another slide", notes("B", "human"), 1],
     ["another value of the same slide", notes("A", "human"), 0],
@@ -136,7 +138,7 @@ describe.each([
     const host = make();
     const id = propose(host, AI_TEXT);
     await host.edit(typing);
-    await expect(host.accept(id)).rejects.toThrow();
+    await expect(host.accept(id)).rejects.toThrow(conflicted);
     expect(text(host.deck())).toBe("human");
     expect(host.tools.proposalStatus(id)).toMatchObject({ status: "conflicted" });
   });

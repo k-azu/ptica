@@ -24,6 +24,12 @@
     "vega-view": "6.2.0",
     "vega-view-transforms": "5.2.2"
   },
+  "peerDependencies": {
+    "@ptica/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@ptica/core": "workspace:*"
+  },
   "files": [
     "src/index.js",
     "src/index.d.ts",

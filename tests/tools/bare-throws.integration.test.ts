@@ -10,12 +10,6 @@ const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const self = fileURLToPath(import.meta.url);
 const SKIPPED = new Set(["node_modules", "dist", "out"]);
 const BARE = /(?<!\.not\s*)\.toThrow(?:Error)?\(\s*\)/g;
-const ALLOWED: Record<string, number> = {
-  // packages/host-tools belongs to another PR of this wave.
-  "packages/host-tools/src/image-proposal.unit.test.ts": 1,
-  "packages/host-tools/src/overlapping-edits.integration.test.ts": 1,
-  "packages/host-tools/src/session.integration.test.ts": 1,
-};
 
 function bareThrows(source: string): number {
   return source.match(BARE)?.length ?? 0;
@@ -56,5 +50,5 @@ it("names the error in every throw assertion", () => {
     const count = bareThrows(readFileSync(join(root, file), "utf8"));
     if (count) found[file] = count;
   }
-  expect(found, "Name the expected error, for example toThrow(expect.objectContaining({ code })), a class or a message").toEqual(ALLOWED);
+  expect(found, "Name the expected error, for example toThrow(expect.objectContaining({ code })), a class or a message").toEqual({});
 });

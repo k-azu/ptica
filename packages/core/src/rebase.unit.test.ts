@@ -21,3 +21,12 @@ it("identifies moved items accurately across edge cases and ties", () => {
   expect(moved(["a", "b", "c", "d"], ["d", "a", "b", "c"])).toEqual(["d"]);
   expect(moved(["a", "b", "c", "d"], ["d", "c", "b", "a"])).toEqual(["d", "c", "b", "a"]);
 });
+
+it("keeps the error of the undo as the cause when the concurrent operations are not the history of the document", () => {
+  // Undoing the deletion of a slide that the document never had fails.
+  const deleted: Operation = { type: "deleteSlide", slideId: "gone" };
+  const proposal: Operation[] = [{ type: "setSlideProps", slideId: "s", props: { hidden: true } }];
+  expect(() => rebase(proposal, [{ op: deleted, inverse: [deleted] }], createEmptyDeck())).toThrow(
+    expect.objectContaining({ code: "invalid-history", cause: expect.objectContaining({ code: "not-found" }) }),
+  );
+});

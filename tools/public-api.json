@@ -1312,6 +1312,7 @@
     "TableCell",
     "TableElement"
   ],
+  "@ptica/document/engine": ["saveCheckedDocument"],
   "@ptica/drawingml/chart": [
     "AXIS_CHART_KINDS",
     "CHART_LABEL_SEPARATOR",

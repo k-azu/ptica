@@ -14,6 +14,10 @@ const root = process.cwd();
 const packages = workspacePackages(root);
 const extensions = packages.filter((pkg) => /^@ptica\/(?:extension|example)-/.test(pkg.name));
 const load = (file: string) => import(pathToFileURL(resolve(root, file)).href) as Promise<Record<string, unknown>>;
+// Vitest runs vega-lite outside its module graph, and vega-lite imports vega, so the Vega-Lite renderers load a second
+// copy of @ptica/vega-runtime and, through it, of @ptica/core. It takes over a second in a full run, so give it room
+// under concurrent load.
+const HEAVY_TEST_TIMEOUT = 15_000;
 
 // The entries of rendering and of the UI, which the main entry of an extension must not reach.
 const viewEntries = new Set([
@@ -64,7 +68,9 @@ it("finds the extensions that hosts assemble", () => {
 });
 
 describe.each(extensions.map((pkg) => [pkg.name, pkg] as const))("%s", (_, pkg) => {
-  it("exports the extension without renderers from its main entry, and with its renderers from ./renderer", async () => {
+  it("exports the extension without renderers from its main entry, and with its renderers from ./renderer", {
+    timeout: HEAVY_TEST_TIMEOUT,
+  }, async () => {
     expect([...pkg.exports.keys()]).not.toContain("./host");
     const entry = await load(pkg.exports.get(".")!);
     const found = Object.entries(entry).filter(

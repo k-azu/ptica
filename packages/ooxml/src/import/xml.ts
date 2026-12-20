@@ -211,7 +211,7 @@ export function readXml(
     parser.write(xmlText(bytes, part)).close();
   } catch (error) {
     if (error instanceof PptxImportError) throw error;
-    throw new PptxImportError("invalid-xml", `Failed to read the XML: ${String(error)}`, part);
+    throw new PptxImportError("invalid-xml", `Failed to read the XML: ${String(error)}`, part, { cause: error });
   }
   if (!root) throw new PptxImportError("invalid-xml", "The XML has no root element.", part);
   if (!compatibility) return root;

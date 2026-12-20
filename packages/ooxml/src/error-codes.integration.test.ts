@@ -1,9 +1,9 @@
-// A host branches on the code of an error from PPTX export or from editing a chart's embedded workbook, not on its
-// message. Each error below was a plain Error before.
+// A host branches on the code of an error from PPTX export or import or from editing a chart's embedded workbook, not on
+// its message. Each error below was a plain Error before.
 import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide, type Deck, JsonValue } from "@ptica/core";
 import { ExtensionRegistry } from "@ptica/core/app-api";
 import { chartFromTsv } from "@ptica/drawingml/chart";
-import { DeckValidationError, exportPptx, type PptxGraphicFrameWriter, type PptxGraphicPart } from "@ptica/ooxml";
+import { DeckValidationError, exportPptx, importPptx, type PptxGraphicFrameWriter, type PptxGraphicPart } from "@ptica/ooxml";
 import { chartWorkbook, updateChartWorkbook } from "@ptica/ooxml/chart";
 import { writePptx } from "@ptica/ooxml/engine";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -160,4 +160,15 @@ it.each([
     expect.objectContaining({ code: "element-export-failed", path: ["slides", 0, "elements", 0] }),
   ]);
   expect((error as Error).cause).toEqual(coded("invalid-custom-export"));
+});
+
+it("keeps the error of the XML parser as the cause of a part that is not well-formed", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"));
+  const files = unzipSync(exportPptx(deck).data);
+  files["ppt/presentation.xml"] = strToU8("<p:presentation><p:sldIdLst></p:presentation>");
+  const error = thrown(() => importPptx(zipSync(files)));
+  expect(error).toMatchObject({ name: "PptxImportError", code: "invalid-xml", part: "ppt/presentation.xml" });
+  expect((error as Error).cause).toBeInstanceOf(Error);
+  expect((error as Error).message).toContain(((error as Error).cause as Error).message);
 });

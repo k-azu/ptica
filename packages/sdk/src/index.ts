@@ -1,7 +1,8 @@
 import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, OperationError, validateDeck } from "@ptica/core";
 import { customElements, type DrawingCapabilities, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
-import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
+import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions } from "@ptica/document";
+import { saveCheckedDocument } from "@ptica/document/engine";
 import {
   DeckValidationError,
   type ExportOptions,
@@ -229,7 +230,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     saveDocument(view, images, options) {
       const document = storeView(view);
       requireStorable(document);
-      return saveArchive(document as Deck, images, options);
+      return saveCheckedDocument(document as Deck, images, options);
     },
     importPptx(bytes, options = {}) {
       const result = readPptx(bytes, options, importProfile);
