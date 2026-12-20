@@ -7,13 +7,6 @@ import { expect, it } from "vitest";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const PACKAGES = ["packages/core/src", "packages/sdk/src", "packages/document/src"];
-// The errors that may stay plain, by file. Each count must match, so a fixed one leaves the list.
-// extensions.ts refuses a broken extension definition while a host registers it, and editor.ts refuses a subclass that
-// breaks the contract of Editor.accept or of a validator. Both report a programming error of the integrator.
-const ALLOWED: Record<string, number> = {
-  "packages/core/src/editor.ts": 2,
-  "packages/core/src/extensions.ts": 5,
-};
 const PLAIN = /(?<![\w$.])(?:new\s+)?(?:Error|TypeError|RangeError|SyntaxError|ReferenceError)\s*\(/g;
 
 function plainErrors(source: string): number {
@@ -37,5 +30,5 @@ it("throws only coded errors from core, the SDK and the document files", () => {
     const count = plainErrors(readFileSync(file, "utf8"));
     if (count) found[relative(root, file).replaceAll("\\", "/")] = count;
   }
-  expect(found, "Throw an OperationError with a code, as in packages/core/src/apply.ts").toEqual(ALLOWED);
+  expect(found, "Throw an OperationError with a code, as in packages/core/src/apply.ts").toEqual({});
 });
