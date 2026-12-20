@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@ptica/core": "workspace:*",
-    "@ptica/canvas": "workspace:*",
     "@ptica/renderer": "workspace:*",
     "typebox": "1.4.3"
   },
@@ -22,7 +21,8 @@
     "fflate": "0.8.3",
     "@ptica/extension-office": "workspace:*",
     "@ptica/sdk": "workspace:*",
-    "@ptica/editor-ui": "workspace:*"
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
   },
   "files": [
     "dist"
@@ -45,13 +45,17 @@
   },
   "peerDependencies": {
     "@ptica/sdk": "workspace:*",
-    "@ptica/editor-ui": "workspace:*"
+    "@ptica/editor-ui": "workspace:*",
+    "@ptica/canvas": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@ptica/sdk": {
       "optional": true
     },
     "@ptica/editor-ui": {
+      "optional": true
+    },
+    "@ptica/canvas": {
       "optional": true
     }
   }

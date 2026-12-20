@@ -23,14 +23,22 @@
   "dependencies": {
     "@ptica/core": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
-    "typebox": "1.4.3",
-    "@ptica/sdk": "workspace:*"
+    "typebox": "1.4.3"
   },
   "devDependencies": {
     "@ptica/example-kpi": "workspace:*",
     "@ptica/example-text-card": "workspace:*",
     "@ptica/extension-chart": "workspace:*",
     "@ptica/extension-office": "workspace:*",
-    "ajv": "8.20.0"
+    "ajv": "8.20.0",
+    "@ptica/sdk": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ptica/sdk": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ptica/sdk": {
+      "optional": true
+    }
   }
 }

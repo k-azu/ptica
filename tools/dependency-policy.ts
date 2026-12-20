@@ -344,15 +344,3 @@ export function internalEntryImports(packages: WorkspacePackage[], edges: Import
   });
   return [...new Set(found)];
 }
-
-/**
- * The packages that still declare a package they import only for types as a dependency, one line per package as
- * dependencyViolations reports it. Each line installs that package, and every package it depends on, with the package.
- * Remove a line when its package.json makes the package an optional peerDependency; a test fails while a line matches
- * no violation.
- */
-export const TYPE_ONLY_DEPENDENCY_EXCEPTIONS: readonly string[] = [
-  "@ptica/example-text-card: imports @ptica/canvas only for types. Declare it as an optional peerDependency, which installs nothing.",
-  "@ptica/extension-office: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
-  "@ptica/host-tools: imports @ptica/sdk only for types. Declare it as an optional peerDependency, which installs nothing.",
-];
