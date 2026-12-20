@@ -91,7 +91,7 @@ A custom element stores its content in `data`. Describe `data` with a TypeBox sc
 ```ts
 // src/index.ts
 import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun, points } from "@ptica/core";
-import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement, OperationError } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 
@@ -171,13 +171,13 @@ const updateProgress = defineCommand({
   description: "Change the label, percent, or color of a progress bar.",
   schema: Type.Object({ elementId: Type.String(), data: ProgressData }, { additionalProperties: false }),
   execute(deck, { elementId, data }) {
-    if (!findCustomElement(deck, elementId, progressElement)) throw new Error(`Progress bar not found: ${elementId}`);
+    if (!findCustomElement(deck, elementId, progressElement)) throw new OperationError("not-found", `Progress bar not found: ${elementId}`);
     return [{ type: "setCustomData", elementId, dataVersion: 1, data }];
   },
 });
 ```
 
-The registry checks the input against `schema` before it calls `execute`. `findCustomElement` returns the element only when it belongs to the definition's extension at the definition's version, typed by the schema. Check the element this way before you edit it, and write the version that you checked into `setCustomData`. AI assistants see the commands in `get_extensions` and run them with the `propose_extension` tool, so write `description` for a language model too.
+The registry checks the input against `schema` before it calls `execute`. `findCustomElement` returns the element only when it belongs to the definition's extension at the definition's version, typed by the schema. Check the element this way before you edit it, and write the version that you checked into `setCustomData`. Refuse an edit by throwing an `OperationError` with a code that a host can branch on, such as `not-found` when the element is missing or has another version, or `extension-input` when the schema accepts the input but the command cannot use it. The registry gives the code `extension-command` to any other error that `execute` throws. AI assistants see the commands in `get_extensions` and run them with the `propose_extension` tool, so write `description` for a language model too.
 
 ## Export the main bundle
 

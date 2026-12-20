@@ -10,7 +10,14 @@ import {
   type Frame,
   points,
 } from "@ptica/core";
-import { customElements, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import {
+  customElements,
+  defineCommand,
+  defineCustomElement,
+  ExtensionRegistry,
+  findCustomElement,
+  OperationError,
+} from "@ptica/core/app-api";
 import type { DocumentExporter, SlideExtension } from "@ptica/sdk";
 import { strToU8 } from "fflate";
 import Type, { type Static } from "typebox";
@@ -94,7 +101,7 @@ export function createKpiExtensions(): ExtensionRegistry {
         description: "Change the value, title, unit, or color of a KPI card.",
         schema: Type.Object({ elementId: Type.String(), data: KpiData }, { additionalProperties: false }),
         execute(deck, { elementId, data }) {
-          if (!findCustomElement(deck, elementId, kpiElement)) throw new Error("Editable KPI card not found.");
+          if (!findCustomElement(deck, elementId, kpiElement)) throw new OperationError("not-found", "Editable KPI card not found.");
           return [{ type: "setCustomData", elementId, dataVersion: 1, data }];
         },
       }),

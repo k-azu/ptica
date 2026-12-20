@@ -1,4 +1,5 @@
 import { toXmlText } from "@ptica/drawingml";
+import { OperationError } from "./apply.ts";
 import { type Deck, SCHEMA_VERSION, type ShapeElement } from "./drawing-view.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson } from "./snapshot.ts";
@@ -14,16 +15,17 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
     !input ||
     typeof input !== "object" ||
     !("schemaVersion" in input) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(Number(input.schemaVersion))
+    typeof input.schemaVersion !== "number" ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(input.schemaVersion)
   )
-    throw new Error("Unsupported document schema version.");
-  if (typeof input.schemaVersion !== "number") throw new Error("Unsupported document schema version.");
+    throw new OperationError("unsupported-schema-version", "Unsupported document schema version.");
   if (input.schemaVersion === SCHEMA_VERSION) {
     const errors = validate(input).filter((d) => d.severity === "error");
     return errors.length ? repaired(input, errors, onRepair) : copyJson(input as Deck);
   }
   const invalidMetadata = metadataErrors(input);
-  if (invalidMetadata.length) throw new Error(`Invalid document: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
+  if (invalidMetadata.length)
+    throw new OperationError("invalid-document", `Invalid document: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
   const next = copyJson(input) as Record<string, unknown>;
   const used = new Set<string>();
   const collect = (value: unknown): void => {
@@ -43,16 +45,18 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
     if (!value || typeof value !== "object") return;
     const item = value as Record<string, unknown>;
     if (Number(input.schemaVersion) < 8 && item.type === "shape" && "attachedTo" in item)
-      throw new Error("Legacy documents cannot contain image attachments.");
+      throw new OperationError("invalid-document", "Legacy documents cannot contain image attachments.");
     if (Number(input.schemaVersion) < 6 && item.type === "shape" && "connectorPath" in item)
-      throw new Error("Legacy documents cannot contain polyline vertex paths.");
-    if (Number(input.schemaVersion) < 3 && item.type === "custom") throw new Error("Legacy documents cannot contain custom elements.");
+      throw new OperationError("invalid-document", "Legacy documents cannot contain polyline vertex paths.");
+    if (Number(input.schemaVersion) < 3 && item.type === "custom")
+      throw new OperationError("invalid-document", "Legacy documents cannot contain custom elements.");
     if (Number(input.schemaVersion) < 5 && item.type === "custom" && "textSlots" in item)
-      throw new Error("Legacy documents cannot contain named text slots.");
-    if (input.schemaVersion === 1 && item.type === "table") throw new Error("Version 1 cannot contain tables.");
+      throw new OperationError("invalid-document", "Legacy documents cannot contain named text slots.");
+    if (input.schemaVersion === 1 && item.type === "table")
+      throw new OperationError("invalid-document", "Version 1 cannot contain tables.");
     if (Number(input.schemaVersion) < 3 && item.type === "table") {
       if ("rows" in item || "columns" in item || !Array.isArray(item.rowHeights) || !Array.isArray(item.columnWidths))
-        throw new Error("Invalid row or column definition in a legacy table.");
+        throw new OperationError("invalid-document", "Invalid row or column definition in a legacy table.");
       const prefix = String(item.id).slice(0, 100);
       item.rows = item.rowHeights.map((height, i) => ({ id: id(`${prefix}.row${i}`), height }));
       item.columns = item.columnWidths.map((width, i) => ({ id: id(`${prefix}.col${i}`), width }));
@@ -66,7 +70,7 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
   if (Number(input.schemaVersion) < 9) {
     for (const asset of Array.isArray(next.assets) ? next.assets : [])
       if (asset && typeof asset === "object" && (asset.id === "." || asset.id === ".."))
-        throw new Error(`Invalid document: the image ID "${asset.id}" cannot name a file.`);
+        throw new OperationError("invalid-document", `Invalid document: the image ID "${asset.id}" cannot name a file.`);
     xmlTexts(next);
   }
   next.schemaVersion = SCHEMA_VERSION;
@@ -79,7 +83,8 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
  * copying, since an object from code can contain itself.
  */
 function repaired(input: object, errors: Diagnostic[], onRepair?: (warning: Diagnostic) => void): Deck {
-  if (errors.some((d) => d.code !== "invalid-attachment")) throw new Error(`Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
+  if (errors.some((d) => d.code !== "invalid-attachment"))
+    throw new OperationError("invalid-document", `Invalid document: ${errors.map((d) => d.message).join(" / ")}`);
   const deck = copyJson(input);
   for (const { code, path } of errors) {
     const shape = path.slice(0, -1).reduce<unknown>((node, key) => (node as Record<string | number, unknown>)[key], deck) as ShapeElement;

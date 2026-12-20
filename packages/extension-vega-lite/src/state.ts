@@ -1,5 +1,5 @@
 import type { JsonValue } from "@ptica/core";
-import { sameJson } from "@ptica/core/app-api";
+import { OperationError, sameJson } from "@ptica/core/app-api";
 import type { View } from "vega";
 import { varName } from "vega-lite";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
@@ -18,7 +18,7 @@ function json(value: unknown): JsonValue {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (Array.isArray(value)) return value.map(json);
   if (object(value)) return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, json(entry)]));
-  throw new Error("The view state contains a value that cannot be saved.");
+  throw new OperationError("unsupported-view-state", "The view state contains a value that cannot be saved.");
 }
 
 /** 実行時の参照や画面座標ではなく、再描画できるパラメーターの初期値として保存する。 */
@@ -47,9 +47,9 @@ export function captureVegaLiteData(data: VegaLiteData, view: View): VegaLiteDat
           const current = values(param.name)
             .filter((value) => value !== undefined)
             .map(json);
-          if (!current.length) throw new Error(`Cannot read parameter state: ${param.name}`);
+          if (!current.length) throw new OperationError("unsupported-view-state", `Cannot read parameter state: ${param.name}`);
           if (current.some((value) => !sameJson(value, current[0])))
-            throw new Error(`Cannot save a parameter that differs between views: ${param.name}`);
+            throw new OperationError("unsupported-view-state", `Cannot save a parameter that differs between views: ${param.name}`);
           param.value = current[0]!;
           continue;
         }
@@ -75,25 +75,32 @@ export function captureVegaLiteData(data: VegaLiteData, view: View): VegaLiteDat
           continue;
         }
         if (compound || new Set(entries.map((entry) => entry.unit)).size > 1)
-          throw new Error(`Cannot save selections spanning multiple views: ${param.name}`);
+          throw new OperationError("unsupported-view-state", `Cannot save selections spanning multiple views: ${param.name}`);
         const mapped = entries.map((entry) => {
           if (!entry.fields?.length || !entry.values || entry.fields.length !== entry.values.length)
-            throw new Error(`Specify select.fields or select.encodings to save a point selection: ${param.name}`);
+            throw new OperationError(
+              "unsupported-view-state",
+              `Specify select.fields or select.encodings to save a point selection: ${param.name}`,
+            );
           return Object.fromEntries(
             entry.fields.map((field, index) => {
               if (field.field === "_vgsid_" || (selection.type === "point" && field.type !== "E"))
-                throw new Error(`Cannot save this point selection as an initial value: ${param.name}`);
+                throw new OperationError("unsupported-view-state", `Cannot save this point selection as an initial value: ${param.name}`);
               return [field.channel ?? field.field, json(entry.values![index])];
             }),
           );
         });
         if (selection.type === "interval") {
-          if (mapped.length !== 1) throw new Error(`Cannot save multiple selection intervals: ${param.name}`);
+          if (mapped.length !== 1)
+            throw new OperationError("unsupported-view-state", `Cannot save multiple selection intervals: ${param.name}`);
           param.value = mapped[0]!;
         } else {
           // 初期値から投影フィールドが再推定されないよう、明示された投影を要求する。
           if (!selection.fields && !selection.encodings)
-            throw new Error(`Specify select.fields or select.encodings to save a point selection: ${param.name}`);
+            throw new OperationError(
+              "unsupported-view-state",
+              `Specify select.fields or select.encodings to save a point selection: ${param.name}`,
+            );
           param.value = mapped;
         }
       }
@@ -105,6 +112,6 @@ export function captureVegaLiteData(data: VegaLiteData, view: View): VegaLiteDat
   };
   visit(next.spec);
   const errors = validateVegaLite(next);
-  if (errors.length) throw new Error(errors.join(" / "));
+  if (errors.length) throw new OperationError("unsupported-view-state", errors.join(" / "));
   return next;
 }

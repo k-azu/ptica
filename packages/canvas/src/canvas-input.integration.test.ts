@@ -13,9 +13,13 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
+  defineCommand,
   Editor,
+  ExtensionRegistry,
+  OperationError,
 } from "@ptica/core/engine";
 import { CustomRendererRegistry } from "@ptica/renderer";
+import Type from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CanvasGesture, type CanvasPlugin, type ShapeAdjustments, SlideCanvas } from "./index.ts";
 
@@ -468,4 +472,32 @@ it("tells a person on the status line, instead of throwing, why an action that n
   expect(status()).toBe("この操作にはスライドが必要です");
   canvas.clipboard.copyImage("slide");
   await vi.waitFor(() => expect(status()).toBe("コピーするスライドがありません"));
+});
+
+it("shows a person the message of a failure on the status line, without the name of the error class", async () => {
+  const extensions = new ExtensionRegistry({
+    commands: [
+      defineCommand({
+        name: "test.edit",
+        description: "Refuses with a coded error.",
+        schema: Type.Object({}),
+        execute() {
+          throw new OperationError("not-found", "The chart to edit was removed.");
+        },
+      }),
+    ],
+  });
+  const root = document.createElement("div");
+  document.body.append(root);
+  const canvas = new SlideCanvas(root, { editor: new Editor(sampleDeck(), { extensions }) });
+  canvases.push(canvas);
+  const status = () => canvas.view.layout.status.textContent;
+
+  expect(canvas.executeCommand("test.edit", {})).toBe(false);
+  expect(status()).toBe("The chart to edit was removed.");
+
+  const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] } });
+  root.querySelector(".pg-canvas")!.dispatchEvent(drop);
+  await vi.waitFor(() => expect(status()).toBe("Select a PNG, JPEG, GIF, or SVG image."));
 });

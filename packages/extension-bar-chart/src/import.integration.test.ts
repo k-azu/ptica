@@ -74,7 +74,10 @@ it("取り込んだExcelは移動でバイト一致し、値の編集は対象�
   ).toBe(true);
   expect(bookIn(await write(editor.deck))).toEqual(book);
   const initial = editor.deck;
-  expect(() => extensions.command("barChart.setValues", initial, { elementId: el.id, values: [7, 5] })).toThrow(/formula/);
+  // The workbook refuses the change with an error that names no code, so the registry gives it one.
+  expect(() => extensions.command("barChart.setValues", initial, { elementId: el.id, values: [7, 5] })).toThrow(
+    expect.objectContaining({ code: "extension-command", message: expect.stringMatching(/formula/) }),
+  );
   const operations = extensions.command("barChart.setValues", initial, { elementId: el.id, values: [2, 8] });
   expect(editor.transact({ operations }).ok).toBe(true);
   const revised = editor.deck;

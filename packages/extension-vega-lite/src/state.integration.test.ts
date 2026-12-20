@@ -103,7 +103,9 @@ it("内部IDだけの点選択は保存できない理由を返し、元仕様�
   const view = await render(data);
   try {
     await view.data("pick_store", [{ unit: "", _vgsid_: 1 }]).runAsync();
-    expect(() => captureVegaLiteData(data, view)).toThrow("select.fields");
+    expect(() => captureVegaLiteData(data, view)).toThrow(
+      expect.objectContaining({ code: "unsupported-view-state", message: expect.stringContaining("select.fields") }),
+    );
     expect(data).toEqual(before);
   } finally {
     view.finalize();
@@ -171,7 +173,9 @@ it("共有選択のビュー別状態は不正確な初期値へ変換せず拒�
     await view
       .data("brush_store", [{ unit: "concat_0", fields: [{ field: "amount", channel: "x", type: "R" }], values: [[1, 2]] }])
       .runAsync();
-    expect(() => captureVegaLiteData(data, view)).toThrow("multiple views");
+    expect(() => captureVegaLiteData(data, view)).toThrow(
+      expect.objectContaining({ code: "unsupported-view-state", message: expect.stringContaining("multiple views") }),
+    );
     expect(data).toEqual(before);
   } finally {
     view.finalize();

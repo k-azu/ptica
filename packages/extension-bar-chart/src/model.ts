@@ -1,4 +1,5 @@
 import type { CustomElement } from "@ptica/core";
+import { OperationError } from "@ptica/core/app-api";
 import { Color } from "@ptica/drawingml";
 import {
   ChartDirection,
@@ -33,7 +34,7 @@ export const BarChartData = Type.Object(
 export type BarChartData = Static<typeof BarChartData>;
 export function barChartData(element: CustomElement): BarChartData {
   if (element.extension !== BAR_CHART_ID || element.dataVersion !== 1 || !Value.Check(BarChartData, element.data))
-    throw new Error("Invalid bar chart data or version.");
+    throw new OperationError("extension-data", "Invalid bar chart data or version.");
   return element.data;
 }
 /**

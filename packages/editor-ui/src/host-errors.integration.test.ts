@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 
-import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
+import { ExtensionRegistry, JsonValue, OperationError } from "@ptica/core/app-api";
 import { createEmptyDeck, createFrame, createSlide, createTextBody, createTextBox } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
@@ -72,4 +72,24 @@ it("rejects a UI part whose custom element the SDK does not register at its vers
   expect(() => createEditorSdk({ id: "host.ui", ui: [part(1)] })).toThrow(new Error(missing));
   expect(() => createEditorSdk({ ...card, ui: [part(1)] })).toThrow(new Error(missing));
   expect(createEditorSdk({ ...card, ui: [part(2)] }).ui.map((p) => p.id)).toEqual(["test.card"]);
+});
+
+it("shows a person the message of a failed save or download on the status line, without the name of the error class", async () => {
+  const save = async () => {
+    throw new OperationError("storage-full", "The disk is full.");
+  };
+  const { ui, root } = mount({ deck: deck(), files: { save, open() {}, exportPptx() {} } });
+  const status = () => ui.canvas.view.layout.status.textContent;
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label)!;
+
+  button("文書を保存").click();
+  await vi.waitFor(() => expect(status()).toBe("The disk is full."));
+
+  vi.spyOn(ui.canvas.output, "renderSlidePng").mockRejectedValue(new Error("The slide could not be drawn."));
+  button("PNG をダウンロード").click();
+  await vi.waitFor(() => expect(status()).toBe("The slide could not be drawn."));
+
+  vi.spyOn(ui.canvas.output, "exportPdf").mockRejectedValue(new Error("The pages could not be drawn."));
+  button("PDF をダウンロード").click();
+  await vi.waitFor(() => expect(status()).toBe("The pages could not be drawn."));
 });

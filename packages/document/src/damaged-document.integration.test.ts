@@ -13,6 +13,7 @@ import {
   createTextBox,
   createTextRun,
   Editor,
+  OperationError,
   validateDeck,
 } from "@ptica/core";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -45,8 +46,9 @@ const manifest = JSON.parse(strFromU8(parts["document.json"]!)) as { deck: unkno
 const withManifest = (text: string) => zipSync({ ...parts, "document.json": strToU8(text) }, { level: 0 });
 
 /**
- * Load the bytes and check the outcome. A refusal is a plain Error whose message matches `refusal`. Returns the document
- * when it loaded.
+ * Load the bytes and check the outcome. A refusal is an Error whose message matches `refusal`: a plain Error from the
+ * archive's checks, or an OperationError with the code of the reason from reading the document. Returns the document when
+ * it loaded.
  */
 function check(bytes: Uint8Array, refusal: RegExp): DocumentData | undefined {
   let loaded: DocumentData | undefined;
@@ -58,7 +60,8 @@ function check(bytes: Uint8Array, refusal: RegExp): DocumentData | undefined {
   }
   if (!loaded) {
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).constructor).toBe(Error);
+    if (failure instanceof OperationError) expect(["invalid-document", "unsupported-schema-version"]).toContain(failure.code);
+    else expect((failure as Error).constructor).toBe(Error);
     expect((failure as Error).message).toMatch(refusal);
     return undefined;
   }
