@@ -41,7 +41,7 @@ test("object-check", async ({ context }) => {
     await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 5 });
     await page.mouse.up();
   };
-  await drag("図形のseを拡大縮小", 30, 20);
+  await drag("図形の右下を拡大縮小", 30, 20);
   assert.ok((await shape()).frame.cx > before.frame.cx);
   await click("元に戻す");
   assert.deepEqual(await shape(), before);

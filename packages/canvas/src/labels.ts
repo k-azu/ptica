@@ -20,7 +20,7 @@ const EDGES: Record<CropEdge, string> = { left: "左", right: "右", top: "上",
 function handleName(handle: TransformHandle): string {
   switch (handle.kind) {
     case "shape":
-      return `図形の${handle.direction}を拡大縮小`;
+      return `図形の${POSITIONS[handle.direction]}を拡大縮小`;
     case "table":
       return `表の${POSITIONS[handle.direction]}を拡大縮小`;
     case "image":
