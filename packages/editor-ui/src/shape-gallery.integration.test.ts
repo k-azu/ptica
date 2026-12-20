@@ -17,7 +17,7 @@ it("既定のギャラリーで三角形を選び、確定・Undoを基本Editor
   document.body.append(root);
   const ui = new StandardEditor(root, { deck });
   try {
-    expect(ui.canvas.editor.drawingProfile).toBe("basic");
+    expect(ui.canvas.editor.drawingCapabilities).toEqual({ gradients: "basic", geometries: "basic" });
     const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="図形"]')!;
     menu.open = true;
     await vi.waitFor(() => expect(menu.querySelector('[data-geometry="triangle"]')).not.toBeNull());

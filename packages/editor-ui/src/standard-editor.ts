@@ -231,7 +231,8 @@ export class StandardEditor {
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
-    if (previous.drawingProfile !== next.drawingProfile || previous.extensions !== next.extensions) this._resetShapeMenu();
+    if (previous.drawingCapabilities.geometries !== next.drawingCapabilities.geometries || previous.extensions !== next.extensions)
+      this._resetShapeMenu();
     this._showToolbarItems();
     if (!options.preserveView) this._title?.reset();
   }

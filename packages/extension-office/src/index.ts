@@ -6,7 +6,7 @@ import Type from "typebox";
 import { type Deck, validateDeck } from "./app-api.ts";
 import { geometryOptions, geometryProperties, officeFill, resolveOfficeDrawing, storeOfficeDrawing } from "./drawing.ts";
 import { Fill } from "./schema.ts";
-import { validation } from "./validation.ts";
+import { capabilities, validation } from "./validation.ts";
 
 const fillTarget = Type.Union([
   Type.Object({ elementId: Type.String() }, { additionalProperties: false }),
@@ -60,7 +60,7 @@ export const officeExtension: SlideExtension<Deck> & {
   import: { ...chartExtension.import, ...smartArtExtension.import },
   export: { ...chartExtension.export, ...smartArtExtension.export },
   drawing: {
-    profile: "office",
+    capabilities,
     validate: validateDeck,
     // 本文とその画像参照は保存用と描画用で同じ。既存の本文だけを置き換えても、Office の形状・塗りの診断は変わらない。
     diagnosticReuse: {

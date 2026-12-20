@@ -25,7 +25,6 @@ async function drawingCalls(elements: CustomElement[]) {
     {
       id: "test.drawing",
       drawing: {
-        profile: "basic",
         resolve: (deck) => deck,
         store: (deck) => {
           calls.store++;

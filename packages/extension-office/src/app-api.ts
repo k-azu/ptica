@@ -1,5 +1,10 @@
-import { Editor as Engine, validateDeck as validate, validateOperations as validateOps } from "@ptica/core/app-api";
-import { validation } from "./validation.ts";
+import {
+  type DrawingCapabilities,
+  Editor as Engine,
+  validateDeck as validate,
+  validateOperations as validateOps,
+} from "@ptica/core/app-api";
+import { capabilities, validation } from "./validation.ts";
 
 // The core's API for extensions with the Office document types: the names below replace those of the basic elements.
 // @ptica/extension-office/model offers the part that applications use.
@@ -24,8 +29,8 @@ export {
 export { deckJsonSchema, jsonSchemaOf, templateSetJsonSchema } from "./validation.ts";
 export class Editor extends Engine {
   static override readonly validation = validation;
-  override get drawingProfile(): "basic" | "office" {
-    return "office";
+  override get drawingCapabilities(): DrawingCapabilities {
+    return capabilities;
   }
 }
 export const validateDeck = (input: unknown) => validate(input, validation);

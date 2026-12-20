@@ -1,5 +1,5 @@
 import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, OperationError, validateDeck } from "@ptica/core";
-import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
+import { customElements, type DrawingCapabilities, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
 import {
@@ -50,7 +50,7 @@ export interface SlideExtension<View extends DrawingDeck = DrawingDeck> {
    * Maps the stored form of documents, basic values with the data of extensions, to the drawing form, the values that
    * rendering, measuring and PPTX output use. The type that resolve returns becomes the drawing form of the SDK.
    */
-  drawing?: Pick<EditorDrawing, "store" | "profile" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
+  drawing?: Pick<EditorDrawing, "store" | "capabilities" | "validate" | "diagnosticReuse"> & { resolve(deck: DrawingDeck): View };
 }
 
 /** An export to a format other than PPTX, which a host offers by its label. */
@@ -135,9 +135,12 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     preservesDiagnostics: reuse.preservesDiagnostics.bind(reuse),
     ...(reuse.model ? { model: reuse.model } : {}),
   };
+  // The resolved drawing form holds a value when the drawing of any extension resolves documents to it.
+  const fullWhenAny = (capability: keyof DrawingCapabilities) =>
+    drawings.some((adapter) => adapter.capabilities?.[capability] === "full") ? "full" : "basic";
   const drawing: EditorDrawing | undefined = drawings.length
     ? {
-        profile: drawings.some((adapter) => adapter.profile === "office") ? "office" : "basic",
+        capabilities: { gradients: fullWhenAny("gradients"), geometries: fullWhenAny("geometries") },
         validate: validateView,
         get diagnosticReuse() {
           if (!reuse || singleDrawing?.diagnosticReuse !== reuse) return undefined;

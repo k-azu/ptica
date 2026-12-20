@@ -139,10 +139,22 @@ interface DrawingDiagnosticReuse {
   readonly model?: ModelValidation;
 }
 
+/**
+ * The DrawingML values that the drawing form holds beyond the basic elements. "basic" is what the stored form holds. The
+ * standard UI offers a value only when the drawing form can hold it.
+ */
+export interface DrawingCapabilities {
+  /** "full": gradients along a rectangle or the shape, with a fill range and a flip. "basic": linear and circular gradients. */
+  readonly gradients: "basic" | "full";
+  /** "full": every preset geometry, for shapes and image crops, and custom geometry. "basic": BASIC_GEOMETRIES. */
+  readonly geometries: "basic" | "full";
+}
+
 /** 保存文書と描画用文書を対応付ける。ID・要素順・枠は両方で共通。
  * store/resolve で表現を変えてよい値は、SDKの drawingPropertyChecks が描画属性として扱う操作が運ぶものに限る。 */
 export interface EditorDrawing {
-  profile?: "basic" | "office";
+  /** What the drawing form holds beyond the basic elements. An omitted capability is "basic". */
+  capabilities?: Partial<DrawingCapabilities>;
   validate?(view: Deck): Diagnostic[];
   /** 指定した描画変換と検証器の組み合わせでのみ、前の版の診断を再利用できる。 */
   diagnosticReuse?: DrawingDiagnosticReuse | undefined;
@@ -376,8 +388,8 @@ export class Editor {
     return this.#hookGuard.run(() => this.extensions.command(name, deck, input, this.validation));
   }
 
-  get drawingProfile(): "basic" | "office" {
-    return this.drawing?.profile ?? "basic";
+  get drawingCapabilities(): DrawingCapabilities {
+    return { gradients: "basic", geometries: "basic", ...this.drawing?.capabilities };
   }
   get deck(): Deck {
     return this.#deck;

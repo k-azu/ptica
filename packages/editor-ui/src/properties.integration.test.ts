@@ -27,7 +27,7 @@ afterEach(() => {
   ui?.dispose();
   document.body.replaceChildren();
 });
-function setup(drawingProfile: "basic" | "office" = "basic") {
+function setup(office = false) {
   const deck = createEmptyDeck();
   deck.slides = Array.from({ length: 3 }, (_, i) =>
     createSlide(`s${i}`, [
@@ -39,7 +39,7 @@ function setup(drawingProfile: "basic" | "office" = "basic") {
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck,
-    ...(drawingProfile === "office" && { sdk: createEditorSdk(officeRenderExtension) }),
+    ...(office && { sdk: createEditorSdk(officeRenderExtension) }),
   });
   return root;
 }
@@ -124,7 +124,7 @@ it("図形の線形グラデーションを設定し分岐点を編集・追加�
 it("塗りを円形グラデーション・柄へ切り替え、形・柄・色を編集し、元の色を引き継いで単色へ戻せる", {
   timeout: HEAVY_TEST_TIMEOUT,
 }, async () => {
-  const root = setup("office");
+  const root = setup(true);
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
   const original = fill();
@@ -231,7 +231,7 @@ it("スライド背景と複数選択の図形でも帯で分岐点を足せる"
 });
 
 it("取り込んだ任意の焦点は9点のどれも選ばず、別の書式変更で保つ", async () => {
-  const root = setup("office");
+  const root = setup(true);
   ui.canvas.select(["r0"]);
   const focus = { left: 12000, top: 34000, right: 56000, bottom: 7000 };
   const gradient: Fill = {

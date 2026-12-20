@@ -1,4 +1,4 @@
-import type { Deck, Fill } from "@ptica/core/app-api";
+import type { Deck, DrawingCapabilities, Fill } from "@ptica/core/app-api";
 import { applyColorEdit, type ColorEdit, normalizeAngle, resolveColor } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { CENTER_FOCUS, convertFill, type FillKindChoice } from "./fill-kinds.ts";
@@ -157,7 +157,7 @@ export function gradientFields(
   fields: PropertyFields,
   fill: Gradient,
   deck: Deck,
-  profile: "basic" | "office",
+  gradients: DrawingCapabilities["gradients"],
   apply?: ApplyFill,
   state: GradientStopState = { index: 0 },
   /** 指定すると、帯やボタンの変更を要素ごとに適用する。 */
@@ -177,7 +177,7 @@ export function gradientFields(
     .select(
       "gradientPath",
       "グラデーションの形",
-      profile === "basic" ? SHAPES.filter(([kind]) => kind === "linear" || kind === "circle") : SHAPES,
+      gradients === "basic" ? SHAPES.filter(([kind]) => kind === "linear" || kind === "circle") : SHAPES,
       fill.path?.kind ?? "linear",
     )
     .closest("label")!
@@ -349,7 +349,7 @@ export function gradientFields(
     fields.within(detailsBlock(fields.parent, "グラデーションの詳細", "gradientDetails"), () =>
       fields.input("gradientScaled", "図形の縦横比に合わせる", fill.scaled, "checkbox").closest("label")!.classList.add("pg-field-wide"),
     );
-  if (profile === "office") {
+  if (gradients === "full") {
     const range = detailsBlock(fields.parent, "グラデーションの範囲", "gradientRange");
     fields.within(range, () => {
       for (const [side, label] of [

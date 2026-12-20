@@ -45,14 +45,10 @@ export const commonSchemaNames: Readonly<Record<string, TSchema>> = {
 };
 /**
  * The JSON Schema writer of a model that replaces core types, such as the drawing form of the Office extension, with the
- * core types that its documents share by name. ModelValidation.commandSchema can use the writer.
+ * core types that its documents share by name. A part of a schema that matches one of shapes becomes a reference to it,
+ * or to the name that aliases gives for it. ModelValidation.commandSchema can use the writer.
  */
-export function createSchemaWriter(
-  shapes: Readonly<Record<string, TSchema>>,
-  basicShapes: Readonly<Record<string, string>> = {},
-  extraProps: readonly string[] = [],
-  aliases: Readonly<Record<string, string>> = {},
-) {
+export function createSchemaWriter(shapes: Readonly<Record<string, TSchema>>, aliases: Readonly<Record<string, string>> = {}) {
   let sharedCache: { byShape: Map<string, string>; keys: Set<string>; defs: Record<string, Json> } | undefined;
   /** 共通の型の形と、Cyclic から移した定義。スキーマは変わらないので1回だけ作る。呼び出し側は値を書き換えず、新しい値へ置き換える。 */
   function sharedShapes() {
@@ -73,11 +69,7 @@ export function createSchemaWriter(
    * 任意の TypeBox のスキーマ（操作や LLM の tool の入力など）を、deckJsonSchema と同じ形の JSON Schema にする。
    * 文書の型（Paragraph・SlideElement など）は $defs にまとめる。
    */
-  return function jsonSchemaOf(
-    schema: TSchema,
-    options: { id?: string; drawingProfile?: "basic" | "office" } = {},
-  ): Record<string, unknown> {
-    const basic = options.drawingProfile === "basic";
+  return function jsonSchemaOf(schema: TSchema, options: { id?: string } = {}): Record<string, unknown> {
     const shared = sharedShapes();
     const defs: Record<string, Json> = { ...shared.defs };
     const { byShape } = shared;
@@ -89,7 +81,7 @@ export function createSchemaWriter(
       if (node === null || typeof node !== "object") return node;
       // キー構成が違えば共通型とは一致しない。大きなproperties等を比較用に文字列化しない。
       const original = isDefRoot || !shared.keys.has(shapeKeys(node)) ? undefined : byShape.get(canonical(node, shapeCache));
-      const name = original && ((basic ? basicShapes : aliases)[original] ?? original);
+      const name = original && (aliases[original] ?? original);
       if (name) {
         if (!(name in defs)) {
           defs[name] = {}; // 自己参照に備えて先に登録する
@@ -97,11 +89,7 @@ export function createSchemaWriter(
         }
         return { $ref: `#/$defs/${name}` };
       }
-      return Object.fromEntries(
-        Object.entries(node)
-          .filter(([k]) => !basic || !extraProps.includes(k))
-          .map(([k, v]) => [k, replace(v)]),
-      );
+      return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, replace(v)]));
     };
 
     const root = replace(hoistCyclicDefs(toJson(schema), defs), true) as Record<string, Json>;

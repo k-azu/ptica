@@ -49,7 +49,7 @@ it("names the code of a document that the checks of its extensions refuse", () =
   const refusal: Diagnostic = { severity: "error", code: "test-refusal", message: "The drawing refuses it.", path: [] };
   const sdk = createSlideSdk({
     id: "test.drawing",
-    drawing: { profile: "basic", resolve: (d) => d, store: (d) => d, validate: () => [refusal] },
+    drawing: { resolve: (d) => d, store: (d) => d, validate: () => [refusal] },
   });
   expect(() => sdk.storeDocument(deck())).toThrow(coded("invalid-document"));
   expect(() => sdk.saveDocument(deck(), {})).toThrow(coded("invalid-document"));
