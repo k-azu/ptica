@@ -360,6 +360,7 @@ export class ExtensionRegistry {
       throw new OperationError(
         "extension-create",
         `Cannot create custom element ${extension}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     if (!content || typeof content !== "object" || Array.isArray(content))
@@ -410,7 +411,7 @@ export class ExtensionRegistry {
     } catch (error) {
       // An error that names no code, such as one from a library the command uses, gets one, as in createElement.
       if (error instanceof OperationError) throw error;
-      throw new OperationError("extension-command", error instanceof Error ? error.message : String(error));
+      throw new OperationError("extension-command", error instanceof Error ? error.message : String(error), { cause: error });
     }
     const invalid = validateOperations(operations, model);
     if (invalid.length) throw new OperationError("extension-operation", invalid.map((d) => d.message).join(" / "));
@@ -436,6 +437,7 @@ export class ExtensionRegistry {
         throw new OperationError(
           error instanceof OperationError ? error.code : "extension-migration",
           `Cannot migrate the data of ${element.id} (${element.extension}): ${message}`,
+          { cause: error },
         );
       }
       if (metadataErrors({ type: "custom", data }).length || !checkValue(definition.schema, data))

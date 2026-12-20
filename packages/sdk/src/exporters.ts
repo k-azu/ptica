@@ -35,7 +35,7 @@ export class ExporterRegistry {
     } catch (error) {
       // An error that names no code, such as one from a library the exporter uses, gets one, as in Editor.command.
       if (error instanceof OperationError) throw error;
-      throw new OperationError("extension-export", error instanceof Error ? error.message : String(error));
+      throw new OperationError("extension-export", error instanceof Error ? error.message : String(error), { cause: error });
     }
     if (!(result?.data instanceof Uint8Array) || !Array.isArray(result.diagnostics))
       throw new OperationError("extension-export", "The exporter returned an invalid result.");

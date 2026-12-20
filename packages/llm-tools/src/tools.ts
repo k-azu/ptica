@@ -67,7 +67,6 @@ import {
   standardFontCatalog,
   type TextBody,
   type TextExtent,
-  TextRangeError,
   ungroupElements,
   upsertMasterLayout,
   upsertSlideMaster,
@@ -444,10 +443,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         operations.push(...ops);
       } catch (error) {
         // 対象がない・範囲外などの誤りは、LLM が直せるように返す。それ以外は実装の誤りなので投げ直す。
-        if (!(error instanceof OperationError) && !(error instanceof TextRangeError)) throw error;
+        if (!(error instanceof OperationError)) throw error;
         // 部分修正は元の提案の編集に続けて適用する。作成済みの操作を再送したときは、その意味を知らせる。
         const resent =
-          proposalId !== undefined && error instanceof OperationError && error.code === "duplicate-id"
+          proposalId !== undefined && error.code === "duplicate-id"
             ? ". Revisions append to the pending proposal. Send only new changes and omit operations already included."
             : "";
         // 古い版をもとにした提案は、その後に承認された変更（追加した要素など）を含まない。最新の版を知らせる。
@@ -682,7 +681,7 @@ function runSteps<T>(
 }
 
 /** An edit that core, an extension or the expansion of a command refused, with the code of its error. */
-function refusedEdit(error: OperationError | TextRangeError, message: string, details: Record<string, unknown> = {}): DeckToolError {
+function refusedEdit(error: OperationError, message: string, details: Record<string, unknown> = {}): DeckToolError {
   return new DeckToolError({ error: message, ...details, code: error.code });
 }
 

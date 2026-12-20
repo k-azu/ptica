@@ -1,14 +1,19 @@
-import type { Diagnostic } from "@ptica/core/app-api";
+import { type Diagnostic, OperationError } from "@ptica/core/app-api";
 
 /**
- * Export refused the document. Each diagnostic names the cause, and its path is the position of the element in the
- * document when one element is the cause, such as a custom element that its writer could not convert.
+ * Export refused the document, with the code invalid-document. Each diagnostic names the cause, and its path is the
+ * position of the element in the document when one element is the cause, such as a custom element that its writer could
+ * not convert.
  */
-export class DeckValidationError extends Error {
+export class DeckValidationError extends OperationError {
   readonly diagnostics: Diagnostic[];
   constructor(diagnostics: Diagnostic[], options?: ErrorOptions) {
     // The message carries each reason, since hosts often show only the message of an error.
-    super(`The document has ${diagnostics.length} errors: ${diagnostics.map((d) => `${d.code} (${d.message})`).join(", ")}`, options);
+    super(
+      "invalid-document",
+      `The document has ${diagnostics.length} errors: ${diagnostics.map((d) => `${d.code} (${d.message})`).join(", ")}`,
+      options,
+    );
     this.name = "DeckValidationError";
     this.diagnostics = diagnostics;
   }

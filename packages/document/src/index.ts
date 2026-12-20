@@ -120,6 +120,7 @@ function readJson(bytes: Uint8Array, part: string): unknown {
     throw new OperationError(
       "invalid-document",
       `Invalid document: ${part} is not valid JSON. ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }

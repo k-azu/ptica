@@ -1,4 +1,4 @@
-import type { Diagnostic } from "@ptica/core/app-api";
+import { type Diagnostic, OperationError } from "@ptica/core/app-api";
 
 export interface ImportSource {
   part: string;
@@ -33,12 +33,11 @@ export type ImportCode = `unsupported-${string}` | `invalid-${string}` | `missin
 /** Reports a diagnostic at the location the reporter was made for. */
 export type Warn = (code: ImportCode, message: string, action?: ImportDiagnostic["action"]) => void;
 
-export class PptxImportError extends Error {
-  readonly code: string;
+/** Import refused the PPTX. part names the part that holds the cause, when one does. */
+export class PptxImportError extends OperationError {
   readonly part: string | undefined;
   constructor(code: string, message: string, part?: string) {
-    super(message);
-    this.code = code;
+    super(code, message);
     this.part = part;
     this.name = "PptxImportError";
   }
