@@ -36,6 +36,28 @@ export interface FieldOptions {
   /** The visible text, when it is shorter than the label. The label stays the accessible name and the tooltip. */
   caption?: string;
 }
+/**
+ * Why a field holds no value to apply, in the words of the status line, or undefined when it holds one: a number field
+ * that is empty or not a number, or a field that fails its HTML validation.
+ */
+export function fieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string | undefined {
+  const { validity } = field;
+  const input = field instanceof field.ownerDocument.defaultView!.HTMLInputElement ? field : undefined;
+  if (validity.badInput || (input?.type === "number" && !isNumber(input.value))) return "数値を入力してください";
+  if (validity.valueMissing) return "値を入力してください";
+  if (input && (validity.rangeUnderflow || validity.rangeOverflow)) {
+    const { min, max } = input;
+    return min && max
+      ? `${min}〜${max} の範囲で入力してください`
+      : min
+        ? `${min} 以上の値を入力してください`
+        : `${max} 以下の値を入力してください`;
+  }
+  if (input && validity.stepMismatch) return `${input.step} 単位で入力してください`;
+  return validity.valid ? undefined : field.validationMessage;
+}
+const isNumber = (value: string) => value.trim() !== "" && Number.isFinite(Number(value));
+
 const keepPanel = new WeakSet<EventTarget>();
 /** Whether a change event of target leaves the format panel as it is. */
 export function keepsPanel(target: EventTarget | null): boolean {
@@ -164,7 +186,7 @@ export class PropertyFields {
   }
   number(key: string): number {
     const value = this.value(key);
-    if (!value.trim() || !Number.isFinite(Number(value))) throw new OperationError("invalid-number", "数値を入力してください");
+    if (!isNumber(value)) throw new OperationError("invalid-number", `The field ${key} holds no number.`);
     const field = this.fields.get(key)!;
     return field instanceof field.ownerDocument.defaultView!.HTMLInputElement ? propertyNumber(field) : Number(value);
   }
@@ -180,9 +202,10 @@ export class PropertyFields {
     this.#target.append(button);
     return button;
   }
+  /** Runs after a field changes, unless a changed field holds no value to apply (see fieldProblem). */
   onChange(run: (event: Event) => void): void {
     this.parent.addEventListener("change", (event) => {
-      if ([...this.fields].some(([key, field]) => this.dirty.has(key) && !field.checkValidity())) return;
+      if ([...this.fields].some(([key, field]) => this.dirty.has(key) && fieldProblem(field))) return;
       run(event);
     });
   }

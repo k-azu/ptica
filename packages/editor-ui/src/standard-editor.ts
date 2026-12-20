@@ -1007,7 +1007,7 @@ export class StandardEditor {
         allowSvg: true,
       });
       if (!imageMatchesAsset(image, asset))
-        throw new OperationError("invalid-image", `画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+        throw new OperationError("invalid-image", `The image ${asset.id} does not have the size or the format that the document records.`);
     }
     const refusal = this._disposed
       ? "view-disposed"

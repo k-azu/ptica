@@ -313,7 +313,7 @@ const progressUi: EditorUiExtension = {
 
 - `id` is the ID of the element's extension when the part has `customElement`.
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
-- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless a field fails its HTML validation.
+- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless a changed field fails its HTML validation or a number field holds no number. The format panel then tells the person why on the status line.
 - `insert` adds a button to the toolbar.
 
 A canvas plugin (`CanvasPlugin` from `@ptica/canvas`) handles input on the canvas and can draw on a layer above the slide. This plugin changes the selected progress bar with the keyboard:

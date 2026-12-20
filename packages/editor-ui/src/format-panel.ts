@@ -61,7 +61,7 @@ import {
 } from "./inspector-parts.ts";
 import { documentPageNumberingFields, slidePageNumberFields } from "./page-numbering.ts";
 import { decoratePropertyControls, propertyNumber } from "./property-controls.ts";
-import { keepsPanel, PropertyFields } from "./property-fields.ts";
+import { fieldProblem, keepsPanel, PropertyFields } from "./property-fields.ts";
 import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import {
   DEFAULT_BACKGROUND,
@@ -327,6 +327,12 @@ export class FormatPanel {
     container.addEventListener(
       "change",
       (event) => {
+        // A field that holds no value to apply changes nothing, and the rebuild shows the value again. Say why.
+        const field = (event.target as Element).closest?.<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          "input, select, textarea",
+        );
+        const problem = field && fieldProblem(field);
+        if (problem) this.canvas.setStatus(problem, true);
         // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
         // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
         if (keepsPanel(event.target)) return;

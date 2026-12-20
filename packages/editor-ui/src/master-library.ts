@@ -36,6 +36,12 @@ interface Options {
 }
 type Source = SlideMaster | MasterLayout;
 
+/** The status text of a failure in the dialogs: the dialog's own text for a code it knows, or else the message. */
+function failureText(error: unknown): string {
+  if (error instanceof OperationError && error.code === "invalid-slide-count") return "原本は1ページで編集してください。";
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** 編集用の1ページ。親の共通図形は通常スライドと同じ描画経路で選択不可にする。 */
 function sourceDeck(deck: Deck, source: Source): Deck {
   const master = "masterId" in source ? deck.masters?.find((m) => m.id === source.masterId) : source;
@@ -79,7 +85,7 @@ function surface(root: HTMLElement, label: string, className: string, sdk: Rende
         status.textContent = "";
         run();
       } catch (error) {
-        status.textContent = error instanceof Error ? error.message : String(error);
+        status.textContent = failureText(error);
       }
     };
     return b;
@@ -186,7 +192,8 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     if (!child || !baseline) return;
     child.canvas.exitMode("text");
     const edited = child.canvas.editor.deck;
-    if (edited.slides.length !== 1) throw new OperationError("invalid-slide-count", "原本は1ページで編集してください。");
+    if (edited.slides.length !== 1)
+      throw new OperationError("invalid-slide-count", `A master or layout is edited on one slide, not ${edited.slides.length}.`);
     if (sameJson(edited, baseline)) return;
     const source = selected();
     const slide = edited.slides[0]!;
@@ -322,7 +329,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
           status.textContent = "";
           run();
         } catch (error) {
-          status.textContent = error instanceof Error ? error.message : String(error);
+          status.textContent = failureText(error);
         }
       };
       const items: MenuItem[] = [
@@ -375,7 +382,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       status.textContent = reason;
       menu.open(items, x, y, focus, isLayout ? "レイアウトの操作" : "マスターの操作");
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failureText(error);
     }
   };
   actions.append(
