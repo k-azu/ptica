@@ -156,7 +156,13 @@ function writeLocated(
   profile: PptxExportProfile,
   locator: ElementLocator,
 ): ExportResult<Map<string, PartData>> {
-  const validate = profile.validateDocument ?? validateDeck;
+  const check = profile.validateDocument ?? validateDeck;
+  // Converting custom elements validates the document that it returns, and the checks after it need the same result.
+  let last: { deck: Deck; diagnostics: Diagnostic[] } | undefined;
+  const validate = (document: Deck): Diagnostic[] => {
+    if (last?.deck !== document) last = { deck: document, diagnostics: check(document) };
+    return last.diagnostics;
+  };
   const initialValidation = validate(deck);
   const initialErrors = initialValidation.filter((d) => d.severity === "error");
   if (initialErrors.length) throw new DeckValidationError(initialErrors);
