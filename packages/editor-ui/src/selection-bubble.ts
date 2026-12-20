@@ -31,7 +31,7 @@ import { PropertyFields } from "./property-fields.ts";
 import { lineFields } from "./shape-properties.ts";
 import { OPAQUE } from "./units.ts";
 
-export interface SelectionBubbleContext {
+interface SelectionBubbleContext {
   element: SlideElement;
   /** テーマを解決済みの文書。色の表示とテーマ色の保持に使う。 */
   deck: Deck;

@@ -9,7 +9,7 @@ import { FindPanel } from "./find-panel.ts";
 export type CanvasFindApi = Pick<CanvasFind, "open" | "close" | "search" | "next" | "replaceCurrent" | "replaceAll">;
 
 /** What find and replace use of the canvas. */
-export type FindHost = Pick<
+type FindHost = Pick<
   CanvasHost,
   | "doc"
   | "slideElement"

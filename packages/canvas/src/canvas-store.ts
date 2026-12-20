@@ -2,7 +2,7 @@
 // after it never sees an element or a mode that is gone. Drawing and notifying wait until the outermost batch ends,
 // so that one call or one event shows only its final state.
 
-export interface CanvasStoreHooks<M> {
+interface CanvasStoreHooks<M> {
   /** Brings a new state in line with the documents. Returns the same object when nothing changes. */
   normalize(model: M): M;
   /** Called right after each change of the state, before anything is drawn, to release what the change ended. */

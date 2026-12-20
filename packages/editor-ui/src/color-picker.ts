@@ -76,7 +76,7 @@ export function markColorMixed(input: HTMLInputElement): void {
   input.dispatchEvent(new input.ownerDocument.defaultView!.Event(COLOR_DISPLAY_EVENT));
 }
 
-export interface ColorPickerOptions {
+interface ColorPickerOptions {
   /** 不透明度の変更を同じ key で実行する。パネルを開いている間の変更を1回のUndoにまとめるために使う。 */
   mergeEdits?(key: string, run: () => void): void;
 }

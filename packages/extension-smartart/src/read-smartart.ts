@@ -128,7 +128,7 @@ export function readSmartArtCompositeLayout(root: XmlNode): SmartArtCompositeLay
 }
 
 /** 対応するレイアウトと、保存済みの表示ノードを結ぶ。階層・未知のレイアウトは通常図形への変換を継続する。 */
-export function readNativeSmartArt(data: XmlNode, context: PptxDiagramBindingContext): SmartArt | undefined {
+function readNativeSmartArt(data: XmlNode, context: PptxDiagramBindingContext): SmartArt | undefined {
   const bindings = context.modelNodes;
   const ids = dgm(data, "relIds");
   const sourcePart = (key: string, type: string, name: string) => {

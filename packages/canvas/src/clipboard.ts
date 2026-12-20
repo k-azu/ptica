@@ -4,7 +4,7 @@ import { clipboardText, serializeClipboardHtml } from "@ptica/text-editor";
 
 /** ホストは同じ項目の複数形式をまとめてシステムクリップボードへ渡す。 */
 export type ClipboardContent = Readonly<Record<string, Blob | Promise<Blob>>>;
-export interface ClipboardRepresentation {
+interface ClipboardRepresentation {
   text: string;
   html: string;
 }

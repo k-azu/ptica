@@ -48,7 +48,7 @@ export type CanvasClipboardApi = Pick<
 >;
 
 /** What copying and pasting use of the canvas. */
-export type ClipboardHost = Pick<
+type ClipboardHost = Pick<
   CanvasHost,
   | "doc"
   | "root"

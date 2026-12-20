@@ -111,7 +111,7 @@ const PATTERN_LABELS: Record<PatternPreset, string> = {
   zigZag: "ジグザグ",
 };
 
-export type Pattern = Extract<Fill, { kind: "pattern" }>;
+type Pattern = Extract<Fill, { kind: "pattern" }>;
 
 /** 変更された欄だけを柄に重ねる。複数選択では要素ごとの柄へ適用し、変えていない項目と不透明度は要素のまま保つ。 */
 export function patternEdit(fields: PropertyFields, fill: Pattern, deck: Deck): (pattern: Pattern) => Pattern {

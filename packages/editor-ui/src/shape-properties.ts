@@ -48,7 +48,7 @@ const rgb = (color: Color, deck: Deck) => `#${resolveColor(color, deck.theme)}`;
  * 節の見出しの右に、追加（＋）または削除（−）のボタンを置く。Figmaと同じく、色なしのときは欄を出さず、
  * 追加すると既定の色で始める。チェックボックスで「なし」を切り替えるより、今の状態が見出しだけで分かる。
  */
-export function sectionToggle(fields: PropertyFields, label: string, present: boolean, run: () => void): HTMLButtonElement {
+function sectionToggle(fields: PropertyFields, label: string, present: boolean, run: () => void): HTMLButtonElement {
   const doc = fields.parent.ownerDocument;
   let heading = fields.parent.querySelector<HTMLElement>(":scope > h3");
   if (!heading) {
@@ -403,7 +403,7 @@ export const LINE_DASHES = [
   ["dashDot", "一点鎖線"],
   ["lgDash", "長い破線"],
 ] as const;
-export const LINE_ENDS = [
+const LINE_ENDS = [
   ["none", "なし"],
   ["triangle", "三角"],
   ["arrow", "矢印"],

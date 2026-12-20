@@ -1,7 +1,7 @@
 import { strFromU8 } from "fflate";
 import { PptxImportError } from "./diagnostics.ts";
 
-export function utf8(bytes: Uint8Array, part: string): string {
+function utf8(bytes: Uint8Array, part: string): string {
   for (let i = 0; i < bytes.length; ) {
     const first = bytes[i++]!;
     if (first < 0x80) continue;

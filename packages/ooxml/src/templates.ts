@@ -6,7 +6,7 @@ import { sectionsXml } from "./sections.ts";
 import { attrs, escapeText, NS, PML_NS, XML_DECL } from "./xml.ts";
 
 export const MASTER_ID = 2147483648;
-export const FIRST_SLIDE_ID = 256;
+const FIRST_SLIDE_ID = 256;
 
 /** Required group properties at the beginning of spTree use the parent coordinate system. */
 export const SP_TREE_ROOT =

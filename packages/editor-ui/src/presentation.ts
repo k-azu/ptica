@@ -1,7 +1,7 @@
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
 
-export interface PresentationOptions {
+interface PresentationOptions {
   /** 発表者ビュー（現在と次のスライド・ノート・タイマー）で開く。 */
   presenter?: boolean;
   /** タイマーと時計の時刻（ミリ秒）。省略時は実行環境の時計。 */

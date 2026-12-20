@@ -13,7 +13,7 @@ import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
 
 /** What the keys use of the canvas. */
-export type KeyHost = ShortcutHost &
+type KeyHost = ShortcutHost &
   Pick<
     CanvasHost,
     | "root"

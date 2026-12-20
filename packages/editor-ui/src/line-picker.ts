@@ -13,7 +13,7 @@ const NS = "http://www.w3.org/2000/svg";
 let nextId = 0;
 
 /** 線種と線端を、選択前にも向きが分かる見本で表示する。 */
-export function linePreview(doc: Document, value: string, kind: "dash" | "headEnd" | "tailEnd", scaleX = 1, scaleY = 1): SVGSVGElement {
+function linePreview(doc: Document, value: string, kind: "dash" | "headEnd" | "tailEnd", scaleX = 1, scaleY = 1): SVGSVGElement {
   const svg = doc.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 -2 64 24");
   svg.setAttribute("aria-hidden", "true");

@@ -33,7 +33,7 @@ const FIRST_DRAW_SLICE_MS = 8;
 const REVEAL_MARGIN = 8;
 
 /** スライド一覧が標準UIから受け取るもの。 */
-export interface SlideListPanelHost {
+interface SlideListPanelHost {
   readonly canvas: SlideCanvas;
   readonly options: StandardEditorOptions;
   readonly root: HTMLElement;

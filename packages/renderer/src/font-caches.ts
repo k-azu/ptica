@@ -5,7 +5,7 @@ import type { Deck, TextBody } from "@ptica/core/app-api";
 import type { FontMetrics, FontMetricsProvider } from "./metrics.ts";
 
 /** A table cell height measured for one width, with the conditions it was measured under. */
-export interface CellMeasurement {
+interface CellMeasurement {
   theme: Deck["theme"];
   assets: Deck["assets"];
   metrics: FontMetricsProvider | undefined;
@@ -13,7 +13,7 @@ export interface CellMeasurement {
   strictFirstAndLastChars: boolean;
 }
 
-export interface FontCaches {
+interface FontCaches {
   /** The ascent, descent and line gap the browser reports, by font family. */
   readonly metrics: Map<string, FontMetrics | null>;
   /** Where the browser puts the baseline, by paragraph conditions. */

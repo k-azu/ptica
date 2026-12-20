@@ -17,7 +17,7 @@ export function writeZip(entries: ZipEntries): Uint8Array {
 /** Why reading an archive failed. A reader turns the code into the error of its format. */
 export type ZipErrorCode = "limit-exceeded" | "unsupported-format" | "invalid-archive" | "invalid-encoding" | "missing-part";
 
-export interface ZipLimits {
+interface ZipLimits {
   /** The most bytes of the archive itself. */
   compressedBytes: number;
   /** The most bytes of all entries together, as declared and as expanded. */

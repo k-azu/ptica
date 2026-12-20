@@ -409,16 +409,12 @@
     "toolErrorBody"
   ],
   "@ptica/interaction": [
-    "Corner",
     "CropEdge",
     "DragLabels",
-    "DragOptions",
     "DragSession",
     "HandleId",
     "HandleLabels",
-    "Point",
     "ShapeAdjustments",
-    "ShapeHandle",
     "TransformHandle",
     "createHandles",
     "formatHandle",
@@ -525,7 +521,7 @@
     "parseClipboardHtml",
     "serializeClipboardHtml"
   ],
-  "@ptica/zip": ["ZipEntries", "ZipErrorCode", "ZipLimits", "ZipReader", "ZipReaderOptions", "writeZip"],
+  "@ptica/zip": ["ZipEntries", "ZipErrorCode", "ZipReader", "ZipReaderOptions", "writeZip"],
   "@ptica/core/app-api": [
     "AlignEdge",
     "Angle",

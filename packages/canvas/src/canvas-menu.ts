@@ -22,7 +22,7 @@ import type { CanvasHost } from "./canvas-host.ts";
 import type { MenuItem } from "./context-menu.ts";
 
 /** What the context menu uses of the canvas. */
-export type MenuHost = Pick<
+type MenuHost = Pick<
   CanvasHost,
   | "doc"
   | "editor"

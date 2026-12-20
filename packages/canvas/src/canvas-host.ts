@@ -24,7 +24,7 @@ import type { CanvasModel, CellRange, FormatBrush, ModeState } from "./canvas-st
  * What the modules read of the text being edited. It is narrower than TextEditing so that the declarations of the
  * package name no internal entry point.
  */
-export interface EditingText {
+interface EditingText {
   readonly busy: boolean;
   readonly elementId: string;
   readonly cellId: string | undefined;

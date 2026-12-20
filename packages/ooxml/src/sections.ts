@@ -4,7 +4,8 @@ import type { PptxPackage } from "./import/index.ts";
 import type { XmlNode } from "./import/xml.ts";
 import { scopedGuid } from "./page-numbering.ts";
 import { attrs } from "./xml.ts";
-export const SECTION_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+const SECTION_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 export function sectionsXml(sections: Section[] | undefined, slideIds: string[]): string {
   if (!sections?.length) return "";
   const indexes = new Map(slideIds.map((id, i) => [id, 256 + i]));

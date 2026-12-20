@@ -7,7 +7,7 @@ import { pt } from "./read-points.ts";
 
 const TEXT_PREVIEW = 200;
 
-export interface ElementSummary {
+interface ElementSummary {
   id: string;
   type: SlideElement["type"];
   name: string;
@@ -45,7 +45,7 @@ export interface DeckOutline {
   slides: { masterLayoutId?: string; hidden?: boolean; id: string; index: number; theme: string; elements: ElementSummary[] }[];
 }
 
-export interface ThemeSummary {
+interface ThemeSummary {
   id: string;
   name: string;
   colors: Theme["colors"];
