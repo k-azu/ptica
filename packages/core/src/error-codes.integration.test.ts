@@ -11,7 +11,9 @@ import {
   ExtensionRegistry,
   migrateDeck,
   OperationError,
+  type Proposal,
   replaceMatches,
+  type TransactionResult,
 } from "@ptica/core/app-api";
 import Type from "typebox";
 import { expect, it } from "vitest";
@@ -76,4 +78,34 @@ it("names a code for an error that an extension command throws without one, and 
   expect(() => editor.command("test.plain", {})).toThrow(coded("extension-command"));
   expect(() => editor.command("test.plain", {})).toThrow(/^The workbook cannot change\.$/);
   expect(() => editor.command("test.coded", {})).toThrow(coded("not-found"));
+});
+
+it("names the code of an extension definition that a registry refuses", () => {
+  const schema = Type.Object({});
+  const element = { id: "test.widget", version: 1, schema };
+  const group = { id: "test.group", version: 1, validate: () => [] };
+  const create = { description: "A widget.", schema, build: () => ({ data: {} }) };
+  const refused = (options: ConstructorParameters<typeof ExtensionRegistry>[0]) => () => new ExtensionRegistry(options);
+  expect(refused({ elements: [{ ...element, id: "1-widget" }] })).toThrow(coded("invalid-id"));
+  expect(refused({ elements: [element, element] })).toThrow(coded("duplicate-id"));
+  expect(refused({ elements: [element], groups: [{ ...group, id: element.id }] })).toThrow(coded("duplicate-id"));
+  expect(refused({ elements: [{ ...element, version: -1 }] })).toThrow(coded("extension-definition"));
+  expect(refused({ groups: [{ ...group, version: 1.5 }] })).toThrow(coded("extension-definition"));
+  expect(refused({ elements: [{ ...element, create: { ...create, aspectRatio: 0 } }] })).toThrow(coded("extension-definition"));
+  expect(refused({ elements: [{ ...element, create: { ...create, aspectRatio: 2, defaultWidth: 0.5 } }] })).toThrow(
+    coded("extension-definition"),
+  );
+});
+
+it("names the code of an Editor subclass whose accept does not delegate to super.accept", () => {
+  class Copying extends Editor {
+    override accept(proposal: Proposal): TransactionResult {
+      return super.accept({ ...proposal });
+    }
+  }
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 10, 10))]));
+  const editor = new Copying(deck);
+  const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name: "x" } }] });
+  expect(() => editor.acceptWithCommit(proposal, () => {})).toThrow(coded("invalid-override"));
 });

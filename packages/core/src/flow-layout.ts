@@ -1,7 +1,7 @@
 import { applyOperation, type Changes, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, FlowLayout, ImageElement } from "./drawing-view.ts";
-import { createFrame } from "./factory.ts";
+import { createFrame, EMU_PER_POINT } from "./factory.ts";
 import { hasImageCrop, imagePlacement, imageSource, visibleImageSize } from "./image.ts";
 import { pageNumberElement } from "./page-numbering.ts";
 import { sameJson } from "./snapshot.ts";
@@ -75,7 +75,7 @@ export function resolveFlowLayout(
       }
     }
     if (strict && fixedHeight !== undefined && fixedHeight < height + padding * 2)
-      fail(`The container height is too small. It needs at least ${Math.ceil(((height + padding * 2) / 12700) * 100) / 100} pt.`);
+      fail(`The container height is too small. It needs at least ${Math.ceil(((height + padding * 2) / EMU_PER_POINT) * 100) / 100} pt.`);
     return Math.max(fixedHeight ?? 0, height + padding * 2);
   };
   if (layout.x !== undefined || layout.y !== undefined) fail("Use absolute to position the root.");

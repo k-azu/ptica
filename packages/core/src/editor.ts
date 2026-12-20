@@ -582,7 +582,8 @@ export class Editor {
     this.#accepting = { proposal, onCommit };
     try {
       const result = this.accept(proposal);
-      if (result.ok && this.#accepting) throw new Error("Editor.accept did not delegate to super.accept with the same proposal.");
+      if (result.ok && this.#accepting)
+        throw new OperationError("invalid-override", "Editor.accept did not delegate to super.accept with the same proposal.");
       return result;
     } finally {
       this.#accepting = previous;
@@ -653,12 +654,15 @@ export class Editor {
     }
   }
 
-  /** checkTransaction を呼ぶ。例外は、変更を確定させない error の診断にする。 */
+  /** Calls checkTransaction. A throw, or a result that is not a list of diagnostics, becomes an error that stops the commit. */
   #check(
     applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes },
     kind: TransactionCheck["kind"],
     origin: string,
   ): Diagnostic[] {
+    const failed = (reason: string): Diagnostic[] => [
+      { severity: "error", code: "transaction-check", message: `Change validation failed: ${reason}`, path: [] },
+    ];
     try {
       const result = this.#hookGuard.run(() =>
         this.#checkTransaction(
@@ -673,10 +677,10 @@ export class Editor {
         ),
       );
       if (!Array.isArray(result) || !result.every((d) => d?.severity === "error" || d?.severity === "warning"))
-        throw new Error("Return an array of diagnostics.");
+        return failed("Return an array of diagnostics.");
       return copyJson(result);
     } catch (error) {
-      return [{ severity: "error", code: "transaction-check", message: `Change validation failed: ${String(error)}`, path: [] }];
+      return failed(String(error));
     }
   }
 

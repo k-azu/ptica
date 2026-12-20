@@ -236,20 +236,25 @@ export class ExtensionRegistry {
   readonly #dataChecks = new WeakMap<object, { definition: CustomElementDefinition; messages: readonly string[] | undefined }>();
   constructor(options: ExtensionOptions = {}) {
     const add = <T>(map: Map<string, T>, name: string, value: T) => {
-      if (!/^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name) || map.has(name)) throw new Error(`Invalid or duplicate extension name: ${name}`);
+      const valid = /^[A-Za-z][A-Za-z0-9._:-]{0,127}$/.test(name);
+      if (!valid || map.has(name))
+        throw new OperationError(valid ? "duplicate-id" : "invalid-id", `Invalid or duplicate extension name: ${name}`);
       map.set(name, value);
     };
     for (const definition of options.elements ?? []) {
       if (!Number.isSafeInteger(definition.version) || definition.version < 0)
-        throw new Error("The extension version must be a nonnegative integer.");
+        throw new OperationError("extension-definition", "The extension version must be a nonnegative integer.");
       const create = definition.create;
       if (create && create.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
-        throw new Error(`The creation aspect ratio must be positive: ${definition.id}`);
+        throw new OperationError("extension-definition", `The creation aspect ratio must be positive: ${definition.id}`);
       if (
         create?.defaultWidth !== undefined &&
         (create.aspectRatio === undefined || !Number.isSafeInteger(create.defaultWidth) || create.defaultWidth <= 0)
       )
-        throw new Error(`The creation default width must be a positive integer EMU with an aspect ratio: ${definition.id}`);
+        throw new OperationError(
+          "extension-definition",
+          `The creation default width must be a positive integer EMU with an aspect ratio: ${definition.id}`,
+        );
       add(
         this.#elements,
         definition.id,
@@ -262,7 +267,10 @@ export class ExtensionRegistry {
     }
     for (const group of options.groups ?? []) {
       if (this.#elements.has(group.id) || !Number.isSafeInteger(group.version) || group.version < 0)
-        throw new Error("Invalid group extension ID or version.");
+        throw new OperationError(
+          this.#elements.has(group.id) ? "duplicate-id" : "extension-definition",
+          "Invalid group extension ID or version.",
+        );
       add(this.#groups, group.id, Object.freeze({ ...group }));
     }
     for (const command of options.commands ?? [])

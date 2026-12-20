@@ -1,4 +1,4 @@
-import { resolveColor, type Theme } from "@ptica/core/app-api";
+import { EMU_PER_POINT, resolveColor, type Theme } from "@ptica/core/app-api";
 import {
   CHART_STYLE,
   type ChartData,
@@ -176,8 +176,8 @@ function fixedAxis(auto: Axis, axis: ChartData["valueAxis"], length: number, spa
 
 export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: Document, theme: Theme): SVGSVGElement {
   const chart = element.data;
-  const width = element.frame.cx / 12700,
-    height = element.frame.cy / 12700;
+  const width = element.frame.cx / EMU_PER_POINT,
+    height = element.frame.cy / EMU_PER_POINT;
   const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   // 座標は枠と同じ縦横比なので、既定（縦横同じ倍率）で枠にちょうど合う。
@@ -199,7 +199,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   const font = `${cssFontFamily(theme.fonts.minor.latin).replace(", sans-serif", "")}, ${cssFontFamily(theme.fonts.minor.eastAsian)}`;
   const textColor = cssColor(CHART_STYLE.textColor, theme),
     gridColor = cssColor(CHART_STYLE.gridColor, theme),
-    gridWidth = CHART_STYLE.gridWidth / 12700;
+    gridWidth = CHART_STYLE.gridWidth / EMU_PER_POINT;
   const label = (x: number, y: number, text: string, anchor = "middle", size = textSize, fill = textColor) =>
     add("text", { x, y, fill, "font-family": font, "font-size": size, "text-anchor": anchor }, text);
   // 軸ラベルは左へ90度回して、(x, y)を中心に置く（書き出しの rot="-5400000"）。
@@ -318,7 +318,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         x2: x + keyWidth(entry),
         y2: center,
         stroke: entry.color,
-        "stroke-width": CHART_STYLE.lineWidth / 12700,
+        "stroke-width": CHART_STYLE.lineWidth / EMU_PER_POINT,
         "stroke-linecap": "round",
       });
       if (entry.marker !== false)
@@ -457,7 +457,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       right,
       bottom: legendBaseline - LAYOUT.plotToLegend,
     });
-  const lineWidth = CHART_STYLE.lineWidth / 12700,
+  const lineWidth = CHART_STYLE.lineWidth / EMU_PER_POINT,
     radius = CHART_STYLE.markerSize / 2;
   const tickLabelsOf = (axis: Axis, percent = false, format?: string) =>
     Array.from({ length: Math.floor((axis.max - axis.min) / axis.step + 1e-9) + 1 }, (_, i) =>
@@ -927,7 +927,7 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
     const gap = textSize * (sin < -0.1 ? 0.9 : 0.6);
     label(cx + (r + gap) * cos, cy + (r + gap) * sin + (sin > 0.1 ? textSize : sin < -0.1 ? 0 : textSize * 0.36), name, anchor);
   });
-  const lineWidth = CHART_STYLE.lineWidth / 12700;
+  const lineWidth = CHART_STYLE.lineWidth / EMU_PER_POINT;
   for (const series of chart.series) {
     const color = cssColor(series.color, theme);
     const points = series.values.map((v, i) => at(v, i).map(round).join(",")).join(" ");

@@ -87,7 +87,7 @@ export * from "./shape-adjustments.ts";
 export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";
-export { sameJson } from "./snapshot.ts";
+export { isSnapshot, sameJson } from "./snapshot.ts";
 export {
   changeTableAxis,
   createTable,
