@@ -18,7 +18,7 @@ interface OverlayInput {
   /** EMU per CSS px of the slide. */
   readonly scale: number;
   readonly zoom: number;
-  /** What the canvas is doing. A custom element that takes input shows no handles. */
+  /** What the canvas is doing. A custom element that takes input shows no handles, and no element does while a tool draws. */
   readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
   readonly labels: HandleLabels;
@@ -63,7 +63,13 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
     box.dataset.elementId = id;
     if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
     // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
-    if (input.changed === null && !parents.has(id) && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
+    if (
+      input.changed === null &&
+      !parents.has(id) &&
+      mode.kind !== "draw" &&
+      !(mode.kind === "custom" && mode.elementId === id) &&
+      hasHandles(selected)
+    ) {
       const handles = createHandles(doc, selected, {
         scale,
         zoom: input.zoom,

@@ -313,7 +313,7 @@ const progressUi: EditorUiExtension = {
 
 - `id` is the ID of the element's extension when the part has `customElement`.
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
-- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless a field fails its HTML validation.
+- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless a changed field fails its HTML validation or a number field holds no number. The format panel then tells the person why on the status line.
 - `insert` adds a button to the toolbar.
 
 A canvas plugin (`CanvasPlugin` from `@ptica/canvas`) handles input on the canvas and can draw on a layer above the slide. This plugin changes the selected progress bar with the keyboard:
@@ -364,7 +364,7 @@ A host passes one bundle of each extension to the function of its layer. A serve
 ```ts
 // host.ts
 import { createDocumentEditor, SlideCanvas } from "@ptica/canvas";
-import { createEmptyDeck, createFrame, createSlide, type Deck, Editor } from "@ptica/core";
+import { createEmptyDeck, createFrame, createSlide, type Deck } from "@ptica/core";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import type { SlideView } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
@@ -412,8 +412,7 @@ export function mountCanvas(root: HTMLElement, deck: Deck): SlideCanvas {
   const sdk = createEditorSdk(progressEditorExtension);
   const editor = createDocumentEditor(deck, {
     document: root.ownerDocument,
-    extensions: sdk.extensions,
-    createEditor: (document, options) => new Editor(document, sdk.editorOptions(options)),
+    createEditor: (document, options) => sdk.createEditor(document, options),
   });
   return new SlideCanvas(root, { ...sdk.canvasOptions(), editor });
 }

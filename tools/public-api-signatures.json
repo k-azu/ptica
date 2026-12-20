@@ -25,7 +25,7 @@
     "export type ClipboardContent = Readonly<Record<string, Blob | Promise<Blob>>>",
     "export declare class ContextMenu",
     "export declare function createDocumentEditor(deck: BasicDeck, options: DocumentEditorOptions & { createEditor?: never }): BasicEditor export declare function createDocumentEditor<D extends Deck>(deck: D, options: DocumentEditorOptions<D>): Editor",
-    "export interface DocumentEditorOptions<D extends Deck = Deck> { document: Document; extensions?: ExtensionRegistry; createEditor?: (deck: D, options: EditorOptions)=> Editor }",
+    "export interface DocumentEditorOptions<D extends Deck = Deck> { document: Document; createEditor?: (deck: D, options: EditorOptions)=> Editor }",
     "export interface FontChoice { family: string; supported: boolean; group: string; status: \"available\" | \"unavailable\" | \"unknown\" }",
     "export interface FontChoiceOptions { catalog?: FontCatalog }",
     "export declare function getFontChoices(doc: Document, currentFamilies?: readonly string[], options?: FontChoiceOptions): Promise<FontChoice[]>",

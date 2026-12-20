@@ -222,7 +222,6 @@ export class StandardEditor {
     // The Editor checks the document and its drawing view, so storing does not check them again.
     return createDocumentEditor(sdk.storeDocument(deck, { validate: false }), {
       document: this._doc,
-      extensions: sdk.extensions,
       createEditor: (document, options) => create(document, sdk.editorOptions(options)),
     });
   }
@@ -1008,7 +1007,7 @@ export class StandardEditor {
         allowSvg: true,
       });
       if (!imageMatchesAsset(image, asset))
-        throw new OperationError("invalid-image", `画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+        throw new OperationError("invalid-image", `The image ${asset.id} does not have the size or the format that the document records.`);
     }
     const refusal = this._disposed
       ? "view-disposed"

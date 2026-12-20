@@ -50,7 +50,6 @@ const extensions = sdk.extensions;
 function documentEditor(deck: StoredDeck): Editor {
   return createDocumentEditor(deck, {
     document,
-    extensions,
     createEditor: (stored, options) => createEditor(stored, sdk.editorOptions(options)),
   });
 }

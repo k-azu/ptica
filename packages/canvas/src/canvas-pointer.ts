@@ -161,8 +161,9 @@ export class CanvasPointer {
   }
 
   readonly onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0 || this._h.model.preview !== null) return;
     const { mode } = this._h.model;
+    // A drawing tool has the presses, also one that listens in the bubble phase without stopping them.
+    if (e.button !== 0 || this._h.model.preview !== null || mode.kind === "draw") return;
     if (mode.kind === "custom") {
       if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
       this._h.exitMode("custom");
@@ -533,7 +534,7 @@ export class CanvasPointer {
    * mousedown のクリックの回数（detail）で判定する。
    */
   readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.detail < 2 || e.button !== 0 || this._h.editing) return;
+    if (e.detail < 2 || e.button !== 0 || this._h.editing || this._h.model.mode.kind === "draw") return;
     const id = this._h.hit(e.target);
     if (!id) return;
     const textSlot = drawnTextSlotAt(e.target);

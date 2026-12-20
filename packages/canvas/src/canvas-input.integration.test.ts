@@ -21,7 +21,7 @@ import {
 import { CustomRendererRegistry } from "@ptica/renderer";
 import Type from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type CanvasGesture, type CanvasPlugin, type ShapeAdjustments, SlideCanvas } from "./index.ts";
+import { type CanvasDrawingContext, type CanvasGesture, type CanvasPlugin, type ShapeAdjustments, SlideCanvas } from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
 afterEach(() => {
@@ -288,6 +288,73 @@ describe("pointer gestures", () => {
       marquee: "A",
       cells: "A",
     });
+  });
+});
+
+// A drawing tool started with startDrawing has the input. A host's tool may listen on the slide in the bubble phase
+// without stopping the events, so the canvas leaves presses and keys to it instead of editing the hidden selection.
+describe("drawing tools", () => {
+  /** Starts a tool that listens to presses and keys on the slide in the bubble phase, and records what reaches it. */
+  function startTool(canvas: SlideCanvas) {
+    const seen: string[] = [];
+    let tool!: CanvasDrawingContext;
+    canvas.startDrawing((context) => {
+      tool = context;
+      context.canvas.addEventListener("pointerdown", () => seen.push("press"), { signal: context.signal });
+      context.canvas.addEventListener("keydown", (event) => seen.push(event.key), { signal: context.signal });
+    }, "drawing");
+    return { tool, seen };
+  }
+
+  it("leaves presses on an element, on the empty slide and a double click to the tool, and keeps the selection", () => {
+    const { canvas, root, slide } = mount();
+    canvas.select(["img"]);
+    const { tool, seen } = startTool(canvas);
+    pointer("pointerdown", elementNode(root, "s"), 10);
+    pointer("pointerup", elementNode(root, "s"), 10);
+    pointer("pointerdown", slide, 900, 500);
+    pointer("pointerup", slide, 900, 500);
+    elementNode(root, "t").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, detail: 2 }));
+    expect(seen).toEqual(["press", "press"]);
+    expect(tool.signal.aborted).toBe(false);
+    expect(canvas.state).toMatchObject({ mode: { kind: "draw" }, selection: ["img"], gesture: null });
+  });
+
+  it("shows no handles while a tool draws, and shows them again when the drawing ends", () => {
+    const { canvas } = mount();
+    canvas.select(["s"]);
+    const handles = overlayHandles(canvas);
+    expect(handles).toContain("shape:se");
+    const { tool } = startTool(canvas);
+    expect(overlayHandles(canvas)).toEqual([]);
+    tool.cancel();
+    expect(overlayHandles(canvas)).toEqual(handles);
+  });
+
+  it("ends only the drawing with the first Escape, and the next Escape clears the selection", () => {
+    const { canvas, slide } = mount();
+    canvas.select(["img"]);
+    const { tool, seen } = startTool(canvas);
+    expect(key("keydown", slide, "Escape").defaultPrevented).toBe(true);
+    expect(seen).toEqual(["Escape"]);
+    expect([tool.signal.aborted, canvas.state.mode, canvas.state.selection]).toEqual([true, { kind: "select" }, ["img"]]);
+    key("keydown", slide, "Escape");
+    expect(canvas.state.selection).toEqual([]);
+    startTool(canvas);
+    expect([canvas.handleStateKey(escapeKey()), canvas.state.mode]).toEqual([true, { kind: "select" }]);
+  });
+
+  it("leaves Delete, Backspace and the arrow keys to the tool, so they change nothing on the slide", () => {
+    const { canvas, editor, slide } = mount();
+    canvas.select(["s"]);
+    const before = editor.deck;
+    const { tool, seen } = startTool(canvas);
+    const keys = ["Delete", "Backspace", "ArrowLeft", "ArrowDown"];
+    for (const name of keys) expect(key("keydown", slide, name).defaultPrevented).toBe(false);
+    expect(canvas.handleShortcut(new KeyboardEvent("keydown", { key: "Delete" }))).toBe(false);
+    expect(seen).toEqual(keys);
+    expect(editor.deck).toBe(before);
+    expect([tool.signal.aborted, canvas.state.mode, canvas.state.selection]).toEqual([false, { kind: "draw" }, ["s"]]);
   });
 });
 
