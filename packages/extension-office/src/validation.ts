@@ -1,8 +1,11 @@
+import type { DrawingCapabilities } from "@ptica/core/app-api";
 import * as Core from "@ptica/core/schema";
 import { commonSchemaNames, createSchemaWriter, type ModelValidation, makeCheckSchemas } from "@ptica/core/validation";
 import { geometryGuideValues, geometryOutline, isLineGeometry } from "@ptica/drawingml/geometry";
 import * as S from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+/** The Office drawing holds every DrawingML gradient and geometry. */
+export const capabilities = { gradients: "full", geometries: "full" } as const satisfies DrawingCapabilities;
 export const checkSchemas = makeCheckSchemas({ ...S, CustomElement: Core.CustomElement }, S.operations);
 export const validation: ModelValidation = {
   schemas: checkSchemas,
@@ -66,12 +69,7 @@ const shapes = {
   TableElement: S.TableElement,
   CustomGeometry: S.CustomGeometry,
 };
-export const jsonSchemaOf = createSchemaWriter(
-  shapes,
-  Object.fromEntries(names.map((key) => [key, `Basic${key}`])),
-  ["customGeometry"],
-  Object.fromEntries(names.map((key) => [`Basic${key}`, key])),
-);
+export const jsonSchemaOf = createSchemaWriter(shapes, Object.fromEntries(names.map((key) => [`Basic${key}`, key])));
 const commands = new WeakMap<import("typebox").TSchema, import("typebox").TSchema>();
 function commandSchema(schema: import("typebox").TSchema): import("typebox").TSchema {
   const cached = commands.get(schema);

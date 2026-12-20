@@ -91,7 +91,7 @@ it("自動調整は元の文字サイズを保ち、削除で縮小率を戻し�
   const resize = editor.transact({
     operations: [
       { type: "setTextBodyProps", elementId: "t", props: { autofit: { kind: "shrinkText" } } },
-      ...setPlainText(editor.deck, "t", "abcdefghij"),
+      ...setPlainText(editor.deck, { elementId: "t" }, "abcdefghij"),
     ],
   });
   expect(resize.ok).toBe(true);
@@ -104,7 +104,7 @@ it("自動調整は元の文字サイズを保ち、削除で縮小率を戻し�
   editor.undo();
   expect(editor.deck).toEqual(auto);
   editor.redo();
-  expect(editor.transact({ operations: setPlainText(editor.deck, "t", "a") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "t" }, "a") }).ok).toBe(true);
   const restored = editor.deck.slides[0]!.elements[0]!;
   expect(restored.type === "shape" && restored.text!.autofit).toEqual({ kind: "shrinkText", fontScale: 100000 });
 });
@@ -158,14 +158,14 @@ it("縮小率は前回の値から探しても、前回の値がない場合と�
     return op?.type === "setTextBodyProps" && op.props.autofit?.kind === "shrinkText" ? op.props.autofit.fontScale : undefined;
   };
   const withoutHint = (text: string) => {
-    editor.transact({ operations: setPlainText(editor.deck, "t", text) });
+    editor.transact({ operations: setPlainText(editor.deck, { elementId: "t" }, text) });
     editor.transact({ operations: [{ type: "setTextBodyProps", elementId: "t", props: { autofit: { kind: "shrinkText" } } }] });
     calls = 0;
     const scale = scaleOf(autoFitTextBox(editor.deck, "t", measure));
     return { scale, calls };
   };
   const withHint = (text: string, hint: number) => {
-    editor.transact({ operations: setPlainText(editor.deck, "t", text) });
+    editor.transact({ operations: setPlainText(editor.deck, { elementId: "t" }, text) });
     editor.transact({
       operations: [{ type: "setTextBodyProps", elementId: "t", props: { autofit: { kind: "shrinkText", fontScale: hint } } }],
     });
@@ -197,10 +197,10 @@ it("空のテキストボックスは1emと余白の幅・計測した高さに�
   e.transact({ operations: addTextBox(deck, "s", "t", createFrame(0, 0, 1000000, 400000)) });
   const empty = e.deck;
   expect(empty.slides[0]!.elements[0]!.frame).toEqual(createFrame(0, 0, 1800 * 127 + 91440 * 2, 200000));
-  e.transact({ operations: setPlainText(e.deck, "t", "入力") });
+  e.transact({ operations: setPlainText(e.deck, { elementId: "t" }, "入力") });
   const typed = e.deck;
   expect(typed.slides[0]!.elements[0]!.frame.cx).toBe(1000000);
-  e.transact({ operations: setPlainText(e.deck, "t", "") });
+  e.transact({ operations: setPlainText(e.deck, { elementId: "t" }, "") });
   expect(e.deck).toEqual(empty);
   e.undo();
   expect(e.deck).toEqual(typed);

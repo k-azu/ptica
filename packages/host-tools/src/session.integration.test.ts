@@ -57,8 +57,8 @@ it("passes the mergeKey of an applied edit to the host's write", async () => {
     return true;
   });
   await session.apply(addTextBox(session.editor.deck, "s", "t", createFrame(0, 0, 1000000, 1000000), "a"), 0, { mergeKey: "typing:t" });
-  await session.apply(setPlainText(session.editor.deck, "t", "ab"), 1, { mergeKey: "typing:t" });
-  await session.apply(setPlainText(session.editor.deck, "t", "abc"), 2);
+  await session.apply(setPlainText(session.editor.deck, { elementId: "t" }, "ab"), 1, { mergeKey: "typing:t" });
+  await session.apply(setPlainText(session.editor.deck, { elementId: "t" }, "abc"), 2);
   expect(writes).toEqual([{ mergeKey: "typing:t" }, { mergeKey: "typing:t" }, {}]);
 });
 
@@ -103,7 +103,7 @@ it("AIの提案は承認前に文書を変えず、並行変更で競合する",
   );
   const before = session.editor.deck;
   expect(session.editor.deck).toBe(before);
-  await session.apply(setPlainText(before, "t", "人間の変更"), 1);
+  await session.apply(setPlainText(before, { elementId: "t" }, "人間の変更"), 1);
   await expect(session.accept(proposal.proposalId)).rejects.toThrow("conflict");
   expect(session.editor.deck.slides[0]!.elements[0]).toMatchObject({ text: { paragraphs: [{ inlines: [{ text: "人間の変更" }] }] } });
 });
@@ -320,7 +320,10 @@ it("restores a named text slot from the host's history with text operations, whi
   initial.slides[0]!.elements.push(createTextCard("card", createFrame(0, 0, 1000000, 1000000)));
   const session = new DocumentSession(sdk, initial, async () => true);
   const original = session.editor.deck;
-  const proposal = session.editor.propose({ baseVersion: 0, operations: setPlainText(original, "card", "AIの見出し", undefined, "title") });
+  const proposal = session.editor.propose({
+    baseVersion: 0,
+    operations: setPlainText(original, { elementId: "card", textSlot: "title" }, "AIの見出し"),
+  });
   const next = structuredClone(original);
   const card = next.slides[0]!.elements[0]!;
   if (card.type !== "custom") throw new Error("カードがありません");

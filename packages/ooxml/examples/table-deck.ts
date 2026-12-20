@@ -29,7 +29,8 @@ export function tableDeck() {
       const result = editor.transact({ operations });
       if (!result.ok) throw new Error(JSON.stringify(result.errors));
     };
-    for (const cell of table.cells) apply(setPlainText(editor.deck, table.id, `${cell.row + 1}行${cell.column + 1}列`, cell.id));
+    for (const cell of table.cells)
+      apply(setPlainText(editor.deck, { elementId: table.id, cellId: cell.id }, `${cell.row + 1}行${cell.column + 1}列`));
     apply(
       setTableCellProps(editor.deck, table.id, table.cells[0]!.id, {
         fill: { kind: "solid", color: { kind: "rgb", value: "D9EAF7" } },
@@ -60,7 +61,8 @@ export function tableDeck() {
       apply(splitTableCell(editor.deck, table.id, table.cells[0]!.id));
       // 解除後の小さいセルにも収まる比較用の本文を入れる。結合時の全文字保持はCoreのテストで検査する。
       const current = editor.deck.slides[index]!.elements[0] as TableElement;
-      for (const cell of current.cells) apply(setPlainText(editor.deck, table.id, `${cell.row + 1}行${cell.column + 1}列`, cell.id));
+      for (const cell of current.cells)
+        apply(setPlainText(editor.deck, { elementId: table.id, cellId: cell.id }, `${cell.row + 1}行${cell.column + 1}列`));
     }
     deck.slides[index] = structuredClone(editor.deck.slides[index]!);
   }

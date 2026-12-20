@@ -60,7 +60,7 @@ test("table-measure-check", async ({ context }) => {
       try {
         const cached=measureTableCellHeights(e.deck,t);
         if(reads!==0 || !equal(cached,single)) throw new Error('キャッシュの結果が異なります');
-        e.transact({operations:setPlainText(e.deck,'t','変更した本文。',t.cells[0].id)});
+        e.transact({operations:setPlainText(e.deck, { elementId: 't', cellId: t.cells[0].id }, '変更した本文。')});
         const changed=measureTableCellHeights(e.deck,e.deck.slides[0].elements[0]);
         const incrementalReads=reads;
         const fresh=measureTableCellHeights(e.deck,e.deck.slides[0].elements[0],{cache:false});

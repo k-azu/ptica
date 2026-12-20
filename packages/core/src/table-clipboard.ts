@@ -36,7 +36,7 @@ export function tableCellsInRange(table: TableElement, range: TableRange) {
 }
 
 export function clearTableCells(deck: Deck, id: string, range: TableRange): Operation[] {
-  return tableCellsInRange(target(deck, id), range).flatMap((cell) => setPlainText(deck, id, "", cell.id));
+  return tableCellsInRange(target(deck, id), range).flatMap((cell) => setPlainText(deck, { elementId: id, cellId: cell.id }, ""));
 }
 
 /** TSVの引用符で、セル内の改行・タブ・引用符を保持する。結合セルの本文は左上だけに出力する。 */
@@ -117,13 +117,13 @@ export function pasteTableTsv(deck: Deck, id: string, row: number, column: numbe
   }
   const table = target(next, id);
   if (values.length === 1 && values[0]!.length === 1)
-    return [...operations, ...setPlainText(next, id, values[0]![0]!, tableCellAt(table, row, column)!.id)];
+    return [...operations, ...setPlainText(next, { elementId: id, cellId: tableCellAt(table, row, column)!.id }, values[0]![0]!)];
   for (const cell of tableCellsInRange(table, { row, column, rowSpan: values.length, columnSpan: values[0]!.length })) {
     for (let r = cell.row; r < cell.row + cell.rowSpan; r++)
       for (let c = cell.column; c < cell.column + cell.columnSpan; c++)
         if ((r !== cell.row || c !== cell.column) && values[r - row]![c - column] !== "")
           throw new OperationError("invalid-range", "Multiple values target one merged cell. Unmerge before pasting.");
-    operations.push(...setPlainText(next, id, values[cell.row - row]![cell.column - column]!, cell.id));
+    operations.push(...setPlainText(next, { elementId: id, cellId: cell.id }, values[cell.row - row]![cell.column - column]!));
   }
   return operations;
 }

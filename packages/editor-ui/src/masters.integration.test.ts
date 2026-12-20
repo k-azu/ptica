@@ -217,7 +217,7 @@ it("共通図形は通常編集で選択せず、空枠の案内は本文に書�
   expect(ui.canvas.state.selection).toEqual([]);
   const slot = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")?.textContent?.replace(/\u200b/g, "")).toBe("タイトルを入力");
-  ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, slot.id, "本文") });
+  ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, { elementId: slot.id }, "本文") });
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")).toBeNull();
   expect(root.querySelector('.pg-canvas [data-element-id="logo"]')).toBe(logo);
 });

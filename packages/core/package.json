@@ -7,20 +7,13 @@
   "type": "module",
   "exports": {
     ".": "./src/basic.ts",
-    "./schema/deck.v1.schema.json": "./schema/deck.v1.schema.json",
-    "./schema/deck.v2.schema.json": "./schema/deck.v2.schema.json",
-    "./schema/deck.v3.schema.json": "./schema/deck.v3.schema.json",
-    "./schema/deck.v4.schema.json": "./schema/deck.v4.schema.json",
-    "./schema/deck.v5.schema.json": "./schema/deck.v5.schema.json",
-    "./schema/deck.v6.schema.json": "./schema/deck.v6.schema.json",
-    "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
-    "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
-    "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
+    "./schema/deck.schema.json": "./schema/deck.schema.json",
+    "./schema/template-set.schema.json": "./schema/template-set.schema.json",
     "./app-api": "./src/app-api.ts",
     "./engine": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./operations": "./src/operations.ts",
-    "./validation": "./src/check-schemas.ts",
+    "./validation": "./src/validation.ts",
     "./drawing": "./src/drawing.ts"
   },
   "publishConfig": {
@@ -29,15 +22,8 @@
         "types": "./dist/basic.d.ts",
         "default": "./dist/basic.js"
       },
-      "./schema/deck.v1.schema.json": "./schema/deck.v1.schema.json",
-      "./schema/deck.v2.schema.json": "./schema/deck.v2.schema.json",
-      "./schema/deck.v3.schema.json": "./schema/deck.v3.schema.json",
-      "./schema/deck.v4.schema.json": "./schema/deck.v4.schema.json",
-      "./schema/deck.v5.schema.json": "./schema/deck.v5.schema.json",
-      "./schema/deck.v6.schema.json": "./schema/deck.v6.schema.json",
-      "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
-      "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
-      "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
+      "./schema/deck.schema.json": "./schema/deck.schema.json",
+      "./schema/template-set.schema.json": "./schema/template-set.schema.json",
       "./app-api": {
         "types": "./dist/app-api.d.ts",
         "default": "./dist/app-api.js"
@@ -55,8 +41,8 @@
         "default": "./dist/operations.js"
       },
       "./validation": {
-        "types": "./dist/check-schemas.d.ts",
-        "default": "./dist/check-schemas.js"
+        "types": "./dist/validation.d.ts",
+        "default": "./dist/validation.js"
       },
       "./drawing": {
         "types": "./dist/drawing.d.ts",

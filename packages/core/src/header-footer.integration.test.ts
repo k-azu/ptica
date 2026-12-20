@@ -89,7 +89,7 @@ describe("フッターと日付", () => {
     commit(e, setHeaderFooter(e.deck, settings("", "2026/11/5")));
     const id = headerFooterElement(e.deck.slides[0]!, "date")!.id;
     // A schema-valid edit, so that the result comes from the date guard and not from input validation.
-    const result = e.transact({ operations: setPlainText(e.deck, id, "Changed") });
+    const result = e.transact({ operations: setPlainText(e.deck, { elementId: id }, "Changed") });
     expect(result.ok ? [] : result.errors.map((d) => d.code)).toEqual(["date-field-text"]);
   });
 

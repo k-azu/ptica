@@ -29,6 +29,6 @@ deck.slides.push(
   ]),
 );
 export const edits = [
-  ...setPlainText(deck, "body", `${body}完了後に結果を共有します。`),
-  ...setPlainText(deck, "table", `${cell}担当者が内容を確認します。`, "table.r1c1"),
+  ...setPlainText(deck, { elementId: "body" }, `${body}完了後に結果を共有します。`),
+  ...setPlainText(deck, { elementId: "table", cellId: "table.r1c1" }, `${cell}担当者が内容を確認します。`),
 ];

@@ -1043,7 +1043,7 @@ function expand(
     case "setSpeakerNotes":
       return [{ type: "setSlideProps", slideId: edit.slideId, props: { notes: edit.text } }];
     case "setPlainText":
-      return setPlainText(deck, edit.elementId, edit.text, edit.cellId, edit.textSlot);
+      return setPlainText(deck, edit, edit.text);
     case "moveBy":
       return moveBy(deck, edit.elementIds, points(edit.dxPt), points(edit.dyPt));
     case "align":
@@ -1076,7 +1076,7 @@ function expand(
             "placeholder-missing",
             `Requested ${texts.length} ${kind} slots; this layout has ${targets.length}. For multiple paragraphs in one slot, pass one string with newline separators. Available kinds: ${slide.elements.flatMap((e) => (e.placeholder ? [e.placeholder.kind] : [])).join(", ") || "none"}`,
           );
-        for (const [i, text] of texts.entries()) fill.push(...setPlainText(next, targets[i]!.id, text));
+        for (const [i, text] of texts.entries()) fill.push(...setPlainText(next, { elementId: targets[i]!.id }, text));
       }
       return [...ops, ...fill];
     }
@@ -1122,7 +1122,7 @@ function expand(
         if (group.type === "group") elements = group.children;
       }
       const target = elements[source.path.at(-1)!]!;
-      return [copy, ...setPlainText(applyOperation(deck, copy).deck, target.id, edit.title.text)];
+      return [copy, ...setPlainText(applyOperation(deck, copy).deck, { elementId: target.id }, edit.title.text)];
     }
     case "reorderElements":
       return reorderElements(deck, edit.elementIds, edit.order);

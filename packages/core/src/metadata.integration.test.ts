@@ -94,7 +94,7 @@ it("外部入力と独立した値を保持し、空オブジェクト・null値
 it("本文・移動・複製でメタデータを保持し、利用側のIDは書き換えない", () => {
   const { editor } = setup();
   expect(editor.transact({ operations: targets.map((target) => set(target)) }).ok).toBe(true);
-  expect(editor.transact({ operations: setPlainText(editor.deck, "text", "本文を変更") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "text" }, "本文を変更") }).ok).toBe(true);
   expect(editor.transact({ operations: [{ type: "moveElement", elementId: "text", slideId: "s2", parentId: null, index: 0 }] }).ok).toBe(
     true,
   );
@@ -189,7 +189,7 @@ it("conflicts on metadata of a target that was changed concurrently, and merges 
   }
   // The metadata of an element is part of it, like its text.
   const { editor } = setup();
-  expect(editor.transact({ operations: setPlainText(editor.deck, "text", "編集") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "text" }, "編集") }).ok).toBe(true);
   expect(editor.propose({ baseVersion: 0, operations: [set({ kind: "element", elementId: "text" })] }).conflicts.length).toBe(1);
   // A group and its child are different elements, and a slide does not hold its elements' values.
   expect(editor.transact({ operations: [set({ kind: "element", elementId: "child" })] }).ok).toBe(true);

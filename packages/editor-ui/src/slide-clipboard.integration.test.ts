@@ -99,7 +99,7 @@ it("同じマスターと画像がある資料ではレイアウト参照を保�
   const editor = new Editor(createDeck());
   editor.transact({ operations: addSlide(editor.deck, "s") });
   const element = editor.deck.slides[0]!.elements[0]!;
-  editor.transact({ operations: setPlainText(editor.deck, element.id, "コピー本文") });
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: element.id }, "コピー本文") });
   const text = encodeSlides(editor.deck, ["s"], {});
   for (let i = 0; i < 2; i++) {
     const result = decodeSlides(editor.deck, {}, text, 1);

@@ -52,7 +52,7 @@ function fixture(): Deck {
 it("本文の増減に後続行が追従し、制約・書式・履歴を保持する", () => {
   const before = fixture();
   const editor = new Editor(before, { deriveOperations: (deck) => reflowSlide(deck, "s", measure) });
-  expect(editor.transact({ operations: setPlainText(editor.deck, "left", "1\n2\n3\n4\n5") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "left" }, "1\n2\n3\n4\n5") }).ok).toBe(true);
   const after = editor.deck;
   const [title, left, right, footer] = after.slides[0]!.elements;
   expect(left!.frame.cy).toBe(points(100));
@@ -67,7 +67,7 @@ it("本文の増減に後続行が追従し、制約・書式・履歴を保持�
   expect(editor.deck).toEqual(before);
   editor.redo();
   expect(editor.deck).toEqual(after);
-  editor.transact({ operations: setPlainText(editor.deck, "left", "短縮") });
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: "left" }, "短縮") });
   expect(editor.deck.slides[0]!.elements[3]!.frame).toEqual(before.slides[0]!.elements[3]!.frame);
 });
 
@@ -155,7 +155,7 @@ it("グリッドの行高とコンテナの最小高さに後続行が追従す�
     children: ["title", "left", "right", "footer"].map((elementId) => ({ type: "element", elementId })),
   };
   const editor = new Editor(deck, { deriveOperations: (d) => reflowSlide(d, "s", measure) });
-  expect(editor.transact({ operations: setPlainText(editor.deck, "left", "1\n2\n3") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "left" }, "1\n2\n3") }).ok).toBe(true);
   expect(editor.deck.slides[0]!.elements.map((el) => el.frame.y)).toEqual([0, 0, points(70), points(70)]);
 });
 
@@ -171,7 +171,7 @@ it("absoluteは固定座標を保持し、グループ化は対象を自動配�
     ],
   };
   const editor = new Editor(deck, { deriveOperations: (d) => reflowSlide(d, "s", measure) });
-  expect(editor.transact({ operations: setPlainText(editor.deck, "left", "1\n2\n3") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "left" }, "1\n2\n3") }).ok).toBe(true);
   expect(editor.deck.slides[0]!.elements[3]!.frame.y).toBe(points(300));
   const before = editor.deck;
   expect(editor.transact({ operations: groupElements(editor.deck, ["left", "footer"], "group") }).ok).toBe(true);

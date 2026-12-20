@@ -11,7 +11,7 @@
 | `@ptica/extension-office/ui` | Applications | `officeEditorExtension` for `createEditorSdk`. It adds the standard UI for charts, SmartArt, freeform drawing, vertex editing, and the preset shapes. |
 | `@ptica/extension-office/model` | Applications | The application API of `@ptica/core`, typed with the Office document. |
 | `@ptica/extension-office/app-api` | Extensions | The extension API of `@ptica/core/app-api`, typed with the Office document. |
-| `@ptica/extension-office/schema/*.schema.json` | Applications | The JSON Schemas of the Office document and template set. |
+| `@ptica/extension-office/schema/deck.schema.json`, `@ptica/extension-office/schema/template-set.schema.json` | Applications | The JSON Schemas of the Office document and template set at the current schema version. |
 
 [`tools/public-api.ts`](../../tools/public-api.ts) records who each entry is for.
 

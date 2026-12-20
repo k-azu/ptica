@@ -9,10 +9,8 @@
     "./renderer": "./src/renderer.ts",
     "./model": "./src/model.ts",
     "./app-api": "./src/app-api.ts",
-    "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
-    "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
-    "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
-    "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
+    "./schema/deck.schema.json": "./schema/deck.schema.json",
+    "./schema/template-set.schema.json": "./schema/template-set.schema.json",
     "./ui": "./src/ui.ts"
   },
   "files": [
@@ -44,10 +42,8 @@
         "types": "./dist/app-api.d.ts",
         "default": "./dist/app-api.js"
       },
-      "./schema/deck.v7.schema.json": "./schema/deck.v7.schema.json",
-      "./schema/deck.v8.schema.json": "./schema/deck.v8.schema.json",
-      "./schema/deck.v9.schema.json": "./schema/deck.v9.schema.json",
-      "./schema/template-set.v2.schema.json": "./schema/template-set.v2.schema.json",
+      "./schema/deck.schema.json": "./schema/deck.schema.json",
+      "./schema/template-set.schema.json": "./schema/template-set.schema.json",
       "./ui": {
         "types": "./dist/ui.d.ts",
         "default": "./dist/ui.js"

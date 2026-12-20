@@ -33,7 +33,7 @@ it("マスターのテーマ変更で色とフォントを再描画し、別マ�
     });
     e.transact({ operations: createMasterLayout(e.deck, `m${id}`, `l${id}`, id) });
     e.transact({ operations: applyMasterLayout(e.deck, id, `l${id}`) });
-    e.transact({ operations: setPlainText(e.deck, e.deck.slides.find((s) => s.id === id)!.elements[0]!.id, "ABC") });
+    e.transact({ operations: setPlainText(e.deck, { elementId: e.deck.slides.find((s) => s.id === id)!.elements[0]!.id }, "ABC") });
   }
   const a = createSlideView(),
     b = createSlideView();

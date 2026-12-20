@@ -1,8 +1,8 @@
 import { themedDeck } from "@ptica/core/app-api";
-import { type ChartData, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
+import { chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
-import { CHART_KIND_OPTIONS, chartFields, chartWithData } from "./chart-fields.ts";
+import { CHART_KIND_OPTIONS, chartFields, chartWithData, selectedOption } from "./chart-fields.ts";
 import { CHART_ID, type ChartElement } from "./index.ts";
 
 function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
@@ -76,7 +76,7 @@ const chartUi: EditorUiExtension = {
         fields.button("グラフを挿入", () =>
           canvas.insertCustomElement(
             CHART_ID,
-            chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", fields.value("chart") as ChartData["kind"], "グラフ"),
+            chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", selectedOption(fields, "chart", CHART_KIND_OPTIONS), "グラフ"),
             "グラフの挿入",
           ),
         );

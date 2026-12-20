@@ -132,7 +132,11 @@ describe("1. A proposal is accepted whole or not at all", () => {
 
   it("commits an accepted proposal as one history entry that undo restores", () => {
     const editor = new Editor(sampleDeck());
-    const proposal = stale(editor, [rename("a", "Proposed"), rename("b", "Proposed")], insertText(editor.deck, "t", 0, ">> "));
+    const proposal = stale(
+      editor,
+      [rename("a", "Proposed"), rename("b", "Proposed")],
+      insertText(editor.deck, { elementId: "t" }, 0, ">> "),
+    );
     const before = editor.deck;
     expect(editor.accept(proposal).ok).toBe(true);
     expect(editor.undo()?.ok).toBe(true);
@@ -145,8 +149,12 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
     // An element is one target, whatever part of it each side changed.
     ["the same property of an element", (d) => moveBy(d, ["b"], 10, 0), (d) => moveBy(d, ["b"], 0, 10)],
     ["different properties of an element", () => [fill("a", "FF0000")], (d) => moveBy(d, ["a"], 0, 10)],
-    ["different places in the text of an element", (d) => deleteText(d, "t", 6, 11), (d) => insertText(d, "t", 0, ">> ")],
-    ["the text and the name of an element", (d) => insertText(d, "t", 0, "X"), () => [rename("t", "Title")]],
+    [
+      "different places in the text of an element",
+      (d) => deleteText(d, { elementId: "t" }, 6, 11),
+      (d) => insertText(d, { elementId: "t" }, 0, ">> "),
+    ],
+    ["the text and the name of an element", (d) => insertText(d, { elementId: "t" }, 0, "X"), () => [rename("t", "Title")]],
     [
       "different cells of a table",
       () => [{ type: "replaceText", elementId: "tbl", cellId: "tbl.r0c0", from: 0, to: 0, paragraphs: paragraphs("x") }],
@@ -262,8 +270,8 @@ describe("2. A proposal conflicts when it changes a target that was changed conc
     expect(editor.transact({ operations: [rename("t", "Title")] }).ok).toBe(true);
     const proposal = stale(
       editor,
-      [rename("b", "Proposed"), ...insertText(editor.deck, "t", 0, "X"), fill("a", "FF0000")],
-      [...insertText(editor.deck, "t", 11, "!"), fill("a", "00FF00")],
+      [rename("b", "Proposed"), ...insertText(editor.deck, { elementId: "t" }, 0, "X"), fill("a", "FF0000")],
+      [...insertText(editor.deck, { elementId: "t" }, 11, "!"), fill("a", "00FF00")],
     );
     expect(proposal.conflicts).toEqual([
       { index: 1, code: "concurrent-edit", target: "element:t", message: "Element t (Title) was changed concurrently." },
@@ -422,7 +430,7 @@ describe("4. Rebasing changes only where an insertion or a move goes among sibli
 
   it("applies offsets in a text as written, since nobody else changed that element", () => {
     const editor = new Editor(sampleDeck());
-    const proposal = stale(editor, insertText(editor.deck, "t", 11, "!"), [rename("b", "Edited")]);
+    const proposal = stale(editor, insertText(editor.deck, { elementId: "t" }, 11, "!"), [rename("b", "Edited")]);
     expect(editor.accept(proposal).ok).toBe(true);
     expect(text(editor)).toBe("Hello world!");
   });
@@ -480,7 +488,7 @@ describe("6. Only the values of the document decide", () => {
           renamed(editor);
         },
       ],
-      (d) => deleteText(d, "t", 0, 5),
+      (d) => deleteText(d, { elementId: "t" }, 0, 5),
       true,
     ],
   ])("judges a proposal that %s alike after concurrent changes that end in the same document", (_, histories, proposal, merges) => {

@@ -188,7 +188,7 @@ function insertAxisWithValues(
     const cell = axis === "row" ? tableCellAt(expanded, index, i) : tableCellAt(expanded, i, index);
     if (!cell || (axis === "row" ? cell.rowSpan : cell.columnSpan) !== 1)
       throw editError("invalid-range", `The insertion position in ${unit} ${i + 1} falls inside a merged cell. Set this value to null.`);
-    operations.push(...setPlainText(deck, elementId, String(value), cell.id));
+    operations.push(...setPlainText(deck, { elementId, cellId: cell.id }, String(value)));
   }
   return operations;
 }

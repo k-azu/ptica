@@ -213,6 +213,7 @@ export {
   TemplateSet,
   TextBody,
   type TextExtent,
+  type TextLocation,
   type TextMatch,
   type TextMeasurer,
   TextRangeError,

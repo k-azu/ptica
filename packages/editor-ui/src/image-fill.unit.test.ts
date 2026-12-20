@@ -7,7 +7,7 @@ import { fillFields } from "./shape-properties.ts";
 it("画像の不透明度とタイルをパネルで変更し、未変更の切り取りを保持する", () => {
   const fill: Extract<Fill, { kind: "image" }> = { kind: "image", assetId: "image", crop: { left: 1000, top: 0, right: 0, bottom: 0 } };
   const fields = new PropertyFields(document.createElement("div"));
-  const value = fillFields(fields, fill, createEmptyDeck(), "塗り", "office", {
+  const value = fillFields(fields, fill, createEmptyDeck(), "塗り", "full", {
     apply: () => {},
     initial: fill,
     heading: "塗り",

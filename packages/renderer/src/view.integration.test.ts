@@ -64,9 +64,9 @@ function randomOps(editor: Editor, pick: (n: number) => number, step: number): O
   const length = el.type === "shape" && el.text ? textLength(el.text) : 0;
   switch (pick(7)) {
     case 0:
-      return el.type === "shape" && el.text ? insertText(deck, id, pick(length + 1), ["あ", "。", "A", "\n"][pick(4)]!) : [];
+      return el.type === "shape" && el.text ? insertText(deck, { elementId: id }, pick(length + 1), ["あ", "。", "A", "\n"][pick(4)]!) : [];
     case 1:
-      return length > 0 ? deleteText(deck, id, pick(length), length) : [];
+      return length > 0 ? deleteText(deck, { elementId: id }, pick(length), length) : [];
     case 2:
       return moveBy(deck, [id], pick(50_000), pick(50_000));
     case 3:
@@ -143,7 +143,7 @@ describe("createSlideView", () => {
     const view = createSlideView(options);
     view.update(editor.deck, editor.deck.slides[0]!);
     const before = new Map([...view.element.children].map((n) => [(n as HTMLElement).dataset.elementId, n]));
-    editor.transact({ operations: insertText(editor.deck, "a", 0, "新") });
+    editor.transact({ operations: insertText(editor.deck, { elementId: "a" }, 0, "新") });
     view.update(editor.deck, editor.deck.slides[0]!);
     const after = new Map([...view.element.children].map((n) => [(n as HTMLElement).dataset.elementId, n]));
     for (const id of ["b", "r", "g", "i"]) expect(after.get(id)).toBe(before.get(id));
@@ -158,7 +158,7 @@ describe("createSlideView", () => {
     const view = createSlideView(options);
     view.update(editor.deck, editor.deck.slides[0]!);
     const before = [...view.element.children];
-    editor.transact({ operations: insertText(editor.deck, "a", 0, "新") });
+    editor.transact({ operations: insertText(editor.deck, { elementId: "a" }, 0, "新") });
     const received = JSON.parse(JSON.stringify(editor.deck)) as Deck;
     view.update(received, received.slides[0]!);
     expect(view.element.children[0]).not.toBe(before[0]);
@@ -189,7 +189,7 @@ it("編集中の本文ホストとフォーカスを保って更新し、終了�
   const text = view.element.querySelector<HTMLElement>('[data-element-id="a"] > .cx-text')!;
   text.setAttribute("contenteditable", "true");
   text.focus();
-  editor.transact({ operations: insertText(editor.deck, "a", 0, "追記") });
+  editor.transact({ operations: insertText(editor.deck, { elementId: "a" }, 0, "追記") });
   view.update(editor.deck, editor.deck.slides[0]!);
   expect(view.element.querySelector('[data-element-id="a"] > .cx-text')).toBe(text);
   expect(doc.activeElement).toBe(text);

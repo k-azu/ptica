@@ -150,18 +150,18 @@ export class StandardEditor {
   private readonly _doc: Document;
   private _file: FileState;
   private _closePresentation: (() => void) | undefined;
-  protected _colorPicker!: ColorPicker;
-  protected _shell!: EditorShell;
-  protected _shapeMenu!: HTMLElement;
+  private _colorPicker!: ColorPicker;
+  private _shell!: EditorShell;
+  private _shapeMenu!: HTMLElement;
   private _shapeGalleryReady = false;
   /** The insert buttons and menus that UI extensions add to the toolbar. Replacing the document decides again which to show. */
   private _toolbarItems: { node: HTMLElement; available?: (ui: EditorUiContext) => boolean }[] = [];
   private readonly _ui: EditorUiContext;
-  protected _slideImport!: SlideImport;
-  protected _openSlideLayout?: (index: number) => void;
-  protected _openLayoutChange?: () => void;
-  protected _zoomSelect!: HTMLSelectElement;
-  protected _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
+  private _slideImport!: SlideImport;
+  private _openSlideLayout?: (index: number) => void;
+  private _openLayoutChange?: () => void;
+  private _zoomSelect!: HTMLSelectElement;
+  private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
 
   dispose(): void {
     if (this._disposed) return;
@@ -231,7 +231,8 @@ export class StandardEditor {
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
-    if (previous.drawingProfile !== next.drawingProfile || previous.extensions !== next.extensions) this._resetShapeMenu();
+    if (previous.drawingCapabilities.geometries !== next.drawingCapabilities.geometries || previous.extensions !== next.extensions)
+      this._resetShapeMenu();
     this._showToolbarItems();
     if (!options.preserveView) this._title?.reset();
   }
@@ -853,8 +854,8 @@ export class StandardEditor {
 
     this.canvas.view.refresh();
   }
-  protected _bubble!: HTMLElement;
-  protected _renderBubble(): void {
+  private _bubble!: HTMLElement;
+  private _renderBubble(): void {
     const el =
       this.canvas.state.selection.length === 1
         ? locateElement(this.canvas.editor.deck, this.canvas.state.selection[0]!)?.element
@@ -904,7 +905,7 @@ export class StandardEditor {
       this._bubble.querySelector<HTMLButtonElement>(`button[aria-haspopup][aria-label="${CSS.escape(open)}"]`)?.click();
   }
   /** 選択枠の上に置く。上に入らなければ下に、どちらにも入らなければ表示領域の上端に置く。 */
-  protected _positionBubble(): void {
+  private _positionBubble(): void {
     const bubble = this._bubble;
     if (!bubble) return;
     const { gesture, mode } = this.canvas.state;
@@ -930,12 +931,12 @@ export class StandardEditor {
       if (current && !bubble.hidden) this._placeBubble(current);
     });
   }
-  protected _bubbleFrame: number | undefined;
-  protected _bubbleAnchor(): HTMLElement | null {
+  private _bubbleFrame: number | undefined;
+  private _bubbleAnchor(): HTMLElement | null {
     const id = this.canvas.state.selection.length === 1 ? this.canvas.state.selection[0]! : undefined;
     return id ? this.canvas.view.elementAnchor(id) : null;
   }
-  protected _placeBubble(anchor: HTMLElement): void {
+  private _placeBubble(anchor: HTMLElement): void {
     const bubble = this._bubble;
     const space = this._shell.workspace.getBoundingClientRect(),
       view = this.canvas.view.layout.surface.getBoundingClientRect(),
@@ -955,7 +956,7 @@ export class StandardEditor {
     bubble.style.top = `${Math.round(top) - space.top}px`;
   }
 
-  protected _saveViewGuides(): void {
+  private _saveViewGuides(): void {
     try {
       this._doc.defaultView?.localStorage.setItem(VIEW_GUIDES_KEY, JSON.stringify(this.canvas.state.view.guides));
     } catch {
@@ -963,7 +964,7 @@ export class StandardEditor {
     }
   }
 
-  protected _restoreViewGuides(): void {
+  private _restoreViewGuides(): void {
     try {
       const saved = JSON.parse(this._doc.defaultView?.localStorage.getItem(VIEW_GUIDES_KEY) ?? "null") as Partial<ViewGuides> | null;
       if (saved)
@@ -1015,7 +1016,7 @@ export class StandardEditor {
     this._renderFileState();
   }
 
-  protected _download(data: Uint8Array, name: string, mimeType: string): void {
+  private _download(data: Uint8Array, name: string, mimeType: string): void {
     if (this._file.kind === "host" && this._file.files.download) {
       this._file.files.download(data, name);
       return;

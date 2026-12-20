@@ -39,16 +39,9 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/core/operations": "extension",
   "@ptica/core/schema": "extension",
   "@ptica/core/validation": "extension",
-  // The JSON Schemas of the stored document, one per schema version.
-  "@ptica/core/schema/deck.v1.schema.json": "app",
-  "@ptica/core/schema/deck.v2.schema.json": "app",
-  "@ptica/core/schema/deck.v3.schema.json": "app",
-  "@ptica/core/schema/deck.v4.schema.json": "app",
-  "@ptica/core/schema/deck.v5.schema.json": "app",
-  "@ptica/core/schema/deck.v6.schema.json": "app",
-  "@ptica/core/schema/deck.v7.schema.json": "app",
-  "@ptica/core/schema/deck.v8.schema.json": "app",
-  "@ptica/core/schema/deck.v9.schema.json": "app",
+  // The JSON Schemas of the stored document and template set at the current version, which their $id names.
+  "@ptica/core/schema/deck.schema.json": "app",
+  "@ptica/core/schema/template-set.schema.json": "app",
   "@ptica/canvas/canvas.css": "app",
   "@ptica/editor-ui/style.css": "app",
   "@ptica/drawingml/chart": "extension",
@@ -66,12 +59,10 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-office/model": "app",
   "@ptica/extension-office/renderer": "app",
   "@ptica/extension-office/ui": "app",
-  // The JSON Schemas of the Office document, which @ptica/extension-office/model types.
-  "@ptica/extension-office/schema/deck.v7.schema.json": "app",
-  "@ptica/extension-office/schema/deck.v8.schema.json": "app",
-  "@ptica/extension-office/schema/deck.v9.schema.json": "app",
-  "@ptica/extension-office/schema/template-set.v2.schema.json": "app",
-  "@ptica/extension-chart/pptx": "app",
+  // The JSON Schemas of the Office document and template set, which @ptica/extension-office/model types, at the current
+  // version.
+  "@ptica/extension-office/schema/deck.schema.json": "app",
+  "@ptica/extension-office/schema/template-set.schema.json": "app",
   "@ptica/extension-chart/renderer": "app",
   "@ptica/extension-chart/ui": "app",
   "@ptica/extension-smartart/ui": "app",

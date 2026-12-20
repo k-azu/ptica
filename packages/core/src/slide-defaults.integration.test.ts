@@ -57,7 +57,7 @@ it("通常追加は常に文書の既定を使い、明示指定・白紙も原�
   const e = new Editor(createDeck());
   const [body, comparison, , , , blank] = e.deck.masterLayouts!;
   e.transact({ operations: addSlide(e.deck, "first") });
-  e.transact({ operations: setPlainText(e.deck, e.deck.slides[0]!.elements[0]!.id, "複製しない本文") });
+  e.transact({ operations: setPlainText(e.deck, { elementId: e.deck.slides[0]!.elements[0]!.id }, "複製しない本文") });
   const first = e.deck.slides[0];
   e.transact({ operations: setDefaultMasterLayout(e.deck, comparison!.id) });
   expect(e.deck.slides[0]).toEqual(first);

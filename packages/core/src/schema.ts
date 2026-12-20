@@ -18,6 +18,9 @@ export { Angle, Color, ColorTransform, Coordinate, Frame, Length, Theme, ThemeCo
  *   extension and change without this version. Each extension's prepare reads its older data.
  * - migrateDeck reads v1 to this version. Before 1.0, a change that breaks compatibility raises this version, and
  *   converting older versions is optional.
+ * - The packages publish the JSON Schema of each format at this version only, at a path without the version, such as
+ *   @ptica/core/schema/deck.schema.json. Its $id names the version. Older documents go through migrateDeck, which does
+ *   not use their schemas, so those are not published.
  * packages/extension-office/src/schema-version.integration.test.ts checks the versions against the generated files.
  *
  * v9: every string that is written to a PPTX part excludes the characters XML 1.0 cannot represent and lone

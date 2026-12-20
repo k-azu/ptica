@@ -39,7 +39,7 @@ it("複数段落の開始番号は先頭だけで振り直し、Enter後は続�
       ),
     }).ok,
   ).toBe(true);
-  expect(editor.transact({ operations: replaceTextRange(editor.deck, "t", 2, 2, "\n") }).ok).toBe(true);
+  expect(editor.transact({ operations: replaceTextRange(editor.deck, { elementId: "t" }, 2, 2, "\n") }).ok).toBe(true);
   expect(bulletNumbers(getTextBody(editor.deck, "t").paragraphs)).toEqual(["D.", "E.", "F."]);
   const after = editor.deck;
   editor.undo();

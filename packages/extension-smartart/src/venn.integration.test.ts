@@ -53,7 +53,7 @@ it("挿入と項目増減・並べ替え・本文・移動を混ぜ、Undo/Redo�
           : choice === 2
             ? moveSmartArtNode(editor.deck, "venn", nodes[0]!.modelId, nodes.length - 1)
             : choice === 3
-              ? setPlainText(editor.deck, nodes[0]!.textId, `編集${i}`)
+              ? setPlainText(editor.deck, { elementId: nodes[0]!.textId }, `編集${i}`)
               : moveBy(editor.deck, ["venn"], seed % 1000, 1000);
     expect(editor.transact({ operations }).ok).toBe(true);
     expect(validateDeck(editor.deck)).toEqual([]);

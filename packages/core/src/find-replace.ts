@@ -83,17 +83,9 @@ export function replaceMatches(deck: Deck, matches: readonly TextMatch[], replac
       notes.set(match.slideId, current.slice(0, match.from) + replacement + current.slice(match.to));
     } else if (replacement) {
       // replaceTextRange は位置の直前の文字に書式を合わせるので、一致の先頭の文字の直後で段落を作る。
-      const [operation] = replaceTextRange(
-        deck,
-        match.elementId,
-        match.from + 1,
-        match.from + 1,
-        replacement,
-        match.cellId,
-        match.textSlot,
-      );
+      const [operation] = replaceTextRange(deck, match, match.from + 1, match.from + 1, replacement);
       if (operation?.type === "replaceText") operations.push({ ...operation, from: match.from, to: match.to });
-    } else operations.push(...deleteText(deck, match.elementId, match.from, match.to, match.cellId, match.textSlot));
+    } else operations.push(...deleteText(deck, match, match.from, match.to));
   }
   for (const [slideId, text] of notes) operations.push({ type: "setSlideProps", slideId, props: { notes: text } });
   return operations;

@@ -1,6 +1,7 @@
 import {
   type Color,
   type Deck,
+  type DrawingCapabilities,
   EMU_PER_POINT,
   type Fill,
   type Frame,
@@ -81,7 +82,7 @@ export function fillFields(
   fill: Fill,
   deck: Deck,
   label: string,
-  drawingProfile: "basic" | "office",
+  gradients: DrawingCapabilities["gradients"],
   set?: {
     apply: ApplyFill;
     initial: Fill;
@@ -186,7 +187,7 @@ export function fillFields(
   if (fill.kind === "gradient" || fill.kind === "pattern") {
     const value =
       fill.kind === "gradient"
-        ? gradientFields(fields, fill, deck, drawingProfile, set?.apply, set?.stop, set?.applyGradient)
+        ? gradientFields(fields, fill, deck, gradients, set?.apply, set?.stop, set?.applyGradient)
         : patternFields(fields, fill, deck, (c) => rgb(c, deck));
     if (!set) fields.input("none", `${label}なし`, false, "checkbox");
     return (event) => (!set && fields.checked("none") ? { kind: "none" } : value(event));
@@ -288,7 +289,7 @@ export function styleProperties(
   parent: HTMLElement,
   deck: Deck,
   el: SlideElement,
-  drawingProfile: "basic" | "office",
+  gradients: DrawingCapabilities["gradients"],
   apply: (run: () => Operation[], label: string, mergeKey?: string) => void,
   stop?: GradientStopState,
   chooseFillImage?: (shape: ShapeElement) => void,
@@ -297,7 +298,7 @@ export function styleProperties(
   const line = el.type === "shape" && isLineGeometry(el.geometry);
   if (el.type === "shape" && !line) {
     const fillSection = new PropertyFields(parent, "塗り");
-    const fill = fillFields(fillSection, el.fill, deck, "図形の塗り", drawingProfile, {
+    const fill = fillFields(fillSection, el.fill, deck, "図形の塗り", gradients, {
       heading: "塗り",
       initial: DEFAULT_SHAPE_FILL,
       ...(stop ? { stop } : {}),

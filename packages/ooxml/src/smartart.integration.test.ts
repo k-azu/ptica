@@ -98,7 +98,7 @@ it("再取り込み後も項目の本文・順序・数を編集でき、表示�
   let current = editor.deck.slides[0]!.elements[0] as GroupElement;
   const added = readSmartArt(current)!.nodes[1]!;
   expect(editor.transact({ operations: moveSmartArtNode(editor.deck, group.id, added.modelId, 0) }).ok).toBe(true);
-  expect(editor.transact({ operations: setPlainText(editor.deck, added.textId, "編集した項目") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: added.textId }, "編集した項目") }).ok).toBe(true);
   const again = importPptx((await exportPptx(editor.deck)).data);
   current = again.deck.slides[0]!.elements[0] as GroupElement;
   expect(getTextBody(again.deck, readSmartArt(current)!.nodes[0]!.textId).paragraphs[0]!.inlines[0]).toMatchObject({

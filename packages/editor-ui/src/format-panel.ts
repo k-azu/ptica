@@ -877,7 +877,7 @@ export class FormatPanel {
         parent,
         themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
         el,
-        this.canvas.editor.drawingProfile,
+        this.canvas.editor.drawingCapabilities.gradients,
         apply,
         this._gradientStop,
         (shape) =>
@@ -940,7 +940,7 @@ export class FormatPanel {
         fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value,
         deck,
         "図形の塗り",
-        this.canvas.editor.drawingProfile,
+        this.canvas.editor.drawingCapabilities.gradients,
         {
           heading: "塗り",
           initial: DEFAULT_SHAPE_FILL,
@@ -1017,7 +1017,7 @@ export class FormatPanel {
       else this.canvas.startCropping(el.id);
     });
     const shape = el.geometry ?? "rect";
-    const options = this.canvas.editor.drawingProfile === "office" ? OFFICE_IMAGE_GEOMETRY_OPTIONS : IMAGE_GEOMETRY_OPTIONS;
+    const options = this.canvas.editor.drawingCapabilities.geometries === "full" ? OFFICE_IMAGE_GEOMETRY_OPTIONS : IMAGE_GEOMETRY_OPTIONS;
     const shapes = fields.select("imageGeometry", "切り抜く形", options, options.some(([v]) => v === shape) ? shape : "");
     shapes.onchange = () => {
       const value = shapes.value;
@@ -1234,7 +1234,7 @@ export class FormatPanel {
       slide.background,
       themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
       "スライド背景",
-      this.canvas.editor.drawingProfile,
+      this.canvas.editor.drawingCapabilities.gradients,
       {
         heading: "背景",
         initial: DEFAULT_BACKGROUND,

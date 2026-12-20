@@ -90,7 +90,7 @@ describe("表のモデルと操作", () => {
     for (const cell of table().cells) {
       expect(cell.fill).toEqual(cell.row === 0 ? { kind: "solid", color: { kind: "rgb", value: "E8E8E8" } } : { kind: "none" });
       expect(cell.text.paragraphs[0]!.endStyle).toMatchObject({ size: 1800, bold: cell.row === 0 });
-      apply(setPlainText(editor.deck, "t", "入力", cell.id));
+      apply(setPlainText(editor.deck, { elementId: "t", cellId: cell.id }, "入力"));
       expect(table().cells.find((c) => c.id === cell.id)!.text.paragraphs[0]!.inlines[0]!.style.bold).toBe(cell.row === 0);
     }
     const filled = editor.deck;
@@ -114,8 +114,8 @@ describe("表のモデルと操作", () => {
   });
   it("結合は全文字・書式を残し、解除は左上に文字を保持し、Undoは元のセルを復元する", () => {
     const { editor, table, apply } = setup();
-    apply(setPlainText(editor.deck, "t", "甲", tableCellAt(table(), 0, 0)!.id));
-    apply(setPlainText(editor.deck, "t", "乙", tableCellAt(table(), 1, 1)!.id));
+    apply(setPlainText(editor.deck, { elementId: "t", cellId: tableCellAt(table(), 0, 0)!.id }, "甲"));
+    apply(setPlainText(editor.deck, { elementId: "t", cellId: tableCellAt(table(), 1, 1)!.id }, "乙"));
     apply([{ type: "formatText", elementId: "t", cellId: tableCellAt(table(), 1, 1)!.id, from: 0, to: 1, style: { bold: true } }]);
     const before = editor.deck;
     apply(mergeTableCells(editor.deck, "t", { row: 0, column: 0, rowSpan: 2, columnSpan: 2 }));
@@ -134,7 +134,7 @@ describe("表のモデルと操作", () => {
   it.each(["row", "column"] as const)("%s の追加・削除は結合を拡縮し、左上を削除しても内容を保持する", (axis) => {
     const { editor, table, apply } = setup();
     const id = tableCellAt(table(), 0, 0)!.id;
-    apply(setPlainText(editor.deck, "t", "残る文字", id));
+    apply(setPlainText(editor.deck, { elementId: "t", cellId: id }, "残る文字"));
     apply(mergeTableCells(editor.deck, "t", { row: 0, column: 0, rowSpan: 2, columnSpan: 2 }));
     apply(changeTableAxis(editor.deck, "t", axis, 1, "insert", 100000));
     const span = axis === "row" ? "rowSpan" : "columnSpan";
@@ -153,7 +153,7 @@ describe("表のモデルと操作", () => {
     apply(applyTablePreset(editor.deck, "t", "banded"));
     apply(mergeTableCells(editor.deck, "t", { row: 1, column: 1, rowSpan: 2, columnSpan: 1 }));
     const header = tableCellAt(table(), 0, 1)!;
-    apply(setPlainText(editor.deck, "t", "既存の見出し", header.id));
+    apply(setPlainText(editor.deck, { elementId: "t", cellId: header.id }, "既存の見出し"));
     apply([
       {
         type: "formatText",
@@ -207,7 +207,7 @@ describe("表のモデルと操作", () => {
     const { editor, table, apply } = setup();
     const cell = table().cells[0]!;
     const before = editor.deck;
-    const operations = [...setPlainText(editor.deck, "t", "提案", cell.id)];
+    const operations = [...setPlainText(editor.deck, { elementId: "t", cellId: cell.id }, "提案")];
     apply(setTableCellProps(editor.deck, "t", cell.id, { fill: { kind: "none" } }));
     apply([
       { type: "setParagraphProps", elementId: "t", cellId: cell.id, index: 0, props: { align: "center" } },
@@ -222,10 +222,13 @@ describe("表のモデルと操作", () => {
   it("conflicts on edits to different cells, since a table is one element, and merges edits to other targets", () => {
     const { editor, table, apply } = setup();
     const [a, b] = table().cells as [TableElement["cells"][number], TableElement["cells"][number]];
-    apply([...setPlainText(editor.deck, "t", "あいう", a.id), ...setPlainText(editor.deck, "t", "かき", b.id)]);
+    apply([
+      ...setPlainText(editor.deck, { elementId: "t", cellId: a.id }, "あいう"),
+      ...setPlainText(editor.deck, { elementId: "t", cellId: b.id }, "かき"),
+    ]);
     const base = editor.version;
     const operations: Operation[] = [
-      ...setPlainText(editor.deck, "t", "くけこ", b.id),
+      ...setPlainText(editor.deck, { elementId: "t", cellId: b.id }, "くけこ"),
       { type: "replaceText", elementId: "t", cellId: a.id, from: 3, to: 3, paragraphs: [createParagraph([createTextRun("後")])] },
     ];
     // A person typed at the start of cell a.
@@ -235,7 +238,7 @@ describe("表のモデルと操作", () => {
     // Another target, such as the notes of the slide, does not hold the table.
     const versionBeforeNotes = editor.version;
     const later: Operation[] = [
-      ...setPlainText(editor.deck, "t", "くけこ", b.id),
+      ...setPlainText(editor.deck, { elementId: "t", cellId: b.id }, "くけこ"),
       { type: "replaceText", elementId: "t", cellId: a.id, from: 4, to: 4, paragraphs: [createParagraph([createTextRun("後")])] },
     ];
     apply([{ type: "setSlideProps", slideId: "s", props: { notes: "メモ" } }]);
@@ -385,7 +388,7 @@ it("別の表への挿入を挟んでも提案した行とセルのIDを維持�
   const draft = new Editor(editor.deck);
   expect(draft.transact({ operations }).ok).toBe(true);
   const newCell = table(draft).cells.find((c) => c.row === 1)!;
-  operations.push(...setPlainText(draft.deck, "t", "追加セルへの変更", newCell.id));
+  operations.push(...setPlainText(draft.deck, { elementId: "t", cellId: newCell.id }, "追加セルへの変更"));
   const proposal = editor.propose({ baseVersion: 0, operations });
   const expected = proposal.preview!.slides[0]!.elements[0];
   expect(editor.transact({ operations: changeTableAxis(editor.deck, "other", "row", 1, "insert") }).ok).toBe(true);

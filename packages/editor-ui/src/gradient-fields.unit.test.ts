@@ -18,7 +18,7 @@ it("基準矩形の1辺と反転だけを変え、焦点と固定方向を保持
     ],
   };
   const fields = new PropertyFields(document.createElement("div"));
-  const value = fillFields(fields, fill, createEmptyDeck(), "Fill", "office");
+  const value = fillFields(fields, fill, createEmptyDeck(), "Fill", "full");
   expect(value()).toEqual(fill);
   for (const [key, next] of [
     ["gradientTile-right", "-50"],

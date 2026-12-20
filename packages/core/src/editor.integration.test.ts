@@ -92,7 +92,9 @@ describe("Editor.transact", () => {
     const editor = new Editor(sampleDeck());
     const listener = vi.fn();
     editor.subscribe(listener);
-    const r = editor.transact({ operations: [...moveBy(editor.deck, ["a"], 10, 0), ...insertText(editor.deck, "title", 5, ",")] });
+    const r = editor.transact({
+      operations: [...moveBy(editor.deck, ["a"], 10, 0), ...insertText(editor.deck, { elementId: "title" }, 5, ",")],
+    });
     expect(r.ok).toBe(true);
     expect(editor.version).toBe(1);
     expect(frameOf(editor, "a").x).toBe(10);
@@ -143,7 +145,7 @@ describe("undo / redo", () => {
   it("undoes and redoes a transaction", () => {
     const editor = new Editor(sampleDeck());
     const initial = editor.deck;
-    editor.transact({ operations: deleteText(editor.deck, "title", 0, 6) });
+    editor.transact({ operations: deleteText(editor.deck, { elementId: "title" }, 0, 6) });
     const changed = editor.deck;
     editor.undo();
     expect(editor.deck).toEqual(initial);
@@ -155,7 +157,7 @@ describe("undo / redo", () => {
   it("merges consecutive transactions with the same mergeKey into one undo step", () => {
     const editor = new Editor(sampleDeck());
     for (const [i, ch] of [..."abc"].entries()) {
-      editor.transact({ operations: insertText(editor.deck, "title", 11 + i, ch), mergeKey: "typing:title" });
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 11 + i, ch), mergeKey: "typing:title" });
     }
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 1) });
     expect(text(editor)).toBe("Hello worldabc");
@@ -171,10 +173,10 @@ describe("undo / redo", () => {
       const editor = new Editor(sampleDeck(), { historyLimit });
       const events: ChangeEvent[] = [];
       editor.subscribe((event) => events.push(event));
-      editor.transact({ operations: insertText(editor.deck, "title", 11, "a"), mergeKey: "typing:title" });
-      editor.transact({ operations: insertText(editor.deck, "title", 12, "b"), mergeKey: "typing:title" });
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 11, "a"), mergeKey: "typing:title" });
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 12, "b"), mergeKey: "typing:title" });
       editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 1) });
-      editor.transact({ operations: insertText(editor.deck, "title", 13, "c"), mergeKey: "" });
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 13, "c"), mergeKey: "" });
       if (historyLimit) editor.undo();
       expect(events.map((event) => [event.kind, event.mergeKey])).toEqual([
         ["transact", "typing:title"],
@@ -201,7 +203,10 @@ describe("proposals", () => {
     const editor = new Editor(sampleDeck());
     const base = editor.version;
     // The model reads "Hello world" and proposes to replace "world" with "there".
-    const proposal = [...deleteText(editor.deck, "title", 6, 11), ...insertText(editor.deck, "title", 6, "there")];
+    const proposal = [
+      ...deleteText(editor.deck, { elementId: "title" }, 6, 11),
+      ...insertText(editor.deck, { elementId: "title" }, 6, "there"),
+    ];
     // Meanwhile the user moved another shape.
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
     const p = editor.propose({ baseVersion: base, operations: proposal, origin: "llm" });
@@ -215,8 +220,11 @@ describe("proposals", () => {
 
   it("conflicts on a stale text edit when the user edited the same text", () => {
     const editor = new Editor(sampleDeck());
-    const proposal = [...deleteText(editor.deck, "title", 6, 11), ...insertText(editor.deck, "title", 6, "there")];
-    editor.transact({ operations: insertText(editor.deck, "title", 0, ">> ") });
+    const proposal = [
+      ...deleteText(editor.deck, { elementId: "title" }, 6, 11),
+      ...insertText(editor.deck, { elementId: "title" }, 6, "there"),
+    ];
+    editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 0, ">> ") });
     const p = editor.propose({ baseVersion: 0, operations: proposal, origin: "llm" });
     expect(p.conflicts.map((c) => [c.code, c.target])).toEqual([["concurrent-edit", "element:title"]]);
   });
@@ -234,11 +242,16 @@ describe("proposals", () => {
     ["deleted target", (d) => moveBy(d, ["a"], 1, 0), () => [{ type: "deleteElement", elementId: "a" }], "target-deleted"],
     ["element inside a deleted slide", (d) => moveBy(d, ["g1"], 1, 0), () => [{ type: "deleteSlide", slideId: "s1" }], "target-deleted"],
     ["same property", (d) => moveBy(d, ["a"], 1, 0), (d) => moveBy(d, ["a"], 0, 1), "concurrent-edit"],
-    ["overlapping text", (d) => deleteText(d, "title", 0, 5), (d) => insertText(d, "title", 2, "X"), "concurrent-edit"],
+    [
+      "overlapping text",
+      (d) => deleteText(d, { elementId: "title" }, 0, 5),
+      (d) => insertText(d, { elementId: "title" }, 2, "X"),
+      "concurrent-edit",
+    ],
     [
       "paragraph props vs text replace",
       () => [{ type: "setParagraphProps", elementId: "title", index: 0, props: { align: "center" } }],
-      (d) => insertText(d, "title", 0, "X"),
+      (d) => insertText(d, { elementId: "title" }, 0, "X"),
       "concurrent-edit",
     ],
   ])("reports a conflict for %s", (_, proposalOps, concurrentOps, code) => {
@@ -263,7 +276,7 @@ describe("proposals", () => {
 
   it("re-rebases on accept when the document changed after propose", () => {
     const editor = new Editor(sampleDeck());
-    const p = editor.propose({ baseVersion: 0, operations: insertText(editor.deck, "title", 11, "!") });
+    const p = editor.propose({ baseVersion: 0, operations: insertText(editor.deck, { elementId: "title" }, 11, "!") });
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });
     expect(editor.accept(p).ok).toBe(true);
     expect(text(editor)).toBe("Hello world!");
@@ -375,8 +388,8 @@ function randomOperations(deck: Deck, rand: () => number, n: number): Operation[
       const len = textLength(el.text!);
       const from = int(len);
       const to = from + int(len - from);
-      if (kind === 0) ops.push(...insertText(deck, el.id, from, pick(["x", "あい", "\n", "a\nb"])));
-      if (kind === 1) ops.push(...deleteText(deck, el.id, from, to));
+      if (kind === 0) ops.push(...insertText(deck, { elementId: el.id }, from, pick(["x", "あい", "\n", "a\nb"])));
+      if (kind === 1) ops.push(...deleteText(deck, { elementId: el.id }, from, to));
       if (kind === 2)
         ops.push({
           type: "formatText",
@@ -763,19 +776,19 @@ describe("text input commands", () => {
 
   it("replaces a selection with typed text in the style before the selection", () => {
     const editor = new Editor(deckOf(box()));
-    expect(editor.transact({ operations: replaceTextRange(editor.deck, "t", 1, 5, "i\nthere") }).ok).toBe(true);
+    expect(editor.transact({ operations: replaceTextRange(editor.deck, { elementId: "t" }, 1, 5, "i\nthere") }).ok).toBe(true);
     const [first, second] = body(editor).paragraphs;
     expect(first!.inlines.map((i) => (i.type === "text" ? [i.text, i.style.bold] : i.type))).toEqual([["Hi", true]]);
     expect(second!.inlines.map((i) => (i.type === "text" ? [i.text, i.style.bold] : i.type))).toEqual([
       ["there", true],
       [" world", false],
     ]);
-    expect(replaceTextRange(editor.deck, "t", 2, 2, "")).toEqual([]);
+    expect(replaceTextRange(editor.deck, { elementId: "t" }, 2, 2, "")).toEqual([]);
   });
 
   it("inserts a line break inside the paragraph", () => {
     const editor = new Editor(deckOf(box()));
-    expect(editor.transact({ operations: insertLineBreak(editor.deck, "t", 5, 6) }).ok).toBe(true);
+    expect(editor.transact({ operations: insertLineBreak(editor.deck, { elementId: "t" }, 5, 6) }).ok).toBe(true);
     expect(body(editor).paragraphs).toHaveLength(1);
     expect(body(editor).paragraphs[0]!.inlines.map((i) => (i.type === "text" ? i.text : "<br>"))).toEqual(["Hello", "<br>", "world"]);
     expect(textLength(body(editor))).toBe(11);
@@ -797,7 +810,7 @@ describe("表のランダム操作列のUndo/Redo", () => {
       // Values 0 to 11 have cases of their own, and 12 formats cell text in the default branch.
       switch (int(13)) {
         case 0:
-          ops = setPlainText(editor.deck, table.id, `文字${i}\n次段落`, cell.id);
+          ops = setPlainText(editor.deck, { elementId: table.id, cellId: cell.id }, `文字${i}\n次段落`);
           break;
         case 1:
           ops = changeTableAxis(editor.deck, table.id, axis, int(n + 1), "insert");
@@ -886,7 +899,7 @@ describe("追加操作の導出", () => {
     });
     const editor = new Editor(deck, { deriveOperations: derive });
     const before = editor.deck;
-    const proposal = editor.propose({ baseVersion: 0, operations: setPlainText(deck, "t", "文字", "t.r0c0") });
+    const proposal = editor.propose({ baseVersion: 0, operations: setPlainText(deck, { elementId: "t", cellId: "t.r0c0" }, "文字") });
     expect(proposal.errors).toEqual([]);
     expect((proposal.preview!.slides[0]!.elements[0] as import("./schema.ts").TableElement).rows.map((r) => r.height)[0]).toBe(2000000);
     expect(editor.accept(proposal).ok).toBe(true);
@@ -1068,7 +1081,9 @@ it("配置制約・手動移動・再配置のランダム操作をUndo/Redoで�
             : { type: "setSlideProps", slideId: "s1", props: { layout: null } };
       expect(editor.transact({ operations: [op] }).ok).toBe(true);
       if (n % 5 === 0)
-        expect(editor.transact({ operations: setPlainText(editor.deck, "title", "本文\n".repeat(1 + (random % 4))) }).ok).toBe(true);
+        expect(
+          editor.transact({ operations: setPlainText(editor.deck, { elementId: "title" }, "本文\n".repeat(1 + (random % 4))) }).ok,
+        ).toBe(true);
     }
     const after = editor.deck;
     while (editor.canUndo) editor.undo();
@@ -1204,7 +1219,7 @@ it("メタデータと本文・表構造・削除復元のランダム操作列�
         choice < 3
           ? [{ type: "setMetadata", target: targets[random % targets.length]!, metadata: choice === 0 ? null : { app: { value: random } } }]
           : choice === 3
-            ? setPlainText(editor.deck, "title", String(random))
+            ? setPlainText(editor.deck, { elementId: "title" }, String(random))
             : choice === 4
               ? changeTableAxis(editor.deck, "t", "row", 0, table.rows.length > 2 ? "delete" : "insert")
               : locateElement(editor.deck, "a")

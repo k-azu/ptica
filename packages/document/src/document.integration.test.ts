@@ -63,7 +63,8 @@ describe("文書ファイル", () => {
         apply(office.changeTableAxis(editor.deck, id, "column", 0, "delete"));
         apply(office.splitTableCell(editor.deck, id, cells(id)[0]!.id));
       }
-      for (const cell of cells(id)) apply(office.setPlainText(editor.deck, id, `Row ${cell.row + 1}, column ${cell.column + 1}`, cell.id));
+      for (const cell of cells(id))
+        apply(office.setPlainText(editor.deck, { elementId: id, cellId: cell.id }, `Row ${cell.row + 1}, column ${cell.column + 1}`));
       const { id: cellId, text } = cells(id)[0]!;
       const paragraphs = text.paragraphs.map((paragraph) => ({
         ...paragraph,

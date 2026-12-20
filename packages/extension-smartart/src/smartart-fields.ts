@@ -38,7 +38,9 @@ export function smartArtFields(
     const input = fields.textarea("text", `SmartArtの項目${i + 1}`, text, { rows: 3, wide: true, caption: "本文" });
     input.dataset.smartArtNode = node.modelId;
     input.dataset.smartArtGroup = group.id;
-    input.addEventListener("change", () => apply(() => setPlainText(deck(), node.textId, input.value), "SmartArtの本文を変更"));
+    input.addEventListener("change", () =>
+      apply(() => setPlainText(deck(), { elementId: node.textId }, input.value), "SmartArtの本文を変更"),
+    );
     if (editStyle) {
       const styles = doc.createElement("div");
       styles.className = "pg-button-row";

@@ -45,7 +45,7 @@ function sample() {
 }
 it("拡張を登録しなくても共通本文を編集でき、セルとの二重指定や存在しない領域を拒否する", () => {
   const editor = new Editor(sample());
-  expect(editor.transact({ operations: setPlainText(editor.deck, "card", "変更", undefined, "title") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: "card", textSlot: "title" }, "変更") }).ok).toBe(true);
   expect(getTextBody(editor.deck, "card", undefined, "body").paragraphs[0]!.inlines[0]).toMatchObject({ text: "本文" });
   const before = editor.deck;
   expect(
@@ -61,11 +61,11 @@ it("拡張を登録しなくても共通本文を編集でき、セルとの二�
 });
 it("conflicts on edits to different text slots of an element, and on an edit to an element deleted concurrently", () => {
   const editor = new Editor(sample());
-  const operations = setPlainText(editor.deck, "card", "提案", undefined, "title");
-  editor.transact({ operations: setPlainText(editor.deck, "card", "人間", undefined, "body") });
+  const operations = setPlainText(editor.deck, { elementId: "card", textSlot: "title" }, "提案");
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: "card", textSlot: "body" }, "人間") });
   expect(editor.propose({ baseVersion: 0, operations }).conflicts.map((c) => c.target)).toEqual(["element:card"]);
   const version = editor.version;
-  const edit = setPlainText(editor.deck, "card", "消えた本文", undefined, "title");
+  const edit = setPlainText(editor.deck, { elementId: "card", textSlot: "title" }, "消えた本文");
   editor.transact({ operations: [{ type: "deleteElement", elementId: "card" }] });
   expect(editor.propose({ baseVersion: version, operations: edit }).conflicts.map((c) => c.code)).toEqual(["target-deleted"]);
 });
@@ -92,7 +92,7 @@ it("複数領域の文字・書式・段落・本文操作を混ぜても全Undo
     let operations: Operation[];
     switch ((seed >>> 8) % 4) {
       case 0:
-        operations = insertText(editor.deck, "card", 0, String(i), undefined, textSlot);
+        operations = insertText(editor.deck, { elementId: "card", textSlot }, 0, String(i));
         break;
       case 1:
         operations = setTextStyle(editor.deck, target, { size: 1800 + i * 10 });
@@ -129,7 +129,7 @@ it("本文と画像箇条書きの変更で代替画像の鮮度を更新する"
   const element = deck.slides[0]!.elements[0] as CustomElement;
   const before = customRenderSource(element, deck, "1");
   const editor = new Editor(deck);
-  editor.transact({ operations: setPlainText(editor.deck, "card", "変更", undefined, "title") });
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: "card", textSlot: "title" }, "変更") });
   expect(customRenderSource(editor.deck.slides[0]!.elements[0] as CustomElement, editor.deck, "1")).not.toBe(before);
   element.textSlots!.title!.paragraphs[0]!.bullet = { kind: "image", assetId: "bullet", size: 100000 };
   deck.assets.push({ id: "bullet", kind: "image", mimeType: "image/png", uri: "first.png", pixelWidth: 10, pixelHeight: 10 });

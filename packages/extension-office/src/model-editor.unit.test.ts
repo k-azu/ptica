@@ -10,7 +10,7 @@ it("takes extensions only in the editor of the extension entry", async () => {
   // @ts-expect-error extensions are set up by createSlideSdk.
   const editor = new Editor(createEmptyDeck(), { extensions });
   expect(editor).toBeInstanceOf(ExtensionEditor);
-  expect(editor.drawingProfile).toBe("office");
+  expect(editor.drawingCapabilities).toEqual({ gradients: "full", geometries: "full" });
   expect(new ExtensionEditor(createEmptyDeck(), { extensions }).extensions).toBe(extensions);
   const created: Editor = await Editor.create(createEmptyDeck(), {
     yieldControl: async () => {},

@@ -13,11 +13,11 @@ const officeShapesUi: EditorUiExtension = {
     {
       label: "自由曲線を描く",
       title: "クリックで点、ドラッグで曲線。Enterで確定、Escで取消",
-      available: ({ canvas }) => canvas.editor.drawingProfile === "office",
+      available: ({ canvas }) => canvas.editor.drawingCapabilities.geometries === "full",
       run: ({ canvas }) => canvas.startDrawing(drawFreeform, "自由曲線を作成中 · クリックで点、ドラッグで曲線 · Enterで確定、Escで取消"),
     },
   ],
-  geometries: ({ canvas }) => (canvas.editor.drawingProfile === "office" ? PRESET_NAMES : []),
+  geometries: ({ canvas }) => (canvas.editor.drawingCapabilities.geometries === "full" ? PRESET_NAMES : []),
   elementTabs: [
     {
       tab: { id: "style", label: "スタイル" },

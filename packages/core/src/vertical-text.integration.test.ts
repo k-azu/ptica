@@ -62,7 +62,7 @@ it("文字方向と本文変更のランダム列を完全にUndo/Redoできる"
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const operations =
       i % 2
-        ? insertText(editor.deck, "t", 0, "追記")
+        ? insertText(editor.deck, { elementId: "t" }, 0, "追記")
         : [
             {
               type: "setTextBodyProps" as const,
