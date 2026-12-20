@@ -195,7 +195,7 @@ export class CanvasFind {
         this._h.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
         return;
       }
-      this._h.select([topLevelId(this._h.editor.deck, this._h.model.slideIndex, match.elementId)]);
+      this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);
       this._h.afterCommit(() => {
         // Another match may have been shown in the meantime.
         if (this._find.matches[this._find.index] === match) this._drawMatch(match);

@@ -13,18 +13,15 @@ export function layoutDeck({ sections: _, ...deck }: Deck, command: LayoutComman
 }
 
 /**
- * Sends only the slides to draw and the images that they use, including those inside groups. Sections must list every
- * slide, and drawing does not use them, so the view leaves them out.
+ * Sends only the slides to draw and the images that they use, in backgrounds and inside groups included. Sections must
+ * list every slide, and drawing does not use them, so the view leaves them out.
  */
 export function viewDeck({ sections: _, ...deck }: Deck, slides: Slide[]): Deck {
   const assets = new Set<string>();
-  const visit = (elements: SlideElement[]): void => {
-    for (const element of elements) {
-      for (const id of elementAssetIds(element)) assets.add(id);
-    }
-  };
-  for (const slide of slides) visit(slide.elements);
-  for (const surface of [...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) visit(surface.elements);
+  for (const surface of [...slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) {
+    if (surface.background.kind === "image") assets.add(surface.background.assetId);
+    for (const element of surface.elements) for (const id of elementAssetIds(element)) assets.add(id);
+  }
   return { ...deck, slides, assets: deck.assets.filter((asset) => assets.has(asset.id)) };
 }
 

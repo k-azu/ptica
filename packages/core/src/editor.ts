@@ -158,6 +158,10 @@ export interface EditorDrawing {
   validate?(view: Deck): Diagnostic[];
   /** 指定した描画変換と検証器の組み合わせでのみ、前の版の診断を再利用できる。 */
   diagnosticReuse?: DrawingDiagnosticReuse | undefined;
+  /**
+   * The editor freezes the drawing form that resolve returns in place, and keeps it for each version of the document.
+   * Return new values or values of the input, and do not change them afterwards.
+   */
   resolve(deck: Deck): Deck;
   store(deck: Deck): Deck;
   storeOperations(document: Deck, view: Deck, operations: Operation[]): Operation[];

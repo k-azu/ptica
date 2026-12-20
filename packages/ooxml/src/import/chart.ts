@@ -177,8 +177,8 @@ export function readChart(
 ): ChartData | undefined {
   const chart = c(root, "chart");
   const plot = c(chart, "plotArea");
-  const all = nodes(plot).filter((n) => n.namespace === CHART_NS && (n.name in KINDS || UNSUPPORTED_GROUPS.has(n.name)));
-  const groups = all.filter((n) => n.name in KINDS);
+  const all = nodes(plot).filter((n) => n.namespace === CHART_NS && (Object.hasOwn(KINDS, n.name) || UNSUPPORTED_GROUPS.has(n.name)));
+  const groups = all.filter((n) => Object.hasOwn(KINDS, n.name));
   if (!groups.length) return undefined;
   const base = groups[0]!;
   const kind = KINDS[base.name]!.kind;
