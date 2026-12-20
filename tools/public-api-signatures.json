@@ -1682,9 +1682,9 @@
     "get deck(): Document",
     "propose(input: ProposalInput): StoredProposal"
   ],
-  "@ptica/core#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/core#TextRangeError": ["readonly code = \"invalid-range\""],
-  "@ptica/drawingml#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
+  "@ptica/core#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
+  "@ptica/core#TextRangeError": ["constructor(message: string)"],
+  "@ptica/drawingml#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
   "@ptica/editor-ui#InspectorIssues": [
     "constructor(doc: Document)",
     "readonly element: HTMLElement",
@@ -1764,11 +1764,7 @@
     "constructor(diagnostics: Diagnostic[], options?: ErrorOptions)",
     "readonly diagnostics: Diagnostic[]"
   ],
-  "@ptica/ooxml#PptxImportError": [
-    "constructor(code: string, message: string, part?: string)",
-    "readonly code: string",
-    "readonly part: string | undefined"
-  ],
+  "@ptica/ooxml#PptxImportError": ["constructor(code: string, message: string, part?: string)", "readonly part: string | undefined"],
   "@ptica/renderer#CustomRendererRegistry": [
     "constructor(definitions: readonly CustomRenderer[])",
     "get(id: string): CustomRenderer | undefined",
@@ -1819,11 +1815,14 @@
     "summarize(element: CustomElement): JsonValue | undefined",
     "toNative(deck: Deck): { deck: Deck; diagnostics: Diagnostic[] }"
   ],
-  "@ptica/core/app-api#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/core/app-api#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/core/app-api#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
+  "@ptica/core/app-api#TextRangeError": ["constructor(message: string)"],
   "@ptica/extension-office/model#Editor": ["constructor(deck: Deck, options?: EditorOptions)"],
-  "@ptica/extension-office/model#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/extension-office/model#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/extension-office/model#OperationError": [
+    "constructor(code: string, message: string, options?: ErrorOptions)",
+    "readonly code: string"
+  ],
+  "@ptica/extension-office/model#TextRangeError": ["constructor(message: string)"],
   "@ptica/extension-office/app-api#Editor": [
     "get drawingCapabilities(): DrawingCapabilities",
     "static readonly validation: import(\"@ptica/core/validation\").ModelValidation"
@@ -1850,8 +1849,11 @@
     "summarize(element: CustomElement): JsonValue | undefined",
     "toNative(deck: Deck): { deck: Deck; diagnostics: Diagnostic[] }"
   ],
-  "@ptica/extension-office/app-api#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/extension-office/app-api#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/extension-office/app-api#OperationError": [
+    "constructor(code: string, message: string, options?: ErrorOptions)",
+    "readonly code: string"
+  ],
+  "@ptica/extension-office/app-api#TextRangeError": ["constructor(message: string)"],
   "@ptica/renderer/adapter#CustomRendererRegistry": [
     "constructor(definitions: readonly CustomRenderer[])",
     "get(id: string): CustomRenderer | undefined",
