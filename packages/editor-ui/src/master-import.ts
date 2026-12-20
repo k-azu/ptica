@@ -8,6 +8,8 @@ interface Options {
   deck(): Deck;
   load?: (() => Promise<DocumentData | undefined>) | undefined;
   preview(deck: Deck, master: SlideMaster, images: DocumentData["images"]): Element;
+  /** Releases a preview that the panel no longer shows. */
+  release(preview: Element): void;
   apply(operations: Operation[], images: DocumentData["images"], masterId: string): void;
   close(): void;
 }
@@ -28,10 +30,16 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
   let source: DocumentData | undefined;
   let busy = false;
   const choices = new Map<string, HTMLInputElement>();
+  const previews: Element[] = [];
   const clearSource = () => {
     source = undefined;
     choices.clear();
+    for (const preview of previews.splice(0)) options.release(preview);
     gallery.replaceChildren();
+  };
+  const close = () => {
+    clearSource();
+    options.close();
   };
   const button = (text: string, run: () => void) => {
     const b = doc.createElement("button");
@@ -80,7 +88,9 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
       caption.textContent = `${master.name}（${layouts.length}レイアウト）`;
       const names = doc.createElement("small");
       names.textContent = layouts.map((l) => l.name).join(" / ");
-      card.append(options.preview(data.deck, master, data.images), check, caption, names);
+      const preview = options.preview(data.deck, master, data.images);
+      previews.push(preview);
+      card.append(preview, check, caption, names);
       gallery.append(card);
     }
     status.textContent = "取り込むマスターを選択してください。確定後も「変更を保存して終了」までは元の文書に反映しません。";
@@ -132,10 +142,10 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
         }
         if (!panel.isConnected) return;
         options.apply(imported.operations, images, imported.masterIds[0]!);
-        options.close();
+        close();
       }),
   );
   accept.disabled = true;
-  panel.append(title, hint, browse, file, gallery, accept, button("マスター編集に戻る", options.close), status);
+  panel.append(title, hint, browse, file, gallery, accept, button("マスター編集に戻る", close), status);
   return panel;
 }
