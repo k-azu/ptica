@@ -1,6 +1,6 @@
 import { CONNECTIONS, CONNECTORS } from "./connection-data.ts";
 import { PRESET_DEFINITIONS } from "./preset-data.ts";
-import { geometryGuideValues } from "./preset-guides.ts";
+import { FULL, geometryGuideValues, RAD } from "./preset-guides.ts";
 import type { PresetGeometry } from "./preset-names.ts";
 
 export { geometryGuideValues, presetGuideValues } from "./preset-guides.ts";
@@ -49,8 +49,6 @@ export function isPresetGeometry(name: string): name is PresetGeometry {
 export function isLineGeometry(name: PresetGeometry): boolean {
   return name === "line" || name === "lineInv" || name === "straightConnector1" || /^(bent|curved)Connector[2-5]$/.test(name);
 }
-const RAD = Math.PI / 10800000;
-const FULL = 21600000;
 const num = (v: number) => {
   if (!Number.isFinite(v)) throw new Error("Nonfinite shape coordinates.");
   return String(Math.round(v * 1e6) / 1e6);
