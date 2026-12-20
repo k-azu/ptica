@@ -5,8 +5,8 @@
 //
 //   "ab" | "c"  → 位置 0 a 1 b 2 ¶ 3 c 4
 
-import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
-import { mapElementTextBodies } from "./element-traits.ts";
+import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
+import { mapElements, mapElementTextBodies } from "./element-traits.ts";
 
 export class TextRangeError extends Error {
   readonly code = "invalid-range";
@@ -195,9 +195,10 @@ export function normalizeTextBody(body: TextBody): TextBody {
 
 /** ドキュメント中のすべてのテキストを正規化する。編集を始める前に一度だけ行う。 */
 export function normalizeDeck(deck: Deck): Deck {
-  const element = (el: SlideElement): SlideElement =>
-    el.type === "group" ? { ...el, children: el.children.map(element) } : mapElementTextBodies(el, normalizeTextBody);
-  return { ...deck, slides: deck.slides.map((s) => ({ ...s, elements: s.elements.map(element) })) };
+  return {
+    ...deck,
+    slides: deck.slides.map((s) => ({ ...s, elements: mapElements(s.elements, (el) => mapElementTextBodies(el, normalizeTextBody)) })),
+  };
 }
 
 /** 位置 pos の直前の文字の書式。段落の先頭なら直後の文字、空の段落なら段落末の書式。 */

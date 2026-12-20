@@ -1,8 +1,9 @@
 import { OperationError } from "./apply.ts";
 import { mapElementAssets, mapFillAssets } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, SlideElement } from "./drawing-view.ts";
+import type { Deck } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
+import { walkElements } from "./element-traits.ts";
 import { copyJson } from "./snapshot.ts";
 import { validateDeck } from "./validate.ts";
 
@@ -40,12 +41,6 @@ export function importMasters(
       masterId: copy.mapping.get(l.masterId)!,
       elements: l.elements.map((e) => copy.element(e)),
     }));
-  const remap = (elements: SlideElement[]) => {
-    for (const el of elements) {
-      if (el.placeholder?.sourceId) el.placeholder.sourceId = copy.mapping.get(el.placeholder.sourceId)!;
-      if (el.type === "group") remap(el.children);
-    }
-  };
   const mapAsset = (sourceId: string) => {
     let id = assets.get(sourceId);
     if (!id) {
@@ -60,7 +55,9 @@ export function importMasters(
   for (const surface of [...masters, ...layouts]) {
     surface.background = mapFillAssets(surface.background, mapAsset);
     surface.elements = surface.elements.map((el) => mapElementAssets(el, mapAsset));
-    remap(surface.elements);
+    walkElements(surface.elements, (el) => {
+      if (el.placeholder?.sourceId) el.placeholder.sourceId = copy.mapping.get(el.placeholder.sourceId)!;
+    });
     surface.elements = copy.reconnect(surface.elements, deck === source);
   }
   operations.push({

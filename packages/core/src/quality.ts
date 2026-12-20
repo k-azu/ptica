@@ -1,5 +1,6 @@
 import { OperationError } from "./apply.ts";
 import type { Deck, SlideElement, TextBody } from "./drawing-view.ts";
+import { walkElements } from "./element-traits.ts";
 import { visualBounds } from "./geometry.ts";
 import { imageSource, visibleImageSize } from "./image.ts";
 import { isElementVisible } from "./page-numbering.ts";
@@ -151,10 +152,9 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
       ],
     });
   };
-  const visit = (el: SlideElement) => {
-    if (!isElementVisible(deck, el)) return;
-    if (el.type === "group") el.children.forEach(visit);
-    else if (
+  walkElements(slide.elements, (el) => {
+    if (!isElementVisible(deck, el)) return false;
+    if (
       el.type === "shape" &&
       // 空の段落にも行高や余白がある。文字や箇条書きの記号が見える図形だけを検査する。
       el.text?.paragraphs.some((p) => p.bullet.kind !== "none" || p.inlines.some((run) => run.type === "text" && run.text.trim()))
@@ -166,7 +166,6 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
         const f = tableCellFrame(el, cell);
         check(el, cell.text, f.cx, f.cy, cell.id);
       }
-  };
-  slide.elements.forEach(visit);
+  });
   return { issues, textMeasured: Boolean(measure) };
 }

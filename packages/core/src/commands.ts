@@ -3,6 +3,7 @@
 import { getTextBody, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Paragraph, SlideElement, TextStyle } from "./drawing-view.ts";
+import { walkElements } from "./element-traits.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
 import { resolvePosition, styleAt, textLength } from "./text.ts";
 
@@ -114,12 +115,11 @@ export function setPlainText(deck: Deck, elementId: string, text: string, cellId
 /** 要素を平行移動する操作。グループは自身の frame と子をすべて動かす。 */
 export function translate(el: SlideElement, dx: number, dy: number): Operation[] {
   if (dx === 0 && dy === 0) return [];
-  const self: Operation = {
-    type: "setElementProps",
-    elementId: el.id,
-    props: { frame: { ...el.frame, x: el.frame.x + dx, y: el.frame.y + dy } },
-  };
-  return el.type === "group" ? [self, ...el.children.flatMap((c) => translate(c, dx, dy))] : [self];
+  const operations: Operation[] = [];
+  walkElements([el], (e) => {
+    operations.push({ type: "setElementProps", elementId: e.id, props: { frame: { ...e.frame, x: e.frame.x + dx, y: e.frame.y + dy } } });
+  });
+  return operations;
 }
 
 export function moveBy(deck: Deck, ids: string[], dx: number, dy: number): Operation[] {

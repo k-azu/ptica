@@ -14,6 +14,7 @@ import {
   mapElementReferences,
   mapElements,
   referenceResolves,
+  walkElements,
 } from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
@@ -494,14 +495,10 @@ export class ExtensionRegistry {
     if (boundGroups(before).length || boundGroups(after).length) {
       const groupsById = (deck: Deck) => {
         const groups = new Map<string, GroupElement>();
-        const visit = (elements: readonly SlideElement[]) => {
-          for (const el of elements) {
-            if (el.type !== "group") continue;
-            groups.set(el.id, el);
-            visit(el.children);
-          }
-        };
-        for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) visit(surface.elements);
+        for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
+          walkElements(surface.elements, (el) => {
+            if (el.type === "group") groups.set(el.id, el);
+          });
         return groups;
       };
       const oldGroups = groupsById(before);

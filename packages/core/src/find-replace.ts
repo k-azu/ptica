@@ -1,8 +1,8 @@
 import { OperationError } from "./apply.ts";
 import { deleteText, replaceTextRange } from "./commands.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, Paragraph, SlideElement, TextBody } from "./drawing-view.ts";
-import { elementTextBodies } from "./element-traits.ts";
+import type { Deck, Paragraph, TextBody } from "./drawing-view.ts";
+import { elementTextBodies, walkElements } from "./element-traits.ts";
 
 export interface FindOptions {
   /** 大文字と小文字を区別する。 */
@@ -58,15 +58,11 @@ export function findText(deck: Deck, query: string, options: FindOptions = {}): 
   if (!query) return [];
   const matches: TextMatch[] = [];
   for (const slide of deck.slides) {
-    const visit = (elements: SlideElement[]): void => {
-      for (const el of elements) {
-        if (el.type === "group") visit(el.children);
-        if (el.type === "shape" && (el.pageNumber || el.dateField)) continue;
-        for (const { body, ...target } of elementTextBodies(el))
-          for (const m of bodyMatches(body, query, options)) matches.push({ slideId: slide.id, ...target, ...m });
-      }
-    };
-    visit(slide.elements);
+    walkElements(slide.elements, (el) => {
+      if (el.type === "shape" && (el.pageNumber || el.dateField)) return;
+      for (const { body, ...target } of elementTextBodies(el))
+        for (const m of bodyMatches(body, query, options)) matches.push({ slideId: slide.id, ...target, ...m });
+    });
     for (const at of occurrences(slide.notes, query, options))
       matches.push({ slideId: slide.id, notes: true, from: at, to: at + query.length, text: slide.notes.slice(at, at + query.length) });
   }

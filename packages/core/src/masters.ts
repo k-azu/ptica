@@ -2,7 +2,7 @@ import { applyOperation, OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster, TextBody, TextStyle } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, walkElements } from "./element-traits.ts";
 import { createFrame, createParagraph, createSlide, createTextBody, createTextBox, createTextStyle, points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
@@ -482,19 +482,20 @@ export function detachMasterLayout(deck: Deck, slideId: string): Operation[] {
   const materialize = <T>(value: T): T => (sameJson(theme, deck.theme) ? value : resolveThemeReferences(value, theme));
   const copy = copier(deck),
     graphics = copy.reconnect(masterGraphics(deck, slide).map((el) => materialize(copy.element(el))));
+  const detached: Operation[] = [];
+  walkElements(slide.elements, (el) => {
+    if (el.type === "group") return;
+    const props = elementPatch(el, materialize(el));
+    if (el.placeholder) props.placeholder = null;
+    if (Object.keys(props).length) detached.push({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
+  });
   return [
     {
       type: "setSlideProps",
       slideId,
       props: { masterLayoutId: null, hideMasterGraphics: null, background: materialize(slide.background) },
     },
-    ...slide.elements.flatMap(function detach(el): Operation[] {
-      if (el.type === "group") return el.children.flatMap(detach);
-      const next = materialize(el),
-        props = elementPatch(el, next);
-      if (el.placeholder) props.placeholder = null;
-      return Object.keys(props).length ? [{ type: "setElementProps", elementId: el.id, props, preserveLayout: true }] : [];
-    }),
+    ...detached,
     ...graphics.map((element, index): Operation => ({ type: "insertElement", slideId, parentId: null, index, element })),
   ];
 }
