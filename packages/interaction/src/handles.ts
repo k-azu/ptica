@@ -100,10 +100,10 @@ export function createHandles(
     const width = f.cx / scale,
       height = f.cy / scale;
     for (const [edge, left, top, w, h] of [
-      ["上", 0, -6, width, 6],
-      ["下", 0, height, width, 6],
-      ["左", -6, 0, 6, height],
-      ["右", width, 0, 6, height],
+      ["top", 0, -6, width, 6],
+      ["bottom", 0, height, width, 6],
+      ["left", -6, 0, 6, height],
+      ["right", width, 0, 6, height],
     ] as const) {
       const border = doc.createElement("div");
       border.dataset.tableMove = element.id;

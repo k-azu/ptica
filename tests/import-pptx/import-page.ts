@@ -2,10 +2,17 @@ import type { ImportResult } from "@ptica/ooxml";
 import { locateElement } from "../../packages/extension-office/src/app-api.ts";
 import { Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
 import { createSlideView, refreshTextLayout } from "../../packages/renderer/src/adapter.ts";
-import { TextEditing } from "../../packages/text-editor/src/index.ts";
+import { TextEditing, type TextEditingLabels } from "../../packages/text-editor/src/index.ts";
 import { officeRenderOptions } from "../fixtures/office-render-options.ts";
 import { officeSdk } from "../fixtures/office-sdk.ts";
 import type { ImportWorkerMessage } from "./import-worker.ts";
+
+const labels: TextEditingLabels = {
+  typing: "Typing",
+  textFormat: "Text format",
+  paragraphFormat: "Paragraph format",
+  listLevel: "List level",
+};
 
 let editor: Editor | undefined,
   editing: TextEditing | undefined,
@@ -132,7 +139,13 @@ const api = {
         if (!el || (el.type !== "table" && (el.type !== "shape" || !el.text))) return;
         if (el.type === "table" && (!cellId || !el.cells.some((cell) => cell.id === cellId))) return;
         editing?.detach();
-        editing = new TextEditing({ editor: next, elementId: id, ...(el.type === "table" && cellId ? { cellId } : {}), onSettled: render });
+        editing = new TextEditing({
+          editor: next,
+          labels,
+          elementId: id,
+          ...(el.type === "table" && cellId ? { cellId } : {}),
+          onSettled: render,
+        });
         render();
       };
       await frame();

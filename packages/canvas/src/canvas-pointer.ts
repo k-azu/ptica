@@ -16,7 +16,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
-import { handleLabels } from "./labels.ts";
+import { DRAG_LABELS, handleLabels } from "./labels.ts";
 import { statusText } from "./refusal.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
@@ -190,6 +190,7 @@ export class CanvasPointer {
           session: new DragSession({
             adjustments: this._h.options.adjustments,
             editor: this._h.editor,
+            labels: DRAG_LABELS,
             elementIds: [element.id],
             handle: handleId,
             snap: true,
@@ -285,6 +286,7 @@ export class CanvasPointer {
       session: new DragSession({
         adjustments: this._h.options.adjustments,
         editor: this._h.editor,
+        labels: DRAG_LABELS,
         elementIds: ids,
         start: this._point(e),
         emuPerPixel: this._h.emuPerPx() / this._h.zoom,

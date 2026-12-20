@@ -1,18 +1,16 @@
 import type { ImportCode, PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXmlNode } from "@ptica/ooxml";
-import { chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
+import { child, expandedName, nodes, xmlNamespaces as ns } from "@ptica/ooxml/adapter";
+import { CHART_CONTENT_TYPE, CHART_NS, chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
 import { strFromU8, strToU8 } from "fflate";
 import { BAR_CHART_ID, type BarChartData, barChartData, barChartErrors, toNativeChart } from "./model.ts";
 
-const chartUri = "http://schemas.openxmlformats.org/drawingml/2006/chart";
-const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const rid = `{${rel}}id`;
-const chartType = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+const rid = expandedName(ns.relationships, "id");
 const workbookType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const encode = (book: Uint8Array) => btoa(strFromU8(book, true));
-const inChart = (node: PptxXmlNode | string): node is PptxXmlNode => typeof node !== "string" && node.namespace === chartUri;
-const child = (node: PptxXmlNode | undefined, name: string) => node?.children.find((c): c is PptxXmlNode => inChart(c) && c.name === name);
+const c = (node: PptxXmlNode | undefined, name: string) => child(node, CHART_NS, name);
+const chartChildren = (node: PptxXmlNode | undefined) => nodes(node).filter((n) => n.namespace === CHART_NS);
 function formula(ser: PptxXmlNode, name: string, type: string) {
-  return child(child(child(ser, name), type), "f")
+  return c(c(c(ser, name), type), "f")
     ?.children.join("")
     .replace(/^'Sheet1'!/, "Sheet1!");
 }
@@ -41,18 +39,17 @@ export const barChartWriter: PptxGraphicFrameWriter = {
   },
 };
 export const barChartReader: PptxGraphicFrameReader = {
-  uri: chartUri,
+  uri: CHART_NS,
   extension: BAR_CHART_ID,
   dataVersion: 1,
   read(data, ctx) {
-    const ref = child(data, "chart");
-    const part = ref && ctx.related(ref.attributes[rid] ?? "", `${rel}/chart`, chartType);
+    const ref = c(data, "chart");
+    const part = ref && ctx.related(ref.attributes[rid] ?? "", `${ns.relationships}/chart`, CHART_CONTENT_TYPE);
     if (!part) return undefined;
     const root = part.xml();
-    const plot = child(child(root, "chart"), "plotArea");
-    const groups = plot?.children.filter(inChart).filter((n) => n.name.endsWith("Chart"));
-    if (groups?.length !== 1 || groups[0]!.name !== "barChart") return undefined;
-    const series = groups[0]!.children.filter(inChart).filter((n) => n.name === "ser");
+    const groups = chartChildren(c(c(root, "chart"), "plotArea")).filter((n) => n.name.endsWith("Chart"));
+    if (groups.length !== 1 || groups[0]!.name !== "barChart") return undefined;
+    const series = chartChildren(groups[0]).filter((n) => n.name === "ser");
     if (series.length !== 1) return undefined;
     const ser = series[0]!;
     const warnings: { code: ImportCode; message: string }[] = [];
@@ -65,7 +62,7 @@ export const barChartReader: PptxGraphicFrameReader = {
     )
       return undefined;
     const count = chart.categories.length + 1;
-    const book = part.related(child(root, "externalData")?.attributes[rid] ?? "", `${rel}/package`, workbookType);
+    const book = part.related(c(root, "externalData")?.attributes[rid] ?? "", `${ns.relationships}/package`, workbookType);
     if (
       !book ||
       formula(ser, "tx", "strRef") !== "Sheet1!$B$1" ||

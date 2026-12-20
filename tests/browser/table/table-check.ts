@@ -95,7 +95,7 @@ test("table-check", async ({ context }) => {
   };
   // セル上は範囲選択、外枠の外側は表全体の移動。
   const frameBefore = (await state()).frame;
-  const handle = await page.locator('[data-table-edge="上"]').boundingBox();
+  const handle = await page.locator('[data-table-edge="top"]').boundingBox();
   assert.ok(handle);
   await page.keyboard.down("Alt");
   await drag({ x: handle.x + 20, y: handle.y + 3 }, { x: handle.x + 60, y: handle.y + 33 });

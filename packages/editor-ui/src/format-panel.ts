@@ -4,6 +4,7 @@ import {
   addConnector,
   align,
   distribute,
+  EMU_PER_POINT,
   type Fill,
   fitImage,
   fitTableRows,
@@ -13,6 +14,7 @@ import {
   locateElement,
   type Operation,
   type PresetGeometry,
+  points,
   reorderElements,
   type ShapeElement,
   type Slide,
@@ -74,6 +76,7 @@ import type { StandardEditorOptions } from "./standard-editor.ts";
 import { TableBorderPen, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
 import { textProperties } from "./text-properties.ts";
 import { themeProperties } from "./theme-properties.ts";
+import { EMU_PER_CM } from "./units.ts";
 
 /** スライド全体の検査を同期で済ませる要素数の上限で、分割するときの塊の大きさ。 */
 const ISSUE_SCAN_CHUNK = 32;
@@ -1031,14 +1034,14 @@ export class FormatPanel {
       );
     };
     fields.details("切り取りと幅", "crop");
-    fields.input("width", "幅(cm)", el.frame.cx / 360000, "number").step = "0.1";
+    fields.input("width", "幅(cm)", el.frame.cx / EMU_PER_CM, "number").step = "0.1";
     for (const [key, value] of Object.entries(el.crop))
       fields.input(key, `${{ left: "左", right: "右", top: "上", bottom: "下" }[key]}の切り取り(%)`, value / 1000, "number").step = "0.1";
     fields.onChange(() => {
       if (fields.dirty.size === 1 && fields.dirty.has("imageGeometry")) return;
       const value = (key: string) => propertyNumber(fields.fields.get(key) as HTMLInputElement);
       try {
-        this.canvas.images.setLayout(el.id, Math.round(value("width") * 360000), {
+        this.canvas.images.setLayout(el.id, Math.round(value("width") * EMU_PER_CM), {
           left: Math.round(value("left") * 1000),
           right: Math.round(value("right") * 1000),
           top: Math.round(value("top") * 1000),
@@ -1095,7 +1098,7 @@ export class FormatPanel {
       ["right", "右余白(pt)"],
       ["bottom", "下余白(pt)"],
     ] as const) {
-      const input = fields.input(`inset:${key}`, label, Math.round((text.insets[key] / 12700) * 100) / 100, "number");
+      const input = fields.input(`inset:${key}`, label, Math.round((text.insets[key] / EMU_PER_POINT) * 100) / 100, "number");
       input.min = "0";
       const wrap = input.closest("label")!;
       for (const node of [...wrap.childNodes]) if (node.nodeType === 3) node.remove();
@@ -1131,7 +1134,7 @@ export class FormatPanel {
                     insets: Object.fromEntries(
                       (["left", "top", "right", "bottom"] as const).map((key) => [
                         key,
-                        fields.dirty.has(`inset:${key}`) ? Math.round(fields.number(`inset:${key}`) * 12700) : text.insets[key],
+                        fields.dirty.has(`inset:${key}`) ? points(fields.number(`inset:${key}`)) : text.insets[key],
                       ]),
                     ) as TextBody["insets"],
                   }

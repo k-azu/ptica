@@ -42,7 +42,12 @@ deck.slides.push(
 );
 const editor = sdk.createEditor(deck);
 const tools = createDeckTools(editor);
-const session = new TextEditing({ editor, elementId: "title", selection: { anchor: 1, focus: 1 } });
+const session = new TextEditing({
+  editor,
+  labels: { typing: "Typing", textFormat: "Text format", paragraphFormat: "Paragraph format", listLevel: "List level" },
+  elementId: "title",
+  selection: { anchor: 1, focus: 1 },
+});
 
 export function start() {
   const pending = tools.execute("propose_edits", {

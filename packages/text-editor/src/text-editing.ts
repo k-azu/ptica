@@ -48,8 +48,21 @@ export interface TextSelection {
   focus: number;
 }
 
+/** The names that the history gives the changes of text editing, in the language of the UI. */
+export interface TextEditingLabels {
+  /** Typing, deleting, pasting or cutting text. */
+  readonly typing: string;
+  /** Changing the character format. */
+  readonly textFormat: string;
+  /** Changing the paragraph format. */
+  readonly paragraphFormat: string;
+  /** Moving paragraphs to another list level with Tab. */
+  readonly listLevel: string;
+}
+
 export interface TextEditingOptions {
   editor: Editor;
+  labels: TextEditingLabels;
   elementId: string;
   cellId?: string;
   textSlot?: string;
@@ -123,7 +136,7 @@ export class TextEditing {
             },
             style,
           ),
-          label: "文字書式",
+          label: this.#options.labels.textFormat,
           origin: "user",
         });
         this.#root?.focus({ preventScroll: true });
@@ -155,7 +168,7 @@ export class TextEditing {
         },
         style,
       ),
-      label: "文字書式",
+      label: this.#options.labels.textFormat,
       origin: "user",
     });
   }
@@ -174,7 +187,7 @@ export class TextEditing {
         },
         props,
       ),
-      label: "段落書式",
+      label: this.#options.labels.paragraphFormat,
       origin: "user",
     });
   }
@@ -204,7 +217,7 @@ export class TextEditing {
     if (operations.length) {
       this.#typingStyle = {};
       this.#typingAt = null;
-      this.#transact({ operations, label: "箇条書きの階層変更", origin: "user" });
+      this.#transact({ operations, label: this.#options.labels.listLevel, origin: "user" });
     }
     return true;
   }
@@ -696,7 +709,7 @@ export class TextEditing {
     const result = this.#transact({
       operations,
       origin: "user",
-      label: "テキストの編集",
+      label: this.#options.labels.typing,
       ...(merge ? { mergeKey: `${merge}:${this.elementId}:${this.cellId ?? ""}:${this.textSlot ?? ""}` } : {}),
     });
     if (!result.ok) this.selection = before;

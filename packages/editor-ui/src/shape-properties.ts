@@ -1,11 +1,13 @@
 import {
   type Color,
   type Deck,
+  EMU_PER_POINT,
   type Fill,
   type Frame,
   type Line,
   lineEndpoints,
   type Operation,
+  points,
   type ShapeElement,
   type SlideElement,
   setShapeAdjustments,
@@ -37,6 +39,7 @@ import { type ApplyFill, type ApplyGradient, type GradientStopState, gradientFie
 import { iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
 import { lineEndSizes, linePicker } from "./line-picker.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
+import { EMU_PER_CM } from "./units.ts";
 
 const rgb = (color: Color, deck: Deck) => `#${resolveColor(color, deck.theme)}`;
 
@@ -123,8 +126,8 @@ export function fillFields(
     const tileFields = detailsBlock(fields.parent, "タイルの設定", "imageTileDetails");
     tileFields.parentElement!.hidden = !fill.tile;
     fields.within(tileFields, () => {
-      fields.input("imageTileX", "横の位置（cm）", (fill.tile?.x ?? 0) / 360000, "number").step = "0.01";
-      fields.input("imageTileY", "縦の位置（cm）", (fill.tile?.y ?? 0) / 360000, "number").step = "0.01";
+      fields.input("imageTileX", "横の位置（cm）", (fill.tile?.x ?? 0) / EMU_PER_CM, "number").step = "0.01";
+      fields.input("imageTileY", "縦の位置（cm）", (fill.tile?.y ?? 0) / EMU_PER_CM, "number").step = "0.01";
       for (const [key, label, value] of [
         ["imageTileScaleX", "横の倍率（%）", fill.tile?.scaleX],
         ["imageTileScaleY", "縦の倍率（%）", fill.tile?.scaleY],
@@ -170,8 +173,8 @@ export function fillFields(
       if (fields.dirty.has("imageAlpha")) result.alpha = Math.round(Number(fields.value("imageAlpha")) * 1000);
       if (fields.checked("imageTile"))
         result.tile = {
-          x: Math.round(Number(fields.value("imageTileX")) * 360000),
-          y: Math.round(Number(fields.value("imageTileY")) * 360000),
+          x: Math.round(Number(fields.value("imageTileX")) * EMU_PER_CM),
+          y: Math.round(Number(fields.value("imageTileY")) * EMU_PER_CM),
           scaleX: Math.round(Number(fields.value("imageTileScaleX")) * 1000),
           scaleY: Math.round(Number(fields.value("imageTileScaleY")) * 1000),
           alignment: fields.value("imageTileAlignment") as NonNullable<typeof result.tile>["alignment"],
@@ -224,7 +227,7 @@ export function frameProperties(
         const node = fields.input(
           `${end}:${axis}`,
           `${end === "start" ? "始点" : "終点"}${axis.toUpperCase()}(cm)`,
-          ends[end][axis] / 360000,
+          ends[end][axis] / EMU_PER_CM,
           "number",
         );
         shortLabel(node, `${end === "start" ? "始" : "終"}${axis.toUpperCase()}`);
@@ -233,8 +236,8 @@ export function frameProperties(
       apply(() => {
         const end = [...fields.dirty][0]!.split(":")[0] as "start" | "end";
         return moveLineEnd(deck, el.id, end, {
-          x: Math.round(fields.number(`${end}:x`) * 360000),
-          y: Math.round(fields.number(`${end}:y`) * 360000),
+          x: Math.round(fields.number(`${end}:x`) * EMU_PER_CM),
+          y: Math.round(fields.number(`${end}:y`) * EMU_PER_CM),
         });
       }, "線の端点の変更"),
     );
@@ -247,7 +250,7 @@ export function frameProperties(
     ["cx", "横幅(cm)"],
     ["cy", "高さ(cm)"],
   ] as const) {
-    const node = fields.input(key, label, el.frame[key] / 360000, "number");
+    const node = fields.input(key, label, el.frame[key] / EMU_PER_CM, "number");
     shortLabel(node, { x: "X", y: "Y", cx: "W", cy: "H" }[key]);
     if (key === "cx" || key === "cy") {
       node.min = "0.00001";
@@ -271,7 +274,8 @@ export function frameProperties(
   fields.onChange(() =>
     apply(() => {
       const patch: Partial<Frame> = {};
-      for (const key of ["x", "y", "cx", "cy"] as const) if (fields.dirty.has(key)) patch[key] = Math.round(fields.number(key) * 360000);
+      for (const key of ["x", "y", "cx", "cy"] as const)
+        if (fields.dirty.has(key)) patch[key] = Math.round(fields.number(key) * EMU_PER_CM);
       if (fields.dirty.has("rot")) patch.rot = Math.round(fields.number("rot") * 60000);
       for (const key of ["flipH", "flipV"] as const) if (fields.dirty.has(key)) patch[key] = fields.checked(key);
       return setElementFrame(deck, el.id, patch);
@@ -384,7 +388,7 @@ export function styleProperties(
 const DEFAULT_LINE: Line = {
   kind: "solid",
   color: { kind: "theme", value: "dk1" },
-  width: 12700,
+  width: EMU_PER_POINT,
   dash: "solid",
   headEnd: { type: "none", width: "med", length: "med" },
   tailEnd: { type: "none", width: "med", length: "med" },
@@ -410,7 +414,7 @@ export const LINE_ENDS = [
 /** 変更した欄だけの線の書式。複数選択では要素ごとの線に重ねるので、変更していない項目を含めない。 */
 export function linePatch(fields: PropertyFields): LinePatch {
   const patch: LinePatch = {};
-  if (fields.dirty.has("lineWidth")) patch.width = Math.round(fields.number("lineWidth") * 12700);
+  if (fields.dirty.has("lineWidth")) patch.width = points(fields.number("lineWidth"));
   if (fields.dirty.has("dash")) patch.dash = fields.value("dash") as NonNullable<LinePatch["dash"]>;
   for (const key of ["headEnd", "tailEnd"] as const)
     if (fields.dirty.has(key)) patch[key] = fields.value(key) as NonNullable<LinePatch["headEnd"]>;
@@ -445,7 +449,7 @@ export function lineFields(
       fields.input("line", labels.color, line.kind === "solid" ? rgb(line.color, deck) : "#000000", "color"),
       line.kind === "solid" ? line.color : undefined,
     );
-  fields.input("lineWidth", labels.width, line.kind === "solid" ? line.width / 12700 : 1, "number").min = "0";
+  fields.input("lineWidth", labels.width, line.kind === "solid" ? line.width / EMU_PER_POINT : 1, "number").min = "0";
   if (!set)
     fields
       .input("lineNone", labels.none, line.kind === "none", "checkbox")

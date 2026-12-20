@@ -1,24 +1,30 @@
 import type { GroupElement, ShapeElement } from "@ptica/core/app-api";
 import type { SmartArtXml } from "@ptica/drawingml/diagram";
 import type { PptxGraphicPart, PptxPartContext } from "@ptica/ooxml";
-import { attrs, DIAGRAM_NS, escapeAttr, escapeText, PML_NS, type PptxDiagramGroupWriter, XML_DECL } from "@ptica/ooxml/adapter";
+import {
+  attrs,
+  DIAGRAM_NS,
+  escapeAttr,
+  escapeText,
+  xmlNamespaces as NS,
+  PML_NS,
+  type PptxDiagramGroupWriter,
+  XML_DECL,
+} from "@ptica/ooxml/adapter";
 import { readSmartArt, SMART_ART_ID } from "./binding.ts";
 
-const DGM = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 const DSP = "http://schemas.microsoft.com/office/drawing/2008/diagram";
-const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const XML = "http://www.w3.org/XML/1998/namespace";
 const elements = (node: SmartArtXml | undefined) => node?.children.filter((n): n is SmartArtXml => typeof n !== "string") ?? [];
-const child = (node: SmartArtXml | undefined, name: string) => elements(node).find((n) => n.namespace === DGM && n.name === name);
+const child = (node: SmartArtXml | undefined, name: string) => elements(node).find((n) => n.namespace === DIAGRAM_NS && n.name === name);
 
 /** Collect namespace bindings deterministically across one or more SmartArt XML trees and serialize without duplicating xmlns declarations on children. */
 function createSmartArtSerializer(roots: readonly SmartArtXml[]) {
   const namespaces = new Map([
-    [DGM, "dgm"],
+    [DIAGRAM_NS, "dgm"],
     [DSP, "dsp"],
-    [A, "a"],
-    [R, "r"],
+    [NS.drawing, "a"],
+    [NS.relationships, "r"],
     [XML, "xml"],
   ]);
   const attributeName = (key: string): [string, string] => {
@@ -152,7 +158,7 @@ export function smartArtParts(
     // DiagramML custT keeps resolved typography from reverting to the default 36pt on relayout.
     const textProperties: SmartArtXml = {
       name: "prSet",
-      namespace: DGM,
+      namespace: DIAGRAM_NS,
       children: prSet?.children ?? [],
       attributes: { ...prSet?.attributes, custT: "1" },
     };
@@ -174,7 +180,7 @@ export function smartArtParts(
       const sourcePr = child(original, "prSet");
       const pr: SmartArtXml = {
         name: "prSet",
-        namespace: DGM,
+        namespace: DIAGRAM_NS,
         children: sourcePr?.children ?? [],
         attributes: {
           ...sourcePr?.attributes,
@@ -215,11 +221,10 @@ export function smartArtParts(
       serializer.write(source, true, `<dgm:ptLst>${pointXml.join("")}</dgm:ptLst><dgm:cxnLst>${connections.join("")}</dgm:cxnLst>${rest}`)
     );
   };
-  const drawing = `${XML_DECL}<dsp:drawing xmlns:dsp="${DSP}" xmlns:dgm="${DGM}" ${PML_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${drawings.join("")}</dsp:spTree></dsp:drawing>`;
+  const drawing = `${XML_DECL}<dsp:drawing xmlns:dsp="${DSP}" xmlns:dgm="${DIAGRAM_NS}" ${PML_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${drawings.join("")}</dsp:spTree></dsp:drawing>`;
   return { data, drawing };
 }
 
-const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DRAWINGML = "application/vnd.openxmlformats-officedocument.drawingml";
 /** The relationship type and content type of each definition part. */
 const DEFINITIONS = {
@@ -247,12 +252,12 @@ export const groupWriter: PptxDiagramGroupWriter = {
       part("drawing", "application/vnd.ms-office.drawingml.diagramDrawing+xml", (xml) => smartArtParts(group, xml).drawing),
     );
     const data = context.relate(
-      `${RELATIONSHIPS}/diagramData`,
+      `${NS.relationships}/diagramData`,
       part("data", `${DRAWINGML}.diagramData+xml`, (xml) => smartArtParts(group, xml).data(drawing)),
     );
     const [layout, colors, style] = (["layout", "colors", "style"] as const).map((key) =>
       context.relate(
-        `${RELATIONSHIPS}/${DEFINITIONS[key][0]}`,
+        `${NS.relationships}/${DEFINITIONS[key][0]}`,
         part(key, `${DRAWINGML}.${DEFINITIONS[key][1]}+xml`, XML_DECL + smartArtXml(art.source[key])),
       ),
     );

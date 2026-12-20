@@ -128,7 +128,7 @@ import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
-import { handleLabels, renderLabels } from "./labels.ts";
+import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
 import { refusalText, statusText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
@@ -1936,6 +1936,7 @@ export class SlideCanvas {
     const end = textLengthOf(getTextBody(this.editor.deck, mode.elementId, mode.cellId, mode.textSlot));
     const editing = new TextEditing({
       editor: this.editor,
+      labels: TEXT_EDITING_LABELS,
       elementId: mode.elementId,
       ...(mode.cellId ? { cellId: mode.cellId } : {}),
       ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),

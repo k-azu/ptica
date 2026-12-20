@@ -17,7 +17,14 @@ import {
 } from "@ptica/extension-office/model";
 import { renderSlide } from "@ptica/renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TextEditing } from "./index.ts";
+import { TextEditing, type TextEditingLabels } from "./index.ts";
+
+const labels: TextEditingLabels = {
+  typing: "Typing",
+  textFormat: "Text format",
+  paragraphFormat: "Paragraph format",
+  listLevel: "List level",
+};
 
 let editor: Editor;
 let session: TextEditing;
@@ -57,7 +64,7 @@ beforeEach(() => {
     createSlide("s", [createTextBox("t", createFrame(0, 0, 1000, 500), createTextBody([createParagraph([createTextRun("あいう")])]))]),
   );
   editor = new Editor(deck);
-  session = new TextEditing({ editor, elementId: "t", selection: { anchor: 3, focus: 3 }, onSettled: render });
+  session = new TextEditing({ labels, editor, elementId: "t", selection: { anchor: 3, focus: 3 }, onSettled: render });
   editor.subscribe((event) => {
     session.documentChanged(event);
     render();
@@ -337,7 +344,7 @@ describe("TextEditing", () => {
       const table = createTable("table", createFrame(0, 0, 3000000, 1500000), 1, 2);
       deck.slides.push(createSlide("s", [table]));
       editor = new Editor(deck);
-      session = new TextEditing({ editor, elementId: "table", cellId: table.cells[0]!.id });
+      session = new TextEditing({ labels, editor, elementId: "table", cellId: table.cells[0]!.id });
       editor.subscribe(render);
       render();
       input("insertText", "-");
@@ -657,7 +664,7 @@ it("入力書式を段落内改行・改段落後にも引き継ぎ、CRLF貼り
 it("clears busy state when the edited element is deleted during IME composition", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
   session.attach(root());
 
   composition("compositionstart");
@@ -673,7 +680,7 @@ it("clears busy state when the edited element is deleted during IME composition"
 it("cancels the pending settle timer when detached right after compositionend", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
   session.attach(root());
 
   composition("compositionstart");
@@ -689,7 +696,7 @@ it("cancels the pending settle timer when detached right after compositionend", 
 it("clamps stale composition ranges when concurrent edits shorten text and skips settle timer on sync detach", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
   session.attach(root());
   session.selection = { anchor: 3, focus: 3 };
   render();
@@ -720,4 +727,17 @@ it("clamps stale composition ranges when concurrent edits shorten text and skips
   } finally {
     unsubscribe();
   }
+});
+
+it("names each change in the history with the label for its kind", () => {
+  const transact = vi.spyOn(editor, "transact");
+  input("insertText", "え");
+  session.selection = { anchor: 0, focus: 2 };
+  render();
+  session.format({ bold: true });
+  session.formatParagraph({ bullet: { kind: "char", char: "•", size: 100000 } });
+  session.selection = { anchor: 0, focus: 0 };
+  render();
+  root().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  expect(transact.mock.calls.map(([change]) => change.label)).toEqual(["Typing", "Text format", "Paragraph format", "List level"]);
 });

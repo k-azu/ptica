@@ -410,6 +410,7 @@
   "@ptica/interaction": [
     "Corner",
     "CropEdge",
+    "DragLabels",
     "DragOptions",
     "DragSession",
     "HandleId",
@@ -514,6 +515,7 @@
   "@ptica/sdk": ["DocumentExporter", "SlideExtension", "SlideSdk", "createSlideSdk"],
   "@ptica/text-editor": [
     "TextEditing",
+    "TextEditingLabels",
     "TextEditingOptions",
     "TextSelection",
     "clipboardHtmlRoot",

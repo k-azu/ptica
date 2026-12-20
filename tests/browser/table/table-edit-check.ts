@@ -160,12 +160,12 @@ test("table-edit-check", async ({ context }) => {
   assert.deepEqual(await state(), initial);
   // 移動量そのものの検証では、別テストで確認するスナップをAltで解除する。
   await page.keyboard.down("Alt");
-  for (const edge of ["上", "下", "左", "右"]) {
+  for (const edge of ["top", "bottom", "left", "right"]) {
     await drag(page.locator(`[data-table-edge="${edge}"]`), 20, 15, { x: 0.25, y: 0.25 });
     assert.deepEqual(
       (await state()).frame,
       { ...initial.frame, x: initial.frame.x + 20 * 12700, y: initial.frame.y + 15 * 12700 },
-      `${edge}の外枠で移動`,
+      `moves by the ${edge} edge`,
     );
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     assert.deepEqual(await state(), initial);
@@ -230,7 +230,7 @@ test("table-edit-check", async ({ context }) => {
   assert.deepEqual(await state(), initial);
   await drag(page.getByRole("button", { name: "表の右下を拡大縮小", exact: true }), 20, 15, undefined, true);
   assert.deepEqual(await state(), initial, "Escapeでサイズ変更を取り消す");
-  await drag(page.locator('[data-table-edge="上"]'), 20, 15, { x: 0.25, y: 0.5 }, true);
+  await drag(page.locator('[data-table-edge="top"]'), 20, 15, { x: 0.25, y: 0.5 }, true);
   assert.deepEqual(await state(), initial, "Escapeで外枠移動を取り消す");
   let table = await state();
   await cell(table.cells[0]!.id).click();
@@ -260,7 +260,7 @@ test("table-edit-check", async ({ context }) => {
   await page.keyboard.press("Shift+Tab");
   assert.equal(await page.locator('[contenteditable="true"]').evaluate((el) => el.parentElement!.dataset.cellId), table.cells[0]!.id);
   await page.keyboard.press("Escape");
-  await page.locator('[data-table-edge="上"]').click({ position: { x: 20, y: 3 } });
+  await page.locator('[data-table-edge="top"]').click({ position: { x: 20, y: 3 } });
   await page.keyboard.press("Delete");
   assert.equal(await state(), undefined);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();

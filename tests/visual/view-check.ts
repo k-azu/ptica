@@ -129,7 +129,11 @@ test("view-check", async ({ page }) => {
       const beforeY = y();
       api.refreshTextLayout(slide);
       check(p.style.getPropertyValue("--cx-baseline-offset") === before && y() === beforeY, "Measuring again lost the given font metrics");
-      const editing = new api.TextEditing({ editor, elementId: "b" });
+      const editing = new api.TextEditing({
+        editor,
+        labels: { typing: "Typing", textFormat: "Text format", paragraphFormat: "Paragraph format", listLevel: "List level" },
+        elementId: "b",
+      });
       editing.attach(p.parentElement!);
       check(p.style.getPropertyValue("--cx-baseline-offset") === before && y() === beforeY, "編集開始で文字の縦位置が変わりました");
       editing.detach();

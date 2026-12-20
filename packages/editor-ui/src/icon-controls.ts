@@ -87,12 +87,13 @@ const paths = {
 } as const;
 export type PropertyIconName = keyof typeof paths;
 
-export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement {
+/** A line icon in the current color, size px square. Assistive technology skips it, so its control carries the name. */
+export function strokeIcon(doc: Document, d: string, size: number): SVGSVGElement {
   const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
   for (const [key, value] of Object.entries({
     viewBox: "0 0 24 24",
-    width: "16",
-    height: "16",
+    width: String(size),
+    height: String(size),
     fill: "none",
     stroke: "currentColor",
     "stroke-width": "1.7",
@@ -102,9 +103,13 @@ export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGEleme
   }))
     svg.setAttribute(key, value);
   const path = doc.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name]);
+  path.setAttribute("d", d);
   svg.append(path);
   return svg;
+}
+
+export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement {
+  return strokeIcon(doc, paths[name], 16);
 }
 
 /** 文字のアイコン（B・I・U・S）。字形そのものが意味を表すので、SVGではなく文字で描く。 */
