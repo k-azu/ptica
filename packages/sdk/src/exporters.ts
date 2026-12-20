@@ -1,11 +1,15 @@
-import { type Deck, OperationError, validateDeck } from "@ptica/core";
+import { type Deck, type Diagnostic, OperationError, validateDeck } from "@ptica/core";
 import type { ExportResult } from "@ptica/ooxml";
 import type { DocumentExporter } from "./index.ts";
 
 /** The exports of an SDK to formats other than PPTX. It has no state, so a host that changes them creates a new SDK. */
 export class ExporterRegistry {
   readonly #exporters = new Map<string, DocumentExporter>();
-  constructor(exporters: readonly DocumentExporter[]) {
+  readonly #checks: readonly ((deck: Deck) => Diagnostic[])[];
+  /** extensionChecks are the checks of the document beyond those of the core, such as the data of each extension. */
+  constructor(exporters: readonly DocumentExporter[], extensionChecks: (deck: Deck) => Diagnostic[]) {
+    // Those of the extensions read the document as the core defines it, so the core's come first.
+    this.#checks = [validateDeck, extensionChecks];
     for (const exporter of exporters) {
       if (!exporter.id || this.#exporters.has(exporter.id))
         throw new OperationError(exporter.id ? "duplicate-id" : "invalid-id", `Invalid or duplicate exporter: ${exporter.id}`);
@@ -18,9 +22,11 @@ export class ExporterRegistry {
   async export(id: string, deck: Deck): Promise<ExportResult<Uint8Array>> {
     const exporter = this.#exporters.get(id);
     if (!exporter) throw new OperationError("not-found", `No exporter: ${id}`);
-    const errors = validateDeck(deck).filter((d) => d.severity === "error");
-    if (errors.length)
-      throw new OperationError("invalid-document", `The document to export is invalid: ${errors.map((d) => d.message).join(" / ")}`);
+    for (const check of this.#checks) {
+      const errors = check(deck).filter((d) => d.severity === "error");
+      if (errors.length)
+        throw new OperationError("invalid-document", `The document to export is invalid: ${errors.map((d) => d.message).join(" / ")}`);
+    }
     const snapshot: Deck = JSON.parse(JSON.stringify(deck));
     const freeze = (value: unknown): void => {
       if (value && typeof value === "object") {

@@ -101,8 +101,8 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
    * Write a PPTX. A custom element that neither its extension nor a writer converts to PowerPoint content goes in as a
    * static image, which drawStaticImages draws, such as the output.drawStaticImages of a canvas. Without it, this layer
    * cannot draw: it writes such an element as an unsupported box and returns a warning that names it. An invalid
-   * document rejects with a DeckValidationError that carries every error. Each diagnostic gives its position in deck,
-   * such as ["slides", 0, "elements", 1].
+   * document rejects with a DeckValidationError, an OperationError with the code invalid-document, that carries every
+   * error. Each diagnostic gives its position in deck, such as ["slides", 0, "elements", 1].
    */
   exportPptx(
     deck: Deck,
@@ -176,12 +176,32 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     writers: plugins.flatMap((p) => p.export?.writers ?? []),
     ...(groupWriter && { groupWriter }),
   };
-  const exporters = new ExporterRegistry(plugins.flatMap((p) => p.exporters ?? []));
   // The checks of an Editor beyond those of the core, which reading and writing a .ptica file already make.
   const extensionChecks = (document: DrawingDeck) => [...models.diagnostics(document as Deck), ...validateView(resolve(document))];
+  const exporters = new ExporterRegistry(
+    plugins.flatMap((p) => p.exporters ?? []),
+    extensionChecks,
+  );
   const requireValid = (diagnostics: Diagnostic[]) => {
     const error = diagnostics.find((d) => d.severity === "error");
     if (error) throw new OperationError("invalid-document", error.message);
+  };
+  // The same checks as an Editor that opens the document. Those of the extensions read the document as the core defines
+  // it, so the core's come first.
+  const requireStorable = (document: DrawingDeck) => {
+    requireValid(validateDeck(document));
+    requireValid(extensionChecks(document));
+  };
+  // A drawing converts a view that its check accepts. When it fails on one that its check refuses, such as a document of
+  // the wrong shape from a file, the document is invalid, and the error of the conversion is the cause.
+  const storeView = (view: DrawingDeck) => {
+    try {
+      return store(view);
+    } catch (error) {
+      const refusal = error instanceof OperationError ? undefined : validateView(view).find((d) => d.severity === "error");
+      if (refusal) throw new OperationError("invalid-document", refusal.message, { cause: error });
+      throw error;
+    }
   };
   function editorOptions(options: EditorSettings = {}): EditorOptions {
     return { ...options, extensions: models, ...(drawing && { drawing }) };
@@ -189,10 +209,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
   return {
     extensions: models,
     storeDocument(view, options = {}) {
-      const document = store(view);
-      if (options.validate === false) return document as Deck;
-      // The same checks as an Editor that opens the document, including the data of each extension.
-      requireValid([...validateDeck(document), ...extensionChecks(document)]);
+      const document = storeView(view);
+      if (options.validate !== false) requireStorable(document);
       return document as Deck;
     },
     // Without drawings the stored form is the drawing form; the drawings resolve to View.
@@ -207,8 +225,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       return data;
     },
     saveDocument(view, images, options) {
-      const document = store(view);
-      requireValid(extensionChecks(document));
+      const document = storeView(view);
+      requireStorable(document);
       return saveArchive(document as Deck, images, options);
     },
     importPptx(bytes, options = {}) {
