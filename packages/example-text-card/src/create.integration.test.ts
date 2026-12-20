@@ -7,5 +7,7 @@ it("配置から作るカードは、見出しと本文を名前付き本文に�
   const frame = createFrame(0, 0, 3200000, 1800000);
   const element = extensions.createElement(TEXT_CARD_ID, "card", { title: "見出し", body: "1行目\n2行目" }, frame);
   expect(element).toEqual(createTextCard("card", frame, "見出し", "1行目\n2行目"));
-  expect(() => extensions.createElement(TEXT_CARD_ID, "bad", { title: "見出し" }, frame)).toThrow();
+  expect(() => extensions.createElement(TEXT_CARD_ID, "bad", { title: "見出し" }, frame)).toThrow(
+    expect.objectContaining({ code: "extension-input" }),
+  );
 });

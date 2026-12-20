@@ -1,28 +1,34 @@
-import { defineCommand, defineCustomElement, type ExtensionOptions, ExtensionRegistry, locateElement } from "@ptica/core/app-api";
+import {
+  defineCommand,
+  defineCustomElement,
+  type ExtensionOptions,
+  ExtensionRegistry,
+  findCustomElement,
+  OperationError,
+} from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type from "typebox";
-import { BAR_CHART_ID, BarChartData, barChartData, barChartErrors, inputSchema, value } from "./model.ts";
+import { BAR_CHART_ID, BarChartData, barChartErrors, inputSchema, value } from "./model.ts";
 import { barChartReader, barChartWriter, editValues } from "./pptx.ts";
 
 export { BAR_CHART_ID, BarChartData } from "./model.ts";
 export { barChartReader, barChartWriter } from "./pptx.ts";
 
+const barChartElement = defineCustomElement({
+  id: BAR_CHART_ID,
+  version: 1,
+  schema: BarChartData,
+  // Export writes the values back into the original workbook, so its preconditions are part of validation.
+  validate: barChartErrors,
+  create: {
+    description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
+    schema: inputSchema,
+    aspectRatio: 1.6,
+    build: (data) => ({ name: data.title || "棒グラフ", data }),
+  },
+});
 const barChartModel: ExtensionOptions = {
-  elements: [
-    defineCustomElement({
-      id: BAR_CHART_ID,
-      version: 1,
-      schema: BarChartData,
-      // Export writes the values back into the original workbook, so its preconditions are part of validation.
-      validate: barChartErrors,
-      create: {
-        description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
-        schema: inputSchema,
-        aspectRatio: 1.6,
-        build: (data) => ({ name: data.title || "棒グラフ", data }),
-      },
-    }),
-  ],
+  elements: [barChartElement],
   commands: [
     defineCommand({
       name: "barChart.setValues",
@@ -32,10 +38,9 @@ const barChartModel: ExtensionOptions = {
         { additionalProperties: false },
       ),
       execute(deck, { elementId, values }) {
-        const el = locateElement(deck, elementId)?.element;
-        if (el?.type !== "custom") throw new Error("Editable bar chart not found.");
-        const data = barChartData(el);
-        if (values.length !== data.points.length) throw new Error("Supply one value per category.");
+        const data = findCustomElement(deck, elementId, barChartElement)?.data;
+        if (!data) throw new OperationError("not-found", "Editable bar chart not found.");
+        if (values.length !== data.points.length) throw new OperationError("extension-input", "Supply one value per category.");
         return [
           {
             type: "setCustomData",

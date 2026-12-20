@@ -12,7 +12,7 @@ import {
   type Rect,
   setPlainText,
 } from "@ptica/core";
-import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement, OperationError } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 
@@ -83,7 +83,7 @@ const textCardElement = defineCustomElement({
     ];
     for (const [name, body] of Object.entries(element.textSlots ?? {})) {
       const rect = rects[name];
-      if (!rect) throw new Error(`Unsupported text slot: ${name}`);
+      if (!rect) throw new OperationError("extension-data", `Unsupported text slot: ${name}`);
       children.push(
         createTextBox(allocateId(`${element.id}.${name}`), createFrame(frame.x + rect.x, frame.y + rect.y, rect.cx, rect.cy), body),
       );
@@ -103,7 +103,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
         description: "Update the card title using the shared text operations.",
         schema: Type.Object({ elementId: Type.String(), text: Type.String() }, { additionalProperties: false }),
         execute(deck, { elementId, text }) {
-          if (!findCustomElement(deck, elementId, textCardElement)) throw new Error("Text card not found.");
+          if (!findCustomElement(deck, elementId, textCardElement)) throw new OperationError("not-found", "Text card not found.");
           return setPlainText(deck, elementId, text, undefined, "title");
         },
       }),

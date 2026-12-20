@@ -1,5 +1,5 @@
 import { type CustomElement, type Frame, type JsonValue as Json, JsonValue } from "@ptica/core";
-import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement, OperationError } from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static, type TSchema } from "typebox";
@@ -51,7 +51,7 @@ export function validateVegaLite(data: Json): string[] {
 }
 function assertData(data: VegaLiteData): void {
   const errors = validateVegaLite(data);
-  if (errors.length) throw new Error(errors.join(" / "));
+  if (errors.length) throw new OperationError("extension-data", errors.join(" / "));
 }
 export function createVegaLite(id: string, frame: Frame, spec: Record<string, Json>): CustomElement {
   const data = { spec };
@@ -84,7 +84,7 @@ const vegaLiteElement = defineCustomElement({
 export function createVegaLiteExtensions(): ExtensionRegistry {
   const target = (deck: Deck, id: string) => {
     const element = findCustomElement(deck, id, vegaLiteElement);
-    if (!element) throw new Error("Editable Vega-Lite chart not found.");
+    if (!element) throw new OperationError("not-found", "Editable Vega-Lite chart not found.");
     return element;
   };
   return new ExtensionRegistry({
@@ -123,7 +123,8 @@ export function createVegaLiteExtensions(): ExtensionRegistry {
         execute(deck, { elementId, name, value }) {
           const spec = structuredClone(target(deck, elementId).data.spec);
           const parameter = (spec.params as Record<string, Json>[] | undefined)?.find((parameter) => parameter.name === name);
-          if (!parameter || parameter.select || parameter.expr) throw new Error("No named variable parameter supports saving this value.");
+          if (!parameter || parameter.select || parameter.expr)
+            throw new OperationError("extension-input", "No named variable parameter supports saving this value.");
           parameter.value = value;
           assertData({ spec });
           return [{ type: "setCustomData", elementId, dataVersion: 1, data: { spec } }];

@@ -1,4 +1,5 @@
 import type { CustomElement } from "@ptica/core";
+import { OperationError } from "@ptica/core/app-api";
 import { type CustomRenderContext, type CustomRenderer, CustomRendererRegistry } from "@ptica/renderer";
 import { encodePng } from "@ptica/renderer/adapter";
 import type { RenderExtension } from "@ptica/sdk/render";
@@ -41,7 +42,7 @@ export function themeConfig(theme: Theme | undefined): Record<string, unknown> {
 }
 function runtime(element: VegaLiteElement, interactive: boolean, theme?: Theme) {
   const errors = validateVegaLite(element.data);
-  if (errors.length) throw new Error(errors.join(" / "));
+  if (errors.length) throw new OperationError("extension-data", errors.join(" / "));
   const spec = structuredClone(element.data.spec);
   const config = merge(themeConfig(theme), isObject(spec.config) ? (spec.config as Record<string, unknown>) : {});
   if (Object.keys(config).length) spec.config = config as unknown as NonNullable<typeof spec.config>;
@@ -121,6 +122,47 @@ const RESIZE_SETTLE_MS = 150;
 const placement = (element: VegaLiteElement, size: { width: number; height: number }) =>
   fitPlacement(element.frame.cx / 9525, element.frame.cy / 9525, size.width, size.height);
 
+/** An error that leaves the renderer names a code. Vega and Vega-Lite throw errors without one, which get render-failed. */
+function renderError(error: unknown): OperationError {
+  return error instanceof OperationError
+    ? error
+    : new OperationError("render-failed", error instanceof Error ? error.message : String(error));
+}
+/** Draw the static image of a chart. Errors from Vega and Vega-Lite name no code, so render gives them one. */
+async function drawStatic(element: VegaLiteElement, context: CustomRenderContext & { pixelRatio: number }) {
+  await loadFonts(context.document, element, context.theme);
+  const { view, warnings, composite } = createView(element, undefined, undefined, false, context.theme);
+  try {
+    for (const warning of warnings) context.reportWarning?.(`Vega-Lite: ${warning}`);
+    await view.runAsync();
+    let canvas: HTMLCanvasElement;
+    if (!composite) canvas = await view.toCanvas(context.pixelRatio);
+    else {
+      // 枠と同じ縦横比のキャンバスへ、拡大率を掛けた解像度で描いた図を中央に置く。
+      const size = svgSize(await view.toSVG());
+      const p = placement(element, size),
+        ratio = context.pixelRatio;
+      const plot = await view.toCanvas(ratio * p.scale);
+      canvas = context.document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round((element.frame.cx / 9525) * ratio));
+      canvas.height = Math.max(1, Math.round((element.frame.cy / 9525) * ratio));
+      const g = canvas.getContext("2d");
+      if (!g) throw new Error("Cannot render chart as PNG.");
+      // 単一ビューと同じく、余白も図の背景で塗る。背景のない図は透明のまま残す。
+      const background = view.background();
+      if (background) {
+        g.fillStyle = background;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      // 描いた解像度のまま整数の位置へ置き、再標本化でぼかさない。
+      g.drawImage(plot, Math.round(p.x * ratio), Math.round(p.y * ratio), plot.width, plot.height);
+    }
+    return { data: await encodePng(canvas), pixelWidth: canvas.width, pixelHeight: canvas.height };
+  } finally {
+    view.finalize();
+  }
+}
+
 const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
   id: VEGA_LITE_ID,
   version: 1,
@@ -129,37 +171,11 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
     revision: VEGA_LITE_RENDER_REVISION,
     async render(element, context) {
       if ((Math.max(element.frame.cx, element.frame.cy) / 9525) * context.pixelRatio > 8192)
-        throw new Error("Each chart image dimension must be at most 8192 pixels.");
-      await loadFonts(context.document, element, context.theme);
-      const { view, warnings, composite } = createView(element, undefined, undefined, false, context.theme);
+        throw new OperationError("invalid-size", "Each chart image dimension must be at most 8192 pixels.");
       try {
-        for (const warning of warnings) context.reportWarning?.(`Vega-Lite: ${warning}`);
-        await view.runAsync();
-        let canvas: HTMLCanvasElement;
-        if (!composite) canvas = await view.toCanvas(context.pixelRatio);
-        else {
-          // 枠と同じ縦横比のキャンバスへ、拡大率を掛けた解像度で描いた図を中央に置く。
-          const size = svgSize(await view.toSVG());
-          const p = placement(element, size),
-            ratio = context.pixelRatio;
-          const plot = await view.toCanvas(ratio * p.scale);
-          canvas = context.document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round((element.frame.cx / 9525) * ratio));
-          canvas.height = Math.max(1, Math.round((element.frame.cy / 9525) * ratio));
-          const g = canvas.getContext("2d");
-          if (!g) throw new Error("Cannot render chart as PNG.");
-          // 単一ビューと同じく、余白も図の背景で塗る。背景のない図は透明のまま残す。
-          const background = view.background();
-          if (background) {
-            g.fillStyle = background;
-            g.fillRect(0, 0, canvas.width, canvas.height);
-          }
-          // 描いた解像度のまま整数の位置へ置き、再標本化でぼかさない。
-          g.drawImage(plot, Math.round(p.x * ratio), Math.round(p.y * ratio), plot.width, plot.height);
-        }
-        return { data: await encodePng(canvas), pixelWidth: canvas.width, pixelHeight: canvas.height };
-      } finally {
-        view.finalize();
+        return await drawStatic(element, context);
+      } catch (error) {
+        throw renderError(error);
       }
     },
   },
@@ -300,9 +316,10 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
       layout(current.frame);
       chart.style.background = "";
       plot.style.transform = "";
-      plot.textContent = `グラフを表示できません: ${String(error)}`;
+      const reported = renderError(error);
+      plot.textContent = `グラフを表示できません: ${reported.message}`;
       bindings.replaceChildren();
-      latest.reportError(error);
+      latest.reportError(reported);
     };
     /** Draw the chart off screen, and replace the drawing on screen once it is done. */
     const draw = async (next: VegaLiteElement, token: number, drawing: Drawing) => {
@@ -392,10 +409,16 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
         }
         const active = view,
           token = generation;
-        if (!active || disposed || requested || shown?.dataKey !== dataKey) throw new Error("Chart is not visible.");
-        await active.runAsync();
-        if (disposed || generation !== token || view !== active) throw new Error("The chart changed while reading its state.");
-        return captureVegaLiteData(current.data, active);
+        if (!active || disposed || requested || shown?.dataKey !== dataKey)
+          throw new OperationError("view-changed", "Chart is not visible.");
+        try {
+          await active.runAsync();
+          if (disposed || generation !== token || view !== active)
+            throw new OperationError("view-changed", "The chart changed while reading its state.");
+          return captureVegaLiteData(current.data, active);
+        } catch (error) {
+          throw renderError(error);
+        }
       },
       dispose() {
         disposed = true;

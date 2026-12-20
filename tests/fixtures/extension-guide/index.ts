@@ -1,7 +1,7 @@
 // The progress bar extension of docs/extensions.md. tests/extension-guide.integration.test.ts checks that the guide quotes
 // this file and runs it.
 import { createFrame, createGroup, createParagraph, createShape, createTextBody, createTextBox, createTextRun, points } from "@ptica/core";
-import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement } from "@ptica/core/app-api";
+import { defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement, OperationError } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static } from "typebox";
 
@@ -51,7 +51,7 @@ const updateProgress = defineCommand({
   description: "Change the label, percent, or color of a progress bar.",
   schema: Type.Object({ elementId: Type.String(), data: ProgressData }, { additionalProperties: false }),
   execute(deck, { elementId, data }) {
-    if (!findCustomElement(deck, elementId, progressElement)) throw new Error(`Progress bar not found: ${elementId}`);
+    if (!findCustomElement(deck, elementId, progressElement)) throw new OperationError("not-found", `Progress bar not found: ${elementId}`);
     return [{ type: "setCustomData", elementId, dataVersion: 1, data }];
   },
 });

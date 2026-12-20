@@ -49,6 +49,10 @@ it("登録した棒グラフの系列と位置を編集し、Undo/Redo・保存�
   });
   const book = Object.entries(unzipSync(data)).find(([key]) => key.endsWith(".xlsx"))![1];
   expect(strFromU8(unzipSync(book)["xl/worksheets/sheet1.xml"]!)).toContain('<c r="B3"><v>8</v></c>');
-  expect(() => extensions.command("barChart.setValues", saved, { elementId: "sales", values: [9] })).toThrow();
-  expect(() => extensions.command("barChart.setValues", saved, { elementId: "unknown", values: [2, 5] })).toThrow();
+  expect(() => extensions.command("barChart.setValues", saved, { elementId: "sales", values: [9] })).toThrow(
+    expect.objectContaining({ code: "extension-input" }),
+  );
+  expect(() => extensions.command("barChart.setValues", saved, { elementId: "unknown", values: [2, 5] })).toThrow(
+    expect.objectContaining({ code: "not-found" }),
+  );
 });
