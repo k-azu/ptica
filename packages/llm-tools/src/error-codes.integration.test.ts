@@ -90,6 +90,8 @@ it("names a code for each way a call can fail", async () => {
 
   for (const [code, result] of cases) expect(errorOf(result).code, errorOf(result).error).toBe(code);
   expect(Object.keys(DECK_TOOL_ERRORS)).toEqual(expect.arrayContaining(cases.map(([code]) => code)));
+  // The agent reads the same guidance for a conflict as the list of codes gives.
+  expect(errorOf(cases.at(-1)![1]).error).toBe(DECK_TOOL_ERRORS["edit-conflict"]);
 });
 
 it("names each state of a proposal with its own listed code", () => {

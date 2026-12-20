@@ -104,7 +104,7 @@ import {
 import { readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
-import { DeckToolError, editError, fail } from "./tool-error.ts";
+import { DECK_TOOL_ERRORS, DeckToolError, editError, fail } from "./tool-error.ts";
 import { axisSize, paragraphStyleInput, tableCellInput, tableCellText, textStyleInput } from "./unit-format.ts";
 import { updateContent } from "./update-content.ts";
 
@@ -485,7 +485,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     const proposal = editor.propose({ baseVersion, operations, origin: "llm", label });
     if (proposal.conflicts.length) {
-      return fail("edit-conflict", "The same content changed after your read. Call read_deck and submit a new proposal.", {
+      return fail("edit-conflict", DECK_TOOL_ERRORS["edit-conflict"], {
         conflicts: proposal.conflicts.map((c) => describeConflict(c, operations)),
         version: editor.version,
       });
