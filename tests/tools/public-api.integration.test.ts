@@ -77,13 +77,14 @@ it("follows export lists, imports and re-exports to the declarations, and joins 
   }
 });
 
-it("extracts public class member signatures while excluding private and protected members", () => {
+it("extracts public and protected class member signatures while excluding private members", () => {
   const sample = `
 export declare class Sample {
     #private;
     readonly id: string;
     private hidden(): void;
     protected internal(): number;
+    protected static readonly shared: number;
     /* multi-line comment */
     constructor(id: string, options?: { flag?: boolean });
     /** JSDoc */
@@ -95,10 +96,12 @@ export declare class Sample {
   expect(sigs).toEqual([
     "constructor(id: string, options?: { flag?: boolean })",
     "get active(): boolean",
+    "protected internal(): number",
+    "protected static readonly shared: number",
     "readonly id: string",
     "run(value: string): Promise<boolean>",
   ]);
-  expect(classMemberNames(sigs)).toEqual(["active", "id", "run"]);
+  expect(classMemberNames(sigs)).toEqual(["active", "id", "protected internal", "protected shared", "run"]);
 });
 
 it("基本のCanvasとSDKを組み込むアプリの実行時依存が標準UIやOffice拡張を要求しない", () => {

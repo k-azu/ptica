@@ -257,7 +257,10 @@ function splitDeclarationStatements(body: string): string[] {
   return statements;
 }
 
-/** Extract normalized public member signatures (including constructor) from an emitted .d.ts class declaration. */
+/**
+ * Extract normalized public and protected member signatures (including constructor) from an emitted .d.ts class
+ * declaration. Subclasses can use protected members, so they are part of the API too.
+ */
 export function parseClassMemberSignatures(dtsSource: string, className: string): string[] {
   const clean = stripDeclarationComments(dtsSource);
   const header = new RegExp(`export\\s+(?:declare\\s+)?(?:abstract\\s+)?class\\s+${className}\\b[^{]*\\{`, "m").exec(clean);
@@ -282,17 +285,17 @@ export function parseClassMemberSignatures(dtsSource: string, className: string)
   const body = clean.slice(bodyStart, i - 1);
   return splitDeclarationStatements(body)
     .map(collapseWhitespace)
-    .filter((member) => member.length > 0 && !member.startsWith("#") && !/^(?:private|protected)\b/.test(member))
+    .filter((member) => member.length > 0 && !member.startsWith("#") && !/^private\b/.test(member))
     .sort();
 }
 
-/** Extract public member names (excluding constructor) from class member signatures. */
+/** Extract member names (excluding constructor) from class member signatures, with "protected " before a protected one. */
 export function classMemberNames(signatures: readonly string[]): string[] {
   const names: string[] = [];
   for (const sig of signatures) {
-    const match = /^(?:(?:static|abstract|readonly|override|get|set|public)\s+)*([A-Za-z_$]\w*)\s*[?(<!:=]/.exec(sig);
-    const name = match?.[1];
-    if (name && name !== "constructor") names.push(name);
+    const match = /^(protected\s+)?(?:(?:static|abstract|readonly|override|get|set|public)\s+)*([A-Za-z_$]\w*)\s*[?(<!:=]/.exec(sig);
+    const name = match?.[2];
+    if (name && name !== "constructor") names.push(match?.[1] ? `protected ${name}` : name);
   }
   return unique(names);
 }
