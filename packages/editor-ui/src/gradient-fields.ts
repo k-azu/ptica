@@ -1,5 +1,5 @@
 import type { Deck, Fill } from "@ptica/core/app-api";
-import { applyColorEdit, type ColorEdit, resolveColor } from "@ptica/core/engine";
+import { applyColorEdit, type ColorEdit, normalizeAngle, resolveColor } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { CENTER_FOCUS, convertFill, type FillKindChoice } from "./fill-kinds.ts";
 import { insertStop, moveStop, reverseStops, type StopEdit, stopCss, stopsCss, widestGapCenter } from "./gradient-stops.ts";
@@ -46,7 +46,6 @@ const STOP_FIELDS = ["stopColor", "stopPosition"];
 
 const percent = (position: number) => `${position / 1000}%`;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const normalAngle = (angle: number) => ((angle % 21600000) + 21600000) % 21600000;
 
 function iconButton(doc: Document, label: string, icon: PropertyIconName, run: () => void): HTMLButtonElement {
   const button = doc.createElement("button");
@@ -118,7 +117,7 @@ function angleDial(fields: PropertyFields, fill: Gradient, apply: ApplyGradient)
       const box = dial.getBoundingClientRect();
       const degrees = (Math.atan2(event.clientY - box.top - box.height / 2, event.clientX - box.left - box.width / 2) * 180) / Math.PI;
       const step = event.shiftKey ? 45 : 1;
-      const angle = normalAngle(Math.round(degrees / step) * step * 60000);
+      const angle = normalizeAngle(Math.round(degrees / step) * step * 60000);
       if (angle === current) return undefined;
       current = angle;
       show(angle);
@@ -418,7 +417,7 @@ export function gradientFields(
       ...(nextPath ? { path: nextPath } : {}),
       ...(changedRect ? { tileRect } : {}),
       ...(fields.dirty.has("gradientFlip") ? { flip: fields.value("gradientFlip") as NonNullable<Gradient["flip"]> } : {}),
-      angle: fields.dirty.has("gradientAngle") ? normalAngle(Math.round(fields.number("gradientAngle") * 60000)) : gradient.angle,
+      angle: fields.dirty.has("gradientAngle") ? normalizeAngle(Math.round(fields.number("gradientAngle") * 60000)) : gradient.angle,
       scaled: fields.dirty.has("gradientScaled") ? fields.checked("gradientScaled") : gradient.scaled,
       stops: moved.stops,
     };
