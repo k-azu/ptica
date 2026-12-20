@@ -1106,6 +1106,7 @@
     "masterGraphics",
     "masterLayoutOperations",
     "masterPlaceholder",
+    "memoizeOnSnapshot",
     "mergeChanges",
     "mergeTableCells",
     "migrateDeck",
