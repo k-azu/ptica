@@ -110,7 +110,9 @@ it("AIの提案は承認前に文書を変えず、並行変更で競合する",
 it("書き込み失敗・計測中の変更では提案を確定しない", async () => {
   const initial = sample();
   const failed = new DocumentSession(sdk, initial, async () => false);
-  await expect(failed.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000, 1000)), 0)).rejects.toThrow();
+  await expect(failed.apply(addTextBox(initial, "s", "t", createFrame(0, 0, 1000, 1000)), 0)).rejects.toMatchObject({
+    body: { code: "write-failed" },
+  });
   expect(failed.editor.version).toBe(0);
   const session = new DocumentSession(sdk, initial, async () => true);
   const p = toolValue(

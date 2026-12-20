@@ -24,7 +24,9 @@ it("places an image in points or keeping its aspect ratio, and rejects invalid M
     { crop: { x: 0, y: 0, width: 0, height: 10 } },
     { crop: { x: 0, y: 0, width: 10 } },
   ])
-    expect(() => imageProposalInput({ ...input, ...extra })).toThrow();
+    expect(() => imageProposalInput({ ...input, ...extra }), JSON.stringify(extra)).toThrow(
+      expect.objectContaining({ body: expect.objectContaining({ code: "invalid-input" }) }),
+    );
   const deck = createEmptyDeck();
   const image = { pixelWidth: 800, pixelHeight: 400 };
   const auto = imageProposalRect(deck, image);
