@@ -37,8 +37,8 @@ export type Warn = (code: ImportCode, message: string, action?: ImportDiagnostic
 /** Import refused the PPTX. part names the part that holds the cause, when one does. */
 export class PptxImportError extends OperationError {
   readonly part: string | undefined;
-  constructor(code: string, message: string, part?: string) {
-    super(code, message);
+  constructor(code: string, message: string, part?: string, options?: ErrorOptions) {
+    super(code, message, options);
     this.part = part;
     this.name = "PptxImportError";
   }

@@ -1764,7 +1764,10 @@
     "constructor(diagnostics: Diagnostic[], options?: ErrorOptions)",
     "readonly diagnostics: Diagnostic[]"
   ],
-  "@ptica/ooxml#PptxImportError": ["constructor(code: string, message: string, part?: string)", "readonly part: string | undefined"],
+  "@ptica/ooxml#PptxImportError": [
+    "constructor(code: string, message: string, part?: string, options?: ErrorOptions)",
+    "readonly part: string | undefined"
+  ],
   "@ptica/renderer#CustomRendererRegistry": [
     "constructor(definitions: readonly CustomRenderer[])",
     "get(id: string): CustomRenderer | undefined",
