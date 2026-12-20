@@ -12,7 +12,7 @@ import { isLineGeometry } from "./preset-geometry.ts";
 import * as Schema from "./schema.ts";
 import { isSnapshot } from "./snapshot.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
-import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText, TextRangeError } from "./text.ts";
+import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText } from "./text.ts";
 
 export { OperationError };
 
@@ -236,7 +236,7 @@ function mergeProps<T extends object>(value: T, props: object, optional: readonl
 // 適用
 
 export function applyOperation(deck: Deck, op: Operation): ApplyResult {
-  const result = applyRawOperation(deck, op);
+  const result = apply(deck, op);
   if (
     (op.type === "setElementProps" && (op.props.frame || op.props.crop) && !op.preserveLayout) ||
     op.type === "deleteElement" ||
@@ -259,7 +259,7 @@ export function applyOperation(deck: Deck, op: Operation): ApplyResult {
     if (slide.layout && !(op.type === "moveElement" && op.slideId === slide.id && op.parentId === loc.parentId)) {
       const layout = mapFlowLayout(slide.layout, (id) => (id === loc.element.id ? undefined : id));
       if (layout !== slide.layout) {
-        const changed = applyRawOperation(result.deck, { type: "setSlideProps", slideId: slide.id, props: { layout: layout ?? null } });
+        const changed = apply(result.deck, { type: "setSlideProps", slideId: slide.id, props: { layout: layout ?? null } });
         return {
           ...result,
           deck: changed.deck,
@@ -269,15 +269,6 @@ export function applyOperation(deck: Deck, op: Operation): ApplyResult {
     }
   }
   return result;
-}
-
-function applyRawOperation(deck: Deck, op: Operation): ApplyResult {
-  try {
-    return apply(deck, op);
-  } catch (e) {
-    if (e instanceof TextRangeError) throw new OperationError(e.code, e.message);
-    throw e;
-  }
 }
 
 function apply(deck: Deck, op: Operation): ApplyResult {
@@ -433,7 +424,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
               op.type === "insertTableAxis" ? op.cellIds : undefined,
             );
       if (!operations.length) return { deck, inverse: [], changes };
-      const result = applyRawOperation(deck, operations[0]!);
+      const result = apply(deck, operations[0]!);
       if (op.type === "setTableAxisSize")
         result.inverse = [{ ...op, size: op.axis === "row" ? table.rows[index]!.height : table.columns[index]!.width }];
       return result;

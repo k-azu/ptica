@@ -146,7 +146,7 @@ async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document
   } catch (error) {
     // An error that names no code, such as one from a library the renderer uses, gets one, as in Editor.command.
     if (error instanceof OperationError) throw error;
-    throw new OperationError("render-failed", error instanceof Error ? error.message : String(error));
+    throw new OperationError("render-failed", error instanceof Error ? error.message : String(error), { cause: error });
   }
   if (errors.length)
     throw new OperationError("render-failed", `Cannot render the static image of ${element.id}: ${errors.map(String).join(" / ")}`);

@@ -1,6 +1,7 @@
 import { type CustomElement, type GroupElement, OperationError, type ShapeElement } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
+import { xmlText } from "./import/encoding.ts";
 import type { PackageBuilder, PartData } from "./package.ts";
 import { SlideContext, shapeXml, textBodyXml } from "./slide.ts";
 import { xmlError } from "./xml.ts";
@@ -58,6 +59,27 @@ function writtenXml(xml: string, fragment: boolean): string {
   if (error) throw new OperationError("invalid-custom-export", `The writer returned XML that is not well-formed: ${error}`);
   return xml;
 }
+
+/** Throw when a part that a writer returned is XML that is not well-formed: text, or bytes whose content type is XML. */
+function checkPart(data: PartData, contentType: string): void {
+  if (typeof data === "string") writtenXml(data, false);
+  else if (/[/+]xml$/i.test(contentType)) writtenXml(decodedXml(data), false);
+}
+
+/** The text of an XML part that a writer returned as bytes, decoded as the import reads parts. */
+function decodedXml(bytes: Uint8Array): string {
+  try {
+    return xmlText(bytes, "");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new OperationError("invalid-custom-export", `The writer returned an XML part that cannot be decoded: ${reason}`, {
+      cause: error,
+    });
+  }
+}
+
+/** The directories under ppt whose parts the export names itself. A part of a writer there could take one of the names. */
+const EXPORT_DIRECTORIES = new Set(["media", "notesmasters", "notesslides", "slidelayouts", "slidemasters", "slides", "theme"]);
 
 /** Parts that the SDK's own serializers build, such as chart parts, whose XML export trusts without parsing it again. */
 const sdkParts = new WeakSet<PptxGraphicPart>();
@@ -135,18 +157,17 @@ export class GraphicFrameWriters {
       });
       rels = own.rels;
     }
-    this.#pkg.addPart(
-      `ppt/${file}`,
-      part.contentType,
-      typeof data === "string" && !sdkParts.has(part) ? writtenXml(data, false) : data,
-      rels,
-    );
+    if (!sdkParts.has(part)) checkPart(data, part.contentType);
+    this.#pkg.addPart(`ppt/${file}`, part.contentType, data, rels);
     return `../${file}`;
   }
 
   #allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
       throw new OperationError("invalid-custom-export", "The extension part directory or file extension is invalid.");
+    // Part names differ only in case for OPC, so the directory does too.
+    if (EXPORT_DIRECTORIES.has(part.directory.toLowerCase()))
+      throw new OperationError("invalid-custom-export", `The directory ppt/${part.directory} holds the export's own parts.`);
     const stem = part.nameHint ?? "pticaExt";
     if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new OperationError("invalid-custom-export", "The extension part name stem is invalid.");
     const key = `${part.directory}/${stem}`;

@@ -141,6 +141,8 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
   };
   const masters = new Map<string, SlideMaster>(),
     layouts = new Map<string, MasterLayout>();
+  /** The name of each master and layout part as the package writes it, by the key of masters and layouts. */
+  const designParts = new Map<string, string>();
   const originals = new Map<XmlNode, SlideElement>();
   const definitions: { part: string; layoutPart?: string; masterPart?: string }[] = [...pkg.relationships(pkg.presentationPart).values()]
     .filter((r) => !r.external && r.type === `${NS.relationships}/slideMaster`)
@@ -673,6 +675,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       if (!part || !xml) continue;
       const key = partKey(part);
       if ((isMaster ? masters : layouts).has(key)) continue;
+      designParts.set(key, part);
       hasNumber = false;
       const elements: SlideElement[] = [];
       for (const node of nodes(shapeTree(xml))) {
@@ -790,8 +793,14 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         .map((d) => `${d.path.join(".")}: ${d.message}`)
         .join(" / ")}`,
     );
-  const parts = { masters: [...masters.keys()], masterLayouts: [...layouts.keys()], slides: pkg.slides.map((entry) => entry.part) };
-  for (const diagnostic of projection?.diagnostics ?? []) {
+  const parts = {
+    masters: [...masters.keys()].map((key) => designParts.get(key)!),
+    masterLayouts: [...layouts.keys()].map((key) => designParts.get(key)!),
+    slides: pkg.slides.map((entry) => entry.part),
+  };
+  // The drawing and the document checks locate each diagnostic in the document. It comes from the part of its slide,
+  // master or layout, and from the presentation otherwise.
+  for (const diagnostic of [...(projection?.diagnostics ?? []), ...validation]) {
     const [surface, index] = diagnostic.path;
     const part =
       (surface === "masters" || surface === "masterLayouts" || surface === "slides") && typeof index === "number"
@@ -801,17 +810,6 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       diagnostic.code,
       diagnostic.message,
       { part: part ?? pkg.presentationPart, ...(surface === "slides" && typeof index === "number" && { slideNumber: index + 1 }) },
-      "approximated",
-      diagnostic.path,
-    );
-  }
-  for (const diagnostic of validation) {
-    const index = diagnostic.path[0] === "slides" && typeof diagnostic.path[1] === "number" ? diagnostic.path[1] : undefined;
-    const part = index !== undefined ? (pkg.slides[index]?.part ?? pkg.presentationPart) : pkg.presentationPart;
-    pkg.diagnostics.add(
-      diagnostic.code,
-      diagnostic.message,
-      { part, ...(index !== undefined ? { slideNumber: index + 1 } : {}) },
       "approximated",
       diagnostic.path,
     );

@@ -248,7 +248,7 @@
     "export interface TextLocation { elementId: string; cellId?: string | undefined; textSlot?: string | undefined }",
     "export type TextMatch = { slideId: string; from: number; to: number; text: string }&({ elementId: string; cellId?: string; textSlot?: string; notes?: undefined }| { notes: true; elementId?: undefined; cellId?: undefined })",
     "export type TextMeasurer =(body: TextBody, inlineSize: number, slideId?: string)=> TextExtent",
-    "export declare class TextRangeError extends Error",
+    "export declare class TextRangeError extends OperationError",
     "export declare const TextRun: TypeBox schema 450af5a84edd export type TextRun = Static<typeof TextRun>",
     "export declare const TextStyle: TypeBox schema 98eb1ac5f1c7 export type TextStyle = Static<typeof TextStyle>",
     "export type TextStylePatch = Partial<Omit<TextStyle, \"link\" | \"fonts\">> & { fonts?: Partial<TextStyle[\"fonts\"]>; link?: NonNullable<TextStyle[\"link\"]> | null }",
@@ -473,7 +473,7 @@
     "export declare function withEditSuggestions(deck: Deck, slideId: string, issues: readonly SlideIssue[]): IssueWithEdits[]"
   ],
   "@ptica/ooxml": [
-    "export declare class DeckValidationError extends Error",
+    "export declare class DeckValidationError extends OperationError",
     "export declare const DEFAULT_IMPORT_LIMITS: Readonly< { compressedBytes: number; expandedBytes: number; xmlPartBytes: number; files: 10000; xmlDepth: 256; xmlNodes: 1000000; diagnostics: 1000; elements: 50000; textCharacters: 1000000 }>",
     "export interface DocumentProperties { title?: string; created?: Date }",
     "export interface ExportOptions { properties?: DocumentProperties; resolveAsset?: (asset: ImageAsset)=> Uint8Array; fonts?: FontCheckOptions | false }",
@@ -496,7 +496,7 @@
     "export interface PptxGraphicFrameReader { uri: string; extension: string; dataVersion: number; frameConstraint?: \"axisAligned\"; read(data: XmlNode, context: PptxGraphicFrameReadContext): JsonValue | undefined }",
     "export interface PptxGraphicFrameWriter { extension: string; dataVersion: number; write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData }",
     "export interface PptxGraphicPart { directory: string; nameHint?: string; extension: string; contentType: string; data: PartData |((part: PptxPartContext)=> string) }",
-    "export declare class PptxImportError extends Error",
+    "export declare class PptxImportError extends OperationError",
     "export interface PptxPartContext { relate(type: string, part: PptxGraphicPart): string; shape(element: ShapeElement): string; text(element: ShapeElement): string }",
     "export interface PptxPartRelations { related(id: string, relationshipType: string, contentType: string): PptxReadPart | undefined }",
     "export interface PptxReadPart extends PptxPartRelations { bytes(): Uint8Array; xml(): XmlNode }",
@@ -785,7 +785,7 @@
     "export interface TextLocation { elementId: string; cellId?: string | undefined; textSlot?: string | undefined }",
     "export type TextMatch = { slideId: string; from: number; to: number; text: string }&({ elementId: string; cellId?: string; textSlot?: string; notes?: undefined }| { notes: true; elementId?: undefined; cellId?: undefined })",
     "export type TextMeasurer =(body: TextBody, inlineSize: number, slideId?: string)=> TextExtent",
-    "export declare class TextRangeError extends Error",
+    "export declare class TextRangeError extends OperationError",
     "export declare const TextRun: TypeBox schema 450af5a84edd export type TextRun = Static<typeof TextRun>",
     "export declare const TextStyle: TypeBox schema 98eb1ac5f1c7 export type TextStyle = Static<typeof TextStyle>",
     "export type TextStylePatch = Partial<Omit<TextStyle, \"link\" | \"fonts\">> & { fonts?: Partial<TextStyle[\"fonts\"]>; link?: NonNullable<TextStyle[\"link\"]> | null }",
@@ -1229,7 +1229,7 @@
     "export interface TextLocation { elementId: string; cellId?: string | undefined; textSlot?: string | undefined }",
     "export type TextMatch = { slideId: string; from: number; to: number; text: string }&({ elementId: string; cellId?: string; textSlot?: string; notes?: undefined }| { notes: true; elementId?: undefined; cellId?: undefined })",
     "export type TextMeasurer =(body: TextBody, inlineSize: number, slideId?: string)=> TextExtent",
-    "export declare class TextRangeError extends Error",
+    "export declare class TextRangeError extends OperationError",
     "export declare const TextRun: TypeBox schema 450af5a84edd export type TextRun = Static<typeof TextRun>",
     "export declare const TextStyle: TypeBox schema 98eb1ac5f1c7 export type TextStyle = Static<typeof TextStyle>",
     "export type TextStylePatch = Partial<Omit<TextStyle, \"link\" | \"fonts\">> & { fonts?: Partial<TextStyle[\"fonts\"]>; link?: NonNullable<TextStyle[\"link\"]> | null }",
@@ -1519,7 +1519,7 @@
     "export interface TextLocation { elementId: string; cellId?: string | undefined; textSlot?: string | undefined }",
     "export type TextMatch = { slideId: string; from: number; to: number; text: string }&({ elementId: string; cellId?: string; textSlot?: string; notes?: undefined }| { notes: true; elementId?: undefined; cellId?: undefined })",
     "export type TextMeasurer =(body: TextBody, inlineSize: number, slideId?: string)=> TextExtent",
-    "export declare class TextRangeError extends Error",
+    "export declare class TextRangeError extends OperationError",
     "export declare const TextRun: TypeBox schema 450af5a84edd export type TextRun = Static<typeof TextRun>",
     "export declare const TextStyle: TypeBox schema 98eb1ac5f1c7 export type TextStyle = Static<typeof TextStyle>",
     "export type TextStylePatch = Partial<Omit<TextStyle, \"link\" | \"fonts\">> & { fonts?: Partial<TextStyle[\"fonts\"]>; link?: NonNullable<TextStyle[\"link\"]> | null }",
@@ -1682,9 +1682,9 @@
     "get deck(): Document",
     "propose(input: ProposalInput): StoredProposal"
   ],
-  "@ptica/core#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/core#TextRangeError": ["readonly code = \"invalid-range\""],
-  "@ptica/drawingml#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
+  "@ptica/core#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
+  "@ptica/core#TextRangeError": ["constructor(message: string)"],
+  "@ptica/drawingml#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
   "@ptica/editor-ui#InspectorIssues": [
     "constructor(doc: Document)",
     "readonly element: HTMLElement",
@@ -1764,11 +1764,7 @@
     "constructor(diagnostics: Diagnostic[], options?: ErrorOptions)",
     "readonly diagnostics: Diagnostic[]"
   ],
-  "@ptica/ooxml#PptxImportError": [
-    "constructor(code: string, message: string, part?: string)",
-    "readonly code: string",
-    "readonly part: string | undefined"
-  ],
+  "@ptica/ooxml#PptxImportError": ["constructor(code: string, message: string, part?: string)", "readonly part: string | undefined"],
   "@ptica/renderer#CustomRendererRegistry": [
     "constructor(definitions: readonly CustomRenderer[])",
     "get(id: string): CustomRenderer | undefined",
@@ -1819,11 +1815,14 @@
     "summarize(element: CustomElement): JsonValue | undefined",
     "toNative(deck: Deck): { deck: Deck; diagnostics: Diagnostic[] }"
   ],
-  "@ptica/core/app-api#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/core/app-api#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/core/app-api#OperationError": ["constructor(code: string, message: string, options?: ErrorOptions)", "readonly code: string"],
+  "@ptica/core/app-api#TextRangeError": ["constructor(message: string)"],
   "@ptica/extension-office/model#Editor": ["constructor(deck: Deck, options?: EditorOptions)"],
-  "@ptica/extension-office/model#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/extension-office/model#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/extension-office/model#OperationError": [
+    "constructor(code: string, message: string, options?: ErrorOptions)",
+    "readonly code: string"
+  ],
+  "@ptica/extension-office/model#TextRangeError": ["constructor(message: string)"],
   "@ptica/extension-office/app-api#Editor": [
     "get drawingCapabilities(): DrawingCapabilities",
     "static readonly validation: import(\"@ptica/core/validation\").ModelValidation"
@@ -1850,8 +1849,11 @@
     "summarize(element: CustomElement): JsonValue | undefined",
     "toNative(deck: Deck): { deck: Deck; diagnostics: Diagnostic[] }"
   ],
-  "@ptica/extension-office/app-api#OperationError": ["constructor(code: string, message: string)", "readonly code: string"],
-  "@ptica/extension-office/app-api#TextRangeError": ["readonly code = \"invalid-range\""],
+  "@ptica/extension-office/app-api#OperationError": [
+    "constructor(code: string, message: string, options?: ErrorOptions)",
+    "readonly code: string"
+  ],
+  "@ptica/extension-office/app-api#TextRangeError": ["constructor(message: string)"],
   "@ptica/renderer/adapter#CustomRendererRegistry": [
     "constructor(definitions: readonly CustomRenderer[])",
     "get(id: string): CustomRenderer | undefined",

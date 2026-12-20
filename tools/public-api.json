@@ -2040,7 +2040,7 @@
   ],
   "@ptica/core#Editor": ["command", "deck", "propose"],
   "@ptica/core#OperationError": ["code"],
-  "@ptica/core#TextRangeError": ["code"],
+  "@ptica/core#TextRangeError": [],
   "@ptica/drawingml#OperationError": ["code"],
   "@ptica/editor-ui#InspectorIssues": ["element", "update"],
   "@ptica/editor-ui#InspectorScopeBar": ["element", "update"],
@@ -2098,7 +2098,7 @@
   "@ptica/host-tools#ToolError": ["body"],
   "@ptica/llm-tools#DeckToolError": ["body"],
   "@ptica/ooxml#DeckValidationError": ["diagnostics"],
-  "@ptica/ooxml#PptxImportError": ["code", "part"],
+  "@ptica/ooxml#PptxImportError": ["part"],
   "@ptica/renderer#CustomRendererRegistry": ["combine", "get"],
   "@ptica/core/app-api#Editor": [
     "accept",
@@ -2143,10 +2143,10 @@
     "toNative"
   ],
   "@ptica/core/app-api#OperationError": ["code"],
-  "@ptica/core/app-api#TextRangeError": ["code"],
+  "@ptica/core/app-api#TextRangeError": [],
   "@ptica/extension-office/model#Editor": [],
   "@ptica/extension-office/model#OperationError": ["code"],
-  "@ptica/extension-office/model#TextRangeError": ["code"],
+  "@ptica/extension-office/model#TextRangeError": [],
   "@ptica/extension-office/app-api#Editor": ["drawingCapabilities", "validation"],
   "@ptica/extension-office/app-api#ExtensionRegistry": [
     "assertCapabilities",
@@ -2170,6 +2170,6 @@
     "toNative"
   ],
   "@ptica/extension-office/app-api#OperationError": ["code"],
-  "@ptica/extension-office/app-api#TextRangeError": ["code"],
+  "@ptica/extension-office/app-api#TextRangeError": [],
   "@ptica/renderer/adapter#CustomRendererRegistry": ["combine", "get"]
 }
