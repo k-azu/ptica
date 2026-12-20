@@ -85,5 +85,7 @@ it("式の構文エラーは警告に変えず、静止画像の生成を失敗�
   );
   const document = new Window().document as unknown as Document;
   Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
-  await expect(prepareCustomAssets(deck, {}, { document, customRenderers: vegaLiteRenderExtension.renderers })).rejects.toThrow();
+  await expect(prepareCustomAssets(deck, {}, { document, customRenderers: vegaLiteRenderExtension.renderers })).rejects.toThrow(
+    expect.objectContaining({ code: "render-failed" }),
+  );
 });

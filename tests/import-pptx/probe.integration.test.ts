@@ -31,14 +31,14 @@ describe("Source XML inventory", () => {
     expect(nodes[1]!.attributes).toEqual({ [`{${NS.relationships}}id`]: "r1", id: "1" });
   });
   it("不正XML・未宣言の名前空間・DTD・深すぎるXMLを拒否する", () => {
-    for (const xml of [
-      "<r><x></r>",
-      "<q:r/>",
-      '<!DOCTYPE r [<!ENTITY x "abc">]><r>&x;</r>',
-      `${"<r>".repeat(70)}${"</r>".repeat(70)}`,
-      "<r>&#0;</r>",
-    ]) {
-      expect(() => parse(xml)).toThrow();
+    for (const [xml, message] of [
+      ["<r><x></r>", "unexpected close tag"],
+      ["<q:r/>", "unbound namespace prefix"],
+      ['<!DOCTYPE r [<!ENTITY x "abc">]><r>&x;</r>', "DTD・実体宣言は評価対象外です"],
+      [`${"<r>".repeat(70)}${"</r>".repeat(70)}`, "XMLの深さが上限を超えています"],
+      ["<r>&#0;</r>", "malformed character entity"],
+    ] as const) {
+      expect(() => parse(xml)).toThrow(message);
     }
   });
 });
@@ -51,10 +51,15 @@ it("Counts source XML content without expanding media", async () => {
 
 it("圧縮サイズ・宣言展開サイズ・部品サイズ・ファイル数を検査する", () => {
   const data = zipSync({ "a.xml": strToU8("<r/>"), "b.xml": strToU8("<r/>") });
-  for (const change of [{ compressedBytes: 1 }, { expandedBytes: 1 }, { xmlPartBytes: 1 }, { files: 1 }]) {
-    expect(() => extract(data, { ...LIMITS, ...change })).toThrow();
+  for (const [change, message] of [
+    [{ compressedBytes: 1 }, "圧縮サイズの上限を超えています"],
+    [{ expandedBytes: 1 }, "ZIPの宣言サイズ・件数が上限を超えています"],
+    [{ xmlPartBytes: 1 }, "XML部品のサイズが上限を超えています"],
+    [{ files: 1 }, "ZIPの宣言サイズ・件数が上限を超えています"],
+  ] as const) {
+    expect(() => extract(data, { ...LIMITS, ...change })).toThrow(message);
   }
-  expect(() => extract(new Uint8Array([1, 2, 3]))).toThrow();
+  expect(() => extract(new Uint8Array([1, 2, 3]))).toThrow("invalid zip data");
 });
 
 it("固定したmanifestの資料に改変があれば拒否し、内容の欠落も検出する", async () => {

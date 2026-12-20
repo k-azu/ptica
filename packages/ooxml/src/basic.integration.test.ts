@@ -81,7 +81,7 @@ it("基本の入出力は枠と本文を保って変換を通知し、Officeの�
   deck.masterLayouts = [{ id: "l", masterId: "m", name: "L", background: { kind: "none" }, elements: [item("layout-shape")] }];
   deck.slides.push({ ...createSlide("s", [createGroup("g", [item("inside")]), createTable("table", frame, 1, 1)]), masterLayoutId: "l" });
   deck.slides[0]!.elements.push(createShape("star", "star5", frame, { text: createTextBody([createParagraph([createTextRun("星")])]) }));
-  expect(() => exportBasic(deck)).toThrow();
+  expect(() => exportBasic(deck)).toThrow(/basic-geometry/);
   const out = (await exportPptx(deck)).data;
   const office = importPptx(out),
     basic = importBasic(out);

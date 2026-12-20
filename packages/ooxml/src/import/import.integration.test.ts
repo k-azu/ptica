@@ -74,7 +74,7 @@ describe("ZIP索引と展開", () => {
     expect(() => archive.read("bomb.xml")).toThrow(/actual expanded size/);
     expect(archive.stats.compressedBytesFed).toBeLessThan(view.getUint32(central + 20, true));
     const fed = archive.stats.compressedBytesFed;
-    expect(() => archive.read("bomb.xml")).toThrow();
+    expect(() => archive.read("bomb.xml")).toThrow(/actual expanded size/);
     expect(archive.stats.compressedBytesFed).toBe(fed);
   });
 

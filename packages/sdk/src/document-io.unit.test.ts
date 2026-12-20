@@ -106,7 +106,7 @@ it("lists the exports of its extensions and runs them on a frozen copy of a vali
   ]);
   const deck = widget(3);
   expect(strFromU8((await exporting.exportAs("test.json", deck)).data)).toBe("1");
-  await expect(exporting.exportAs("test.mutating", deck)).rejects.toThrow();
+  await expect(exporting.exportAs("test.mutating", deck)).rejects.toThrow("read only property");
   expect(deck.slides).toHaveLength(1);
   await expect(exporting.exportAs("test.missing", deck)).rejects.toThrow("No exporter: test.missing");
   expect(() => createSlideSdk({ id: "a", exporters: [json] }, { id: "b", exporters: [json] })).toThrow("duplicate exporter: test.json");

@@ -38,7 +38,7 @@ it("takes only .ptica paths, whatever the case of the extension", async () => {
       await expect(createProjectDocument(root, path)).rejects.toMatchObject({
         body: { code: "invalid-input", error: expect.stringContaining("ending in .ptica") },
       });
-      await expect(readFile(join(root, path))).rejects.toThrow();
+      await expect(readFile(join(root, path))).rejects.toThrow(expect.objectContaining({ code: "ENOENT" }));
     }
     // VS Code opens the files with the slide editor whatever the case of their extension.
     expect(await documentPath(root, "slides/Old.PTICA")).toBe(join(root, "slides/Old.PTICA"));

@@ -122,7 +122,7 @@ it("一軸だけの初期選択を解除しても投影軸を増やさない", a
     const restored = await render(saved);
     try {
       expect(restored.signal("brush")).toEqual({});
-      expect(() => restored.signal("brush_total")).toThrow();
+      expect(() => restored.signal("brush_total")).toThrow("Unrecognized signal name");
     } finally {
       restored.finalize();
     }

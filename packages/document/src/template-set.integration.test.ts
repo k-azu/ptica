@@ -34,7 +34,7 @@ it("メタ情報・画像の欠落、不正な版、サイズ上限で拒否す�
     const parts = unzipSync(bytes);
     const { deck: _, ...metadata } = data.template;
     parts["template-set.json"] = strToU8(JSON.stringify({ ...metadata, ...patch }));
-    expect(() => loadTemplateSet(zipSync(parts))).toThrow();
+    expect(() => loadTemplateSet(zipSync(parts))).toThrow(expect.objectContaining({ code: "invalid-template-set" }));
   }
   const parts = unzipSync(bytes);
   delete parts["assets/image"];

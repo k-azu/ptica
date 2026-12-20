@@ -30,8 +30,12 @@ it("HEAD以外・複数ref・削除・タグを検証済みとしてpushしな�
   const { head, input } = repo();
   expect(pushTarget(input, head)).toBe(true);
   expect(pushTarget("", head)).toBe(false);
-  for (const value of [input + input, input.replace(head, "0".repeat(40)), input.replaceAll("refs/heads/", "refs/tags/")])
-    expect(() => pushTarget(value, head)).toThrow();
+  for (const [value, message] of [
+    [input + input, "Push only the current HEAD branch at a time"],
+    [input.replace(head, "0".repeat(40)), "The push target is not the branch at the current HEAD"],
+    [input.replaceAll("refs/heads/", "refs/tags/"), "The push target is not the branch at the current HEAD"],
+  ] as const)
+    expect(() => pushTarget(value, head)).toThrow(message);
 });
 it("未追跡・ステージ済み・未ステージの変更を拒否する", () => {
   const { root, git, input } = repo();
@@ -79,7 +83,7 @@ it("hookの導入はワークツリー別に設定し、既存の独自設定を
   installHooks(root);
   expect(() =>
     execFileSync("git", ["config", "--get", "core.hooksPath"], { cwd: linked, stdio: "pipe", env: verificationEnvironment() }),
-  ).toThrow();
+  ).toThrow(expect.objectContaining({ status: 1 }));
   git("config", "--worktree", "core.hooksPath", "custom-hooks");
   expect(() => installHooks(root)).toThrow("already");
   expect(git("config", "--worktree", "core.hooksPath")).toBe("custom-hooks");
