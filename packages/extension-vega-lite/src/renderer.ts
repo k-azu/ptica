@@ -11,6 +11,8 @@ import { VEGA_LITE_ID, VEGA_LITE_RENDER_REVISION, type VegaLiteData, validateVeg
 import { fitPlacement, mayBeComposite, svgSize, usedFonts } from "./layout.ts";
 import { captureVegaLiteData } from "./state.ts";
 
+/** EMU per CSS pixel at 96 dpi, the size that Vega draws a chart for. */
+const EMU_PER_PX = 9525;
 type Theme = NonNullable<CustomRenderContext["theme"]>;
 type VegaLiteElement = CustomElement<VegaLiteData>;
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -74,8 +76,8 @@ function runtime(element: VegaLiteElement, interactive: boolean, theme?: Theme) 
   if (!compiled)
     compiled = build({
       ...spec,
-      width: Math.max(1, Math.round(element.frame.cx / 9525)),
-      height: Math.max(1, Math.round(element.frame.cy / 9525)),
+      width: Math.max(1, Math.round(element.frame.cx / EMU_PER_PX)),
+      height: Math.max(1, Math.round(element.frame.cy / EMU_PER_PX)),
       autosize: { type: "fit", contains: "padding", resize: true },
     });
   // 出力寸法に入力ウィジェットを含めず、保存された初期値から同じ図を生成する。
@@ -120,7 +122,7 @@ function createView(element: VegaLiteElement, container?: HTMLElement, bindings?
 const RESIZE_SETTLE_MS = 150;
 /** 要素枠（CSS px）に対する図の配置。編集画面と静止画像で同じ計算を使う。 */
 const placement = (element: VegaLiteElement, size: { width: number; height: number }) =>
-  fitPlacement(element.frame.cx / 9525, element.frame.cy / 9525, size.width, size.height);
+  fitPlacement(element.frame.cx / EMU_PER_PX, element.frame.cy / EMU_PER_PX, size.width, size.height);
 
 /** An error that leaves the renderer names a code. Vega and Vega-Lite throw errors without one, which get render-failed. */
 function renderError(error: unknown): OperationError {
@@ -144,8 +146,8 @@ async function drawStatic(element: VegaLiteElement, context: CustomRenderContext
         ratio = context.pixelRatio;
       const plot = await view.toCanvas(ratio * p.scale);
       canvas = context.document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round((element.frame.cx / 9525) * ratio));
-      canvas.height = Math.max(1, Math.round((element.frame.cy / 9525) * ratio));
+      canvas.width = Math.max(1, Math.round((element.frame.cx / EMU_PER_PX) * ratio));
+      canvas.height = Math.max(1, Math.round((element.frame.cy / EMU_PER_PX) * ratio));
       const g = canvas.getContext("2d");
       if (!g) throw new Error("Cannot render chart as PNG.");
       // 単一ビューと同じく、余白も図の背景で塗る。背景のない図は透明のまま残す。
@@ -170,7 +172,7 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
   static: {
     revision: VEGA_LITE_RENDER_REVISION,
     async render(element, context) {
-      if ((Math.max(element.frame.cx, element.frame.cy) / 9525) * context.pixelRatio > 8192)
+      if ((Math.max(element.frame.cx, element.frame.cy) / EMU_PER_PX) * context.pixelRatio > 8192)
         throw new OperationError("invalid-size", "Each chart image dimension must be at most 8192 pixels.");
       try {
         return await drawStatic(element, context);
@@ -226,12 +228,12 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
     let resized: MutationObserver | undefined;
     /** Lay out the drawing on screen, drawn for the frame size `size`, stretched to fill `frame`. */
     const layout = (frame: { cx: number; cy: number }, drawn = frame) => {
-      const scale = 9525 * latest.scale;
+      const scale = EMU_PER_PX * latest.scale;
       // A drawing for an empty frame cannot be stretched, so it is shown at the frame size until it is drawn again.
       const size = drawn.cx > 0 && drawn.cy > 0 ? drawn : frame;
       Object.assign(chart.style, {
-        width: `${size.cx / 9525}px`,
-        height: `${size.cy / 9525}px`,
+        width: `${size.cx / EMU_PER_PX}px`,
+        height: `${size.cy / EMU_PER_PX}px`,
         transformOrigin: "0 0",
         transform:
           size.cx === frame.cx && size.cy === frame.cy
