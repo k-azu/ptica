@@ -1,7 +1,8 @@
 import type { Diagnostic } from "@ptica/core/app-api";
 import { assertTemplateSet, migrateDeck, subsetSections, surfaceAssetIds, validateDeck } from "@ptica/core/engine";
 import type { Deck, TemplateSet } from "@ptica/core/schema";
-import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
+import { writeZip, type ZipEntries } from "@ptica/zip";
+import { strFromU8, strToU8 } from "fflate";
 import { DocumentArchive, MAX_ARCHIVE_FILES, partName } from "./archive.ts";
 
 export interface DocumentData {
@@ -67,7 +68,7 @@ function saveArchive(
 ): Uint8Array {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
   checkedDeck(deck);
-  const files: Zippable = {};
+  const files: ZipEntries = {};
   // 画像（PNG・JPEG・GIF）は圧縮済みなので、もう一度圧縮せずに格納する。
   const put = (path: string, data: Uint8Array, level: 0 | 6) => {
     files[path] = [data, { level }];
@@ -88,8 +89,7 @@ function saveArchive(
     Object.values(files).reduce((sum, file) => sum + (file as [Uint8Array, unknown])[0].length, 0),
     maxBytes,
   );
-  // ZIP stores local calendar fields, so construct midnight in the current time zone.
-  const archive = zipSync(files, { mtime: new Date(1980, 0, 1) });
+  const archive = writeZip(files);
   // 画像は無圧縮で格納するので、ZIPの見出しの分だけ展開後より大きくなることがある。
   checkDocumentSize(archive.length, maxBytes);
   return archive;
