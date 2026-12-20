@@ -75,6 +75,15 @@ it("テキストの図形を選ぶと、塗り・線・文字の主要な書式�
   expect(element("text").text!.anchor).toBe("bottom");
 });
 
+it("takes a font size between whole points, as the format panel does", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
+  const root = setup();
+  ui.canvas.select(["text"]);
+  await change(control(root, "文字の大きさ(pt)"), "10.5");
+  expect(element("text").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { size: 1050 } });
+  // The status line reports no problem with the field.
+  expect(ui.canvas.view.layout.status.hasAttribute("data-error")).toBe(false);
+});
+
 it("塗りと枠線の色、色なし、線のオプションをバブルから変える", async () => {
   const root = setup();
   ui.canvas.select(["rect"]);
