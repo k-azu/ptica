@@ -10,19 +10,16 @@ import { schemaCheckCode } from "./schema-check-code.ts";
 
 const dir = new URL("../packages/core/schema/", import.meta.url);
 mkdirSync(dir, { recursive: true });
-writeFileSync(new URL(`deck.v${SCHEMA_VERSION}.schema.json`, dir), `${JSON.stringify(deckJsonSchema(), null, 2)}\n`);
-console.log(`wrote packages/core/schema/deck.v${SCHEMA_VERSION}.schema.json`);
-writeFileSync(new URL(`template-set.v${TEMPLATE_SET_VERSION}.schema.json`, dir), `${JSON.stringify(templateSetJsonSchema(), null, 2)}\n`);
-console.log(`wrote packages/core/schema/template-set.v${TEMPLATE_SET_VERSION}.schema.json`);
+// One file per format, at the current version: $id names the version, and the diff of a new version shows what changed.
+writeFileSync(new URL("deck.schema.json", dir), `${JSON.stringify(deckJsonSchema(), null, 2)}\n`);
+writeFileSync(new URL("template-set.schema.json", dir), `${JSON.stringify(templateSetJsonSchema(), null, 2)}\n`);
+console.log(`wrote packages/core/schema (deck v${SCHEMA_VERSION}, template set v${TEMPLATE_SET_VERSION})`);
 
 writeFileSync("packages/core/src/schema-checks.generated.ts", await schemaCheckCode());
 const officeDir = new URL("../packages/extension-office/schema/", import.meta.url);
 mkdirSync(officeDir, { recursive: true });
-writeFileSync(new URL(`deck.v${SCHEMA_VERSION}.schema.json`, officeDir), `${JSON.stringify(office.deckJsonSchema(), null, 2)}\n`);
-writeFileSync(
-  new URL(`template-set.v${TEMPLATE_SET_VERSION}.schema.json`, officeDir),
-  `${JSON.stringify(office.templateSetJsonSchema(), null, 2)}\n`,
-);
+writeFileSync(new URL("deck.schema.json", officeDir), `${JSON.stringify(office.deckJsonSchema(), null, 2)}\n`);
+writeFileSync(new URL("template-set.schema.json", officeDir), `${JSON.stringify(office.templateSetJsonSchema(), null, 2)}\n`);
 writeFileSync("packages/extension-office/src/schema-checks.generated.ts", await schemaCheckCode(office.checkSchemas, office.jsonSchemaOf));
 
 writeFileSync("packages/extension-smartart/src/schema-checks.generated.ts", await schemaCheckCode({ diagram: DiagramData }));
