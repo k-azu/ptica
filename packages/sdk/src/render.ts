@@ -1,4 +1,4 @@
-import { type Deck, type Diagnostic, validateDeck } from "@ptica/core";
+import { type Deck, type Diagnostic, OperationError, validateDeck } from "@ptica/core";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import type { ExportOptions } from "@ptica/ooxml";
 import { CustomRendererRegistry, type RenderOptions, renderSlide } from "@ptica/renderer";
@@ -36,7 +36,8 @@ export function createRenderSdk<View extends DrawingDeck = Deck>(...extensions: 
   const renderers = CustomRendererRegistry.combine(...extensions.flatMap((e) => (e.renderers ? [e.renderers] : [])));
   for (const { id, version } of sdk.extensions.capabilities()) {
     if (sdk.extensions.definition(id) && renderers.get(id)?.version !== version)
-      throw new Error(
+      throw new OperationError(
+        "missing-renderer",
         `No renderer for the custom element ${id}@${version}. Register the bundle from the ./renderer entry of its extension.`,
       );
   }
@@ -68,7 +69,7 @@ export function createRenderSdk<View extends DrawingDeck = Deck>(...extensions: 
     renderSlide(deck, slideId, options = {}) {
       const view = sdk.drawingDocument(deck),
         slide = view.slides.find((s) => s.id === slideId);
-      if (!slide) throw new Error(`Slide not found: ${slideId}`);
+      if (!slide) throw new OperationError("not-found", `Slide not found: ${slideId}`);
       return renderSlide(view, slide, renderOptions(options));
     },
     exportPptx: (deck, images, options = {}) =>

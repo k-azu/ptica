@@ -1,4 +1,4 @@
-import type { Diagnostic } from "@ptica/core/app-api";
+import { type Diagnostic, OperationError } from "@ptica/core/app-api";
 import { assertTemplateSet, migrateDeck, subsetSections, surfaceAssetIds, validateDeck } from "@ptica/core/engine";
 import type { Deck, TemplateSet } from "@ptica/core/schema";
 import { writeZip, type ZipEntries } from "@ptica/zip";
@@ -32,7 +32,8 @@ export interface SaveDocumentOptions {
 
 function checkedDeck(input: unknown): Deck {
   const errors = validateDeck(input).filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`Invalid document or unsupported version: ${errors.map((e) => e.message).join(" / ")}`);
+  if (errors.length)
+    throw new OperationError("invalid-document", `Invalid document or unsupported version: ${errors.map((e) => e.message).join(" / ")}`);
   return input as Deck;
 }
 
@@ -48,14 +49,15 @@ function checkedAssetPath(id: string): string {
   try {
     return partName(path);
   } catch {
-    throw new Error(`Cannot save this document. The image ID "${id}" cannot be used as a file name for reopening.`);
+    throw new OperationError("invalid-id", `Cannot save this document. The image ID "${id}" cannot be used as a file name for reopening.`);
   }
 }
 
 /** 読み込めないファイルを書かないように、上限を超える文書は保存の前に失敗させる。 */
 function checkDocumentSize(bytes: number, maxBytes: number): void {
   if (bytes > maxBytes)
-    throw new Error(
+    throw new OperationError(
+      "limit-exceeded",
       `Cannot save this document (about ${mib(bytes)} MiB). It exceeds the ${mib(maxBytes)} MiB limit for reopening. Remove or resize images.`,
     );
 }
@@ -77,12 +79,13 @@ function saveArchive(
   if (template) put("template-set.json", strToU8(JSON.stringify(template)), 6);
   for (const asset of deck.assets) {
     const bytes = Object.hasOwn(images, asset.id) ? images[asset.id] : undefined;
-    if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
+    if (!bytes?.length) throw new OperationError("missing-media", `Missing image data: ${asset.id}`);
     put(checkedAssetPath(asset.id), bytes, 0);
   }
   const count = Object.keys(files).length;
   if (count > MAX_ARCHIVE_FILES)
-    throw new Error(
+    throw new OperationError(
+      "limit-exceeded",
       `Cannot save this document (${count} files). It exceeds the limit of ${MAX_ARCHIVE_FILES} files for reopening. Remove images.`,
     );
   checkDocumentSize(
@@ -102,7 +105,7 @@ export function loadDocument(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMENT_B
 
 function loadArchive(data: Uint8Array, maxBytes: number): Record<string, Uint8Array> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || data.length > maxBytes)
-    throw new Error("The document file exceeds the size limit.");
+    throw new OperationError("limit-exceeded", "The document file exceeds the size limit.");
   const archive = new DocumentArchive(data, maxBytes);
   const parts: Record<string, Uint8Array> = Object.create(null);
   for (const name of archive.names()) parts[name] = archive.read(name);
@@ -114,21 +117,24 @@ function readJson(bytes: Uint8Array, part: string): unknown {
   try {
     return JSON.parse(strFromU8(bytes));
   } catch (error) {
-    throw new Error(`Invalid document: ${part} is not valid JSON. ${error instanceof Error ? error.message : String(error)}`);
+    throw new OperationError(
+      "invalid-document",
+      `Invalid document: ${part} is not valid JSON. ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
 function readDocument(parts: Record<string, Uint8Array>): DocumentData {
   const manifest = parts["document.json"];
-  if (!manifest) throw new Error("Missing document JSON.");
+  if (!manifest) throw new OperationError("missing-part", "Missing document JSON.");
   const input = readJson(manifest, "document.json") as { format?: unknown; version?: unknown; deck?: unknown } | null;
-  if (input?.format !== "ptica" || input.version !== 1) throw new Error("Unsupported document file format.");
+  if (input?.format !== "ptica" || input.version !== 1) throw new OperationError("unsupported-format", "Unsupported document file format.");
   const diagnostics: Diagnostic[] = [];
   const deck = migrateDeck(input.deck, validateDeck, (warning) => diagnostics.push(warning)) as Deck;
   const images: Record<string, Uint8Array> = Object.create(null);
   for (const asset of deck.assets) {
     const bytes = parts[`assets/${asset.id}`];
-    if (!bytes?.length) throw new Error(`Missing image data: ${asset.id}`);
+    if (!bytes?.length) throw new OperationError("missing-media", `Missing image data: ${asset.id}`);
     images[asset.id] = bytes;
   }
   return diagnostics.length ? { deck, images, diagnostics } : { deck, images };
@@ -155,10 +161,11 @@ export function saveTemplateSet(
 export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMENT_BYTES): TemplateSetData {
   const parts = loadArchive(data, maxBytes);
   const metadata = parts["template-set.json"];
-  if (!metadata) throw new Error("Missing template set information. Select a document containing a template set.");
+  if (!metadata) throw new OperationError("missing-part", "Missing template set information. Select a document containing a template set.");
   const { deck, images, diagnostics } = readDocument(parts);
   const raw = readJson(metadata, "template-set.json");
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw) throw new Error("Invalid template set information.");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || "deck" in raw)
+    throw new OperationError("invalid-template-set", "Invalid template set information.");
   const template = { ...raw, deck };
   assertTemplateSet(template);
   return { template: { ...template, deck }, images, ...(diagnostics && { diagnostics }) };
@@ -167,7 +174,7 @@ export function loadTemplateSet(data: Uint8Array, maxBytes = DEFAULT_MAX_DOCUMEN
 /** 再利用用のスライドと、そのスライドで使う画像だけを保存する。 */
 export function saveSlideTemplate(deck: Deck, slideId: string, images: Readonly<Record<string, Uint8Array>>): Uint8Array {
   const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new Error("No slide to save.");
+  if (!slide) throw new OperationError("not-found", "No slide to save.");
   const ids = new Set<string>();
   for (const surface of [slide, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
     for (const id of surfaceAssetIds(surface)) ids.add(id);

@@ -196,7 +196,7 @@ Write the bundle as a constant with `satisfies` instead of a type annotation. Th
 |---|---|
 | `import.readers` | Read a PPTX graphic frame into your element. See `barChartReader` in [the bar chart](../packages/extension-bar-chart/src/pptx.ts). |
 | `export.writers` | Write your element as a PPTX graphic frame, such as a native chart. |
-| `exporters` | Export the document to another format. The KPI card exports its cards to JSON. |
+| `exporters` | Export the document to another format. The KPI card exports its cards to JSON. An error that `export` throws without a code reaches the host with the code `extension-export`. |
 | `drawing` | Resolve stored values to the values that rendering uses. Only `officeExtension` uses it. |
 
 ## Choose how the element goes into a PPTX
@@ -255,7 +255,7 @@ The renderer places the returned node in the element's frame. When it draws the 
 A renderer can also set these members:
 
 - `textSlotRects` gives the frames of named text slots that people edit on the canvas. See [the text card](../packages/example-text-card/src/renderer.ts).
-- `static` draws an image for the PPTX export. See [the Vega-Lite chart](../packages/extension-vega-lite/src/renderer.ts).
+- `static` draws an image for the PPTX export. See [the Vega-Lite chart](../packages/extension-vega-lite/src/renderer.ts). An error that `static.render` throws without a code fails the export with the code `render-failed`.
 - `interactive: true` lets the canvas enter a mode in which the node gets pointer events and keys, for an element that people operate inside its frame.
 
 Add the renderer to the bundle of `./renderer`:

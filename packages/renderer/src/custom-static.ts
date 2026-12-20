@@ -7,6 +7,7 @@ import {
   type ImageAsset,
   type ImageElement,
   locateElement,
+  OperationError,
   type Slide,
   type SlideElement,
   slideTheme,
@@ -125,22 +126,30 @@ async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document
     errors: unknown[] = [];
   // Pass the theme of the slide of the element, the colors and fonts of its master, as the page does. An element on no slide
   // draws with the theme of the deck, which the cache key covers.
-  const image = await renderer.render(structuredClone(element), {
-    document: doc,
-    deck,
-    theme: slide ? slideTheme(deck, slide) : deck.theme,
-    scale: 1 / EMU_PER_PX,
-    viewId: `static-${element.id}`,
-    interactive: false,
-    reportError: (error) => {
-      errors.push(error);
-    },
-    reportWarning: (message) => {
-      warnings.push(message);
-    },
-    pixelRatio: 2,
-  });
-  if (errors.length) throw new Error(`Cannot render the static image of ${element.id}: ${errors.map(String).join(" / ")}`);
+  let image: Awaited<ReturnType<typeof renderer.render>>;
+  try {
+    image = await renderer.render(structuredClone(element), {
+      document: doc,
+      deck,
+      theme: slide ? slideTheme(deck, slide) : deck.theme,
+      scale: 1 / EMU_PER_PX,
+      viewId: `static-${element.id}`,
+      interactive: false,
+      reportError: (error) => {
+        errors.push(error);
+      },
+      reportWarning: (message) => {
+        warnings.push(message);
+      },
+      pixelRatio: 2,
+    });
+  } catch (error) {
+    // An error that names no code, such as one from a library the renderer uses, gets one, as in Editor.command.
+    if (error instanceof OperationError) throw error;
+    throw new OperationError("render-failed", error instanceof Error ? error.message : String(error));
+  }
+  if (errors.length)
+    throw new OperationError("render-failed", `Cannot render the static image of ${element.id}: ${errors.map(String).join(" / ")}`);
   if (
     !Number.isInteger(image.pixelWidth) ||
     !Number.isInteger(image.pixelHeight) ||
@@ -149,13 +158,13 @@ async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document
     image.pixelWidth > 8192 ||
     image.pixelHeight > 8192
   )
-    throw new Error(`Invalid static image dimensions: ${element.id}`);
+    throw new OperationError("invalid-size", `Invalid static image dimensions: ${element.id}`);
   const signature = [137, 80, 78, 71, 13, 10, 26, 10];
   if (image.data.length < 24 || signature.some((v, i) => image.data[i] !== v))
-    throw new Error(`The static image must be a PNG: ${element.id}`);
+    throw new OperationError("render-failed", `The static image must be a PNG: ${element.id}`);
   const header = new DataView(image.data.buffer, image.data.byteOffset, image.data.byteLength);
   if (header.getUint32(16) !== image.pixelWidth || header.getUint32(20) !== image.pixelHeight)
-    throw new Error(`The PNG dimensions do not match: ${element.id}`);
+    throw new OperationError("render-failed", `The PNG dimensions do not match: ${element.id}`);
   return { image, warnings };
 }
 
@@ -227,12 +236,13 @@ async function prepare(
   for (const element of customElements(next)) {
     if (ids && !ids.has(element.id)) continue;
     const renderer = options.customRenderers?.get(element.extension);
-    if (renderer?.version !== element.dataVersion) throw new Error(`No renderer for the custom element: ${element.id}`);
+    if (renderer?.version !== element.dataVersion)
+      throw new OperationError("missing-renderer", `No renderer for the custom element: ${element.id}`);
     if (renderer.static) jobs.push(plan(element, renderer.static, next));
   }
   const doc = options.document ?? globalThis.document;
   if (jobs.length) {
-    if (!doc) throw new Error("Drawing a static image requires a browser Document.");
+    if (!doc) throw new OperationError("render-failed", "Drawing a static image requires a browser Document.");
     await doc.fonts.ready;
   }
   const shared = jobs.length ? structuredClone(next) : next;
@@ -275,6 +285,6 @@ async function prepare(
       surface.elements = swap(surface.elements);
   }
   const errors = (options.validateDocument ?? validateDeck)(next).filter((diagnostic) => diagnostic.severity === "error");
-  if (errors.length) throw new Error(errors.map((error) => error.message).join(" / "));
+  if (errors.length) throw new OperationError("invalid-document", errors.map((error) => error.message).join(" / "));
   return { deck: next, images: bytes, diagnostics };
 }

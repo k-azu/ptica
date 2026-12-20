@@ -1,5 +1,6 @@
 // Documents damaged by another program or a broken transfer: loading either gives a document that an Editor opens and
-// that saves again, or fails with an Error that says why. It never fails with a TypeError of the loader itself.
+// that saves again, or fails with an OperationError whose code and message say why. It never fails with a TypeError of the
+// loader itself.
 import {
   createEmptyDeck,
   createFrame,
@@ -45,10 +46,22 @@ const manifest = JSON.parse(strFromU8(parts["document.json"]!)) as { deck: unkno
 /** An archive whose document.json holds this text. */
 const withManifest = (text: string) => zipSync({ ...parts, "document.json": strToU8(text) }, { level: 0 });
 
+/** The codes of the reasons that loading refuses a file for. */
+const REFUSALS = [
+  "invalid-archive",
+  "invalid-encoding",
+  "invalid-part-path",
+  "limit-exceeded",
+  "missing-part",
+  "missing-media",
+  "unsupported-format",
+  "invalid-document",
+  "unsupported-schema-version",
+];
+
 /**
- * Load the bytes and check the outcome. A refusal is an Error whose message matches `refusal`: a plain Error from the
- * archive's checks, or an OperationError with the code of the reason from reading the document. Returns the document when
- * it loaded.
+ * Load the bytes and check the outcome. A refusal is an OperationError with the code of its reason and a message that
+ * matches `refusal`. Returns the document when it loaded.
  */
 function check(bytes: Uint8Array, refusal: RegExp): DocumentData | undefined {
   let loaded: DocumentData | undefined;
@@ -59,9 +72,8 @@ function check(bytes: Uint8Array, refusal: RegExp): DocumentData | undefined {
     failure = error;
   }
   if (!loaded) {
-    expect(failure).toBeInstanceOf(Error);
-    if (failure instanceof OperationError) expect(["invalid-document", "unsupported-schema-version"]).toContain(failure.code);
-    else expect((failure as Error).constructor).toBe(Error);
+    expect(failure).toBeInstanceOf(OperationError);
+    expect(REFUSALS).toContain((failure as OperationError).code);
     expect((failure as Error).message).toMatch(refusal);
     return undefined;
   }

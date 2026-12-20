@@ -5,6 +5,7 @@ import {
   type ImageAsset,
   type JsonValue,
   type Line,
+  OperationError,
   type Placeholder,
   resolveColor,
   sameJson,
@@ -221,13 +222,15 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
     clear,
     async captureCustomData(elementId) {
       const entry = customInstances.get(elementId);
-      if (disposed || !entry?.instance.captureData) throw new Error("The view state of this element cannot be saved.");
+      if (disposed || !entry?.instance.captureData)
+        throw new OperationError("unsupported-view-state", "The view state of this element cannot be saved.");
       const data = await entry.instance.captureData();
-      if (disposed || customInstances.get(elementId) !== entry) throw new Error("The view changed while its state was being captured.");
+      if (disposed || customInstances.get(elementId) !== entry)
+        throw new OperationError("view-changed", "The view changed while its state was being captured.");
       return structuredClone(data);
     },
     update(deck, slide) {
-      if (disposed) throw new Error("A disposed slide view cannot be updated.");
+      if (disposed) throw new OperationError("view-disposed", "A disposed slide view cannot be updated.");
       const refreshCustom = previousDeck !== deck;
       const theme = slideTheme(deck, slide);
       const width = options.width ?? deck.slideSize.cx / EMU_PER_PX;
@@ -470,7 +473,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
       let old = ctx.customInstances.get(el.id);
       try {
         if (!definition || definition.version !== el.dataVersion)
-          throw new Error(`No renderer is registered for this version: ${el.extension}@${el.dataVersion}`);
+          throw new OperationError("missing-renderer", `No renderer is registered for this version: ${el.extension}@${el.dataVersion}`);
         const interactive =
           typeof ctx.options.customInteractive === "function"
             ? ctx.options.customInteractive(el.id)
@@ -504,7 +507,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
         for (const [name, body] of Object.entries(el.textSlots ?? {})) {
           const rect = slots[name];
           if (!rect || ![rect.x, rect.y, rect.cx, rect.cy].every(Number.isSafeInteger) || rect.cx < 0 || rect.cy < 0)
-            throw new Error(`The named text slot frame is missing or invalid: ${name}`);
+            throw new OperationError("extension-data", `The named text slot frame is missing or invalid: ${name}`);
           const text = renderTextBody(body, ctx, units.px(rect.cx), units.px(rect.cy));
           text.dataset.textSlot = name;
           Object.assign(text.style, {

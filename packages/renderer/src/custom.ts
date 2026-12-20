@@ -1,4 +1,4 @@
-import type { CustomElement, Deck, JsonValue, Rect } from "@ptica/core/app-api";
+import { type CustomElement, type Deck, type JsonValue, OperationError, type Rect } from "@ptica/core/app-api";
 
 export interface CustomRenderContext {
   document: Document;
@@ -49,7 +49,7 @@ export class CustomRendererRegistry {
   readonly #definitions = new Map<string, CustomRenderer>();
   constructor(definitions: readonly CustomRenderer[]) {
     for (const definition of definitions) {
-      if (this.#definitions.has(definition.id)) throw new Error(`Duplicate renderer: ${definition.id}`);
+      if (this.#definitions.has(definition.id)) throw new OperationError("duplicate-id", `Duplicate renderer: ${definition.id}`);
       this.#definitions.set(
         definition.id,
         Object.freeze({ ...definition, ...(definition.static ? { static: Object.freeze({ ...definition.static }) } : {}) }),

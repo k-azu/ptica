@@ -1,4 +1,4 @@
-import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, validateDeck } from "@ptica/core";
+import { type Deck, type Diagnostic, Editor, type EditorOptions as EditorSettings, OperationError, validateDeck } from "@ptica/core";
 import { customElements, type EditorDrawing, type EditorOptions, ExtensionRegistry } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type DocumentData, loadDocument as loadArchive, type SaveDocumentOptions, saveDocument as saveArchive } from "@ptica/document";
@@ -117,7 +117,8 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
 // Only View is inferred, from the drawings of the extensions, so that each extension is checked as a SlideExtension and
 // a misspelled key is an error. Without drawings View is the stored form.
 export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: SlideExtension<View>[]): SlideSdk<View> {
-  if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length) throw new Error("Duplicate SDK extension IDs.");
+  if (new Set(plugins.map((plugin) => plugin.id)).size !== plugins.length)
+    throw new OperationError("duplicate-id", "Duplicate SDK extension IDs.");
   const models = ExtensionRegistry.combine(...plugins.flatMap((p) => (p.model ? [p.model] : [])));
   const drawings = plugins.flatMap((p) => (p.drawing ? [p.drawing] : []));
   const resolve = (deck: DrawingDeck) => drawings.reduce((d, adapter) => adapter.resolve(d), deck);
@@ -148,7 +149,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       }
     : undefined;
   const single = <T>(values: T[], name: string): T | undefined => {
-    if (values.length > 1) throw new Error(`Only one ${name} can be registered.`);
+    if (values.length > 1) throw new OperationError("extension-conflict", `Only one ${name} can be registered.`);
     return values[0];
   };
   const diagram = single(
@@ -177,7 +178,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
   const extensionChecks = (document: DrawingDeck) => [...models.diagnostics(document as Deck), ...validateView(resolve(document))];
   const requireValid = (diagnostics: Diagnostic[]) => {
     const error = diagnostics.find((d) => d.severity === "error");
-    if (error) throw new Error(error.message);
+    if (error) throw new OperationError("invalid-document", error.message);
   };
   function editorOptions(options: EditorSettings = {}): EditorOptions {
     return { ...options, extensions: models, ...(drawing && { drawing }) };
@@ -244,7 +245,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
           resolveAsset: (asset) => {
             const bytes =
               (Object.hasOwn(prepared.images, asset.id) ? prepared.images[asset.id] : undefined) ?? options.resolveAsset?.(asset);
-            if (!bytes) throw new Error(`Image data is missing: ${asset.id}`);
+            if (!bytes) throw new OperationError("missing-media", `Image data is missing: ${asset.id}`);
             return bytes;
           },
         },

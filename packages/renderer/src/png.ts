@@ -1,3 +1,5 @@
+import { OperationError } from "@ptica/core/app-api";
+
 // Workerのコードは外部の変数を参照せず、転送された画素だけを扱う。
 const workerSource = `onmessage = async ({ data: bitmap }) => {
   try {
@@ -54,7 +56,7 @@ export async function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array> 
     }
   }
   const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("Cannot export the PNG."))), "image/png"),
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new OperationError("render-failed", "Cannot export the PNG."))), "image/png"),
   );
   return new Uint8Array(await blob.arrayBuffer());
 }

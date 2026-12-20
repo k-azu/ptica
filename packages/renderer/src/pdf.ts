@@ -1,4 +1,4 @@
-import { type Deck, EMU_PER_POINT } from "@ptica/core/app-api";
+import { type Deck, EMU_PER_POINT, OperationError } from "@ptica/core/app-api";
 import { prepareStaticRender, renderPreparedSlideCanvas } from "./export.ts";
 import { collectPdfContent } from "./pdf-text.ts";
 import { type PdfPage, writePdf } from "./pdf-writer.ts";
@@ -8,7 +8,7 @@ import type { RenderOptions } from "./render.ts";
 export async function exportPdf(deck: Deck, options: RenderOptions & { includeHidden?: boolean } = {}): Promise<Uint8Array> {
   // 発表で飛ばすスライドは、配布用のPDFにも既定で含めない。
   const slideIds = deck.slides.filter((slide) => options.includeHidden || !slide.hidden).map((slide) => slide.id);
-  if (!slideIds.length) throw new Error("No slides to export to PDF.");
+  if (!slideIds.length) throw new OperationError("not-found", "No slides to export to PDF.");
   // セクション・ページ番号・独自要素の参照解決には元の文書全体を使う。
   const prepared = await prepareStaticRender(deck, options, slideIds);
   deck = prepared.deck;
