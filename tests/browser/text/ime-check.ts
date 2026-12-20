@@ -87,6 +87,7 @@ test("ime-check", async ({ context, browser }) => {
         if (Math.abs(dx) > 0.1) throw new Error(`編集開始で句点が動きました: ${dx}px`);
         await cdp.send("Input.imeSetComposition", { text: "にゅうりょく", selectionStart: 6, selectionEnd: 6 });
         await cdp.send("Input.insertText", { text: "入力" });
+        // Gives the page a moment to handle the committed text before the check reads it.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page), `${before}入力`, "中央揃えでのIME確定後");
         expectEqual(await selection(page), { anchor: 5, focus: 5 }, "確定後のカーソル");
@@ -100,6 +101,7 @@ test("ime-check", async ({ context, browser }) => {
           await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
         expectEqual(await titleText(page), before, "変換中の文書");
         await cdp.send("Input.insertText", { text: "漢字" });
+        // Gives the page a moment to handle the committed text before the check reads it.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page), `${before}漢字`, "確定後の文書");
         expectEqual(await selection(page), { anchor: before.length + 2, focus: before.length + 2 }, "確定後のカーソル");
@@ -113,6 +115,7 @@ test("ime-check", async ({ context, browser }) => {
         await cdp.send("Input.insertText", { text: "日本" });
         await cdp.send("Input.imeSetComposition", { text: "ご", selectionStart: 1, selectionEnd: 1 });
         await cdp.send("Input.insertText", { text: "語" });
+        // Gives the page a moment to handle the committed text before the check reads it.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page), `${before}日本語`, "文書");
       },
@@ -124,6 +127,7 @@ test("ime-check", async ({ context, browser }) => {
         const version = await page.evaluate(() => (window as unknown as { editor: { version: number } }).editor.version);
         await cdp.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
         await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+        // The check is that the document does not change, which a wait on a state cannot show.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page), before, "文書");
         expectEqual(await page.evaluate(() => (window as unknown as { editor: { version: number } }).editor.version), version, "版");
@@ -136,6 +140,7 @@ test("ime-check", async ({ context, browser }) => {
         await page.evaluate((n) => window.playground.canvas.text.setSelection(0, n), 6);
         await cdp.send("Input.imeSetComposition", { text: "かえた", selectionStart: 3, selectionEnd: 3 });
         await cdp.send("Input.insertText", { text: "変えた" });
+        // Gives the page a moment to handle the committed text before the check reads it.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page), `変えた${before.slice(6)}`, "文書");
       },
@@ -154,6 +159,7 @@ test("ime-check", async ({ context, browser }) => {
         });
         expectEqual(where, { inHang: false, letterSpacing: "normal" }, "変換中の文字の場所");
         await cdp.send("Input.insertText", { text: "入力" });
+        // Gives the page a moment to handle the committed text before the check reads it.
         await page.waitForTimeout(50);
         expectEqual(await titleText(page, "body"), `${before.slice(0, pos)}入力${before.slice(pos)}`, "確定後の文書");
       },

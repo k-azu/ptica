@@ -289,6 +289,7 @@ test("ui-check", async ({ context }) => {
     await slidePanel.waitFor({ state: "hidden" });
     const inspectorToggle = page.getByRole("button", { name: "プロパティの表示切替", exact: true });
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "true") await inspectorToggle.click();
+    // The check is that nothing overflows after the layout changes, which a wait on a state cannot show.
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `横にはみ出さない: ${width}`);
     for (const selector of [".pg-header-actions", ".pg-toolbar", ".pg-dock > select", ".pg-canvas"]) {
@@ -321,6 +322,7 @@ test("ui-check", async ({ context }) => {
   await hoverSlideSidebar(page, marker);
   await slidesToggle.click();
   await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  // Lets the editor refit the canvas to the wider window, which it does from a ResizeObserver, before the slide is captured.
   await page.waitForTimeout(200);
   const slideImage = async () => {
     const box = (await page.locator(".pg-canvas .cx-slide").boundingBox())!;
@@ -341,6 +343,7 @@ test("ui-check", async ({ context }) => {
     }))
       document.body.style.setProperty(`--vscode-${key}`, value);
   });
+  // The check is that the slide draws the same after the theme change, which a wait on a state cannot show.
   await page.waitForTimeout(300);
   await page.screenshot({ path: "out/ui-dark.png" });
   assert.deepEqual(await slideImage(), lightSlide, "テーマを変えてもスライドは同じ描画");
