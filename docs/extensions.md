@@ -364,7 +364,7 @@ A host passes one bundle of each extension to the function of its layer. A serve
 ```ts
 // host.ts
 import { createDocumentEditor, SlideCanvas } from "@ptica/canvas";
-import { createEmptyDeck, createFrame, createSlide, type Deck, Editor } from "@ptica/core";
+import { createEmptyDeck, createFrame, createSlide, type Deck } from "@ptica/core";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import type { SlideView } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
@@ -412,8 +412,7 @@ export function mountCanvas(root: HTMLElement, deck: Deck): SlideCanvas {
   const sdk = createEditorSdk(progressEditorExtension);
   const editor = createDocumentEditor(deck, {
     document: root.ownerDocument,
-    extensions: sdk.extensions,
-    createEditor: (document, options) => new Editor(document, sdk.editorOptions(options)),
+    createEditor: (document, options) => sdk.createEditor(document, options),
   });
   return new SlideCanvas(root, { ...sdk.canvasOptions(), editor });
 }
