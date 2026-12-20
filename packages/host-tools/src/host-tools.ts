@@ -5,7 +5,14 @@
 // uses no API of VS Code, of Node.js or of the DOM.
 import type { Editor } from "@ptica/core";
 import type { Deck, Operation, Proposal, SlideIssue } from "@ptica/core/app-api";
-import { DeckToolError, type DeckTools, type LayoutCommand, type ToolOutcome, withEditSuggestions } from "@ptica/llm-tools";
+import {
+  DeckToolError,
+  type DeckTools,
+  type LayoutCommand,
+  proposalMetadata,
+  type ToolOutcome,
+  withEditSuggestions,
+} from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
 import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
 import { type ImageProposalInput, imageProposalRect, ProposeImageInput } from "./image-proposal.ts";
@@ -287,24 +294,24 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
   for (const slideId of ids) {
     const view = viewDeck(deck, [deck.slides.find((s) => s.id === slideId)!]);
     // The rendering comes with the check results of the same version, so that one call shows a broken look that passes the check, and the reverse.
-    const inspected = await host.inspect(view, slideId, version);
+    // The host repeats the version, which the result states once.
+    const { version: _, ...inspected } = await host.inspect(view, slideId, version);
     const issues = withEditSuggestions(deck, slideId, inspected.issues);
-    results.push(
-      name === "inspect_slide"
-        ? { slideId, version, ...inspected, issues }
-        : { slideId, version, ...(await host.render(view, slideId, version, params.width ?? 1280)), issues },
-    );
+    if (name === "inspect_slide") results.push({ slideId, ...inspected, issues });
+    else {
+      const { mimeType, data } = await host.render(view, slideId, version, params.width ?? 1280);
+      results.push({ slideId, mimeType, data, issues });
+    }
   }
+  // The result starts with the version that it shows, the current version when the document moved on, and the state of
+  // the proposal, in the order of read_deck.
   const latest = editor.version;
-  const meta = {
+  const head = {
     version,
-    ...(proposalId ? { proposalId } : {}),
-    ...(target?.status === "accepted" ? { status: "accepted", nextBaseVersion: editor.version } : {}),
-    ...(proposalId !== params.proposalId ? { followedFrom: params.proposalId } : {}),
     ...(latest !== version ? { latestVersion: latest } : {}),
+    ...(target === undefined ? {} : proposalMetadata(target, latest)),
   };
-  if (params.single) return { ...results[0], ...meta };
-  return { ...meta, slides: results.map(({ version: _, ...rest }) => rest) };
+  return params.single ? { ...head, ...results[0] } : { ...head, slides: results };
 }
 
 /** The input of render_slide and inspect_slide. slideId asks for one slide (the original form of result); slideIds, or neither, for several. */

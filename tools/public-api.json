@@ -442,6 +442,7 @@
     "LayoutResolver",
     "PendingProposal",
     "ProposalAcceptance",
+    "ProposalMetadata",
     "ProposalSession",
     "ProposalSessionEvent",
     "ProposalSessionOptions",
@@ -465,6 +466,7 @@
     "fitText",
     "outline",
     "proposalDisplay",
+    "proposalMetadata",
     "toolDefinitions",
     "withEditSuggestions"
   ],

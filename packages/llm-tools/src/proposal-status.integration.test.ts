@@ -121,7 +121,10 @@ it("records the version and document of the accept itself when a listener edits 
   expect(notes(editor, 1)).toBe("later");
   expect(tools.proposalStatus(id)).toEqual({ status: "accepted", version: 1 });
   const read = JSON.parse(tools.execute("read_deck", { proposalId: id, slideId: "B", includeModel: true }).content);
-  expect(read).toMatchObject({ status: "accepted", acceptedVersion: 1, version: 2, nextBaseVersion: 2 });
+  // The read starts with the version and the state of the proposal, as inspect_slide and render_slide do.
+  expect(Object.entries(read).slice(0, 5)).toEqual(
+    Object.entries({ version: 2, proposalId: id, status: "accepted", acceptedVersion: 1, nextBaseVersion: 2 }),
+  );
   expect(read.slide.notes).toBe("");
   // The version of the accept stays available as the base of the next proposal.
   expect(proposeNotes(tools, 1, "next")).toBeDefined();

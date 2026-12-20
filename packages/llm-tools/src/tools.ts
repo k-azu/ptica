@@ -100,6 +100,7 @@ import {
   type ProposalStatus,
   ProposalStore,
   type ProposalTarget,
+  proposalMetadata,
 } from "./proposal-store.ts";
 import { pt, readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
@@ -290,18 +291,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     const target = requested === undefined ? undefined : store.target(requested, prepared);
     if (target instanceof DeckToolError) return target;
     const deck = target?.deck ?? editor.deck;
-    const metadata = {
-      ...(target === undefined
-        ? {}
-        : {
-            proposalId: target.proposalId,
-            status: target.status,
-            ...(target.followedFrom ? { followedFrom: target.followedFrom } : {}),
-            // 承認済みなら、続きの提案に使う版を示す（承認で版が進んでいる）。
-            ...(target.status === "accepted" ? { acceptedVersion: target.version, nextBaseVersion: editor.version } : {}),
-          }),
-      ...(includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {}),
-    };
+    // Each result starts with the current version and, when it shows a proposal, the state of the proposal.
+    const head = { version: editor.version, ...(target === undefined ? {} : proposalMetadata(target, editor.version)) };
+    const designs = includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {};
     if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
       // 指定した要素だけを、スライドごとにまとめて返す。表のセル・独自要素の値は省略しない。
@@ -327,9 +319,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       const view = readPoints(deck, surfaces, includeDesigns, { fullData: true });
       const parents = found.filter(({ at }) => at!.parentId).map(({ id, at }) => ({ elementId: id, parentId: at!.parentId }));
       return {
-        version: editor.version,
+        ...head,
         themes: [...themes.values()],
-        ...metadata,
+        ...designs,
         ...(parents.length ? { parents } : {}),
         ...(includeModel ? { elements: found.map(({ at }) => at!.element) } : {}),
         ...(includeModel && !includePt
@@ -344,12 +336,12 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
       return {
-        version: editor.version,
+        ...head,
         slideId: slide.id,
         ...(includeModel ? { element: found.element } : {}),
         parentId: found.parentId,
         theme: slideThemeSummary(deck, slide, !!includePalette),
-        ...metadata,
+        ...designs,
         ...(includeModel && !includePt ? {} : { pt: view }),
       };
     }
@@ -367,13 +359,16 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           : {};
       const issues = fontIssues(deck);
       // 要素の一覧とptを両方求められたら、要素はptだけに返し、slidesは目次にする（同じ要素を2回返さない）。
-      return {
-        ...(includeElements && !includePt
+      const { version: _, ...summary } =
+        includeElements && !includePt
           ? outline(deck, editor.version, { palette: !!includePalette, extensions: editor.extensions })
-          : overview(deck, editor.version, !!includePalette)),
+          : overview(deck, editor.version, !!includePalette);
+      return {
+        ...head,
+        ...summary,
         ...(includeFonts ? { fontCatalog: fontCatalog() } : {}),
         ...(issues.length ? { fontIssues: issues } : {}),
-        ...metadata,
+        ...designs,
         ...pending,
         ...(includePt ? { pt: readPoints(deck, deck.slides, includeDesigns, { cells: false }) } : {}),
       };
@@ -383,11 +378,11 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
     // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
     return {
-      version: editor.version,
+      ...head,
       ...(includeModel ? { slide } : { slideId: slide.id }),
       // 要素の色はテーマの参照のまま返すので、解決に使う配色（とincludePaletteなら濃淡の一覧）を添える。
       theme: slideThemeSummary(deck, slide, !!includePalette),
-      ...metadata,
+      ...designs,
       ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns) }),
     };
   }

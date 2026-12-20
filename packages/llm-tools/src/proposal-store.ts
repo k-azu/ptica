@@ -52,6 +52,32 @@ export interface ProposalTarget {
   followedFrom?: string;
 }
 
+/**
+ * What a result that shows a proposal says about it. read_deck, inspect_slide and render_slide put these fields right
+ * after the version, in this order, so that an agent finds the state of a proposal in the same place in each of them.
+ */
+export interface ProposalMetadata {
+  /** The proposal that the result shows, which may be the revision that replaced the requested one. */
+  proposalId: string;
+  status: "pending" | "accepted";
+  /** The requested ID, when it was followed to the revision that replaced it. */
+  followedFrom?: string;
+  /** For an accepted proposal, the version of the accept, which the result shows. */
+  acceptedVersion?: number;
+  /** For an accepted proposal, the current version, which a new proposal takes as its baseVersion. */
+  nextBaseVersion?: number;
+}
+
+/** The metadata of a proposal that a result shows, with the document at currentVersion. */
+export function proposalMetadata(target: ProposalTarget, currentVersion: number): ProposalMetadata {
+  return {
+    proposalId: target.proposalId,
+    status: target.status,
+    ...(target.followedFrom ? { followedFrom: target.followedFrom } : {}),
+    ...(target.status === "accepted" ? { acceptedVersion: target.version, nextBaseVersion: currentVersion } : {}),
+  };
+}
+
 /** How many closed proposals keep their reason. An older one is unknown. */
 const CLOSED_LIMIT = 200;
 
