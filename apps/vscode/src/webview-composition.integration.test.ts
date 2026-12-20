@@ -12,13 +12,13 @@ import {
 } from "@ptica/extension-office/model";
 import { afterAll, expect, it, vi } from "vitest";
 
-/** The intervals that run, by their delays. */
-const intervals = new Map<unknown, number | undefined>();
+/** The intervals that run. */
+const intervals = new Set<unknown>();
 const setInterval = globalThis.setInterval;
 const clearInterval = globalThis.clearInterval;
 vi.spyOn(globalThis, "setInterval").mockImplementation(((handler: () => void, delay?: number) => {
   const id = setInterval(handler, delay);
-  intervals.set(id, delay);
+  intervals.add(id);
   return id;
 }) as typeof globalThis.setInterval);
 vi.spyOn(globalThis, "clearInterval").mockImplementation((id) => {
@@ -26,7 +26,7 @@ vi.spyOn(globalThis, "clearInterval").mockImplementation((id) => {
   clearInterval(id);
 });
 afterAll(() => {
-  for (const id of intervals.keys()) clearInterval(id as ReturnType<typeof setInterval>);
+  for (const id of intervals) clearInterval(id as ReturnType<typeof setInterval>);
   vi.restoreAllMocks();
 });
 
@@ -74,7 +74,7 @@ it("runs a timer only while a document from the host waits for a composition to 
   // The drawn text ends with a zero-width space that keeps an empty line's height.
   const text = () => document.querySelector('[data-element-id="t"] .cx-text')?.textContent?.replace("\u200b", "");
   await vi.waitFor(() => expect(text()).toBe("before"));
-  expect([...intervals.values()]).not.toContain(30);
+  expect(intervals.size).toBe(0);
 
   const surface = document.querySelector<HTMLElement>(".pg-canvas")!;
   const target = document.querySelector('[data-element-id="t"]')!;
@@ -84,9 +84,9 @@ it("runs a timer only while a document from the host waits for a composition to 
   const editable = document.querySelector('[contenteditable="true"]')!;
   editable.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
   receive({ kind: "state", state: snapshot(2, "after") });
-  expect([...intervals.values()]).toContain(30);
+  expect(intervals.size).toBe(1);
 
   editable.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   await vi.waitFor(() => expect(text()).toBe("after"));
-  expect([...intervals.values()]).not.toContain(30);
+  expect(intervals.size).toBe(0);
 });
