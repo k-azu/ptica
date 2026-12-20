@@ -4,6 +4,12 @@ export * from "./frame-schema.ts";
 
 export const EMU_PER_INCH = 914400;
 export const EMU_PER_POINT = 12700;
+export const EMU_PER_CM = 360000;
+/**
+ * EMU per pixel at 96 dpi, the pixel of OOXML. PowerPoint draws a pattern fill with pixels of this size, and an image of
+ * this many pixels is this size at 100%.
+ */
+export const EMU_PER_PX = 9525;
 
 /** インチをEMUの整数に変換する。 */
 export const inches = (n: number): number => Math.round(n * EMU_PER_INCH);

@@ -25,6 +25,7 @@ import {
   type Deck,
   duplicateElements,
   duplicateSlides,
+  EMU_PER_CM,
   type FontCheckOptions,
   getTextBody,
   locateElement,
@@ -603,10 +604,10 @@ export class StandardEditor {
     spacingLabel.textContent = "グリッドの間隔";
     const spacing = this._doc.createElement("select");
     for (const [value, text] of [
-      [90000, "0.25cm"],
-      [180000, "0.5cm"],
-      [360000, "1cm"],
-      [720000, "2cm"],
+      [EMU_PER_CM / 4, "0.25cm"],
+      [EMU_PER_CM / 2, "0.5cm"],
+      [EMU_PER_CM, "1cm"],
+      [EMU_PER_CM * 2, "2cm"],
     ] as const) {
       const option = this._doc.createElement("option");
       option.value = String(value);

@@ -6,7 +6,7 @@ import { imageSource, visibleImageSize } from "./image.ts";
 import { isElementVisible } from "./page-numbering.ts";
 import { shapeTextRect } from "./preset-geometry.ts";
 import { tableCellFrame } from "./table.ts";
-import { isVerticalText, type TextExtent, type TextMeasurer } from "./text-fit.ts";
+import { FIT_TOLERANCE, isVerticalText, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 
 export interface SlideIssue {
   code: "outside-slide" | "text-overflow" | "text-line-overlap" | "image-distorted";
@@ -113,7 +113,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
         message: "Text lines overlap in this frame.",
         suggestions: [{ action: "increase-line-spacing", message: "Increase line spacing or restore standard spacing (100%)." }],
       });
-    if (extent.width <= width + 9525 && extent.height <= height + 9525) return;
+    if (extent.width <= width + FIT_TOLERANCE && extent.height <= height + FIT_TOLERANCE) return;
     const excess = { width: Math.max(0, extent.width - width), height: Math.max(0, extent.height - height) };
     // 計測の高さは上下の内側余白を含む。縦揃えの側に溢れる分が余白以内なら、文字は枠の中に描かれる。
     const { top, bottom, left, right } = body.insets;
@@ -124,8 +124,8 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
       end = vertical && fromRight ? a : b;
     const room = body.anchor === "top" ? end : body.anchor === "bottom" ? start : Math.min(start, end) * 2;
     const withinInsets = vertical
-      ? excess.height <= 9525 && excess.width <= room + 9525
-      : excess.width <= 9525 && excess.height <= room + 9525;
+      ? excess.height <= FIT_TOLERANCE && excess.width <= room + FIT_TOLERANCE
+      : excess.width <= FIT_TOLERANCE && excess.height <= room + FIT_TOLERANCE;
     // 図形の文字領域は枠より小さいことがある。枠の寸法は文字領域の超過分を加えた値を返す。
     const frame = el.type === "shape" && !cellId ? el.frame : { cx: width, cy: height };
     issues.push({

@@ -1,4 +1,4 @@
-import { EMU_PER_INCH, EMU_PER_POINT } from "@ptica/drawingml";
+import { EMU_PER_CM, EMU_PER_INCH, EMU_PER_POINT } from "@ptica/drawingml";
 import { SaxesParser } from "saxes";
 import { type ImportDiagnostics, type ImportSource, PptxImportError } from "./diagnostics.ts";
 import { xmlText } from "./encoding.ts";
@@ -27,10 +27,9 @@ export function transitionalName(uri: string): string | undefined {
   return `http://schemas.openxmlformats.org/${kind}/2006/${[name, ...rest].join("/")}`;
 }
 
-// Each factor is an exact integer: 914400 / 25.4 is 36000 in floating point too.
 const EMU_PER_UNIT: Record<string, number> = {
-  mm: EMU_PER_INCH / 25.4,
-  cm: EMU_PER_INCH / 2.54,
+  mm: EMU_PER_CM / 10,
+  cm: EMU_PER_CM,
   in: EMU_PER_INCH,
   pt: EMU_PER_POINT,
   pc: EMU_PER_POINT * 12,
