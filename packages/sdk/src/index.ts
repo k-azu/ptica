@@ -212,9 +212,13 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       return { ...result, deck: result.deck as Deck };
     },
     async exportPptx(deck, images = {}, { drawStaticImages, ...options } = {}) {
-      const errors = validateDeck(deck).filter((d) => d.severity === "error");
+      const stored = validateDeck(deck);
+      const errors = stored.filter((d) => d.severity === "error");
       if (errors.length) throw new DeckValidationError(errors);
       const view = resolve(deck);
+      // deck is the stored form of view, so writing view checks only its drawing again.
+      const validateDocument = (document: DrawingDeck) =>
+        document === view ? distinctDiagnostics([...stored, ...validateView(view)]) : checkDocument(store(document), document);
       const writers = exportProfile.writers ?? [];
       const needsImage = (el: ReturnType<typeof customElements>[number]) => {
         const model = models.definition(el.extension);
@@ -244,7 +248,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
             return bytes;
           },
         },
-        exportProfile,
+        { ...exportProfile, validateDocument },
       );
       // Preparing names the custom elements by ID, and writePptx gives positions in the prepared copy.
       const locator = new ElementLocator(deck);
