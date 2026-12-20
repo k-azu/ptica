@@ -53,9 +53,19 @@ function propertyNames(value: unknown, names = new Set<string>()): Set<string> {
   return names;
 }
 
-// Fields of results, such as the issues of inspect_slide and the errors, that SKILL.md tells agents about. No input
-// schema defines them.
-const RESULT_FIELDS = new Set(["code", "custom", "error", "replacedBy", "slides", "suggestions", "withinInsets"]);
+// Fields of results, such as the issues of inspect_slide, the errors and the state of a proposal, that SKILL.md tells
+// agents about. No input schema defines them.
+const RESULT_FIELDS = new Set([
+  "code",
+  "custom",
+  "error",
+  "nextBaseVersion",
+  "replacedBy",
+  "slides",
+  "status",
+  "suggestions",
+  "withinInsets",
+]);
 
 describe("the skill that the extension installs for agents", () => {
   const skill = readFileSync(new URL("../../../skills/ptica/SKILL.md", import.meta.url), "utf8");

@@ -498,10 +498,11 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             .map((s) => ({ slideId: s.id, masterLayoutId: s.masterLayoutId ?? null }))
         : [];
     return {
-      proposalId: pending.id,
-      ...(addedSlides.length ? { addedSlides } : {}),
       version: proposal.version,
-      status: "Awaiting user approval. The document changes when the user accepts.",
+      proposalId: pending.id,
+      status: "pending",
+      note: "The document changes when the user accepts the proposal.",
+      ...(addedSlides.length ? { addedSlides } : {}),
       changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
       ...(proposalId !== undefined ? { revisionChanges: { slides: changes.slides, elements: changes.elements } } : {}),
       ...(added.length ? { fontIssues: added } : {}),

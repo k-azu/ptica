@@ -1,6 +1,6 @@
-// The text that an agent receives from read_deck, inspect_slide and render_slide, through the conversion of the shipped
-// MCP server. The three tools state the version and the proposal in the same order, so that an agent finds them in the
-// same place.
+// The text that an agent receives from propose_edits, read_deck, inspect_slide and render_slide, through the conversion
+// of the shipped MCP server. The tools state the version and the proposal in the same order, so that an agent finds them
+// in the same place, and status is always the state of the proposal.
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace } from "@ptica/host-tools";
@@ -52,10 +52,11 @@ const text = (content: McpContent[], index = 0) => {
 };
 const edit = (id: string) => ({ type: "addTextBox", slideId: "s1", id, rect: { x: 10, y: 10, width: 200, height: 40 }, text: id });
 
-it("states the version and the proposal first, in the same order, in read_deck, inspect_slide and render_slide", async () => {
+it("states the version and the proposal first, in the same order, in propose_edits, read_deck, inspect_slide and render_slide", async () => {
   const { session, call } = setup();
   const first = text(await call("propose_edits", { baseVersion: 0, label: "First", edits: [edit("a")] }));
   const pending = { version: 0, proposalId: first.proposalId, status: "pending" };
+  expect(Object.entries(first).slice(0, 3)).toEqual(Object.entries(pending));
   for (const [name, args] of [
     ["read_deck", { slideId: "s1" }],
     ["inspect_slide", { slideId: "s1" }],
