@@ -171,6 +171,8 @@ export class SlideListPanel {
     this._thumbQueue.clear();
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     this._thumbs.clear();
+    this._sectionHeaders.clear();
+    this._collapsedSections.clear();
     this.element?.replaceChildren();
     this._host.shell.resetSlides();
   }
