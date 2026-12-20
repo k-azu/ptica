@@ -405,7 +405,20 @@
     "toolError",
     "toolErrorBody"
   ],
-  "@ptica/interaction": ["DragOptions", "DragSession", "Point", "ShapeAdjustments", "ShapeHandle", "createHandles", "tableSelectionRange"],
+  "@ptica/interaction": [
+    "Corner",
+    "CropEdge",
+    "DragOptions",
+    "DragSession",
+    "HandleId",
+    "Point",
+    "ShapeAdjustments",
+    "ShapeHandle",
+    "createHandles",
+    "formatHandle",
+    "parseHandle",
+    "tableSelectionRange"
+  ],
   "@ptica/llm-tools": [
     "AcceptResult",
     "AddDesignContent",
@@ -501,7 +514,6 @@
     "TextSelection",
     "clipboardHtmlRoot",
     "clipboardText",
-    "escapeHtml",
     "parseClipboardHtml",
     "serializeClipboardHtml"
   ],
@@ -1995,6 +2007,7 @@
     "drawnSlideElementAt",
     "drawnText",
     "drawnTextSlotAt",
+    "escapeHtml",
     "inInteractiveCustom",
     "interactiveCustomFocusTarget",
     "isAvoidedPosition",

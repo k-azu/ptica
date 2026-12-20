@@ -28,7 +28,7 @@ it.each([5, 20])("倍率に応じた8pxの吸着・クリック位置のずれ�
   // ハンドルの中央から2px外をつかんでも、その分だけ端点が飛ばない。
   const start = { x: 2000 / scale + 2, y: 2000 / scale + 2 };
   const point = { x: 1000 / scale + 2 + 7, y: 500 / scale + 2 };
-  const session = () => new DragSession({ editor, elementIds: ["c"], handle: "line:start", start, emuPerPixel: scale });
+  const session = () => new DragSession({ editor, elementIds: ["c"], handle: { kind: "line", end: "start" }, start, emuPerPixel: scale });
   const drag = session(),
     preview = drag.preview(point)!;
   const result = preview.deck.slides[0]!.elements[1] as typeof line;

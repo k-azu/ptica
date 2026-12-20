@@ -1,14 +1,22 @@
 // @vitest-environment happy-dom
+
+import { moveShapeAdjustment } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
+  createGroup,
+  createImage,
+  createLine,
+  createShape,
   createSlide,
   createTable,
   Editor,
   mergeTableCells,
+  shapeAdjustmentHandles,
   type TableElement,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
+import { formatHandle, parseHandle } from "./handle-id.ts";
 import { createHandles } from "./handles.ts";
 
 it("shows the move handle only on an empty ordinary text box, and turns and flips the handles with the frame", async () => {
@@ -62,4 +70,23 @@ it("lets cell boundaries without borders be dragged, and puts no area inside mer
   expect(Number.parseFloat(row.style.left)).toBeGreaterThanOrEqual(200);
   expect(host.querySelector('[data-table-border="column:2"]')).not.toBeNull();
   expect(host.querySelector('[data-table-border="row:1"]')).not.toBeNull();
+});
+
+it("names every handle it draws in the form that parseHandle reads", () => {
+  const frame = createFrame(0, 0, 3000, 2000);
+  const adjustments = { handles: shapeAdjustmentHandles, move: moveShapeAdjustment };
+  const hosts = [
+    createHandles(document, createShape("s", "roundRect", frame), { scale: 10, adjustments }),
+    createHandles(document, createShape("c", "bentConnector3", frame), { scale: 10, adjustments }),
+    createHandles(document, createLine("l", { x: 0, y: 0 }, { x: 3000, y: 2000 }), { scale: 10 }),
+    createHandles(document, createTable("t", frame, 2, 2), { scale: 10 }),
+    createHandles(document, createImage("i", "a", frame), { scale: 10 }),
+    createHandles(document, createImage("i", "a", frame), { scale: 10, mode: "crop" }),
+    createHandles(document, createGroup("g", [createShape("child", "rect", frame)]), { scale: 10 }),
+  ];
+  const names = hosts.flatMap((host) => [...host.querySelectorAll<HTMLElement>("[data-handle]")].map((node) => node.dataset.handle!));
+  for (const name of names) expect(formatHandle(parseHandle(name)!)).toBe(name);
+  expect(new Set(names.map((name) => parseHandle(name)!.kind))).toEqual(
+    new Set(["shape", "rotate", "adjust", "segment", "line", "table", "row", "column", "image", "pan", "crop", "group"]),
+  );
 });

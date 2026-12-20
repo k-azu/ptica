@@ -33,6 +33,7 @@ import {
 } from "@ptica/core/engine";
 import { snapConnectorAdjustment, transposeConnectorShape } from "./connector-adjustment.ts";
 import { elementParentSpace } from "./group-space.ts";
+import type { HandleId } from "./handle-id.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
 export interface Point {
@@ -43,8 +44,8 @@ export interface DragOptions {
   adjustments?: ShapeAdjustments | undefined;
   editor: Editor;
   elementIds: string[];
-  /** createHandlesのdata-handle。省略時は移動。 */
-  handle?: string;
+  /** The handle that the drag holds. Without one, the drag moves the elements. */
+  handle?: HandleId;
   /** スライド左上を原点としたpx座標。 */
   start: Point;
   emuPerPixel: number;
@@ -73,13 +74,7 @@ export class DragSession {
       (options.threshold ?? 3) < 0
     )
       throw new OperationError("invalid-drag", "Specify a target and positive coordinate scales.");
-    if (
-      options.handle !== undefined &&
-      (!/^(rotate|pan|line:(start|end)|(?:shape|table):(nw|n|ne|e|se|s|sw|w)|(?:image|group):(nw|ne|sw|se)|crop:(left|right|top|bottom)|(?:row|column|adjust|segment):\d+)$/.test(
-        options.handle,
-      ) ||
-        options.elementIds.length !== 1)
-    )
+    if (options.handle !== undefined && options.elementIds.length !== 1)
       throw new OperationError("invalid-drag", "Specify a transform handle and a single target.");
     this.#options = { ...options, elementIds: [...options.elementIds], start: { ...options.start } };
     this.#version = options.editor.version;
@@ -109,7 +104,7 @@ export class DragSession {
     const lock = !handle && constrain ? (Math.abs(x) >= Math.abs(y) ? "x" : "y") : undefined;
     if (lock === "x") y = 0;
     else if (lock === "y") x = 0;
-    const [kind, index] = handle?.split(":") ?? [];
+    const kind = handle?.kind;
     const delta =
       kind === "adjust" || kind === "segment" || kind === "line"
         ? elementParentSpace(this.#deck, el.id).vectorFromSlide({ x, y })
@@ -118,23 +113,25 @@ export class DragSession {
     let operations: Operation[];
     let guides: SnapGuide[] = [];
     let track: SnapGuide | undefined;
-    const resizing = kind === "shape" || kind === "image" || kind === "group" || kind === "table";
+    const direction: ResizeDirection | undefined =
+      handle?.kind === "shape" || handle?.kind === "image" || handle?.kind === "group" || handle?.kind === "table"
+        ? handle.direction
+        : undefined;
     const grid = this.#options.snap && snapping ? this.#options.gridSpacing : undefined;
     const centerX = this.#deck.slideSize.cx / 2,
       centerY = this.#deck.slideSize.cy / 2;
-    if (resizing && this.#options.snap && snapping) {
-      const snapped = snapResize(this.#deck, el.id, index as ResizeDirection, dx, dy, 6 * scale);
+    if (direction && this.#options.snap && snapping) {
+      const snapped = snapResize(this.#deck, el.id, direction, dx, dy, 6 * scale);
       dx = snapped.dx;
       dy = snapped.dy;
       guides = snapped.guides;
       // 回転・反転のある枠はローカルの移動量と辺の座標が対応しないので、グリッドへ寄せない。
       if (grid && !f.rot && !f.flipH && !f.flipV) {
         const free = (axis: "x" | "y") => !guides.some((g) => g.axis === axis);
-        const side = index as string;
-        if (free("x") && side.includes("e")) dx = snapToGrid(f.x + f.cx + dx, centerX, grid) - f.x - f.cx;
-        else if (free("x") && side.includes("w")) dx = snapToGrid(f.x + dx, centerX, grid) - f.x;
-        if (free("y") && side.includes("s")) dy = snapToGrid(f.y + f.cy + dy, centerY, grid) - f.y - f.cy;
-        else if (free("y") && side.includes("n")) dy = snapToGrid(f.y + dy, centerY, grid) - f.y;
+        if (free("x") && direction.includes("e")) dx = snapToGrid(f.x + f.cx + dx, centerX, grid) - f.x - f.cx;
+        else if (free("x") && direction.includes("w")) dx = snapToGrid(f.x + dx, centerX, grid) - f.x;
+        if (free("y") && direction.includes("s")) dy = snapToGrid(f.y + f.cy + dy, centerY, grid) - f.y - f.cy;
+        else if (free("y") && direction.includes("n")) dy = snapToGrid(f.y + dy, centerY, grid) - f.y;
       }
     }
     if (!handle) {
@@ -168,23 +165,24 @@ export class DragSession {
           max = Math.max(...boxes.map((b) => b[axis] + b[size]));
         track = { axis, position: Math.round((min + max) / 2) };
       }
-    } else if (kind === "line" && el.type === "shape") {
-      const endpoint = lineEndpoints(el)[index as "start" | "end"];
+    } else if (handle.kind === "line" && el.type === "shape") {
+      const endpoint = lineEndpoints(el)[handle.end];
       operations = moveLineEnd(
         this.#deck,
         el.id,
-        index as "start" | "end",
+        handle.end,
         { x: endpoint.x + delta.x, y: endpoint.y + delta.y },
         snapping ? 8 * scale : null,
       );
-    } else if (el.type === "shape" && kind === "segment") {
-      const segment = Number(index);
+    } else if (el.type === "shape" && handle.kind === "segment") {
+      const segment = handle.index;
       const a = connectorLocalPoints(el)[segment];
       if (!a) throw new OperationError("invalid-drag", "The connector segment does not exist.");
       operations = insertConnectorSegmentDetour(el, segment, { x: a.x + dx, y: a.y + dy });
-    } else if (el.type === "shape" && kind === "adjust") {
+    } else if (el.type === "shape" && handle.kind === "adjust") {
+      const index = handle.index;
       const adjustments = this.#options.adjustments;
-      const h = adjustments?.handles(el)[Number(index)];
+      const h = adjustments?.handles(el)[index];
       if (!h || !adjustments) throw new OperationError("invalid-drag", "The shape adjustment handle does not exist.");
       const axis = h.controls[0]?.axis;
       const bent = shapeGeometry(el).startsWith("bentConnector");
@@ -199,48 +197,44 @@ export class DragSession {
       const position = transpose && !el.connectorPath ? { x: h.y + dy, y: h.x + dx } : { x: h.x + dx, y: h.y + dy };
       const adjusted =
         this.#options.snap && snapping
-          ? snapConnectorAdjustment(this.#deck, shape, Number(index), position, 6 * scale, adjustments.handles(shape)[Number(index)], grid)
+          ? snapConnectorAdjustment(this.#deck, shape, index, position, 6 * scale, adjustments.handles(shape)[index], grid)
           : { point: position, guides: [] };
       guides = adjusted.guides;
       operations = [
         ...(transpose && !el.connectorPath ? [{ type: "setElementProps" as const, elementId: el.id, props: { frame: shape.frame } }] : []),
-        ...(bent && constrain
-          ? insertConnectorDetour(shape, Number(index), adjusted.point)
-          : adjustments.move(shape, Number(index), adjusted.point)),
+        ...(bent && constrain ? insertConnectorDetour(shape, index, adjusted.point) : adjustments.move(shape, index, adjusted.point)),
       ];
-    } else if (kind === "rotate") {
+    } else if (handle.kind === "rotate") {
       const cx = (f.x + f.cx / 2) / scale,
         cy = (f.y + f.cy / 2) / scale;
       const delta = (((Math.atan2(point.y - cy, point.x - cx) - Math.atan2(start.y - cy, start.x - cx)) * 180) / Math.PI) * 60000;
       operations = rotateElement(this.#deck, el.id, f.rot + delta);
-    } else if (el.type === "table" && kind === "table") {
+    } else if (el.type === "table" && handle.kind === "table") {
+      const side = handle.direction;
       const cx = Math.max(
         el.columns.map((c) => c.width).length,
-        Math.round(f.cx + (index!.includes("w") ? -dx : index!.includes("e") ? dx : 0)),
+        Math.round(f.cx + (side.includes("w") ? -dx : side.includes("e") ? dx : 0)),
       );
-      const cy = Math.max(
-        el.rows.map((r) => r.height).length,
-        Math.round(f.cy + (index!.includes("n") ? -dy : index!.includes("s") ? dy : 0)),
-      );
+      const cy = Math.max(el.rows.map((r) => r.height).length, Math.round(f.cy + (side.includes("n") ? -dy : side.includes("s") ? dy : 0)));
       operations = resizeTable(this.#deck, el.id, {
-        x: index!.includes("w") ? f.x + f.cx - cx : f.x,
-        y: index!.includes("n") ? f.y + f.cy - cy : f.y,
+        x: side.includes("w") ? f.x + f.cx - cx : f.x,
+        y: side.includes("n") ? f.y + f.cy - cy : f.y,
         cx,
         cy,
       });
-    } else if (el.type === "table" && (kind === "row" || kind === "column")) {
-      const values = kind === "row" ? el.rows.map((r) => r.height) : el.columns.map((c) => c.width);
-      const axisIndex = index !== undefined && /^\d+$/.test(index) ? Number(index) : -1;
-      const current = values[axisIndex];
+    } else if (el.type === "table" && (handle.kind === "row" || handle.kind === "column")) {
+      const axis = handle.kind;
+      const values = axis === "row" ? el.rows.map((r) => r.height) : el.columns.map((c) => c.width);
+      const current = values[handle.index];
       if (current === undefined) throw new OperationError("invalid-drag", "The table axis handle does not exist.");
-      operations = resizeTableAxis(this.#deck, el.id, kind, axisIndex, Math.max(1, Math.round(current + (kind === "row" ? dy : dx))));
-    } else if ((el.type === "shape" || el.type === "custom") && kind === "shape") operations = resizeShape(el, index!, dx, dy);
-    else if (el.type === "group" && kind === "group")
-      operations = resizeGroup(this.#deck, el.id, index as "nw" | "ne" | "sw" | "se", dx, dy);
-    else if (el.type === "image" && kind === "image") operations = resizeImage(el, index as "nw" | "ne" | "sw" | "se", dx, dy);
-    else if (el.type === "image" && kind === "pan") operations = panImageCrop(el, dx, dy);
-    else if (el.type === "image" && kind === "crop")
-      operations = cropImageEdge(el, index as keyof typeof el.crop, index === "left" || index === "right" ? dx : dy);
+      operations = resizeTableAxis(this.#deck, el.id, axis, handle.index, Math.max(1, Math.round(current + (axis === "row" ? dy : dx))));
+    } else if ((el.type === "shape" || el.type === "custom") && handle.kind === "shape")
+      operations = resizeShape(el, handle.direction, dx, dy);
+    else if (el.type === "group" && handle.kind === "group") operations = resizeGroup(this.#deck, el.id, handle.direction, dx, dy);
+    else if (el.type === "image" && handle.kind === "image") operations = resizeImage(el, handle.direction, dx, dy);
+    else if (el.type === "image" && handle.kind === "pan") operations = panImageCrop(el, dx, dy);
+    else if (el.type === "image" && handle.kind === "crop")
+      operations = cropImageEdge(el, handle.edge, handle.edge === "left" || handle.edge === "right" ? dx : dy);
     else throw new OperationError("invalid-drag", "The handle does not belong to the target.");
     operations = editor.storeDrawingOperations(operations);
     let proposal = editor.propose({
@@ -251,7 +245,7 @@ export class DragSession {
     });
     if (!proposal.preview || !proposal.operations)
       throw new OperationError("invalid-drag", proposal.errors.map((e) => e.message).join(" / "));
-    if (kind === "table" && index!.includes("n")) {
+    if (handle?.kind === "table" && handle.direction.includes("n")) {
       const resized = locateElement(proposal.preview, el.id)!.element;
       const y = f.y + f.cy - resized.frame.cy;
       if (resized.frame.y !== y)
@@ -263,9 +257,9 @@ export class DragSession {
         });
     }
     if (!proposal.preview) throw new OperationError("invalid-drag", "Cannot compute the transform result.");
-    if (resizing && guides.length) {
+    if (direction && guides.length) {
       const frame = locateElement(proposal.preview, el.id)!.element.frame;
-      const point = resizeHandlePoint(frame, index as ResizeDirection);
+      const point = resizeHandlePoint(frame, direction);
       guides = guides.filter((g) => Math.abs(point[g.axis] - g.position) <= 1);
     }
     this.#proposal = proposal;

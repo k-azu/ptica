@@ -1,6 +1,7 @@
 import type { CustomElement } from "@ptica/core/app-api";
 import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement } from "@ptica/core/drawing";
 import { connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
+import { formatHandle, type HandleId } from "./handle-id.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
 /**
@@ -28,12 +29,13 @@ export function createHandles(
     transform: `rotate(${f.rot / 60000}deg) scale(${f.flipH ? -1 : 1}, ${f.flipV ? -1 : 1})`,
     transformOrigin: "center",
   });
-  const handle = (kind: string, label: string, x: number, y: number, cursor: string, width = 12, height = 12) => {
+  /** A button over the element. With an id it is a handle that a drag holds. */
+  const handle = (id: HandleId | undefined, label: string, x: number, y: number, cursor: string, width = 12, height = 12) => {
     const node = doc.createElement("button");
     node.type = "button";
     node.setAttribute("aria-label", label);
     node.title = label;
-    node.dataset.handle = kind;
+    if (id) node.dataset.handle = formatHandle(id);
     node.dataset.elementId = element.id;
     Object.assign(node.style, {
       position: "absolute",
@@ -85,7 +87,7 @@ export function createHandles(
       ["se", "右下", 1, 1],
     ] as const) {
       handle(
-        `table:${direction}`,
+        { kind: "table", direction },
         `表の${label}を拡大縮小`,
         x * width,
         y * height,
@@ -98,7 +100,7 @@ export function createHandles(
     const path = element.connectorPath ? connectorLocalPoints(element) : undefined;
     for (const end of ["start", "end"] as const) {
       handle(
-        `line:${end}`,
+        { kind: "line", end },
         end === "start" ? "線の始点" : "線の終点",
         path ? (end === "start" ? path[0]! : path.at(-1)!).x / scale : end === "start" ? 0 : f.cx / scale,
         path ? (end === "start" ? path[0]! : path.at(-1)!).y / scale : (end === "start") === inverse ? f.cy / scale : 0,
@@ -123,14 +125,14 @@ export function createHandles(
       ["se", 1, 1],
     ] as const)
       handle(
-        `shape:${direction}`,
+        { kind: "shape", direction },
         `図形の${direction}を拡大縮小`,
         (x * f.cx) / scale,
         (y * f.cy) / scale,
         x === 0.5 ? "ns-resize" : y === 0.5 ? "ew-resize" : x === y ? "nwse-resize" : "nesw-resize",
       );
   } else if (crop) {
-    handle("pan", "切り取り内の画像を移動", f.cx / scale / 2, f.cy / scale / 2, "move", 28, 28);
+    handle({ kind: "pan" }, "切り取り内の画像を移動", f.cx / scale / 2, f.cy / scale / 2, "move", 28, 28);
     for (const [edge, x, y] of [
       ["left", 0, 0.5],
       ["right", 1, 0.5],
@@ -138,7 +140,7 @@ export function createHandles(
       ["bottom", 0.5, 1],
     ] as const)
       handle(
-        `crop:${edge}`,
+        { kind: "crop", edge },
         `画像の${{ left: "左", right: "右", top: "上", bottom: "下" }[edge]}を切り取り`,
         (x * f.cx) / scale,
         (y * f.cy) / scale,
@@ -152,7 +154,7 @@ export function createHandles(
       ["se", 1, 1],
     ] as const)
       handle(
-        `${element.type === "group" ? "group" : "image"}:${corner}`,
+        { kind: element.type === "group" ? "group" : "image", direction: corner },
         `${element.type === "group" ? "グループ" : "画像"}の${{ nw: "左上", ne: "右上", sw: "左下", se: "右下" }[corner]}を拡大縮小`,
         (x * f.cx) / scale,
         (y * f.cy) / scale,
@@ -174,7 +176,7 @@ export function createHandles(
       background: "#2b6cd4",
     });
     host.append(stem);
-    handle("rotate", "要素を回転", f.cx / scale / 2, -distance, "grab", size, size);
+    handle({ kind: "rotate" }, "要素を回転", f.cx / scale / 2, -distance, "grab", size, size);
     const node = host.lastElementChild as HTMLButtonElement;
     Object.assign(node.style, { borderRadius: "50%", display: "grid", placeItems: "center", color: "#2b6cd4" });
     const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -205,9 +207,8 @@ export function createHandles(
       element.text.paragraphs[0]!.inlines.every((i) => i.type === "text" && !i.text)
     ) {
       const size = 24 / zoom;
-      handle("move", "テキストボックスを移動", f.cx / scale / 2, f.cy / scale + Math.max(28 / zoom, 6 + 16 / zoom), "move", size, size);
+      handle(undefined, "テキストボックスを移動", f.cx / scale / 2, f.cy / scale + Math.max(28 / zoom, 6 + 16 / zoom), "move", size, size);
       const node = host.lastElementChild as HTMLButtonElement;
-      delete node.dataset.handle;
       node.dataset.elementMove = element.id;
       Object.assign(node.style, {
         borderRadius: "50%",
@@ -248,7 +249,7 @@ export function createHandles(
           b = points[segment + 1]!;
         if (a.x === b.x && a.y === b.y) continue;
         handle(
-          `segment:${segment}`,
+          { kind: "segment", index: segment },
           "ドラッグで迂回を追加・ダブルクリックで経路を初期化",
           (a.x + b.x) / (2 * scale),
           (a.y + b.y) / (2 * scale),
@@ -264,7 +265,7 @@ export function createHandles(
     for (const h of adjustments?.handles(element) ?? []) {
       if (h.kind === "vertex" && mode !== "vertices") continue;
       handle(
-        `adjust:${h.index}`,
+        { kind: "adjust", index: h.index },
         `${h.kind === "vertex" ? "頂点・制御点" : "図形の調整"} ${h.index + 1}`,
         h.x / scale,
         h.y / scale,
@@ -319,8 +320,8 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
             const border = host.ownerDocument.createElement("button");
             border.type = "button";
             border.tabIndex = -1;
-            border.dataset.handle = `${axis}:${index}`;
-            border.dataset.tableBorder = `${axis}:${index}`;
+            border.dataset.handle = formatHandle({ kind: axis, index });
+            border.dataset.tableBorder = border.dataset.handle;
             border.dataset.elementId = table.id;
             const label = `${index + 1}${vertical ? "列" : "行"}目の${vertical ? "右" : "下"}境界`;
             border.title = `${label}をドラッグして${vertical ? "列幅" : "行高"}を変更`;

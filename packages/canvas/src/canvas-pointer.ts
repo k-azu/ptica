@@ -10,7 +10,7 @@ import {
   type SlideElement,
   visualBounds,
 } from "@ptica/core/engine";
-import { createHandles, DragSession } from "@ptica/interaction";
+import { createHandles, DragSession, parseHandle } from "@ptica/interaction";
 import { drawnCellAt, drawnElementId, drawnTextSlotAt } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
@@ -162,7 +162,8 @@ export class CanvasPointer {
       this._h.exitMode("custom");
     }
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
-    if (handle && !this._h.editing?.busy) {
+    const handleId = handle ? parseHandle(handle.dataset.handle!) : undefined;
+    if (handle && handleId && !this._h.editing?.busy) {
       this._h.exitMode("text");
       const element = locateElement(this._h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
       if (
@@ -179,12 +180,12 @@ export class CanvasPointer {
           pointerId: e.pointerId,
           id: element.id,
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
-          ...(handle.dataset.handle!.startsWith("line:") ? { end: handle.dataset.handle!.split(":")[1] as "start" | "end" } : {}),
+          ...(handleId.kind === "line" ? { end: handleId.end } : {}),
           session: new DragSession({
             adjustments: this._h.options.adjustments,
             editor: this._h.editor,
             elementIds: [element.id],
-            handle: handle.dataset.handle!,
+            handle: handleId,
             snap: true,
             ...this._dragGrid(),
             start: this._point(e),
@@ -192,7 +193,7 @@ export class CanvasPointer {
           }),
         };
         this.#setGesture(drag);
-        if (handle.dataset.handle!.startsWith("table:")) this._h.select([element.id]);
+        if (handleId.kind === "table") this._h.select([element.id]);
         (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
       return;

@@ -10,14 +10,14 @@ import {
   type TableElement,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { DragSession, tableSelectionRange } from "./index.ts";
+import { DragSession, type HandleId, tableSelectionRange } from "./index.ts";
 
 function editor() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createTable("t", createFrame(100, 200, 3000, 2000), 2, 3)]));
   return new Editor(deck);
 }
-function session(e: Editor, handle?: string) {
+function session(e: Editor, handle?: HandleId) {
   return new DragSession({
     editor: e,
     elementIds: ["t"],
@@ -62,14 +62,14 @@ it("キャンセル・原点への復帰・外部編集後はドラッグを確�
 });
 it("内側の罫線を変え、上辺のリサイズでは自動拡張後も下辺を固定する", () => {
   const e = editor();
-  expect(session(e, "column:0").commit({ x: 20, y: 0 })?.ok).toBe(true);
+  expect(session(e, { kind: "column", index: 0 }).commit({ x: 20, y: 0 })?.ok).toBe(true);
   expect((e.deck.slides[0]!.elements[0] as TableElement).columns.map((c) => c.width)).toEqual([1200, 1000, 1000]);
   const growing = new Editor(e.deck, {
     deriveOperations: (deck) =>
       fitTableRows(deck, "t", Object.fromEntries((deck.slides[0]!.elements[0] as TableElement).cells.map((c) => [c.id, 1500])), "grow"),
   });
   const before = growing.deck,
-    drag = session(growing, "table:n");
+    drag = session(growing, { kind: "table", direction: "n" });
   const preview = drag.preview({ x: 0, y: 80 })!.deck;
   const frame = preview.slides[0]!.elements[0]!.frame;
   expect(frame.cy).toBe(3000);
@@ -79,11 +79,10 @@ it("内側の罫線を変え、上辺のリサイズでは自動拡張後も下�
   growing.undo();
   expect(growing.deck).toEqual(before);
 });
-it("無効な座標とハンドルを拒否し、選択範囲を結合セルの境界まで広げる", () => {
+it("rejects coordinates that are not numbers and a row that does not exist, and widens a range to merged cells", () => {
   const e = editor();
-  expect(() => session(e, "table:unknown")).toThrow();
   expect(() => session(e).preview({ x: NaN, y: 0 })).toThrow();
-  expect(() => session(e, "row:8").commit({ x: 0, y: 10 })).toThrow();
+  expect(() => session(e, { kind: "row", index: 8 }).commit({ x: 0, y: 10 })).toThrow();
   e.transact({ operations: mergeTableCells(e.deck, "t", { row: 0, column: 1, rowSpan: 2, columnSpan: 1 }) });
   const t = e.deck.slides[0]!.elements[0] as TableElement;
   expect(tableSelectionRange(t, "t.r0c0", "t.r0c2")).toEqual({ row: 0, column: 0, rowSpan: 2, columnSpan: 3 });
@@ -105,7 +104,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
         const drag = new DragSession({
           editor: e,
           elementIds: [shape.id],
-          handle: "adjust:0",
+          handle: { kind: "adjust", index: 0 },
           adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
           start: { x: 0, y: 0 },
           emuPerPixel: scale,
@@ -123,7 +122,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
         const cancel = new DragSession({
           editor: e,
           elementIds: [shape.id],
-          handle: "adjust:0",
+          handle: { kind: "adjust", index: 0 },
           adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
           start: { x: 0, y: 0 },
           emuPerPixel: scale,
@@ -169,7 +168,7 @@ it("リサイズの吸着・解除・確定・Undo/Redoと表示倍率ごとの6
     const drag = new DragSession({
       editor: e,
       elementIds: ["a"],
-      handle: "shape:e",
+      handle: { kind: "shape", direction: "e" },
       start: { x: 0, y: 0 },
       emuPerPixel: scale,
       snap: true,
@@ -206,14 +205,14 @@ it("表の外枠の吸着と自動高さが衝突したら、届かないガイ�
   ];
   const e = new Editor(deck);
   const options = { elementIds: ["t"], start: { x: 0, y: 0 }, emuPerPixel: 10, snap: true };
-  const horizontal = new DragSession({ ...options, editor: e, handle: "table:e" }).preview({ x: 97, y: 0 })!;
+  const horizontal = new DragSession({ ...options, editor: e, handle: { kind: "table", direction: "e" } }).preview({ x: 97, y: 0 })!;
   expect(horizontal.guides).toEqual([{ axis: "x", position: 5000 }]);
   expect(horizontal.deck.slides[0]!.elements[0]!.frame).toMatchObject({ x: 1000, cx: 4000 });
   const growing = new Editor(deck, {
     deriveOperations: (d) =>
       fitTableRows(d, "t", Object.fromEntries((d.slides[0]!.elements[0] as TableElement).cells.map((c) => [c.id, 1500])), "grow"),
   });
-  const drag = new DragSession({ ...options, editor: growing, handle: "table:n" });
+  const drag = new DragSession({ ...options, editor: growing, handle: { kind: "table", direction: "n" } });
   const preview = drag.preview({ x: 0, y: 47 })!;
   expect(preview.deck.slides[0]!.elements[0]!.frame).toMatchObject({ y: 0, cy: 3000 });
   expect(preview.guides).toEqual([]);
@@ -234,7 +233,7 @@ it("画像とグループの吸着で縦横比・子の寸法を保ち、確定�
     const drag = new DragSession({
       editor: e,
       elementIds: ["a"],
-      handle: `${kind}:se`,
+      handle: { kind, direction: "se" },
       start: { x: 0, y: 0 },
       emuPerPixel: 10,
       snap: true,
@@ -266,22 +265,11 @@ it("rejects out-of-range table axis handles and missing multi-selection elements
   const badRow = new DragSession({
     editor,
     elementIds: ["tbl"],
-    handle: "row:99",
+    handle: { kind: "row", index: 99 },
     start: { x: 0, y: 0 },
     emuPerPixel: 10,
   });
   expect(() => badRow.preview({ x: 0, y: 20 })).toThrow(OperationError);
-
-  expect(
-    () =>
-      new DragSession({
-        editor,
-        elementIds: ["tbl"],
-        handle: "row:",
-        start: { x: 0, y: 0 },
-        emuPerPixel: 10,
-      }),
-  ).toThrow(OperationError);
 
   const missingSelection = new DragSession({
     editor,
