@@ -1677,7 +1677,7 @@
     "undo(): void"
   ],
   "@ptica/core#Editor": [
-    "command: declaration of 297589 characters 11aeebfdd08c",
+    "command(name: string, input: unknown, deck?: Document): StoredOperation[]",
     "constructor(deck: Document, options?: EditorOptions)",
     "get deck(): Document",
     "propose(input: ProposalInput): StoredProposal"
