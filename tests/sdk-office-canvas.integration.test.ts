@@ -17,7 +17,7 @@ it("SDKの星形を同じEditorのCanvasで調整し、Undo・コピー・ネイ
   document.body.append(root);
   const canvas = new SlideCanvas(root, { editor, ...sdk.canvasOptions(), writeClipboard: async () => {} });
   const path = (host: Element) => host.querySelector('.cx-element[data-element-id="star"] path')!.getAttribute("d");
-  const sdkPath = () => path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width }));
+  const sdkPath = () => path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width }).element);
   const xml = async () => strFromU8(unzipSync((await sdk.exportPptx(editor.deck)).data)["ppt/slides/slide1.xml"]!);
   try {
     const rectangle = path(root);
@@ -139,7 +139,7 @@ it("調整ツールを追加しないCanvasでもSDKの星形を描画し、保�
   const canvas = new SlideCanvas(root, { editor });
   try {
     const path = (view: Element) => view.querySelector('.cx-element[data-element-id="shape"] path')!.getAttribute("d");
-    expect(path(root)).toEqual(path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width })));
+    expect(path(root)).toEqual(path(sdk.renderSlide(editor.deck, "s", { document, width: canvas.view.width }).element));
   } finally {
     canvas.dispose();
   }

@@ -1,5 +1,5 @@
 import type { Deck, Slide } from "@ptica/core/app-api";
-import { disposeRenderedSlide, type RenderOptions, refreshTextLayout, renderSlide } from "@ptica/renderer/adapter";
+import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
 
 export interface PresentationOptions {
   /** 発表者ビュー（現在と次のスライド・ノート・タイマー）で開く。 */
@@ -12,27 +12,23 @@ export interface PresentationOptions {
 const BASE_WIDTH = 1280;
 const CONTROLS_IDLE_MS = 3000;
 
-/** 枠に収まるよう縮小したスライドを描く。 */
-function drawScaled(box: HTMLElement, deck: Deck, slide: Slide | undefined, options: RenderOptions): void {
-  release(box);
+/** Draw the slide scaled to fit the box, and return its view. */
+function drawScaled(box: HTMLElement, deck: Deck, slide: Slide | undefined, options: RenderOptions): SlideView | undefined {
   if (!slide) {
     box.replaceChildren();
-    return;
+    return undefined;
   }
   const doc = box.ownerDocument;
   const ratio = deck.slideSize.cy / deck.slideSize.cx;
   const scale = Math.min(box.clientWidth / BASE_WIDTH, box.clientHeight / (BASE_WIDTH * ratio)) || 1;
-  const node = renderSlide(deck, slide, { ...options, document: doc, width: BASE_WIDTH, customInteractive: false });
-  Object.assign(node.style, { transform: `scale(${scale})`, transformOrigin: "0 0" });
+  const view = renderSlide(deck, slide, { ...options, document: doc, width: BASE_WIDTH, customInteractive: false });
+  Object.assign(view.element.style, { transform: `scale(${scale})`, transformOrigin: "0 0" });
   const frame = doc.createElement("div");
   Object.assign(frame.style, { width: `${BASE_WIDTH * scale}px`, height: `${BASE_WIDTH * ratio * scale}px`, overflow: "hidden" });
-  frame.append(node);
+  frame.append(view.element);
   box.replaceChildren(frame);
   refreshTextLayout(box);
-}
-
-function release(box: HTMLElement): void {
-  for (const node of box.querySelectorAll<HTMLElement>(".cx-slide")) disposeRenderedSlide(node);
+  return view;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -74,6 +70,17 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
   Object.assign(shade.style, { position: "absolute", inset: "0", background: "#000", pointerEvents: "none" });
   shade.hidden = true;
 
+  // The view on each surface, which drawing the surface again or closing releases.
+  const views = new Map<HTMLElement, SlideView>();
+  const release = (surface: HTMLElement) => {
+    views.get(surface)?.dispose();
+    views.delete(surface);
+  };
+  const show = (surface: HTMLElement, view: SlideView | undefined) => {
+    release(surface);
+    if (view) views.set(surface, view);
+  };
+
   const nextShown = () => {
     for (let i = index + 1; i < deck.slides.length; i++) if (!deck.slides[i]!.hidden) return deck.slides[i];
     return undefined;
@@ -89,7 +96,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     const box = audience.document.createElement("div");
     Object.assign(box.style, { width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center" });
     body.replaceChildren(box);
-    drawScaled(box, deck, slide, options);
+    show(body, drawScaled(box, deck, slide, options));
   };
   const draw = () => {
     release(canvas);
@@ -98,14 +105,16 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     const shown = deck.slides.filter((s) => !s.hidden);
     if (!slide) canvas.textContent = "スライドがありません";
     else if (presenter) {
-      drawScaled(canvas, deck, slide, options);
-      drawScaled(next, deck, nextShown(), options);
+      show(canvas, drawScaled(canvas, deck, slide, options));
+      show(next, drawScaled(next, deck, nextShown(), options));
       if (!nextShown()) next.textContent = "発表の終わりです";
       notes.textContent = slide.notes || "（ノートはありません）";
       notes.scrollTop = 0;
     } else {
       const width = Math.max(1, Math.min(win.innerWidth, (win.innerHeight * deck.slideSize.cx) / deck.slideSize.cy));
-      canvas.replaceChildren(renderSlide(deck, slide, { ...options, width, customInteractive: true }));
+      const view = renderSlide(deck, slide, { ...options, width, customInteractive: true });
+      canvas.replaceChildren(view.element);
+      show(canvas, view);
       refreshTextLayout(canvas);
     }
     shade.hidden = !blank;
@@ -150,14 +159,11 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
   const close = () => {
     if (closed) return;
     closed = true;
-    release(canvas);
-    release(next);
+    for (const view of views.values()) view.dispose();
+    views.clear();
     if (interval !== undefined) win.clearInterval(interval);
     win.clearTimeout(idle);
-    if (audience && !audience.closed) {
-      release(audience.document.body);
-      audience.close();
-    }
+    if (audience && !audience.closed) audience.close();
     doc.removeEventListener("fullscreenchange", onFullscreen);
     if (doc.fullscreenElement === host) void doc.exitFullscreen?.().catch(() => {});
     host.remove();

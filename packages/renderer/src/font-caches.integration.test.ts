@@ -32,7 +32,7 @@ it.each(["loadingdone", "loadingerror"])("measures the hanging punctuation again
   deck.slides.push(createSlide("s", [createTextBox("t", createFrame(0, 0, 4000000, 1000000), body)]));
   // The space after a hanging mark gives back the width the mark takes from the line.
   const hangWidth = () =>
-    renderSlide(deck, deck.slides[0]!, { document: doc }).querySelector<HTMLElement>("[data-hang]")!.style.letterSpacing;
+    renderSlide(deck, deck.slides[0]!, { document: doc }).element.querySelector<HTMLElement>("[data-hang]")!.style.letterSpacing;
   expect(hangWidth()).toBe("20px");
   font.width = 30;
   fonts.dispatchEvent(new Event(event));

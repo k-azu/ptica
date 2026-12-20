@@ -258,9 +258,6 @@ importers:
       '@ptica/extension-office':
         specifier: workspace:*
         version: link:../extension-office
-      '@ptica/ooxml':
-        specifier: workspace:*
-        version: link:../ooxml
 
   packages/drawingml:
     dependencies:

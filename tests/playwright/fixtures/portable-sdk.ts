@@ -56,7 +56,7 @@ export function start() {
     edits: [{ type: "setPlainText", elementId: "title", text: "本" }],
   });
   if (pending.isError || !tools.accept(JSON.parse(pending.content).proposalId).ok) throw new Error("編集提案を確定できません");
-  const slide = sdk.renderSlide(editor.deck, "s");
+  const slide = sdk.renderSlide(editor.deck, "s").element;
   document.body.append(slide);
   const text = slide.querySelector<HTMLElement>('[data-element-id="title"] .cx-text');
   if (text?.textContent?.replaceAll("\u200b", "") !== "本") throw new Error("確定した本文が画面にありません");
@@ -65,7 +65,7 @@ export function start() {
 
 export async function finish() {
   session.detach();
-  if (!sdk.renderSlide(editor.deck, "s").textContent?.includes("本文")) throw new Error("キーボード入力が文書に反映されていません");
+  if (!sdk.renderSlide(editor.deck, "s").element.textContent?.includes("本文")) throw new Error("キーボード入力が文書に反映されていません");
   const element = sdk.extensions.createElement(
     VEGA_LITE_ID,
     "v",

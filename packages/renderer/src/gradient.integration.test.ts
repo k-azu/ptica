@@ -57,7 +57,7 @@ it.each([
   [10800000, true, 200, 50, 0, 50],
 ])("角度%s・scaled=%sの方向を長方形上で描く", (angle, scaled, ...expected) => {
   const deck = setup({ angle, scaled });
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   const gradient = root.querySelector("linearGradient")!;
   for (const [i, key] of ["x1", "y1", "x2", "y2"].entries()) expect(Number(gradient.getAttribute(key))).toBeCloseTo(expected[i]!, 8);
   expect(gradient.getAttribute("gradientUnits")).toBe("userSpaceOnUse");
@@ -106,7 +106,7 @@ it("立体図形の面ごとの濃淡を分岐点に反映し透明度を保持�
   const deck = setup();
   const shape = deck.slides[0]!.elements[0]!;
   if (shape.type === "shape") shape.geometry = "cube";
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   const gradients = [...root.querySelectorAll("linearGradient")];
   expect(gradients.length).toBeGreaterThan(1);
   expect(new Set(gradients.map((g) => g.querySelector("stop")!.getAttribute("stop-color"))).size).toBeGreaterThan(1);
@@ -115,7 +115,7 @@ it("立体図形の面ごとの濃淡を分岐点に反映し透明度を保持�
 
 it("円形の外接円を保ち、内側の焦点だけをfillToRectで動かす", () => {
   const deck = setup({ path: { kind: "circle", focus: { left: 0, top: 0, right: 100000, bottom: 100000 } } });
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.querySelector("linearGradient")).toBeNull();
   const gradient = root.querySelector("radialGradient")!;
   expect([gradient.getAttribute("cx"), gradient.getAttribute("cy")]).toEqual(["100", "50"]);
@@ -137,7 +137,7 @@ it("柄は8×8の点を一定の大きさで敷き詰め、背景・セルでも
     background: { kind: "theme", value: "lt1" },
   };
   deck.slides.push(createSlide("s", [createShape("shape", "rect", createFrame(0, 0, 1905000, 952500), { fill: pattern })]));
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   const element = root.querySelector("pattern")!;
   expect(element.getAttribute("patternUnits")).toBe("userSpaceOnUse");
   expect(element.querySelectorAll("g > rect")).toHaveLength(32);
@@ -156,7 +156,7 @@ it("柄は8×8の点を一定の大きさで敷き詰め、背景・セルでも
 it.each(["rect", "shape"] as const)("%s型は円形に置き換えず、焦点と外周を結ぶ", (kind) => {
   const deck = setup({ path: { kind, focus: { left: 25000, top: 25000, right: 25000, bottom: 25000 } } });
   const original = structuredClone(deck);
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.querySelector("radialGradient")).toBeNull();
   const focusPoints = "50,25 150,25 150,75 50,75";
   expect(root.querySelector("pattern polygon")!.getAttribute("points")).toBe(focusPoints);
@@ -201,7 +201,7 @@ it.each(["roundRect", "ellipse", "cube"] as const)("%sの曲線・複数面も�
   const deck = setup({ path: { kind: "shape", focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } } });
   const shape = deck.slides[0]!.elements[0]!;
   if (shape.type === "shape") shape.geometry = geometry;
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.querySelector("radialGradient")).toBeNull();
   expect(root.querySelector("pattern")).not.toBeNull();
 });
@@ -210,7 +210,7 @@ it("穴のある輪郭は外接円の近似を保つ", () => {
   const deck = setup({ path: { kind: "shape", focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } } });
   const shape = deck.slides[0]!.elements[0]!;
   if (shape.type === "shape") shape.geometry = "donut";
-  expect(renderSlide(deck, deck.slides[0]!, { document: doc }).querySelector("radialGradient")).not.toBeNull();
+  expect(renderSlide(deck, deck.slides[0]!, { document: doc }).element.querySelector("radialGradient")).not.toBeNull();
 });
 
 it.each([
@@ -223,7 +223,7 @@ it.each([
   [0, 0, 0, 0],
 ])("角・線・全面の焦点%s,%s,%s,%sで未定義の座標を作らない", (left, top, right, bottom) => {
   const deck = setup({ path: { kind: "rect", focus: { left, top, right, bottom } } });
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.innerHTML).not.toMatch(/NaN|Infinity/);
   expect(root.querySelector("radialGradient")).toBeNull();
 });
@@ -235,7 +235,7 @@ it("外部・反転した焦点は値を保持し、従来の放射状の近似�
   ]) {
     const deck = setup({ path: { kind: "rect", focus } });
     const original = structuredClone(deck);
-    const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+    const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
     expect(root.querySelector("radialGradient")).not.toBeNull();
     expect(deck).toEqual(original);
   }
@@ -250,7 +250,7 @@ it.each([
   const shape = deck.slides[0]!.elements[0]!;
   if (shape.type === "shape") shape.geometry = "star5";
   const original = structuredClone(deck);
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.querySelector("pattern")).toBeNull();
   expect(root.querySelector("radialGradient")).not.toBeNull();
   expect(deck).toEqual(original);
@@ -280,7 +280,7 @@ it.each([
 ] as const)("四角形型の線・面・全面の焦点%s,%s,%s,%sを内側の輪郭として保持する", (left, top, right, bottom, points) => {
   const deck = setup({ path: { kind: "rect", focus: { left, top, right, bottom } } });
   const original = structuredClone(deck);
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   expect(root.querySelector("pattern polygon")!.getAttribute("points")).toBe(points);
   expect(deck).toEqual(original);
 });

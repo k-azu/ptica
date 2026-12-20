@@ -42,7 +42,7 @@ it("グラフだけを登録したSDKで描画し、再取り込み後に編集�
   const deck = createEmptyDeck();
   const chart = createChart("c", createFrame(0, 0, 4000000, 3000000), chartFromTsv("項目\t件数\n甲\t2", "bar", "集計"));
   deck.slides.push(createSlide("s", [chart]));
-  expect(sdk.renderSlide(deck, "s", { document }).textContent).toContain("集計");
+  expect(sdk.renderSlide(deck, "s", { document }).element.textContent).toContain("集計");
   const result = await sdk.exportPptx(deck);
   expect(result.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-not-exported" }]);
   const files = unzipSync(result.data);

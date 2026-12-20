@@ -1,12 +1,12 @@
 // 印刷用の文書。ブラウザの印刷（PDFに保存）と、ホストのChromiumなどの印刷機能で同じHTMLを使う。
 // 文字の組版はブラウザに任せ、画面と同じ描画をスタイルごと固定して並べる。
-import type { Deck } from "@ptica/core/app-api";
+import { type Deck, OperationError } from "@ptica/core/app-api";
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareStaticRender } from "./export.ts";
 import { freezeExportStyles } from "./export-style.ts";
 import { escapeHtml } from "./html.ts";
 import { pdfLinkUri } from "./pdf-writer.ts";
-import { disposeRenderedSlide, type RenderOptions, renderSlide } from "./render.ts";
+import { type RenderOptions, renderSlide } from "./render.ts";
 import { EMU_PER_PX } from "./units.ts";
 
 export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
@@ -46,7 +46,7 @@ const escapeStyleCss = (css: string) => css.replace(/<\/style/giu, "<\\/style");
  */
 export async function createPrintDocument(deck: Deck, options: PrintDocumentOptions = {}): Promise<string> {
   const slideIds = deck.slides.filter((slide) => options.includeHidden || !slide.hidden).map((slide) => slide.id);
-  if (!slideIds.length) throw new Error("No slides to print.");
+  if (!slideIds.length) throw new OperationError("not-found", "No slides to print.");
   const prepared = await prepareStaticRender(deck, options, slideIds);
   const doc = options.document ?? document;
   const width = deck.slideSize.cx / EMU_PER_PX,
@@ -65,7 +65,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
       const errors: unknown[] = [];
       // 背景・図形・表の画像は<img>にならないので、アセットの参照時に集める。
       const images = new Map<string, HTMLImageElement>();
-      const node = renderSlide(prepared.deck, slide, {
+      const view = renderSlide(prepared.deck, slide, {
         ...prepared.options,
         width,
         document: doc,
@@ -81,13 +81,14 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
           options.onCustomRenderError?.(id, error);
         },
       });
+      const node = view.element;
       host.append(node);
       try {
-        if (errors.length) throw new Error(`Cannot print custom elements: ${errors.map(String).join(" / ")}`);
+        if (errors.length) throw new OperationError("render-failed", `Cannot print custom elements: ${errors.map(String).join(" / ")}`);
         for (const img of node.querySelectorAll("img")) images.set(img.src, img);
         for (const [url, img] of images) {
           if (!/^data:image\/(png|jpeg|gif|svg\+xml);base64,/u.test(url))
-            throw new Error("Printing requires images as PNG, JPEG, GIF, or SVG data URLs.");
+            throw new OperationError("unsupported-media", "Printing requires images as PNG, JPEG, GIF, or SVG data URLs.");
           if (img.src !== url) img.src = url;
           await img.decode();
         }
@@ -101,7 +102,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
         }
         pages.push(`<div class="${PAGE_CLASS}">${withLinks(node).outerHTML}</div>`);
       } finally {
-        disposeRenderedSlide(node);
+        view.dispose();
         node.remove();
       }
     }
@@ -146,7 +147,7 @@ export async function printDeck(deck: Deck, options: PrintDocumentOptions = {}):
   try {
     await loaded;
     const win = frame.contentWindow;
-    if (!win) throw new Error("Cannot access the print frame window.");
+    if (!win) throw new OperationError("render-failed", "Cannot access the print frame window.");
     await win.document.fonts?.ready;
     await Promise.all([...win.document.images].map((img) => img.decode()));
     // Some browsers return from print() before the dialog closes, so remove the frame on afterprint.

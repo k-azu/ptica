@@ -59,7 +59,7 @@ for (const vertical of ["vert", "vert270"] as const)
       ).stackedTools;
       const fontMetrics = (family: string) =>
         family === "IPAGothic" ? { ascent: 0.8798828125, descent: 0.19580078125 } : { ascent: 1.009765625, descent: 0.27490234375 };
-      const node = tools.renderSlide(deck, deck.slides[0]!, { width: 1280, fontMetrics });
+      const node = tools.renderSlide(deck, deck.slides[0]!, { width: 1280, fontMetrics }).element;
       document.body.append(node);
       await document.fonts.ready;
       tools.refreshTextLayout(node);
@@ -123,7 +123,7 @@ for (const vertical of ["wordArtVert", "wordArtVertRtl"] as const)
         family === "IPAGothic"
           ? { ascent: 0.8798828125, descent: 0.19580078125, lineHeight: 1.07568359375 }
           : { ascent: 1.009765625, descent: 0.27490234375, lineHeight: 1.220703125 };
-      const nodes = deck.slides.map((slide) => tools.renderSlide(deck, slide, { width: 1280, fontMetrics }));
+      const nodes = deck.slides.map((slide) => tools.renderSlide(deck, slide, { width: 1280, fontMetrics }).element);
       document.body.append(...nodes);
       await document.fonts.ready;
       const positions = (root: HTMLElement) => {

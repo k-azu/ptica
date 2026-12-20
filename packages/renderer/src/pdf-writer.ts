@@ -1,5 +1,6 @@
 // PDFの組み立て。DOMを使わず、ページの画像と透明な文字・リンクからバイト列を作る。
 // 構造は Adobe PDF 1.4 Reference に従う。文字は描画モード3（見えない）で画像に重ね、検索と選択だけに使う。
+import { OperationError } from "@ptica/core/app-api";
 
 export interface PdfTextRun {
   text: string;
@@ -100,7 +101,7 @@ class CidTable {
       let id = this.#ids.get(char);
       if (id === undefined) {
         id = this.#ids.size + 1;
-        if (id > 0xffff) throw new Error("The PDF uses more distinct characters than supported.");
+        if (id > 0xffff) throw new OperationError("limit-exceeded", "The PDF uses more distinct characters than supported.");
         this.#ids.set(char, id);
       }
       out += hex(id, 4);

@@ -26,7 +26,7 @@ test("sdk-quality-check", async ({ context }) => {
     document.body.append(host);
     for (const color of ['FF0000', '0000FF']) {
       line.line.color={kind:'rgb',value:color};
-      host.append(renderSlide(deck, deck.slides[0], officeRenderOptions({width:320})));
+      host.append(renderSlide(deck, deck.slides[0], officeRenderOptions({width:320})).element);
     }
   `,
       resolveDir: process.cwd(),

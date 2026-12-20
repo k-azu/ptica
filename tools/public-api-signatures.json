@@ -637,11 +637,10 @@
     "export interface CustomRenderer<D = JsonValue> { textSlotRects?(element: Omit<CustomElement, \"data\"> & { data: D }): Readonly<Record<string, Rect>>; id: string; version: number; interactive?: boolean; static?: { revision: string; render(element: Omit<CustomElement, \"data\"> & { data: D }, context: CustomRenderContext & { pixelRatio: number }): Promise< { data: Uint8Array; pixelWidth: number; pixelHeight: number }> }; create(element: Omit<CustomElement, \"data\"> & { data: D }, context: CustomRenderContext): CustomRenderInstance<D> }",
     "export declare class CustomRendererRegistry",
     "export interface CustomRenderInstance<D = JsonValue> { element: HTMLElement; update(element: Omit<CustomElement, \"data\"> & { data: D }, context: CustomRenderContext): void; captureData?(): Promise<D>; dispose(): void }",
-    "export declare function disposeRenderedSlide(element: HTMLElement): void",
     "export declare function prepareCustomAssets(deck: Deck, images: Record<string, Uint8Array>, options?: RenderOptions): Promise<PreparedCustomDocument>",
     "export interface PreparedCustomDocument { deck: Deck; images: Record<string, Uint8Array>; diagnostics: Diagnostic[] }",
     "export interface RenderOptions { validateDocument?: (deck: Deck)=> import(\"@ptica/core\").Diagnostic[]; diagramTextIds?: (group: import(\"@ptica/core/drawing\").GroupElement)=> ReadonlySet<string> | undefined; customRenderers?: CustomRendererRegistry; customInteractive?: boolean |((elementId: string)=> boolean); drawStaticImages?: import(\"./custom-static.ts\").DrawStaticImages; onCustomRenderError?: (elementId: string, error: unknown)=> void; onCustomRenderWarning?: (elementId: string, message: string)=> void; showOutsideSlide?: boolean; showPlaceholders?: boolean; now?: ()=> Date; width?: number; resolveAssetUrl?: (asset: ImageAsset)=> string; document?: Document; fontMetrics?: FontMetricsProvider; labels?: Partial<RenderLabels> }",
-    "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): HTMLElement",
+    "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): SlideView",
     "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }"
   ],
   "@ptica/sdk": [
@@ -1716,7 +1715,6 @@
     "export declare class CustomRendererRegistry",
     "export interface CustomRenderInstance<D = JsonValue> { element: HTMLElement; update(element: Omit<CustomElement, \"data\"> & { data: D }, context: CustomRenderContext): void; captureData?(): Promise<D>; dispose(): void }",
     "export declare function deriveTextLayout(deck: Deck, changes: Changes, options?: Pick<RenderOptions, \"document\" | \"fontMetrics\"> & { previous?: Deck }): Operation[]",
-    "export declare function disposeRenderedSlide(element: HTMLElement): void",
     "export type DrawStaticImages =(deck: Deck, images: Readonly<Record<string, Uint8Array>>, ids: ReadonlySet<string>)=> Promise<PreparedCustomDocument>",
     "export declare function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array>",
     "export declare function exportPdf(deck: Deck, options?: RenderOptions & { includeHidden?: boolean }): Promise<Uint8Array>",
@@ -1734,13 +1732,13 @@
     "export declare function renderElementsPng(deck: Deck, ids: string[], options?: RenderOptions): Promise<Uint8Array>",
     "export interface RenderLabels { unsupportedElement(extension: string): string; placeholder(kind: Placeholder[\"kind\"]): string; placeholderLevel(level: number): string }",
     "export interface RenderOptions { validateDocument?: (deck: Deck)=> import(\"@ptica/core\").Diagnostic[]; diagramTextIds?: (group: import(\"@ptica/core/drawing\").GroupElement)=> ReadonlySet<string> | undefined; customRenderers?: CustomRendererRegistry; customInteractive?: boolean |((elementId: string)=> boolean); drawStaticImages?: import(\"./custom-static.ts\").DrawStaticImages; onCustomRenderError?: (elementId: string, error: unknown)=> void; onCustomRenderWarning?: (elementId: string, message: string)=> void; showOutsideSlide?: boolean; showPlaceholders?: boolean; now?: ()=> Date; width?: number; resolveAssetUrl?: (asset: ImageAsset)=> string; document?: Document; fontMetrics?: FontMetricsProvider; labels?: Partial<RenderLabels> }",
-    "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): HTMLElement",
+    "export declare function renderSlide(deck: Deck, slide: Slide, options?: RenderOptions): SlideView",
     "export declare function renderSlidePng(deck: Deck, slideId: string, options?: RenderOptions): Promise<Uint8Array>",
     "export interface SlideView { readonly element: HTMLElement; update(deck: Deck, slide: Slide): void; invalidate(elementId?: string): void; clear(): void; captureCustomData(elementId: string): Promise<JsonValue>; dispose(): void }"
   ],
   "@ptica/sdk/render": [
     "export declare function createRenderSdk<View extends DrawingDeck = Deck>(...extensions: RenderExtension<View>[]): RenderSdk<View>",
     "export interface RenderExtension<View extends DrawingDeck = DrawingDeck> extends SlideExtension<View> { renderers?: CustomRendererRegistry; diagramTextIds?: RenderOptions[\"diagramTextIds\"] }",
-    "export interface RenderSdk<View extends DrawingDeck = DrawingDeck> extends SlideSdk<View> { readonly customRenderers: CustomRendererRegistry; renderOptions(options?: RenderOptions): RenderOptions; renderSlide(deck: Deck, slideId: string, options?: RenderOptions): HTMLElement; exportPptx(deck: Deck, images?: Readonly<Record<string, Uint8Array>>, options?: ExportOptions & { drawStaticImages?: DrawStaticImages }): Promise< { data: Uint8Array; diagnostics: Diagnostic[] }> }"
+    "export interface RenderSdk<View extends DrawingDeck = DrawingDeck> extends SlideSdk<View> { readonly customRenderers: CustomRendererRegistry; renderOptions(options?: RenderOptions): RenderOptions; renderSlide(deck: Deck, slideId: string, options?: RenderOptions): SlideView; exportPptx(deck: Deck, images?: Readonly<Record<string, Uint8Array>>, options?: ExportOptions & { drawStaticImages?: DrawStaticImages }): Promise< { data: Uint8Array; diagnostics: Diagnostic[] }> }"
   ]
 }

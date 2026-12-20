@@ -12,7 +12,6 @@ import {
   createTextRun,
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { disposeRenderedSlide } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
@@ -55,12 +54,12 @@ it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ�
   const expected = sdk.renderSlide(sdk.storeDocument(starDeck()), "s", { document, width: Number.parseFloat(slide.style.width) });
   try {
     const selector = '[data-element-id="star"] path';
-    const outline = expected.querySelector(selector)!.getAttribute("d");
+    const outline = expected.element.querySelector(selector)!.getAttribute("d");
     expect(outline).toBeTruthy();
     expect(ui.canvas.editor.deck.slides[0]!.elements[0]).toMatchObject({ geometry: "rect" });
     expect(slide.querySelector(selector)!.getAttribute("d")).toBe(outline);
   } finally {
-    disposeRenderedSlide(expected);
+    expected.dispose();
   }
 });
 

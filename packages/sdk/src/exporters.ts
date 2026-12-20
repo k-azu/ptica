@@ -1,4 +1,4 @@
-import { type Deck, validateDeck } from "@ptica/core";
+import { type Deck, OperationError, validateDeck } from "@ptica/core";
 import type { ExportResult } from "@ptica/ooxml";
 import type { DocumentExporter } from "./index.ts";
 
@@ -7,7 +7,8 @@ export class ExporterRegistry {
   readonly #exporters = new Map<string, DocumentExporter>();
   constructor(exporters: readonly DocumentExporter[]) {
     for (const exporter of exporters) {
-      if (!exporter.id || this.#exporters.has(exporter.id)) throw new Error(`Invalid or duplicate exporter: ${exporter.id}`);
+      if (!exporter.id || this.#exporters.has(exporter.id))
+        throw new OperationError(exporter.id ? "duplicate-id" : "invalid-id", `Invalid or duplicate exporter: ${exporter.id}`);
       this.#exporters.set(exporter.id, Object.freeze({ ...exporter }));
     }
   }
@@ -16,9 +17,10 @@ export class ExporterRegistry {
   }
   async export(id: string, deck: Deck): Promise<ExportResult<Uint8Array>> {
     const exporter = this.#exporters.get(id);
-    if (!exporter) throw new Error(`No exporter: ${id}`);
+    if (!exporter) throw new OperationError("not-found", `No exporter: ${id}`);
     const errors = validateDeck(deck).filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(`The document to export is invalid: ${errors.map((d) => d.message).join(" / ")}`);
+    if (errors.length)
+      throw new OperationError("invalid-document", `The document to export is invalid: ${errors.map((d) => d.message).join(" / ")}`);
     const snapshot: Deck = JSON.parse(JSON.stringify(deck));
     const freeze = (value: unknown): void => {
       if (value && typeof value === "object") {
@@ -27,9 +29,16 @@ export class ExporterRegistry {
       }
     };
     freeze(snapshot);
-    const result = await exporter.export(snapshot);
-    if (!(result.data instanceof Uint8Array) || !Array.isArray(result.diagnostics))
-      throw new Error("The exporter returned an invalid result.");
+    let result: ExportResult<Uint8Array>;
+    try {
+      result = await exporter.export(snapshot);
+    } catch (error) {
+      // An error that names no code, such as one from a library the exporter uses, gets one, as in Editor.command.
+      if (error instanceof OperationError) throw error;
+      throw new OperationError("extension-export", error instanceof Error ? error.message : String(error));
+    }
+    if (!(result?.data instanceof Uint8Array) || !Array.isArray(result.diagnostics))
+      throw new OperationError("extension-export", "The exporter returned an invalid result.");
     return { data: result.data.slice(), diagnostics: JSON.parse(JSON.stringify(result.diagnostics)) };
   }
 }

@@ -121,7 +121,7 @@ test("view-check", async ({ page }) => {
     const preserved: { paragraph: HTMLElement; offset: string }[] = [];
     for (const ascent of [1.05, 1.25]) {
       const fontMetrics = () => ({ ascent, descent: 0.35 });
-      const slide = api.renderSlide(editor.deck, editor.deck.slides[0]!, { fontMetrics });
+      const slide = api.renderSlide(editor.deck, editor.deck.slides[0]!, { fontMetrics }).element;
       document.body.append(slide);
       const p = slide.querySelector<HTMLElement>('[data-element-id="b"] .cx-p')!;
       const before = p.style.getPropertyValue("--cx-baseline-offset");

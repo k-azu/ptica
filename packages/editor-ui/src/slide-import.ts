@@ -1,6 +1,6 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
 import { type DocumentData, loadDocument } from "@ptica/document";
-import { disposeRenderedSlide } from "@ptica/renderer";
+import type { SlideView } from "@ptica/renderer";
 import type { RenderSdk } from "@ptica/sdk/render";
 
 interface Options {
@@ -17,6 +17,8 @@ export class SlideImport {
   #generation = 0;
   #urls: string[] = [];
   #observer: IntersectionObserver | undefined;
+  /** The views of the previews of the slides, which loading another file or closing releases. */
+  #views: SlideView[] = [];
 
   constructor(root: HTMLElement, options: Options) {
     this.#options = options;
@@ -35,12 +37,13 @@ export class SlideImport {
     this.#observer?.disconnect();
     for (const url of this.#urls) URL.revokeObjectURL(url);
     this.#urls = [];
-    this.#release(this.#dialog);
+    this.#release();
     this.#dialog.replaceChildren();
   }
 
-  #release(root: HTMLElement): void {
-    for (const node of root.querySelectorAll<HTMLElement>(".cx-slide")) disposeRenderedSlide(node);
+  #release(): void {
+    for (const view of this.#views) view.dispose();
+    this.#views = [];
   }
 
   dispose(): void {
@@ -94,7 +97,7 @@ export class SlideImport {
       source = undefined;
       this.#observer?.disconnect();
       choices.clear();
-      this.#release(gallery);
+      this.#release();
       gallery.replaceChildren();
       for (const url of this.#urls) URL.revokeObjectURL(url);
       this.#urls = [];
@@ -150,14 +153,15 @@ export class SlideImport {
           const preview = el("div");
           preview.style.cssText = `width:240px;aspect-ratio:${data.deck.slideSize.cx}/${data.deck.slideSize.cy};pointer-events:none`;
           preview.setAttribute("aria-hidden", "true");
-          const draw = () =>
-            preview.replaceChildren(
-              this.#options.sdk.renderSlide(data.deck, slide.id, {
-                document: doc,
-                width: 240,
-                resolveAssetUrl: (asset) => urls.get(asset.id)!,
-              }),
-            );
+          const draw = () => {
+            const view = this.#options.sdk.renderSlide(data.deck, slide.id, {
+              document: doc,
+              width: 240,
+              resolveAssetUrl: (asset) => urls.get(asset.id)!,
+            });
+            this.#views.push(view);
+            preview.replaceChildren(view.element);
+          };
           card.append(preview, check, el("span", `${i + 1}枚目`));
           gallery.append(card);
           if (this.#observer) {
@@ -170,7 +174,7 @@ export class SlideImport {
       } catch (error) {
         if (!active()) return;
         choices.clear();
-        this.#release(gallery);
+        this.#release();
         gallery.replaceChildren();
         this.#observer?.disconnect();
         status.setAttribute("role", "alert");

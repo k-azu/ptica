@@ -2,6 +2,7 @@
 import { createDocumentEditor, SlideCanvas } from "@ptica/canvas";
 import { createEmptyDeck, createFrame, createSlide, type Deck, Editor } from "@ptica/core";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
+import type { SlideView } from "@ptica/renderer";
 import { createSlideSdk } from "@ptica/sdk";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { PROGRESS_ID, progressExtension } from "./index.ts";
@@ -22,8 +23,8 @@ export async function exportProgress(): Promise<Uint8Array> {
   return pptx;
 }
 
-/** A page draws one slide without an editor, such as a thumbnail. */
-export function drawSlide(deck: Deck, slideId: string): HTMLElement {
+/** A page draws one slide without an editor, such as a thumbnail, and calls dispose on the view when it removes the slide. */
+export function drawSlide(deck: Deck, slideId: string): SlideView {
   return createRenderSdk(progressRenderExtension).renderSlide(deck, slideId);
 }
 

@@ -73,7 +73,7 @@ test("render-check", async ({ context }) => {
       async ({ deck, slideId, urls }) => {
         const { renderer } = window as unknown as RenderWindow;
         const options = { width: 960, resolveAssetUrl: (asset: { id: string }) => urls[asset.id]! };
-        const node = renderer.renderSlide(deck, deck.slides.find((s) => s.id === slideId)!, options);
+        const node = renderer.renderSlide(deck, deck.slides.find((s) => s.id === slideId)!, options).element;
         document.querySelector("main")!.replaceChildren(node);
         await document.fonts.ready;
         for (const image of node.querySelectorAll("img")) await image.decode();

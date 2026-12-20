@@ -3,7 +3,7 @@ import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import type { ProposalPreview } from "@ptica/host-tools";
-import { disposeRenderedSlide, renderSlide } from "@ptica/renderer";
+import { renderSlide, type SlideView } from "@ptica/renderer";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
@@ -97,7 +97,16 @@ const review: {
   open: ReviewView | undefined;
   /** Whether the review outlines the changed elements. The choice lasts while the view is open. */
   outlines: boolean;
-} = { id: undefined, open: undefined, outlines: true };
+  /** The slides that the review drew, by their elements. Closing the review or drawing it again releases them. */
+  slides: Map<HTMLElement, SlideView>;
+} = { id: undefined, open: undefined, outlines: true, slides: new Map() };
+/** Release the slide with this element that the review drew, or every one of them. */
+function releaseReviewSlides(element?: HTMLElement): void {
+  for (const key of element ? [element] : [...review.slides.keys()]) {
+    review.slides.get(key)?.dispose();
+    review.slides.delete(key);
+  }
+}
 interface ReviewView {
   updateButtons(): void;
   /** The scroll position of the list, and the slide shown large, if any. */
@@ -326,7 +335,7 @@ function install(state: Snapshot): void {
 function closeReview(): void {
   review.open?.dispose();
   review.open = undefined;
-  for (const node of document.querySelectorAll<HTMLElement>("#proposal .cx-slide")) disposeRenderedSlide(node);
+  releaseReviewSlides();
   document.getElementById("proposal")?.remove();
   review.id = undefined;
   root.hidden = false;
@@ -675,7 +684,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   const hadFocus = !!previous?.contains(document.activeElement);
   review.open?.dispose();
   review.open = undefined;
-  for (const node of previous?.querySelectorAll<HTMLElement>(".cx-slide") ?? []) disposeRenderedSlide(node);
+  releaseReviewSlides();
   previous?.remove();
   review.id = id;
   inbox.unseen.delete(id);
@@ -765,9 +774,11 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
       view.slides.find((s) => s.id === slideId)!,
       sdk.renderOptions({ document, width: SLIDE_WIDTH, resolveAssetUrl: assetUrl }),
     );
+    review.slides.set(rendered.element, rendered);
     for (const elementId of proposal.changes.elements)
-      for (const node of rendered.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`)) node.classList.add(CHANGED_CLASS);
-    return { content: rendered, size };
+      for (const node of rendered.element.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`))
+        node.classList.add(CHANGED_CLASS);
+    return { content: rendered.element, size };
   };
   const slides = targets.map((slideId) => {
     const index = (after?.slides ?? before.slides).findIndex((s) => s.id === slideId);
@@ -790,7 +801,7 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   const openFocus = (state: ReviewFocusState) => {
     focus?.dispose();
     panel.dataset.mode = "focus";
-    focus = new ReviewFocus(panel, { slides, sides, render: draw, release: disposeRenderedSlide, close: closeFocus }, state);
+    focus = new ReviewFocus(panel, { slides, sides, render: draw, release: releaseReviewSlides, close: closeFocus }, state);
   };
   const closeFocus = () => {
     if (!focus) return;

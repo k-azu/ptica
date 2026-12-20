@@ -34,7 +34,7 @@ let renders = 0;
 function render() {
   if (session.busy) return;
   renders++;
-  const slide = renderSlide(editor.deck, editor.deck.slides[0]!, { document });
+  const slide = renderSlide(editor.deck, editor.deck.slides[0]!, { document }).element;
   document.body.replaceChildren(slide);
   session.attach(slide.querySelector<HTMLElement>(".cx-text")!);
 }

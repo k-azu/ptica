@@ -3,7 +3,6 @@
 import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
-import { disposeRenderedSlide } from "@ptica/renderer";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, it } from "vitest";
 import { BAR_CHART_ID, barChartExtension } from "./index.ts";
@@ -42,11 +41,11 @@ it("マスターのテーマ色を使い、同じデータの組み込み棒グ�
   const sdk = createRenderSdk(officeRenderExtension, barChartRenderExtension);
   const view = sdk.renderSlide(sdk.storeDocument(deck), slide.id, { document });
   try {
-    const svgs = view.querySelectorAll('svg[aria-label="比較"]');
+    const svgs = view.element.querySelectorAll('svg[aria-label="比較"]');
     expect(svgs).toHaveLength(2);
     expect(svgs[0]!.outerHTML).toEqual(svgs[1]!.outerHTML);
     expect(svgs[0]!.querySelector('rect[fill="rgb(246 19 114)"]')).toBeTruthy();
   } finally {
-    disposeRenderedSlide(view);
+    view.dispose();
   }
 });

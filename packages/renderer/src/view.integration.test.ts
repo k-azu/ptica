@@ -104,7 +104,7 @@ describe("createSlideView", () => {
     const check = () => {
       view.update(editor.deck, editor.deck.slides[0]!);
       expect(view.element.querySelector('.cx-element[data-element-id="a"] .cx-text')).toBe(text);
-      expect(view.element.outerHTML).toBe(renderSlide(editor.deck, editor.deck.slides[0]!, options).outerHTML);
+      expect(view.element.outerHTML).toBe(renderSlide(editor.deck, editor.deck.slides[0]!, options).element.outerHTML);
     };
     check();
     editor.undo();
@@ -122,7 +122,7 @@ describe("createSlideView", () => {
       const check = () => {
         const slide = editor.deck.slides[0]!;
         view.update(editor.deck, slide);
-        expect(view.element.outerHTML).toBe(renderSlide(editor.deck, slide, options).outerHTML);
+        expect(view.element.outerHTML).toBe(renderSlide(editor.deck, slide, options).element.outerHTML);
       };
       check();
       for (let step = 0; step < 60; step++) {
@@ -163,11 +163,11 @@ describe("createSlideView", () => {
     view.update(received, received.slides[0]!);
     expect(view.element.children[0]).not.toBe(before[0]);
     for (let i = 1; i < before.length; i++) expect(view.element.children[i]).toBe(before[i]);
-    expect(view.element.outerHTML).toBe(renderSlide(received, received.slides[0]!, options).outerHTML);
+    expect(view.element.outerHTML).toBe(renderSlide(received, received.slides[0]!, options).element.outerHTML);
     const changed = JSON.parse(JSON.stringify(received)) as Deck;
     changed.theme.colors.accent1 = "123456";
     view.update(changed, changed.slides[0]!);
-    expect(view.element.outerHTML).toBe(renderSlide(changed, changed.slides[0]!, options).outerHTML);
+    expect(view.element.outerHTML).toBe(renderSlide(changed, changed.slides[0]!, options).element.outerHTML);
   });
 
   it("redraws an element after invalidate, including a child of a group", () => {
@@ -196,7 +196,7 @@ it("編集中の本文ホストとフォーカスを保って更新し、終了�
   expect(text.textContent).toContain("追記");
   view.invalidate("a");
   view.update(editor.deck, editor.deck.slides[0]!);
-  expect(view.element.outerHTML).toBe(renderSlide(editor.deck, editor.deck.slides[0]!, options).outerHTML);
+  expect(view.element.outerHTML).toBe(renderSlide(editor.deck, editor.deck.slides[0]!, options).element.outerHTML);
   view.element.remove();
 });
 

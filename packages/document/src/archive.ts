@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core/app-api";
 import { ZipReader } from "@ptica/zip";
 
 /** The most entries an archive may hold when it is read. Saving checks the same limit, so a saved document reopens. */
@@ -11,7 +12,7 @@ export function partName(name: string): string {
     name.split("/").some((p) => !p || p === "." || p === "..") ||
     [...name].some((c) => c.charCodeAt(0) < 32)
   )
-    throw new Error("Invalid ZIP filename.");
+    throw new OperationError("invalid-part-path", "Invalid ZIP filename.");
   return name;
 }
 
@@ -23,7 +24,7 @@ export class DocumentArchive extends ZipReader {
       format: "document",
       entryName: partName,
       // A missing part's message names it already.
-      error: (code, message, part) => new Error(part && code !== "missing-part" ? `${message}: ${part}` : message),
+      error: (code, message, part) => new OperationError(code, part && code !== "missing-part" ? `${message}: ${part}` : message),
     });
   }
 }

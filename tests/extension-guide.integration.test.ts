@@ -63,7 +63,8 @@ it("writes the progress bar to a PPTX as native shapes and text without a DOM", 
 
 it("draws the progress bar with the renderer and rejects the bundle without one", () => {
   const slide = drawSlide(deckWithProgress(), "s1");
-  expect(slide.textContent).toContain("Migration 40%");
+  expect(slide.element.textContent).toContain("Migration 40%");
+  slide.dispose();
   expect(() => createRenderSdk(progressExtension)).toThrow(`No renderer for the custom element ${PROGRESS_ID}@1`);
 });
 
