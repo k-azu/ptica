@@ -98,6 +98,14 @@ const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.
 
 const VIEW_GUIDES_KEY = "ptica.view-guides";
 
+/**
+ * Who saves the file, and what the save state shows. The host reports whether its file has changed. A local file has
+ * changed when the document is not the one last saved or opened.
+ */
+type FileState =
+  | { readonly kind: "host"; readonly files: StandardEditorFileActions; readonly saving: boolean; readonly dirty?: boolean }
+  | { readonly kind: "local"; readonly saving: boolean; readonly savedDeck: Deck; readonly downloaded: boolean };
+
 export class StandardEditor {
   private _disposed = false;
   private _propertySettled = () => {
@@ -139,7 +147,7 @@ export class StandardEditor {
   private readonly _options: StandardEditorOptions;
   private readonly _sdk: EditorSdk;
   private readonly _doc: Document;
-  private _hostFiles: StandardEditorFileActions | undefined;
+  private _file: FileState;
   private _closePresentation: (() => void) | undefined;
   protected _colorPicker!: ColorPicker;
   protected _shell!: EditorShell;
@@ -352,55 +360,37 @@ export class StandardEditor {
   readonly aside: HTMLElement;
   private _title!: DocumentTitle;
   private _saveState!: HTMLElement;
-  private _savedDeck: Deck | undefined;
-  private _fileDirty: boolean | undefined;
-  private _saving = false;
-  private _savedDownload = false;
   private _formatBrushButton!: HTMLButtonElement;
   /** ホストが管理するファイル名・保存状態を、文書やUndo履歴を置き換えずに反映する。 */
   setFileState(state: { title?: string; dirty?: boolean; saving?: boolean }): void {
     if (state.title !== undefined) this._title.setTitle(state.title);
-    if (state.dirty !== undefined) this._fileDirty = state.dirty;
-    if (state.saving !== undefined) this._saving = state.saving;
+    if (state.dirty !== undefined && this._file.kind === "host") this._file = { ...this._file, dirty: state.dirty };
+    if (state.saving !== undefined) this._file = { ...this._file, saving: state.saving };
     this._renderFileState();
   }
   get documentTitle(): string {
     return this._title.title;
   }
   private _renderFileState(): void {
-    if (!this._saveState) return;
-    const dirty = this._hostFiles ? this._fileDirty : this.canvas.editor.deck !== this._savedDeck;
-    const text = this._saving
-      ? "保存中…"
-      : dirty
-        ? "未保存"
-        : this._hostFiles
-          ? dirty === false
-            ? "保存済み"
-            : ""
-          : this._savedDownload
-            ? "書き出し済み"
-            : "";
-    if (this._saveState.textContent !== text) this._saveState.textContent = text;
+    if (this._saveState) setText(this._saveState, fileStateLabel(this._file, this.canvas.editor.deck));
   }
   private async _saveFile(): Promise<void> {
-    if (this._saving || this._disposed) return;
-    this._saving = true;
+    if (this._file.saving || this._disposed) return;
+    this._file = { ...this._file, saving: true };
     this._renderFileState();
     try {
-      if (this._hostFiles) await this._hostFiles.save();
+      if (this._file.kind === "host") await this._file.files.save();
       else {
         const source = this.canvas.editor.deck;
         const data = this.save();
         if (this._disposed) return;
         this._download(data, `${this.documentTitle}.ptica`, "application/zip");
-        this._savedDeck = source;
-        this._savedDownload = true;
+        this._file = { ...this._file, savedDeck: source, downloaded: true };
       }
     } catch (error) {
       if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
     } finally {
-      this._saving = false;
+      this._file = { ...this._file, saving: false };
       if (!this._disposed) this._renderFileState();
     }
   }
@@ -441,13 +431,14 @@ export class StandardEditor {
     this._doc.addEventListener("copy", this._onSlideCopy);
     this._doc.addEventListener("cut", this._onSlideCopy);
     this._doc.addEventListener("paste", this._onSlidePaste);
-    this._hostFiles = options.files;
+    this._file = options.files
+      ? { kind: "host", files: options.files, saving: false }
+      : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
     // The editor lays out the canvas parts itself.
     this._canvasArea.classList.remove("pg-canvas-host");
     const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
     this._shell = shell;
     this._applyViewportInsets();
-    this._savedDeck = this.canvas.editor.deck;
     this._title = new DocumentTitle(
       this._doc,
       options.title ?? "プレゼンテーション",
@@ -516,7 +507,7 @@ export class StandardEditor {
     shell.file.append(this._saveState);
     if (options.files?.newDocument) this._button(fileMenu, "新しいスライド文書", "", () => options.files!.newDocument!());
     this._button(fileMenu, "文書を開く", "", () => {
-      if (this._hostFiles) return this._hostFiles.open();
+      if (this._file.kind === "host") return this._file.files.open();
       const input = this._doc.createElement("input");
       input.type = "file";
       input.accept = ".ptica";
@@ -1016,15 +1007,14 @@ export class StandardEditor {
         "Cannot open the document: the editor was disposed, the document changed while the file was read, or text is being composed.",
       );
     this.replaceDocument(data.deck, data.images);
-    this._savedDeck = this.canvas.editor.deck;
-    this._savedDownload = false;
+    if (this._file.kind === "local") this._file = { ...this._file, savedDeck: this.canvas.editor.deck, downloaded: false };
     if (title !== undefined) this.setFileState({ title });
     this._renderFileState();
   }
 
   protected _download(data: Uint8Array, name: string, mimeType: string): void {
-    if (this._hostFiles?.download) {
-      this._hostFiles.download(data, name);
+    if (this._file.kind === "host" && this._file.files.download) {
+      this._file.files.download(data, name);
       return;
     }
     const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType }));
@@ -1036,8 +1026,8 @@ export class StandardEditor {
   }
 
   async downloadPptx(): Promise<void> {
-    if (this._hostFiles) {
-      this._hostFiles.exportPptx();
+    if (this._file.kind === "host") {
+      this._file.files.exportPptx();
       return;
     }
     try {
@@ -1115,6 +1105,13 @@ export class StandardEditor {
     setDisabled(this._buttons.redo, !this.canvas.canExecute("redo"));
     setDisabled(this._buttons.delete, !this.canvas.canExecute("delete"));
   }
+}
+
+function fileStateLabel(file: FileState, deck: Deck): string {
+  if (file.saving) return "保存中…";
+  if (file.kind === "host") return file.dirty === undefined ? "" : file.dirty ? "未保存" : "保存済み";
+  if (deck !== file.savedDeck) return "未保存";
+  return file.downloaded ? "書き出し済み" : "";
 }
 
 function setText(node: HTMLElement, text: string): void {
