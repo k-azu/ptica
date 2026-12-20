@@ -1,4 +1,4 @@
-import { OperationError } from "@ptica/core/app-api";
+import { type Deck, OperationError } from "@ptica/core/app-api";
 import {
   clearTableCells,
   createFrame,
@@ -251,6 +251,8 @@ export class CanvasClipboard {
     return text;
   }
   pasteElements(text: string): void {
+    // The images that the paste added, and the document that the paste started from.
+    let copied: { deck: Deck; images: Record<string, Uint8Array> } | undefined;
     this._h.editStructure(
       () => {
         const origin = this._elementOrigins.get(this._h.editor);
@@ -258,11 +260,13 @@ export class CanvasClipboard {
         // keeps the position.
         const offset = origin?.text === text && origin.slideId === this._slideId() && !origin.cut ? 180000 : 0;
         const pasted = decodeElements(this._h.editor.deck, this._slideId(), text, offset, this.documentCodec);
+        copied = { deck: this._h.editor.deck, images: pasted.images };
         Object.assign(this._h.images, pasted.images);
         return pasted.operations;
       },
       { label: "要素の貼り付け" },
     );
+    if (copied && this._h.editor.deck === copied.deck) for (const id of Object.keys(copied.images)) delete this._h.images[id];
   }
   private _clipboardTarget(event: ClipboardEvent, allowEditing = false): boolean {
     const active = this._h.doc.activeElement;

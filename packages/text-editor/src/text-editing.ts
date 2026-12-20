@@ -43,7 +43,7 @@ import { domFromTextPosition, isAvoidedPosition, markComposing, prepareTextForEd
 import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
 
 /** 選択範囲（テキストの位置）。anchor は選択を始めた側、focus はカーソルの側。 */
-export interface TextSelection {
+interface TextSelection {
   anchor: number;
   focus: number;
 }
@@ -60,7 +60,7 @@ export interface TextEditingLabels {
   readonly listLevel: string;
 }
 
-export interface TextEditingOptions {
+interface TextEditingOptions {
   editor: Editor;
   labels: TextEditingLabels;
   elementId: string;

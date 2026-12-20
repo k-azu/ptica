@@ -1669,8 +1669,9 @@ export async function run(): Promise<void> {
     );
     assert.ok(doc.isDirty);
     for (let i = 0; i < 5 && doc.isDirty; i++) {
+      const before = doc.getText();
       await vscode.commands.executeCommand("undo");
-      await sleep(200);
+      await until(() => doc.getText() !== before, "Undo changes the document");
     }
     await until(
       () => parseDeck(doc.getText()).slides[0]!.notes === afterTyping.slides[0]!.notes,

@@ -235,12 +235,24 @@ function receiveImages(images: Record<string, Uint8Array>): void {
   Object.assign(receivedImages, images);
   invalidatePng();
 }
+/** Waits for the composition of text to end while a document from the host is queued, so that an idle view does no work. */
+let queuedTimer: ReturnType<typeof setInterval> | undefined;
+/** Installs the queued document once the composition ends, without interrupting the composition. */
+function installQueued(): void {
+  if (ui?.state.busy) return;
+  clearInterval(queuedTimer);
+  queuedTimer = undefined;
+  const state = sync.queued;
+  sync.queued = undefined;
+  if (state) install(state);
+}
 function install(state: Snapshot): void {
   if (state.version < sync.version) return;
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
   if (ui?.state.busy) {
     sync.queued = state;
+    queuedTimer ??= setInterval(installQueued, 30);
     return;
   }
   inbox.proposals = state.proposals;
@@ -888,14 +900,6 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   } else if (kept && document.scrollingElement) document.scrollingElement.scrollTop = kept.listScroll;
   else reviewHeader.querySelector<HTMLButtonElement>("button[data-proposal]:not(:disabled)")?.focus();
 }
-// 外部更新でIMEを切らず、確定後にホストの結果を表示する。
-setInterval(() => {
-  if (sync.queued && !ui?.state.busy) {
-    const state = sync.queued;
-    sync.queued = undefined;
-    install(state);
-  }
-}, 30);
 void call("state")
   .then(async (state) => {
     install(state);

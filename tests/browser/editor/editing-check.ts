@@ -81,6 +81,7 @@ test("editing-check", async ({ context }) => {
   assert.deepEqual((await snapshot()).deck, grouped.deck);
   await (await panelField(page, "表示倍率")).selectOption("fit");
   await page.setViewportSize({ width: 1200, height: 900 });
+  // The editor fits the canvas to the new size from a ResizeObserver, which gives the test nothing to wait on.
   await page.waitForTimeout(100);
   const fitted = await page.locator(".pg-canvas").boundingBox(),
     stage = await page.locator(".pg-stage").boundingBox();

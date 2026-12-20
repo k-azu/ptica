@@ -2,7 +2,7 @@
 // Run `pnpm check` for full verification. The agent Stop hook invokes unit mode.
 // In GitHub Actions it also prints each step's output, so that a failed run shows the failures and their annotations.
 
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { slowTestAnnotations, slowTestSection } from "../slow-test-reporter.ts";
 import { verificationEnvironment } from "./git-env.ts";
@@ -64,25 +64,29 @@ export function verify(root: string, mode: "unit" | "full", options: { run?: Run
   }
 }
 
-/** 同じチェックアウトで検証が重ならないようにする。取れなければ undefined。 */
+/** Keeps checks in one checkout from overlapping. Returns undefined while a live check holds the lock. */
 function lock(dir: string): (() => void) | undefined {
   const path = resolve(dir, "lock");
   for (let attempt = 0; attempt < 2; attempt++) {
+    // The lock appears with its pid already in it, so a check that stops at any point never leaves a lock without one.
+    const staged = mkdtempSync(resolve(dir, "lock-"));
+    writeFileSync(resolve(staged, "pid"), String(process.pid));
     try {
-      mkdirSync(path);
-      writeFileSync(resolve(path, "pid"), String(process.pid));
+      renameSync(staged, path);
       return () => rmSync(path, { recursive: true, force: true });
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      rmSync(staged, { recursive: true, force: true });
+      if (!["EEXIST", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
       if (isAlive(Number(readFileSafe(resolve(path, "pid"))))) return undefined;
-      rmSync(path, { recursive: true, force: true }); // 終了したプロセスが残したロック
+      // Left by a check that ended, or by an older version that wrote the pid after it made the lock.
+      rmSync(path, { recursive: true, force: true });
     }
   }
   return undefined;
 }
 
 function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return true; // 書き込み途中の可能性があるので、生きているとみなす
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;

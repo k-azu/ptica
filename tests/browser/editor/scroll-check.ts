@@ -71,13 +71,14 @@ test("scroll-check", async ({ page }) => {
   });
   assert.equal(await index(), 1, "同じ操作の慣性で何枚も飛ばない");
   assert.equal((await scroll()).top, 0, "慣性で次のスライド内も勝手に進めない");
-  // ホイールの操作をいったん止めてから、逆方向に操作する。
+  // Pause the wheel longer than the 220 ms that ends a gesture, then turn it the other way.
   await page.waitForTimeout(300);
   await wheel(-120);
   await expect.poll(index).toBe(0);
   assert.equal((await scroll()).top, (await scroll()).max, "前のスライドは下端から表示する");
 
   await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
+  // Longer than the 220 ms pause after which the canvas takes a wheel as a new gesture.
   await page.waitForTimeout(300);
   assert.ok((await scroll()).max <= 1);
   await wheel(-120);
@@ -86,9 +87,11 @@ test("scroll-check", async ({ page }) => {
   assert.equal(await index(), 0, "横方向のスクロールでは切り替えない");
   await wheel(120);
   await expect.poll(index).toBe(1);
+  // Longer than the 220 ms pause after which the canvas takes a wheel as a new gesture.
   await page.waitForTimeout(300);
   await wheel(120);
   await expect.poll(index).toBe(2);
+  // Longer than the 220 ms pause after which the canvas takes a wheel as a new gesture.
   await page.waitForTimeout(300);
   await wheel(120);
   assert.equal(await index(), 2, "末尾から次へは移動しない");

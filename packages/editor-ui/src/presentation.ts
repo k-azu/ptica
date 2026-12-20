@@ -1,5 +1,6 @@
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
+import { inInteractiveCustom } from "@ptica/renderer/engine";
 
 interface PresentationOptions {
   /** 発表者ビュー（現在と次のスライド・ノート・タイマー）で開く。 */
@@ -86,7 +87,12 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     return undefined;
   };
   const drawAudience = (slide: Slide | undefined) => {
-    if (!audience || audience.closed) return;
+    if (!audience) return;
+    // The person may close the window. Its view, the only one in another document, is released without reading the window.
+    if (audience.closed) {
+      for (const surface of views.keys()) if (surface.ownerDocument !== doc) release(surface);
+      return;
+    }
     const body = audience.document.body;
     release(body);
     if (blank || !slide) {
@@ -197,7 +203,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     draw();
   };
   const onKey = (event: KeyboardEvent) => {
-    if ((event.target as Element | null)?.closest?.('[data-custom-interactive="true"]') && event.key !== "Escape") return;
+    if (inInteractiveCustom(event.target) && event.key !== "Escape") return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     if (event.key === "Escape") close();
     else if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) go(1);

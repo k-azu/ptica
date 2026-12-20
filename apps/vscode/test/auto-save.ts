@@ -79,6 +79,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     const saved = (value: string) =>
       until(async () => clean() && (await notes()) === value, "The document saves by itself and shows as saved");
     await editNotes("無効な間の変更");
+    // Longer than the 500 ms autosave delay, since the check is that no save happens.
     await sleep(800);
     assert.equal(await notes(), "", "専用設定がoffなら保存しない");
     await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
@@ -109,6 +110,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
         error instanceof ToolError && error.body.code === "editor-composing" && /^The editor is composing text/.test(error.body.error),
     );
     await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
+    // Over twice the 500 ms autosave delay, since the check is that no save happens while text is being composed.
     await sleep(1200);
     assert.equal(await notes(), "有効な間の変更", "IME変換中は保存を延期する");
     await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" })));
@@ -144,6 +146,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     await settings.update("files.autoSave", "off", vscode.ConfigurationTarget.Workspace);
     await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
     await editNotes("停止後の変更");
+    // Longer than the 500 ms autosave delay, since the check is that no save happens.
     await sleep(800);
     assert.equal(await notes(), "標準自動保存", "設定変更で自動保存を停止できる");
     await vscode.workspace.save(uri);

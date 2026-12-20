@@ -392,6 +392,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         deck: () => draft.deck,
         load: options.loadDocumentSource,
         preview,
+        release,
         apply: (operations, importedImages, id) =>
           editDraft(() => {
             transact(operations);

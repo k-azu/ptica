@@ -47,8 +47,20 @@ it("reads the names that export statements declare or forward and the names that
       'import { a, type B as C } from "./a.ts";',
       'import type { D } from "./d.ts";',
       'import E, * as all from "./e.ts";',
+      "all.first();",
+      "type Second = all.Second;",
+      'import * as passed from "./passed.ts";',
+      "use(passed);",
+      'import type * as Types from "./types.ts";',
+      "type Spread = typeof Types;",
       'import "./side-effect.ts";',
+      'const { f, g: h } = await import("./f.ts");',
       "const lazy = await import('./lazy.ts');",
+      "lazy.run();",
+      'const value = (await import("./value.ts")).value;',
+      'let typed: import("./typed.ts").Typed;',
+      'await import("./effect.ts");',
+      'const original = await importOriginal<typeof import("./mocked.ts")>();',
       // Code that a test bundles from a string imports too.
       "const bundle = 'import { f } from \"@ptica/core/engine\";';",
     ].join("\n"),
@@ -56,9 +68,17 @@ it("reads the names that export statements declare or forward and the names that
   expect(imports).toEqual([
     { specifier: "./a.ts", names: ["a", "B"] },
     { specifier: "./d.ts", names: ["D"] },
-    { specifier: "./e.ts", names: "all" },
+    { specifier: "./e.ts", names: ["default", "first", "Second"] },
+    // A namespace that the file passes on, spreads or takes the type of can lose any name.
+    { specifier: "./passed.ts", names: "all" },
+    { specifier: "./types.ts", names: "all" },
     { specifier: "@ptica/core/engine", names: ["f"] },
-    { specifier: "./lazy.ts", names: "all" },
+    { specifier: "./f.ts", names: ["f", "g"] },
+    { specifier: "./lazy.ts", names: ["run"] },
+    { specifier: "./value.ts", names: ["value"] },
+    { specifier: "./typed.ts", names: ["Typed"] },
+    { specifier: "./effect.ts", names: [] },
+    { specifier: "./mocked.ts", names: "all" },
   ]);
 });
 
@@ -88,10 +108,12 @@ it("reports the exports that only their own module uses, through entries, re-exp
     "tests/geometry.integration.test.ts": [
       `import * as geometry from "${src}/geometry.ts";`,
       `import type { Seen } from "${src}/model.ts";`,
+      "const circle = 2 * geometry.PI;",
     ].join("\n"),
   });
   // The application entry uses model.ts's shown, but nothing imports it through the internal entry.
   expect(unusedExports(dir)).toEqual([
+    "packages/core/src/geometry.ts: TAU",
     "packages/core/src/index.ts: dropped",
     "packages/core/src/index.ts: shown",
     "packages/core/src/model.ts: dropped",

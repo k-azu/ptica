@@ -202,3 +202,20 @@ it("names the code of a measurement batch size that it refuses", () => {
   const table = createTable("table", createFrame(0, 0, 1000000, 1000000));
   expect(() => measureTableCellHeights(deckWith(table), table, { document: page(), batchSize: 0 })).toThrow(coded("invalid-batch-size"));
 });
+
+it("keeps the error of a static renderer as the cause of render-failed", async () => {
+  const failure = new TypeError("The chart library failed.");
+  const customRenderers = new CustomRendererRegistry([
+    live("test:static", {
+      static: {
+        revision: "1",
+        render: async () => {
+          throw failure;
+        },
+      },
+    }),
+  ]);
+  await expect(prepareCustomAssets(deckWith(custom("chart", "test:static")), {}, { document: page(), customRenderers })).rejects.toEqual(
+    expect.objectContaining({ code: "render-failed", cause: failure }),
+  );
+});

@@ -282,6 +282,7 @@ test("vega-lite-check", async ({ context }) => {
   const beforeZoom = await state();
   await page.mouse.move(zoomBox.x + zoomBox.width / 2, zoomBox.y + zoomBox.height / 2);
   await page.mouse.wheel(0, -350);
+  // Vega shows no state that marks the end of the wheel zoom, so the pan starts after a pause.
   await page.waitForTimeout(150);
   await page.mouse.down();
   await page.mouse.move(zoomBox.x + zoomBox.width / 2 + 35, zoomBox.y + zoomBox.height / 2 + 20, { steps: 5 });

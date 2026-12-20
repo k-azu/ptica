@@ -5,11 +5,16 @@
 //
 //   "ab" | "c"  → 位置 0 a 1 b 2 ¶ 3 c 4
 
+import { OperationError } from "@ptica/drawingml";
 import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
 import { mapElements, mapElementTextBodies } from "./element-traits.ts";
 
-export class TextRangeError extends Error {
-  readonly code = "invalid-range";
+/** A text offset or range that the text does not have. Its code is invalid-range. */
+export class TextRangeError extends OperationError {
+  constructor(message: string) {
+    super("invalid-range", message);
+    this.name = "TextRangeError";
+  }
 }
 
 export function inlineLength(inline: Inline): number {

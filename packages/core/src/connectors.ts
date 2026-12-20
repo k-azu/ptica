@@ -82,7 +82,7 @@ function elbowRotation(from: Connection["side"], to: Connection["side"], start: 
  * 2つの要素の位置関係から、向かい合う辺を選ぶ。上下に離れていれば（縦の範囲が重ならなければ）上下、
  * 左右に離れていれば左右、斜めに離れていれば隙間の大きい方向。重なるときは中心の向きで決める。
  */
-export function facingSides(start: SlideElement, end: SlideElement): { start: Connection["side"]; end: Connection["side"] } {
+function facingSides(start: SlideElement, end: SlideElement): { start: Connection["side"]; end: Connection["side"] } {
   return facingBounds(start.frame, end.frame);
 }
 

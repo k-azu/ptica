@@ -65,6 +65,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   await keyboard.press("Control+z");
   await waitForText("Start", "one undo removes the typing that the extension got in several calls");
   // A second undo would have nothing of the typing left to remove.
+  // The check is that the text stays, which a wait on a state cannot show.
   await sleep(300);
   assert.equal(text(), "Start");
   await keyboard.press("Control+Shift+z");

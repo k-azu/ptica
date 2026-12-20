@@ -9,7 +9,7 @@ import {
   internalDeclarationReferences,
   MAIN_ENTRY_AUDIENCE,
   NO_PUBLIC_API,
-  parseClassMemberSignatures,
+  parseDeclarationFile,
   publicApi,
   publicApiSignatures,
   SUBPATH_AUDIENCE,
@@ -79,7 +79,7 @@ it("follows export lists, imports and re-exports to the declarations, and joins 
 
 it("extracts public and protected class member signatures while excluding private members", () => {
   const sample = `
-export declare class Sample {
+export declare class Sample<T extends { id: string }> extends Base<{ size: number }> {
     #private;
     readonly id: string;
     private hidden(): void;
@@ -90,19 +90,44 @@ export declare class Sample {
     /** JSDoc */
     run(value: string): Promise<boolean>;
     get active(): boolean;
+    huge(deck?: { ${"slide: string; ".repeat(200)} }): void;
 }
+declare class Hidden {
+    shown(): void;
+}
+export { Hidden as Renamed };
 `;
-  const sigs = parseClassMemberSignatures(sample, "Sample");
+  const file = parseDeclarationFile(sample);
+  expect(file.declarations.get("Sample")).toBe("export declare class Sample<T extends { id: string }> extends Base< { size: number }>");
+  const sigs = file.members.get("Sample")!;
   expect(sigs).toEqual([
     "constructor(id: string, options?: { flag?: boolean })",
     "get active(): boolean",
+    expect.stringMatching(/^huge: declaration of \d+ characters [0-9a-f]{12}$/),
     "protected internal(): number",
     "protected static readonly shared: number",
     "readonly id: string",
     "run(value: string): Promise<boolean>",
   ]);
-  expect(classMemberNames(sigs)).toEqual(["active", "id", "protected internal", "protected shared", "run"]);
+  expect(classMemberNames(sigs)).toEqual(["active", "huge", "id", "protected internal", "protected shared", "run"]);
+  expect(file.members.get("Hidden")).toEqual(["shown(): void"]);
 });
+
+it("records the members of every class that an app or extension entry exports, under the entry that exports it", () => {
+  ensureDeclarations();
+  const api = publicApi();
+  // @ptica/core and the Office model export different classes named Editor, and each subclass records its own members.
+  expect(api["@ptica/core#Editor"]).toEqual(expect.arrayContaining(["command", "deck", "propose"]));
+  expect(api["@ptica/core/app-api#Editor"]).toEqual(expect.arrayContaining(["accept", "transact", "undo"]));
+  expect(api["@ptica/extension-office/app-api#Editor"]).toContain("drawingCapabilities");
+  const classes = Object.keys(api).filter((key) => key.includes("#"));
+  const signatures = publicApiSignatures();
+  for (const entry of signatureEntries())
+    for (const signature of signatures[entry]!) {
+      const name = /^export (?:declare )?(?:abstract )?class (\w+)/.exec(signature)?.[1];
+      if (name) expect(classes, signature).toContain(`${entry}#${name}`);
+    }
+}, 180_000);
 
 it("基本のCanvasとSDKを組み込むアプリの実行時依存が標準UIやOffice拡張を要求しない", () => {
   const packages = new Set(["canvas", "sdk"]);

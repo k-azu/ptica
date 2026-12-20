@@ -125,7 +125,7 @@ const placement = (element: VegaLiteElement, size: { width: number; height: numb
 function renderError(error: unknown): OperationError {
   return error instanceof OperationError
     ? error
-    : new OperationError("render-failed", error instanceof Error ? error.message : String(error));
+    : new OperationError("render-failed", error instanceof Error ? error.message : String(error), { cause: error });
 }
 /** Draw the static image of a chart. Errors from Vega and Vega-Lite name no code, so render gives them one. */
 async function drawStatic(element: VegaLiteElement, context: CustomRenderContext & { pixelRatio: number }) {

@@ -11,7 +11,7 @@ export interface Rect {
 }
 
 /** A point or a vector, in EMU. */
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }

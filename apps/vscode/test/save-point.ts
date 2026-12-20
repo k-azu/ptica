@@ -26,31 +26,30 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   // a moment after that.
   const settle = (ms = 700) => sleep(ms);
   const notes = () => doc.deck.slides[0]!.notes;
-  const edit = async (text: string) => {
+  const edit = (text: string) => {
     const deck = doc.deck;
     deck.slides[0]!.notes = text;
     doc.replace(deck);
-    await settle();
   };
-  await edit("A");
-  await edit("B");
+  edit("A");
+  edit("B");
+  // VS Code takes the edits in the order the extension reports them, and before the save that the test asks for next.
+  await until(() => tab()?.isDirty === true, "VS Code shows the edits as unsaved");
   assert.ok(await doc.save());
   await until(() => tab()?.isDirty === false, "VS Code shows the saved document as saved");
   // Undo to the saved version and redo keep the document and VS Code in step.
   await vscode.commands.executeCommand("undo");
-  await settle();
-  assert.equal(notes(), "A");
-  assert.equal(tab()?.isDirty, true);
+  await untilEqual(() => [notes(), tab()?.isDirty], ["A", true], "Undo to the saved version shows the edit before it as unsaved");
   await vscode.commands.executeCommand("redo");
-  await settle();
-  assert.equal(doc.isDirty, false);
-  assert.equal(tab()?.isDirty, false, "VS Code shows the saved version as saved after undo and redo");
+  await untilEqual(() => [doc.isDirty, tab()?.isDirty], [false, false], "VS Code shows the saved version as saved after undo and redo");
   await vscode.commands.executeCommand("undo");
   await vscode.commands.executeCommand("undo");
   assert.equal(notes(), "");
-  await edit("C");
-  await edit("D");
-  // D is at the position of the save point that VS Code kept.
+  edit("C");
+  edit("D");
+  // D is at the position of the save point that VS Code kept. The tab shows the edits as unsaved before VS Code takes D
+  // in too, so only time shows that it stays unsaved.
+  await settle();
   assert.equal(tab()?.isDirty, true, "VS Code shows a document with unsaved edits as unsaved");
   assert.ok(doc.isDirty);
 
@@ -59,25 +58,21 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   const errors = api.errors().length;
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode("{"));
   await vscode.commands.executeCommand("workbench.action.files.revert");
-  await settle(1000);
+  await until(() => /Cannot revert deck\.ptica/.test(api.errors().slice(errors).join("\n")), "The revert of the file fails");
   assert.equal(notes(), "D");
-  assert.match(api.errors().slice(errors).join("\n"), /Cannot revert deck\.ptica/);
   await until(() => tab()?.isDirty === true, "VS Code keeps a document unsaved when its revert fails");
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VS Code shows the document as saved before the extension has read the file.
   await untilEqual(notes, "B", "The revert reads the file");
-  await settle();
-  assert.equal(doc.isDirty, false);
-  assert.equal(tab()?.isDirty, false, "VS Code shows a reverted document as saved");
+  await untilEqual(() => [doc.isDirty, tab()?.isDirty], [false, false], "VS Code shows a reverted document as saved");
   // VS Code returns to the position of its save point and keeps the edits before it. Undo returns to the version of
   // such an edit, and an edit brings VS Code back to the position of its save point.
   await vscode.commands.executeCommand("undo");
+  await untilEqual(() => [notes(), doc.isDirty, tab()?.isDirty], ["C", true, true], "Undo after the revert returns to an unsaved edit");
+  edit("F");
+  // The tab shows the edits as unsaved before VS Code takes F in too, so only time shows that it stays unsaved.
   await settle();
-  assert.equal(notes(), "C");
-  assert.ok(doc.isDirty);
-  assert.equal(tab()?.isDirty, true);
-  await edit("F");
   assert.equal(tab()?.isDirty, true, "VS Code shows an edit after a revert to a dropped save point as unsaved");
   assert.ok(await doc.save());
   await until(() => tab()?.isDirty === false, "VS Code shows the saved document as saved");
@@ -96,7 +91,7 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
     const end = Date.now() + 1000;
     while (Date.now() < end);
   });
-  // Let the busy loop start before the edit.
+  // Let the busy loop start before the edit. The window answers nothing while it runs, so the wait is fixed.
   await sleep(100);
   const late = doc.deck;
   late.slides[0]!.notes = "Taken in late";
@@ -104,10 +99,11 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   await busy;
   await until(() => tab()?.isDirty === true, "VS Code shows the edit that it took in late as unsaved");
   await vscode.commands.executeCommand("undo");
-  await settle();
-  assert.equal(notes(), "F");
-  assert.equal(doc.isDirty, false);
-  assert.equal(tab()?.isDirty, false, "VS Code shows the saved version as saved after an undo of an edit that it took in late");
+  await untilEqual(
+    () => [notes(), doc.isDirty, tab()?.isDirty],
+    ["F", false, false],
+    "VS Code shows the saved version as saved after an undo of an edit that it took in late",
+  );
 
   // Another custom editor can show the same file in a tab of its own, here the Markdown preview in the first group. The
   // extension once took the state of that tab for the state of the slides, which then stayed unsaved after an undo.
@@ -120,23 +116,27 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
       .flatMap((group) => group.tabs)
       .find(({ input }) => input instanceof vscode.TabInputCustom && input.viewType === "vscode.markdown.preview.editor");
   assert.ok(preview() && tab(), "the file is open in the preview and in the slide editor");
-  await edit("G");
-  assert.equal(tab()?.isDirty, true);
+  edit("G");
+  await until(() => tab()?.isDirty === true, "VS Code shows the edit as unsaved while another editor has the file");
   await vscode.commands.executeCommand("undo");
-  await settle();
-  assert.equal(doc.isDirty, false);
-  assert.equal(tab()?.isDirty, false, "the slides show as saved after an undo while another editor has the file");
+  await untilEqual(
+    () => [doc.isDirty, tab()?.isDirty],
+    [false, false],
+    "the slides show as saved after an undo while another editor has the file",
+  );
   assert.ok(await vscode.window.tabGroups.close(preview()!));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
 
   // Closing a document without saving reverts it, and VS Code closes its editor without waiting. A file that is gone
   // then shows no error for the closed document.
-  await edit("H");
+  edit("H");
+  await until(() => tab()?.isDirty === true, "VS Code shows the edit as unsaved before the file is deleted");
   await vscode.workspace.fs.delete(uri);
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
   const shown = api.errors().length;
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  // The check is that no error appears, which a wait on a state cannot show.
   await settle(1000);
   assert.equal(tab(), undefined);
   assert.deepEqual(

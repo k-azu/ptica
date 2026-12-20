@@ -25,7 +25,7 @@ it("requires direct PowerPoint exports for desktop claims and keeps PDF differen
   expect(() => checkReferenceFormat(referencePolicy(), false)).toThrow("exact PPTX");
   expect(() => checkReferenceFormat(referencePolicy(), true)).not.toThrow();
   expect(() => checkReferenceFormat(pdf, false)).not.toThrow();
-  expect(() => checkReferenceFormat(pdf, true)).toThrow();
+  expect(() => checkReferenceFormat(pdf, true)).toThrow("PowerPoint export directory");
   expect(comparisonExitCode(false, pdf)).toBe(1);
 });
 

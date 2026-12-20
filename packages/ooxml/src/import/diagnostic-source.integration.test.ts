@@ -101,3 +101,21 @@ it.each([
   expect(() => importPptx(bytes)).toThrow(PptxImportError);
   expect(() => importPptx(bytes)).toThrow(expect.objectContaining({ code: "invalid-value", part: MASTER }));
 });
+
+it("names the master or layout part of a document check's warning about one of its elements", async () => {
+  const line = (id: number) =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Line ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(0)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>label</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const bytes = await fixture(line(40), (parts) => {
+    for (const [part, id] of [
+      [MASTER, 90],
+      [LAYOUT, 91],
+    ] as const)
+      parts.set(part, (parts.get(part) as string).replace("</p:spTree>", `${line(id)}</p:spTree>`));
+  });
+  const warnings = importPptx(bytes).diagnostics.filter((d) => d.code === "line-with-text");
+  expect(warnings.map(({ path, source }) => ({ surface: path[0], source }))).toEqual([
+    { surface: "masters", source: { part: MASTER } },
+    { surface: "masterLayouts", source: { part: LAYOUT } },
+    { surface: "slides", source: { part: SLIDE, slideNumber: 1 } },
+  ]);
+});

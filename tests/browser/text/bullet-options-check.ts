@@ -84,6 +84,7 @@ test("bullet-options-check", async ({ context }) => {
     const input = await revealProperty(page.getByLabel(label, { exact: true }));
     await input.fill(value);
     await input.press("Enter");
+    // Lets the panel apply the value that Enter commits before the check reads the canvas.
     await page.waitForTimeout(60);
   };
   await page.locator(".pg-properties").getByRole("radio", { name: "番号の箇条書き", exact: true }).click();

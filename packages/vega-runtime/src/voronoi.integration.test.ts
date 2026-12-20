@@ -101,7 +101,7 @@ it("extentと出力フィールド名を尊重する", async () => {
     view.finalize();
   }
 });
-it("reports an extent that is not a finite range in English", async () => {
+it("reports an extent that is not a finite range in English, with a code", async () => {
   const log = logger();
   const errors: unknown[] = [];
   log.error = (...args: unknown[]) => {
@@ -131,5 +131,10 @@ it("reports an extent that is not a finite range in English", async () => {
     { renderer: "none", logger: log },
   ).runAsync();
   view.finalize();
-  expect(errors).toEqual([new Error("The voronoi extent must be a finite range with its minimum before its maximum.")]);
+  expect(errors).toEqual([
+    expect.objectContaining({
+      message: "The voronoi extent must be a finite range with its minimum before its maximum.",
+      code: "render-failed",
+    }),
+  ]);
 });

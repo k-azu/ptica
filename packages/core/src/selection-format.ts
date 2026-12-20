@@ -30,12 +30,12 @@ import { resolvePosition, styleAt } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
 
 /** 複数の要素に共通の値。揃っていないときはmixedがtrueで、valueは先頭の要素の値。 */
-export interface FormatValue<T> {
+interface FormatValue<T> {
   value: T;
   mixed: boolean;
 }
 
-export interface SelectionFormat {
+interface SelectionFormat {
   /** 選択の順の要素。文書にないIDは除く。 */
   elements: SlideElement[];
   /** 共通の塗り。線以外の図形だけを選んでいるときに設定できる。 */
@@ -44,7 +44,7 @@ export interface SelectionFormat {
   line: FormatValue<Line> | null;
 }
 
-export interface FrameCapabilities {
+interface FrameCapabilities {
   /** 始点と終点で指定する線か。 */
   line: boolean;
   /** 幅と高さを変えられるか。グループは子の変形で決まる。 */
@@ -64,7 +64,7 @@ export interface TextFormat {
   mixed: Set<MixedTextKey>;
 }
 
-export type MixedTextKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
+type MixedTextKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
 
 const hasFill = (el: SlideElement): el is ShapeElement => el.type === "shape" && !isLineGeometry(el.geometry);
 const hasLine = (el: SlideElement): el is ShapeElement | ImageElement => el.type === "shape" || el.type === "image";
@@ -164,7 +164,7 @@ export function setSelectionLinePatch(deck: Deck, ids: readonly string[], patch:
 }
 
 /** セル罫線の部分変更。省略した項目は辺ごとに保つ。 */
-export interface CellBorderPatch {
+interface CellBorderPatch {
   width?: number;
   paint?: PaintEdit;
 }
@@ -204,7 +204,7 @@ const TARGET_EDGES: Record<TableBorderTarget, readonly RangeEdge[]> = {
   insideVertical: ["insideVertical"],
 };
 
-export interface TableBorderSide {
+interface TableBorderSide {
   cellId: string;
   side: keyof TableCell["borders"];
 }
@@ -340,7 +340,7 @@ export function underlineFor(style: TextStyle, on: boolean): TextStyle["underlin
   return style.underline === "none" ? "single" : style.underline;
 }
 
-export type SolidLine = Extract<Line, { kind: "solid" }>;
+type SolidLine = Extract<Line, { kind: "solid" }>;
 
 export interface LinePatch {
   color?: Color;
@@ -376,7 +376,7 @@ export function patchLine(line: Line, patch: LinePatch): SolidLine {
   };
 }
 
-export interface TableCellFormat {
+interface TableCellFormat {
   cell: TableCell;
   columnWidth: number;
   rowHeight: number;

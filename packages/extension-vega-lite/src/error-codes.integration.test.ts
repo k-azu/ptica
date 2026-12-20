@@ -66,3 +66,10 @@ it("reports a chart that cannot be drawn with its code, and refuses to read its 
     instance.dispose();
   }
 });
+
+it("keeps the error of Vega as the cause of a static image that cannot be drawn", async () => {
+  const invalidExpression = { ...sampleVegaLiteSpec, transform: [{ calculate: "datum.", as: "broken" }] };
+  const error = await draw(createVegaLite("chart", frame, invalidExpression)).catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: "render-failed", cause: expect.any(Error) });
+  expect((error as Error).cause).not.toHaveProperty("code");
+});

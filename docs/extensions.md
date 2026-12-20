@@ -420,13 +420,13 @@ export function mountCanvas(root: HTMLElement, deck: Deck): SlideCanvas {
 
 To register the Office features too, pass `officeExtension`, `officeRenderExtension` or `officeEditorExtension` from the same layer of `@ptica/extension-office`, as in `createEditorSdk(officeEditorExtension, progressEditorExtension)`.
 
-The functions check the bundles when they create the SDK:
+The functions check the bundles when they create the SDK, and throw an `OperationError` whose `code` a host can branch on:
 
-| Error | Cause |
-|---|---|
-| `Duplicate SDK extension IDs.` | Two bundles have the same `id`, or you passed one extension twice. |
-| `No renderer for the custom element acme:progress@1. Register the bundle from the ./renderer entry of its extension.` | You passed `progressExtension` to `createRenderSdk` or `createEditorSdk`. |
-| `The SDK does not register version 1 of the custom element acme:progress. Add its extension to createEditorSdk.` | A UI part edits an element version that no bundle defines. |
+| Code | Error | Cause |
+|---|---|---|
+| `duplicate-id` | `Duplicate SDK extension IDs.` | Two bundles have the same `id`, or you passed one extension twice. |
+| `missing-renderer` | `No renderer for the custom element acme:progress@1. Register the bundle from the ./renderer entry of its extension.` | You passed `progressExtension` to `createRenderSdk` or `createEditorSdk`. |
+| `unknown-extension` | `The SDK does not register version 1 of the custom element acme:progress. Add its extension to createEditorSdk.` | A UI part edits an element version that no bundle defines. |
 
 ## Change the data format
 
