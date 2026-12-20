@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createEmptyDeck, createSlide, type ShapeElement } from "../../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, createSlide, type ShapeElement } from "@ptica/extension-office/model";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

@@ -7,7 +7,7 @@ import { type PropertyIconName, propertyIcon, shortLabel } from "./icon-controls
 import { PropertyEditSession } from "./property-edit.ts";
 import { detailsBlock, type PropertyFields } from "./property-fields.ts";
 
-export type Gradient = Extract<Fill, { kind: "gradient" }>;
+type Gradient = Extract<Fill, { kind: "gradient" }>;
 type GradientPath = NonNullable<Gradient["path"]>;
 /** 適用の関数。mergeKey が同じ連続した変更は、1回のUndoにまとまる。 */
 export type ApplyFill = (fill: Fill, mergeKey?: string) => void;

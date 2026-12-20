@@ -13,7 +13,7 @@ import {
   createTextBox,
   createTextRun,
   Editor,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";

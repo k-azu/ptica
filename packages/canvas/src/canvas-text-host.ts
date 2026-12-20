@@ -2,7 +2,7 @@
 import { drawnElement, drawnElementId, drawnText } from "@ptica/renderer/engine";
 
 /** Where the edited text is: an element, a cell of a table, or a named text slot of an element. */
-export interface TextHostTarget {
+interface TextHostTarget {
   readonly elementId: string;
   readonly cellId?: string | undefined;
   readonly textSlot?: string | undefined;

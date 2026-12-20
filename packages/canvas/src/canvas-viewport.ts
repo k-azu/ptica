@@ -12,7 +12,7 @@ function extendSpace(extent: SlideSpace, bounds: EmuBox, size: { cx: number; cy:
   extent.bottom = Math.max(extent.bottom, bounds.y + bounds.cy - size.cy);
 }
 
-export interface SpaceLayout {
+interface SpaceLayout {
   /** The slide width in CSS px at zoom 1. */
   width: number;
   zoom: number;

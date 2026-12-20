@@ -1,7 +1,7 @@
+import { resolvedTextBody } from "@ptica/core/engine";
+import { createParagraph, createTextRun, Editor, type SlideElement, validateDeck } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
-import { resolvedTextBody } from "../../packages/core/src/index.ts";
-import { createParagraph, createTextRun, Editor, type SlideElement, validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 
 import { groupTextCase } from "./group-text-case.ts";

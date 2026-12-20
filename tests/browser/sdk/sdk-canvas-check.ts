@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { SlideCanvas } from "@ptica/canvas";
 import { build } from "esbuild";
 import { strFromU8, unzipSync } from "fflate";
-import type { SlideCanvas } from "../../../packages/canvas/src/index.ts";
 
 declare global {
   interface Window {
@@ -126,7 +126,7 @@ test("sdk-canvas-check: 独立した本文拡張と入力プラグイン", async
       contents: `
     import { createEmptyDeck, createSlide, Editor } from '@ptica/core';
     import { SlideCanvas } from '@ptica/canvas';
-    import { textCardEditorExtension as card } from './packages/example-text-card/src/ui.ts';
+    import { textCardEditorExtension as card } from '@ptica/example-text-card/ui';
     const deck = createEmptyDeck(); deck.slides.push(createSlide('s'));
     window.canvasExample = new SlideCanvas(document.getElementById('canvas'), {editor: new Editor(deck, {extensions: card.model}), customRenderers: card.renderers, plugins: card.canvas.plugins});
   `,

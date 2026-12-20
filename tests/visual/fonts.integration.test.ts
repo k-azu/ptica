@@ -1,5 +1,5 @@
+import { validateDeck } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
-import { validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptxParts } from "../fixtures/office-sdk.ts";
 import * as fidelity from "./fidelity-deck.ts";
 import { anchors, caseIds, deck } from "./fonts-deck.ts";

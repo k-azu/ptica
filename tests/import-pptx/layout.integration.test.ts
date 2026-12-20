@@ -1,7 +1,7 @@
+import { visualBounds } from "@ptica/core/engine";
+import { Editor, validateDeck } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
-import { visualBounds } from "../../packages/core/src/index.ts";
-import { Editor, validateDeck } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 
 import { layoutCase } from "./layout-case.ts";

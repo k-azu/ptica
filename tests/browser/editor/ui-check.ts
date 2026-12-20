@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import type { StandardEditor } from "@ptica/editor-ui";
+import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import type { StandardEditor } from "../../../packages/editor-ui/src/index.ts";
-import { createEmptyDeck, createFrame, createShape, createSlide } from "../../../packages/extension-office/src/model.ts";
 import { closeSlideSidebar, hoverSlideSidebar } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 

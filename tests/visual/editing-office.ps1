@@ -38,7 +38,8 @@ $security = $app.AutomationSecurity
 $presentation = $null
 try {
     $app.AutomationSecurity = 3
-    $report = @{}
+    # The baseline records what measured it.
+    $report = @{ powerpoint="$($app.Version) build $($app.Build), $([Environment]::OSVersion.VersionString)" }
     foreach ($state in @('before', 'after')) {
         $presentation = $app.Presentations.Open((Join-Path $Directory "$state.pptx"), -1, 0, 0)
         $report[$state] = Read-Slide $presentation

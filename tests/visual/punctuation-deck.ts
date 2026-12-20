@@ -10,7 +10,7 @@ import {
   createTextRun,
   type Inline,
   inches,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import type { TextAnchor } from "./anchors.ts";
 
 export const deck = createEmptyDeck();

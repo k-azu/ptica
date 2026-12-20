@@ -1,5 +1,5 @@
+import type { Deck } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import type { Deck } from "../../packages/extension-office/src/model.ts";
 import { deck as basic, images } from "../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 import { deck as fidelity } from "../visual/fidelity-deck.ts";

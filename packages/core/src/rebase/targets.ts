@@ -31,7 +31,7 @@ type Holder =
   | { kind: "layout"; value: MasterLayout }
   | { kind: "master"; value: SlideMaster };
 
-export interface DuplicateId {
+interface DuplicateId {
   id: string;
   first: Target;
   second: Target;
@@ -279,7 +279,7 @@ export function named(target: Target): Target {
 }
 
 /** The ID in a target's key, and its kind. */
-export function parse(target: Target): { kind: TargetKind; id: string } {
+function parse(target: Target): { kind: TargetKind; id: string } {
   const split = target.indexOf(":");
   return { kind: target.slice(0, split) as TargetKind, id: target.slice(split + 1) };
 }

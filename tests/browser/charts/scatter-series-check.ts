@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type ChartElement, createChart } from "@ptica/extension-chart";
-import { createEmptyDeck, createFrame, createSlide } from "../../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
 import { revealEditorControl } from "../../playwright/editor-controls.ts";

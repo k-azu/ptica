@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { build } from "esbuild";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,11 +13,10 @@ import {
   type ShapeElement,
   type TableElement,
   TEXT_VERTICAL_MODES,
-} from "../../../packages/extension-office/src/model.ts";
-import type { refreshTextLayout, renderSlide } from "../../../packages/renderer/src/adapter.ts";
-import type { measureTextLayout } from "../../../packages/renderer/src/measure.ts";
-import type { measureTableCellHeights } from "../../../packages/renderer/src/table-measure.ts";
-import type { measureTextBody } from "../../../packages/renderer/src/text-measure.ts";
+} from "@ptica/extension-office/model";
+import type { measureTextBody, refreshTextLayout, renderSlide } from "@ptica/renderer/adapter";
+import type { measureTableCellHeights, measureTextLayout } from "@ptica/renderer/engine";
+import { build } from "esbuild";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -30,7 +28,7 @@ for (const vertical of ["vert", "vert270"] as const)
     const bundle = await build({
       stdin: {
         contents:
-          'import {renderSlide,refreshTextLayout} from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
+          'import {renderSlide,refreshTextLayout} from "@ptica/renderer/adapter"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
         resolveDir: process.cwd(),
       },
       bundle: true,
@@ -90,7 +88,7 @@ for (const vertical of ["wordArtVert", "wordArtVertRtl"] as const)
     const bundle = await build({
       stdin: {
         contents:
-          'import {renderSlide,refreshTextLayout} from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
+          'import {renderSlide,refreshTextLayout} from "@ptica/renderer/adapter"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.stackedTools={renderSlide:(deck,slide,options)=>renderSlide(deck,slide,officeRenderOptions(options)),refreshTextLayout};',
         resolveDir: process.cwd(),
       },
       bundle: true,
@@ -178,7 +176,7 @@ test("vertical-text-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
       contents:
-        'import { measureTextBody } from "./packages/renderer/src/adapter.ts"; import { measureTableCellHeights, measureTextLayout } from "./packages/renderer/src/engine.ts"; import { inspectSlide } from "./packages/extension-office/src/model.ts"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
+        'import { measureTextBody } from "@ptica/renderer/adapter"; import { measureTableCellHeights, measureTextLayout } from "@ptica/renderer/engine"; import { inspectSlide } from "@ptica/extension-office/model"; window.verticalMeasure={measureTextBody,measureTableCellHeights,measureTextLayout,inspectSlide};',
       resolveDir: process.cwd(),
     },
     bundle: true,

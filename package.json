@@ -53,6 +53,8 @@
     "saxes": "6.0.0",
     "typescript": "7.0.2",
     "vitest": "5.0.5",
+    "@ptica/document": "workspace:*",
+    "@ptica/example-text-card": "workspace:*",
     "@ptica/extension-bar-chart": "workspace:*",
     "@ptica/extension-chart": "workspace:*",
     "@ptica/extension-smartart": "workspace:*",

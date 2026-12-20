@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { ImageElement } from "@ptica/extension-office/model";
 import { unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import type { ImageElement } from "../../../packages/extension-office/src/model.ts";
 import { clickEditorButton, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 

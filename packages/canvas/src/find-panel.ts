@@ -1,6 +1,6 @@
 import type { FindOptions } from "@ptica/core/engine";
 
-export interface FindPanelHost {
+interface FindPanelHost {
   search(query: string, options: FindOptions): void;
   move(direction: 1 | -1): void;
   replace(text: string): void;

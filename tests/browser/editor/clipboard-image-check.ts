@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { unzipSync } from "fflate";
-import { PNG } from "pngjs";
-import { loadDocument } from "../../../packages/document/src/index.ts";
+import { loadDocument } from "@ptica/document";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +9,9 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { unzipSync } from "fflate";
+import { PNG } from "pngjs";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

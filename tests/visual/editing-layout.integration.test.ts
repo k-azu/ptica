@@ -1,5 +1,5 @@
+import { Editor, type TextBody } from "@ptica/extension-office/model";
 import { assert, expect, it } from "vitest";
-import { Editor, type TextBody } from "../../packages/extension-office/src/model.ts";
 import { exportPptx, importPptx } from "../fixtures/office-sdk.ts";
 import { deck, edits } from "./editing-deck.ts";
 import reference from "./fixtures/editing-layout-desktop.json" with { type: "json" };

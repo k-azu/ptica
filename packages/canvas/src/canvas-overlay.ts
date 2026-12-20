@@ -6,7 +6,7 @@ import { createHandles, type HandleLabels, type ShapeAdjustments } from "@ptica/
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
-export interface OverlayInput {
+interface OverlayInput {
   readonly doc: Document;
   readonly deck: Deck;
   readonly slideIndex: number;

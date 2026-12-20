@@ -23,7 +23,7 @@ type ImageInsertTarget =
   | { kind: "replace"; elementId: string };
 
 /** What inserting images uses of the canvas. */
-export type ImagesHost = Pick<
+type ImagesHost = Pick<
   CanvasHost,
   | "doc"
   | "options"

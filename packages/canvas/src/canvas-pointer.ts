@@ -48,7 +48,7 @@ interface Drag {
 }
 
 /** What the pointer uses of the canvas. The selection changes only through select and selectCells. */
-export type PointerHost = Pick<
+type PointerHost = Pick<
   CanvasHost,
   | "doc"
   | "root"

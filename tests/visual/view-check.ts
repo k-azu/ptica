@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
+import type * as Engine from "@ptica/core/engine";
+import type * as Core from "@ptica/extension-office/model";
+import type * as Renderer from "@ptica/renderer/adapter";
+import type * as RendererEngine from "@ptica/renderer/engine";
+import type * as TextEditor from "@ptica/text-editor";
 import { build } from "esbuild";
-import type * as Engine from "../../packages/core/src/index.ts";
-import type * as Core from "../../packages/extension-office/src/model.ts";
-import type * as Renderer from "../../packages/renderer/src/adapter.ts";
-import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
-import type * as TextEditor from "../../packages/text-editor/src/index.ts";
 import { preparePage } from "./browser.ts";
 
 declare global {
@@ -22,11 +22,11 @@ test("view-check", async ({ page }) => {
   await preparePage(page);
   const bridge = await build({
     stdin: {
-      contents: `import * as engine from "./packages/core/src/index.ts";
-        import * as core from "./packages/extension-office/src/model.ts";
-        import * as renderer from "./packages/renderer/src/adapter.ts";
-        import * as rendererEngine from "./packages/renderer/src/engine.ts";
-        import * as editor from "./packages/text-editor/src/index.ts";
+      contents: `import * as engine from "@ptica/core/engine";
+        import * as core from "@ptica/extension-office/model";
+        import * as renderer from "@ptica/renderer/adapter";
+        import * as rendererEngine from "@ptica/renderer/engine";
+        import * as editor from "@ptica/text-editor";
         import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts";
         window.viewTest = {
           ...engine,

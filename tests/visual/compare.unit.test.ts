@@ -1,6 +1,4 @@
 import { createChart } from "@ptica/extension-chart";
-import { PNG } from "pngjs";
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +9,9 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { PNG } from "pngjs";
+import { describe, expect, it } from "vitest";
 import {
   assertSameSize,
   compareBoxes,

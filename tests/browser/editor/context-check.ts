@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createDeck, createFrame, createShape, createSlide, createTable, points } from "../../../packages/extension-office/src/model.ts";
+import { createDeck, createFrame, createShape, createSlide, createTable, points } from "@ptica/extension-office/model";
 import { panelField, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 

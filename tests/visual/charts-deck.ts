@@ -13,7 +13,7 @@ import {
   createTextBox,
   createTextRun,
   inches,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 
 export const deck = createEmptyDeck();
 export const images = {};

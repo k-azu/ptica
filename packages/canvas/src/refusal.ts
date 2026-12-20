@@ -21,7 +21,7 @@ const REASONS = {
   "document-changed": "状態の取得中に文書が更新されました",
 } as const;
 
-export type RefusalReason = keyof typeof REASONS;
+type RefusalReason = keyof typeof REASONS;
 
 /** A person's action that the content or the state does not allow. */
 export class Refusal extends Error {

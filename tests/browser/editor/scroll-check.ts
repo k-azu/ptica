@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { expect } from "playwright/test";
 import {
   createEmptyDeck,
   createFrame,
@@ -9,7 +8,8 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { expect } from "playwright/test";
 import { closeSlideSidebar, hoverSlideSidebar, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 

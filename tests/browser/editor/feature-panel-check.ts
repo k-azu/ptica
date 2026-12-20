@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { changeChartKind } from "@ptica/drawingml/chart";
 import { isChartElement } from "@ptica/extension-chart";
-import { insertSmartArtNode, smartArtExtension } from "@ptica/extension-smartart";
-import { Editor } from "../../../packages/extension-office/src/app-api.ts";
+import { Editor } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -14,7 +13,8 @@ import {
   createTextBox,
   createTextRun,
   type Deck,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { insertSmartArtNode, smartArtExtension } from "@ptica/extension-smartart";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
 import { revealEditorControl } from "../../playwright/editor-controls.ts";

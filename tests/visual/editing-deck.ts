@@ -9,7 +9,7 @@ import {
   createTextRun,
   points,
   setPlainText,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 
 export const requiredFonts = ["Meiryo", "Calibri"];
 export const deck = createEmptyDeck();

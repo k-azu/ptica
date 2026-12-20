@@ -217,7 +217,7 @@ export function shortLabel(input: HTMLElement, text: string | Node): void {
  * Figmaと同じく、欄の前の記号を左右にドラッグして数値を変える。2pxごとに1刻み（Shiftで10刻み）。
  * ドラッグ中は input を、離したときに change を送り、キーボードで入力したときと同じ処理で適用する。
  */
-export function scrubbable(handle: HTMLElement, input: HTMLInputElement): void {
+function scrubbable(handle: HTMLElement, input: HTMLInputElement): void {
   handle.classList.add("pg-scrub");
   handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || input.disabled || input.readOnly) return;

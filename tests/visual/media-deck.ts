@@ -1,6 +1,6 @@
 // 枠・切り取り・反転・回転・結合表をWindows PowerPoint desktopで比較する。
-import { PNG } from "pngjs";
-import { imagePlacement } from "../../packages/core/src/index.ts";
+
+import { imagePlacement } from "@ptica/core/engine";
 import {
   createFrame,
   createImage,
@@ -11,7 +11,8 @@ import {
   type ImageElement,
   panImageCrop,
   resizeImage,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { PNG } from "pngjs";
 import { tableDeck } from "../../packages/ooxml/examples/table-deck.ts";
 
 export const deck = tableDeck();

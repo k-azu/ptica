@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import type { ShapeElement } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import type { ShapeElement } from "../../../packages/extension-office/src/model.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({

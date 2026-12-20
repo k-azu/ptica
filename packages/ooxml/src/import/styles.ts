@@ -74,7 +74,7 @@ export function strokesOpenPath(geometry: XmlNode | undefined): boolean {
 }
 
 /** What one slide, master or layout reads with, besides its part. */
-export interface StylesOptions {
+interface StylesOptions {
   layoutPart?: string | undefined;
   masterPart?: string | undefined;
   /** Names a theme without a name. */

@@ -23,14 +23,14 @@ export const FOOTER_PLACEHOLDERS = {
   date: '<p:ph type="dt" sz="half" idx="10"/>',
   footer: '<p:ph type="ftr" sz="quarter" idx="11"/>',
 } as const;
-export type FooterKind = keyof typeof FOOTER_PLACEHOLDERS;
+type FooterKind = keyof typeof FOOTER_PLACEHOLDERS;
 
 /** スライドで使っているフッターの種類。 */
 export function footerKinds(slides: Slide[]): FooterKind[] {
   return (["date", "footer"] as const).filter((kind) => slides.some((s) => s.elements.some((el) => el.placeholder?.kind === kind)));
 }
 
-export interface SlidePlaceholders {
+interface SlidePlaceholders {
   layout: LayoutKind;
   /** 要素IDから、その要素の `<p:ph>`。 */
   placeholders: Map<string, string>;
@@ -121,7 +121,7 @@ export function footerPlaceholders(kinds: readonly FooterKind[], size: { cx: num
 }
 
 /** レイアウトのプレースホルダー（図形の XML）。 */
-export function layoutPlaceholders(kind: LayoutKind, size: { cx: number; cy: number }, lang: string): string {
+function layoutPlaceholders(kind: LayoutKind, size: { cx: number; cy: number }, lang: string): string {
   switch (kind) {
     case "blank":
       return "";

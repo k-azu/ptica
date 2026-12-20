@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import { createEmptyDeck, createFrame, createShape, createSlide } from "../../../packages/extension-office/src/model.ts";
 import { clickEditorButton, panelField } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 import { preparePage } from "../../visual/browser.ts";

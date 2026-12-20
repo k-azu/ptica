@@ -61,11 +61,6 @@ export function refreshTextLayout(root: HTMLElement, options: RefreshOptions = {
   alignParagraphs(paragraphs.map((p) => ({ paragraph: p, width: Number(p.dataset.layoutWidth) })));
 }
 
-/** 幅は図形の左右の余白を除いた値。接続前でも同じ条件で折り返しを計測する。 */
-export function alignParagraph(p: HTMLElement, width: number): void {
-  alignParagraphs([{ paragraph: p, width }]);
-}
-
 export interface ParagraphAlignment {
   paragraph: HTMLElement;
   /** 図形の左右の余白を除いた幅（px）。 */
@@ -364,8 +359,9 @@ function applyShifts(doc: Document, pieces: Shifts, vertical: boolean): void {
 }
 
 /**
- * ぶら下げる句読点の前進幅を、フォント本来の字幅（字間を含む）だけ減らし、後ろの空白で同じ幅を戻す。
- * alignParagraph のレイアウトによる計測と同じ値を、Canvas の文字幅から求める。Canvas がなければ false。
+ * Narrows the advance of a hanging punctuation mark by the font's own glyph width, letter spacing included, and gives the
+ * same width back through the space after it. It takes from Canvas glyph widths the value that alignParagraphs measures
+ * through layout, and returns false without a Canvas.
  */
 function setMarkWidthsFromCanvas(p: HTMLElement): boolean {
   const doc = p.ownerDocument;

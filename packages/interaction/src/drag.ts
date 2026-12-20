@@ -36,7 +36,7 @@ import { elementParentSpace } from "./group-space.ts";
 import type { HandleId } from "./handle-id.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
-export interface Point {
+interface Point {
   x: number;
   y: number;
 }

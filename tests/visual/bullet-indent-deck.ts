@@ -9,7 +9,7 @@ import {
   createTextBox,
   createTextRun,
   points,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 
 export const deck = createEmptyDeck();
 deck.theme.fonts.major = { latin: "Arial", eastAsian: "メイリオ" };

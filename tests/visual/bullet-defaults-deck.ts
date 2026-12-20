@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { changeListLevel } from "../../packages/core/src/index.ts";
+import { changeListLevel } from "@ptica/core/engine";
 import {
   createEmptyDeck,
   createFrame,
@@ -12,7 +12,7 @@ import {
   Editor,
   points,
   setParagraphStyle,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 
 export interface DefaultCase {

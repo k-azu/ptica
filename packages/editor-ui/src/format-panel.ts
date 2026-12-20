@@ -101,7 +101,7 @@ const OFFICE_IMAGE_GEOMETRY_OPTIONS = [
 ] as const;
 
 /** 書式パネルが標準UIから受け取るもの。 */
-export interface FormatPanelHost {
+interface FormatPanelHost {
   readonly canvas: SlideCanvas;
   readonly options: Pick<StandardEditorOptions, "designMode" | "inspector" | "selectionBubble">;
   /** The font catalog and target environments, which StandardEditor.setFonts replaces. */

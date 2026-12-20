@@ -10,7 +10,7 @@ import {
   createTextBox,
   createTextRun,
   type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { expandPropertyDetails, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 

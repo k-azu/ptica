@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { PNG } from "pngjs";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +10,8 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { PNG } from "pngjs";
 import { test } from "../playwright/fixtures.ts";
 import { preparePage } from "./browser.ts";
 import { assertPrintedPages } from "./print-assertions.ts";

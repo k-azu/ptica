@@ -1,6 +1,6 @@
+import { visualBounds } from "@ptica/core/engine";
+import type { Deck, SlideElement } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import { visualBounds } from "../../packages/core/src/index.ts";
-import type { Deck, SlideElement } from "../../packages/extension-office/src/model.ts";
 import { assertSameSize, comparePixels } from "./compare.ts";
 
 export interface ImageRegion {

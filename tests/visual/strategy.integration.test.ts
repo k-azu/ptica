@@ -1,6 +1,6 @@
+import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
-import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "../../packages/extension-office/src/model.ts";
 import { compareAnchor } from "./anchors.ts";
 import { assessSlide, compareLines, comparePixels, DEFAULT_LIMITS, type PdfTextItem } from "./compare.ts";
 import { compareRegions, slideRegions } from "./regions.ts";

@@ -7,7 +7,7 @@ import { glyph, iconSegments, iconToggle, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } 
 import { decoratePropertyControls } from "./property-controls.ts";
 import { detailsBlock } from "./property-fields.ts";
 
-export interface TextPropertyOptions {
+interface TextPropertyOptions {
   applyVertical?(vertical: NonNullable<TextBody["vertical"]>): void;
   /** この編集欄で選べるフォント。 */
   fonts?: FontChoiceOptions;

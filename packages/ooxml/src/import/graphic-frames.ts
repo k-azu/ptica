@@ -84,9 +84,9 @@ interface FrameSource {
   consumeText(text: TextBody): void;
   consumeCharacters(count: number, part: string): void;
 }
-export type ReadFrame = (data: XmlNode, source: FrameSource) => SlideElement | undefined;
+type ReadFrame = (data: XmlNode, source: FrameSource) => SlideElement | undefined;
 
-export function relatedTarget(pkg: PptxPackage, owner: string, id: string, type: string, contentType: string): string | undefined {
+function relatedTarget(pkg: PptxPackage, owner: string, id: string, type: string, contentType: string): string | undefined {
   const rel = pkg.relationships(owner).get(id);
   if (rel && !rel.external && rel.type === type && pkg.archive.has(rel.target) && pkg.contentType(rel.target) === contentType)
     return rel.target;

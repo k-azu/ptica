@@ -3,7 +3,7 @@ const EMU_PER_CM = 360000;
 /** 字下げのドラッグの刻み（0.1cm）。 */
 const INDENT_STEP = 36000;
 
-export interface RulerView {
+interface RulerView {
   /** スライドの左上の、ルーラーの層から見た位置（px）。 */
   left: number;
   top: number;

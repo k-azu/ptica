@@ -1,12 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  createEmptyDeck,
-  createFrame,
-  createShape,
-  createSlide,
-  createTable,
-  points,
-} from "../../../packages/extension-office/src/model.ts";
+import { createEmptyDeck, createFrame, createShape, createSlide, createTable, points } from "@ptica/extension-office/model";
 import { checkArgs, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1000 } });

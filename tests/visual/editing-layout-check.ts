@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -27,6 +29,23 @@ interface Layout {
 interface OfficeLayout extends Layout {
   boxes: Record<string, Box & { text: string }>;
 }
+interface Expected {
+  lines: Record<string, string[]>;
+  rowHeights: number[];
+}
+type State = "before" | "after";
+/** The PowerPoint measurements that both renderings must match, with how they were made. */
+interface Baseline extends Record<State, Expected> {
+  source: string;
+  command: string;
+  recorded: string;
+  /** The PowerPoint build and Windows version that measured it. */
+  powerpoint?: string;
+  commit?: string;
+  /** The PPTX files that PowerPoint opened. */
+  pptxSha256?: Record<State, string>;
+}
+const BASELINE = "tests/visual/fixtures/editing-layout-desktop.json";
 
 async function render(page: Page, state: typeof deck, metrics: ReturnType<typeof fileFontMetrics>): Promise<Layout> {
   return page.evaluate(
@@ -57,8 +76,8 @@ async function render(page: Page, state: typeof deck, metrics: ReturnType<typeof
 }
 
 // PowerPointの実測を固定し、同じ誤りが両方の表示に入っても検知する。行高はptで比較する。
-function checkLayout(state: keyof typeof baseline, layout: Layout) {
-  const expected = baseline[state];
+function checkLayout(reference: Baseline, state: State, layout: Layout) {
+  const expected = reference[state];
   assert.deepEqual(Object.keys(layout.boxes).sort(), Object.keys(expected.lines).sort(), `${state} の要素・セル`);
   for (const [id, lines] of Object.entries(expected.lines)) {
     assert.deepEqual(layout.boxes[id]!.lines, lines, `${state}/${id} の行と文字列`);
@@ -91,13 +110,42 @@ async function browserFonts(page: Page) {
 function inspectOffice(directory: string) {
   runPowerShell(resolve("tests/visual/editing-office.ps1"), ["-Directory", windowsPath(directory)], { timeout: 90000 });
   return JSON.parse(readFileSync(resolve(directory, "office.json"), "utf8").replace(/^\uFEFF/u, "")) as Record<
-    "before" | "after" | "edited" | "reopened",
+    State | "edited" | "reopened",
     OfficeLayout
-  >;
+  > & { powerpoint: string };
+}
+
+/** Writes what PowerPoint measured as the new baseline, with the PPTX digests and the commit it was measured at. */
+function recordBaseline(office: ReturnType<typeof inspectOffice>, pptx: Record<State, Uint8Array>): Baseline {
+  const expected = (state: State): Expected => ({
+    lines: Object.fromEntries(
+      Object.entries(office[state].boxes)
+        .toSorted(([a], [b]) => (a < b ? -1 : 1))
+        .map(([id, box]) => [id, box.lines]),
+    ),
+    rowHeights: office[state].rowHeights,
+  });
+  const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+  const recorded: Baseline = {
+    source: baseline.source,
+    command: baseline.command,
+    recorded: `Measured on ${new Date().toISOString().slice(0, 10)}`,
+    powerpoint: office.powerpoint,
+    commit: execFileSync("git", ["describe", "--always", "--dirty", "--abbrev=40"], { encoding: "utf8" }).trim(),
+    pptxSha256: { before: sha256(pptx.before), after: sha256(pptx.after) },
+    before: expected("before"),
+    after: expected("after"),
+  };
+  writeFileSync(resolve(BASELINE), `${JSON.stringify(recorded, null, 2)}\n`);
+  execFileSync("pnpm", ["exec", "biome", "format", "--write", BASELINE], { stdio: "ignore" });
+  return recorded;
 }
 
 test("editing-layout-check", async ({ page }) => {
-  const { values } = parseArgs({ args: checkArgs(), options: { "browser-only": { type: "boolean" } } });
+  const { values } = parseArgs({
+    args: checkArgs(),
+    options: { "browser-only": { type: "boolean" }, "update-baseline": { type: "boolean" } },
+  });
   const root = resolve("out/editing-layout");
   mkdirSync(root, { recursive: true });
   const directory = mkdtempSync(resolve(root, "run-"));
@@ -115,34 +163,39 @@ test("editing-layout-check", async ({ page }) => {
   ] as const);
   const after = await render(page, edited, metrics);
   writeFileSync(resolve(directory, "browser.json"), JSON.stringify({ before, after }, null, 2));
+  const pptx = {} as Record<State, Uint8Array>;
   for (const [name, state] of [
     ["before", deck],
     ["after", edited],
   ] as const) {
-    const pptx = await exportPptx(state, { fonts: { targets: ["windows"] } });
-    assert.deepEqual(pptx.diagnostics, []);
-    writeFileSync(resolve(directory, `${name}.pptx`), pptx.data);
+    const exported = await exportPptx(state, { fonts: { targets: ["windows"] } });
+    assert.deepEqual(exported.diagnostics, []);
+    writeFileSync(resolve(directory, `${name}.pptx`), exported.data);
+    pptx[name] = exported.data;
   }
-  checkLayout("before", before);
-  checkLayout("after", after);
+  // With --update-baseline, PowerPoint measures the baseline again before either rendering is compared with it.
+  const measured = values["update-baseline"] ? inspectOffice(directory) : undefined;
+  const reference: Baseline = measured ? recordBaseline(measured, pptx) : baseline;
+  checkLayout(reference, "before", before);
+  checkLayout(reference, "after", after);
   assert.deepEqual(await browserFonts(page), expectedFonts, "編集後にChromiumが描画したフォント");
   for (const id of ["body", "table.r1c1"])
     assert.equal(after.boxes[id]!.lines.length, before.boxes[id]!.lines.length + 1, `${id} の自動折り返しが1行増える`);
   assert.ok(after.rowHeights[1]! > before.rowHeights[1]!, "編集で2行目が高くなる");
   if (values["browser-only"]) return;
-  const office = inspectOffice(directory);
+  const office = measured ?? inspectOffice(directory);
   for (const [name, state] of [
     ["before", deck],
     ["after", edited],
   ] as const) {
-    checkLayout(name, office[name]);
+    checkLayout(reference, name, office[name]);
     const data = readFileSync(resolve(directory, `${name}.pdf`)).toString("base64");
     const pdf = await page.evaluate(([data, width]) => window.ptica.renderPdf(data, width, true), [data, width] as const);
     assert.equal(pdf.length, 1);
     assert.deepEqual(pdf[0]!.fonts, expectedFonts, "PowerPointが描画したフォント");
     const rendered = referenceLines(state, 0, pdf[0]!.items, width);
     assert.deepEqual(rendered.issues, []);
-    for (const [id, lines] of Object.entries(baseline[name].lines)) {
+    for (const [id, lines] of Object.entries(reference[name].lines)) {
       assert.deepEqual(
         rendered.lines.get(id)?.map((l) => l.text.normalize("NFKC").trimEnd()),
         lines,

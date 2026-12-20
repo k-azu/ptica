@@ -1,5 +1,3 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,7 +8,9 @@ import {
   Editor,
   slideTheme,
   validateDeck,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { expect, it } from "vitest";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../fixtures/office-sdk.ts";
 
 import { inheritanceCase } from "./inheritance-case.ts";

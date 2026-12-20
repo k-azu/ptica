@@ -22,7 +22,7 @@ export function oneOf<T extends string>(values: ReadonlySet<T>, value: string | 
 }
 
 /** A one-to-one table between document values and OOXML values. */
-export class EnumTable<T extends string> {
+class EnumTable<T extends string> {
   readonly #xml: Readonly<Record<T, string>>;
   readonly #values = new Map<string, T>();
   /** aliases are other OOXML values that import reads as a document value. */

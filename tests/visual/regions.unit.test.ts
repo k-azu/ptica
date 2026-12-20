@@ -1,12 +1,5 @@
+import { createEmptyDeck, createFrame, createGroup, createShape, createSlide, type SlideElement } from "@ptica/extension-office/model";
 import { describe, expect, it } from "vitest";
-import {
-  createEmptyDeck,
-  createFrame,
-  createGroup,
-  createShape,
-  createSlide,
-  type SlideElement,
-} from "../../packages/extension-office/src/model.ts";
 import { slideRegions } from "./regions.ts";
 
 // 既定のスライド幅 12192000 EMU を 1280px で描くと、9525 EMU が 1px になる。

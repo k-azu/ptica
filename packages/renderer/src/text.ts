@@ -294,7 +294,7 @@ function nextChar(p: Paragraph, i: number): string {
 /**
  * next はランの直後の文字（ぶら下げの判定に使う）。
  */
-export function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", latinLineBreak = false): HTMLElement {
+function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", latinLineBreak = false): HTMLElement {
   const { doc, units, theme } = ctx;
   const run = doc.createElement("span");
   run.className = "cx-run";
@@ -424,7 +424,7 @@ function appendHanging(span: HTMLElement, text: string, next: string, sizePx: nu
   if (start < text.length) span.append(text.slice(start));
 }
 
-export function renderBullet(p: Paragraph, text: string, ctx: TextContext): HTMLElement {
+function renderBullet(p: Paragraph, text: string, ctx: TextContext): HTMLElement {
   const { doc, units, theme } = ctx;
   const style = p.inlines[0]?.style ?? p.endStyle;
   const span = doc.createElement("span");

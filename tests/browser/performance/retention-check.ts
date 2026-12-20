@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import type { CDPSession, Page } from "playwright";
-import type { StandardEditor } from "../../../packages/editor-ui/src/index.ts";
+import type { StandardEditor } from "@ptica/editor-ui";
 import {
   createEmptyDeck,
   createFrame,
@@ -10,7 +9,8 @@ import {
   createTextBody,
   createTextRun,
   points,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import type { CDPSession, Page } from "playwright";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1000 } });

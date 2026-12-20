@@ -70,7 +70,7 @@ function terms(text: string): Set<string> {
 /** どの操作にも使う動作の語。これだけでは操作を選ばない。 */
 const GENERIC = new Set(["追加", "変更", "設定", "編集", "作成", "更新"]);
 
-export interface EditEntry {
+interface EditEntry {
   type: string;
   kind: string;
   description: string;

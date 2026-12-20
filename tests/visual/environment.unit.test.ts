@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   createEmptyDeck,
   createFrame,
@@ -7,7 +6,8 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
+import { describe, expect, it } from "vitest";
 import { assertRequiredFonts, fontEvidence, fontNames, fontUsage } from "./environment.ts";
 
 describe("比較対象フォントの確認", () => {

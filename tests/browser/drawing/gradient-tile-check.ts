@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createEmptyDeck, createFrame, createShape, createSlide, type Fill, type ShapeElement } from "@ptica/extension-office/model";
+import type { renderSlidePng } from "@ptica/renderer/adapter";
 import { build } from "esbuild";
 import { PNG } from "pngjs";
-import {
-  createEmptyDeck,
-  createFrame,
-  createShape,
-  createSlide,
-  type Fill,
-  type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
-import type { renderSlidePng } from "../../../packages/renderer/src/adapter.ts";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -22,7 +15,7 @@ test("gradient-tile-check", async ({ page }) => {
   const bundle = await build({
     stdin: {
       contents:
-        'import { renderSlidePng } from "./packages/renderer/src/adapter.ts"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.gradientPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
+        'import { renderSlidePng } from "@ptica/renderer/adapter"; import { officeRenderOptions } from "./tests/fixtures/office-render-options.ts"; window.gradientPng = (deck, id, options) => renderSlidePng(deck, id, officeRenderOptions(options));',
       resolveDir: process.cwd(),
     },
     bundle: true,

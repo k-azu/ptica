@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { build } from "esbuild";
 import {
   createEmptyDeck,
   createFrame,
@@ -13,9 +12,10 @@ import {
   createTextRun,
   type Inline,
   TEXT_VERTICAL_MODES,
-} from "../../packages/extension-office/src/model.ts";
-import type * as Renderer from "../../packages/renderer/src/adapter.ts";
-import type * as RendererEngine from "../../packages/renderer/src/engine.ts";
+} from "@ptica/extension-office/model";
+import type * as Renderer from "@ptica/renderer/adapter";
+import type * as RendererEngine from "@ptica/renderer/engine";
+import { build } from "esbuild";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 import { compareAnchor } from "./anchors.ts";
 import { preparePage } from "./browser.ts";
@@ -82,7 +82,7 @@ test("alignment-check", async ({ page }) => {
   const bridge = await build({
     stdin: {
       contents:
-        'import * as renderer from "./packages/renderer/src/adapter.ts"; import * as engine from "./packages/renderer/src/engine.ts"; window.alignmentTest = { ...renderer, ...engine };',
+        'import * as renderer from "@ptica/renderer/adapter"; import * as engine from "@ptica/renderer/engine"; window.alignmentTest = { ...renderer, ...engine };',
       resolveDir: fileURLToPath(new URL("../../", import.meta.url)),
     },
     bundle: true,

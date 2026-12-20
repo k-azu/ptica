@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ChartElement } from "@ptica/extension-chart";
+import type { ImageElement, ShapeElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Page } from "playwright";
 import { PNG } from "pngjs";
-import type { ImageElement, ShapeElement } from "../../../packages/extension-office/src/model.ts";
 import { clickEditorButton, panelField, pinSlideSidebar, revealEditorControl } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 

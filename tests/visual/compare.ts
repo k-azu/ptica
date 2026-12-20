@@ -1,9 +1,9 @@
+import { isElementVisible, tableCellFrame } from "@ptica/core/engine";
 import { isChartElement } from "@ptica/extension-chart";
+import type { Deck, Frame, SlideElement, TextBody } from "@ptica/extension-office/model";
+import type { MeasuredTextBox } from "@ptica/renderer/engine";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
-import { isElementVisible, tableCellFrame } from "../../packages/core/src/index.ts";
-import type { Deck, Frame, SlideElement, TextBody } from "../../packages/extension-office/src/model.ts";
-import type { MeasuredTextBox } from "../../packages/renderer/src/engine.ts";
 import { compareAnchor, type TextAnchor } from "./anchors.ts";
 import type { RegionReport } from "./regions.ts";
 

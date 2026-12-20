@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { lineConnectionSites } from "../../../packages/core/src/index.ts";
-import { connectorPathPoints, lineEndpoints } from "../../../packages/extension-office/src/app-api.ts";
+import { lineConnectionSites } from "@ptica/core/engine";
+import { connectorPathPoints, lineEndpoints } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,7 +11,7 @@ import {
   createSlide,
   points,
   type ShapeElement,
-} from "../../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";

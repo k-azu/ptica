@@ -1,8 +1,8 @@
+import { locateElement } from "@ptica/extension-office/app-api";
+import { Editor, type SlideElement } from "@ptica/extension-office/model";
 import type { ImportResult } from "@ptica/ooxml";
-import { locateElement } from "../../packages/extension-office/src/app-api.ts";
-import { Editor, type SlideElement } from "../../packages/extension-office/src/model.ts";
-import { createSlideView, refreshTextLayout } from "../../packages/renderer/src/adapter.ts";
-import { TextEditing, type TextEditingLabels } from "../../packages/text-editor/src/index.ts";
+import { createSlideView, refreshTextLayout } from "@ptica/renderer/adapter";
+import { TextEditing, type TextEditingLabels } from "@ptica/text-editor";
 import { officeRenderOptions } from "../fixtures/office-render-options.ts";
 import { officeSdk } from "../fixtures/office-sdk.ts";
 import type { ImportWorkerMessage } from "./import-worker.ts";

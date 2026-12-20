@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it, vi } from "vitest";
-import { createEmptyDeck, createSlide } from "../../packages/extension-office/src/model.ts";
 import { exportPptx } from "../fixtures/office-sdk.ts";
 import { catalog, readAsset, selectExternal } from "./external.ts";
 import { hash } from "./fixtures.ts";

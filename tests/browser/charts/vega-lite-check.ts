@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { loadDocument } from "@ptica/document";
+import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import type { Page } from "playwright";
-import { loadDocument } from "../../../packages/document/src/index.ts";
-import { sampleVegaLiteSpec } from "../../../packages/extension-vega-lite/src/index.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";

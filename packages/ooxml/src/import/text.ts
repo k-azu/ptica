@@ -24,7 +24,7 @@ const TEXT_DIRECTIONS = new Set(TEXT_VERTICAL_MODES);
  * The field that an element keeps in place of its text: the number of a slide-number placeholder, or the automatic
  * date of a date placeholder. Its text is not reported as a field converted to text.
  */
-export type KeptField = "slideNumber" | "date";
+type KeptField = "slideNumber" | "date";
 
 export function readText(
   body: XmlNode,

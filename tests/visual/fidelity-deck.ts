@@ -14,7 +14,7 @@ import {
   type ShapeElement,
   type TextBody,
   type TextStyle,
-} from "../../packages/extension-office/src/model.ts";
+} from "@ptica/extension-office/model";
 import type { TextAnchor } from "./anchors.ts";
 
 // 既存の PowerPoint PDF で直接取得できる句読点末尾を、行全体とは別に監視する。

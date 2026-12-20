@@ -21,7 +21,7 @@ import { UpdateLayout } from "./update-layout.ts";
 
 const Ids = Type.Array(Type.String(), { minItems: 1, description: "IDs of top-level elements on the slide" });
 
-export const SetPlainText = Type.Object(
+const SetPlainText = Type.Object(
   {
     type: Type.Literal("setPlainText"),
     cellId: Type.Optional(Id),
@@ -35,7 +35,7 @@ export const SetPlainText = Type.Object(
       "Rebuild all paragraphs of a shape, cell, or custom element using the initial formatting. Use replaceAllText for partial replacements that preserve surrounding paragraphs and formatting.",
   },
 );
-export const MoveBy = Type.Object(
+const MoveBy = Type.Object(
   {
     type: Type.Literal("moveBy"),
     elementIds: Ids,
@@ -47,7 +47,7 @@ export const MoveBy = Type.Object(
     description: "Move elements in points. Positive values move right and down. Moving a group moves its children.",
   },
 );
-export const Align = Type.Object(
+const Align = Type.Object(
   {
     type: Type.Literal("align"),
     relativeTo: Type.Optional(Type.Union([Type.Literal("selection"), Type.Literal("slide")])),
@@ -63,7 +63,7 @@ export const Align = Type.Object(
   },
   { additionalProperties: false, description: "Align element edges or centers using their visual bounds." },
 );
-export const Distribute = Type.Object(
+const Distribute = Type.Object(
   {
     type: Type.Literal("distribute"),
     elementIds: Type.Array(Type.String(), { minItems: 3 }),

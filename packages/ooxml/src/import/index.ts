@@ -34,7 +34,7 @@ const follow: Record<Kind, readonly Kind[]> = {
   notesMaster: ["theme"],
 };
 
-export interface PackageSlide {
+interface PackageSlide {
   id: string;
   part: string;
 }

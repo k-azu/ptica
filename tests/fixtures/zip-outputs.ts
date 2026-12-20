@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
+import { updateChartWorkbook } from "@ptica/ooxml/chart";
 import { unzipSync } from "fflate";
 import { chartDeck } from "../../packages/ooxml/examples/chart-deck.ts";
-import { updateChartWorkbook } from "../../packages/ooxml/src/chart-api.ts";
 import { exportPptx, officeSdk } from "./office-sdk.ts";
 
 const deck = chartDeck();
