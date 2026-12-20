@@ -25,6 +25,6 @@ it("checks a document for rendering with each finding once", () => {
   deck.slides.push(createSlide("a"), createSlide("b"));
   deck.sections = [{ id: "part", name: "Part", slideIds: ["a"] }];
   const errors = sdk.renderOptions().validateDocument!(sdk.drawingDocument(deck)).filter((d) => d.severity === "error");
-  expect(errors.length).toBeGreaterThan(0);
-  expect(new Set(errors.map((d) => JSON.stringify(d))).size).toBe(errors.length);
+  // Sections that leave out slide b are the one finding, which the core and the Office drawing each make.
+  expect(errors.map((d) => d.code)).toEqual(["section-order"]);
 });
