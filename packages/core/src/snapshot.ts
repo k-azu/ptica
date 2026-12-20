@@ -41,15 +41,42 @@ export function sameJson(a: unknown, b: unknown): boolean {
   return count === 0;
 }
 
+/** Values that are frozen all the way down, so they cannot change. */
 const snapshots = new WeakSet<object>();
 
 /**
- * Whether freezeSnapshot froze the value and everything in it. Only documents and values with an ID, such as slides,
- * masters, layouts and elements, are recorded; callers ask about nothing else. Recording every nested value made
- * freezing a large document several times slower. A value not recorded only loses the caches keyed by it.
+ * Whether the value and everything in it are frozen, so that a result computed from it can be remembered. A host can
+ * freeze only the outside of a value, so Object.isFrozen does not show it. freezeSnapshot records documents and values
+ * with an ID, such as slides, masters, layouts and elements: recording every nested value made freezing a large
+ * document several times slower. Any other value is walked once, down to recorded values, and then recorded.
  */
 export function isSnapshot(value: object): boolean {
-  return snapshots.has(value);
+  if (snapshots.has(value)) return true;
+  if (!Object.isFrozen(value)) return false;
+  const seen = new Set<object>([value]);
+  const pending = [value];
+  while (pending.length) {
+    for (const child of Object.values(pending.pop()!)) {
+      if (typeof child !== "object" || child === null || snapshots.has(child) || seen.has(child)) continue;
+      if (!Object.isFrozen(child)) return false;
+      seen.add(child);
+      pending.push(child);
+    }
+  }
+  snapshots.add(value);
+  return true;
+}
+
+/** Remembers the result of `compute` for each key that cannot change (isSnapshot), and computes it again for others. */
+export function memoizeOnSnapshot<K extends object, V>(compute: (key: K) => V): (key: K) => V {
+  const results = new WeakMap<K, V>();
+  return (key) => {
+    const cached = results.get(key);
+    if (cached !== undefined || results.has(key)) return cached as V;
+    const result = compute(key);
+    if (isSnapshot(key)) results.set(key, result);
+    return result;
+  };
 }
 
 /** コピー済みの値と内部で生成した値だけを渡す。外部の浅い凍結値はcopyJsonを先に通す。 */

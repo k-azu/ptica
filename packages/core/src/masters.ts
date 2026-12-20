@@ -2,7 +2,7 @@ import { applyOperation, OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster, TextBody, TextStyle } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, uniqueId, walkElements } from "./element-traits.ts";
 import { createFrame, createParagraph, createSlide, createTextBody, createTextBox, createTextStyle, points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
@@ -68,10 +68,7 @@ const isHeaderFooterKind = (kind: string): boolean => kind === "footer" || kind 
 function instance(source: SlideElement, owner: string, ids: Set<string>, definition = false): SlideElement {
   if (source.type !== "shape" || !source.placeholder)
     throw new OperationError("master-placeholder", "Define master placeholders as shapes.");
-  let suffix = 1,
-    id = `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${suffix}`;
-  while (ids.has(id)) id = `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${++suffix}`;
-  ids.add(id);
+  const id = uniqueId(ids, (n) => `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${n + 1}`);
   const next = clone(source);
   if (next.text)
     next.text.paragraphs = (definition ? next.text.paragraphs : next.text.paragraphs.slice(0, 1)).map((p) => ({
@@ -220,11 +217,11 @@ function bodyLevels(element: SlideElement): SlideElement {
 export function prepareMasterStyles(deck: Deck): Operation[] {
   const ids = documentIds(deck);
   const make = (master: SlideMaster, kind: "title" | "body") => {
-    let id = `${master.id.slice(0, 70)}.${kind}`,
-      i = 0;
-    while (ids.has(id)) id = `${master.id.slice(0, 70)}.${kind}.${++i}`;
-    ids.add(id);
-    return masterPlaceholder(id, kind);
+    const base = `${master.id.slice(0, 70)}.${kind}`;
+    return masterPlaceholder(
+      uniqueId(ids, (n) => (n ? `${base}.${n}` : base)),
+      kind,
+    );
   };
   const masters = (deck.masters ?? []).map((master) => {
     const elements = [...master.elements];
@@ -254,13 +251,7 @@ export function addStandardMaster(deck: Deck, id: string, name = "標準マス�
   const ids = documentIds(deck);
   if (ids.has(id)) throw new OperationError("duplicate-id", "Duplicate master ID.");
   ids.add(id);
-  const unique = (base: string) => {
-    let value = base.slice(0, 90),
-      n = 0;
-    while (ids.has(value)) value = `${base.slice(0, 90)}.${++n}`;
-    ids.add(value);
-    return value;
-  };
+  const unique = (base: string) => uniqueId(ids, (n) => (n ? `${base.slice(0, 90)}.${n}` : base.slice(0, 90)));
   const frame = (x: number, y: number, w: number, h: number) =>
     createFrame(
       Math.round(deck.slideSize.cx * x),
@@ -482,19 +473,20 @@ export function detachMasterLayout(deck: Deck, slideId: string): Operation[] {
   const materialize = <T>(value: T): T => (sameJson(theme, deck.theme) ? value : resolveThemeReferences(value, theme));
   const copy = copier(deck),
     graphics = copy.reconnect(masterGraphics(deck, slide).map((el) => materialize(copy.element(el))));
+  const detached: Operation[] = [];
+  walkElements(slide.elements, (el) => {
+    if (el.type === "group") return;
+    const props = elementPatch(el, materialize(el));
+    if (el.placeholder) props.placeholder = null;
+    if (Object.keys(props).length) detached.push({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
+  });
   return [
     {
       type: "setSlideProps",
       slideId,
       props: { masterLayoutId: null, hideMasterGraphics: null, background: materialize(slide.background) },
     },
-    ...slide.elements.flatMap(function detach(el): Operation[] {
-      if (el.type === "group") return el.children.flatMap(detach);
-      const next = materialize(el),
-        props = elementPatch(el, next);
-      if (el.placeholder) props.placeholder = null;
-      return Object.keys(props).length ? [{ type: "setElementProps", elementId: el.id, props, preserveLayout: true }] : [];
-    }),
+    ...detached,
     ...graphics.map((element, index): Operation => ({ type: "insertElement", slideId, parentId: null, index, element })),
   ];
 }

@@ -1,6 +1,7 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
+import type { Deck, TextBody, TextStyle } from "./drawing-view.ts";
+import { walkElements } from "./element-traits.ts";
 import { resizeImage } from "./image.ts";
 
 /** 回転した子を歪めず、文字・罫線も同じ比率で拡大縮小する。 */
@@ -33,7 +34,8 @@ export function resizeGroup(deck: Deck, id: string, corner: "nw" | "ne" | "sw" |
       inlines: p.inlines.map((i) => ({ ...i, style: style(i.style) })),
     })),
   });
-  const visit = (el: SlideElement): Operation[] => {
+  const operations: Operation[] = [];
+  walkElements([group], (el) => {
     const f = el.frame;
     const frame =
       el.id === id
@@ -53,7 +55,7 @@ export function resizeGroup(deck: Deck, id: string, corner: "nw" | "ne" | "sw" |
         borders: { left: line(c.borders.left), right: line(c.borders.right), top: line(c.borders.top), bottom: line(c.borders.bottom) },
       }));
     }
-    const operations: Operation[] = [{ type: "setElementProps", elementId: el.id, props }];
+    operations.push({ type: "setElementProps", elementId: el.id, props });
     if (el.type === "custom") {
       for (const [textSlot, original] of Object.entries(el.textSlots ?? {})) {
         const scaled = body(original),
@@ -82,8 +84,6 @@ export function resizeGroup(deck: Deck, id: string, corner: "nw" | "ne" | "sw" |
         }
       }
     }
-    if (el.type === "group") operations.push(...el.children.flatMap(visit));
-    return operations;
-  };
-  return visit(group);
+  });
+  return operations;
 }

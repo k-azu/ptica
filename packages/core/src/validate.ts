@@ -2,7 +2,7 @@ import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
-import { customElements, elementIds, ownedIds, surfaceIds } from "./element-traits.ts";
+import { customElements, elementIds, forEachHeldId, ownedIds, surfaceIds, walkElements } from "./element-traits.ts";
 import { checkSlideSchema } from "./initialize.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
@@ -192,17 +192,21 @@ function structuralOnly(previous: Deck, deck: Deck, changed: ReadonlySet<string>
   return true;
 }
 
-/** スライドが持つIDを文書順に集める。文書全体で一意であるべきIDの増減と入れ替わりを見つける。 */
+/**
+ * Collects the IDs that a slide holds in document order, to find IDs that must be unique across the document being
+ * added, removed or swapped. Returns false when the slide has a custom element.
+ */
 function collectIds(elements: readonly SlideElement[], ids: string[]): boolean {
   // Adding or replacing a slide with a custom element still checks the whole document. semanticChecks checks the
   // references of a custom element against the whole document either way, but this rule has not been narrowed as
   // unchangedOutside was, since such edits do not repeat on every step of a drag.
-  if (elements.some(containsCustom)) return false;
-  for (const el of elements) ids.push(...ownedIds(el));
-  return true;
+  let custom = false;
+  walkElements(elements, (el) => {
+    if (el.type === "custom") custom = true;
+    forEachHeldId(el, (id) => ids.push(id));
+  });
+  return !custom;
 }
-
-const containsCustom = (el: SlideElement): boolean => el.type === "custom" || (el.type === "group" && el.children.some(containsCustom));
 
 /**
  * previous は検証済みなので、次を満たせば、文書全体にまたがる検査（IDの重複、参照先、原本、セクション）の

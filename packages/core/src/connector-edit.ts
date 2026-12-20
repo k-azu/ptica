@@ -6,7 +6,7 @@ import type { ConnectorPath, ShapeElement } from "./drawing-view.ts";
 import { parentPointToFrame } from "./geometry.ts";
 import { shapeGeometry } from "./preset-geometry.ts";
 
-export function connectorAxis(shape: ShapeElement): "x" | "y" {
+function connectorAxis(shape: ShapeElement): "x" | "y" {
   return shape.connectorPath?.axis ?? "x";
 }
 export function connectorBendAxis(shape: ShapeElement, index: number): "x" | "y" {

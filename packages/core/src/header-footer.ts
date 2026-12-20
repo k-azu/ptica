@@ -1,7 +1,7 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, HeaderFooter, ShapeElement, Slide, TextBody } from "./drawing-view.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun } from "./factory.ts";
 import { slideMasterLayout } from "./masters.ts";
 
@@ -41,10 +41,8 @@ function defaultFrame(deck: Deck, kind: HeaderFooterKind) {
 }
 
 function createSlot(deck: Deck, slide: Slide, kind: HeaderFooterKind, settings: HeaderFooter, ids: Set<string>): ShapeElement {
-  let id = `${slide.id.slice(0, 80)}-${kind}`,
-    suffix = 1;
-  while (ids.has(id)) id = `${slide.id.slice(0, 80)}-${kind}-${suffix++}`;
-  ids.add(id);
+  const base = `${slide.id.slice(0, 80)}-${kind}`;
+  const id = uniqueId(ids, (n) => (n ? `${base}-${n}` : base));
   const source = slideMasterLayout(deck, slide)?.elements.find(
     (el): el is ShapeElement => el.type === "shape" && el.placeholder?.kind === kind && !!el.text,
   );

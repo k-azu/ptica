@@ -1,32 +1,105 @@
 import { toXmlText } from "@ptica/drawingml";
 import { OperationError } from "./apply.ts";
 import { type Deck, SCHEMA_VERSION, type ShapeElement } from "./drawing-view.ts";
+import { uniqueId } from "./element-traits.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson } from "./snapshot.ts";
 import { type Diagnostic, validateDeck } from "./validate.ts";
 
+type Item = Record<string, unknown>;
+
 /**
- * Read a document of v1 to the current version into the current schema. Neither the input nor a future version is changed.
- * Saving accepted a shape attached to an image that is not beside it until validation checked attachments, so reading
- * removes such an attachment instead of refusing the document, and passes a warning for each to onRepair.
+ * What changes from one schema version to the next. `item` runs on each object of a copy of the document, except
+ * metadata and the data of custom elements, and refuses what the version could not hold or converts it. `deck` then
+ * changes the whole copy.
+ */
+interface Migration {
+  item?: (item: Item, newId: (base: string) => string) => void;
+  deck?: (deck: Item) => void;
+}
+
+const legacy = (what: string) => new OperationError("invalid-document", `Legacy documents cannot contain ${what}.`);
+
+/**
+ * How a document of each earlier schema version is read: the migration to the next version, or "unsupported" when
+ * documents of that version and of every version before it no longer open. Raising SCHEMA_VERSION needs an entry for the
+ * version before it (migrate.integration.test.ts checks), and a pull request that stops a version from opening says so.
+ */
+export const MIGRATIONS: Readonly<Record<number, Migration | "unsupported">> = {
+  1: {
+    item: (item) => {
+      if (item.type === "table") throw new OperationError("invalid-document", "Version 1 cannot contain tables.");
+    },
+  },
+  2: {
+    item: (item, newId) => {
+      if (item.type === "custom") throw legacy("custom elements");
+      if (item.type !== "table") return;
+      if ("rows" in item || "columns" in item || !Array.isArray(item.rowHeights) || !Array.isArray(item.columnWidths))
+        throw new OperationError("invalid-document", "Invalid row or column definition in a legacy table.");
+      const prefix = String(item.id).slice(0, 100);
+      item.rows = item.rowHeights.map((height, i) => ({ id: newId(`${prefix}.row${i}`), height }));
+      item.columns = item.columnWidths.map((width, i) => ({ id: newId(`${prefix}.col${i}`), width }));
+      delete item.rowHeights;
+      delete item.columnWidths;
+    },
+  },
+  3: {},
+  4: {
+    item: (item) => {
+      if (item.type === "custom" && "textSlots" in item) throw legacy("named text slots");
+    },
+  },
+  5: {
+    item: (item) => {
+      if (item.type === "shape" && "connectorPath" in item) throw legacy("polyline vertex paths");
+    },
+  },
+  6: {},
+  7: {
+    item: (item) => {
+      if (item.type === "shape" && "attachedTo" in item) throw legacy("image attachments");
+    },
+  },
+  8: {
+    deck: (deck) => {
+      for (const asset of Array.isArray(deck.assets) ? deck.assets : [])
+        if (asset && typeof asset === "object" && (asset.id === "." || asset.id === ".."))
+          throw new OperationError("invalid-document", `Invalid document: the image ID "${asset.id}" cannot name a file.`);
+      xmlTexts(deck);
+    },
+  },
+};
+
+/** The migrations that bring a document of the version to the current one, in order. Empty for the current version. */
+function migrationsFrom(version: unknown): Migration[] {
+  const unsupported = () => new OperationError("unsupported-schema-version", "Unsupported document schema version.");
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw unsupported();
+  const migrations: Migration[] = [];
+  for (let from = version; from < SCHEMA_VERSION; from++) {
+    const migration = MIGRATIONS[from];
+    if (typeof migration !== "object") throw unsupported();
+    migrations.push(migration);
+  }
+  return migrations;
+}
+
+/**
+ * Read a document of an earlier version (MIGRATIONS) or the current one into the current schema. Neither the input nor a
+ * future version is changed. Saving accepted a shape attached to an image that is not beside it until validation checked
+ * attachments, so reading removes such an attachment instead of refusing the document, and passes a warning for each to
+ * onRepair.
  */
 export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: (warning: Diagnostic) => void): Deck {
-  if (
-    !input ||
-    typeof input !== "object" ||
-    !("schemaVersion" in input) ||
-    typeof input.schemaVersion !== "number" ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(input.schemaVersion)
-  )
-    throw new OperationError("unsupported-schema-version", "Unsupported document schema version.");
-  if (input.schemaVersion === SCHEMA_VERSION) {
+  const migrations = migrationsFrom(input && typeof input === "object" && "schemaVersion" in input ? input.schemaVersion : undefined);
+  if (!migrations.length) {
     const errors = validate(input).filter((d) => d.severity === "error");
-    return errors.length ? repaired(input, errors, onRepair) : copyJson(input as Deck);
+    return errors.length ? repaired(input as object, errors, onRepair) : copyJson(input as Deck);
   }
   const invalidMetadata = metadataErrors(input);
   if (invalidMetadata.length)
     throw new OperationError("invalid-document", `Invalid document: ${invalidMetadata.map((d) => d.message).join(" / ")}`);
-  const next = copyJson(input) as Record<string, unknown>;
+  const next = copyJson(input) as Item;
   const used = new Set<string>();
   const collect = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
@@ -34,45 +107,17 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
     for (const [key, child] of Object.entries(value)) if (key !== "metadata") collect(child);
   };
   collect(next);
-  const id = (base: string) => {
-    let candidate = base,
-      n = 0;
-    while (used.has(candidate)) candidate = `${base}-${++n}`;
-    used.add(candidate);
-    return candidate;
-  };
+  const newId = (base: string) => uniqueId(used, (n) => (n ? `${base}-${n}` : base));
+  const items = migrations.flatMap((migration) => migration.item ?? []);
   const visit = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
-    const item = value as Record<string, unknown>;
-    if (Number(input.schemaVersion) < 8 && item.type === "shape" && "attachedTo" in item)
-      throw new OperationError("invalid-document", "Legacy documents cannot contain image attachments.");
-    if (Number(input.schemaVersion) < 6 && item.type === "shape" && "connectorPath" in item)
-      throw new OperationError("invalid-document", "Legacy documents cannot contain polyline vertex paths.");
-    if (Number(input.schemaVersion) < 3 && item.type === "custom")
-      throw new OperationError("invalid-document", "Legacy documents cannot contain custom elements.");
-    if (Number(input.schemaVersion) < 5 && item.type === "custom" && "textSlots" in item)
-      throw new OperationError("invalid-document", "Legacy documents cannot contain named text slots.");
-    if (input.schemaVersion === 1 && item.type === "table")
-      throw new OperationError("invalid-document", "Version 1 cannot contain tables.");
-    if (Number(input.schemaVersion) < 3 && item.type === "table") {
-      if ("rows" in item || "columns" in item || !Array.isArray(item.rowHeights) || !Array.isArray(item.columnWidths))
-        throw new OperationError("invalid-document", "Invalid row or column definition in a legacy table.");
-      const prefix = String(item.id).slice(0, 100);
-      item.rows = item.rowHeights.map((height, i) => ({ id: id(`${prefix}.row${i}`), height }));
-      item.columns = item.columnWidths.map((width, i) => ({ id: id(`${prefix}.col${i}`), width }));
-      delete item.rowHeights;
-      delete item.columnWidths;
-    }
-    // 拡張データのJSONは文書構造ではないため、予約語が含まれていても解釈しない。
+    const item = value as Item;
+    for (const migrate of items) migrate(item, newId);
+    // Extension data is JSON, not document structure, so the names in it are not read as such.
     if (item.type !== "custom") for (const [key, child] of Object.entries(item)) if (key !== "metadata") visit(child);
   };
-  visit(next);
-  if (Number(input.schemaVersion) < 9) {
-    for (const asset of Array.isArray(next.assets) ? next.assets : [])
-      if (asset && typeof asset === "object" && (asset.id === "." || asset.id === ".."))
-        throw new OperationError("invalid-document", `Invalid document: the image ID "${asset.id}" cannot name a file.`);
-    xmlTexts(next);
-  }
+  if (items.length) visit(next);
+  for (const migration of migrations) migration.deck?.(next);
   next.schemaVersion = SCHEMA_VERSION;
   const errors = validate(next).filter((d) => d.severity === "error");
   return errors.length ? repaired(next, errors, onRepair) : (next as unknown as Deck);

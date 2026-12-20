@@ -12,7 +12,7 @@ import {
   supportsFlowLayout,
 } from "./element-traits.ts";
 import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
-import { isSnapshot } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
 type Path = (string | number)[];
@@ -26,39 +26,14 @@ const MISSING_REFERENCE: Record<ElementReference["kind"], (reference: ElementRef
 };
 
 /** Asset references of frozen elements. An edit keeps the unchanged elements, so each check collects only the changed ones. */
-const elementAssets = new WeakMap<SlideElement, readonly string[]>();
-function referencedAssets(el: SlideElement): readonly string[] {
-  const cached = elementAssets.get(el);
-  if (cached) return cached;
-  const ids = elementAssetIds(el);
-  if (isSnapshot(el)) elementAssets.set(el, ids);
-  return ids;
-}
+const referencedAssets = memoizeOnSnapshot(elementAssetIds);
 
-const svgIdSets = new WeakMap<Deck["assets"], ReadonlySet<string>>();
-function svgAssetIds(assets: Deck["assets"]): ReadonlySet<string> {
-  const collect = () => new Set(assets.filter((asset) => asset.mimeType === "image/svg+xml").map((asset) => asset.id));
-  if (!Object.isFrozen(assets)) return collect();
-  let ids = svgIdSets.get(assets);
-  if (!ids) {
-    ids = collect();
-    svgIdSets.set(assets, ids);
-  }
-  return ids;
-}
-
-/** アセットのIDの一覧。本文の編集では同じ配列のままなので、入力のたびに作り直さない。 */
-const assetIdSets = new WeakMap<Deck["assets"], ReadonlySet<string>>();
-function assetIdSet(assets: Deck["assets"]): ReadonlySet<string> {
-  // Editorの文書は凍結している。検証の前の組み立て中の文書は、配列が変わるので覚えない。
-  if (!Object.isFrozen(assets)) return new Set(assets.map((a) => a.id));
-  let ids = assetIdSets.get(assets);
-  if (!ids) {
-    ids = new Set(assets.map((a) => a.id));
-    assetIdSets.set(assets, ids);
-  }
-  return ids;
-}
+// An edit of the text keeps the assets array, so the sets are not built again on each keystroke.
+const svgAssetIds = memoizeOnSnapshot(
+  (assets: Deck["assets"]): ReadonlySet<string> =>
+    new Set(assets.filter((asset) => asset.mimeType === "image/svg+xml").map((asset) => asset.id)),
+);
+const assetIdSet = memoizeOnSnapshot((assets: Deck["assets"]): ReadonlySet<string> => new Set(assets.map((a) => a.id)));
 
 /**
  * Semantic checks of the document. With onlySlides, the document-wide checks are skipped and only the given slides are

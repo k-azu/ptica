@@ -4,6 +4,7 @@ import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Frame, ImageElement, ShapeElement, SlideElement } from "./drawing-view.ts";
 import type { ImageAttachment } from "./schema.ts";
+import { sameJson } from "./snapshot.ts";
 
 const SCALE = 100000;
 type Region = ImageAttachment["region"];
@@ -25,7 +26,7 @@ export function attachedFrame(image: ImageElement, region: Region, previous: Fra
 }
 
 /** 画像の枠の座標から、元画像に対する範囲へ戻す（図形を直接動かしたときに付け直す）。 */
-export function attachedRegion(image: ImageElement, frame: Frame): Region {
+function attachedRegion(image: ImageElement, frame: Frame): Region {
   const { crop } = image;
   const shownW = SCALE - crop.left - crop.right,
     shownH = SCALE - crop.top - crop.bottom;
@@ -42,7 +43,6 @@ export function attachedRegion(image: ImageElement, frame: Frame): Region {
 }
 
 const transformed = (f: Frame) => f.rot !== 0 || f.flipH || f.flipV;
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 編集の後に、結び付けた図形の枠または範囲を更新する。移動・削除と同じUndoに含める。 */
 export function attachmentOperations(before: Deck, deck: Deck, slideIds: readonly string[]): Operation[] {
@@ -66,17 +66,19 @@ export function attachmentOperations(before: Deck, deck: Deck, slideIds: readonl
       if (transformed(image.frame)) continue;
       const old = locateElement(before, image.id)?.element as ImageElement | undefined;
       const oldShape = locateElement(before, el.id)?.element as ShapeElement | undefined;
-      const imageChanged = !old || !same(old.frame, image.frame) || !same(old.crop, image.crop);
-      const shapeMoved = oldShape !== undefined && !same(oldShape.frame, el.frame);
+      const imageChanged = !old || !sameJson(old.frame, image.frame) || !sameJson(old.crop, image.crop);
+      const shapeMoved = oldShape !== undefined && !sameJson(oldShape.frame, el.frame);
       // 履歴には追従後の範囲と枠も含まれる。一致する枠を逆変換するとEMUの丸めが重なる。
       const expected = attachedFrame(image, el.attachedTo.region, el.frame);
-      if (same(expected, el.frame)) continue;
+      if (sameJson(expected, el.frame)) continue;
       const region =
-        !imageChanged && shapeMoved && same(oldShape.attachedTo, el.attachedTo) ? attachedRegion(image, el.frame) : el.attachedTo.region;
-      if (!same(region, el.attachedTo.region))
+        !imageChanged && shapeMoved && sameJson(oldShape.attachedTo, el.attachedTo)
+          ? attachedRegion(image, el.frame)
+          : el.attachedTo.region;
+      if (!sameJson(region, el.attachedTo.region))
         result.push({ type: "setElementProps", elementId: el.id, props: { attachedTo: { ...el.attachedTo, region } } });
       const frame = region === el.attachedTo.region ? expected : attachedFrame(image, region, el.frame);
-      if (!same(frame, el.frame)) result.push({ type: "setElementProps", elementId: el.id, props: { frame } });
+      if (!sameJson(frame, el.frame)) result.push({ type: "setElementProps", elementId: el.id, props: { frame } });
     }
   };
   for (const slide of deck.slides) if (slideIds.includes(slide.id)) visit(slide.elements);

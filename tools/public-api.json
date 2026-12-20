@@ -969,7 +969,6 @@
     "applyTablePreset",
     "assertTemplateSet",
     "attachedFrame",
-    "attachedRegion",
     "attachmentOperations",
     "autoFitTextBox",
     "boundGroups",
@@ -1216,8 +1215,7 @@
     "visibleImageSize",
     "visualBounds",
     "wholeTableRange",
-    "withColorAlpha",
-    "withSolidAlpha"
+    "withColorAlpha"
   ],
   "@ptica/core/schema": [
     "Angle",

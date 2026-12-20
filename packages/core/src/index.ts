@@ -100,7 +100,7 @@ export * from "./image-attachments.ts";
 export * from "./json-schema.ts";
 export * from "./master-import.ts";
 export * from "./masters.ts";
-export * from "./migrate.ts";
+export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 export * from "./page-numbering.ts";
 export * from "./preset-geometry.ts";

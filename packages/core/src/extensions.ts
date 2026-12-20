@@ -14,6 +14,8 @@ import {
   mapElementReferences,
   mapElements,
   referenceResolves,
+  uniqueId,
+  walkElements,
 } from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
 import { metadataErrors } from "./metadata-validation.ts";
@@ -494,14 +496,10 @@ export class ExtensionRegistry {
     if (boundGroups(before).length || boundGroups(after).length) {
       const groupsById = (deck: Deck) => {
         const groups = new Map<string, GroupElement>();
-        const visit = (elements: readonly SlideElement[]) => {
-          for (const el of elements) {
-            if (el.type !== "group") continue;
-            groups.set(el.id, el);
-            visit(el.children);
-          }
-        };
-        for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])]) visit(surface.elements);
+        for (const surface of [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])])
+          walkElements(surface.elements, (el) => {
+            if (el.type === "group") groups.set(el.id, el);
+          });
         return groups;
       };
       const oldGroups = groupsById(before);
@@ -584,12 +582,8 @@ export class ExtensionRegistry {
     const source = freezeSnapshot(copyJson(deck));
     const used = documentIds(source);
     const allocateId = (hint: string) => {
-      let n = 1;
       const prefix = hint.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100) || "native";
-      while (used.has(`${prefix}-${n}`)) n++;
-      const id = `${prefix}-${n}`;
-      used.add(id);
-      return id;
+      return uniqueId(used, (n) => `${prefix}-${n + 1}`);
     };
     const convert = (elements: SlideElement[]): SlideElement[] =>
       elements.flatMap((el) => {

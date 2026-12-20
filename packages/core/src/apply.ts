@@ -84,7 +84,7 @@ export interface ElementLocation {
   parentId: string | null;
 }
 
-export function findSlideIndex(deck: Deck, slideId: string): number {
+function findSlideIndex(deck: Deck, slideId: string): number {
   return deck.slides.findIndex((s) => s.id === slideId);
 }
 

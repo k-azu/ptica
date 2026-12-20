@@ -1,4 +1,5 @@
 import type { Fill, MasterLayout, Slide, SlideElement, SlideMaster, TextBody } from "./drawing-view.ts";
+import { walkElements } from "./element-traits.ts";
 
 /** 塗りが参照する画像。 */
 export function fillAssetIds(fill: Fill): string[] {
@@ -16,15 +17,14 @@ export function elementAssetIds(element: SlideElement): string[] {
   const text = (body: TextBody) => {
     for (const p of body.paragraphs) if (p.bullet.kind === "image") ids.add(p.bullet.assetId);
   };
-  const visit = (el: SlideElement) => {
+  walkElements([element], (el) => {
     if (el.type === "custom") {
       for (const id of Object.values(el.references.assets)) ids.add(id);
       for (const body of Object.values(el.textSlots ?? {})) text(body);
     } else if (el.type === "image") {
       ids.add(el.assetId);
       if (el.vectorAssetId) ids.add(el.vectorAssetId);
-    } else if (el.type === "group") for (const child of el.children) visit(child);
-    else if (el.type === "shape") {
+    } else if (el.type === "shape") {
       for (const id of fillAssetIds(el.fill)) ids.add(id);
       if (el.text) text(el.text);
     } else if (el.type === "table")
@@ -32,8 +32,7 @@ export function elementAssetIds(element: SlideElement): string[] {
         for (const id of fillAssetIds(cell.fill)) ids.add(id);
         text(cell.text);
       }
-  };
-  visit(element);
+  });
   return [...ids];
 }
 

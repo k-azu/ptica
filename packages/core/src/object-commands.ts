@@ -2,7 +2,7 @@ import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Frame, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
-import { supportsTransform } from "./element-traits.ts";
+import { supportsTransform, walkElements } from "./element-traits.ts";
 import { createImage, createParagraph, createShape, createSlide, createTextBody, createTextBox, createTextRun } from "./factory.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
 import { localRectFrame, normalizeAngle } from "./geometry.ts";
@@ -105,16 +105,16 @@ export function duplicateElements(deck: Deck, ids: string[], dx = 180000, dy = 1
   const chosen = new Set(ids);
   for (const id of chosen) if (!locateElement(deck, id)) throw new OperationError("not-found", `Element not found: ${id}`);
   const copies: { slideId: string; parentId: string | null; element: SlideElement }[] = [];
-  for (const slide of deck.slides) {
-    const visit = (elements: SlideElement[], parentId: string | null): void => {
-      for (const element of elements) {
-        if (chosen.has(element.id))
-          copies.push({ slideId: slide.id, parentId, element: copy.element(element, Math.round(dx), Math.round(dy), true) });
-        else if (element.type === "group") visit(element.children, element.id);
-      }
-    };
-    visit(slide.elements, null);
-  }
+  for (const slide of deck.slides)
+    walkElements(slide.elements, (element, parent) => {
+      if (!chosen.has(element.id)) return;
+      copies.push({
+        slideId: slide.id,
+        parentId: parent?.id ?? null,
+        element: copy.element(element, Math.round(dx), Math.round(dy), true),
+      });
+      return false;
+    });
   const elements = copy.reconnect(copies.map((c) => c.element));
   return copies.map(({ slideId, parentId }, i) => ({
     type: "insertElement",

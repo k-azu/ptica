@@ -1,19 +1,15 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, ShapeElement, Slide, SlideElement } from "./drawing-view.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "./factory.ts";
-import { isSnapshot } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 
-const slots = new WeakMap<Slide, ShapeElement | null>();
+const slots = memoizeOnSnapshot((slide: Slide) => slide.elements.find((el): el is ShapeElement => el.type === "shape" && !!el.pageNumber));
 
-/** 番号枠はスライド直下に1つ。検証済みの不変スライドだけ探索結果を再利用する。 */
+/** The page number slot, at most one directly on the slide. The result is remembered for each frozen slide. */
 export function pageNumberElement(slide: Slide): ShapeElement | undefined {
-  const cached = slots.get(slide);
-  if (cached !== undefined) return cached ?? undefined;
-  const result = slide.elements.find((el): el is ShapeElement => el.type === "shape" && !!el.pageNumber);
-  if (isSnapshot(slide)) slots.set(slide, result ?? null);
-  return result;
+  return slots(slide);
 }
 
 export function isElementVisible(deck: Deck, element: SlideElement): boolean {
@@ -44,10 +40,8 @@ export function resolvePageNumbers(deck: Deck): Deck {
 }
 
 function createSlot(deck: Deck, slide: Slide, value: number, ids = documentIds(deck)): ShapeElement {
-  let id = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}`,
-    suffix = 1;
-  while (ids.has(id)) id = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}-${suffix++}`;
-  ids.add(id);
+  const base = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}`;
+  const id = uniqueId(ids, (n) => (n ? `${base}-${n}` : base));
   const width = Math.min(points(72), deck.slideSize.cx - points(24));
   return createTextBox(
     id,

@@ -1,18 +1,29 @@
 // 要素の性質の問い合わせ。要素の種類ごとの分岐を各機能に散らさず、ここに集める。
 // 新しい種類の要素や、独自要素の機能（名前付き本文など）を足すときは、ここを変えれば各機能が追従する。
 
-import type { CustomElement, Deck, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
+import type { CustomElement, Deck, GroupElement, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
-import { isSnapshot } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 
-/** 要素と、グループの中の要素のID。文書順（親が先）。表の行・列・セルは含めない。 */
+/**
+ * Calls `visit` with each element in document order: an element, then the children of a group unless `visit` returns
+ * false for it. `parent` is the group that holds the element, undefined at the top.
+ */
+export function walkElements(
+  elements: readonly SlideElement[],
+  visit: (element: SlideElement, parent: GroupElement | undefined) => false | undefined,
+  parent?: GroupElement,
+): void {
+  for (const element of elements)
+    if (visit(element, parent) !== false && element.type === "group") walkElements(element.children, visit, element);
+}
+
+/** The IDs of an element and of the elements in a group, in document order (parents first), without those of tables. */
 export function elementIds(element: SlideElement): string[] {
   const out: string[] = [];
-  const visit = (el: SlideElement) => {
+  walkElements([element], (el) => {
     out.push(el.id);
-    if (el.type === "group") for (const child of el.children) visit(child);
-  };
-  visit(element);
+  });
   return out;
 }
 
@@ -33,26 +44,21 @@ export function forEachHeldId(
 /** All IDs an element holds, with those of the elements in a group, in document order (forEachHeldId, then the children). */
 export function ownedIds(element: SlideElement): string[] {
   const out: string[] = [];
-  const visit = (el: SlideElement) => {
+  walkElements([element], (el) => {
     forEachHeldId(el, (id) => out.push(id));
-    if (el.type === "group") for (const child of el.children) visit(child);
-  };
-  visit(element);
+  });
   return out;
 }
 
-/** Remembered for each frozen surface, so that adding or deleting a slide does not walk every other slide. */
-const surfaceIdSets = new WeakMap<object, ReadonlySet<string>>();
-
-/** The IDs of a master, layout or slide and of everything its elements hold (ownedIds). */
-export function surfaceIds(surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> {
-  const cached = surfaceIdSets.get(surface);
-  if (cached) return cached;
+/**
+ * The IDs of a master, layout or slide and of everything its elements hold (ownedIds). Remembered for each frozen
+ * surface, so that adding or deleting a slide does not walk every other slide.
+ */
+export const surfaceIds = memoizeOnSnapshot((surface: { id: string; elements: readonly SlideElement[] }): ReadonlySet<string> => {
   const ids = new Set<string>([surface.id]);
   for (const el of surface.elements) for (const id of ownedIds(el)) ids.add(id);
-  if (isSnapshot(surface)) surfaceIdSets.set(surface, ids);
   return ids;
-}
+});
 
 /**
  * The IDs that must be unique across the document: those of the sections and assets, and surfaceIds of every master,
@@ -65,6 +71,18 @@ export function documentIds(deck: Deck): Set<string> {
   for (const surface of [...(deck.masters ?? []), ...(deck.masterLayouts ?? []), ...deck.slides])
     for (const id of surfaceIds(surface)) ids.add(id);
   return ids;
+}
+
+/**
+ * Returns the first of candidate(0), candidate(1), … that `used` does not hold, and adds it to `used`. Each place that
+ * makes IDs names them its own way, and starts `used` from documentIds.
+ */
+export function uniqueId(used: Set<string>, candidate: (n: number) => string): string {
+  let n = 0,
+    id = candidate(0);
+  while (used.has(id)) id = candidate(++n);
+  used.add(id);
+  return id;
 }
 
 /** The IDs of the elements on every slide, layout and master, with those in groups. */
@@ -285,30 +303,23 @@ export function supportsFlowLayout(element: SlideElement): boolean {
 
 type Surface = Deck["slides"][number] | NonNullable<Deck["masters"]>[number] | NonNullable<Deck["masterLayouts"]>[number];
 
-/** 凍結済みの面（スライド・原本）の独自要素。編集のたびに全スライドを辿らないよう、面ごとに覚える。 */
-type SurfaceExtensions = { elements: CustomElement[]; groups: Extract<SlideElement, { type: "group" }>[] };
-const surfaceExtensions = new WeakMap<Surface, SurfaceExtensions>();
-function extensionsOf(surface: Surface): SurfaceExtensions {
-  const cached = surfaceExtensions.get(surface);
-  if (cached) return cached;
+/**
+ * The custom elements and bound groups of a slide, master or layout. Remembered for each frozen one, so that an edit does
+ * not walk every slide.
+ */
+type SurfaceExtensions = { elements: CustomElement[]; groups: GroupElement[] };
+const extensionsOf = memoizeOnSnapshot((surface: Surface): SurfaceExtensions => {
   const result: SurfaceExtensions = { elements: [], groups: [] };
-  const visit = (elements: SlideElement[]) => {
-    for (const el of elements) {
-      if (el.type === "custom") result.elements.push(el);
-      if (el.type === "group") {
-        if (el.binding) result.groups.push(el);
-        visit(el.children);
-      }
-    }
-  };
-  visit(surface.elements);
-  if (isSnapshot(surface)) surfaceExtensions.set(surface, result);
+  walkElements(surface.elements, (el) => {
+    if (el.type === "custom") result.elements.push(el);
+    if (el.type === "group" && el.binding) result.groups.push(el);
+  });
   return result;
-}
+});
 
 export function customElements(deck: Deck): CustomElement[] {
   return [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap((surface) => extensionsOf(surface).elements);
 }
-export function boundGroups(deck: Deck): Extract<SlideElement, { type: "group" }>[] {
+export function boundGroups(deck: Deck): GroupElement[] {
   return [...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap((surface) => extensionsOf(surface).groups);
 }

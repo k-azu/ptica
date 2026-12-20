@@ -7,9 +7,8 @@ import type {
 } from "./editor.ts";
 import { Editor as DocumentEditor } from "./editor.ts";
 import * as factory from "./factory.ts";
-import { jsonSchemaOf } from "./json-schema.ts";
 import type { Operation as StoredOperation } from "./operations.ts";
-import { Deck as BasicDeck, type SlideElement as BasicSlideElement, type Frame, SCHEMA_VERSION, type TextBody } from "./schema.ts";
+import type { Deck as BasicDeck, SlideElement as BasicSlideElement, Frame, TextBody } from "./schema.ts";
 import { createTable as table } from "./table.ts";
 import { validateDeck as validateDocument, validateOperations as validateDocumentOperations } from "./validate.ts";
 
@@ -105,7 +104,7 @@ export {
   setSlideHeaderFooter,
 } from "./header-footer.ts";
 export { cropImageEdge, fitImage, panImageCrop, resizeImage } from "./image.ts";
-export { templateSetJsonSchema } from "./json-schema.ts";
+export { deckJsonSchema, templateSetJsonSchema } from "./json-schema.ts";
 export * from "./master-import.ts";
 export {
   addStandardMaster,
@@ -121,7 +120,7 @@ export {
   upsertMasterLayout,
   upsertSlideMaster,
 } from "./masters.ts";
-export * from "./migrate.ts";
+export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 // The names below narrow the document to the basic elements.
 export { Operation } from "./operations.ts";
@@ -178,9 +177,6 @@ export type { Group as GroupElement, Image as ImageElement, Shape as ShapeElemen
 export type TableElement = Extract<Element, { type: "table" }>;
 export type Slide = Document["slides"][number];
 type Document = Static<typeof BasicDeck>;
-export function deckJsonSchema() {
-  return jsonSchemaOf(BasicDeck, { id: `urn:ptica:schema:deck:v${SCHEMA_VERSION}` });
-}
 export function validateOperations(input: unknown) {
   return validateDocumentOperations(input);
 }
