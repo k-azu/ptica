@@ -16,6 +16,7 @@ import {
 import { Type } from "typebox";
 import { ContentFont, contentFonts, textPlacement, textPlacementProps } from "./content-format.ts";
 import type { Command } from "./definitions.ts";
+import { pt } from "./read-points.ts";
 import { editError } from "./tool-error.ts";
 
 const horizontalAlign = Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")]);
@@ -84,7 +85,7 @@ export function addTableContent(deck: Deck, edit: Extract<Command, { type: "addT
     throw editError("invalid-table", `Supply one columnStyles entry per column (${columns}). Use null to inherit.`);
   const widths = edit.columnWidths?.map(points);
   if (widths && (widths.length !== columns || Math.abs(widths.reduce((a, b) => a + b, 0) - frame.cx) > columns))
-    throw editError("invalid-table", `Supply columnWidths for ${columns} columns totaling ${frame.cx / 12700} points.`);
+    throw editError("invalid-table", `Supply columnWidths for ${columns} columns totaling ${pt(frame.cx)} points.`);
   // ptからの丸めだけを末尾の列で吸収し、表の枠と列幅の合計を一致させる。
   if (widths) {
     widths[widths.length - 1]! += frame.cx - widths.reduce((a, b) => a + b, 0);

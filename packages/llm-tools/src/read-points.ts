@@ -1,6 +1,7 @@
 import {
   type Color,
   type Deck,
+  EMU_PER_POINT,
   type FlowLayout,
   resolveColor,
   type Slide,
@@ -10,7 +11,8 @@ import {
   type Theme,
 } from "@ptica/core/engine";
 
-export const pt = (emu: number) => emu / 12700;
+/** A length in points, from EMU. points() of the core converts the other way. */
+export const pt = (emu: number) => emu / EMU_PER_POINT;
 const uniform = <T>(values: T[]): T | undefined => (values.length && values.every((v) => v === values[0]) ? values[0] : undefined);
 /** 参照（テーマ色・濃淡）のまま揃っているときだけ返す。 */
 const uniformColor = (values: Color[]): Color | undefined => {

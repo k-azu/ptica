@@ -101,7 +101,7 @@ import {
   ProposalStore,
   type ProposalTarget,
 } from "./proposal-store.ts";
-import { readPoints } from "./read-points.ts";
+import { pt, readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
 import { DECK_TOOL_ERRORS, DeckToolError, editError, fail } from "./tool-error.ts";
@@ -811,7 +811,6 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
   const label = edit.label;
   if (label) {
     const labelId = label.id ?? `${edit.id}.label`;
-    const pt = (n: number) => n / 12700;
     const labelWidth = label.width ?? 200;
     const gap = 24;
     const slideWidth = pt(deck.slideSize.cx);
@@ -893,7 +892,7 @@ function connect(deck: Deck, edit: Extract<Command, { type: "addConnector" }>, o
     size = edit.labelFontSize ?? 12;
   const width = Math.max(24, Math.min(240, [...edit.label].length * size * 1.1)),
     height = size * 1.6;
-  const mid = { x: (frame.x + frame.cx / 2) / 12700, y: (frame.y + frame.cy / 2) / 12700 };
+  const mid = { x: pt(frame.x + frame.cx / 2), y: pt(frame.y + frame.cy / 2) };
   // 線の上に重ならないよう、水平な線の上・垂直な線の右に置く。
   const vertical = frame.cy > frame.cx;
   const label = {
