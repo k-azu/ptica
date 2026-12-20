@@ -16,10 +16,11 @@ import {
 } from "@ptica/core/engine";
 import { clipboardText } from "@ptica/text-editor";
 import { afterEach, expect, it } from "vitest";
+import type { SlideCanvasOptions } from "./canvas-api.ts";
 import { elementsClipboard } from "./clipboard.ts";
 import { createDocumentEditor } from "./document-editor.ts";
 import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
-import { SlideCanvas, type SlideCanvasOptions } from "./slide-canvas.ts";
+import { SlideCanvas } from "./slide-canvas.ts";
 
 const editors: SlideCanvas[] = [];
 afterEach(() => {

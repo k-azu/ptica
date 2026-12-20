@@ -134,26 +134,6 @@ import { refusalText, statusText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
-export type {
-  CanvasCellRange,
-  CanvasChange,
-  CanvasChangeKind,
-  CanvasDrawingContext,
-  CanvasGesture,
-  CanvasImagesApi,
-  CanvasMode,
-  CanvasOutputApi,
-  CanvasState,
-  CanvasTableApi,
-  CanvasTextApi,
-  CanvasViewApi,
-  CanvasViewportInsets,
-  SlideCanvasOptions,
-  ViewGuides,
-} from "./canvas-api.ts";
-
-export type { CanvasProposal } from "./canvas-state.ts";
-
 /** What a flush draws and tells. */
 interface Round {
   /** The slide, the selection, a mode or the document changed: draw everything again. */

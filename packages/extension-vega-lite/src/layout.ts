@@ -4,7 +4,7 @@ type FontTheme = Pick<NonNullable<CustomRenderContext["theme"]>, "fonts">;
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 /** 枠内へ図を置く位置と拡大率。単位は枠と図の寸法と同じ。 */
-export interface FitPlacement {
+interface FitPlacement {
   scale: number;
   x: number;
   y: number;
