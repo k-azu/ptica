@@ -1,4 +1,4 @@
-import type { Deck } from "@ptica/core/app-api";
+import { type Deck, OperationError } from "@ptica/core/app-api";
 import {
   AXIS_CHART_KINDS,
   type ChartData,
@@ -32,7 +32,7 @@ const SERIES_KIND_OPTIONS = [
 export function selectedOption<T extends string>(fields: PropertyFields, key: string, options: readonly (readonly [T, string])[]): T {
   const value = fields.value(key);
   const option = options.find(([option]) => option === value);
-  if (!option) throw new Error(`The field ${key} holds ${value}, which is not one of its options.`);
+  if (!option) throw new OperationError("invalid-option", `The field ${key} holds ${value}, which is not one of its options.`);
   return option[0];
 }
 

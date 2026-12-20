@@ -8,6 +8,7 @@ import {
   type Deck,
   type Fill,
   type ImageElement,
+  OperationError,
   PresetGeometry,
   type ShapeElement,
   type SlideElement,
@@ -54,7 +55,8 @@ export function officeFill(fill: Fill): import("@ptica/core").Fill {
 function decodeFill(fill: Fill): Fill {
   if (!fill.extension || !owns(fill.extension, gradientId)) return fill;
   const { extension, ...base } = fill;
-  if (base.kind !== "gradient" || !Value.Check(gradientOptions, extension.data)) throw new Error("Invalid Office gradient data.");
+  if (base.kind !== "gradient" || !Value.Check(gradientOptions, extension.data))
+    throw new OperationError("extension-data", "Invalid Office gradient data.");
   return { ...base, ...extension.data };
 }
 type GeometryElement = ShapeElement | ImageElement;
@@ -87,7 +89,7 @@ export function geometryProperties(el: GeometryElement, spec: import("typebox").
   if (source.type === "shape") {
     if (spec.customGeometry) source.customGeometry = spec.customGeometry;
     else delete source.customGeometry;
-  } else if (spec.customGeometry) throw new Error("Specify preset geometry for the image crop.");
+  } else if (spec.customGeometry) throw new OperationError("extension-input", "Specify preset geometry for the image crop.");
   const encoded = encodeGeometry(source);
   return {
     geometry: encoded.geometry ?? null,
@@ -98,9 +100,9 @@ export function geometryProperties(el: GeometryElement, spec: import("typebox").
 function decodeGeometry(el: GeometryElement): GeometryElement {
   const slot = el.geometryExtension;
   if (!slot || !owns(slot, geometryId)) return el;
-  if (!Value.Check(geometryOptions, slot.data)) throw new Error("Invalid Office shape data.");
+  if (!Value.Check(geometryOptions, slot.data)) throw new OperationError("extension-data", "Invalid Office shape data.");
   const { geometryExtension: _, ...rest } = el;
-  if (rest.type === "image" && slot.data.customGeometry) throw new Error("Invalid image crop geometry.");
+  if (rest.type === "image" && slot.data.customGeometry) throw new OperationError("extension-data", "Invalid image crop geometry.");
   return { ...rest, ...slot.data };
 }
 

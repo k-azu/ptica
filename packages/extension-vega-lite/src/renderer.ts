@@ -52,7 +52,7 @@ function runtime(element: VegaLiteElement, interactive: boolean, theme?: Theme) 
     return log;
   };
   log.error = (...args: unknown[]) => {
-    throw new Error(args.join(" "));
+    throw new OperationError("render-failed", args.join(" "));
   };
   const build = (next: typeof spec) => {
     warnings = [];
@@ -80,10 +80,10 @@ function runtime(element: VegaLiteElement, interactive: boolean, theme?: Theme) 
   // 出力寸法に入力ウィジェットを含めず、保存された初期値から同じ図を生成する。
   const dataLoader = loader();
   dataLoader.load = async () => {
-    throw new Error("Vega-Lite cannot fetch external data.");
+    throw new OperationError("render-failed", "Vega-Lite cannot fetch external data.");
   };
   dataLoader.sanitize = async () => {
-    throw new Error("Vega-Lite cannot access external URLs.");
+    throw new OperationError("render-failed", "Vega-Lite cannot access external URLs.");
   };
   const parsed = parse(compiled, undefined, { ast: true });
   parsed.eventConfig = {
@@ -146,7 +146,7 @@ async function drawStatic(element: VegaLiteElement, context: CustomRenderContext
       canvas.width = Math.max(1, Math.round((element.frame.cx / EMU_PER_PX) * ratio));
       canvas.height = Math.max(1, Math.round((element.frame.cy / EMU_PER_PX) * ratio));
       const g = canvas.getContext("2d");
-      if (!g) throw new Error("Cannot render chart as PNG.");
+      if (!g) throw new OperationError("render-failed", "Cannot render chart as PNG.");
       // 単一ビューと同じく、余白も図の背景で塗る。背景のない図は透明のまま残す。
       const background = view.background();
       if (background) {
@@ -351,7 +351,7 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
         }
         if (created.composite) {
           const svg = target.querySelector("svg");
-          if (!svg) throw new Error("Cannot measure chart dimensions.");
+          if (!svg) throw new OperationError("render-failed", "Cannot measure chart dimensions.");
           // When an interaction such as filtering changes the size of the drawing, place it again to fit the frame.
           const place = () => {
             const p = placement(next, { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) });

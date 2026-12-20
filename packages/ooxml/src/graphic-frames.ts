@@ -1,4 +1,4 @@
-import type { CustomElement, GroupElement, ShapeElement } from "@ptica/core/app-api";
+import { type CustomElement, type GroupElement, OperationError, type ShapeElement } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
 import type { PackageBuilder, PartData } from "./package.ts";
@@ -55,7 +55,7 @@ export interface PptxDiagramGroupWriter {
  */
 export function writtenXml(xml: string, fragment: boolean): string {
   const error = xmlError(xml, fragment);
-  if (error) throw new Error(`The writer returned XML that is not well-formed: ${error}`);
+  if (error) throw new OperationError("invalid-custom-export", `The writer returned XML that is not well-formed: ${error}`);
   return xml;
 }
 
@@ -80,7 +80,8 @@ export class GraphicFrameWriters {
     this.#lang = lang;
     this.#group = group;
     for (const writer of writers) {
-      if (this.#writers.has(writer.extension)) throw new Error(`Duplicate PPTX element writer: ${writer.extension}`);
+      if (this.#writers.has(writer.extension))
+        throw new OperationError("duplicate-id", `Duplicate PPTX element writer: ${writer.extension}`);
       this.#writers.set(writer.extension, writer);
     }
   }
@@ -92,7 +93,8 @@ export class GraphicFrameWriters {
   /** The graphic frame of a custom element, in the part that ctx writes. */
   write(element: CustomElement, ctx: SlideContext): PptxGraphicData {
     const writer = this.#writers.get(element.extension);
-    if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`No PPTX converter for the custom element: ${element.id}`);
+    if (!writer || writer.dataVersion !== element.dataVersion)
+      throw new OperationError("missing-writer", `No PPTX converter for the custom element: ${element.id}`);
     return writingElement(element, () => graphic(writer.write(element, this.#context(element, ctx))));
   }
 
@@ -144,9 +146,9 @@ export class GraphicFrameWriters {
 
   #allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
-      throw new Error("The extension part directory or file extension is invalid.");
+      throw new OperationError("invalid-custom-export", "The extension part directory or file extension is invalid.");
     const stem = part.nameHint ?? "pticaExt";
-    if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new Error("The extension part name stem is invalid.");
+    if (!/^[A-Za-z][A-Za-z_-]*$/.test(stem)) throw new OperationError("invalid-custom-export", "The extension part name stem is invalid.");
     const key = `${part.directory}/${stem}`;
     const number = (this.#partNumbers.get(key) ?? 0) + 1;
     this.#partNumbers.set(key, number);

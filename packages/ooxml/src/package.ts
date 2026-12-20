@@ -1,4 +1,5 @@
 // OPCパッケージ（ZIP内のパーツとリレーションシップ）の組み立て。
+import { OperationError } from "@ptica/core/app-api";
 import { partKey } from "./import/paths.ts";
 import { attrs, XML_DECL } from "./xml.ts";
 
@@ -68,7 +69,7 @@ export class PackageBuilder {
 
   addPart(path: string, contentType: string, data: PartData, rels: Relationship[] = []): void {
     const key = partKey(path);
-    if (this.partKeys.has(key)) throw new Error(`Duplicate part: ${path}`);
+    if (this.partKeys.has(key)) throw new OperationError("duplicate-part", `Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
     const coveredByDefault = data instanceof Uint8Array && DEFAULT_CONTENT_TYPES[ext] === contentType;
     this.partKeys.add(key);
@@ -78,9 +79,9 @@ export class PackageBuilder {
   /** Add a binary part (such as an image) whose content type is inferred from its file extension. */
   addBinaryPart(path: string, data: Uint8Array): void {
     const key = partKey(path);
-    if (this.partKeys.has(key)) throw new Error(`Duplicate part: ${path}`);
+    if (this.partKeys.has(key)) throw new OperationError("duplicate-part", `Duplicate part: ${path}`);
     const ext = path.slice(path.lastIndexOf(".") + 1);
-    if (!DEFAULT_CONTENT_TYPES[ext]) throw new Error(`Unsupported file extension: ${path}`);
+    if (!DEFAULT_CONTENT_TYPES[ext]) throw new OperationError("unsupported-media", `Unsupported file extension: ${path}`);
     this.partKeys.add(key);
     this.parts.set(path, { contentType: null, data, rels: [] });
   }

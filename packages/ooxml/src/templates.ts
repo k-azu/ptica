@@ -1,5 +1,5 @@
 // スライド以外の固定的なパーツ（テーマ、マスター、レイアウト、プロパティ）。
-import type { Deck, Theme } from "@ptica/core/app-api";
+import { type Deck, OperationError, type Theme } from "@ptica/core/app-api";
 import { COLOR_MAP } from "./enums.ts";
 import { PAGE_NUMBER_EXT, PAGE_NUMBER_NS } from "./page-numbering.ts";
 import { sectionsXml } from "./sections.ts";
@@ -139,7 +139,8 @@ function sanitizeXml10(text: string): string {
 }
 
 export function corePropsXml(props: DocumentProperties): string {
-  if (props.created !== undefined && Number.isNaN(props.created.getTime())) throw new Error("Invalid created date in document properties.");
+  if (props.created !== undefined && Number.isNaN(props.created.getTime()))
+    throw new OperationError("invalid-date", "Invalid created date in document properties.");
   const date = props.created
     ? `<dcterms:created xsi:type="dcterms:W3CDTF">${props.created.toISOString().replace(/\.\d{3}Z$/, "Z")}</dcterms:created>`
     : "";

@@ -1,4 +1,4 @@
-import { EMU_PER_POINT, resolveColor, type Theme } from "@ptica/core/app-api";
+import { EMU_PER_POINT, OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
 import {
   CHART_STYLE,
   type ChartData,
@@ -963,7 +963,7 @@ const chartRenderer: CustomRenderer<ChartData> = {
     const host = context.document.createElement("div");
     Object.assign(host.style, { width: "100%", height: "100%" });
     const update: CustomRenderInstance<ChartData>["update"] = (next, ctx) => {
-      if (!isChartElement(next)) throw new Error("Invalid chart data.");
+      if (!isChartElement(next)) throw new OperationError("extension-data", "Invalid chart data.");
       host.replaceChildren(renderChart(next, ctx.document, ctx.theme));
     };
     update(element, context);

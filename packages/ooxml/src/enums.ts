@@ -1,6 +1,6 @@
 // Tables between the values of the document and the values that OOXML writes for them. Export and import read the same
 // table, so a value cannot be written one way and read back another.
-import type { FontRef, Paragraph, TextBody, TextStyle, ThemeColorName } from "@ptica/core/app-api";
+import { type FontRef, OperationError, type Paragraph, type TextBody, type TextStyle, type ThemeColorName } from "@ptica/core/app-api";
 import type { ChartData } from "@ptica/drawingml/chart";
 
 /** A schema of literal values, as TypeBox writes a union of literals or an enum. */
@@ -29,7 +29,7 @@ class EnumTable<T extends string> {
   constructor(xml: Readonly<Record<T, string>>, aliases: Readonly<Record<string, T>> = {}) {
     this.#xml = xml;
     for (const [value, written] of Object.entries(xml) as [T, string][]) {
-      if (this.#values.has(written)) throw new Error(`Two document values write ${written}.`);
+      if (this.#values.has(written)) throw new OperationError("duplicate-value", `Two document values write ${written}.`);
       this.#values.set(written, value);
     }
     for (const [written, value] of Object.entries(aliases)) this.#values.set(written, value);

@@ -82,3 +82,22 @@ it("編集時にも評価する調整ハンドルとガイドの不正を検証�
     expect(validateDeck(deck).some((d) => d.code === "invalid-custom-geometry")).toBe(true);
   }
 });
+
+it("reports a freeform text box and an xy handle with a polar control as invalid freeforms, with the reason", () => {
+  const reason = (change: (shape: ReturnType<typeof setup>["shape"]) => void) => {
+    const { deck, shape } = setup();
+    shape.customGeometry = structuredClone(geometry);
+    change(shape);
+    return validateDeck(deck).filter((d) => d.code === "invalid-custom-geometry");
+  };
+  const invalid = (message: string) => [
+    expect.objectContaining({ severity: "error", message, path: ["slides", 0, "elements", 0, "customGeometry"] }),
+  ];
+  expect(reason((shape) => void Object.assign(shape, { textBox: true }))).toEqual(
+    invalid("Cannot evaluate the freeform: Invalid freeform type or path count."),
+  );
+  const polar = (shape: ReturnType<typeof setup>["shape"]) => {
+    shape.customGeometry!.handles[0]!.controls[0]!.axis = "angle";
+  };
+  expect(reason(polar)).toEqual(invalid("Cannot evaluate the freeform: Invalid freeform adjustment axis."));
+});
