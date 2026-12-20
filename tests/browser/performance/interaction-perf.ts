@@ -48,7 +48,7 @@ test("interaction-perf", async ({ context }) => {
         return { node, samples, begin, end };
       }, id);
       const target =
-        id === "table0" ? page.locator('[data-table-edge="上"]') : page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
+        id === "table0" ? page.locator('[data-table-edge="top"]') : page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
       const box = (await target.boundingBox())!;
       const x = box.x + box.width / (id === "table0" ? 4 : 2),
         y = box.y + box.height / 2;

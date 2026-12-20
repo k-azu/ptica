@@ -58,8 +58,8 @@ it("resizes a single cell table at its right and bottom edges, apart from the ou
     host.querySelector('[data-handle^="column:"]:not([data-table-border]), [data-handle^="row:"]:not([data-table-border])'),
   ).toBeNull();
   for (const [axis, edge, position, size] of [
-    ["column", "右", "left", "width"],
-    ["row", "下", "top", "height"],
+    ["column", "right", "left", "width"],
+    ["row", "bottom", "top", "height"],
   ] as const) {
     const resize = host.querySelector<HTMLElement>(`[data-table-border="${axis}:0"]`)!;
     const move = host.querySelector<HTMLElement>(`[data-table-edge="${edge}"]`)!;
