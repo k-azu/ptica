@@ -59,7 +59,7 @@ it("原本の図形自動調整は本文編集に追従し、枠と本文を同�
       })),
   });
   const before = editor.deck;
-  expect(editor.transact({ operations: setPlainText(editor.deck, shape.id, "長い本文に書き換える") }).ok).toBe(true);
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: shape.id }, "長い本文に書き換える") }).ok).toBe(true);
   expect(editor.deck.slides[0]!.elements[0]!.frame.cy).toBeGreaterThan(shape.frame.cy);
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(before);

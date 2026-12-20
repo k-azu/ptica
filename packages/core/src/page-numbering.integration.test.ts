@@ -85,7 +85,7 @@ describe("ページ番号", () => {
     run(e, setPageNumbering(e.deck, { enabled: true }));
     const before = e.deck,
       slot = pageNumberElement(before.slides[0]!)!;
-    expect(e.transact({ operations: setPlainText(e.deck, slot.id, "勝手な番号") })).toMatchObject({
+    expect(e.transact({ operations: setPlainText(e.deck, { elementId: slot.id }, "勝手な番号") })).toMatchObject({
       ok: false,
       errors: [{ code: "page-number-text" }],
     });
@@ -93,7 +93,7 @@ describe("ページ番号", () => {
     expect(e.undo()?.ok).toBe(true);
     expect(e.deck).toEqual(before);
     run(e, [{ type: "setElementProps", elementId: slot.id, props: { pageNumber: null } }]);
-    run(e, setPlainText(e.deck, slot.id, "静的な文字"));
+    run(e, setPlainText(e.deck, { elementId: slot.id }, "静的な文字"));
     expect(pageNumberElement(e.deck.slides[0]!)).toBeUndefined();
   });
 

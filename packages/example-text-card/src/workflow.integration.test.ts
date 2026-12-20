@@ -89,7 +89,7 @@ it("inserts a 320 x 180 pt card centered on the slide with the canvas key throug
 });
 it("保存と未登録での再読込を保ち、PPTXへネイティブ文字を決定的に出力する", async () => {
   const { editor } = setup();
-  editor.transact({ operations: setPlainText(editor.deck, "card", "保存した見出し", undefined, "title") });
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: "card", textSlot: "title" }, "保存した見出し") });
   const loaded = new Editor(loadDocument(officeSdk.saveDocument(editor.deck, {})).deck);
   expect(loaded.deck).toEqual(editor.deck);
   const sdk = createSlideSdk(officeExtension, textCardExtension);

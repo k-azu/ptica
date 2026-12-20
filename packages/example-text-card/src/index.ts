@@ -104,7 +104,7 @@ export function createTextCardExtensions(): ExtensionRegistry {
         schema: Type.Object({ elementId: Type.String(), text: Type.String() }, { additionalProperties: false }),
         execute(deck, { elementId, text }) {
           if (!findCustomElement(deck, elementId, textCardElement)) throw new OperationError("not-found", "Text card not found.");
-          return setPlainText(deck, elementId, text, undefined, "title");
+          return setPlainText(deck, { elementId, textSlot: "title" }, text);
         },
       }),
     ],

@@ -137,7 +137,7 @@ it("SmartArtの編集と移動・本文変更を混ぜ、全操作のUndo/Redo�
           : choice === 2
             ? moveSmartArtNode(editor.deck, "diagram", nodes[0]!.modelId, nodes.length - 1)
             : choice === 3
-              ? setPlainText(editor.deck, nodes[0]!.textId, `編集${i}`)
+              ? setPlainText(editor.deck, { elementId: nodes[0]!.textId }, `編集${i}`)
               : moveBy(editor.deck, ["diagram"], seed % 1000, 1000);
     expect(editor.transact({ operations: ops }).ok).toBe(true);
   }

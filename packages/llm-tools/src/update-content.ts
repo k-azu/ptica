@@ -43,7 +43,7 @@ export function updateContent(deck: Deck, edit: Static<typeof UpdateContent>): O
       operations.push(op);
     }
   };
-  if (edit.text !== undefined) append(setPlainText(working, edit.elementId, edit.text));
+  if (edit.text !== undefined) append(setPlainText(working, { elementId: edit.elementId }, edit.text));
   const style: Partial<TextStyle> = {};
   const fontSize = edit.fontSize ?? (edit.style === "title" ? 32 : edit.style === "body" ? 20 : edit.style === "caption" ? 14 : undefined);
   if (fontSize !== undefined) style.size = Math.round(fontSize * 100);

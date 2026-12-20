@@ -122,7 +122,7 @@ function randomEdit(deck: Deck, rand: () => number, prefix: string): Operation[]
     case 2: {
       if (!texts.length) return [];
       const target = pick(texts).element;
-      return insertText(deck, target.id, 0, "z");
+      return insertText(deck, { elementId: target.id }, 0, "z");
     }
     case 3: {
       const candidates = all.filter((e) => e.element.id !== "edge");

@@ -155,12 +155,17 @@ function randomEdit(deck: Deck, rand: () => number, prefix: string): Operation[]
       return top.length ? moveBy(deck, [pick(top).element.id], 1000 + Math.floor(rand() * 10000), 0) : [];
     case "insertText": {
       const at = range(0);
-      return at ? insertText(deck, at.elementId, at.from, "z", at.cellId) : [];
+      return at ? insertText(deck, { elementId: at.elementId, cellId: at.cellId }, at.from, "z") : [];
     }
     case "deleteText": {
       const at = range(2);
       return at
-        ? deleteText(deck, at.elementId, at.from, at.from + 1 + Math.floor(rand() * Math.min(3, at.length - at.from - 1)), at.cellId)
+        ? deleteText(
+            deck,
+            { elementId: at.elementId, cellId: at.cellId },
+            at.from,
+            at.from + 1 + Math.floor(rand() * Math.min(3, at.length - at.from - 1)),
+          )
         : [];
     }
     case "formatText": {
@@ -488,7 +493,7 @@ function rewrite(base: Deck, steps: readonly Operation[][], rand: () => number):
         const target = texts[Math.floor(rand() * texts.length)]!;
         const from = Math.floor(rand() * target.length);
         const to = from + 1 + Math.floor(rand() * (target.length - from));
-        out.push(...undone(deck, deleteText(deck, target.elementId, from, to, target.cellId)));
+        out.push(...undone(deck, deleteText(deck, { elementId: target.elementId, cellId: target.cellId }, from, to)));
       }
       out.push(operations);
     }

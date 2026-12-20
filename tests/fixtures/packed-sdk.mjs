@@ -53,8 +53,8 @@ function slideText(deck) {
 const deck = createEmptyDeck();
 deck.slides.push(createSlide("s1", [textBox("title", 0, "Draft"), textBox("body", 600000, "First draft")]));
 const editor = sdk.createEditor(deck);
-const proposal = editor.propose({ baseVersion: editor.version, operations: setPlainText(editor.deck, "title", "Reviewed") });
-assert.equal(editor.transact({ operations: setPlainText(editor.deck, "body", "Human edit") }).ok, true);
+const proposal = editor.propose({ baseVersion: editor.version, operations: setPlainText(editor.deck, { elementId: "title" }, "Reviewed") });
+assert.equal(editor.transact({ operations: setPlainText(editor.deck, { elementId: "body" }, "Human edit") }).ok, true);
 assert.equal(editor.accept(proposal).ok, true);
 assert.equal(editor.undo().ok, true);
 assert.deepEqual(slideText(editor.deck), ["Draft", "Human edit"]);

@@ -103,7 +103,7 @@ it("マスターの見た目と本文・ノート・表をコピーし、追加�
   });
   sourceEditor.transact({ operations: addSlide(sourceEditor.deck, "s") });
   const body = sourceEditor.deck.slides[0]!.elements.find((e) => e.placeholder?.kind === "body")!;
-  sourceEditor.transact({ operations: setPlainText(sourceEditor.deck, body.id, "再利用する本文") });
+  sourceEditor.transact({ operations: setPlainText(sourceEditor.deck, { elementId: body.id }, "再利用する本文") });
   sourceEditor.transact({
     operations: [
       {

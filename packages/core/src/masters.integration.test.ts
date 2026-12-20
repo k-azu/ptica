@@ -143,13 +143,13 @@ it("共通図形は通常操作で変更できず、入力枠だけをスライ�
     ok: false,
     errors: [{ code: "not-found" }],
   });
-  run(e, setPlainText(e.deck, e.deck.slides[0]!.elements[0]!.id, "実際のタイトル"));
+  run(e, setPlainText(e.deck, { elementId: e.deck.slides[0]!.elements[0]!.id }, "実際のタイトル"));
 });
 
 it("原本の移動は未変更の枠へ届き、本文と個別位置を保持し、リセットで復元する", () => {
   const e = setup(),
     id = e.deck.slides[0]!.elements[0]!.id;
-  run(e, setPlainText(e.deck, id, "本文は保持"));
+  run(e, setPlainText(e.deck, { elementId: id }, "本文は保持"));
   let master = e.deck.masters![0]!;
   run(
     e,
@@ -187,7 +187,7 @@ it("原本の追加・削除を反映し、入力済み本文と削除済み枠�
   run(e, upsertMasterLayout(e.deck, { ...layout, elements: [...layout.elements, masterPlaceholder("body", "body")] }));
   expect(e.deck.slides[0]!.elements).toHaveLength(2);
   const title = e.deck.slides[0]!.elements[0]!;
-  run(e, setPlainText(e.deck, title.id, "削除しない本文"));
+  run(e, setPlainText(e.deck, { elementId: title.id }, "削除しない本文"));
   run(e, upsertMasterLayout(e.deck, { ...e.deck.masterLayouts![0]!, elements: [masterPlaceholder("body", "body")] }));
   expect(e.deck.slides[0]!.elements[0]!.placeholder).toBeUndefined();
   expect(e.deck.slides[0]!.elements).toHaveLength(2);

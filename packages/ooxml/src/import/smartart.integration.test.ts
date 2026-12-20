@@ -63,7 +63,7 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
     expect(editor.transact({ operations: [{ type: "setElementProps", elementId: body.id, props: { name: "編集" } }] }).ok).toBe(true);
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(result.deck);
-    expect(editor.transact({ operations: insertText(editor.deck, body.id, 0, "編集した") }).ok).toBe(true);
+    expect(editor.transact({ operations: insertText(editor.deck, { elementId: body.id }, 0, "編集した") }).ok).toBe(true);
     expect(JSON.stringify(importPptx((await exportPptx(editor.deck)).data).deck.slides)).toContain(`編集した本文${i + 1}`);
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(result.deck);

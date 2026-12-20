@@ -73,7 +73,7 @@ test("view-check", async ({ page }) => {
       [
         "前の要素の編集",
         () => {
-          editor.transact({ operations: api.insertText(editor.deck, "a", 0, "X") });
+          editor.transact({ operations: api.insertText(editor.deck, { elementId: "a" }, 0, "X") });
         },
       ],
       [

@@ -69,7 +69,7 @@ it("複数選択のEnterは選択の末尾に1枚だけ追加し、既定より�
   editor.transact({ operations: addSlide(editor.deck, "first") });
   editor.transact({ operations: addSlide(editor.deck, "last", 1, layout.id) });
   const source = editor.deck.slides[1]!;
-  editor.transact({ operations: setPlainText(editor.deck, source.elements[0]!.id, "複製しない本文") });
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: source.elements[0]!.id }, "複製しない本文") });
   ui.replaceDocument(editor.deck, {});
   click("last");
   click("first", { ctrlKey: true });

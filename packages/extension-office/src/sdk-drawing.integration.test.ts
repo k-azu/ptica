@@ -161,7 +161,7 @@ function randomOperations(deck: Deck, rand: () => number): Operation[] {
       const el = pick(texts);
       const length = textLength(el.text!);
       return rand() < 0.5
-        ? insertText(deck, el.id, int(length), pick(["a", "日本", "\n"]))
+        ? insertText(deck, { elementId: el.id }, int(length), pick(["a", "日本", "\n"]))
         : [{ type: "formatText", elementId: el.id, from: 0, to: length, style: { bold: rand() < 0.5, size: pick([1200, 1800]) } }];
     }
     case 12: {
@@ -219,9 +219,9 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
   ])("$nameを差し替えたOffice拡張は、5文字になる提案と編集を再検証する", ({ override, code }) => {
     const sdk = createSlideSdk({ ...officeExtension, drawing: { ...officeExtension.drawing, ...override } });
     const editor = sdk.createEditor(sdk.storeDocument(initialView()));
-    expect(editor.transact({ operations: insertText(editor.deck, "t1", 2, "追記") }).ok).toBe(true);
+    expect(editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, 2, "追記") }).ok).toBe(true);
     const before = editor.deck;
-    const operations = insertText(before, "t1", 4, "分");
+    const operations = insertText(before, { elementId: "t1" }, 4, "分");
     const errors = expect.arrayContaining([expect.objectContaining({ code })]);
     expect(editor.propose({ baseVersion: editor.version, operations })).toMatchObject({ preview: null, errors });
     expect(editor.transact({ operations })).toMatchObject({ ok: false, errors });
@@ -234,7 +234,7 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
     const validate = vi.spyOn(validation.checks, "deck");
     try {
       for (let i = 0; i < 2; i++) {
-        expect(editor.transact({ operations: insertText(editor.deck, "t1", i, "あ") }).ok).toBe(true);
+        expect(editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, i, "あ") }).ok).toBe(true);
       }
       const invalidBullet = createParagraph([], { bullet: { kind: "image", assetId: "missing", size: 75000 } });
       expect(
@@ -261,7 +261,7 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
       deriveOperations: () => [{ type: "setElementProps", elementId: "star", props: { textBox: true } }],
     });
     const before = editor.deck;
-    expect(editor.transact({ operations: insertText(before, "t1", 0, "あ") })).toMatchObject({
+    expect(editor.transact({ operations: insertText(before, { elementId: "t1" }, 0, "あ") })).toMatchObject({
       ok: false,
       errors: expect.arrayContaining([expect.objectContaining({ code: "textbox-geometry" })]),
     });
@@ -274,7 +274,7 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
     deck.slides[1]!.elements[0]!.role = "title";
     deck.slides[1]!.elements.push(createShape("title2", "rect", createFrame(0, 0, 200, 200), { role: "title" }));
     const editor = sdk.createEditor(sdk.storeDocument(deck));
-    const edit = editor.transact({ operations: insertText(editor.deck, "t1", 0, "あ") });
+    const edit = editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, 0, "あ") });
     expect(edit).toMatchObject({
       ok: true,
       diagnostics: expect.arrayContaining([expect.objectContaining({ code: "multiple-titles", path: ["slides", 1] })]),
@@ -282,10 +282,13 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
 
     const clearTitle = editor.transact({ operations: [{ type: "setElementProps", elementId: "title2", props: { role: "none" } }] });
     expect(clearTitle).toMatchObject({ ok: true, diagnostics: [] });
-    expect(editor.transact({ operations: insertText(editor.deck, "t1", 0, "い") })).toMatchObject({ ok: true, diagnostics: [] });
+    expect(editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, 0, "い") })).toMatchObject({
+      ok: true,
+      diagnostics: [],
+    });
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.undo()?.ok).toBe(true);
-    expect(editor.transact({ operations: insertText(editor.deck, "t1", 0, "う") })).toMatchObject({
+    expect(editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, 0, "う") })).toMatchObject({
       ok: true,
       diagnostics: expect.arrayContaining([expect.objectContaining({ code: "multiple-titles", path: ["slides", 1] })]),
     });
@@ -316,7 +319,7 @@ describe("SDK経由のEditorで、保存用と描画用の文書の変換を保�
     });
     const editor = sdk.createEditor(sdk.storeDocument(initialView()));
     const before = editor.deck;
-    expect(editor.transact({ operations: insertText(editor.deck, "t1", 0, "あ") })).toMatchObject({
+    expect(editor.transact({ operations: insertText(editor.deck, { elementId: "t1" }, 0, "あ") })).toMatchObject({
       ok: false,
       errors: expect.arrayContaining([expect.objectContaining({ path: ["slides", 1, "elements", 0, "frame", "cx"] })]),
     });

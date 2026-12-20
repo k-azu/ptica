@@ -46,7 +46,7 @@ export function masterDeck() {
   run(createMasterLayout(editor.deck, "m", "unused", "未使用のレイアウト"));
   run(applyMasterLayout(editor.deck, "s", "l"));
   run(applyMasterLayout(editor.deck, "s2", "l"));
-  run(setPlainText(editor.deck, editor.deck.slides[0]!.elements[0]!.id, "タイトル本文"));
+  run(setPlainText(editor.deck, { elementId: editor.deck.slides[0]!.elements[0]!.id }, "タイトル本文"));
   run(
     upsertSlideMaster(editor.deck, { id: "empty", name: "レイアウトのないマスター", background: deck.slides[0]!.background, elements: [] }),
   );

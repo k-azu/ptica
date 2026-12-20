@@ -207,7 +207,9 @@ describe("ネイティブ表の取り込み", () => {
     const editor = await Editor.create(imported.deck, { yieldControl: async () => {} }),
       before = editor.deck;
     const table = before.slides[0]!.elements[0] as TableElement;
-    expect(editor.transact({ operations: setPlainText(editor.deck, table.id, "表を編集", table.cells[0]!.id) }).ok).toBe(true);
+    expect(
+      editor.transact({ operations: setPlainText(editor.deck, { elementId: table.id, cellId: table.cells[0]!.id }, "表を編集") }).ok,
+    ).toBe(true);
     const edited = editor.deck;
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(before);

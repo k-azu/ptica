@@ -244,7 +244,7 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
   replaceText: (deck, rand) => {
     const target = textTarget(deck, rand);
     const at = Math.floor(rand() * (target.length + 1));
-    return insertText(deck, target.elementId, at, pick(rand, ["x", "あい", "\n"]), target.cellId, target.textSlot);
+    return insertText(deck, target, at, pick(rand, ["x", "あい", "\n"]));
   },
   formatText: (deck, rand) => {
     const { length, ...target } = textTarget(deck, rand);

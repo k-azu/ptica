@@ -6,6 +6,7 @@ import type { Deck, Paragraph, SlideElement, TextStyle } from "./drawing-view.ts
 import { walkElements } from "./element-traits.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
 import { resolvePosition, styleAt, textLength } from "./text.ts";
+import type { TextLocation } from "./text-format.ts";
 
 function requireElements(deck: Deck, ids: string[]): SlideElement[] {
   return ids.map((id) => {
@@ -22,24 +23,17 @@ function requireElements(deck: Deck, ids: string[]): SlideElement[] {
  * pos に文字列を挿入する。"\n" は段落の区切りになる。
  * 書式は挿入位置の直前の文字に合わせ、新しい段落は挿入位置の段落の書式を引き継ぐ。
  */
-export function insertText(deck: Deck, elementId: string, pos: number, text: string, cellId?: string, textSlot?: string): Operation[] {
-  return replaceTextRange(deck, elementId, pos, pos, text, cellId, textSlot);
+export function insertText(deck: Deck, location: TextLocation, pos: number, text: string): Operation[] {
+  return replaceTextRange(deck, location, pos, pos, text);
 }
 
 /**
  * [from, to) を文字列で置き換える（テキストの入力で選択範囲を上書きするとき）。"\n" は段落の区切りになる。
  * 書式は from の直前の文字に合わせる。何も変わらないときは空の配列を返す。
  */
-export function replaceTextRange(
-  deck: Deck,
-  elementId: string,
-  from: number,
-  to: number,
-  text: string,
-  cellId?: string,
-  textSlot?: string,
-): Operation[] {
+export function replaceTextRange(deck: Deck, location: TextLocation, from: number, to: number, text: string): Operation[] {
   if (from === to && text === "") return [];
+  const { elementId, cellId, textSlot } = location;
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const { index } = resolvePosition(body, from);
   return [
@@ -56,7 +50,8 @@ export function replaceTextRange(
 }
 
 /** [from, to) を段落内の改行（PowerPoint の Shift+Enter）で置き換える。 */
-export function insertLineBreak(deck: Deck, elementId: string, from: number, to: number, cellId?: string, textSlot?: string): Operation[] {
+export function insertLineBreak(deck: Deck, location: TextLocation, from: number, to: number): Operation[] {
+  const { elementId, cellId, textSlot } = location;
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const { index } = resolvePosition(body, from);
   const paragraph: Paragraph = { ...body.paragraphs[index]!, inlines: [{ type: "break", style: styleAt(body, from) }] };
@@ -75,8 +70,9 @@ function toParagraphs(text: string, base: Paragraph, style: TextStyle): Paragrap
 }
 
 /** [from, to) を削除する。 */
-export function deleteText(deck: Deck, elementId: string, from: number, to: number, cellId?: string, textSlot?: string): Operation[] {
+export function deleteText(deck: Deck, location: TextLocation, from: number, to: number): Operation[] {
   if (from === to) return [];
+  const { elementId, cellId, textSlot } = location;
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const { index } = resolvePosition(body, from);
   return [
@@ -93,7 +89,8 @@ export function deleteText(deck: Deck, elementId: string, from: number, to: numb
 }
 
 /** テキスト全体を置き換える。書式は先頭の文字と先頭の段落に合わせる。 */
-export function setPlainText(deck: Deck, elementId: string, text: string, cellId?: string, textSlot?: string): Operation[] {
+export function setPlainText(deck: Deck, location: TextLocation, text: string): Operation[] {
+  const { elementId, cellId, textSlot } = location;
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const paragraphs = toParagraphs(text, body.paragraphs[0]!, styleAt(body, 0));
   return [

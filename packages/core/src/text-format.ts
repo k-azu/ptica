@@ -14,11 +14,18 @@ import {
   textLength,
 } from "./text.ts";
 
-export interface TextTarget {
+/**
+ * Where a text body is: the text of a shape, a cell of a table (cellId), or a named text of a custom element (textSlot).
+ * Text operations name their body with the same fields.
+ */
+export interface TextLocation {
   elementId: string;
-  cellId?: string;
-  textSlot?: string;
-  /** 省略時は本文全体。指定時は半開区間。 */
+  cellId?: string | undefined;
+  textSlot?: string | undefined;
+}
+
+/** A range of a text body. Without from and to, the whole body. With them, the half-open range [from, to). */
+export interface TextTarget extends TextLocation {
   from?: number;
   to?: number;
 }

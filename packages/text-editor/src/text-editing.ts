@@ -628,7 +628,13 @@ export class TextEditing {
     else if (/^[1-9]\d{0,4}\.$/.test(prefix) && Number(prefix.slice(0, -1)) <= 32767)
       bullet = { kind: "number", scheme: "arabicPeriod", startAt: Number(prefix.slice(0, -1)), restart: true };
     else return false;
-    const operations = replaceTextRange(this.#editor.deck, this.elementId, start, from, "", this.cellId, this.textSlot);
+    const operations = replaceTextRange(
+      this.#editor.deck,
+      { elementId: this.elementId, cellId: this.cellId, textSlot: this.textSlot },
+      start,
+      from,
+      "",
+    );
     operations.push(
       ...setParagraphStyle(
         this.#editor.deck,
@@ -675,8 +681,8 @@ export class TextEditing {
     text = text.replace(/\r\n?/g, "\n");
     if (this.#typingAt !== from) this.#typingStyle = {};
     const operations = softBreak
-      ? insertLineBreak(this.#editor.deck, this.elementId, from, to, this.cellId, this.textSlot)
-      : replaceTextRange(this.#editor.deck, this.elementId, from, to, text, this.cellId, this.textSlot);
+      ? insertLineBreak(this.#editor.deck, { elementId: this.elementId, cellId: this.cellId, textSlot: this.textSlot }, from, to)
+      : replaceTextRange(this.#editor.deck, { elementId: this.elementId, cellId: this.cellId, textSlot: this.textSlot }, from, to, text);
     if (text && Object.keys(this.#typingStyle).length)
       for (const op of operations)
         if (op.type === "replaceText")

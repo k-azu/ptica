@@ -45,7 +45,7 @@ it.each(bullets.flatMap((bullet) => [0, 2, 8].map((level) => ({ bullet, level })
     ).toBe(true);
     expect(editor.transact({ operations: addSlide(editor.deck, "s") }).ok).toBe(true);
     const body = editor.deck.slides[0]!.elements.find((el) => el.placeholder?.kind === "body")!;
-    expect(editor.transact({ operations: setPlainText(editor.deck, body.id, "本文1\n本文2\n") }).ok).toBe(true);
+    expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: body.id }, "本文1\n本文2\n") }).ok).toBe(true);
     const result = await exportPptxParts(editor.deck);
     const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "" });
     const shapes = parser.parse(result.data.get("ppt/slides/slide1.xml") as string)["p:sld"]["p:cSld"]["p:spTree"]["p:sp"];

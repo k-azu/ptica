@@ -138,7 +138,7 @@ it("レイアウトの階層別書式へ追従し、文字の強調や個別サ�
   expect(e.transact({ operations: addSlide(e.deck, "s") }).ok).toBe(true);
   const body = e.deck.slides[0]!.elements.find((el) => el.placeholder?.kind === "body")!;
   const target = { elementId: body.id };
-  expect(e.transact({ operations: setPlainText(e.deck, body.id, "甲乙") }).ok).toBe(true);
+  expect(e.transact({ operations: setPlainText(e.deck, { elementId: body.id }, "甲乙") }).ok).toBe(true);
   expect(e.transact({ operations: setTextStyle(e.deck, { ...target, from: 0, to: 1 }, { bold: true, size: 2200 }) }).ok).toBe(true);
   expect(e.transact({ operations: setParagraphStyle(e.deck, target, { marginLeft: points(5) }) }).ok).toBe(true);
   const before = e.deck;
