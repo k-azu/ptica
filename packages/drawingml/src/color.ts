@@ -5,6 +5,20 @@ type Triple = [number, number, number];
 
 const toLinear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
 const toSrgb = (value: number) => (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
+const hex = (rgb: readonly number[]) =>
+  rgb
+    .map((x) =>
+      Math.round(clamp(x) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")
+    .toUpperCase();
+
+/** The sRGB value, such as "FF8800", of a color in linear RGB with each channel from 0 to 1. */
+export function linearRgbHex(rgb: readonly number[]): string {
+  return hex(rgb.map((x) => toSrgb(clamp(x))));
+}
 
 function toHsl([r, g, b]: Triple): Triple {
   const max = Math.max(r, g, b),
@@ -90,14 +104,7 @@ export function transformRgb(value: string, transforms: readonly ColorTransform[
     }
   }
   if (hsl) rgb = toRgb(hsl);
-  return rgb
-    .map((x) =>
-      Math.round(clamp(x) * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")
-    .toUpperCase();
+  return hex(rgb);
 }
 
 /** テーマ参照と濃淡を描画用の RGB に解決する。文書の参照自体は変更しない。 */
