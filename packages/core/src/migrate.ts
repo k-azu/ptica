@@ -1,6 +1,7 @@
 import { toXmlText } from "@ptica/drawingml";
 import { OperationError } from "./apply.ts";
 import { type Deck, SCHEMA_VERSION, type ShapeElement } from "./drawing-view.ts";
+import { uniqueId } from "./element-traits.ts";
 import { metadataErrors } from "./metadata-validation.ts";
 import { copyJson } from "./snapshot.ts";
 import { type Diagnostic, validateDeck } from "./validate.ts";
@@ -34,13 +35,7 @@ export function migrateDeck(input: unknown, validate = validateDeck, onRepair?: 
     for (const [key, child] of Object.entries(value)) if (key !== "metadata") collect(child);
   };
   collect(next);
-  const id = (base: string) => {
-    let candidate = base,
-      n = 0;
-    while (used.has(candidate)) candidate = `${base}-${++n}`;
-    used.add(candidate);
-    return candidate;
-  };
+  const id = (base: string) => uniqueId(used, (n) => (n ? `${base}-${n}` : base));
   const visit = (value: unknown): void => {
     if (!value || typeof value !== "object") return;
     const item = value as Record<string, unknown>;

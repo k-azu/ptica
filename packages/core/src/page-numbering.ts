@@ -1,7 +1,7 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, ShapeElement, Slide, SlideElement } from "./drawing-view.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "./factory.ts";
 import { memoizeOnSnapshot } from "./snapshot.ts";
 
@@ -40,10 +40,8 @@ export function resolvePageNumbers(deck: Deck): Deck {
 }
 
 function createSlot(deck: Deck, slide: Slide, value: number, ids = documentIds(deck)): ShapeElement {
-  let id = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}`,
-    suffix = 1;
-  while (ids.has(id)) id = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}-${suffix++}`;
-  ids.add(id);
+  const base = `${slide.id.slice(0, 80)}-page-number-${deck.slides.indexOf(slide)}`;
+  const id = uniqueId(ids, (n) => (n ? `${base}-${n}` : base));
   const width = Math.min(points(72), deck.slideSize.cx - points(24));
   return createTextBox(
     id,

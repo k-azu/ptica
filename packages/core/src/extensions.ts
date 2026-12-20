@@ -14,6 +14,7 @@ import {
   mapElementReferences,
   mapElements,
   referenceResolves,
+  uniqueId,
   walkElements,
 } from "./element-traits.ts";
 import { jsonSchemaOf } from "./json-schema.ts";
@@ -581,12 +582,8 @@ export class ExtensionRegistry {
     const source = freezeSnapshot(copyJson(deck));
     const used = documentIds(source);
     const allocateId = (hint: string) => {
-      let n = 1;
       const prefix = hint.replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100) || "native";
-      while (used.has(`${prefix}-${n}`)) n++;
-      const id = `${prefix}-${n}`;
-      used.add(id);
-      return id;
+      return uniqueId(used, (n) => `${prefix}-${n + 1}`);
     };
     const convert = (elements: SlideElement[]): SlideElement[] =>
       elements.flatMap((el) => {

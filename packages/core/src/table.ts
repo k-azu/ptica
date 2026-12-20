@@ -1,7 +1,7 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
 import type { Deck, Frame, TableCell, TableElement } from "./drawing-view.ts";
-import { documentIds } from "./element-traits.ts";
+import { documentIds, uniqueId } from "./element-traits.ts";
 import { createParagraph, createTextBody, createTextStyle, DEFAULT_LINE_WIDTH } from "./factory.ts";
 import { styleAt, textLength } from "./text.ts";
 
@@ -193,13 +193,9 @@ function idGenerator(deck: Deck, reserved: string[] = [], prefix = "cell"): () =
   const ids = documentIds(deck);
   for (const id of reserved) ids.add(id);
   prefix = prefix.slice(0, 100);
+  // Numbering goes on after the last ID, so the IDs of many new cells do not test the same numbers again.
   let n = 0;
-  return () => {
-    while (ids.has(`${prefix}-${n}`)) n++;
-    const id = `${prefix}-${n++}`;
-    ids.add(id);
-    return id;
-  };
+  return () => uniqueId(ids, () => `${prefix}-${n++}`);
 }
 
 /** 結合を解除する。結合中の文字は左上に残し、新しいセルは空にする。Undoは結合前の全文字・書式を復元する。 */

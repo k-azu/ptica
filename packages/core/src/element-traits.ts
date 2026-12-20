@@ -73,6 +73,18 @@ export function documentIds(deck: Deck): Set<string> {
   return ids;
 }
 
+/**
+ * Returns the first of candidate(0), candidate(1), … that `used` does not hold, and adds it to `used`. Each place that
+ * makes IDs names them its own way, and starts `used` from documentIds.
+ */
+export function uniqueId(used: Set<string>, candidate: (n: number) => string): string {
+  let n = 0,
+    id = candidate(0);
+  while (used.has(id)) id = candidate(++n);
+  used.add(id);
+  return id;
+}
+
 /** The IDs of the elements on every slide, layout and master, with those in groups. */
 export function documentElementIds(deck: Deck): Set<string> {
   return new Set([...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap((s) => s.elements.flatMap(elementIds)));
