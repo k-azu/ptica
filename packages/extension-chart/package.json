@@ -6,8 +6,7 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./renderer": "./src/chart.ts",
-    "./pptx": "./src/pptx.ts",
+    "./renderer": "./src/renderer.ts",
     "./ui": "./src/ui.ts"
   },
   "dependencies": {
@@ -27,12 +26,8 @@
         "default": "./dist/index.js"
       },
       "./renderer": {
-        "types": "./dist/chart.d.ts",
-        "default": "./dist/chart.js"
-      },
-      "./pptx": {
-        "types": "./dist/pptx.d.ts",
-        "default": "./dist/pptx.js"
+        "types": "./dist/renderer.d.ts",
+        "default": "./dist/renderer.js"
       },
       "./ui": {
         "types": "./dist/ui.d.ts",

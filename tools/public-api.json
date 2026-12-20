@@ -1413,8 +1413,7 @@
   "@ptica/example-text-card/ui": ["textCardEditorExtension"],
   "@ptica/extension-bar-chart/renderer": ["barChartRenderExtension"],
   "@ptica/extension-bar-chart/ui": ["barChartEditorExtension"],
-  "@ptica/extension-chart/renderer": ["LAYOUT", "axisLabel", "chartRenderExtension", "renderChart", "valueAxis"],
-  "@ptica/extension-chart/pptx": ["chartReader", "nativeChartWriter"],
+  "@ptica/extension-chart/renderer": ["chartRenderExtension", "renderChart"],
   "@ptica/extension-chart/ui": ["chartEditorExtension"],
   "@ptica/extension-office/renderer": ["officeRenderExtension"],
   "@ptica/extension-office/model": [

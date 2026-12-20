@@ -19,14 +19,22 @@ export const CHART_KIND_OPTIONS = [
   ["radar", "レーダー"],
   ["scatter", "散布図"],
   ["bubble", "バブル"],
-] as const;
+] as const satisfies readonly (readonly [ChartData["kind"], string])[];
 
 const SERIES_KIND_OPTIONS = [
   ["", "グラフと同じ"],
   ["bar", "棒"],
   ["line", "折れ線"],
   ["area", "面"],
-] as const;
+] as const satisfies readonly (readonly ["" | NonNullable<ChartData["series"][number]["kind"]>, string])[];
+
+/** The option that a select field holds, typed by the options that the field offers. */
+export function selectedOption<T extends string>(fields: PropertyFields, key: string, options: readonly (readonly [T, string])[]): T {
+  const value = fields.value(key);
+  const option = options.find(([option]) => option === value);
+  if (!option) throw new Error(`The field ${key} holds ${value}, which is not one of its options.`);
+  return option[0];
+}
 
 const LEGEND_OPTIONS = [
   ["bottom", "下"],
@@ -391,7 +399,7 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
         next = withAxis(next, "secondaryValueAxis", axisValue(fields, "second", chart.secondaryValueAxis, undefined));
     }
     if (fields.dirty.has("kind")) {
-      apply(changeChartKind(next, fields.value("kind") as ChartData["kind"]));
+      apply(changeChartKind(next, selectedOption(fields, "kind", CHART_KIND_OPTIONS)));
       return;
     }
     if (fields.dirty.has("direction")) {
@@ -441,8 +449,8 @@ export function chartFields(parent: HTMLElement, el: ChartElement, deck: Deck, a
       if (color) s = { ...s, color };
       if (fields.dirty.has(`seriesKind${i}`)) {
         const { kind: _, ...rest } = s;
-        const value = fields.value(`seriesKind${i}`);
-        s = value && value !== next.kind ? { ...rest, kind: value as "bar" | "line" | "area" } : rest;
+        const value = selectedOption(fields, `seriesKind${i}`, SERIES_KIND_OPTIONS);
+        s = value && value !== next.kind ? { ...rest, kind: value } : rest;
       }
       if (fields.dirty.has(`secondary${i}`)) {
         const { secondaryAxis: _, ...rest } = s;

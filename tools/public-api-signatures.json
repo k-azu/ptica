@@ -1129,15 +1129,8 @@
     "export declare const barChartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { readers: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"
   ],
   "@ptica/extension-chart/renderer": [
-    "export declare function axisLabel(value: number, step: number): string",
     "export declare const chartRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: CustomRendererRegistry }",
-    "export declare const LAYOUT: { readonly padding: 10.8; readonly tickLabelLeft: 6.6; readonly tickGap: 11; readonly tickBaseline: 0.41; readonly titleBaseline: 29.5; readonly titlePlotGap: 21.5; readonly legendBaseline: 12.4; readonly legendSwatch: 6.4; readonly legendGap: 3.2; readonly legendItemGap: 7.4; readonly legendSwatchCenter: 0.36; readonly legendLine: 21.75; readonly categoryBaseline: { readonly eastAsian: 23.2; readonly latin: 20.4 }; readonly categoryToLegend: { readonly eastAsian: 26.1; readonly latin: 23.5 }; readonly plotToLegend: 27.5; readonly minTickSpacing: 2.5; readonly headroom: 0.05; readonly pieLegendRow: 20.5; readonly pieLegendGap: 15.7; readonly pieLegendCenter: 3.55; readonly noLegendBaseline: -8.7; readonly axisTitleBand: 1.6; readonly topLegendBand: 1.8; readonly labelGap: 4 }",
-    "export declare function renderChart(element: Pick<ChartElement, \"frame\" | \"data\">, doc: Document, theme: Theme): SVGSVGElement",
-    "export declare function valueAxis(values: number[], length: number, textSize: number, minSpacing?: number, headroom?: number): { min: number; max: number; step: number }"
-  ],
-  "@ptica/extension-chart/pptx": [
-    "export declare const chartReader: PptxGraphicFrameReader",
-    "export declare const nativeChartWriter: PptxGraphicFrameWriter"
+    "export declare function renderChart(element: Pick<ChartElement, \"frame\" | \"data\">, doc: Document, theme: Theme): SVGSVGElement"
   ],
   "@ptica/extension-chart/ui": [
     "export declare const chartEditorExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; import: { fallbackReaders: import(\"@ptica/ooxml\").PptxGraphicFrameReader[] }; export: { writers: import(\"@ptica/ooxml\").PptxGraphicFrameWriter[] }; renderers: import(\"@ptica/renderer\").CustomRendererRegistry; ui: EditorUiExtension[] }"

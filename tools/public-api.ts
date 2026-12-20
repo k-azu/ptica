@@ -71,7 +71,6 @@ export const SUBPATH_AUDIENCE: Record<string, Audience> = {
   "@ptica/extension-office/schema/deck.v8.schema.json": "app",
   "@ptica/extension-office/schema/deck.v9.schema.json": "app",
   "@ptica/extension-office/schema/template-set.v2.schema.json": "app",
-  "@ptica/extension-chart/pptx": "app",
   "@ptica/extension-chart/renderer": "app",
   "@ptica/extension-chart/ui": "app",
   "@ptica/extension-smartart/ui": "app",
