@@ -86,9 +86,6 @@ export function patternCells(preset: PatternPreset): [number, number][] {
   return result;
 }
 
-/** 柄の1画素の大きさ（EMU）。PowerPointは画面の1画素（96dpiで0.75pt）で柄を描く。 */
-export const PATTERN_PIXEL_EMU = 9525;
-
 /** 柄の1枚分のSVG（前景・背景はCSSの色）。size は1枚の一辺。 */
 export function patternTileSvg(preset: PatternPreset, foreground: string, background: string, size: number): string {
   const pixel = size / 8;

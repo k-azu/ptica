@@ -16,6 +16,7 @@ import {
 import { customRenderSource } from "@ptica/core/engine";
 import type { CustomRenderer } from "./custom.ts";
 import { type RenderOptions, reportCustomWarning } from "./render.ts";
+import { EMU_PER_PX } from "./units.ts";
 
 /** A copy of a document with the custom elements that an output draws replaced by their static images. */
 export interface PreparedCustomDocument {
@@ -128,7 +129,7 @@ async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document
     document: doc,
     deck,
     theme: slide ? slideTheme(deck, slide) : deck.theme,
-    scale: 1 / 9525,
+    scale: 1 / EMU_PER_PX,
     viewId: `static-${element.id}`,
     interactive: false,
     reportError: (error) => {

@@ -248,7 +248,10 @@ export interface SlideCanvasOptions {
    * only the elements changed since. It takes work from the page, so turn it on in a host that offers those outputs.
    */
   drawStaticImagesAhead?: boolean;
-  /** Translates text before the menu, the status line or the find panel shows it. A sentence with values comes whole. */
+  /**
+   * Translates text before the menu, the status line, the find panel, the handles or the prompts of empty placeholders
+   * show it. A sentence with values comes whole.
+   */
   translate?: (text: string) => string;
   /** The default context menu: false shows none, and a function changes its items. */
   contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);

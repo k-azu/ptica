@@ -6,6 +6,7 @@
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
 import { locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import { formatHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
@@ -126,10 +127,11 @@ export class CanvasKeys {
     if (h.disposed) return false;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const adjustment = target(e)?.closest?.<HTMLElement>('[data-handle^="adjust:"]');
-    if (adjustment && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
+    const node = target(e)?.closest?.<HTMLElement>("[data-handle]");
+    const handle = node ? parseHandle(node.dataset.handle!) : undefined;
+    if (node && handle?.kind === "adjust" && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
       taken(e);
-      this.#adjustByKey(adjustment.dataset.elementId!, adjustment.dataset.handle!, key, e.shiftKey ? 10 : 1);
+      this.#adjustByKey(node.dataset.elementId!, handle.index, key, e.shiftKey ? 10 : 1);
       return true;
     }
     if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && h.surface.contains(e.target as Node)) {
@@ -145,7 +147,7 @@ export class CanvasKeys {
   }
 
   /** Moves an adjustment handle of a shape by a key press, and focuses the handle drawn for the result. */
-  #adjustByKey(id: string, handle: string, key: string, step: number): void {
+  #adjustByKey(id: string, index: number, key: string, step: number): void {
     const h = this.#h;
     h.batch(() => {
       h.editStructure(
@@ -153,7 +155,7 @@ export class CanvasKeys {
           const element = locateElement(h.editor.drawingDeck(), id)?.element;
           if (element?.type !== "shape") return [];
           const adjustments = h.options.adjustments;
-          const point = adjustments?.handles(element)[Number(handle.split(":")[1])];
+          const point = adjustments?.handles(element)[index];
           if (!point || !adjustments) return [];
           const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * h.emuPerPx()) / h.zoom;
           const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * h.emuPerPx()) / h.zoom;
@@ -163,6 +165,7 @@ export class CanvasKeys {
         { label: "図形の形状変更" },
       );
       // The handle is drawn again, so focus the new one.
+      const handle = formatHandle({ kind: "adjust", index });
       h.afterCommit(() => h.slideElement.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
     });
   }

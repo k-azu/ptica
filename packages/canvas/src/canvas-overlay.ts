@@ -2,7 +2,7 @@
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
 import { type Deck, isElementVisible, isLineGeometry, locateElement, type SlideElement, visualBounds } from "@ptica/core/engine";
-import { createHandles, type ShapeAdjustments } from "@ptica/interaction";
+import { createHandles, type HandleLabels, type ShapeAdjustments } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
@@ -21,6 +21,7 @@ export interface OverlayInput {
   /** What the canvas is doing. A custom element that takes input shows no handles. */
   readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
+  readonly labels: HandleLabels;
   /** The elements that a shown proposal changes, or null when no proposal is shown. A proposal shows no handles. */
   readonly changed: readonly string[] | null;
 }
@@ -63,7 +64,13 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
     if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
     // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
     if (input.changed === null && !parents.has(id) && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
-      const handles = createHandles(doc, selected, { scale, zoom: input.zoom, mode: handleMode(mode, id), adjustments: input.adjustments });
+      const handles = createHandles(doc, selected, {
+        scale,
+        zoom: input.zoom,
+        mode: handleMode(mode, id),
+        adjustments: input.adjustments,
+        labels: input.labels,
+      });
       if (selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
       nodes.push(handles);
     }

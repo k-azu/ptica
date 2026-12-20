@@ -1,5 +1,6 @@
 import { type Fill, resolveColor, type Theme } from "@ptica/core/engine";
 import { gradientStops } from "./gradient-stops.ts";
+import { escapeHtml } from "./html.ts";
 import { pathGradientGeometry } from "./pattern.ts";
 
 type Gradient = Extract<Fill, { kind: "gradient" }>;
@@ -162,17 +163,14 @@ export function pathGradientMarkup(
   );
 }
 
-const escapeAttr = (value: string) =>
-  value.replace(/[&<>"']/gu, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-
 function markup(fill: Gradient, theme: Theme, width: number, height: number, d: string | undefined, prefix: string): string | undefined {
   const geometry = mesh(fill, width, height, d);
   if (!geometry) return;
-  const safePrefix = escapeAttr(prefix);
+  const safePrefix = escapeHtml(prefix);
   const stops = gradientStops(fill.stops, theme, "path");
   const colors = stops.map((s) => ({
     position: s.position / 100000,
-    hex: escapeAttr(resolveColor(s.color, theme)),
+    hex: escapeHtml(resolveColor(s.color, theme)),
     alpha: (s.color.alpha ?? 100000) / 100000,
   }));
   const stopMarkup = colors.map((s) => `<stop offset="${s.position}" stop-color="#${s.hex}" stop-opacity="${s.alpha}"/>`).join("");

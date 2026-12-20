@@ -352,6 +352,43 @@ it("入力枠の案内文字は実際の書式・内余白・配置で描き、�
   expect(renderSlide(deck, deck.slides[0]!, { document: doc }).querySelector(".cx-placeholder-prompt")).toBeNull();
 });
 
+it("draws the labels it is given for empty placeholders and for elements it cannot draw", () => {
+  const body = createTextBody([createParagraph([]), createParagraph([], { level: 2 })]);
+  const title = createTextBox("title", createFrame(0, 0, 4000000, 1000000), body, { placeholder: { kind: "title" } });
+  const footer = createTextBox("footer", createFrame(0, 1000000, 4000000, 1000000), createTextBody([createParagraph([])]), {
+    placeholder: { kind: "footer" },
+  });
+  const custom: SlideElement = {
+    type: "custom",
+    id: "custom",
+    name: "",
+    role: "none",
+    description: "",
+    frame: createFrame(0, 2000000, 1000000, 1000000),
+    extension: "test:none",
+    dataVersion: 1,
+    data: {},
+    references: { assets: {}, elements: {} },
+  };
+  const deck = deckWith(title, footer, custom);
+  const prompts = (node: HTMLElement) =>
+    [...node.querySelectorAll(".cx-placeholder-prompt")].map((prompt) => prompt.textContent!.replace(/\u200b/g, ""));
+  const defaults = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true });
+  expect(prompts(defaults)).toEqual(["タイトルを入力第3レベル", "フッター"]);
+  expect(defaults.querySelector('[data-element-id="custom"]')!.textContent).toBe("未対応の要素: test:none");
+  const labelled = renderSlide(deck, deck.slides[0]!, {
+    document: doc,
+    showPlaceholders: true,
+    labels: {
+      placeholder: (kind) => `Add ${kind}`,
+      placeholderLevel: (level) => `Level ${level + 1}`,
+      unsupportedElement: (extension) => `Cannot show ${extension}`,
+    },
+  });
+  expect(prompts(labelled)).toEqual(["Add titleLevel 3", "Add footer"]);
+  expect(labelled.querySelector('[data-element-id="custom"]')!.textContent).toBe("Cannot show test:none");
+});
+
 it("編集中に本文を空に戻しても入力ホストと変換状態を保ち、案内を復元する", () => {
   const element = createTextBox("text", createFrame(0, 0, 4000000, 2000000), createTextBody([createParagraph([createTextRun("本文")])]), {
     placeholder: { kind: "body" },

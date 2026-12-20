@@ -2,6 +2,9 @@
 import {
   type Bullet,
   bulletNumbers,
+  type Deck,
+  EMU_PER_POINT,
+  type ImageAsset,
   isVerticalText,
   type Paragraph,
   resolvedTextBody,
@@ -13,7 +16,8 @@ import {
 import { alignParagraphs, type ParagraphAlignment, updateBaseline } from "./alignment.ts";
 import type { BaselineInput, FontMetricsProvider } from "./metrics.ts";
 import { markStackedRun, updateStackedText } from "./stacked-text.ts";
-import { cssColor, cssFontFamily, fontName, KERNING_MIN_SIZE, LINE_HEIGHT_FACTOR, splitByScript, type Units } from "./style.ts";
+import { cssColor, cssFontFamily, fontName, KERNING_MIN_SIZE, LINE_HEIGHT_FACTOR, splitByScript } from "./style.ts";
+import type { Units } from "./units.ts";
 
 export interface TextContext {
   doc: Document;
@@ -30,6 +34,34 @@ export interface TextContext {
    * 利用側は描画した本文を使う前に alignParagraphs へ渡す。省略すると本文ごとにまとめて測る。
    */
   alignmentQueue?: ParagraphAlignment[];
+}
+
+/**
+ * The context to draw the text of the deck with, in the theme of the deck unless options give the theme of a slide. A
+ * bullet image without resolveAssetUrl keeps its proportions and shows nothing, which is enough to measure text.
+ */
+export function textContext(
+  doc: Document,
+  deck: Deck,
+  units: Units,
+  options: {
+    theme?: Theme;
+    fontMetrics?: FontMetricsProvider | undefined;
+    resolveAssetUrl?: ((asset: ImageAsset) => string) | undefined;
+  } = {},
+): TextContext {
+  return {
+    doc,
+    units,
+    theme: options.theme ?? deck.theme,
+    strictFirstAndLastChars: deck.strictFirstAndLastChars ?? true,
+    bulletImage: (id) => {
+      const asset = deck.assets.find((a) => a.id === id);
+      const url = asset && options.resolveAssetUrl?.(asset);
+      return asset ? { url: url ?? "", ratio: asset.pixelHeight > 0 ? asset.pixelWidth / asset.pixelHeight : 1 } : undefined;
+    },
+    ...(options.fontMetrics ? { fontMetrics: options.fontMetrics } : {}),
+  };
 }
 
 const ANCHOR = { top: "flex-start", middle: "center", bottom: "flex-end" } as const;
@@ -91,7 +123,7 @@ function renderParagraph(
   const el = doc.createElement("div");
   el.className = "cx-p";
   el.dataset.paragraph = String(index);
-  el.dataset.advanceStep = String(units.px(12700 / 8));
+  el.dataset.advanceStep = String(units.px(EMU_PER_POINT / 8));
   el.dataset.tabs = JSON.stringify({
     step: units.px(p.defaultTabSize ?? 457200),
     stops: p.tabs?.map((t) => ({ ...t, position: units.px(t.position) })),

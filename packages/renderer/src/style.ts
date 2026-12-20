@@ -6,30 +6,13 @@ import { gradientDirection, gradientFillTile, hasGradientTile } from "./gradient
 import { gradientStops } from "./gradient-stops.ts";
 import { imageFillTile } from "./image-fill.ts";
 import { pathGradientTileSvg } from "./path-gradient.ts";
-import { PATTERN_PIXEL_EMU, patternTileSvg } from "./pattern.ts";
-
-/** 1pt あたりの EMU。 */
-const EMU_PER_POINT = 12700;
+import { patternTileSvg } from "./pattern.ts";
 
 /**
  * PowerPointの行間 100% を、文字サイズに対する倍率で近似した値。
  * 実際はフォントの ascent・descent に依存する。差分の計測（tests/visual）で見直す。
  */
 export const LINE_HEIGHT_FACTOR = 1.2;
-
-/** EMU を px に変換する関数を作る。scale は 1EMU あたりの px。 */
-export interface Units {
-  px(emu: number): number;
-  /** 1/100 pt を px に変換する。 */
-  centiPoint(cpt: number): number;
-}
-
-export function createUnits(scale: number): Units {
-  return {
-    px: (emu) => emu * scale,
-    centiPoint: (cpt) => (cpt / 100) * EMU_PER_POINT * scale,
-  };
-}
 
 export function cssColor(color: Color, theme: Theme): string {
   const hex = resolveColor(color, theme);
@@ -58,13 +41,16 @@ function cssImageFill(fill: Extract<Fill, { kind: "image" }>, url: string | unde
   return `url("${escapeCssString(url)}") ${(-c.left / 100000) * fullW}px ${(-c.top / 100000) * fullH}px / ${fullW}px ${fullH}px no-repeat`;
 }
 
-/** patternPixel は柄の1画素の表示上の大きさ（px）。imageUrl は画像の塗りのアセットのURLを返す。 */
+/**
+ * pixel is the size in px of a pixel at 96 dpi, by which a pattern and a tiled image are drawn. imageUrl returns the URL
+ * of the asset of an image fill.
+ */
 export function cssFill(
   fill: Fill,
   theme: Theme,
   width: number,
   height: number,
-  patternPixel = 1,
+  pixel = 1,
   imageUrl?: (assetId: string) => string | undefined,
   imageAsset?: (assetId: string) => ImageAsset | undefined,
 ): string {
@@ -72,14 +58,7 @@ export function cssFill(
   if (fill.kind === "image") {
     const url = imageUrl?.(fill.assetId);
     if (url && (fill.tile || fill.alpha !== undefined)) {
-      const tile = imageFillTile(
-        fill,
-        url,
-        imageAsset?.(fill.assetId) ?? { pixelWidth: 1, pixelHeight: 1 },
-        width,
-        height,
-        (patternPixel * 9525) / PATTERN_PIXEL_EMU,
-      );
+      const tile = imageFillTile(fill, url, imageAsset?.(fill.assetId) ?? { pixelWidth: 1, pixelHeight: 1 }, width, height, pixel);
       return `url("data:image/svg+xml,${encodeURIComponent(tile.svg)}") ${tile.x}px ${tile.y}px / ${tile.width}px ${tile.height}px repeat`;
     }
     return cssImageFill(fill, url, width, height);
@@ -87,8 +66,8 @@ export function cssFill(
   if (fill.kind === "solid") return cssColor(fill.color, theme);
   if (fill.kind === "pattern") {
     // 柄の1画素はスライド上の一定の長さ（図形の大きさに比例しない）。
-    const tile = patternTileSvg(fill.preset, cssColor(fill.foreground, theme), cssColor(fill.background, theme), patternPixel * 8);
-    return `url("data:image/svg+xml,${encodeURIComponent(tile)}") 0 0 / ${patternPixel * 8}px ${patternPixel * 8}px repeat`;
+    const tile = patternTileSvg(fill.preset, cssColor(fill.foreground, theme), cssColor(fill.background, theme), pixel * 8);
+    return `url("data:image/svg+xml,${encodeURIComponent(tile)}") 0 0 / ${pixel * 8}px ${pixel * 8}px repeat`;
   }
   if (hasGradientTile(fill)) {
     const tile = gradientFillTile(fill, theme, width, height, "gradient");

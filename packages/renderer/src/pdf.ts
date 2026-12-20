@@ -1,4 +1,4 @@
-import type { Deck } from "@ptica/core/app-api";
+import { type Deck, EMU_PER_POINT } from "@ptica/core/app-api";
 import { prepareStaticRender, renderPreparedSlideCanvas } from "./export.ts";
 import { collectPdfContent } from "./pdf-text.ts";
 import { type PdfPage, writePdf } from "./pdf-writer.ts";
@@ -13,8 +13,8 @@ export async function exportPdf(deck: Deck, options: RenderOptions & { includeHi
   const prepared = await prepareStaticRender(deck, options, slideIds);
   deck = prepared.deck;
   options = prepared.options;
-  const width = deck.slideSize.cx / 12700,
-    height = deck.slideSize.cy / 12700;
+  const width = deck.slideSize.cx / EMU_PER_POINT,
+    height = deck.slideSize.cy / EMU_PER_POINT;
   const pages: PdfPage[] = [];
   for (const slideId of slideIds) {
     let content: Pick<PdfPage, "text" | "links"> = { text: [], links: [] };

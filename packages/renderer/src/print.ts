@@ -4,8 +4,10 @@ import type { Deck } from "@ptica/core/app-api";
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareStaticRender } from "./export.ts";
 import { freezeExportStyles } from "./export-style.ts";
+import { escapeHtml } from "./html.ts";
 import { pdfLinkUri } from "./pdf-writer.ts";
 import { disposeRenderedSlide, type RenderOptions, renderSlide } from "./render.ts";
+import { EMU_PER_PX } from "./units.ts";
 
 export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
   /** 発表で飛ばすスライドも含める。既定はPDF出力と同じく含めない。 */
@@ -15,8 +17,6 @@ export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
 }
 
 const PAGE_CLASS = "ptica-print-page";
-// OOXMLの1pxは9525EMU（96dpi）。用紙とスライドを同じCSSの寸法にする。
-const EMU_PER_PX = 9525;
 
 /**
  * 描画ではリンクを属性で持つので、印刷したPDFでも開けるよう<a>にした複製を返す。
@@ -36,7 +36,6 @@ function withLinks(node: HTMLElement): HTMLElement {
   return copy;
 }
 
-const escapeHtml = (text: string) => text.replace(/[&<>"]/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
 /** Prevent closing a raw-text <style> element when serializing collected CSS into HTML. */
 const escapeStyleCss = (css: string) => css.replace(/<\/style/giu, "<\\/style");
 

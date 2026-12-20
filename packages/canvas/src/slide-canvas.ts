@@ -57,8 +57,8 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { tableSelectionRange } from "@ptica/interaction";
-import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
+import { type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
   drawnElement,
@@ -120,6 +120,7 @@ import {
   normalize,
   selectedSlideIds,
   slideElements,
+  topLevelId,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
@@ -127,6 +128,7 @@ import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { handleLabels, renderLabels } from "./labels.ts";
 import { refusalText, statusText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
@@ -236,6 +238,8 @@ function readState(view: StateView): CanvasState {
 
 export class SlideCanvas {
   private readonly _translate: (text: string) => string;
+  private readonly _handleLabels: HandleLabels;
+  private readonly _renderLabels: RenderLabels;
   private readonly _finder: CanvasFind;
   private readonly _clipboard: CanvasClipboard;
   private readonly _menu: CanvasMenu;
@@ -450,6 +454,9 @@ export class SlideCanvas {
     this._options = options;
     this._doc = root.ownerDocument;
     this._editor = options.editor;
+    this._translate = options.translate ?? ((text) => text);
+    this._handleLabels = handleLabels(this._translate);
+    this._renderLabels = renderLabels(this._translate);
     this._outputImages = new OutputImages(() => this._renderOptions(), options.drawStaticImagesAhead === true);
     this._store = new CanvasStore(initialModel(options.editor.deck), {
       normalize: (model) => normalize(model, this._decks(model)),
@@ -485,7 +492,6 @@ export class SlideCanvas {
     this._status = this._el("div", "pg-status");
     this._status.setAttribute("role", "status");
     this._status.hidden = true;
-    this._translate = options.translate ?? ((text) => text);
     // The one host of the internal modules. Each module takes the part of it that it uses.
     const canvas = this;
     const host: CanvasHost = {
@@ -1093,12 +1099,11 @@ export class SlideCanvas {
           this._setStatus("はみ出し・スライド外の要素は見つかりませんでした");
           return;
         }
-        const ids = [...new Set(result.issues.map((i) => i.elementId))];
-        const slide = this.editor.deck.slides.find((s) => s.id === slideId);
-        // Only top-level slide elements can be selected; select the parent group for nested elements.
-        const contains = (el: SlideElement): boolean => ids.includes(el.id) || (el.type === "group" && el.children.some(contains));
-        const top = slide?.elements.filter(contains).map((el) => el.id) ?? [];
-        this.select(top);
+        const deck = this.editor.deck;
+        const index = deck.slides.findIndex((s) => s.id === slideId);
+        // Only top-level slide elements can be selected; select the outermost group for nested elements.
+        const tops = new Set(result.issues.map((i) => topLevelId(deck, index, i.elementId)));
+        this.select(deck.slides[index]?.elements.filter((el) => tops.has(el.id)).map((el) => el.id) ?? []);
         const names = (id: string) => {
           const el = locateElement(this.editor.deck, id)?.element;
           return el?.name || id;
@@ -2027,6 +2032,7 @@ export class SlideCanvas {
           zoom: this._zoom,
           mode: this._model.mode,
           adjustments: this._options.adjustments,
+          labels: this._handleLabels,
           changed: this._preview?.proposal.changes.elements ?? null,
         }),
       );
@@ -2086,6 +2092,7 @@ export class SlideCanvas {
       ...(drawing && { validateDocument: (deck: Deck) => validateDeck(drawing.store(deck), validation) }),
       ...(this._options.customRenderers ? { customRenderers: this._options.customRenderers } : {}),
       showPlaceholders: true,
+      labels: this._renderLabels,
       width: this._width,
       document: this._doc,
       resolveAssetUrl: (a: ImageAsset) => this._assetUrl(a),

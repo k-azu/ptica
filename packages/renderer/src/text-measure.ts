@@ -1,8 +1,15 @@
 import type { Deck, TextBody, TextExtent } from "@ptica/core/app-api";
 import { isVerticalText } from "@ptica/core/engine";
 import type { FontMetricsProvider } from "./metrics.ts";
-import { createUnits } from "./style.ts";
-import { renderTextBody } from "./text.ts";
+import { renderTextBody, textContext } from "./text.ts";
+import { createUnits, EMU_PER_PX } from "./units.ts";
+
+/** A hidden element off the page to lay out text in and measure it. The caller adds it to the page and removes it. */
+export function measuringHost(doc: Document): HTMLElement {
+  const host = doc.createElement("div");
+  Object.assign(host.style, { position: "absolute", visibility: "hidden", pointerEvents: "none", left: "-100000px", top: "0" });
+  return host;
+}
 
 /** フォントの外接矩形は通常の行送りでも少し重なる。文字高の半分以上が重なる場合だけ通知する。 */
 function linesCollide(a: DOMRect, b: DOMRect): boolean {
@@ -41,7 +48,7 @@ export function measureTextBody(
   options: { document?: Document; fontMetrics?: FontMetricsProvider } = {},
 ): TextExtent {
   const doc = options.document ?? document,
-    scale = 1 / 9525;
+    scale = 1 / EMU_PER_PX;
   const vertical = isVerticalText(body);
   const checkOverlap =
     !vertical &&
@@ -49,22 +56,11 @@ export function measureTextBody(
     body.paragraphs.some(
       ({ lineSpacing, inlines }) => lineSpacing.kind === "points" && inlines.some(({ style }) => style.size > lineSpacing.value),
     );
-  const host = doc.createElement("div");
-  Object.assign(host.style, { position: "absolute", visibility: "hidden", pointerEvents: "none", left: "-100000px", top: "0" });
+  const host = measuringHost(doc);
   const measuredBody = body.wrap ? body : { ...body, paragraphs: body.paragraphs.map((p) => ({ ...p, align: "left" as const })) };
   const box = renderTextBody(
     measuredBody,
-    {
-      doc,
-      units: createUnits(scale),
-      theme: deck.theme,
-      strictFirstAndLastChars: deck.strictFirstAndLastChars ?? true,
-      bulletImage: (id) => {
-        const a = deck.assets.find((a) => a.id === id);
-        return a ? { url: "", ratio: a.pixelWidth / a.pixelHeight } : undefined;
-      },
-      ...options,
-    },
+    textContext(doc, deck, createUnits(scale), { fontMetrics: options.fontMetrics }),
     vertical ? 0 : width * scale,
     vertical ? width * scale : 0,
   );

@@ -37,7 +37,7 @@ it.each([5000, 20000])("黄色いハンドルは他の辺へ画面6px以内で�
     dragWithAdjustments({
       editor,
       elementIds: ["c"],
-      handle: "adjust:0",
+      handle: { kind: "adjust", index: 0 },
       start: { x: 3000000 / scale, y: 2000000 / scale },
       emuPerPixel: scale,
       snap: true,
@@ -63,7 +63,7 @@ it("端点の軸にも吸着し、候補がなければグリッドへ寄せる"
     dragWithAdjustments({
       editor,
       elementIds: ["c"],
-      handle: "adjust:0",
+      handle: { kind: "adjust", index: 0 },
       start: { x: 300, y: 200 },
       emuPerPixel: 10000,
       snap: true,
@@ -85,7 +85,13 @@ it.each(["bentConnector3", "bentConnector4", "bentConnector5"] as const)(
       const editor = new Editor(deck);
       const start = { x: (original.frame.x + h.x) / 10000, y: (original.frame.y + h.y) / 10000 };
       const delta = h.controls[0]!.axis === "x" ? { x: 0, y: 50 } : { x: 50, y: 0 };
-      const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: `adjust:${h.index}`, start, emuPerPixel: 10000 });
+      const drag = dragWithAdjustments({
+        editor,
+        elementIds: ["c"],
+        handle: { kind: "adjust", index: h.index },
+        start,
+        emuPerPixel: 10000,
+      });
       const point = { x: start.x + delta.x, y: start.y + delta.y };
       expect(drag.commit(point)?.ok).toBe(true);
       const changed = editor.deck.slides[0]!.elements[0] as ShapeElement;
@@ -108,7 +114,13 @@ it.each(["bentConnector3", "bentConnector4", "bentConnector5"] as const)(
 it("初動で決めた方向は途中で揺れず、取消は文書を変えない", () => {
   const editor = setup(),
     before = editor.deck;
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 300, y: 200 }, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "adjust", index: 0 },
+    start: { x: 300, y: 200 },
+    emuPerPixel: 10000,
+  });
   expect((drag.preview({ x: 320, y: 201 })!.deck.slides[0]!.elements[0] as ShapeElement).frame.rot).toBe(0);
   expect((drag.preview({ x: 321, y: 300 })!.deck.slides[0]!.elements[0] as ShapeElement).frame.rot).toBe(0);
   drag.cancel();
@@ -116,7 +128,13 @@ it("初動で決めた方向は途中で揺れず、取消は文書を変えな�
 });
 it("向きを変えた後も端点の移動と接続先への追従で経路の向きを保つ", () => {
   const editor = setup();
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 300, y: 200 }, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "adjust", index: 0 },
+    start: { x: 300, y: 200 },
+    emuPerPixel: 10000,
+  });
   expect(drag.commit({ x: 300, y: 250 })?.ok).toBe(true);
   const operations = moveLineEnd(editor.deck, "c", "end", { x: 6000000, y: 5000000 }, null);
   expect(editor.transact({ operations }).ok).toBe(true);
@@ -150,7 +168,7 @@ it("吸着範囲外では自由に動かせ、候補がない場合だけグリ�
     dragWithAdjustments({
       editor,
       elementIds: ["c"],
-      handle: "adjust:0",
+      handle: { kind: "adjust", index: 0 },
       start: { x: 300, y: 200 },
       emuPerPixel: 10000,
       snap: true,
@@ -178,7 +196,14 @@ it("向き変更後の横辺も図形の辺へ吸着し、Altで解除できる"
     }).ok,
   ).toBe(true);
   const drag = () =>
-    dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 300, y: 200 }, emuPerPixel: 10000, snap: true });
+    dragWithAdjustments({
+      editor,
+      elementIds: ["c"],
+      handle: { kind: "adjust", index: 0 },
+      start: { x: 300, y: 200 },
+      emuPerPixel: 10000,
+      snap: true,
+    });
   const snapped = drag().preview({ x: 300, y: 254 })!;
   expect(connectorPathPoints(snapped.deck.slides[0]!.elements[0] as ShapeElement)[1]!.y).toBeCloseTo(2500000, 0);
   expect(snapped.guides).toContainEqual({ axis: "y", position: 2500000 });
@@ -201,7 +226,14 @@ it("反転・回転のある経路で操作を繰り返してもUndo/Redoが全�
       b = ps[2]!;
     const start = { x: (a.x + b.x) / 20000, y: (a.y + b.y) / 20000 };
     const point = { x: start.x + (random() - 0.5) * 200, y: start.y + (random() - 0.5) * 200 };
-    const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start, emuPerPixel: 10000, snap: true });
+    const drag = dragWithAdjustments({
+      editor,
+      elementIds: ["c"],
+      handle: { kind: "adjust", index: 0 },
+      start,
+      emuPerPixel: 10000,
+      snap: true,
+    });
     expect(drag.commit(point)?.ok).toBe(true);
     expect(lineEndpoints(editor.deck.slides[0]!.elements[0] as ShapeElement)).toEqual(lineEndpoints(shape));
     snapshots.push(editor.deck);
@@ -223,7 +255,7 @@ it.each(["vertical", "horizontal"])("%sに潰れた折れ線を引き出し、�
   deck.slides.push(createSlide("s", [original]));
   const editor = new Editor(deck);
   const start = vertical ? { x: 100, y: 250 } : { x: 300, y: 100 };
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start, emuPerPixel: 10000 });
   const point = { x: start.x + (vertical ? 60 : 0), y: start.y + (vertical ? 0 : 60) };
   expect(drag.commit(point, false)?.ok).toBe(true);
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement;
@@ -232,7 +264,7 @@ it.each(["vertical", "horizontal"])("%sに潰れた折れ線を引き出し、�
   const ps = connectorPathPoints(shape),
     normal = vertical ? "x" : "y";
   expect(ps[1]![normal]).toBeCloseTo(point[normal] * 10000, 0);
-  const again = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: point, emuPerPixel: 10000 });
+  const again = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start: point, emuPerPixel: 10000 });
   const opposite = { ...point, [normal]: start[normal] - 60 };
   expect(again.commit(opposite, false)?.ok).toBe(true);
   const moved = editor.deck.slides[0]!.elements[0] as ShapeElement;
@@ -242,7 +274,13 @@ it.each(["vertical", "horizontal"])("%sに潰れた折れ線を引き出し、�
 it("Shiftで増やす迂回はプレビューと確定が一致し、端点を動かさない", () => {
   const editor = setup(),
     before = editor.deck;
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 300, y: 200 }, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "adjust", index: 0 },
+    start: { x: 300, y: 200 },
+    emuPerPixel: 10000,
+  });
   const preview = drag.preview({ x: 360, y: 200 }, false, true)!;
   expect(editor.deck).toEqual(before);
   expect(connectorPathPoints(preview.deck.slides[0]!.elements[0] as ShapeElement)).toHaveLength(8);
@@ -255,12 +293,18 @@ it("Shiftで増やす迂回はプレビューと確定が一致し、端点を�
 
 it("追加した迂回の向きも変更でき、端点と折れ点数を保つ", () => {
   const editor = setup();
-  const first = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 300, y: 200 }, emuPerPixel: 10000 });
+  const first = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "adjust", index: 0 },
+    start: { x: 300, y: 200 },
+    emuPerPixel: 10000,
+  });
   expect(first.commit({ x: 360, y: 200 }, false, true)?.ok).toBe(true);
   const before = editor.deck.slides[0]!.elements[0] as ShapeElement,
     points = connectorPathPoints(before);
   const start = { x: (points[1]!.x + points[2]!.x) / 20000, y: (points[1]!.y + points[2]!.y) / 20000 };
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start, emuPerPixel: 10000 });
   const result = drag.commit({ x: start.x, y: start.y + 50 }, false);
   expect(result?.ok, JSON.stringify(result)).toBe(true);
   const after = editor.deck.slides[0]!.elements[0] as ShapeElement;
@@ -279,7 +323,7 @@ it.each([0, 10800000])("回転角%iのグループ内にある実線分へ吸着
   const drag = dragWithAdjustments({
     editor,
     elementIds: ["c"],
-    handle: "adjust:0",
+    handle: { kind: "adjust", index: 0 },
     start: { x: 300, y: 200 },
     emuPerPixel: 10000,
     snap: true,
@@ -295,7 +339,14 @@ it("グループ内のハンドルへのスライド座標の入力を逆変換�
   deck.slides.push(createSlide("s", [createGroup("g", [c, other], { rot: 5400000 })]));
   const editor = new Editor(deck);
   const drag = () =>
-    dragWithAdjustments({ editor, elementIds: ["c"], handle: "adjust:0", start: { x: 500, y: 300 }, emuPerPixel: 10000, snap: true });
+    dragWithAdjustments({
+      editor,
+      elementIds: ["c"],
+      handle: { kind: "adjust", index: 0 },
+      start: { x: 500, y: 300 },
+      emuPerPixel: 10000,
+      snap: true,
+    });
   const preview = drag().preview({ x: 500, y: 324 })!;
   const changed = locateElement(preview.deck, "c")!.element as ShapeElement;
   expect(changed.frame).toEqual(c.frame);
@@ -327,7 +378,7 @@ it.each([5000, 20000])("入れ子の回転・反転でも画面上の距離で�
     dragWithAdjustments({
       editor,
       elementIds: ["c"],
-      handle: "adjust:0",
+      handle: { kind: "adjust", index: 0 },
       start: { x: 2000000 / scale, y: 4000000 / scale },
       emuPerPixel: scale,
       snap: true,
@@ -355,7 +406,7 @@ it("子の辺だけでなく、グループ全体の中央への吸着も保つ"
     drag = dragWithAdjustments({
       editor,
       elementIds: ["c"],
-      handle: "adjust:0",
+      handle: { kind: "adjust", index: 0 },
       start: { x: 300, y: 200 },
       emuPerPixel: 10000,
       snap: true,
@@ -370,7 +421,13 @@ it.each([0, 1])("L字の辺%iのドラッグと初期化で両端を保ち、初
   const original = createShape("c", "bentConnector2", { ...createFrame(1000000, 2000000, 4000000, 3000000), rot: 5400000, flipV: true });
   deck.slides.push(createSlide("s", [original]));
   const editor = new Editor(deck);
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: `segment:${segment}`, start: { x: 0, y: 0 }, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "segment", index: segment },
+    start: { x: 0, y: 0 },
+    emuPerPixel: 10000,
+  });
   const pointer = segment === 0 ? { x: 45, y: 0 } : { x: 0, y: 45 };
   const preview = drag.preview(pointer)!.deck;
   expect(drag.commit(pointer)?.ok).toBe(true);
@@ -400,7 +457,13 @@ it("下辺から左辺に入る接続済みL字も、迂回を初期化すると
     ]),
   );
   const editor = new Editor(deck);
-  const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: "segment:0", start: { x: 0, y: 0 }, emuPerPixel: 10000 });
+  const drag = dragWithAdjustments({
+    editor,
+    elementIds: ["c"],
+    handle: { kind: "segment", index: 0 },
+    start: { x: 0, y: 0 },
+    emuPerPixel: 10000,
+  });
   expect(drag.commit({ x: 45, y: 0 })?.ok).toBe(true);
   expect(editor.transact({ operations: resetConnectorRoute(editor.deck.slides[0]!.elements[2] as ShapeElement) }).ok).toBe(true);
   expect(editor.deck.slides[0]!.elements[2]).toEqual(c);

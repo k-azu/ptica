@@ -1,15 +1,7 @@
-import {
-  type Deck,
-  extractText,
-  type FindOptions,
-  findText,
-  getTextBody,
-  replaceMatches,
-  type SlideElement,
-  type TextMatch,
-} from "@ptica/core/app-api";
+import { type Deck, extractText, type FindOptions, findText, getTextBody, replaceMatches, type TextMatch } from "@ptica/core/app-api";
 import { domFromTextPosition } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { topLevelId } from "./canvas-state.ts";
 import { findTextHost } from "./canvas-text-host.ts";
 import { FindPanel } from "./find-panel.ts";
 
@@ -236,10 +228,4 @@ export class CanvasFind {
     }
     first?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
-}
-
-/** The element of the slide at slideIndex that contains id: id itself, or the group it is in. */
-function topLevelId(deck: Deck, slideIndex: number, id: string): string {
-  const contains = (el: SlideElement): boolean => el.id === id || (el.type === "group" && el.children.some(contains));
-  return deck.slides[slideIndex]?.elements.find(contains)?.id ?? id;
 }
