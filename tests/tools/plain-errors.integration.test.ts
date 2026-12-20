@@ -35,3 +35,39 @@ it("throws only coded errors from the packages", () => {
   }
   expect(found, "Throw an OperationError with a code, or show a panel's own message without throwing it").toEqual({});
 });
+
+// The message of a coded error is for a host and for logs, so it is English. The editor UI shows a person its own
+// Japanese text for the code instead.
+const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const CODED = /(?<![\w$.])new\s+(?:[A-Z]\w*Error|Refusal)\s*\(/g;
+
+/** The arguments of each coded error that hold Japanese. */
+function japaneseMessages(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(CODED)) {
+    const start = match.index + match[0].length;
+    let end = start;
+    for (let depth = 1; end < source.length && depth > 0; end++) {
+      if (source[end] === "(") depth++;
+      else if (source[end] === ")") depth--;
+    }
+    const args = source.slice(start, end - 1);
+    if (JAPANESE.test(args)) found.push(args);
+  }
+  return found;
+}
+
+it("finds the coded errors whose arguments hold Japanese, and not the English ones", () => {
+  const japanese = 'throw new OperationError("a", text("画像", id)); throw new Refusal("b", "一致しません"); new TextRangeError(\n"カ");';
+  expect(japaneseMessages(japanese)).toHaveLength(3);
+  expect(japaneseMessages('throw new OperationError("a", text("Image", id)); setStatus("数値を入力してください");')).toEqual([]);
+});
+
+it("throws coded errors with English messages from the packages", () => {
+  const found: Record<string, string[]> = {};
+  for (const file of PACKAGES.flatMap((directory) => sources(join(root, directory)))) {
+    const messages = japaneseMessages(readFileSync(file, "utf8"));
+    if (messages.length) found[relative(root, file).replaceAll("\\", "/")] = messages;
+  }
+  expect(found, "Write the message in English, and show a person the Japanese text of the editor UI for its code").toEqual({});
+});
