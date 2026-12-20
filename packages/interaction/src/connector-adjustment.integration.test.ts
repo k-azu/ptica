@@ -12,10 +12,18 @@ import {
   shapeAdjustmentHandles,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { type DragOptions, DragSession } from "./drag.ts";
+import { type DragLabels, type DragOptions, DragSession } from "./drag.ts";
 
-function dragWithAdjustments(options: DragOptions) {
-  return new DragSession({ ...options, adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment } });
+const dragLabels: DragLabels = {
+  move: "Move",
+  transform: "Transform",
+  adjust: "Adjust the shape",
+  detour: "Add a detour",
+  resizeTable: "Resize the table",
+};
+
+function dragWithAdjustments(options: Omit<DragOptions, "labels">) {
+  return new DragSession({ ...options, labels: dragLabels, adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment } });
 }
 
 function setup(width = 4000000) {

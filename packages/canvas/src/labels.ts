@@ -1,9 +1,11 @@
-// The wording of the handles and of the text that the renderer draws on the canvas. Each text goes through the host's
-// translate when it is shown, as the menu and the status line do.
+// The wording of the handles, of the text that the renderer draws on the canvas, and of the history names of drags and
+// text editing. Each text goes through the host's translate when it is shown, as the menu and the status line do. The
+// history names are not shown, so like the canvas's own history names they are not translated.
 import type { Placeholder } from "@ptica/core/app-api";
 import type { ResizeDirection } from "@ptica/core/engine";
-import type { CropEdge, HandleLabels, TransformHandle } from "@ptica/interaction";
+import type { CropEdge, DragLabels, HandleLabels, TransformHandle } from "@ptica/interaction";
 import type { RenderLabels } from "@ptica/renderer/adapter";
+import type { TextEditingLabels } from "@ptica/text-editor";
 
 const POSITIONS: Record<ResizeDirection, string> = {
   nw: "左上",
@@ -77,3 +79,18 @@ export function renderLabels(translate: (text: string) => string): RenderLabels 
     placeholderLevel: (level) => translate(`第${level + 1}レベル`),
   };
 }
+
+export const DRAG_LABELS: DragLabels = {
+  move: "移動",
+  transform: "寸法・切り取りの変更",
+  adjust: "図形の形状変更",
+  detour: "コネクタの迂回を追加",
+  resizeTable: "表のサイズ変更",
+};
+
+export const TEXT_EDITING_LABELS: TextEditingLabels = {
+  typing: "テキストの編集",
+  textFormat: "文字書式",
+  paragraphFormat: "段落書式",
+  listLevel: "箇条書きの階層変更",
+};

@@ -9,8 +9,16 @@ import {
   mergeTableCells,
   type TableElement,
 } from "@ptica/extension-office/model";
-import { expect, it } from "vitest";
-import { DragSession, type HandleId, tableSelectionRange } from "./index.ts";
+import { expect, it, vi } from "vitest";
+import { type DragLabels, DragSession, type HandleId, tableSelectionRange } from "./index.ts";
+
+const dragLabels: DragLabels = {
+  move: "Move",
+  transform: "Transform",
+  adjust: "Adjust the shape",
+  detour: "Add a detour",
+  resizeTable: "Resize the table",
+};
 
 function editor() {
   const deck = createEmptyDeck();
@@ -19,6 +27,7 @@ function editor() {
 }
 function session(e: Editor, handle?: HandleId) {
   return new DragSession({
+    labels: dragLabels,
     editor: e,
     elementIds: ["t"],
     start: { x: 0, y: 0 },
@@ -102,6 +111,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
           dx = (250000 - 166670) * (flipH ? -1 : 1),
           scale = 1000;
         const drag = new DragSession({
+          labels: dragLabels,
           editor: e,
           elementIds: [shape.id],
           handle: { kind: "adjust", index: 0 },
@@ -120,6 +130,7 @@ it("回転・反転した図形の調整をプレビューし、確定だけを�
         e.redo();
         expect(e.deck).toEqual(preview.deck);
         const cancel = new DragSession({
+          labels: dragLabels,
           editor: e,
           elementIds: [shape.id],
           handle: { kind: "adjust", index: 0 },
@@ -137,7 +148,7 @@ it("constrain は移動量の大きい方の軸に限り、固定した軸には
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createTable("t", createFrame(30, 1000, 3000, 2000), 2, 3)]));
   const e = new Editor(deck);
-  const drag = new DragSession({ editor: e, elementIds: ["t"], start: { x: 0, y: 0 }, emuPerPixel: 10, snap: true });
+  const drag = new DragSession({ labels: dragLabels, editor: e, elementIds: ["t"], start: { x: 0, y: 0 }, emuPerPixel: 10, snap: true });
   const frame = (d: { deck: typeof deck } | null) => d!.deck.slides[0]!.elements[0]!.frame;
   // 固定しなければ左右はスライドの左端（0）へ吸着する。
   expect(frame(drag.preview({ x: 2, y: 30 }))).toMatchObject({ x: 0, y: 1300 });
@@ -166,6 +177,7 @@ it("リサイズの吸着・解除・確定・Undo/Redoと表示倍率ごとの6
     const e = new Editor(deck),
       before = e.deck;
     const drag = new DragSession({
+      labels: dragLabels,
       editor: e,
       elementIds: ["a"],
       handle: { kind: "shape", direction: "e" },
@@ -205,14 +217,17 @@ it("表の外枠の吸着と自動高さが衝突したら、届かないガイ�
   ];
   const e = new Editor(deck);
   const options = { elementIds: ["t"], start: { x: 0, y: 0 }, emuPerPixel: 10, snap: true };
-  const horizontal = new DragSession({ ...options, editor: e, handle: { kind: "table", direction: "e" } }).preview({ x: 97, y: 0 })!;
+  const horizontal = new DragSession({ labels: dragLabels, ...options, editor: e, handle: { kind: "table", direction: "e" } }).preview({
+    x: 97,
+    y: 0,
+  })!;
   expect(horizontal.guides).toEqual([{ axis: "x", position: 5000 }]);
   expect(horizontal.deck.slides[0]!.elements[0]!.frame).toMatchObject({ x: 1000, cx: 4000 });
   const growing = new Editor(deck, {
     deriveOperations: (d) =>
       fitTableRows(d, "t", Object.fromEntries((d.slides[0]!.elements[0] as TableElement).cells.map((c) => [c.id, 1500])), "grow"),
   });
-  const drag = new DragSession({ ...options, editor: growing, handle: { kind: "table", direction: "n" } });
+  const drag = new DragSession({ labels: dragLabels, ...options, editor: growing, handle: { kind: "table", direction: "n" } });
   const preview = drag.preview({ x: 0, y: 47 })!;
   expect(preview.deck.slides[0]!.elements[0]!.frame).toMatchObject({ y: 0, cy: 3000 });
   expect(preview.guides).toEqual([]);
@@ -231,6 +246,7 @@ it("画像とグループの吸着で縦横比・子の寸法を保ち、確定�
     const e = new Editor(deck),
       before = e.deck;
     const drag = new DragSession({
+      labels: dragLabels,
       editor: e,
       elementIds: ["a"],
       handle: { kind, direction: "se" },
@@ -263,6 +279,7 @@ it("rejects out-of-range table axis handles and missing multi-selection elements
   const editor = new Editor(deck);
 
   const badRow = new DragSession({
+    labels: dragLabels,
     editor,
     elementIds: ["tbl"],
     handle: { kind: "row", index: 99 },
@@ -272,6 +289,7 @@ it("rejects out-of-range table axis handles and missing multi-selection elements
   expect(() => badRow.preview({ x: 0, y: 20 })).toThrow(OperationError);
 
   const missingSelection = new DragSession({
+    labels: dragLabels,
     editor,
     elementIds: ["box", "does-not-exist"],
     start: { x: 0, y: 0 },
@@ -279,4 +297,40 @@ it("rejects out-of-range table axis handles and missing multi-selection elements
     gridSpacing: 100,
   });
   expect(() => missingSelection.preview({ x: 20, y: 0 })).toThrow(OperationError);
+});
+
+it("names each change in the history with the label for what the drag holds", async () => {
+  const { createShape, shapeAdjustmentHandles } = await import("@ptica/extension-office/model");
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createTable("t", createFrame(1000, 1000, 3000, 2000), 2, 3),
+      createShape("r", "roundRect", createFrame(0, 4000, 2000000, 1000000)),
+      createShape("c", "bentConnector3", createFrame(0, 2000000, 2000000, 1000000)),
+    ]),
+  );
+  // Rows that grow back keep the height of the table, so a drag at its top edge moves that edge again.
+  const e = new Editor(deck, {
+    deriveOperations: (d) =>
+      fitTableRows(d, "t", Object.fromEntries((d.slides[0]!.elements[0] as TableElement).cells.map((c) => [c.id, 1500])), "grow"),
+  });
+  const propose = vi.spyOn(e, "propose");
+  const labels = (elementId: string, handle?: HandleId) => {
+    propose.mockClear();
+    new DragSession({
+      labels: dragLabels,
+      editor: e,
+      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
+      elementIds: [elementId],
+      start: { x: 0, y: 0 },
+      emuPerPixel: 10,
+      ...(handle ? { handle } : {}),
+    }).preview({ x: 0, y: 47 });
+    return propose.mock.calls.map(([input]) => input.label);
+  };
+  expect(labels("r")).toEqual(["Move"]);
+  expect(labels("r", { kind: "shape", direction: "s" })).toEqual(["Transform"]);
+  expect(labels("r", { kind: "adjust", index: 0 })).toEqual(["Adjust the shape"]);
+  expect(labels("c", { kind: "segment", index: 0 })).toEqual(["Add a detour"]);
+  expect(labels("t", { kind: "table", direction: "n" })).toEqual(["Transform", "Resize the table"]);
 });

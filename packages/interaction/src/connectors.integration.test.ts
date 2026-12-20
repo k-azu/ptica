@@ -3,7 +3,7 @@ import { lineEndpoints, moveShapeAdjustment, shapeAdjustmentHandles } from "@pti
 import { createEmptyDeck, createFrame, createLine, createShape, createSlide, Editor } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
-import { createHandles, DragSession, formatHandle, type HandleLabels } from "./index.ts";
+import { createHandles, type DragLabels, DragSession, formatHandle, type HandleLabels } from "./index.ts";
 
 const labels: HandleLabels = {
   handle: formatHandle,
@@ -13,6 +13,14 @@ const labels: HandleLabels = {
   tableBorder: (axis, index) => ({ name: `${axis} ${index + 1}`, title: `${axis} ${index + 1}` }),
   moveTable: "Move the table",
   moveTextBox: "Move the text box",
+};
+
+const dragLabels: DragLabels = {
+  move: "Move",
+  transform: "Transform",
+  adjust: "Adjust the shape",
+  detour: "Add a detour",
+  resizeTable: "Resize the table",
 };
 
 it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of its geometry", (geometry) => {
@@ -39,7 +47,8 @@ it.each([5, 20])("倍率に応じた8pxの吸着・クリック位置のずれ�
   // ハンドルの中央から2px外をつかんでも、その分だけ端点が飛ばない。
   const start = { x: 2000 / scale + 2, y: 2000 / scale + 2 };
   const point = { x: 1000 / scale + 2 + 7, y: 500 / scale + 2 };
-  const session = () => new DragSession({ editor, elementIds: ["c"], handle: { kind: "line", end: "start" }, start, emuPerPixel: scale });
+  const session = () =>
+    new DragSession({ labels: dragLabels, editor, elementIds: ["c"], handle: { kind: "line", end: "start" }, start, emuPerPixel: scale });
   const drag = session(),
     preview = drag.preview(point)!;
   const result = preview.deck.slides[0]!.elements[1] as typeof line;

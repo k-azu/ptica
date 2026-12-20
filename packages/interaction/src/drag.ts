@@ -40,9 +40,24 @@ export interface Point {
   x: number;
   y: number;
 }
+/** The names that the history gives the changes of drags, in the language of the UI. */
+export interface DragLabels {
+  /** Moving elements. */
+  readonly move: string;
+  /** Any other handle: resizing, cropping or turning an element, or moving the end of a line or a table border. */
+  readonly transform: string;
+  /** Changing a shape with an adjustment handle. */
+  readonly adjust: string;
+  /** Adding a detour at an end segment of a bent connector. */
+  readonly detour: string;
+  /** Resizing a table from a handle on its top edge, which also moves that edge. */
+  readonly resizeTable: string;
+}
+
 export interface DragOptions {
   adjustments?: ShapeAdjustments | undefined;
   editor: Editor;
+  labels: DragLabels;
   elementIds: string[];
   /** The handle that the drag holds. Without one, the drag moves the elements. */
   handle?: HandleId;
@@ -86,7 +101,7 @@ export class DragSession {
     snapping = true,
     constrain = false,
   ): { deck: Deck; moved: boolean; guides?: SnapGuide[]; track?: SnapGuide } | null {
-    const { editor, start, emuPerPixel: scale, elementIds, handle } = this.#options;
+    const { editor, start, emuPerPixel: scale, elementIds, handle, labels } = this.#options;
     if (this.#closed || editor.version !== this.#version) {
       this.cancel();
       return null;
@@ -241,7 +256,7 @@ export class DragSession {
       baseVersion: this.#version,
       operations,
       origin: "user",
-      label: kind === "segment" ? "コネクタの迂回を追加" : kind === "adjust" ? "図形の形状変更" : handle ? "寸法・切り取りの変更" : "移動",
+      label: kind === "segment" ? labels.detour : kind === "adjust" ? labels.adjust : handle ? labels.transform : labels.move,
     });
     if (!proposal.preview || !proposal.operations)
       throw new OperationError("invalid-drag", proposal.errors.map((e) => e.message).join(" / "));
@@ -253,7 +268,7 @@ export class DragSession {
           baseVersion: this.#version,
           operations: [...proposal.operations, { type: "setElementProps", elementId: el.id, props: { frame: { ...resized.frame, y } } }],
           origin: "user",
-          label: "表のサイズ変更",
+          label: labels.resizeTable,
         });
     }
     if (!proposal.preview) throw new OperationError("invalid-drag", "Cannot compute the transform result.");
