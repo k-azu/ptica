@@ -38,13 +38,13 @@ export type ModeState =
   | { readonly kind: "draw"; readonly slideId: string | null; readonly session: number };
 
 /** Selected elements, with the group each one was in when it was selected. */
-export interface ElementSelectionState {
+interface ElementSelectionState {
   readonly ids: readonly string[];
   readonly parents: ReadonlyMap<string, string>;
 }
 
 /** Where the canvas returns to when it stops showing a proposal. */
-export interface ReturnPoint {
+interface ReturnPoint {
   readonly slideId: string | null;
   readonly slideIndex: number;
   readonly elements: ElementSelectionState;
@@ -76,7 +76,7 @@ export interface CanvasDecks {
   readonly document: Deck;
 }
 
-export const SELECT_MODE: ModeState = Object.freeze({ kind: "select" });
+const SELECT_MODE: ModeState = Object.freeze({ kind: "select" });
 const NO_ELEMENTS: ElementSelectionState = Object.freeze({ ids: Object.freeze([]), parents: new Map() });
 
 export function initialModel(deck: Deck, sessions = 0): CanvasModel {
@@ -259,7 +259,7 @@ export function selectCells(model: CanvasModel, deck: Deck, range: CellRange | n
   return cells && next === model ? model : { ...next, cells: cells ? model.cells : { ...range } };
 }
 
-export type ModeTarget =
+type ModeTarget =
   | { kind: "text"; elementId: string; cellId?: string; textSlot?: string }
   | { kind: "crop" | "vertices" | "custom"; elementId: string }
   | { kind: "draw"; slideId: string | null };
@@ -286,7 +286,7 @@ export function exitMode(model: CanvasModel, kind?: ModeState["kind"]): CanvasMo
   return { ...model, mode: SELECT_MODE };
 }
 
-export interface SlideSelectOptions {
+interface SlideSelectOptions {
   toggle?: boolean;
   range?: boolean;
   preserve?: boolean;

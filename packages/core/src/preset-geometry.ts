@@ -8,16 +8,7 @@ import {
 } from "@ptica/drawingml/geometry";
 import type { Connection, PresetGeometry, ShapeElement } from "./drawing-view.ts";
 
-export {
-  geometryOutline,
-  isLineGeometry,
-  isPresetGeometry,
-  PRESET_NAMES,
-  type PresetDefinition,
-  type PresetOutline,
-  type PresetPath,
-  presetOutline,
-} from "@ptica/drawingml/geometry";
+export { isLineGeometry, PRESET_NAMES, presetOutline } from "@ptica/drawingml/geometry";
 
 /** 旧形式の折れ線も標準プリセットに解決し、描画・調整・出力で同じ形状を使う。 */
 export function shapeGeometry(shape: Pick<ShapeElement, "geometry"> & { routing?: ShapeElement["routing"] }): PresetGeometry {

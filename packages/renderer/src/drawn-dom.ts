@@ -2,7 +2,7 @@
 // text box and the parts of text that take no input. The class names and data attributes stay inside the renderer.
 
 /** Which text of a drawn element: its own text, the text of a table cell, or a named text slot of a custom element. */
-export interface DrawnTextPlace {
+interface DrawnTextPlace {
   readonly cellId?: string | undefined;
   readonly textSlot?: string | undefined;
 }

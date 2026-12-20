@@ -62,7 +62,7 @@ export async function renderElementsPng(deck: Deck, ids: string[], options: Rend
   return encodePng(await renderPreparedSlideCanvas(snapshot, "clipboard", { ...prepared.options, width }));
 }
 
-export async function renderSlideCanvas(deck: Deck, slideId: string, options: RenderOptions = {}): Promise<HTMLCanvasElement> {
+async function renderSlideCanvas(deck: Deck, slideId: string, options: RenderOptions = {}): Promise<HTMLCanvasElement> {
   const prepared = await prepareStaticRender(deck, options, slideId);
   return renderPreparedSlideCanvas(prepared.deck, slideId, prepared.options);
 }

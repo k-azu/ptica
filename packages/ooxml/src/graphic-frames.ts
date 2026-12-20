@@ -53,7 +53,7 @@ export interface PptxDiagramGroupWriter {
  * Return XML that a writer returned, or throw when it is not well-formed, so that the package never holds a part that
  * PowerPoint has to repair. A fragment is markup inside a part. Call it inside writingElement to name the element.
  */
-export function writtenXml(xml: string, fragment: boolean): string {
+function writtenXml(xml: string, fragment: boolean): string {
   const error = xmlError(xml, fragment);
   if (error) throw new OperationError("invalid-custom-export", `The writer returned XML that is not well-formed: ${error}`);
   return xml;
