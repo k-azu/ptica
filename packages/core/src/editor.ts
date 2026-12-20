@@ -4,6 +4,7 @@ import { coreValidation, type ModelValidation } from "./check-schemas.ts";
 import { connectionOperations } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { HookGuard } from "./editor-hook-guard.ts";
 import { ExtensionRegistry } from "./extensions.ts";
 import { headerFooterOperations } from "./header-footer.ts";
 import { attachmentOperations } from "./image-attachments.ts";
@@ -15,6 +16,7 @@ import { sectionOperations } from "./sections.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { normalizeDeck } from "./text.ts";
 import {
+  changedSlideIds,
   type DeckDiagnostics,
   type Diagnostic,
   deckDiagnostics,
@@ -181,6 +183,47 @@ export interface EditorCreateOptions extends EditorOptions {
   yieldControl: () => Promise<void>;
 }
 
+/**
+ * What a built-in rule sees besides the documents: the operations it follows, and what they and the rules before it
+ * changed.
+ */
+interface RuleContext {
+  readonly operations: readonly Operation[];
+  readonly changes: Changes;
+}
+
+/**
+ * A built-in rule of the editor. From the document before an edit and the document after its operations and the rules
+ * before this one, it derives the operations that keep the document consistent, such as moving the connectors whose
+ * ends moved.
+ */
+interface Rule {
+  derive(before: Deck, after: Deck, context: RuleContext): Operation[];
+  /**
+   * Set on the rules whose changes the derive hooks do not see: a page number that changed does not reflow the text of
+   * every other slide. The history and the notification include these changes. These rules come last, since the hooks
+   * see the changes up to the last rule without the flag.
+   */
+  hiddenFromHooks?: true;
+}
+
+/**
+ * The built-in rules in the order they apply. An edit applies the operations of each rule before the next one runs, and
+ * runs the derive hooks after the last. Undo and redo run none: the history already holds what the rules added.
+ */
+const RULES: readonly Rule[] = [
+  { derive: (before, after, { operations }) => sectionOperations(before, after, operations) },
+  { derive: masterLayoutOperations },
+  // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
+  { derive: (before, after, { changes }) => attachmentOperations(before, after, changes.slides) },
+  { derive: (before, after, { changes }) => connectionOperations(before, after, changes.slides) },
+  // Both add their placeholders at the end of a new slide. Deriving them from one document keeps the order they had.
+  {
+    derive: (before, after) => [...pageNumberOperations(before, after), ...headerFooterOperations(before, after)],
+    hiddenFromHooks: true,
+  },
+];
+
 export class Editor {
   static readonly validation: ModelValidation = coreValidation;
   get validation(): ModelValidation {
@@ -199,9 +242,8 @@ export class Editor {
    * version, a proposal or a transaction, starts from the diagnostics of that version and returns its warnings too.
    */
   readonly #drawingDiagnostics = new WeakMap<Deck, DrawingDiagnostics>();
+  readonly #hookGuard = new HookGuard();
   #deck: Deck;
-  #inHook = false;
-  #hookReentered = false;
   #version = 0;
   #undo: HistoryEntry[] = [];
   #redo: HistoryEntry[] = [];
@@ -236,7 +278,7 @@ export class Editor {
       this.#deck = freezeSnapshot(resolvePageNumbers(normalizeDeck(copyJson(deck))));
     }
     // Validate after freezing so cached results can be reused on subsequent edits. Normalization leaves custom data intact.
-    if (options.extensions) requireValid(this.#runHook(() => this.extensions.diagnostics(this.#deck)));
+    if (options.extensions) requireValid(this.#hookGuard.run(() => this.extensions.diagnostics(this.#deck)));
     requireValid(this.#validateDrawing(this.#deck));
     this.#hostDeriveOperations = options.deriveOperations;
     this.#hostCheckTransaction = options.checkTransaction;
@@ -262,7 +304,8 @@ export class Editor {
     if (reuse.model) {
       const view = this.drawingDeck(document);
       // Validating the whole view on every edit grows with the document, for example on each move of a drag. Check
-      // only the changed slides when the rest of the document is unchanged, and reuse the other parts.
+      // only the changed slides when the rest of the document is unchanged, and reuse the other parts. A slide that
+      // changed without being named fails unchangedOutside, which checks the whole view instead.
       const parts =
         (check && previous?.parts && check.changes.scope === "slides"
           ? updateDeckDiagnostics(previous.parts, view, check.before, document, check.changes.slides, reuse.model)
@@ -281,18 +324,22 @@ export class Editor {
   #followDrawing(after: Deck, step: DrawingStep): void {
     if (!this.drawing?.diagnosticReuse?.model || !this.#drawingDiagnostics.get(step.before)?.parts) return;
     try {
-      this.#runHook(() => this.#validateDrawing(after, step));
+      this.#hookGuard.run(() => this.#validateDrawing(after, step));
     } catch {
       // The next edit from this version validates it again and reports the failure.
     }
   }
 
-  /** The operations that the extensions and then the host derive from a checked change. */
-  #deriveOperations(next: Deck, changes: Changes, previous: Deck): Operation[] {
-    const extra = this.extensions.derive(next, changes, previous, this.validation);
-    let current = next;
-    for (const op of extra) current = applyOperation(current, op).deck;
-    return [...extra, ...(this.#hostDeriveOperations?.(freezeSnapshot(current), changes, previous) ?? [])];
+  /**
+   * The operations that the extensions and then the host derive from a checked change. The registry checks and copies
+   * those of the extensions, and the host sees the document after them.
+   */
+  #deriveOperations(next: Deck, changes: Changes, previous: Deck): { extensions: Operation[]; host: Operation[] } {
+    const derived = this.extensions.derive(next, changes, previous, this.validation);
+    return {
+      extensions: derived.operations,
+      host: [...(this.#hostDeriveOperations?.(freezeSnapshot(derived.deck), changes, previous) ?? [])],
+    };
   }
 
   /** The drawing's diagnostics, then the checks of the extensions and of the host. */
@@ -325,8 +372,8 @@ export class Editor {
 
   /** 登録Commandの実行もフックと同じ再入禁止・不変入力の境界で行う。 */
   command(name: string, input: unknown, deck = this.#deck): Operation[] {
-    this.#assertOutsideHook();
-    return this.#runHook(() => this.extensions.command(name, deck, input, this.validation));
+    this.#hookGuard.assertOutside();
+    return this.#hookGuard.run(() => this.extensions.command(name, deck, input, this.validation));
   }
 
   get drawingProfile(): "basic" | "office" {
@@ -385,7 +432,7 @@ export class Editor {
 
   /** 操作をまとめて適用する。1つでも失敗するか、結果が検証を通らなければ何も変えない。 */
   transact(input: TransactionInput): TransactionResult {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     return this.#transact(input);
   }
 
@@ -402,7 +449,7 @@ export class Editor {
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck)) {
-      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
     }
     const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
@@ -426,7 +473,7 @@ export class Editor {
     }
     this.#redo = [];
     try {
-      if (onCommit) this.#runHook(() => onCommit({ version: this.#version, deck: this.#deck }));
+      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
     } finally {
       // The document has changed, so the listeners hear of it even when onCommit fails.
       this.#notify(result.event);
@@ -435,7 +482,7 @@ export class Editor {
   }
 
   undo(): TransactionResult | null {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const entry = this.#undo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
@@ -450,7 +497,7 @@ export class Editor {
   }
 
   redo(): TransactionResult | null {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const entry = this.#redo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.forward, "replay");
@@ -469,7 +516,7 @@ export class Editor {
    * ドキュメントは変えない。承認するときは accept に渡す。
    */
   propose(input: ProposalInput): Proposal {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     const invalid = validateOperations(input.operations, this.validation);
     if (!invalid.length) input = freezeSnapshot(copyJson(input));
     const base: Proposal = {
@@ -536,7 +583,7 @@ export class Editor {
    * one from another editor, is prepared again from its input, rebasing it if the document changed.
    */
   accept(proposal: Proposal): TransactionResult {
-    this.#assertOutsideHook();
+    this.#hookGuard.assertOutside();
     // Consume the callback before a listener can accept the same proposal again.
     const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
     if (onCommit) this.#accepting = undefined;
@@ -594,24 +641,6 @@ export class Editor {
     }
   }
 
-  #assertOutsideHook(): void {
-    if (!this.#inHook) return;
-    this.#hookReentered = true;
-    throw new OperationError("hook-reentry", "Validation and derivation hooks cannot reenter the same editor.");
-  }
-
-  #runHook<T>(callback: () => T): T {
-    this.#inHook = true;
-    this.#hookReentered = false;
-    try {
-      const result = callback();
-      if (this.#hookReentered) throw new OperationError("hook-reentry", "Rejected a reentrant validation or derivation hook.");
-      return result;
-    } finally {
-      this.#inHook = false;
-    }
-  }
-
   /** checkTransaction を呼ぶ。例外は、変更を確定させない error の診断にする。 */
   #check(
     applied: { deck: Deck; committed: CommittedOperation[]; changes: Changes },
@@ -619,7 +648,7 @@ export class Editor {
     origin: string,
   ): Diagnostic[] {
     try {
-      const result = this.#runHook(() =>
+      const result = this.#hookGuard.run(() =>
         this.#checkTransaction(
           freezeSnapshot({
             before: this.#deck,
@@ -648,10 +677,10 @@ export class Editor {
   }
 
   /**
-   * Apply operations and what they imply. "edit" runs the built-in rules (sections, layouts, image attachments,
-   * connectors, page numbers, header and footer) and then the derive hooks. "derived" runs only the built-in rules, for
-   * the operations the hooks returned. "replay" applies the operations alone: undo and redo replay a history entry,
-   * which already holds what the rules and hooks added, so that the document returns to exactly its earlier state.
+   * Apply operations and what they imply. "edit" runs the built-in rules (RULES) and then the derive hooks. "derived"
+   * runs only the built-in rules, for the operations the hooks returned. "replay" applies the operations alone: undo
+   * and redo replay a history entry, which already holds what the rules and hooks added, so that the document returns
+   * to exactly its earlier state.
    * Replay skips the checks of extensions too: they passed each step on the way to that state, and a merged entry
    * replays several steps as one, which a check of extension transitions would judge as a single change.
    */
@@ -675,33 +704,32 @@ export class Editor {
         return { ok: false, errors: [{ severity: "error", code: e.code, message: e.message, path: ["operations", i] }] };
       }
     }
-    let layoutChanges = changes;
+    let hookChanges = changes;
     if (mode !== "replay")
       try {
-        applyEach([...sectionOperations(deck, next, operations), ...masterLayoutOperations(deck, next)]);
-        // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
-        applyEach(attachmentOperations(deck, next, changes.slides));
-        applyEach(connectionOperations(deck, next, changes.slides));
-        layoutChanges = changes;
-        applyEach([...pageNumberOperations(deck, next), ...headerFooterOperations(deck, next)]);
+        for (const rule of RULES) {
+          applyEach(rule.derive(deck, next, { operations, changes }));
+          if (!rule.hiddenFromHooks) hookChanges = changes;
+        }
       } catch (error) {
         // 利用者の操作で起きる失敗だけを診断にする。実装の不具合は隠さない。
         if (!(error instanceof OperationError)) throw error;
         return { ok: false, errors: [{ severity: "error", code: error.code, message: error.message, path: [] }] };
       }
     // The previous version is valid, so a change that does not reach every slide needs only the changed slides checked,
-    // and a change of the order alone keeps every slide and setting as they were checked.
+    // and a change of the order alone keeps every slide and setting as they were checked. The slides to check are those
+    // whose objects changed, whatever the changes name.
     const diagnostics =
       changes.scope === "order"
         ? []
         : changes.scope === "all"
           ? validateDeck(next, this.validation)
-          : validateSlideChanges(next, changes.slides, deck, this.validation);
+          : validateSlideChanges(next, changedSlideIds(deck, next), deck, this.validation);
     // Freeze the result first, so the registry remembers the checks of new data, such as that of setCustomData, for
     // later edits that keep it. The result is frozen when it is committed anyway.
     next = freezeSnapshot(next);
     try {
-      if (mode !== "replay") diagnostics.push(...this.#runHook(() => this.extensions.check(deck, next, operations)));
+      if (mode !== "replay") diagnostics.push(...this.#hookGuard.run(() => this.extensions.check(deck, next, operations)));
     } catch (error) {
       return {
         ok: false,
@@ -720,11 +748,17 @@ export class Editor {
     if (mode === "edit") {
       let extra: Operation[];
       try {
-        // 採番で変わった別ページの本文まで再配置しない。通知・履歴には番号の変更も含める。
-        extra = this.#runHook(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(layoutChanges), deck));
-        const invalid = validateOperations(extra, this.validation);
-        if (invalid.length) return { ok: false, errors: invalid };
-        extra = freezeSnapshot(copyJson(extra));
+        const derived = this.#hookGuard.run(() => this.#deriveOperations(freezeSnapshot(next), freezeSnapshot(hookChanges), deck));
+        // The registry checked the operations of the extensions. Check the host's, and point each error at its place
+        // after them in the derived operations.
+        const offset = derived.extensions.length;
+        const invalid = validateOperations(derived.host, this.validation);
+        if (invalid.length)
+          return {
+            ok: false,
+            errors: invalid.map(({ path: [, index, ...rest], ...d }) => ({ ...d, path: ["operations", offset + Number(index), ...rest] })),
+          };
+        extra = freezeSnapshot([...derived.extensions, ...copyJson(derived.host)]);
       } catch (error) {
         return {
           ok: false,

@@ -54,7 +54,7 @@
     "createElement(extension: string, id: string, input: unknown, frame: Frame): CustomElement",
     "creationAspectRatio(extension: string): number | undefined",
     "definition(id: string): CustomElementDefinition | undefined",
-    "derive(deck: Deck, changes: Changes, previous: Deck, model?: ModelValidation): Operation[]",
+    "derive(deck: Deck, changes: Changes, previous: Deck, model?: ModelValidation): { operations: Operation[]; deck: Deck }",
     "diagnostics(deck: Deck): Diagnostic[]",
     "groupDefinition(id: string): GroupExtensionDefinition | undefined",
     "prepare(deck: Deck): Deck",

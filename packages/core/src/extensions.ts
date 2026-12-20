@@ -535,7 +535,12 @@ export class ExtensionRegistry {
     }
     return out;
   }
-  derive(deck: Deck, changes: Changes, previous: Deck, model: ModelValidation = coreValidation): Operation[] {
+  /**
+   * Runs the derive hooks in the order they were registered. Each hook sees the document after the operations of the
+   * hooks before it. Returns the checked operations and the document after all of them, from which the editor's own
+   * deriveOperations continues.
+   */
+  derive(deck: Deck, changes: Changes, previous: Deck, model: ModelValidation = coreValidation): { operations: Operation[]; deck: Deck } {
     const operations: Operation[] = [];
     let current = deck;
     for (const hook of this.#hooks) {
@@ -546,7 +551,7 @@ export class ExtensionRegistry {
       for (const op of owned) current = applyOperation(current, op).deck;
       operations.push(...owned);
     }
-    return operations;
+    return { operations, deck: current };
   }
   checkHooks(check: TransactionCheck): Diagnostic[] {
     return this.#hooks.flatMap((hook) => hook.checkTransaction?.(check) ?? []);

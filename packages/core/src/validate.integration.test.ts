@@ -109,6 +109,18 @@ describe("validateSlideChanges", () => {
   });
 });
 
+it("names the slides whose objects changed, were inserted or were deleted, and no slide that only moved", async () => {
+  const { changedSlideIds } = await import("./validate.ts");
+  const [a, b, c] = ["a", "b", "c"].map((id) => createSlide(id));
+  const before: Deck = { ...createEmptyDeck(), slides: [a!, b!, c!] };
+  const edited = { ...b!, notes: "Edited" };
+  expect(changedSlideIds(before, { ...before, slides: [c!, a!, b!] })).toEqual([]);
+  expect(changedSlideIds(before, { ...before, slides: [a!, edited, c!] })).toEqual(["b"]);
+  expect(changedSlideIds(before, { ...before, slides: [a!, edited, createSlide("d")] }).sort()).toEqual(["b", "c", "d"]);
+  // A second slide with an ID already in the document is a change, which the validation then reports.
+  expect(changedSlideIds(before, { ...before, slides: [a!, b!, c!, createSlide("a")] })).toEqual(["a"]);
+});
+
 it("内部スナップショットの検証再利用でも、外部の浅い凍結値や参照先の変更は検証する", async () => {
   const { validateSlideChanges } = await import("./validate.ts");
   const { Editor } = await import("./editor.ts");

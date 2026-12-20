@@ -29,6 +29,28 @@ export function validateDeck(input: unknown, model: ModelValidation = coreValida
 }
 
 /**
+ * The IDs of the slides whose objects differ between two versions: the slides edited, inserted or deleted. An edit
+ * copies only the slides it changes, so these are the slides that the validation after an edit checks, and the slides
+ * that Changes.slides must name.
+ */
+export function changedSlideIds(before: Deck, after: Deck): string[] {
+  // Copy the frozen lists first: V8 reads a frozen array by index several times slower than it copies one.
+  const [old, slides] = [[...before.slides], [...after.slides]];
+  // Most edits keep every slide in its place, as each move of a drag does, so compare by position first.
+  if (old.length === slides.length) {
+    const changed: string[] = [];
+    let i = 0;
+    for (; i < slides.length && (slides[i] === old[i] || slides[i]!.id === old[i]!.id); i++)
+      if (slides[i] !== old[i]) changed.push(slides[i]!.id);
+    if (i === slides.length) return changed;
+  }
+  const previous = new Map(old.map((slide) => [slide.id, slide]));
+  const changed = slides.filter((slide) => previous.get(slide.id) !== slide).map((slide) => slide.id);
+  for (const slide of slides) previous.delete(slide.id);
+  return [...changed, ...previous.keys()];
+}
+
+/**
  * Validation after an edit. It assumes that the previous version passed validation and that shared settings, such as
  * the theme and assets, did not change. The schema is checked only on the changed slides, with the same result as a
  * check of the whole document. The semantic checks, such as duplicate IDs, also cover only the changed slides when the

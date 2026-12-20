@@ -31,6 +31,7 @@ import {
 import { OPERATIONS } from "@ptica/core/operations";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
+import { changedSlideIds } from "./validate.ts";
 
 function rng(seed: number) {
   return () => {
@@ -342,7 +343,8 @@ const SHAPES = ["cell text", "slot text", "move into group", "delete group", "de
 
 /**
  * The slides and elements whose objects differ between two versions of a document, without the children of a group,
- * which are not its own. An element that changes slides or groups differs.
+ * which are not its own. An element that changes slides or groups differs. The slides come from changedSlideIds, which
+ * also picks the slides that the editor validates after an edit.
  */
 function identityDifferences(before: Deck, after: Deck) {
   type Place = { element: SlideElement; slide: string; parent: string | null };
@@ -373,10 +375,7 @@ function identityDifferences(before: Deck, after: Deck) {
     for (const at of [a, b]) for (let parent = at.get(id)?.parent; parent; parent = at.get(parent)?.parent) out.push(parent);
     return out;
   };
-  const slidesBefore = new Map(before.slides.map((slide) => [slide.id, slide]));
-  const slidesAfter = new Map(after.slides.map((slide) => [slide.id, slide]));
-  const slides = [...new Set([...slidesBefore.keys(), ...slidesAfter.keys()])].filter((id) => slidesBefore.get(id) !== slidesAfter.get(id));
-  return { slides, elements, groups };
+  return { slides: changedSlideIds(before, after), elements, groups };
 }
 
 /**

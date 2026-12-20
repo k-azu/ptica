@@ -150,6 +150,33 @@ it("複数の導出を登録順に一度実行し同じ履歴に入れる。例�
   expect(fail.deck).toBe(original);
   expect(fail.canUndo).toBe(false);
 });
+it("gives the host's derive the document after the extensions' operations and places its invalid operations after theirs", () => {
+  const value = (d: Parameters<typeof customElements>[0]) => (customElements(d)[0]!.data as { value: number }).value;
+  const extensions = new ExtensionRegistry({
+    elements: [{ id: "test:card", version: 1, schema }],
+    hooks: [{ id: "first", deriveOperations: (d) => (value(d) === 1 ? [edit(2)] : []) }],
+  });
+  const seen: number[] = [];
+  const editor = new Editor(deck(), {
+    extensions,
+    deriveOperations: (d) => {
+      seen.push(value(d));
+      return [];
+    },
+  });
+  expect(editor.transact({ operations: moveBy(editor.deck, ["custom"], 1, 1) }).ok).toBe(true);
+  expect(seen).toEqual([2]);
+  const invalid = { type: "renameElement", elementId: "custom" } as unknown as Operation;
+  const failing = new Editor(deck(), {
+    extensions,
+    deriveOperations: () => [{ type: "setElementProps", elementId: "custom", props: { name: "Card" } }, invalid],
+  });
+  // The extension's operation comes first among the derived operations, so the host's second is the third.
+  expect(failing.transact({ operations: moveBy(failing.deck, ["custom"], 1, 1) })).toMatchObject({
+    ok: false,
+    errors: [{ code: "invalid-operation", path: ["operations", 2, "type"] }],
+  });
+});
 it("Commandの引数検証と再入禁止を守る", () => {
   let editor: Editor;
   const extensions = new ExtensionRegistry({
