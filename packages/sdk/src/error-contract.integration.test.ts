@@ -180,7 +180,8 @@ const refusal = async (part: PptxGraphicPart, elements = [widget()]) => {
 
 it("checks an XML part that a writer returns as bytes, as it checks one returned as text", async () => {
   const xml = (data: string | Uint8Array): PptxGraphicPart => ({ directory: "ex", extension: "xml", contentType: "application/xml", data });
-  for (const data of ["<bars>", strToU8("<bars>")])
+  // The last is not UTF-8.
+  for (const data of ["<bars>", strToU8("<bars>"), Uint8Array.of(0x3c, 0x62, 0xff, 0x2f, 0x3e)])
     expect(await refusal(xml(data))).toEqual({ codes: ["element-export-failed"], cause: "invalid-custom-export" });
   await writing(xml(strToU8("<bars/>"))).exportPptx(deckWith(widget()));
   await writing({ directory: "ex", extension: "png", contentType: "image/png", data: PNG }).exportPptx(deckWith(widget()));
