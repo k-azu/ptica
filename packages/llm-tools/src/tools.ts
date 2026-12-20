@@ -392,7 +392,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     };
   }
 
-  function* proposeEdits(input: unknown): Generator<{ deck: Deck; edit: ExpandableCommand | Operation }, unknown, Operation[]> {
+  function* proposeEdits(input: unknown): Generator<ExpansionStep, unknown, Operation[]> {
     const parsed = parse(ProposeEditsInput, input);
     if (parsed instanceof DeckToolError) return parsed;
     const { baseVersion, label, edits, proposalId } = parsed;
@@ -522,16 +522,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       return parsed instanceof DeckToolError ? parsed : readDeck(parsed);
     },
     propose_edits(input) {
-      const task = proposeEdits(input);
-      let step = task.next();
-      while (!step.done) {
-        try {
-          step = task.next(expandEdit(step.value.deck, step.value.edit));
-        } catch (error) {
-          step = task.throw(error);
-        }
-      }
-      return step.value;
+      return runSteps(proposeEdits(input), ({ deck, edit }) => expandEdit(deck, edit));
     },
     get_edit_schema(input) {
       const parsed = parse(GetEditSchemaInput, input ?? {});
@@ -626,20 +617,14 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     }
     if (name !== "propose_edits") return call(name, input);
     const version = editor.version;
-    const task = proposeEdits(input);
-    let step = task.next();
-    while (!step.done) {
-      try {
-        const { deck, edit } = step.value;
-        const ops = isLayoutCommand(edit) ? await resolveLayout(deck, edit) : expandEdit(deck, edit);
+    return runSteps(proposeEdits(input), ({ deck, edit }) => {
+      if (!isLayoutCommand(edit)) return expandEdit(deck, edit);
+      return resolveLayout(deck, edit).then((operations) => {
         if (editor.version !== version)
           throw editError("stale-measurement", "The document changed during measurement. Read it again and resubmit.");
-        step = task.next(ops);
-      } catch (error) {
-        step = task.throw(error);
-      }
-    }
-    return step.value;
+        return operations;
+      });
+    });
   }
   const tools: DeckTools = {
     get definitions() {
@@ -659,6 +644,45 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     proposalTarget: (id) => store.target(id),
   };
   return { tools, prepare: (id, extra) => store.prepare(id, extra), beginAccept: (id) => store.beginAccept(id) };
+}
+
+/** One edit of propose_edits, with the document as the edits before it left it, to expand into operations. */
+type ExpansionStep = { deck: Deck; edit: ExpandableCommand | Operation };
+
+/**
+ * Runs propose_edits to its result. Each step gets the operations that expand returns for its edit, and an error that
+ * expand throws goes back into the step, which reports the refused edit. The run stays synchronous until expand returns a
+ * promise, so a host that measures nothing gets its result at once.
+ */
+function runSteps<T>(task: Generator<ExpansionStep, T, Operation[]>, expand: (step: ExpansionStep) => Operation[]): T;
+function runSteps<T>(
+  task: Generator<ExpansionStep, T, Operation[]>,
+  expand: (step: ExpansionStep) => Operation[] | Promise<Operation[]>,
+): T | Promise<T>;
+function runSteps<T>(
+  task: Generator<ExpansionStep, T, Operation[]>,
+  expand: (step: ExpansionStep) => Operation[] | Promise<Operation[]>,
+): T | Promise<T> {
+  const resume = (next: () => IteratorResult<ExpansionStep, T>): T | Promise<T> => {
+    let step = next();
+    while (!step.done) {
+      let operations: Operation[] | Promise<Operation[]>;
+      try {
+        operations = expand(step.value);
+      } catch (error) {
+        step = task.throw(error);
+        continue;
+      }
+      if (operations instanceof Promise)
+        return operations.then(
+          (value) => resume(() => task.next(value)),
+          (error: unknown) => resume(() => task.throw(error)),
+        );
+      step = task.next(operations);
+    }
+    return step.value;
+  };
+  return resume(() => task.next());
 }
 
 /** An edit that core, an extension or the expansion of a command refused, with the code of its error. */

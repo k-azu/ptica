@@ -7,6 +7,7 @@ import {
   createTextBox,
   createTextRun,
   Editor,
+  OperationError,
   points,
   validateOperations,
 } from "@ptica/extension-office/model";
@@ -136,6 +137,24 @@ it("非同期計測中に版が変わったら提案を登録しない", async (
   expect(result.isError).toBe(true);
   expect(result.content).toContain("during measurement");
   expect(tools.pending()).toHaveLength(0);
+});
+
+it("reports a measurement that the host refuses as a refused edit, and throws any other failure of the host", async () => {
+  const editor = new Editor(createEmptyDeck());
+  const tools = createDeckTools(editor);
+  const edits = [{ type: "addSlide", id: "first" }, command];
+  const refused = await tools.executeAsync("propose_edits", { baseVersion: 0, label: "layout", edits }, async () => {
+    throw new OperationError("invalid-layout", "The view cannot lay out this command.");
+  });
+  expect(refused.isError).toBe(true);
+  expect(JSON.parse(refused.content)).toMatchObject({ code: "invalid-layout", index: 1 });
+  const broken = tools.executeAsync("propose_edits", { baseVersion: 0, label: "layout", edits }, async () => {
+    throw new Error("The view closed.");
+  });
+  await expect(broken).rejects.toThrow("The view closed.");
+  expect(tools.pending()).toHaveLength(0);
+  // Without a measuring host, the same edits run synchronously.
+  expect(tools.execute("propose_edits", { baseVersion: 0, label: "plain", edits: [edits[0]] }).isError).toBe(false);
 });
 
 it("未承認の提案を部分修正し、失敗では元の提案を残し、古い提案の修正を拒否する", () => {
