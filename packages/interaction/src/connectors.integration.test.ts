@@ -3,7 +3,17 @@ import { lineEndpoints, moveShapeAdjustment, shapeAdjustmentHandles } from "@pti
 import { createEmptyDeck, createFrame, createLine, createShape, createSlide, Editor } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
-import { createHandles, DragSession } from "./index.ts";
+import { createHandles, DragSession, formatHandle, type HandleLabels } from "./index.ts";
+
+const labels: HandleLabels = {
+  handle: formatHandle,
+  adjustment: (index) => `Adjustment ${index + 1}`,
+  connectorAdjustment: "Drag to move the segment",
+  connectorSegment: "Drag to add a detour",
+  tableBorder: (axis, index) => ({ name: `${axis} ${index + 1}`, title: `${axis} ${index + 1}` }),
+  moveTable: "Move the table",
+  moveTextBox: "Move the text box",
+};
 
 it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of its geometry", (geometry) => {
   const window = new Window();
@@ -11,6 +21,7 @@ it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of 
   const handles = createHandles(window.document as unknown as Document, shape, {
     scale: 10,
     adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
+    labels,
   });
   expect(handles.querySelectorAll('[data-handle^="line:"]')).toHaveLength(2);
   expect(handles.querySelector('[data-handle="rotate"]')).toBeNull();

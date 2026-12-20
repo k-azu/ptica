@@ -1,0 +1,79 @@
+// The wording of the handles and of the text that the renderer draws on the canvas. Each text goes through the host's
+// translate when it is shown, as the menu and the status line do.
+import type { Placeholder } from "@ptica/core/app-api";
+import type { ResizeDirection } from "@ptica/core/engine";
+import type { CropEdge, HandleLabels, TransformHandle } from "@ptica/interaction";
+import type { RenderLabels } from "@ptica/renderer/adapter";
+
+const POSITIONS: Record<ResizeDirection, string> = {
+  nw: "左上",
+  n: "上中央",
+  ne: "右上",
+  w: "左中央",
+  e: "右中央",
+  sw: "左下",
+  s: "下中央",
+  se: "右下",
+};
+const EDGES: Record<CropEdge, string> = { left: "左", right: "右", top: "上", bottom: "下" };
+
+function handleName(handle: TransformHandle): string {
+  switch (handle.kind) {
+    case "shape":
+      return `図形の${handle.direction}を拡大縮小`;
+    case "table":
+      return `表の${POSITIONS[handle.direction]}を拡大縮小`;
+    case "image":
+      return `画像の${POSITIONS[handle.direction]}を拡大縮小`;
+    case "group":
+      return `グループの${POSITIONS[handle.direction]}を拡大縮小`;
+    case "crop":
+      return `画像の${EDGES[handle.edge]}を切り取り`;
+    case "line":
+      return handle.end === "start" ? "線の始点" : "線の終点";
+    case "pan":
+      return "切り取り内の画像を移動";
+    case "rotate":
+      return "要素を回転";
+  }
+}
+
+export function handleLabels(translate: (text: string) => string): HandleLabels {
+  return {
+    handle: (handle) => translate(handleName(handle)),
+    adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
+    get connectorAdjustment() {
+      return translate("ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで経路を初期化");
+    },
+    get connectorSegment() {
+      return translate("ドラッグで迂回を追加・ダブルクリックで経路を初期化");
+    },
+    tableBorder(axis, index) {
+      const column = axis === "column";
+      const name = `${index + 1}${column ? "列" : "行"}目の${column ? "右" : "下"}境界`;
+      return { name: translate(name), title: translate(`${name}をドラッグして${column ? "列幅" : "行高"}を変更`) };
+    },
+    get moveTable() {
+      return translate("外枠をドラッグして表を移動");
+    },
+    get moveTextBox() {
+      return translate("テキストボックスを移動");
+    },
+  };
+}
+
+const PLACEHOLDER_PROMPTS: Partial<Record<Placeholder["kind"], string>> = {
+  title: "タイトルを入力",
+  body: "本文を入力",
+  picture: "ダブルクリックして画像を挿入",
+  footer: "フッター",
+  date: "日付",
+};
+
+export function renderLabels(translate: (text: string) => string): RenderLabels {
+  return {
+    unsupportedElement: (extension) => translate(`未対応の要素: ${extension}`),
+    placeholder: (kind) => translate(PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力"),
+    placeholderLevel: (level) => translate(`第${level + 1}レベル`),
+  };
+}

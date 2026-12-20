@@ -5,6 +5,7 @@ import {
   type ImageAsset,
   type JsonValue,
   type Line,
+  type Placeholder,
   resolveColor,
   sameJson,
   slideMasterLayout,
@@ -67,7 +68,33 @@ export interface RenderOptions {
    * フォントファイルから読んだ値を渡す。
    */
   fontMetrics?: FontMetricsProvider;
+  /** The text that the renderer draws. A label left out keeps its default. */
+  labels?: Partial<RenderLabels>;
 }
+
+/** Text that the renderer draws. The defaults are Japanese, like the reference editor UI. */
+export interface RenderLabels {
+  /** The text in place of a custom element that cannot be drawn, from its extension. Outputs such as a PDF show it too. */
+  unsupportedElement(extension: string): string;
+  /** The prompt in the first paragraph of an empty placeholder, by the kind of the placeholder. */
+  placeholder(kind: Placeholder["kind"]): string;
+  /** The prompt in each later paragraph of an empty placeholder, from the level of the paragraph counted from 0. */
+  placeholderLevel(level: number): string;
+}
+
+const PLACEHOLDER_PROMPTS: Partial<Record<Placeholder["kind"], string>> = {
+  title: "タイトルを入力",
+  body: "本文を入力",
+  picture: "ダブルクリックして画像を挿入",
+  footer: "フッター",
+  date: "日付",
+};
+
+const DEFAULT_LABELS: RenderLabels = {
+  unsupportedElement: (extension) => `未対応の要素: ${extension}`,
+  placeholder: (kind) => PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力",
+  placeholderLevel: (level) => `第${level + 1}レベル`,
+};
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -77,6 +104,7 @@ interface Context extends TextContext {
   viewId: string;
   deck: Deck;
   options: RenderOptions;
+  labels: RenderLabels;
   customInstances: Map<string, { extension: string; version: number; instance: CustomRenderInstance }>;
   imageUrl: (assetId: string) => string | undefined;
 }
@@ -136,6 +164,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
   const customInstances: Context["customInstances"] = new Map();
   let disposed = false;
   const viewId = `cx-view-${++nextViewId}`;
+  const labels: RenderLabels = { ...DEFAULT_LABELS, ...options.labels };
   const root = doc.createElement("div");
   root.className = "cx-slide";
   // 合成前の文字の座標丸めを避け、SVG経由のPNGと同じ小数位置で描く。
@@ -209,6 +238,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         customInstances,
         deck,
         options,
+        labels,
         imageUrl: (id) => {
           const asset = deck.assets.find((a) => a.id === id);
           return asset && options.resolveAssetUrl?.(asset);
@@ -499,7 +529,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
           }
         }
         wrapper.dataset.customDiagnostic = String(error);
-        wrapper.textContent = `未対応の要素: ${el.extension}`;
+        wrapper.textContent = ctx.labels.unsupportedElement(el.extension);
         wrapper.style.border = "1px dashed #888";
         reportCustomError(ctx.options, el.id, error);
       }
@@ -529,24 +559,13 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
           !el.pageNumber &&
           el.text.paragraphs.every((p) => p.inlines.every((r) => r.type !== "text" || !r.text))
         ) {
-          const label =
-            el.placeholder?.kind === "title"
-              ? "タイトルを入力"
-              : el.placeholder?.kind === "body"
-                ? "本文を入力"
-                : el.placeholder?.kind === "picture"
-                  ? "ダブルクリックして画像を挿入"
-                  : el.placeholder?.kind === "footer"
-                    ? "フッター"
-                    : el.placeholder?.kind === "date"
-                      ? "日付"
-                      : "テキストを入力";
+          const label = ctx.labels.placeholder(el.placeholder.kind);
           const prompt = renderTextBody(
             {
               ...el.text,
               paragraphs: el.text.paragraphs.map((p, index) => ({
                 ...p,
-                inlines: [{ type: "text", text: index ? `第${p.level + 1}レベル` : label, style: p.endStyle }],
+                inlines: [{ type: "text", text: index ? ctx.labels.placeholderLevel(p.level) : label, style: p.endStyle }],
               })),
             },
             ctx,

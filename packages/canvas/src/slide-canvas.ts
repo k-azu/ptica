@@ -57,8 +57,8 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { tableSelectionRange } from "@ptica/interaction";
-import { createSlideView, measureTextBody, type SlideView } from "@ptica/renderer/adapter";
+import { type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
   drawnElement,
@@ -128,6 +128,7 @@ import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { handleLabels, renderLabels } from "./labels.ts";
 import { refusalText, statusText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
@@ -237,6 +238,8 @@ function readState(view: StateView): CanvasState {
 
 export class SlideCanvas {
   private readonly _translate: (text: string) => string;
+  private readonly _handleLabels: HandleLabels;
+  private readonly _renderLabels: RenderLabels;
   private readonly _finder: CanvasFind;
   private readonly _clipboard: CanvasClipboard;
   private readonly _menu: CanvasMenu;
@@ -451,6 +454,9 @@ export class SlideCanvas {
     this._options = options;
     this._doc = root.ownerDocument;
     this._editor = options.editor;
+    this._translate = options.translate ?? ((text) => text);
+    this._handleLabels = handleLabels(this._translate);
+    this._renderLabels = renderLabels(this._translate);
     this._outputImages = new OutputImages(() => this._renderOptions(), options.drawStaticImagesAhead === true);
     this._store = new CanvasStore(initialModel(options.editor.deck), {
       normalize: (model) => normalize(model, this._decks(model)),
@@ -486,7 +492,6 @@ export class SlideCanvas {
     this._status = this._el("div", "pg-status");
     this._status.setAttribute("role", "status");
     this._status.hidden = true;
-    this._translate = options.translate ?? ((text) => text);
     // The one host of the internal modules. Each module takes the part of it that it uses.
     const canvas = this;
     const host: CanvasHost = {
@@ -2027,6 +2032,7 @@ export class SlideCanvas {
           zoom: this._zoom,
           mode: this._model.mode,
           adjustments: this._options.adjustments,
+          labels: this._handleLabels,
           changed: this._preview?.proposal.changes.elements ?? null,
         }),
       );
@@ -2086,6 +2092,7 @@ export class SlideCanvas {
       ...(drawing && { validateDocument: (deck: Deck) => validateDeck(drawing.store(deck), validation) }),
       ...(this._options.customRenderers ? { customRenderers: this._options.customRenderers } : {}),
       showPlaceholders: true,
+      labels: this._renderLabels,
       width: this._width,
       document: this._doc,
       resolveAssetUrl: (a: ImageAsset) => this._assetUrl(a),

@@ -10,12 +10,13 @@ import {
   type SlideElement,
   visualBounds,
 } from "@ptica/core/engine";
-import { createHandles, DragSession, parseHandle } from "@ptica/interaction";
+import { createHandles, DragSession, type HandleLabels, parseHandle } from "@ptica/interaction";
 import { drawnCellAt, drawnElementId, drawnTextSlotAt } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
+import { handleLabels } from "./labels.ts";
 import { statusText } from "./refusal.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
@@ -57,6 +58,7 @@ export type PointerHost = Pick<
   | "preview"
   | "marqueeLayer"
   | "options"
+  | "translate"
   | "editor"
   | "model"
   | "editing"
@@ -117,8 +119,12 @@ export class CanvasPointer {
   }
   private readonly _h: PointerHost;
 
+  /** The names of the handles drawn during a drag. A private name keeps the internal type out of the declarations. */
+  readonly #labels: HandleLabels;
+
   constructor(host: PointerHost) {
     this._h = host;
+    this.#labels = handleLabels(host.translate);
   }
 
   /** The point of a pointer event in CSS pixels from the top left of the drawn slide, at the zoom. */
@@ -367,6 +373,7 @@ export class CanvasPointer {
           zoom: this._h.zoom,
           mode: handleMode(this._h.model.mode, element.id),
           adjustments: this._h.options.adjustments,
+          labels: this.#labels,
         }),
       );
       this._renderSnapGuides(preview);
