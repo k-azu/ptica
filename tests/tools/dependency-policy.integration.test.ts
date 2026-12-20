@@ -11,7 +11,6 @@ import {
   internalEntryImports,
   parseImports,
   rootViolations,
-  TYPE_ONLY_DEPENDENCY_EXCEPTIONS,
   type WorkspacePackage,
   workspacePackages,
 } from "../../tools/dependency-policy.ts";
@@ -412,7 +411,7 @@ it("ワークスペースの本体コード・試験・作例が依存の方針�
     expect.objectContaining({ file: "packages/extension-vega-lite/src/renderer.ts", target: "@ptica/vega-runtime" }),
   );
   // Tests and examples that use higher layers declare them in devDependencies too, which keeps the direction visible.
-  expect(dependencyViolations(packages, edges).sort()).toEqual([...TYPE_ONLY_DEPENDENCY_EXCEPTIONS].sort());
+  expect(dependencyViolations(packages, edges)).toEqual([]);
   expect(rootViolations(root, packages)).toEqual([]);
 });
 
