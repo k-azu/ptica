@@ -3,6 +3,7 @@ import {
   createEmptyDeck,
   createFrame,
   createParagraph,
+  createShape,
   createSlide,
   createTable,
   createTextBody,
@@ -66,4 +67,28 @@ it("translates the handles and the prompts of empty placeholders with the host's
     border: ["Right border of column 1", "Drag the right border of column 1 to change its width"],
     move: "Drag the edge to move the table",
   });
+});
+
+it("names each resize handle of a shape by where it sits, as it names those of a table", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("r", "rect", createFrame(0, 0, 2000000, 1000000))]));
+  const root = document.createElement("div");
+  document.body.append(root);
+  const canvas = new SlideCanvas(root, { editor: new Editor(deck) });
+  canvases.push(canvas);
+  canvas.select(["r"]);
+  const names = [...root.querySelectorAll<HTMLElement>('.pg-overlay [data-handle^="shape:"]')].map((node) => [
+    node.dataset.handle,
+    node.getAttribute("aria-label"),
+  ]);
+  expect(names).toEqual([
+    ["shape:nw", "図形の左上を拡大縮小"],
+    ["shape:n", "図形の上中央を拡大縮小"],
+    ["shape:ne", "図形の右上を拡大縮小"],
+    ["shape:w", "図形の左中央を拡大縮小"],
+    ["shape:e", "図形の右中央を拡大縮小"],
+    ["shape:sw", "図形の左下を拡大縮小"],
+    ["shape:s", "図形の下中央を拡大縮小"],
+    ["shape:se", "図形の右下を拡大縮小"],
+  ]);
 });
