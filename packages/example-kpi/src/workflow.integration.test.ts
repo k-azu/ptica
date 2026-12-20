@@ -92,7 +92,8 @@ it("Exporterの選択・入力の不変性・重複登録を保証する", async
       },
     ],
   });
-  await expect(bad.exportAs("example.kpi.json", deck)).rejects.toThrow(TypeError);
+  // Writing to the frozen input throws inside the exporter, which reaches the host as an export error with a code.
+  await expect(bad.exportAs("example.kpi.json", deck)).rejects.toMatchObject({ name: "OperationError", code: "extension-export" });
   expect(JSON.stringify(deck)).toBe(before);
 });
 it("KPIのPPTXがOpen XML SDKの検証を通る", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
