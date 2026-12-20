@@ -55,7 +55,7 @@ function assertNotInsideSurrogate(p: Paragraph, offset: number): void {
 }
 
 /** 段落内の [from, to) のインライン要素を、テキストを分割して取り出す。 */
-export function sliceInlines(inlines: Inline[], from: number, to: number): Inline[] {
+function sliceInlines(inlines: Inline[], from: number, to: number): Inline[] {
   const out: Inline[] = [];
   let start = 0;
   for (const inline of inlines) {

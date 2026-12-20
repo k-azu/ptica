@@ -148,7 +148,7 @@ export function setSelectionLineEdit(deck: Deck, ids: readonly string[], edit: P
 }
 
 /** 単色の塗り・線の不透明度だけを変える。単色でなければそのまま返す。 */
-export function withSolidAlpha<T extends Fill | Line | TableBorder>(paint: T, alpha: number): T {
+function withSolidAlpha<T extends Fill | Line | TableBorder>(paint: T, alpha: number): T {
   return paint.kind === "solid" ? { ...paint, color: applyColorEdit(paint.color, { kind: "alpha", alpha }) } : paint;
 }
 
