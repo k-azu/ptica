@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
-import { sleep, until, untilEqual } from "./wait.ts";
+import { until, untilEqual } from "./wait.ts";
 
 /**
  * VS Code opens a renamed document again from its file, without its undo stack and its unsaved edits. So a rename of a
@@ -16,7 +16,6 @@ import { sleep, until, untilEqual } from "./wait.ts";
 export async function checkMoves(root: vscode.Uri): Promise<void> {
   const api = await testApi();
   const png = sampleImages.gradient!;
-  const settle = () => sleep(500);
   const open = async (uri: vscode.Uri) => {
     await until(() => api.document(uri), `The extension opens ${uri.path}`);
     return new ScenarioDocument(api, uri);
@@ -64,24 +63,22 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("vscode.openWith", renamedUri, "ptica.archive");
   const inFolder = await open(renamedUri);
   assert.equal(notes(inFolder), "Unsaved before the folder is renamed");
-  await settle();
-  assert.equal(inFolder.isDirty, false);
-  assert.equal(tabDirty(renamedUri), false, "VS Code shows the renamed document as saved");
-  assert.equal(api.document(uri), undefined, "the document at the old path closes");
+  await untilEqual(
+    () => [inFolder.isDirty, tabDirty(renamedUri), api.document(uri)],
+    [false, false, undefined],
+    "VS Code shows the renamed document as saved, and the document at the old path closes",
+  );
 
   // A rename of the document in front, with unsaved edits again.
   edit(inFolder, "Unsaved before the file is moved");
-  await settle();
-  assert.equal(tabDirty(renamedUri), true);
+  await until(() => tabDirty(renamedUri), "VS Code shows the edit of the renamed document as unsaved");
   const alone = vscode.Uri.joinPath(root, "alone", "Été.ptica");
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(alone, ".."));
   await rename(renamedUri, alone);
   assert.equal((await onDisk(alone)).deck.slides[0]!.notes, "Unsaved before the file is moved", "moving a file saves its document");
   const moved = await open(alone);
   assert.equal(notes(moved), "Unsaved before the file is moved");
-  await settle();
-  assert.equal(moved.isDirty, false);
-  assert.equal(tabDirty(alone), false);
+  await untilEqual(() => [moved.isDirty, tabDirty(alone)], [false, false], "VS Code shows the moved document as saved");
 
   // The file changes on disk, as by Git, while the document has unsaved edits, so the save before the rename reports the
   // change instead of writing over it. The edits stay unsaved at the new path, where a save still reports the change.
@@ -107,9 +104,7 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await untilEqual(() => notes(carried), "Changed on disk", "The revert reads the change on disk");
-  await settle();
-  assert.equal(carried.isDirty, false);
-  assert.equal(tabDirty(conflict), false);
+  await untilEqual(() => [carried.isDirty, tabDirty(conflict)], [false, false], "VS Code shows the reverted document as saved");
 
   // A rename into a folder that cannot be written fails after its save failed. A user that may write anywhere, and
   // Windows, where the mode of a folder does not stop a write, do not show this.
@@ -138,14 +133,11 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
     await vscode.commands.executeCommand("vscode.openWith", later, "ptica.archive");
     const opened = await open(later);
     assert.equal(notes(opened), "Its own content", "a file that appears at the new path later opens with its own content");
-    await settle();
-    assert.equal(opened.isDirty, false);
-    assert.equal(tabDirty(later), false);
+    await untilEqual(() => [opened.isDirty, tabDirty(later)], [false, false], "VS Code shows the file at the new path as saved");
     await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
     await vscode.commands.executeCommand("workbench.action.files.revert");
     await untilEqual(() => notes(carried), "Changed on disk again", "The revert reads the second change on disk");
-    await settle();
-    assert.equal(tabDirty(conflict), false);
+    await untilEqual(() => tabDirty(conflict), false, "VS Code shows the document reverted again as saved");
   }
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a rename saves the documents it moves, and edits that cannot be saved stay unsaved at the new path");
