@@ -100,7 +100,9 @@ const OFFICE_IMAGE_GEOMETRY_OPTIONS = [
 /** 書式パネルが標準UIから受け取るもの。 */
 export interface FormatPanelHost {
   readonly canvas: SlideCanvas;
-  readonly options: StandardEditorOptions;
+  readonly options: Pick<StandardEditorOptions, "designMode" | "inspector" | "selectionBubble">;
+  /** The font catalog and target environments, which StandardEditor.setFonts replaces. */
+  fonts(): StandardEditorOptions["fonts"];
   readonly shell: EditorShell;
   bubble(): HTMLElement;
   colorPicker(): ColorPicker;
@@ -184,7 +186,7 @@ export class FormatPanel {
   readonly element: HTMLElement;
   private readonly _host: FormatPanelHost;
   private readonly canvas: SlideCanvas;
-  private readonly _options: StandardEditorOptions;
+  private readonly _options: FormatPanelHost["options"];
   private readonly _doc: Document;
   private readonly _shell: EditorShell;
 
@@ -733,7 +735,7 @@ export class FormatPanel {
         deck.theme,
         (theme) => this._editDrawing(() => [{ type: "setDeckProps", props: { theme } }], "マスターのテーマの変更"),
         "配色・フォント",
-        this._options.fonts,
+        this._host.fonts(),
       );
       return;
     }
@@ -744,7 +746,7 @@ export class FormatPanel {
       slide ? slideTheme(deck, slide) : deck.theme,
       (theme) => apply(() => setTheme(this.canvas.editor.drawingDeck(), theme, owner), "配色・フォントの変更"),
       owner ? `配色・フォント（${deck.masters!.find((m) => m.id === owner)!.name}）` : "配色・フォント",
-      this._options.fonts,
+      this._host.fonts(),
     );
     documentPageNumberingFields(parent, deck, apply);
     documentHeaderFooterFields(parent, deck, apply);
@@ -901,8 +903,7 @@ export class FormatPanel {
       },
       table: {
         style: (parent, el) => tableStyleFields(parent, this.canvas, el, this._borderPen),
-        arrange: (parent, el) =>
-          tablePropertyFields(parent, this.canvas, el, (this._options as StandardEditorOptions).selectionBubble !== false),
+        arrange: (parent, el) => tablePropertyFields(parent, this.canvas, el, this._options.selectionBubble !== false),
       },
       group: {},
     };
@@ -1269,6 +1270,7 @@ export class FormatPanel {
     const format = this.canvas.text.currentFormat();
     if (!target || !format) return;
     const { body, paragraph, style: currentStyle } = format;
+    const fonts = this._host.fonts();
     const element = locateElement(this.canvas.editor.drawingDeck(), target.elementId)?.element;
     if (this._options.designMode && element?.placeholder && body.paragraphs.length > 1 && !this._textMode()) {
       const fields = new PropertyFields(parent, "階層の書式");
@@ -1302,7 +1304,7 @@ export class FormatPanel {
       },
       {
         ...(mixed ? { mixed } : {}),
-        ...(this._options.fonts ? { fonts: this._options.fonts } : {}),
+        ...(fonts ? { fonts } : {}),
         applyColor: (map) => this.canvas.text.formatColor(map),
         applyVertical: (vertical) =>
           this._executeDrawing(
@@ -1384,7 +1386,7 @@ export class FormatPanel {
           "箇条書きの階層変更",
         );
       },
-      this._options.fonts,
+      fonts,
     );
   }
 }
