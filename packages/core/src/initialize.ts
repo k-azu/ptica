@@ -1,3 +1,4 @@
+import { OperationError } from "./apply.ts";
 import { coreValidation, isJsonValue, type ModelValidation } from "./check-schemas.ts";
 import type { Deck, Slide, SlideElement } from "./drawing-view.ts";
 import { metadataErrors } from "./metadata-validation.ts";
@@ -55,7 +56,7 @@ export function checkSlideSchema(slide: unknown, model: ModelValidation = coreVa
   while (pending.length) {
     const element = pending.pop();
     if (typeof element !== "object" || element === null || !("type" in element)) return false;
-    if (visited.has(element)) throw new Error("Invalid document: cyclic or duplicate element references.");
+    if (visited.has(element)) throw new OperationError("invalid-document", "Invalid document: cyclic or duplicate element references.");
     visited.add(element);
     if (checkedElements.has(element)) continue;
     if (element.type === "shape") {
@@ -77,7 +78,7 @@ export function checkSlideSchema(slide: unknown, model: ModelValidation = coreVa
 
 export function requireValid(diagnostics: Diagnostic[]): void {
   const errors = diagnostics.filter((d) => d.severity === "error");
-  if (errors.length) throw new Error(`Invalid document: ${errors.map((e) => e.code).join(", ")}`);
+  if (errors.length) throw new OperationError("invalid-document", `Invalid document: ${errors.map((e) => e.code).join(", ")}`);
 }
 
 /** 待機中は入力を変更しない。完成前のコピーは外へ公開しない。 */

@@ -394,7 +394,14 @@ export class ExtensionRegistry {
           .map((d) => d.message)
           .join(" / "),
       );
-    const operations = command.execute(freezeSnapshot(copyJson(deck)), freezeSnapshot(copyJson(input)));
+    let operations: Operation[];
+    try {
+      operations = command.execute(freezeSnapshot(copyJson(deck)), freezeSnapshot(copyJson(input)));
+    } catch (error) {
+      // An error that names no code, such as one from a library the command uses, gets one, as in createElement.
+      if (error instanceof OperationError) throw error;
+      throw new OperationError("extension-command", error instanceof Error ? error.message : String(error));
+    }
     const invalid = validateOperations(operations, model);
     if (invalid.length) throw new OperationError("extension-operation", invalid.map((d) => d.message).join(" / "));
     return copyJson(operations);

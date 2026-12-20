@@ -1,0 +1,79 @@
+// A host branches on the code of an error from the core, not on its message. Each error below was a plain Error before.
+import {
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createShape,
+  createSlide,
+  type Deck,
+  defineCommand,
+  Editor,
+  ExtensionRegistry,
+  migrateDeck,
+  OperationError,
+  replaceMatches,
+} from "@ptica/core/app-api";
+import Type from "typebox";
+import { expect, it } from "vitest";
+
+const coded = (code: string) => expect.objectContaining({ name: "OperationError", code });
+
+it("names the code of a document that migrateDeck cannot read", () => {
+  expect(() => migrateDeck({ ...createEmptyDeck(), schemaVersion: 999 })).toThrow(coded("unsupported-schema-version"));
+  expect(() => migrateDeck({ ...createEmptyDeck(), schemaVersion: "9" })).toThrow(coded("unsupported-schema-version"));
+  expect(() => migrateDeck(null)).toThrow(coded("unsupported-schema-version"));
+
+  const current = { ...createEmptyDeck(), slides: [{ id: "s" }] };
+  expect(() => migrateDeck(current)).toThrow(coded("invalid-document"));
+  const table = createEmptyDeck();
+  table.slides.push(createSlide("s", [{ type: "table" } as never]));
+  expect(() => migrateDeck({ ...table, schemaVersion: 1 })).toThrow(coded("invalid-document"));
+  const asset = { ...createEmptyDeck(), schemaVersion: 8, assets: [{ id: "..", kind: "image" }] };
+  expect(() => migrateDeck(asset)).toThrow(coded("invalid-document"));
+  // The message keeps its wording, so a host that shows it shows the same text.
+  expect(() => migrateDeck({ ...createEmptyDeck(), schemaVersion: 999 })).toThrow("Unsupported document schema version.");
+});
+
+it("names the code of a replacement that replaceMatches refuses", () => {
+  expect(() => replaceMatches(createEmptyDeck(), [], "two\nlines")).toThrow(coded("invalid-replacement"));
+});
+
+it("names the code of a document that an editor refuses to open", async () => {
+  const invalid = { ...createEmptyDeck(), slides: [{ id: "s" }] } as unknown as Deck;
+  expect(() => new Editor(invalid)).toThrow(coded("invalid-document"));
+  await expect(Editor.create(invalid, { yieldControl: async () => {} })).rejects.toMatchObject({ code: "invalid-document" });
+
+  const cyclic = createEmptyDeck();
+  const group = createGroup("g", [createShape("a", "rect", createFrame(0, 0, 10, 10))]);
+  group.children.push(group);
+  cyclic.slides.push(createSlide("s", [group]));
+  expect(() => new Editor(cyclic)).toThrow(coded("invalid-document"));
+  await expect(Editor.create(cyclic, { yieldControl: async () => {} })).rejects.toMatchObject({ code: "invalid-document" });
+});
+
+it("names a code for an error that an extension command throws without one, and keeps the code it names", () => {
+  const extensions = new ExtensionRegistry({
+    commands: [
+      defineCommand({
+        name: "test.plain",
+        description: "Throws a plain error.",
+        schema: Type.Object({}),
+        execute() {
+          throw new Error("The workbook cannot change.");
+        },
+      }),
+      defineCommand({
+        name: "test.coded",
+        description: "Throws a coded error.",
+        schema: Type.Object({}),
+        execute() {
+          throw new OperationError("not-found", "Nothing to edit.");
+        },
+      }),
+    ],
+  });
+  const editor = new Editor(createEmptyDeck(), { extensions });
+  expect(() => editor.command("test.plain", {})).toThrow(coded("extension-command"));
+  expect(() => editor.command("test.plain", {})).toThrow(/^The workbook cannot change\.$/);
+  expect(() => editor.command("test.coded", {})).toThrow(coded("not-found"));
+});
