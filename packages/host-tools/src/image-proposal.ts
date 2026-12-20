@@ -1,8 +1,7 @@
-// The published definition, which is also the input check, and the default placement of propose_image. It reads no
-// files, so every host shares it, including the headless page of the evaluation.
-import { createFrame, type Deck, type ImageAsset, points } from "@ptica/core/app-api";
+// The input of propose_image, which is both its published definition and the check at run time, and the default
+// placement of the image. It reads no files, so every host shares it, including the headless page of the evaluation.
+import { type Deck, EMU_PER_POINT, type ImageAsset } from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
-import { publicSchema } from "./tool-input.ts";
 
 const imageFields = {
   baseVersion: Type.Integer({ minimum: 0 }),
@@ -50,17 +49,20 @@ const imageFields = {
 };
 export const ProposeImageInput = Type.Object({ document: Type.String(), ...imageFields }, { additionalProperties: false });
 export type ImageProposalInput = Static<typeof ProposeImageInput>;
-export const proposeImageTool = {
-  name: "propose_image",
-  description:
-    "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
-  inputSchema: publicSchema(ProposeImageInput),
-};
-
-export function imageProposalFrame(deck: Deck, image: Pick<ImageAsset, "pixelWidth" | "pixelHeight">, frame?: ImageProposalInput["frame"]) {
-  if (frame) return createFrame(points(frame.x), points(frame.y), Math.max(1, points(frame.width)), Math.max(1, points(frame.height)));
+/**
+ * The box in points that the image fits in: the frame that the agent gave, or a box centered on the slide that fits the
+ * image in 70% of the slide's width and height.
+ */
+export function imageProposalRect(
+  deck: Deck,
+  image: Pick<ImageAsset, "pixelWidth" | "pixelHeight">,
+  frame?: ImageProposalInput["frame"],
+): { x: number; y: number; width: number; height: number } {
+  if (frame) return { x: frame.x, y: frame.y, width: frame.width, height: frame.height };
   const scale = Math.min((deck.slideSize.cx * 0.7) / image.pixelWidth, (deck.slideSize.cy * 0.7) / image.pixelHeight);
   const width = Math.max(1, Math.round(image.pixelWidth * scale)),
     height = Math.max(1, Math.round(image.pixelHeight * scale));
-  return createFrame(Math.round((deck.slideSize.cx - width) / 2), Math.round((deck.slideSize.cy - height) / 2), width, height);
+  const x = Math.round((deck.slideSize.cx - width) / 2),
+    y = Math.round((deck.slideSize.cy - height) / 2);
+  return { x: x / EMU_PER_POINT, y: y / EMU_PER_POINT, width: width / EMU_PER_POINT, height: height / EMU_PER_POINT };
 }

@@ -8,7 +8,7 @@ import type { Deck, Operation, Proposal, SlideIssue } from "@ptica/core/app-api"
 import { DeckToolError, type DeckTools, type LayoutCommand, type ToolOutcome, withEditSuggestions } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
 import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
-import { type ImageProposalInput, imageProposalFrame, ProposeImageInput, proposeImageTool } from "./image-proposal.ts";
+import { type ImageProposalInput, imageProposalRect, ProposeImageInput } from "./image-proposal.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
 import { uniqueId } from "./unique-id.ts";
@@ -79,7 +79,8 @@ const viewDescription = (render: boolean) =>
 /** A tool that the host implements. input is both the published definition and the check at run time; message is the text for invalid input. */
 const HOST_TOOLS = {
   propose_image: {
-    description: proposeImageTool.description,
+    description:
+      "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
     input: ProposeImageInput,
     message: "Supply baseVersion, slideId, path, and valid image insertion options.",
   },
@@ -349,7 +350,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
       const assetId = asset.id;
       importedImage = { assetId, elementId };
       const size = params.crop ? { pixelWidth: params.crop.width, pixelHeight: params.crop.height } : (vector ?? asset);
-      const frame = imageProposalFrame(deck, size, params.frame);
+      const rect = imageProposalRect(deck, size, params.frame);
       input = {
         baseVersion: params.baseVersion,
         label: params.label ?? "Insert image",
@@ -367,10 +368,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
                   assetId,
                   ...(vector ? { vectorAssetId: vector.id } : {}),
                   ...(params.crop ? { crop: params.crop } : { mode: params.mode ?? "contain" }),
-                  x: frame.x / 12700,
-                  y: frame.y / 12700,
-                  width: frame.cx / 12700,
-                  height: frame.cy / 12700,
+                  ...rect,
                 },
               }
             : {
@@ -378,7 +376,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
                 slideId: params.slideId,
                 id: elementId,
                 assetId,
-                rect: { x: frame.x / 12700, y: frame.y / 12700, width: frame.cx / 12700, height: frame.cy / 12700 },
+                rect,
                 mode: params.mode ?? "contain",
               },
         ],
