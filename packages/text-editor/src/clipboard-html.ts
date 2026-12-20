@@ -1,10 +1,9 @@
 import { createParagraph, createTextStyle, type Paragraph, points, resolveColor, type TextStyle, type Theme } from "@ptica/core/app-api";
+import { escapeHtml } from "@ptica/renderer/engine";
 
 const MAX_HTML = 4 * 1024 * 1024;
 const ignored = "script,style,iframe,object,embed,template,head,meta,link,noscript,svg,math";
 const blocks = /^(P|DIV|H[1-6]|LI|PRE|BLOCKQUOTE|TR)$/;
-export const escapeHtml = (text: string): string =>
-  text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const safeLink = (url: string): boolean => /^(https?:|mailto:|tel:)/i.test(url) && url.length <= 2048;
 
 /** 外部HTMLは切り離したtemplateで読み、既知の文字書式だけを文書へ変換する。 */

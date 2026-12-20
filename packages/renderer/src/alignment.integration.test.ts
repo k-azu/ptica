@@ -14,8 +14,8 @@ import { createSlideView } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { refreshTextLayout } from "./alignment.ts";
-import { createUnits } from "./style.ts";
 import { renderTextBody } from "./text.ts";
+import { createUnits } from "./units.ts";
 
 /** body へ直接加えた要素の数を数える。計測領域は body の直下に置かれる。 */
 function countBodyInsertions(doc: Document): { count: () => number } {

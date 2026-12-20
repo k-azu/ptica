@@ -2,7 +2,7 @@
 // consistent with the document. Nothing here touches the DOM, so the rules for the selection, the modes and the shown
 // slide can be tested without a browser.
 import { type Deck, getTextBody, type Proposal, type Slide, type SlideElement } from "@ptica/core/app-api";
-import { isElementVisible, nextSlideSelection } from "@ptica/core/engine";
+import { isElementVisible, locateElement, nextSlideSelection } from "@ptica/core/engine";
 
 /** A proposal that the canvas shows. Its owner accepts or discards it. */
 export interface CanvasProposal {
@@ -111,6 +111,12 @@ interface SlideElements {
 const EMPTY_SLIDE: SlideElements = { visible: new Map(), parents: new Map() };
 /** Snapshots do not change, so the visible elements of a slide are collected once for each document and slide. */
 const slideElementCache = new WeakMap<Deck, WeakMap<Slide, SlideElements>>();
+
+/** The element on the slide at slideIndex that holds id: id itself, or the outermost group it is in. Otherwise id. */
+export function topLevelId(deck: Deck, slideIndex: number, id: string): string {
+  const found = locateElement(deck, id);
+  return found?.slideIndex === slideIndex ? deck.slides[slideIndex]!.elements[found.path[0]!]!.id : id;
+}
 
 /** The visible elements of a slide and the groups that contain them. */
 export function slideElements(deck: Deck, slide: Slide | undefined): SlideElements {

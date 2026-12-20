@@ -2,9 +2,9 @@ import type { Deck, TableElement } from "@ptica/core/app-api";
 import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
 import { fontCaches } from "./font-caches.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
-import { createUnits } from "./style.ts";
-import { renderTextBody } from "./text.ts";
-import { measureTextBody } from "./text-measure.ts";
+import { renderTextBody, textContext } from "./text.ts";
+import { measureTextBody, measuringHost } from "./text-measure.ts";
+import { createUnits, EMU_PER_PX } from "./units.ts";
 
 const immutable = new WeakSet<object>();
 function isDeeplyFrozen(value: unknown): boolean {
@@ -25,11 +25,10 @@ export function measureTableCellHeights(
   const batchSize = options.batchSize ?? 128;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000)
     throw new Error("The measurement batch size must be an integer from 1 to 10000.");
-  const scale = 1 / 9525;
+  const scale = 1 / EMU_PER_PX;
   const cache = fontCaches(doc);
   const cacheable = options.cache !== false && isDeeplyFrozen(deck.theme) && isDeeplyFrozen(deck.assets) && doc.fonts?.status !== "loading";
-  const host = doc.createElement("div");
-  Object.assign(host.style, { position: "absolute", visibility: "hidden", pointerEvents: "none", left: "-100000px", top: "0" });
+  const host = measuringHost(doc);
   const heights: Record<string, number> = {};
   const positions = [0];
   for (const column of table.columns) positions.push(positions.at(-1)! + column.width);
@@ -58,17 +57,7 @@ export function measureTableCellHeights(
         }
         const box = renderTextBody(
           cell.text,
-          {
-            doc,
-            units: createUnits(scale),
-            theme: deck.theme,
-            strictFirstAndLastChars: deck.strictFirstAndLastChars ?? true,
-            bulletImage: (id) => {
-              const asset = deck.assets.find((asset) => asset.id === id);
-              return asset ? { url: "", ratio: asset.pixelWidth / asset.pixelHeight } : undefined;
-            },
-            ...(options.fontMetrics ? { fontMetrics: options.fontMetrics } : {}),
-          },
+          textContext(doc, deck, createUnits(scale), { fontMetrics: options.fontMetrics }),
           width * scale,
         );
         Object.assign(box.style, {

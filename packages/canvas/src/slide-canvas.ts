@@ -120,6 +120,7 @@ import {
   normalize,
   selectedSlideIds,
   slideElements,
+  topLevelId,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
@@ -1093,12 +1094,11 @@ export class SlideCanvas {
           this._setStatus("はみ出し・スライド外の要素は見つかりませんでした");
           return;
         }
-        const ids = [...new Set(result.issues.map((i) => i.elementId))];
-        const slide = this.editor.deck.slides.find((s) => s.id === slideId);
-        // Only top-level slide elements can be selected; select the parent group for nested elements.
-        const contains = (el: SlideElement): boolean => ids.includes(el.id) || (el.type === "group" && el.children.some(contains));
-        const top = slide?.elements.filter(contains).map((el) => el.id) ?? [];
-        this.select(top);
+        const deck = this.editor.deck;
+        const index = deck.slides.findIndex((s) => s.id === slideId);
+        // Only top-level slide elements can be selected; select the outermost group for nested elements.
+        const tops = new Set(result.issues.map((i) => topLevelId(deck, index, i.elementId)));
+        this.select(deck.slides[index]?.elements.filter((el) => tops.has(el.id)).map((el) => el.id) ?? []);
         const names = (id: string) => {
           const el = locateElement(this.editor.deck, id)?.element;
           return el?.name || id;

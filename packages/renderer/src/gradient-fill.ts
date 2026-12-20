@@ -1,11 +1,10 @@
 import { type Fill, resolveColor, type Theme } from "@ptica/core/app-api";
 import { gradientStops } from "./gradient-stops.ts";
+import { escapeHtml } from "./html.ts";
 import { pathGradientMarkup } from "./path-gradient.ts";
 import { pathGradientGeometry } from "./pattern.ts";
 
 type Gradient = Extract<Fill, { kind: "gradient" }>;
-const escapeAttr = (value: string) =>
-  value.replace(/[&<>"']/gu, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 /** DrawingML scaled gradients scale the direction vector by the reference box dimensions. */
 export function gradientDirection(fill: Gradient, width: number, height: number): { x: number; y: number } {
@@ -30,7 +29,7 @@ export function gradientFillTile(
   prefix: string,
   outline?: (width: number, height: number) => string,
 ): { svg: string; x: number; y: number; width: number; height: number } {
-  const safePrefix = escapeAttr(prefix);
+  const safePrefix = escapeHtml(prefix);
   const rect = fill.tileRect;
   let w = width * (1 - ((rect?.left ?? 0) + (rect?.right ?? 0)) / 100000);
   let h = height * (1 - ((rect?.top ?? 0) + (rect?.bottom ?? 0)) / 100000);
@@ -45,7 +44,7 @@ export function gradientFillTile(
   const stops = gradientStops(fill.stops, theme, fill.path ? "path" : "linear")
     .map(
       (s) =>
-        `<stop offset="${s.position / 100000}" stop-color="#${escapeAttr(resolveColor(s.color, theme))}" stop-opacity="${(s.color.alpha ?? 100000) / 100000}"/>`,
+        `<stop offset="${s.position / 100000}" stop-color="#${escapeHtml(resolveColor(s.color, theme))}" stop-opacity="${(s.color.alpha ?? 100000) / 100000}"/>`,
     )
     .join("");
   let content = fill.path ? pathGradientMarkup(fill, theme, w, h, outline?.(w, h), `${prefix}-mesh`) : undefined;

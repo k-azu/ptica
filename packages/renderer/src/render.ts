@@ -31,9 +31,10 @@ import { gradientStops } from "./gradient-stops.ts";
 import { imageFillTile } from "./image-fill.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
 import { pathGradientMarkup } from "./path-gradient.ts";
-import { PATTERN_PIXEL_EMU, pathGradientGeometry, patternCells } from "./pattern.ts";
-import { createUnits, cssColor, cssFill, gradientDirection, type Units } from "./style.ts";
-import { renderTextBody, type TextContext } from "./text.ts";
+import { pathGradientGeometry, patternCells } from "./pattern.ts";
+import { cssColor, cssFill, gradientDirection } from "./style.ts";
+import { renderTextBody, type TextContext, textContext } from "./text.ts";
+import { createUnits, EMU_PER_PX, type Units } from "./units.ts";
 
 export interface RenderOptions {
   validateDocument?: (deck: Deck) => import("@ptica/core").Diagnostic[];
@@ -69,7 +70,6 @@ export interface RenderOptions {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const EMU_PER_PX = 9525;
 
 let nextViewId = 0;
 
@@ -204,24 +204,15 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       const width = options.width ?? deck.slideSize.cx / EMU_PER_PX;
       const units = createUnits(deck.slideSize.cx > 0 ? width / deck.slideSize.cx : 1 / EMU_PER_PX);
       const ctx: Context = {
+        ...textContext(doc, deck, units, { theme, fontMetrics: options.fontMetrics, resolveAssetUrl: options.resolveAssetUrl }),
         viewId,
         customInstances,
-        doc,
-        units,
-        theme,
-        strictFirstAndLastChars: deck.strictFirstAndLastChars ?? true,
         deck,
         options,
         imageUrl: (id) => {
           const asset = deck.assets.find((a) => a.id === id);
           return asset && options.resolveAssetUrl?.(asset);
         },
-        bulletImage: (id) => {
-          const asset = deck.assets.find((a) => a.id === id);
-          const url = asset && options.resolveAssetUrl?.(asset);
-          return asset ? { url: url ?? "", ratio: asset.pixelHeight > 0 ? asset.pixelWidth / asset.pixelHeight : 1 } : undefined;
-        },
-        ...(options.fontMetrics ? { fontMetrics: options.fontMetrics } : {}),
         alignmentQueue: [],
       };
       const design = slideMasterLayout(deck, slide);
@@ -262,7 +253,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         width: `${width}px`,
         height: `${units.px(deck.slideSize.cy)}px`,
         overflow: options.showOutsideSlide ? "visible" : "hidden",
-        background: cssFill(slide.background, theme, width, units.px(deck.slideSize.cy), units.px(PATTERN_PIXEL_EMU), ctx.imageUrl, (id) =>
+        background: cssFill(slide.background, theme, width, units.px(deck.slideSize.cy), units.px(EMU_PER_PX), ctx.imageUrl, (id) =>
           deck.assets.find((asset) => asset.id === id),
         ),
       } satisfies Partial<CSSStyleDeclaration>);
@@ -591,7 +582,7 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
           top: `${units.px(bounds.y)}px`,
           width: `${w}px`,
           height: `${h}px`,
-          background: cssFill(cell.fill, ctx.theme, w, h, ctx.units.px(PATTERN_PIXEL_EMU), ctx.imageUrl, (id) =>
+          background: cssFill(cell.fill, ctx.theme, w, h, ctx.units.px(EMU_PER_PX), ctx.imageUrl, (id) =>
             ctx.deck.assets.find((asset) => asset.id === id),
           ),
         });
@@ -767,7 +758,7 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
         const id = `${ctx.viewId}-${el.id}-image-${index}`;
         const url = ctx.imageUrl(el.fill.assetId);
         const asset = ctx.deck.assets.find((asset) => asset.id === fill.assetId);
-        const tile = imageFillTile(el.fill, url ?? "", asset ?? { pixelWidth: 1, pixelHeight: 1 }, w, h, units.px(9525));
+        const tile = imageFillTile(el.fill, url ?? "", asset ?? { pixelWidth: 1, pixelHeight: 1 }, w, h, units.px(EMU_PER_PX));
         const pattern = svgEl(doc, "pattern", {
           id,
           patternUnits: "userSpaceOnUse",
@@ -787,7 +778,7 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
         shape.setAttribute("fill", `url(#${id})`);
       } else if (el.fill.kind === "pattern") {
         const id = `${ctx.viewId}-${el.id}-pattern-${index}`;
-        const size = units.px(PATTERN_PIXEL_EMU) * 8;
+        const size = units.px(EMU_PER_PX) * 8;
         const pattern = svgEl(doc, "pattern", { id, patternUnits: "userSpaceOnUse", width: size, height: size });
         pattern.append(svgEl(doc, "rect", { width: size, height: size, fill: cssColor(shadeColor(el.fill.background), theme) }));
         const group = svgEl(doc, "g", { fill: cssColor(shadeColor(el.fill.foreground), theme), "shape-rendering": "crispEdges" });

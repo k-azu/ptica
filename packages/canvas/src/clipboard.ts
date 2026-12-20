@@ -1,5 +1,6 @@
 import { type Deck, type SlideElement, slideTheme, type TableElement, type TableRange, type Theme, tableToTsv } from "@ptica/core/app-api";
-import { clipboardText, escapeHtml, serializeClipboardHtml } from "@ptica/text-editor";
+import { escapeHtml } from "@ptica/renderer/engine";
+import { clipboardText, serializeClipboardHtml } from "@ptica/text-editor";
 
 /** ホストは同じ項目の複数形式をまとめてシステムクリップボードへ渡す。 */
 export type ClipboardContent = Readonly<Record<string, Blob | Promise<Blob>>>;
