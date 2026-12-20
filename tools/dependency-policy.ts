@@ -1,6 +1,7 @@
 // Compare workspace imports and TypeScript references with the dependencies declared by each package and by the root,
-// enforce the direction of the layers, keep the apps, the extensions and the examples off internal entry points, and keep
-// the root's tests on package entries.
+// enforce the direction of the layers, keep extensions on the host's copy of the packages they share with it, keep each
+// entry off the optional peers that its hosts may not install, keep the apps, the extensions and the examples off internal
+// entry points, and keep the root's tests on package entries.
 // The dependency-policy integration tests call these checks during `pnpm test`.
 
 import { existsSync, globSync, readFileSync } from "node:fs";
@@ -12,6 +13,8 @@ export interface WorkspacePackage {
   name: string;
   /** dependencies and peerDependencies, which resolve at run time. A renamed dependency counts as the package it installs. */
   runtime: Set<string>;
+  /** dependencies alone, of which the package installs its own copy. The rest of runtime is peerDependencies. */
+  dependencies: Set<string>;
   /** The dependencies that peerDependenciesMeta makes optional. */
   optional: Set<string>;
   dev: Set<string>;
@@ -64,6 +67,7 @@ function readPackage(root: string, dir: string): WorkspacePackage {
     dir,
     name: json.name as string,
     runtime: new Set([...keys(json.dependencies), ...keys(json.peerDependencies)]),
+    dependencies: new Set(keys(json.dependencies)),
     optional: new Set(
       Object.entries(json.peerDependenciesMeta ?? {}).flatMap(([name, meta]) =>
         (meta as { optional?: boolean }).optional ? [aliases.get(name) ?? name] : [],
@@ -148,7 +152,7 @@ function workspaceTarget(specifier: string, importer: WorkspacePackage, names: r
   return [...importer.aliases].find(([alias]) => within(alias))?.[1] ?? names.find(within);
 }
 
-/** 本体コードの公開入口から、相対 import を辿って届くファイルの集合。 */
+/** The files that the source of an entry reaches through relative imports, the entry included. */
 export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> {
   const byFile = new Map<string, ImportEdge[]>();
   for (const edge of edges)
@@ -165,6 +169,13 @@ export function reachableFiles(entry: string, edges: ImportEdge[]): Set<string> 
 }
 
 const UI_ONLY = "@ptica/editor-ui";
+// The packages whose registries and classes an extension shares with the host. An extension declares them as peer
+// dependencies, so that the host installs one copy: a second copy of @ptica/core breaks ExtensionRegistry.combine. The
+// extension's own build and tests install them through devDependencies.
+const SHARED_WITH_HOST = ["@ptica/core", "@ptica/renderer"];
+// The optional peers that an entry loads at run time, with the entries that may: a host that imports one of them has
+// installed the peer. Other entries import optional peers only for types, and @ptica/editor-ui not even for types.
+const OPTIONAL_AT_RUN_TIME: Record<string, string[]> = { [UI_ONLY]: ["./ui"], "@ptica/renderer": ["./renderer", "./ui"] };
 // The lowest layer. core depends only on drawingml; drawingml and zip depend on nothing in the workspace.
 const BASE: Record<string, string[]> = { "@ptica/drawingml": [], "@ptica/zip": [], "@ptica/core": ["@ptica/drawingml"] };
 // Packages that must not depend on others, directly or through the packages they declare, optional peers included. The
@@ -201,6 +212,18 @@ export function dependencyViolations(
     for (const name of NEVER_REACHES[pkg.name] ?? []) {
       const path = runtimePath(byName, pkg.name, name);
       if (path) failures.push(`${pkg.name}: must not depend on ${name} (${path.join(" → ")})`);
+    }
+    if (isExtension(pkg.name))
+      for (const name of SHARED_WITH_HOST.filter((shared) => pkg.runtime.has(shared)))
+        if (pkg.dependencies.has(name) || !pkg.dev.has(name))
+          failures.push(`${pkg.name}: declare ${name} as a peerDependency and a devDependency, so that the host installs one copy`);
+    // A host that imports only the main entry installs the required peers alone.
+    const main = pkg.exports.get(".");
+    if (main && !isApp(pkg)) {
+      const loaded = loadedPackages(main, edges);
+      for (const name of runtime)
+        if (!pkg.dependencies.has(name) && !pkg.optional.has(name) && !loaded.has(name))
+          failures.push(`${pkg.name}: the main entry does not load the peer ${name}. Make it optional in peerDependenciesMeta.`);
     }
     // 2. tsc -b references and the runtime workspace dependencies match the packages that source files import (tests
     // excluded). Apps are type-checked with tsc -p, where references only order the builds they need first.
@@ -243,17 +266,20 @@ export function dependencyViolations(
     if (edge.role === "source" && !choosesExtensions(pkg) && isExtension(edge.target))
       failures.push(`${edge.file}: do not import the extension ${edge.target}`);
   }
-  // 4. 省略可能にした参考実装へ、ui 以外の入口から届かない。
-  for (const pkg of packages) {
-    if (!pkg.optional.has(UI_ONLY)) continue;
+  // 4. An entry loads an optional peer only where OPTIONAL_AT_RUN_TIME allows it, and reaches @ptica/editor-ui only from ./ui.
+  for (const pkg of packages)
     for (const [path, entry] of pkg.exports) {
-      if (path === "./ui" || path.startsWith("./ui/")) continue;
       const files = reachableFiles(entry, edges);
-      for (const edge of edges)
-        if (files.has(edge.file) && edge.role === "source" && edge.target === UI_ONLY)
-          failures.push(`${pkg.name}: the entry point ${path} imports ${UI_ONLY} through ${edge.file}`);
+      for (const edge of edges) {
+        if (!files.has(edge.file) || edge.role !== "source" || !edge.target || !pkg.optional.has(edge.target)) continue;
+        if ((OPTIONAL_AT_RUN_TIME[edge.target] ?? []).some((allowed) => path === allowed || path.startsWith(`${allowed}/`))) continue;
+        if (edge.target === UI_ONLY) failures.push(`${pkg.name}: the entry point ${path} imports ${UI_ONLY} through ${edge.file}`);
+        else if (!edge.typeOnly)
+          failures.push(
+            `${pkg.name}: the entry point ${path} loads the optional peer ${edge.target} through ${edge.file}. Import it only for types.`,
+          );
+      }
     }
-  }
   // 5. 本体コードの依存に循環がない。
   const visiting = new Set<string>();
   const done = new Set<string>();
@@ -271,6 +297,14 @@ export function dependencyViolations(
   };
   for (const pkg of packages) visit(pkg.name, []);
   return failures;
+}
+
+/** The workspace packages that the source of an entry loads at run time. */
+function loadedPackages(entry: string, edges: ImportEdge[]): Set<string> {
+  const files = reachableFiles(entry, edges);
+  return new Set(
+    edges.flatMap((edge) => (files.has(edge.file) && edge.role === "source" && edge.target && !edge.typeOnly ? [edge.target] : [])),
+  );
 }
 
 /** The path of declared dependencies from one workspace package to another, or undefined when it does not reach it. */

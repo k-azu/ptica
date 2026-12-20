@@ -9,7 +9,6 @@
     "./ui": "./src/ui.ts"
   },
   "dependencies": {
-    "@ptica/core": "workspace:*",
     "@ptica/drawingml": "workspace:*",
     "typebox": "1.4.3",
     "@ptica/ooxml": "workspace:*"
@@ -30,11 +29,13 @@
     }
   },
   "devDependencies": {
+    "@ptica/core": "workspace:*",
     "@ptica/extension-office": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },
   "peerDependencies": {
+    "@ptica/core": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/sdk": "workspace:*"
   },

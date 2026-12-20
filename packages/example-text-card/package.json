@@ -10,11 +10,11 @@
     "./ui": "./src/ui.ts"
   },
   "dependencies": {
-    "@ptica/core": "workspace:*",
-    "@ptica/renderer": "workspace:*",
     "typebox": "1.4.3"
   },
   "devDependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
     "@ptica/document": "workspace:*",
     "@ptica/ooxml": "workspace:*",
@@ -44,11 +44,16 @@
     }
   },
   "peerDependencies": {
+    "@ptica/core": "workspace:*",
+    "@ptica/renderer": "workspace:*",
     "@ptica/sdk": "workspace:*",
     "@ptica/editor-ui": "workspace:*",
     "@ptica/canvas": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@ptica/renderer": {
+      "optional": true
+    },
     "@ptica/sdk": {
       "optional": true
     },
