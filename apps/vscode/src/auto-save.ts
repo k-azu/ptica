@@ -59,7 +59,7 @@ export class DocumentAutoSave {
       }
       // 入力の同期中に設定変更・終了・新しい編集があれば、古い予約では保存しない。
       if (this.#disposed || revision !== this.#revision || !this.#host.dirty() || this.#host.delay() === undefined) return;
-      if (!(await this.#host.save())) throw new Error("文書を保存できませんでした");
+      if (!(await this.#host.save())) throw new Error("Could not save the document.");
       this.#reported = false;
     } catch (error) {
       if (!this.#disposed && !this.#reported) {
