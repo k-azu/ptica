@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core/app-api";
 import { applyOperation, createEmptyDeck, type Deck, duplicateSlide, type Operation, sameJson, surfaceAssetIds } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
 import { Refusal } from "./refusal.ts";
@@ -32,7 +33,7 @@ export function encodeSlides(deck: Deck, ids: string[], images: Record<string, U
 
 export function decodeSlides(deck: Deck, images: Record<string, Uint8Array>, text: string, index: number, codec = basicDocumentCodec) {
   if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX) || text.length > Math.ceil(MAX_BYTES / 3) * 4 + SLIDE_CLIPBOARD_PREFIX.length)
-    throw new Error("The clipboard does not contain Ptica slides.");
+    throw new OperationError("unsupported-format", "The clipboard does not contain Ptica slides.");
   const source = codec.loadDocument(
     Uint8Array.from(atob(text.slice(SLIDE_CLIPBOARD_PREFIX.length)), (c) => c.charCodeAt(0)),
     MAX_BYTES,

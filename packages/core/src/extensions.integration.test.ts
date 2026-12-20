@@ -12,6 +12,7 @@ import {
   groupElements,
   moveBy,
   type Operation,
+  OperationError,
   type OperationOf,
   pasteElements,
 } from "@ptica/core/engine";
@@ -426,6 +427,13 @@ describe("extensions whose callbacks fail", () => {
     ).toThrow(
       expect.objectContaining({ code: "extension-migration", message: expect.stringMatching(/custom \(test:card\): migrate crash/u) }),
     );
+    expect(
+      open(
+        migrating(() => {
+          throw new OperationError("extension-data", "legacy data");
+        }),
+      ),
+    ).toThrow(expect.objectContaining({ code: "extension-data", message: "Cannot migrate the data of custom (test:card): legacy data" }));
     expect(open(migrating(() => cyclic))).toThrow(expect.objectContaining({ code: "extension-migration" }));
     expect(open(migrating(() => ({ value: 2 })))().slides[0]!.elements[0]).toMatchObject({ dataVersion: 2, data: { value: 2 } });
   });

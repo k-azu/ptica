@@ -23,7 +23,7 @@ import {
 import type { CreationSize } from "./extensions.ts";
 import { childrenBounds } from "./geometry.ts";
 
-export { createFrame, degrees, EMU_PER_INCH, EMU_PER_POINT, inches, points } from "@ptica/drawingml";
+export { createFrame, degrees, EMU_PER_CM, EMU_PER_INCH, EMU_PER_POINT, EMU_PER_PX, inches, points } from "@ptica/drawingml";
 
 /** 現行PowerPointの16:9（13.333in × 7.5in）。 */
 export const DEFAULT_SLIDE_SIZE = { cx: 12192000, cy: 6858000 } as const;

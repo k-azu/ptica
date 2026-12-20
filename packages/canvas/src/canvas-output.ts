@@ -1,7 +1,7 @@
 // Output of the document: PDF, print, slide images, inspection and prepared custom assets. Each output works on the
 // document and the images as they were when it started. The renderer resolves images after it waits for fonts and
 // decoding, so reading the canvas then would mix in a document opened in the meantime.
-import { type Deck, type Editor, type ImageAsset, inspectSlide, type TextBody, type TextExtent } from "@ptica/core/app-api";
+import { type Deck, type Editor, type ImageAsset, inspectSlide, OperationError, type TextBody, type TextExtent } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
 import {
   createPrintDocument,
@@ -74,7 +74,7 @@ export interface PrintOptions {
 /** An image of the document as a data URL, which a standalone output can keep. */
 function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
   const data = images[asset.id];
-  if (!data) throw new Error(`The image store has no bytes for the asset: ${asset.id}`);
+  if (!data) throw new OperationError("missing-media", `The image store has no bytes for the asset: ${asset.id}`);
   let binary = "";
   for (const byte of data) binary += String.fromCharCode(byte);
   return `data:${asset.mimeType};base64,${btoa(binary)}`;

@@ -7,20 +7,6 @@ import { parseExports, parseModuleImports, unusedExports } from "../../tools/unu
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
-// Unused exports in files that another change edits now. Each line must still be found, so a fixed one leaves the list.
-const PENDING = [
-  "packages/canvas/src/slide-canvas.ts: CanvasCellRange",
-  "packages/canvas/src/slide-canvas.ts: CanvasChangeKind",
-  "packages/canvas/src/slide-canvas.ts: CanvasGesture",
-  "packages/canvas/src/slide-canvas.ts: CanvasImagesApi",
-  "packages/canvas/src/slide-canvas.ts: CanvasMode",
-  "packages/canvas/src/slide-canvas.ts: CanvasOutputApi",
-  "packages/canvas/src/slide-canvas.ts: CanvasTableApi",
-  "packages/canvas/src/slide-canvas.ts: CanvasTextApi",
-  "packages/canvas/src/slide-canvas.ts: CanvasViewApi",
-  "packages/extension-vega-lite/src/layout.ts: FitPlacement",
-];
-
 const workspaces: string[] = [];
 afterEach(() => {
   for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -114,5 +100,5 @@ it("reports the exports that only their own module uses, through entries, re-exp
 });
 
 it("leaves no unused export in package source files", () => {
-  expect(unusedExports(root), "Drop the export keyword, or the declaration that nothing uses").toEqual(PENDING);
+  expect(unusedExports(root), "Drop the export keyword, or the declaration that nothing uses").toEqual([]);
 });

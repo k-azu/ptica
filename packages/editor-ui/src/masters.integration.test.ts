@@ -540,3 +540,15 @@ it("親マスターの階層指定で選んだ階層だけを書式変更し、�
   ui.canvas.editor.undo();
   expect(ui.canvas.editor.deck).toEqual(beforeRemoval);
 });
+
+it("shows that the document changed when a layout is chosen from a list opened before the change", () => {
+  const root = setup();
+  openLayouts(root);
+  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
+  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "外部更新" } }] });
+  const before = ui.canvas.editor.deck;
+  choose(picker, "適用: 標準 / タイトル");
+  expect(picker.querySelector('[role="status"]')!.textContent).toBe("文書が更新されました。レイアウトの一覧を開き直してください。");
+  expect(picker.open).toBe(true);
+  expect(ui.canvas.editor.deck).toBe(before);
+});

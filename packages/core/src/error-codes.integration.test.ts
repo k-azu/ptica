@@ -20,6 +20,10 @@ import { expect, it } from "vitest";
 
 const coded = (code: string) => expect.objectContaining({ name: "OperationError", code });
 
+it("throws the OperationError class that drawingml defines, so that every package throws one class", async () => {
+  expect(OperationError).toBe((await import("@ptica/drawingml")).OperationError);
+});
+
 it("names the code of a document that migrateDeck cannot read", () => {
   expect(() => migrateDeck({ ...createEmptyDeck(), schemaVersion: 999 })).toThrow(coded("unsupported-schema-version"));
   expect(() => migrateDeck({ ...createEmptyDeck(), schemaVersion: "9" })).toThrow(coded("unsupported-schema-version"));

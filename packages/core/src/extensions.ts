@@ -431,9 +431,12 @@ export class ExtensionRegistry {
       try {
         data = definition.migrate(freezeSnapshot(copyJson(element.data)), element.dataVersion);
       } catch (error) {
-        if (error instanceof OperationError) throw error;
+        // Name the element, which a host cannot find out otherwise, and keep the code of a coded error.
         const message = error instanceof Error ? error.message : String(error);
-        throw new OperationError("extension-migration", `Cannot migrate the data of ${element.id} (${element.extension}): ${message}`);
+        throw new OperationError(
+          error instanceof OperationError ? error.code : "extension-migration",
+          `Cannot migrate the data of ${element.id} (${element.extension}): ${message}`,
+        );
       }
       if (metadataErrors({ type: "custom", data }).length || !checkValue(definition.schema, data))
         throw new OperationError("extension-migration", `Invalid migrated extension data: ${element.id}`);

@@ -1,8 +1,12 @@
+import { EMU_PER_PX } from "@ptica/drawingml";
 import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, ShapeElement, TextBody } from "./drawing-view.ts";
 import { localRectFrame } from "./geometry.ts";
 import { shapeTextRect } from "./preset-geometry.ts";
+
+/** Measured text that exceeds its frame by at most 1 px still fits. */
+export const FIT_TOLERANCE = EMU_PER_PX;
 
 export interface TextExtent {
   width: number;

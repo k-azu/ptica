@@ -1,18 +1,25 @@
 export type {
   CanvasCellRange,
+  CanvasChange,
+  CanvasDrawingContext,
   CanvasGesture,
   CanvasImagesApi,
   CanvasMode,
   CanvasOutputApi,
+  CanvasState,
   CanvasTableApi,
   CanvasTextApi,
   CanvasViewApi,
+  CanvasViewportInsets,
   ShapeAdjustments,
   ShapeHandle,
+  SlideCanvasOptions,
+  ViewGuides,
 } from "./canvas-api.ts";
 export type { CanvasClipboardApi } from "./canvas-clipboard.ts";
 export type { CanvasFindApi } from "./canvas-find.ts";
 export type { PrintOptions } from "./canvas-output.ts";
+export type { CanvasProposal } from "./canvas-state.ts";
 export { CanvasZoom } from "./canvas-zoom.ts";
 export type { ClipboardContent } from "./clipboard.ts";
 export { ContextMenu, type MenuItem } from "./context-menu.ts";
@@ -21,13 +28,4 @@ export { createDocumentEditor, type DocumentEditorOptions } from "./document-edi
 export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
-export {
-  type CanvasChange,
-  type CanvasDrawingContext,
-  type CanvasProposal,
-  type CanvasState,
-  type CanvasViewportInsets,
-  SlideCanvas,
-  type SlideCanvasOptions,
-  type ViewGuides,
-} from "./slide-canvas.ts";
+export { SlideCanvas } from "./slide-canvas.ts";

@@ -1,8 +1,8 @@
 import type { Deck, GroupElement, Operation, ShapeElement } from "@ptica/core/app-api";
 import { createParagraph, createTextRun, locateElement, OperationError, shapeTextRect } from "@ptica/core/app-api";
+import { smartArtCompositeFrames } from "@ptica/drawingml/diagram";
 import { Value } from "typebox/value";
 import { bindSmartArt, readSmartArt, type SmartArt } from "./binding.ts";
-import { smartArtCompositeFrames } from "./smartart-layout.ts";
 
 function diagram(deck: Deck, id: string): GroupElement & { smartArt: SmartArt } {
   const element = locateElement(deck, id)?.element;

@@ -9,6 +9,7 @@ import {
   type MasterLayout,
   masterPlaceholder,
   type Operation,
+  OperationError,
   type SlideMaster,
   sameJson,
   setDefaultMasterLayout,
@@ -179,13 +180,13 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   const transact = (operations: Operation[]) => {
     if (!operations.length) return;
     const result = draft.transact({ operations });
-    if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
+    if (!result.ok) throw new OperationError(result.errors[0]!.code, result.errors.map((e) => e.message).join(" / "));
   };
   const flush = () => {
     if (!child || !baseline) return;
     child.canvas.exitMode("text");
     const edited = child.canvas.editor.deck;
-    if (edited.slides.length !== 1) throw new Error("原本は1ページで編集してください。");
+    if (edited.slides.length !== 1) throw new OperationError("invalid-slide-count", "原本は1ページで編集してください。");
     if (sameJson(edited, baseline)) return;
     const source = selected();
     const slide = edited.slides[0]!;
@@ -487,7 +488,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
           },
         ],
       });
-      if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
+      if (!result.ok) status.textContent = result.errors.map((e) => e.message).join(" / ");
     }),
   );
   const themeButton = button("配色・フォント", () => {
@@ -501,8 +502,10 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   finish.append(
     button("変更を保存して終了", () => {
       flush();
-      if (options.current().deck !== initial.deck || options.current().version !== initial.version)
-        throw new Error("編集中に文書が更新されました。変更を破棄して開き直してください。");
+      if (options.current().deck !== initial.deck || options.current().version !== initial.version) {
+        status.textContent = "編集中に文書が更新されました。変更を破棄して開き直してください。";
+        return;
+      }
       // 書式見本を準備しただけの原本は保存しない。変更した親の配下だけ参照関係を確定する。
       const touched = new Set<string>();
       for (const master of draft.deck.masters ?? [])
@@ -545,7 +548,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         options.apply(operations, Object.fromEntries(assets.filter((a) => images[a.id]).map((a) => [a.id, images[a.id]!])))
       )
         dialog.close();
-      else throw new Error("マスターを保存できませんでした。");
+      else status.textContent = "マスターを保存できませんでした。";
     }),
     button("変更を破棄して終了", () => dialog.close()),
   );
@@ -583,12 +586,13 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
   hint.textContent = inserting
     ? "追加するレイアウトを選択してください。今回の選択で追加時の既定は変わりません。"
     : `選択した${ids.length}枚のレイアウトを変更します。入力済みの本文は保持します。`;
-  const choose = (layoutId: string) => {
+  /** Applies or inserts the layout, or returns why it cannot. */
+  const choose = (layoutId: string): string | undefined => {
     if (options.current().deck !== current.deck || options.current().version !== current.version)
-      throw new Error("文書が更新されました。レイアウトの一覧を開き直してください。");
+      return "文書が更新されました。レイアウトの一覧を開き直してください。";
     if (inserting) {
-      if (options.insert?.(layoutId, insertionIndex)) dialog.close();
-      else throw new Error("スライドを追加できませんでした");
+      if (!options.insert?.(layoutId, insertionIndex)) return "スライドを追加できませんでした";
+      dialog.close();
       return;
     }
     const draft = createSdkEditor(options.sdk, current.deck),
@@ -596,11 +600,11 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     for (const id of ids) {
       const next = applyMasterLayout(draft.deck, id, layoutId),
         result = draft.transact({ operations: next });
-      if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
+      if (!result.ok) return result.errors.map((e) => e.message).join(" / ");
       operations.push(...next);
     }
-    if (options.apply(operations)) dialog.close();
-    else throw new Error("レイアウトを変更できませんでした");
+    if (!options.apply(operations)) return "レイアウトを変更できませんでした";
+    dialog.close();
   };
   dialog.append(heading, hint);
   for (const master of current.deck.masters ?? []) {
@@ -610,9 +614,9 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     gallery.className = "pg-template-gallery";
     for (const layout of current.deck.masterLayouts ?? [])
       if (layout.masterId === master.id) {
-        const item = button(layout.name + (layout.id === current.deck.defaultMasterLayoutId ? "（追加時の既定）" : ""), () =>
-          choose(layout.id),
-        );
+        const item = button(layout.name + (layout.id === current.deck.defaultMasterLayoutId ? "（追加時の既定）" : ""), () => {
+          status.textContent = choose(layout.id) ?? "";
+        });
         item.setAttribute("aria-label", `${inserting ? "追加" : "適用"}: ${master.name} / ${layout.name}`);
         if (!inserting)
           item.setAttribute(

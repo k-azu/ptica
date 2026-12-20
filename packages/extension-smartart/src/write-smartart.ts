@@ -1,4 +1,4 @@
-import type { GroupElement, ShapeElement } from "@ptica/core/app-api";
+import { type GroupElement, OperationError, type ShapeElement } from "@ptica/core/app-api";
 import type { SmartArtXml } from "@ptica/drawingml/diagram";
 import type { PptxGraphicPart, PptxPartContext } from "@ptica/ooxml";
 import {
@@ -46,7 +46,7 @@ function createSmartArtSerializer(roots: readonly SmartArtXml[]) {
   };
   for (const root of roots) visit(root);
   const name = (uri: string, local: string) => {
-    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) throw new Error("Invalid SmartArt XML name.");
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) throw new OperationError("invalid-smartart", "Invalid SmartArt XML name.");
     return uri ? `${namespaces.get(uri)}:${local}` : local;
   };
   const formatAttributes = (attributes: Record<string, string | undefined>): string =>
@@ -93,18 +93,18 @@ export function smartArtParts(
   ctx: Pick<PptxPartContext, "shape" | "text">,
 ): { data: (drawingRelId: string) => string; drawing: string } {
   const art = readSmartArt(group);
-  if (!art) throw new Error("SmartArt data not found.");
+  if (!art) throw new OperationError("not-smartart", "SmartArt data not found.");
   const variant = art.layout.variants.find((v) => v.count === art.nodes.length);
-  if (!variant) throw new Error("No layout for this number of SmartArt items.");
+  if (!variant) throw new OperationError("unsupported-smartart-layout", "No layout for this number of SmartArt items.");
   const source = art.source.data;
   const sourcePoints = elements(child(source, "ptLst"));
   const sourceConnections = elements(child(source, "cxnLst"));
   const root = sourcePoints.find((p) => p.attributes.modelId === art.rootModelId);
   const sourceRootPres = sourcePoints.find((p) => child(p, "prSet")?.attributes.presAssocID === art.rootModelId);
-  if (!root || !sourceRootPres?.attributes.modelId) throw new Error("SmartArt root data point not found.");
+  if (!root || !sourceRootPres?.attributes.modelId) throw new OperationError("invalid-smartart", "SmartArt root data point not found.");
   const rootPresId = sourceRootPres.attributes.modelId;
   const template = sourcePoints.find((p) => !p.attributes.type || p.attributes.type === "node");
-  if (!template) throw new Error("SmartArt data point template not found.");
+  if (!template) throw new OperationError("invalid-smartart", "SmartArt data point template not found.");
   const restNodes = elements(source).filter((n) => !["ptLst", "cxnLst"].includes(n.name));
   const serializer = createSmartArtSerializer([source, ...restNodes]);
   const pointXml = [serializer.write(root), serializer.write(sourceRootPres)],
@@ -146,11 +146,12 @@ export function smartArtParts(
   for (const [i, node] of art.nodes.entries()) {
     const shape = group.children.find((el) => el.id === node.shapeId) as ShapeElement;
     const text = group.children.find((el) => el.id === node.textId) as ShapeElement;
-    if (shape?.type !== "shape" || text?.type !== "shape" || !text.text) throw new Error("SmartArt shape or text not found.");
+    if (shape?.type !== "shape" || text?.type !== "shape" || !text.text)
+      throw new OperationError("invalid-smartart", "SmartArt shape or text not found.");
     const relative = { ...shape, frame: { ...shape.frame, x: shape.frame.x - group.frame.x, y: shape.frame.y - group.frame.y } };
     const xml = ctx.shape(relative);
     const properties = /<p:spPr>([\s\S]*?)<\/p:spPr>/.exec(xml)?.[1];
-    if (properties === undefined) throw new Error("Cannot export SmartArt shape formatting.");
+    if (properties === undefined) throw new OperationError("invalid-smartart", "Cannot export SmartArt shape formatting.");
     const body = ctx.text(text);
     const textXml = body.replace(/^<p:txBody>/, "<dgm:t>").replace(/<\/p:txBody>$/, "</dgm:t>");
     const point = sourcePoints.find((p) => p.attributes.modelId === node.modelId) ?? template;
@@ -238,7 +239,7 @@ export const groupWriter: PptxDiagramGroupWriter = {
   dataVersion: 1,
   write(group, context) {
     const art = readSmartArt(group);
-    if (!art) throw new Error("SmartArt data not found.");
+    if (!art) throw new OperationError("not-smartart", "SmartArt data not found.");
     const part = (nameHint: string, contentType: string, data: PptxGraphicPart["data"]): PptxGraphicPart => ({
       directory: "diagrams",
       nameHint,

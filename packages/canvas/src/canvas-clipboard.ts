@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core/app-api";
 import {
   clearTableCells,
   createFrame,
@@ -195,7 +196,9 @@ export class CanvasClipboard {
     if (this._h.options.writeClipboard) return this._h.options.writeClipboard(content);
     const win = this._h.doc.defaultView;
     if (!win?.navigator.clipboard?.write || !win.ClipboardItem)
-      return Promise.reject(new Error("The clipboard cannot be written here. Give the canvas a writeClipboard option."));
+      return Promise.reject(
+        new OperationError("unsupported-environment", "The clipboard cannot be written here. Give the canvas a writeClipboard option."),
+      );
     return win.navigator.clipboard.write([new win.ClipboardItem(content)]);
   }
   private _writeCopiedText(content: { text: string; html: string }): void {
@@ -221,7 +224,7 @@ export class CanvasClipboard {
       width: 1280,
       resolveAssetUrl: (asset: ImageAsset) => {
         const bytes = images[asset.id];
-        if (!bytes) throw new Error(`The image store has no bytes for the asset: ${asset.id}`);
+        if (!bytes) throw new OperationError("missing-media", `The image store has no bytes for the asset: ${asset.id}`);
         let binary = "";
         for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
         return `data:${asset.mimeType};base64,${btoa(binary)}`;

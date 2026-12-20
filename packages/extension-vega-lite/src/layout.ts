@@ -1,10 +1,11 @@
+import { OperationError } from "@ptica/core/app-api";
 import type { CustomRenderContext } from "@ptica/renderer";
 
 type FontTheme = Pick<NonNullable<CustomRenderContext["theme"]>, "fonts">;
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 /** 枠内へ図を置く位置と拡大率。単位は枠と図の寸法と同じ。 */
-export interface FitPlacement {
+interface FitPlacement {
   scale: number;
   x: number;
   y: number;
@@ -15,7 +16,8 @@ export interface FitPlacement {
  * 余る方向の余白は両側へ均等に分ける。
  */
 export function fitPlacement(frameWidth: number, frameHeight: number, width: number, height: number): FitPlacement {
-  if (!(frameWidth > 0 && frameHeight > 0 && width > 0 && height > 0)) throw new Error("Cannot measure chart dimensions.");
+  if (!(frameWidth > 0 && frameHeight > 0 && width > 0 && height > 0))
+    throw new OperationError("render-failed", "Cannot measure chart dimensions.");
   const scale = Math.min(frameWidth / width, frameHeight / height);
   return { scale, x: (frameWidth - width * scale) / 2, y: (frameHeight - height * scale) / 2 };
 }
@@ -26,7 +28,7 @@ export function svgSize(svg: string): { width: number; height: number } {
   const read = (name: string) => Number(new RegExp(`\\s${name}="([\\d.]+)"`).exec(tag)?.[1]);
   const width = read("width"),
     height = read("height");
-  if (!(width > 0 && height > 0)) throw new Error("Cannot measure chart dimensions.");
+  if (!(width > 0 && height > 0)) throw new OperationError("render-failed", "Cannot measure chart dimensions.");
   return { width, height };
 }
 

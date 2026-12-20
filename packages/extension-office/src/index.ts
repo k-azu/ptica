@@ -1,4 +1,4 @@
-import { defineCommand, ExtensionRegistry, locateElement, setTableCellProps } from "@ptica/core/app-api";
+import { defineCommand, ExtensionRegistry, locateElement, OperationError, setTableCellProps } from "@ptica/core/app-api";
 import { chartExtension } from "@ptica/extension-chart";
 import { smartArtExtension } from "@ptica/extension-smartart";
 import type { SlideExtension } from "@ptica/sdk";
@@ -26,7 +26,8 @@ const officeModel = ExtensionRegistry.combine(
         schema: geometryInput,
         execute(deck, { elementId, shape }) {
           const el = locateElement(deck, elementId)?.element;
-          if (el?.type !== "shape" && el?.type !== "image") throw new Error("Specify a shape or image.");
+          if (el?.type !== "shape" && el?.type !== "image")
+            throw new OperationError(el ? "invalid-target" : "not-found", "Specify a shape or image.");
           return [{ type: "setElementProps", elementId, props: geometryProperties(el, shape) }];
         },
       }),

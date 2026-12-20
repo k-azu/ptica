@@ -5,13 +5,14 @@ const workerSource = `onmessage = async ({ data: bitmap }) => {
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Cannot create a canvas for PNG export.");
-    context.drawImage(bitmap, 0, 0);
-    const blob = await canvas.convertToBlob({ type: "image/png" });
-    const buffer = await blob.arrayBuffer();
-    postMessage(buffer, [buffer]);
-  } catch (error) {
-    postMessage({ error: String(error) });
+    if (context) {
+      context.drawImage(bitmap, 0, 0);
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      const buffer = await blob.arrayBuffer();
+      postMessage(buffer, [buffer]);
+    } else postMessage(null);
+  } catch {
+    postMessage(null);
   } finally {
     bitmap.close();
   }
@@ -29,23 +30,21 @@ export async function encodePng(canvas: HTMLCanvasElement): Promise<Uint8Array> 
       url = win.URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
       worker = new win.Worker(url);
       const activeWorker = worker;
-      // CSPなどによる起動エラーを、画素の準備中も取りこぼさない。
-      const output = new Promise<ArrayBuffer>((resolve, reject) => {
-        timeout = win.setTimeout(() => reject(new Error("The PNG export worker did not respond.")), 5000);
-        activeWorker.onmessage = (event: MessageEvent<ArrayBuffer | { error: string }>) => {
-          if ("error" in event.data) reject(new Error(event.data.error));
-          else resolve(event.data);
-        };
+      // Listen before the pixels are ready, so that a start failure, such as one that a CSP causes, is not missed. Each
+      // failure resolves undefined and falls back to canvas.toBlob.
+      const output = new Promise<ArrayBuffer | undefined>((resolve) => {
+        timeout = win.setTimeout(() => resolve(undefined), 5000);
+        activeWorker.onmessage = (event: MessageEvent<ArrayBuffer | null>) => resolve(event.data ?? undefined);
         activeWorker.onerror = (event) => {
           event.preventDefault();
-          reject(new Error("Cannot start the PNG export worker."));
+          resolve(undefined);
         };
-        activeWorker.onmessageerror = () => reject(new Error("Cannot read the PNG export worker response."));
+        activeWorker.onmessageerror = () => resolve(undefined);
       });
-      void output.catch(() => {});
       bitmap = await win.createImageBitmap(canvas);
       activeWorker.postMessage(bitmap, [bitmap]);
-      return new Uint8Array(await output);
+      const buffer = await output;
+      if (buffer) return new Uint8Array(buffer);
     } catch {
       // Worker非対応やCSPによる禁止でも、従来のホストで画像出力を続けられる。
     } finally {

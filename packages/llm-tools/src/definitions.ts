@@ -5,7 +5,7 @@ import type { ExtensionRegistry } from "@ptica/core/app-api";
 // 他の API では input_schema を parameters などに読み替えて使う。
 // 図形のグループは入れ子になれる（再帰的なスキーマ）ので、strict モードの tool には使えない。
 // 入力は createDeckTools の実行時に検証し、誤りは LLM が直せる形で返す。
-import { HeaderFooter, Id, jsonSchemaOf, Theme } from "@ptica/core/app-api";
+import { HeaderFooter, Id, jsonSchemaOf, OperationError, Theme } from "@ptica/core/app-api";
 import { Operation } from "@ptica/core/operations";
 import { ConnectorRouting, LineEnd, MasterLayout, ShapeElement, SlideMaster } from "@ptica/core/schema";
 import { type Static, type TSchema, Type } from "typebox";
@@ -673,10 +673,11 @@ const INLINE_TYPES = [
 ];
 const editSchema = (type: string) => {
   const schema = (COMMANDS as Record<string, TSchema>)[type] ?? Operation.anyOf.find((s) => s.properties.type.const === type);
-  if (!schema) throw new Error(`Unknown advertised operation: ${type}`);
+  if (!schema) throw new OperationError("unknown-command", `Unknown advertised operation: ${type}`);
   const { $schema: _, ...rest } = jsonSchemaOf(schema) as Record<string, unknown>;
   // 共有定義への参照は広告の中で解決できないので、参照を含む操作は載せない。
-  if (JSON.stringify(rest).includes("$ref")) throw new Error(`Advertised operations must have self-contained schemas: ${type}`);
+  if (JSON.stringify(rest).includes("$ref"))
+    throw new OperationError("invalid-schema", `Advertised operations must have self-contained schemas: ${type}`);
   return rest;
 };
 let advertised: Record<string, unknown> | undefined;

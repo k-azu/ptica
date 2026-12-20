@@ -1,4 +1,5 @@
 import type { ChartData } from "./chart-schema.ts";
+import { OperationError } from "./errors.ts";
 import type { Color } from "./schema.ts";
 
 export * from "./chart-schema.ts";
@@ -244,15 +245,19 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
     .split("\n")
     .map((row) => row.split("\t"));
   if (rows.length < 2 || rows[0]!.length < 2 || rows.some((row) => row.length !== rows[0]!.length))
-    throw new SyntaxError("Use tab-separated rows. Put series names in the header, then a category and one number per series in each row.");
+    throw new OperationError(
+      "invalid-chart-data",
+      "Use tab-separated rows. Put series names in the header, then a category and one number per series in each row.",
+    );
   const names = rows.shift()!;
   // 系列ごとにXが異なる散布図は、先頭の印で通常の表と区別してX・Yの組を読む。
   if ((kind === "scatter" && names[0] === "項目(XY)") || (kind === "bubble" && names[0] === "項目(XYZ)")) {
     const columns = kind === "bubble" ? 3 : 2;
-    if ((names.length - 1) % columns !== 0) throw new SyntaxError("Provide X and Y columns for each series and a size column for bubbles.");
+    if ((names.length - 1) % columns !== 0)
+      throw new OperationError("invalid-chart-data", "Provide X and Y columns for each series and a size column for bubbles.");
     const numberAt = (row: string[], index: number) => {
       const raw = row[index]!;
-      if (!raw.trim() || !Number.isFinite(Number(raw))) throw new SyntaxError("Supply a number in each cell.");
+      if (!raw.trim() || !Number.isFinite(Number(raw))) throw new OperationError("invalid-chart-data", "Supply a number in each cell.");
       return Number(raw);
     };
     const commonX = rows.map((row) => numberAt(row, 1));
@@ -280,7 +285,7 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
     values: rows.map((row) => {
       const raw = row[index + 1]!;
       const n = Number(raw);
-      if (!raw.trim() || !Number.isFinite(n)) throw new SyntaxError("Supply a number in each cell.");
+      if (!raw.trim() || !Number.isFinite(n)) throw new OperationError("invalid-chart-data", "Supply a number in each cell.");
       return n;
     }),
     color: chartAutoColor(index),

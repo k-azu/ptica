@@ -7,7 +7,7 @@ import type { Deck, TableElement, TextBody } from "./drawing-view.ts";
 import { inspectSlide, type SlideIssue } from "./quality.ts";
 import type { FlowLayout } from "./schema.ts";
 import { tableCellFrame } from "./table.ts";
-import { autoFitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
+import { autoFitTextBox, FIT_TOLERANCE, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 import { setParagraphStyle } from "./text-format.ts";
 
 /**
@@ -130,7 +130,7 @@ function inspectElements(deck: Deck, slideId: string, ids: ReadonlySet<string> |
     for (const cell of el.cells) {
       const frame = tableCellFrame(el, cell);
       const required = heights[cell.id] ?? 0;
-      if (required > frame.cy + 9525 / 2)
+      if (required > frame.cy + FIT_TOLERANCE / 2)
         cells.push({
           code: "text-overflow",
           elementId: el.id,

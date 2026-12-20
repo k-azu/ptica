@@ -1,3 +1,4 @@
+import { OperationError } from "@ptica/core/app-api";
 import type { ImportCode, PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXmlNode } from "@ptica/ooxml";
 import { child, expandedName, nodes, xmlNamespaces as ns } from "@ptica/ooxml/adapter";
 import { CHART_CONTENT_TYPE, CHART_NS, chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
@@ -18,7 +19,7 @@ function sourceBook(data: BarChartData): Uint8Array | undefined {
   const source = data.source;
   if (!source) return undefined;
   const errors = barChartErrors(data);
-  if (errors.length) throw new Error(errors.join(" "));
+  if (errors.length) throw new OperationError("extension-data", errors.join(" "));
   const changes = new Map<string, number>();
   for (const [i, p] of data.points.entries()) if (p.value !== source.points[i]!.value) changes.set(`B${i + 2}`, p.value);
   return updateChartWorkbook(strToU8(atob(source.workbook), true), "Sheet1", changes);

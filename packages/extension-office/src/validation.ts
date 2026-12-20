@@ -1,4 +1,4 @@
-import type { DrawingCapabilities } from "@ptica/core/app-api";
+import type { Diagnostic, DrawingCapabilities } from "@ptica/core/app-api";
 import * as Core from "@ptica/core/schema";
 import { commonSchemaNames, createSchemaWriter, type ModelValidation, makeCheckSchemas } from "@ptica/core/validation";
 import { geometryGuideValues, geometryOutline, isLineGeometry } from "@ptica/drawingml/geometry";
@@ -15,37 +15,35 @@ export const validation: ModelValidation = {
   deck: S.Deck,
   slide: S.Slide,
   checkShape(el, path) {
-    if (el.customGeometry) {
-      try {
-        if (
-          el.textBox ||
-          isLineGeometry(el.geometry) ||
-          el.customGeometry.paths.reduce((sum, path) => sum + path.commands.length, 0) > 16384
-        )
-          throw new Error("Invalid freeform type or path count.");
-        geometryOutline(el.customGeometry, el.frame.cx, el.frame.cy, el.adjustments);
-        const value = geometryGuideValues(el.customGeometry, el.frame.cx, el.frame.cy, el.adjustments);
-        for (const handle of el.customGeometry.handles) {
-          handle.position.forEach(value);
-          for (const control of handle.controls) {
-            value(control.name);
-            value(control.min);
-            value(control.max);
-            if ((handle.kind === "xy") !== (control.axis === "x" || control.axis === "y"))
-              throw new Error("Invalid freeform adjustment axis.");
-          }
+    const geometry = el.customGeometry;
+    if (!geometry) return [];
+    const invalid = (reason: string): Diagnostic[] => [
+      {
+        severity: "error",
+        code: "invalid-custom-geometry",
+        message: `Cannot evaluate the freeform: ${reason}`,
+        path: [...path, "customGeometry"],
+      },
+    ];
+    if (el.textBox || isLineGeometry(el.geometry) || geometry.paths.reduce((sum, path) => sum + path.commands.length, 0) > 16384)
+      return invalid("Invalid freeform type or path count.");
+    // Evaluating the geometry throws on a formula or guide that it cannot evaluate.
+    try {
+      geometryOutline(geometry, el.frame.cx, el.frame.cy, el.adjustments);
+      const value = geometryGuideValues(geometry, el.frame.cx, el.frame.cy, el.adjustments);
+      for (const handle of geometry.handles) {
+        handle.position.forEach(value);
+        for (const control of handle.controls) {
+          value(control.name);
+          value(control.min);
+          value(control.max);
+          if ((handle.kind === "xy") !== (control.axis === "x" || control.axis === "y"))
+            return invalid("Invalid freeform adjustment axis.");
         }
-        for (const connection of el.customGeometry.connections) value(connection[2]);
-      } catch (error) {
-        return [
-          {
-            severity: "error",
-            code: "invalid-custom-geometry",
-            message: `Cannot evaluate the freeform: ${(error as Error).message}`,
-            path: [...path, "customGeometry"],
-          },
-        ];
       }
+      for (const connection of geometry.connections) value(connection[2]);
+    } catch (error) {
+      return invalid((error as Error).message);
     }
     return [];
   },

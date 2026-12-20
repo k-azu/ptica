@@ -11,7 +11,7 @@ import {
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
-import { createDeckTools, DECK_TOOL_ERRORS, toolDefinitions } from "./index.ts";
+import { createDeckTools, createHostDeckTools, createProposalSession, DECK_TOOL_ERRORS, toolDefinitions } from "./index.ts";
 
 function setup() {
   const deck = createEmptyDeck();
@@ -170,4 +170,31 @@ it("answers input that is not an object and tool names that every object has wit
   for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"])
     expect(errorOf(tools.execute(name, {})).code).toBe("unknown-tool");
   expect(Object.prototype).not.toHaveProperty("polluted");
+});
+
+it("names the code of a proposal session used before it has an editor", () => {
+  const session = createProposalSession();
+  expect(() => session.tools).toThrow(expect.objectContaining({ name: "OperationError", code: "not-ready" }));
+  expect(() => session.reject("p1")).toThrow(expect.objectContaining({ name: "OperationError", code: "not-ready" }));
+});
+
+it("names the code of a decision that a host's accept in progress refuses", () => {
+  // A host reaches these errors through the tools, which throw a DeckToolError with the code in its body.
+  const refused = (code: string) => expect.objectContaining({ name: "DeckToolError", body: expect.objectContaining({ code }) });
+  const { editor } = setup();
+  const host = createHostDeckTools(editor);
+  const proposed = host.tools.execute("propose_edits", {
+    baseVersion: editor.version,
+    label: "test",
+    edits: [{ type: "setPlainText", elementId: "title", text: "x" }],
+  });
+  const id = toolValue<{ proposalId: string }>(proposed).proposalId;
+  const acceptance = host.beginAccept(id);
+  expect(() => host.beginAccept(id)).toThrow(refused("proposal-busy"));
+  expect(() => host.tools.reject(id)).toThrow(refused("proposal-busy"));
+  acceptance.release();
+  // A commit after the release is a mistake of the host, not a refusal for the AI.
+  expect(() => acceptance.commit(host.tools.proposal(id))).toThrow(
+    expect.objectContaining({ name: "OperationError", code: "accept-ended" }),
+  );
 });

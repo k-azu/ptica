@@ -1,7 +1,8 @@
+import { EMU_PER_CM } from "@ptica/core/app-api";
+
 const SIZE = 20;
-const EMU_PER_CM = 360000;
 /** 字下げのドラッグの刻み（0.1cm）。 */
-const INDENT_STEP = 36000;
+const INDENT_STEP = EMU_PER_CM / 10;
 
 interface RulerView {
   /** スライドの左上の、ルーラーの層から見た位置（px）。 */

@@ -30,3 +30,19 @@ it("escapes closing </style> sequences in collected print CSS", async () => {
     document.body.style.removeProperty("font-family");
   }
 });
+
+it("copies every computed value when a host style sheet has a rule that it cannot copy as written", async () => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s1")];
+  const style = document.createElement("style");
+  document.head.append(style);
+  try {
+    expect(await createPrintDocument(deck, { document })).not.toContain("data-cx-export");
+    for (const css of ["@keyframes host-animation{from{opacity:0}to{opacity:1}}", ".cx-slide{all:revert}"]) {
+      style.textContent = css;
+      expect(await createPrintDocument(deck, { document })).toContain("data-cx-export");
+    }
+  } finally {
+    style.remove();
+  }
+});

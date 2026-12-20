@@ -6,6 +6,7 @@ import {
   ExtensionRegistry,
   type FontCheckOptions,
   type ImageAsset,
+  OperationError,
   type SlideElement,
   validateDeck,
 } from "@ptica/core/app-api";
@@ -246,8 +247,8 @@ function writeLocated(
     let name = media.get(assetId);
     if (!name) {
       const asset = assets.get(assetId);
-      if (!asset) throw new Error(`The image asset for PPTX export is missing: ${assetId}`);
-      if (!options.resolveAsset) throw new Error("Exporting images requires resolveAsset.");
+      if (!asset) throw new OperationError("not-found", `The image asset for PPTX export is missing: ${assetId}`);
+      if (!options.resolveAsset) throw new OperationError("missing-option", "Exporting images requires resolveAsset.");
       name = `image${media.size + 1}.${MEDIA_EXT[asset.mimeType]}`;
       pkg.addBinaryPart(`ppt/media/${name}`, options.resolveAsset(asset));
       media.set(assetId, name);

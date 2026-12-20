@@ -1,4 +1,5 @@
 import type { SmartArtCompositeLayout } from "./diagram-schema.ts";
+import { OperationError } from "./errors.ts";
 import type { Frame } from "./frame.ts";
 
 export { SmartArtCompositeLayout, SmartArtXml } from "./diagram-schema.ts";
@@ -7,7 +8,8 @@ export { createVennDefinition, VENN_LAYOUT_ID } from "./venn.ts";
 /** compositeの親矩形をaspectで収め、宣言された制約から各表示ノードの矩形を解く。 */
 export function smartArtCompositeFrames(layout: SmartArtCompositeLayout, count: number, frame: Frame): Map<string, Frame> {
   const variant = layout.variants.find((v) => v.count === count);
-  if (!variant || count > layout.maxChildren) throw new RangeError("No SmartArt layout definition for this item count.");
+  if (!variant || count > layout.maxChildren)
+    throw new OperationError("unsupported-smartart-layout", "No SmartArt layout definition for this item count.");
   const width = Math.min(frame.cx, frame.cy * variant.aspect);
   const height = width / variant.aspect;
   const originX = frame.x + (frame.cx - width) / 2;
@@ -15,18 +17,19 @@ export function smartArtCompositeFrames(layout: SmartArtCompositeLayout, count: 
   const values = new Map<string, Partial<Record<"l" | "t" | "r" | "b" | "ctrX" | "ctrY" | "w" | "h", number>>>();
   for (const constraint of variant.constraints) {
     const current = values.get(constraint.target) ?? {};
-    if (current[constraint.type] !== undefined) throw new RangeError("Multiple SmartArt constraints target the same position.");
+    if (current[constraint.type] !== undefined)
+      throw new OperationError("unsupported-smartart-layout", "Multiple SmartArt constraints target the same position.");
     current[constraint.type] = constraint.value ?? constraint.factor * (constraint.reference === "w" ? width : height);
     values.set(constraint.target, current);
   }
   const result = new Map<string, Frame>();
   for (const [target, v] of values) {
     if (v.w === undefined || v.h === undefined || v.w < 0 || v.h < 0)
-      throw new RangeError("Cannot resolve SmartArt width and height constraints.");
+      throw new OperationError("unsupported-smartart-layout", "Cannot resolve SmartArt width and height constraints.");
     const x = v.l ?? (v.ctrX !== undefined ? v.ctrX - v.w / 2 : v.r !== undefined ? v.r - v.w : undefined);
     const y = v.t ?? (v.ctrY !== undefined ? v.ctrY - v.h / 2 : v.b !== undefined ? v.b - v.h : undefined);
     if (x === undefined || y === undefined || ![x, y, v.w, v.h].every(Number.isFinite))
-      throw new RangeError("Cannot resolve SmartArt position constraints.");
+      throw new OperationError("unsupported-smartart-layout", "Cannot resolve SmartArt position constraints.");
     result.set(target, {
       ...frame,
       x: Math.round(originX + x),
@@ -71,7 +74,7 @@ export function validCompositeLayout(layout: SmartArtCompositeLayout, count: num
       counts.add(variant.count);
     }
   } catch (error) {
-    if (error instanceof RangeError) return false;
+    if (error instanceof OperationError && error.code === "unsupported-smartart-layout") return false;
     throw error;
   }
   return true;

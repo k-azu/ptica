@@ -1,9 +1,17 @@
 import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
 import { defineCustomElement, type ExtensionOptions } from "@ptica/core/app-api";
-import { ChartData, chartDataErrors, chartFromTsv as parseTsv } from "@ptica/drawingml/chart";
+import { ChartData, chartDataErrors } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
-export { ChartAxis, ChartData, ChartDataLabels, changeChartKind, chartAutoColor, chartToTsv } from "@ptica/drawingml/chart";
+export {
+  ChartAxis,
+  ChartData,
+  ChartDataLabels,
+  changeChartKind,
+  chartAutoColor,
+  chartFromTsv,
+  chartToTsv,
+} from "@ptica/drawingml/chart";
 
 export const CHART_ID = "ptica.chart";
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
@@ -61,13 +69,4 @@ export function addChart(
 ): Operation[] {
   if (!deck.slides.some((s) => s.id === slideId)) throw new OperationError("not-found", "Target slide for the chart not found.");
   return [{ type: "insertElement", slideId, parentId: null, index: Number.MAX_SAFE_INTEGER, element: createChart(id, frame, chart) }];
-}
-/** 既存の編集APIが扱うエラーコードを保持する。 */
-export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""): ChartData {
-  try {
-    return parseTsv(text, kind, title);
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new OperationError("invalid-chart-data", error.message);
-    throw error;
-  }
 }

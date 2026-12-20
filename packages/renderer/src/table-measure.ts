@@ -1,4 +1,4 @@
-import { type Deck, isSnapshot, type TableElement } from "@ptica/core/app-api";
+import { type Deck, isSnapshot, OperationError, type TableElement } from "@ptica/core/app-api";
 import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
 import { fontCaches } from "./font-caches.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
@@ -15,7 +15,7 @@ export function measureTableCellHeights(
   const doc = options.document ?? document;
   const batchSize = options.batchSize ?? 128;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10000)
-    throw new Error("The measurement batch size must be an integer from 1 to 10000.");
+    throw new OperationError("invalid-batch-size", "The measurement batch size must be an integer from 1 to 10000.");
   const scale = 1 / EMU_PER_PX;
   const cache = fontCaches(doc);
   const cacheable = options.cache !== false && isSnapshot(deck.theme) && isSnapshot(deck.assets) && doc.fonts?.status !== "loading";

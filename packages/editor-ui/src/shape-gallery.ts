@@ -1,6 +1,6 @@
 import { BASIC_GEOMETRIES } from "@ptica/core";
 import type { PresetGeometry } from "@ptica/core/app-api";
-import { PRESET_NAMES, presetOutline } from "@ptica/core/engine";
+import { presetOutline } from "@ptica/core/engine";
 
 const groups: Record<string, string> = {
   四角形:
@@ -56,7 +56,6 @@ export function shapeGallery(
     for (const item of items.filter((s) => s.category === category)) {
       const preview = item.geometry === "autoConnector" ? "bentConnector2" : item.geometry;
       if (!shown.has(preview)) continue;
-      if (!(PRESET_NAMES as readonly string[]).includes(preview)) throw new Error(`未対応の図形: ${item.geometry}`);
       const button = doc.createElement("button");
       button.type = "button";
       button.title = item.label;

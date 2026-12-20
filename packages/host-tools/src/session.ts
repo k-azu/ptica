@@ -3,6 +3,7 @@ import {
   type Deck,
   type ImageAsset,
   type Operation,
+  OperationError,
   type Proposal,
   type Slide,
   sameJson,
@@ -93,7 +94,7 @@ export class DocumentSession {
     let deck = checked ?? this.sdk.storeDocument(input, { validate: false });
     if (!checked) {
       const errors = validateDeck(deck).filter((d) => d.severity === "error");
-      if (errors.length) throw new Error(errors.map((d) => d.message).join(" / "));
+      if (errors.length) throw new OperationError("invalid-document", errors.map((d) => d.message).join(" / "));
     }
     deck = this.editor.extensions.prepare(deck);
     if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
@@ -107,7 +108,7 @@ export class DocumentSession {
     } finally {
       off();
     }
-    if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+    if (!result.ok) throw new OperationError(result.errors[0]!.code, result.errors.map((d) => d.message).join(" / "));
     return operations;
   }
   /**
@@ -195,17 +196,20 @@ export class DocumentSession {
         throw toolError("write-failed", "Could not write the document.");
       }
       // A confirmed write cannot be rolled back here. Keep its proposal reserved until the host reloads its document.
-      try {
-        if (!isCurrent()) throw new Error("Another change occurred during the write.");
-        const result = acceptance ? acceptance.commit(proposal) : this.editor.accept(proposal);
-        if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
-      } catch (cause) {
+      let reason: string | undefined;
+      if (!isCurrent()) reason = "Another change occurred during the write.";
+      else
+        try {
+          const result = acceptance ? acceptance.commit(proposal) : this.editor.accept(proposal);
+          if (!result.ok) reason = result.errors.map((d) => d.message).join(" / ");
+        } catch (cause) {
+          reason = cause instanceof Error ? cause.message : String(cause);
+        }
+      if (reason !== undefined) {
         const error = toolError(
           "resync-required",
           "The host wrote the document but the Editor could not commit it. Reload the host document.",
-          {
-            reason: cause instanceof Error ? cause.message : String(cause),
-          },
+          { reason },
         );
         this.#recovery = { error, proposal, ...(acceptance ? { acceptance } : {}) };
         throw error;

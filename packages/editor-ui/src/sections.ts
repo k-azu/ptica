@@ -1,5 +1,8 @@
-/** 区切りの管理はサムネイル上で行い、ここでは名前の入力だけを受け付ける。 */
-export function editSectionName(root: HTMLElement, title: string, value: string, apply: (name: string) => boolean): void {
+/**
+ * Section boundaries are managed on the thumbnails; this dialog only takes the name. apply returns the message to show
+ * when it cannot use the name, or undefined when it did.
+ */
+export function editSectionName(root: HTMLElement, title: string, value: string, apply: (name: string) => string | undefined): void {
   const doc = root.ownerDocument,
     dialog = doc.createElement("dialog");
   dialog.className = "pg-section-name";
@@ -28,9 +31,10 @@ export function editSectionName(root: HTMLElement, title: string, value: string,
   form.onsubmit = (event) => {
     event.preventDefault();
     try {
-      if (!input.value.trim()) throw new Error("セクション名を入力してください");
-      if (apply(input.value.trim())) dialog.close();
-      else throw new Error("セクションを変更できませんでした");
+      const name = input.value.trim();
+      const message = name ? apply(name) : "セクション名を入力してください";
+      if (message === undefined) dialog.close();
+      else status.textContent = message;
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : String(error);
     }

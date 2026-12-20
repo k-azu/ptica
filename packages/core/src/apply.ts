@@ -1,5 +1,6 @@
 // 操作の適用。ドキュメントは変更せず、新しいドキュメントと、元に戻すための逆操作を返す。
 
+import { OperationError } from "@ptica/drawingml";
 import type { TObject } from "typebox";
 import { connectorPathPoints } from "./connector-path.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
@@ -13,14 +14,7 @@ import { isSnapshot } from "./snapshot.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
 import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText, TextRangeError } from "./text.ts";
 
-export class OperationError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "OperationError";
-    this.code = code;
-  }
-}
+export { OperationError };
 
 /** What a change touched. Hosts redraw, measure and validate what it names. */
 export interface Changes {

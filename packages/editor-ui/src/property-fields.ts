@@ -1,5 +1,5 @@
 import type { FontChoiceOptions } from "@ptica/canvas";
-import { type Color, resolveColor, type Theme } from "@ptica/core/app-api";
+import { type Color, OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
 import { applyColorEdit } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { fontPicker } from "./font-picker.ts";
@@ -164,7 +164,7 @@ export class PropertyFields {
   }
   number(key: string): number {
     const value = this.value(key);
-    if (!value.trim() || !Number.isFinite(Number(value))) throw new Error("数値を入力してください");
+    if (!value.trim() || !Number.isFinite(Number(value))) throw new OperationError("invalid-number", "数値を入力してください");
     const field = this.fields.get(key)!;
     return field instanceof field.ownerDocument.defaultView!.HTMLInputElement ? propertyNumber(field) : Number(value);
   }

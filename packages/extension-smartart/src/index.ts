@@ -4,9 +4,9 @@ import { SMART_ART_ID, smartArtModel, smartArtTextIds } from "./binding.ts";
 import { diagramBindingReader } from "./read-smartart.ts";
 import { groupWriter } from "./write-smartart.ts";
 
+export { smartArtCompositeFrames } from "@ptica/drawingml/diagram";
 export { bindSmartArt, readSmartArt, SMART_ART_ID, type SmartArt, smartArtTextIds } from "./binding.ts";
 export * from "./smartart.ts";
-export { smartArtCompositeFrames } from "./smartart-layout.ts";
 export { createVennDiagram, VENN_LAYOUT_ID } from "./venn.ts";
 
 /**

@@ -64,7 +64,7 @@ const kpiElement = defineCustomElement({
     build: (input) => ({ data: input, name: input.title, description: "KPI card" }),
   },
   migrate(data, from) {
-    if (from !== 0 || !Value.Check(LegacyKpiData, data)) throw new Error("Invalid legacy KPI data.");
+    if (from !== 0 || !Value.Check(LegacyKpiData, data)) throw new OperationError("extension-migration", "Invalid legacy KPI data.");
     return { title: data.title, value: data.amount, unit: data.unit, color: data.color };
   },
   toNative(element, { allocateId }) {

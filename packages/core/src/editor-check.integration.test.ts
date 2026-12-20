@@ -9,6 +9,7 @@ import {
   type EditorDrawing,
   type EditorOptions,
   type Operation,
+  OperationError,
   type TransactionCheck,
 } from "@ptica/core/app-api";
 import { describe, expect, it } from "vitest";
@@ -155,6 +156,15 @@ describe("checkTransaction", () => {
     const thrown = throwing.transact({ operations: [move("free", 1)] });
     expect(thrown.ok === false && thrown.errors[0]!.code).toBe("transaction-check");
     expect(throwing.version).toBe(0);
+    const coded = new Editor(deck(), {
+      checkTransaction: () => {
+        throw new OperationError("extension-data", "Invalid data.");
+      },
+    });
+    expect(coded.transact({ operations: [move("free", 1)] })).toMatchObject({
+      ok: false,
+      errors: [{ code: "transaction-check", message: "Change validation failed: Invalid data." }],
+    });
     const invalid = new Editor(deck(), { checkTransaction: () => "ok" as never });
     expect(invalid.transact({ operations: [move("free", 1)] })).toMatchObject({ ok: false, errors: [{ code: "transaction-check" }] });
   });

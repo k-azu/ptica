@@ -1,4 +1,5 @@
 import { CONNECTIONS, CONNECTORS } from "./connection-data.ts";
+import { OperationError } from "./errors.ts";
 import { PRESET_DEFINITIONS } from "./preset-data.ts";
 import { FULL, geometryGuideValues, RAD } from "./preset-guides.ts";
 import type { PresetGeometry } from "./preset-names.ts";
@@ -50,7 +51,7 @@ export function isLineGeometry(name: PresetGeometry): boolean {
   return name === "line" || name === "lineInv" || name === "straightConnector1" || /^(bent|curved)Connector[2-5]$/.test(name);
 }
 const num = (v: number) => {
-  if (!Number.isFinite(v)) throw new Error("Nonfinite shape coordinates.");
+  if (!Number.isFinite(v)) throw new OperationError("invalid-geometry", "Nonfinite shape coordinates.");
   return String(Math.round(v * 1e6) / 1e6);
 };
 
@@ -143,7 +144,7 @@ export function geometryOutline(
           break;
         }
         default:
-          throw new Error(`Unsupported shape path command: ${cmd}`);
+          throw new OperationError("invalid-geometry", `Unsupported shape path command: ${cmd}`);
       }
     }
     return { d: d.join(" "), fill: (path.fill ?? "norm") as PresetPath["fill"], stroke: path.stroke !== "false" && path.stroke !== "0" };

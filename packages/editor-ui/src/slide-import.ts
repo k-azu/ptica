@@ -91,7 +91,17 @@ export class SlideImport {
       none.disabled = all.disabled;
       browse.disabled = busy;
     };
-    const load = async (read: () => Promise<DocumentData | undefined>) => {
+    /** Clears what a document showed and tells why it cannot be added. */
+    const fail = (message: string) => {
+      choices.clear();
+      this.#release();
+      gallery.replaceChildren();
+      this.#observer?.disconnect();
+      status.setAttribute("role", "alert");
+      status.textContent = message;
+    };
+    /** read gives the document, undefined when the person cancels, or the message to show when the file cannot be read. */
+    const load = async (read: () => Promise<DocumentData | string | undefined>) => {
       if (busy) return;
       busy = true;
       source = undefined;
@@ -111,16 +121,17 @@ export class SlideImport {
           status.textContent = "ファイルの選択をキャンセルしました。";
           return;
         }
+        if (typeof data === "string") return fail(data);
         const size = this.#options.slideSize();
         if (data.deck.slideSize.cx !== size.cx || data.deck.slideSize.cy !== size.cy)
-          throw new Error("スライド寸法が異なるため追加できません。同じ寸法の資料を選んでください。");
-        if (!data.deck.slides.length) throw new Error("この資料にはスライドがありません。");
+          return fail("スライド寸法が異なるため追加できません。同じ寸法の資料を選んでください。");
+        if (!data.deck.slides.length) return fail("この資料にはスライドがありません。");
         for (const asset of data.deck.assets) {
           const bytes = data.images[asset.id];
-          if (!bytes?.length) throw new Error(`画像データがありません: ${asset.id}`);
+          if (!bytes?.length) return fail(`画像データがありません: ${asset.id}`);
           const image = await readImageFile(new File([bytes as Uint8Array<ArrayBuffer>], asset.id), doc, { allowSvg: true });
           if (!active()) return;
-          if (!imageMatchesAsset(image, asset)) throw new Error(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+          if (!imageMatchesAsset(image, asset)) return fail(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
         }
         const urls = new Map<string, string>();
         for (const asset of data.deck.assets) {
@@ -172,13 +183,7 @@ export class SlideImport {
         source = data;
         status.textContent = `${data.deck.slides.length}枚を読み込みました。追加するスライドを選択してください。`;
       } catch (error) {
-        if (!active()) return;
-        choices.clear();
-        this.#release();
-        gallery.replaceChildren();
-        this.#observer?.disconnect();
-        status.setAttribute("role", "alert");
-        status.textContent = error instanceof Error ? error.message : String(error);
+        if (active()) fail(error instanceof Error ? error.message : String(error));
       } finally {
         if (active()) {
           busy = false;
@@ -193,10 +198,11 @@ export class SlideImport {
     file.onchange = () => {
       const selected = file.files?.[0];
       if (selected)
-        void load(async () => {
-          if (selected.size > 100 * 1024 * 1024) throw new Error("文書ファイルは100MiB以内にしてください");
-          return loadDocument(new Uint8Array(await selected.arrayBuffer()));
-        });
+        void load(async () =>
+          selected.size > 100 * 1024 * 1024
+            ? "文書ファイルは100MiB以内にしてください"
+            : loadDocument(new Uint8Array(await selected.arrayBuffer())),
+        );
       file.value = "";
     };
     const browse = button("資料ファイルを選ぶ", () => (this.#options.load ? void load(this.#options.load) : file.click()));

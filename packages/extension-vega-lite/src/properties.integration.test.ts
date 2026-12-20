@@ -146,6 +146,30 @@ it("初期値は名前を表示し、JSON値の直接編集を適用する", () 
   );
 });
 
+it("shows why an initial value or a specification cannot be applied, and keeps the document", () => {
+  const { host, button, data } = setup();
+  const before = data();
+  const shown = () => [...host.querySelectorAll<HTMLElement>('[role="alert"]:not([hidden])')].map((node) => node.textContent);
+  const value = host.querySelector("input")!;
+  value.value = "{";
+  button("minimumの初期値を適用").click();
+  expect(shown()).toEqual(["JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。"]);
+  value.value = "35";
+  button("minimumの初期値を適用").click();
+  expect(shown()).toEqual([]);
+  canvas.undo();
+  const spec = host.querySelector("textarea")!;
+  spec.value = JSON.stringify({ ...sampleVegaLiteSpec, data: { url: "https://example.com/data.csv" } });
+  button("仕様を適用").click();
+  expect(shown()).toEqual(["Embed data in values or datasets. External URLs are unsupported."]);
+  expect(spec.getAttribute("aria-invalid")).toBe("true");
+  vi.spyOn(canvas, "executeCommand").mockReturnValue(false);
+  spec.value = JSON.stringify({ ...sampleVegaLiteSpec, title: "更新したグラフ" });
+  button("仕様を適用").click();
+  expect(shown()).toEqual(["仕様を更新できませんでした。画面下のメッセージを確認してください。"]);
+  expect(data()).toEqual(before);
+});
+
 it("builds the panel again without writing out an unchanged specification", () => {
   setup();
   const element = locateElement(canvas.editor.deck, "chart")!.element;

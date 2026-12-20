@@ -586,11 +586,12 @@ export class SlideListPanel {
     const section = before.sections?.find((s) => s.id === id);
     editSectionName(this._root, id ? "セクション名を変更" : "セクションを追加", section?.name ?? "新しいセクション", (name) => {
       if (this.canvas.editor.deck !== before || this.canvas.editor.version !== version)
-        throw new Error("文書が更新されました。名前の入力を閉じてやり直してください。");
-      return this.canvas.execute(
+        return "文書が更新されました。名前の入力を閉じてやり直してください。";
+      const done = this.canvas.execute(
         id ? renameSection(before, id, name) : addSection(before, `section-${crypto.randomUUID()}`, name, slideId!),
         "セクションの変更",
       );
+      return done ? undefined : "セクションを変更できませんでした";
     });
   }
 
