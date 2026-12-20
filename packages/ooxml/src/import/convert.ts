@@ -775,7 +775,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
   if (layouts.size) deck.masterLayouts = [...layouts.values()];
   const headerFooter = readHeaderFooter(deck);
   if (headerFooter) deck.headerFooter = headerFooter;
-  const sections = readSections(pkg, presentation, deck);
+  const sections = readSections(pkg, presentation, deck, labels.sectionName);
   if (sections) deck.sections = sections;
   deck = resolvePageNumbers(deck);
   const projection = profile.projectDrawing?.(deck);
