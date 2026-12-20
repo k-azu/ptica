@@ -150,9 +150,14 @@ it.each([
     part({ directory: "media", nameHint: "image", extension: "png", data: resolveAsset() }),
     [widget, withImage().slides[0]!.elements[0]!],
   ],
-])("names the code of a writer's part that has the name of %s", (_, related, elements) => {
+])("names the element of a writer's part in the directory of %s, with the code as its cause", (_, related, elements) => {
   const deck = createEmptyDeck();
   deck.assets.push(asset);
   deck.slides.push(createSlide("s", elements));
-  expect(() => writePptx(deck, { resolveAsset }, { extensions, writers: [relating(related)] })).toThrow(coded("duplicate-part"));
+  const error = thrown(() => writePptx(deck, { resolveAsset }, { extensions, writers: [relating(related)] }));
+  expect(error).toBeInstanceOf(DeckValidationError);
+  expect((error as DeckValidationError).diagnostics).toEqual([
+    expect.objectContaining({ code: "element-export-failed", path: ["slides", 0, "elements", 0] }),
+  ]);
+  expect((error as Error).cause).toEqual(coded("invalid-custom-export"));
 });
