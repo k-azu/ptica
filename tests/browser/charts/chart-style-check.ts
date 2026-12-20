@@ -49,7 +49,7 @@ test("chart-style-check", async ({ page }) => {
   assert.deepEqual((back.deck.slides[0]!.elements[0] as ChartElement).data, (changed.slides[0]!.elements[0] as ChartElement).data);
   assert.deepEqual(
     back.diagnostics.map((d) => d.code),
-    ["approximated-chart-style"],
+    ["unsupported-chart-style"],
   );
   for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);

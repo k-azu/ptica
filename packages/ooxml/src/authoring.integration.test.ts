@@ -73,7 +73,7 @@ describe("資料作成の機能の入出力", () => {
       footer: { enabled: true, text: "社外秘" },
       date: { enabled: true, mode: "auto", text: "2026/11/5" },
     });
-    expect(imported.diagnostics.map((d) => d.code)).not.toContain("field-as-text");
+    expect(imported.diagnostics.map((d) => d.code)).not.toContain("unsupported-field");
   });
 
   it("画像の塗り・切り抜き・SVGを往復する", async () => {

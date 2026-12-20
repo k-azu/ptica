@@ -457,6 +457,7 @@
     "DocumentProperties",
     "ExportOptions",
     "ExportResult",
+    "ImportCode",
     "ImportDiagnostic",
     "ImportLabels",
     "ImportLimits",
@@ -472,6 +473,7 @@
     "PptxGraphicFrameWriter",
     "PptxGraphicPart",
     "PptxImportError",
+    "PptxPartContext",
     "PptxPartRelations",
     "PptxReadPart",
     "PptxXmlNode",
@@ -1936,7 +1938,6 @@
   ],
   "@ptica/ooxml/adapter": [
     "DIAGRAM_NS",
-    "DrawingXml",
     "PML_NS",
     "PptxDiagramGroupWriter",
     "XML_DECL",
@@ -1949,7 +1950,7 @@
     "nodes",
     "xmlNamespaces"
   ],
-  "@ptica/ooxml/engine": ["PptxExportProfile", "PptxImportProfile", "basicDrawing", "readPptx", "writePptx"],
+  "@ptica/ooxml/engine": ["ElementLocator", "PptxExportProfile", "PptxImportProfile", "basicDrawing", "readPptx", "writePptx"],
   "@ptica/renderer/adapter": [
     "CustomRenderContext",
     "CustomRenderInstance",

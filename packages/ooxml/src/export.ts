@@ -5,17 +5,15 @@ import {
   type Diagnostic,
   ExtensionRegistry,
   type FontCheckOptions,
-  type GroupElement,
   type ImageAsset,
-  type ShapeElement,
   type SlideElement,
-  type TextBody,
   validateDeck,
 } from "@ptica/core/app-api";
 import { resolvePageNumbers } from "@ptica/core/engine";
 import { strToU8, type Zippable } from "fflate";
+import { ElementLocator } from "./element-paths.ts";
 import { DeckValidationError, writingElement } from "./errors.ts";
-import { GraphicFrameWriters, type PptxGraphicData, type PptxGraphicFrameWriter, writtenXml } from "./graphic-frames.ts";
+import { GraphicFrameWriters, type PptxDiagramGroupWriter, type PptxGraphicFrameWriter } from "./graphic-frames.ts";
 import { documentLanguage } from "./language.ts";
 import {
   customSlidePlaceholders,
@@ -36,7 +34,7 @@ import {
   masterPlaceholders,
   planPlaceholders,
 } from "./placeholders.ts";
-import { type PartWriters, SlideContext, shapeXml, slideXml, textBodyXml } from "./slide.ts";
+import { type PartWriters, SlideContext, slideXml } from "./slide.ts";
 import {
   appPropsXml,
   corePropsXml,
@@ -65,7 +63,11 @@ export interface ExportOptions {
 
 export interface ExportResult<T> {
   data: T;
-  /** 出力はできたが注意が必要な点（未対応の機能など）。 */
+  /**
+   * What the export wrote only with a caveat, such as an unsupported feature. Each path is a position in the exported
+   * document, such as ["slides", 0, "elements", 2, "text"], also for an element inside a group or a custom element that
+   * the export converted.
+   */
   diagnostics: Diagnostic[];
 }
 
@@ -119,22 +121,6 @@ function metadataDiagnostics(deck: Deck): Diagnostic[] {
   return out;
 }
 
-/** 同じ図形・本文を複数のXMLパーツに書くための描画口。関連付けは出力側が所有する。 */
-export interface DrawingXml {
-  shape(element: ShapeElement, path: (string | number)[]): string;
-  text(body: TextBody, path: (string | number)[]): string;
-}
-export type DrawingPartsWriter = <K extends string>(
-  parts: readonly { key: K; directory: string; nameHint: string; relation: string; contentType: string; usesDrawing?: boolean }[],
-  render: (id: (key: K) => string, drawing: DrawingXml) => { parts: Record<K, string>; graphic: PptxGraphicData },
-) => PptxGraphicData;
-
-export interface PptxDiagramGroupWriter {
-  extension: string;
-  dataVersion: number;
-  write(group: GroupElement, parts: DrawingPartsWriter): PptxGraphicData;
-}
-
 export interface PptxExportProfile {
   validateDocument?: (deck: Deck) => Diagnostic[];
   validateDrawing?: (deck: Deck) => Diagnostic[];
@@ -143,64 +129,32 @@ export interface PptxExportProfile {
   groupWriter?: PptxDiagramGroupWriter;
 }
 
-/** A writer of the groups that one extension binds. */
-interface GroupWriter {
-  dataVersion: number;
-  write(group: GroupElement, ctx: SlideContext): PptxGraphicData;
-}
-
-/** The writers of one export, from the extensions in the profile. */
-function exportWriters(pkg: PackageBuilder, profile: PptxExportProfile, lang: string) {
-  const frames = new GraphicFrameWriters(pkg, profile.writers ?? [], lang);
-  const groups = new Map<string, GroupWriter>();
-  if (profile.groupWriter) groups.set(profile.groupWriter.extension, drawingGroupWriter(profile.groupWriter, pkg, frames));
-  return {
-    frames,
-    group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined {
-      const binding = group.binding!;
-      const writer = groups.get(binding.extension);
-      return writer?.dataVersion === binding.dataVersion ? writingElement(group, () => writer.write(group, ctx)) : undefined;
-    },
-  };
-}
-
-/** Writes a diagram group as parts whose shapes and text use the same drawing XML as slides. */
-function drawingGroupWriter(writer: PptxDiagramGroupWriter, pkg: PackageBuilder, frames: GraphicFrameWriters): GroupWriter {
-  let drawings = 0;
-  return {
-    dataVersion: writer.dataVersion,
-    write: (group, ctx) =>
-      writer.write(group, (parts, render) => {
-        const targets = parts.map((part) => {
-          const path = frames.allocatePartName({ ...part, extension: "xml" });
-          return { part, path, id: ctx.addRel(part.relation, `../${path}`) };
-        });
-        const drawing = new SlideContext(ctx.writers, {
-          path: ["elements", group.id],
-          guidScope: { scope: "drawing", index: drawings++ },
-          rels: [],
-        });
-        const result = render(
-          (key) => {
-            const target = targets.find((t) => t.part.key === key);
-            if (!target) throw new Error(`Unregistered drawing part: ${key}`);
-            return target.id;
-          },
-          {
-            shape: (el, path) => shapeXml(el, drawing, path),
-            text: (body, path) => textBodyXml(body, drawing, path),
-          },
-        );
-        for (const { part, path } of targets)
-          pkg.addPart(`ppt/${path}`, part.contentType, writtenXml(result.parts[part.key], false), part.usesDrawing ? drawing.rels : []);
-        writtenXml(result.graphic.xml, true);
-        return result.graphic;
-      }),
-  };
-}
-
-/** パッケージ内の各パーツを返す。テストや診断用。 */
+/**
+ * パッケージ内の各パーツを返す。テストや診断用。
+ * Each diagnostic, also of a DeckValidationError, gives its position in deck, which is the document of the host.
+ */
 export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExportProfile): ExportResult<Map<string, PartData>> {
+  const locator = new ElementLocator(deck);
+  try {
+    return writeLocated(deck, options, profile, locator);
+  } catch (error) {
+    // A writer's failure names its element by ID, and the checks before conversion give positions in deck.
+    if (!(error instanceof DeckValidationError)) throw error;
+    const diagnostics = error.diagnostics.map((d) => locator.locate(d));
+    throw new DeckValidationError(diagnostics, error.cause === undefined ? undefined : { cause: error.cause });
+  }
+}
+
+/**
+ * Writes the parts of deck. Converting custom elements moves elements in the document that it writes, so the
+ * diagnostics of that document go through locator.
+ */
+function writeLocated(
+  deck: Deck,
+  options: ExportOptions,
+  profile: PptxExportProfile,
+  locator: ElementLocator,
+): ExportResult<Map<string, PartData>> {
   const validate = profile.validateDocument ?? validateDeck;
   const initialValidation = validate(deck);
   const initialErrors = initialValidation.filter((d) => d.severity === "error");
@@ -212,9 +166,9 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const metadataWarnings = metadataDiagnostics(deck);
   const pkg = new PackageBuilder();
   const lang = documentLanguage(deck);
-  const hooks = exportWriters(pkg, profile, lang);
+  const frames = new GraphicFrameWriters(pkg, profile.writers ?? [], profile.groupWriter, lang);
   const custom = customElements(deck);
-  const convertedElements = custom.filter((el) => !hooks.frames.has(el));
+  const convertedElements = custom.filter((el) => !frames.has(el));
   const hasNativeConverter = (el: (typeof custom)[number]) => {
     const def = profile.extensions?.definition(el.extension);
     return def?.version === el.dataVersion && Boolean(def.toNative);
@@ -233,30 +187,38 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
       );
     const converted = (profile.extensions ?? new ExtensionRegistry()).prepareForExport(
       deck,
-      (el) => hooks.frames.has(el),
+      (el) => frames.has(el),
       validate,
-      writingElement,
+      (element, run) => {
+        const elements = writingElement(element, run);
+        locator.replaced(element.id, elements);
+        return elements;
+      },
     );
     deck = converted.deck;
     nativeDiagnostics.push(...converted.diagnostics);
   }
   const validation = custom.length ? [...validate(deck), ...(profile.validateDrawing?.(deck) ?? [])] : initialValidation;
   const errors = validation.filter((d) => d.severity === "error");
-  if (errors.length) throw new DeckValidationError(errors);
+  if (errors.length) throw new DeckValidationError(errors.map((d) => locator.locate(d, deck)));
   deck = resolvePageNumbers(deck);
+  // Validation, the conversion and the font check give positions in the document that export writes.
+  const located = (list: readonly Diagnostic[]) => list.map((d) => locator.locate(d, deck));
   const diagnostics: Diagnostic[] = [
-    ...validation,
+    ...located(validation),
     ...metadataWarnings,
-    ...convertedElements.map((el) => ({
-      severity: "warning" as const,
-      code: "custom-data-not-exported",
-      message:
-        "Exported the appearance of the custom element. Its custom data is not saved in the PPTX, and reimporting does not restore it.",
-      path: ["elements", el.id],
-    })),
-    ...nativeDiagnostics,
-    // 独自要素を変換した後の、実際に書き出す文書で調べる。
-    ...(options.fonts === false ? [] : checkFonts(deck, options.fonts)),
+    ...located(
+      convertedElements.map((el) => ({
+        severity: "warning" as const,
+        code: "custom-data-not-exported",
+        message:
+          "Exported the appearance of the custom element. Its custom data is not saved in the PPTX, and reimporting does not restore it.",
+        path: ["elements", el.id],
+      })),
+    ),
+    ...located(nativeDiagnostics),
+    // Check the document that export writes, after it converts custom elements.
+    ...located(options.fonts === false ? [] : checkFonts(deck, options.fonts)),
   ];
   if (deck.defaultMasterLayoutId)
     diagnostics.push({
@@ -286,7 +248,9 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
     return `../media/${name}`;
   };
 
-  const writers: PartWriters = { ...hooks, mediaTarget, diagnostics };
+  // What the parts report as they are written.
+  const written: Diagnostic[] = [];
+  const writers: PartWriters = { frames, mediaTarget, diagnostics: written };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);
   const masterOffset = fallbackMaster ? 1 : 0;
   // マスターとレイアウトの数値IDは共通の空間を使い、自動生成するマスターも含めて範囲を分ける。
@@ -311,7 +275,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const plans = deck.slides.map((slide, i) =>
     slide.masterLayoutId
       ? { layout: "blank" as const, placeholders: customSlidePlaceholders(deck, slide) }
-      : planPlaceholders(slide, ["slides", i], diagnostics),
+      : planPlaceholders(slide, ["slides", i], written),
   );
   // 使われたレイアウトだけを決まった順に出力する。役割のない文書は従来どおり白紙のレイアウト1つになる。
   const layouts = fallbackMaster ? LAYOUT_ORDER.filter((kind) => kind === "blank" || plans.some((plan) => plan.layout === kind)) : [];
@@ -360,7 +324,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   const slideRelIds: string[] = [];
   deck.slides.forEach((slide, i) => {
     if (slide.layout)
-      diagnostics.push({
+      written.push({
         severity: "warning",
         code: "layout-not-exported",
         message: "Layout constraints are not saved in the PPTX. Elements are exported at their computed positions and sizes.",
@@ -437,7 +401,7 @@ export function writeParts(deck: Deck, options: ExportOptions, profile: PptxExpo
   pkg.addPart("ppt/tableStyles.xml", CONTENT_TYPE.tableStyles, tableStylesXml());
   pkg.addPart("docProps/core.xml", CONTENT_TYPE.coreProperties, corePropsXml(options.properties ?? {}));
   pkg.addPart("docProps/app.xml", CONTENT_TYPE.extendedProperties, appPropsXml(deck.slides.length));
-  return { data: pkg.files(), diagnostics };
+  return { data: pkg.files(), diagnostics: [...diagnostics, ...located(written)] };
 }
 
 /**

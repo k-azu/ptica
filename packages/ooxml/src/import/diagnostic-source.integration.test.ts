@@ -31,7 +31,7 @@ it("names the connector whose target is missing, not the element converted after
   const { deck, diagnostics } = importPptx(await fixture(rect(2) + brokenConnector(3) + rect(4, 3000000)));
   expect(diagnostics).toEqual([
     expect.objectContaining({
-      code: "unresolved-connection",
+      code: "unsupported-connection",
       path: ["slides", 0, "elements", 1],
       source: { part: SLIDE, slideNumber: 1, elementId: named(deck.slides[0]!.elements, "Connector 3").id },
     }),
@@ -44,7 +44,7 @@ it("names a grouped connector after the later children of its group", async () =
   const children = deck.slides[0]!.elements[0]!.type === "group" ? deck.slides[0]!.elements[0]!.children : [];
   expect(diagnostics).toEqual([
     expect.objectContaining({
-      code: "unresolved-connection",
+      code: "unsupported-connection",
       path: ["slides", 0, "elements", 0, "children", 1],
       source: { part: SLIDE, slideNumber: 1, elementId: named(children, "Connector 7").id },
     }),
@@ -74,7 +74,9 @@ it("names the slide of a slide part that falls back from an XML extension", asyn
   const mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const content = `<mc:AlternateContent xmlns:mc="${mc}"><mc:Choice xmlns:x="urn:example:unknown" Requires="x">${rect(2)}</mc:Choice><mc:Fallback>${rect(3)}</mc:Fallback></mc:AlternateContent>`;
   const { diagnostics } = importPptx(await fixture(content + rect(4, 3000000)));
-  expect(diagnostics).toEqual([expect.objectContaining({ code: "alternate-content-fallback", source: { part: SLIDE, slideNumber: 1 } })]);
+  expect(diagnostics).toEqual([
+    expect.objectContaining({ code: "unsupported-alternate-content", source: { part: SLIDE, slideNumber: 1 } }),
+  ]);
 });
 
 it("keeps diagnostics with the same code but different messages apart", async () => {

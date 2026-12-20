@@ -10,7 +10,7 @@ it.each(CHART_KINDS.map(([name], i) => [name, i] as const))("%sのグラフを�
   deck.slides = [deck.slides[i]!];
   expect(validateDeck(deck)).toEqual([]);
   const result = await exportPptx(deck);
-  expect(result.diagnostics.map((d) => d.code)).toEqual(["chart-layout-approximation"]);
+  expect(result.diagnostics.map((d) => d.code)).toEqual(["chart-layout-not-exported"]);
   expect((await exportPptx(deck)).data).toEqual(result.data);
   const imported = importPptx(result.data);
   expect(imported.diagnostics).toEqual([]);

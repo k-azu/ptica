@@ -37,7 +37,7 @@ it("原本の拡張番号と旧形式向けの番号を読み、ネイティブ�
       ),
     );
     expect(chart(imported.deck).style).toEqual({ legacy, modern });
-    expect(imported.diagnostics.map((d) => d.code)).toEqual(["approximated-chart-style"]);
+    expect(imported.diagnostics.map((d) => d.code)).toEqual(["unsupported-chart-style"]);
     expect(validateDeck(imported.deck)).toEqual([]);
     expect(loadDocument(officeSdk.saveDocument(imported.deck, {})).deck).toEqual(imported.deck);
     const output = await exportPptx(imported.deck),
@@ -69,7 +69,7 @@ it("未知の機能・属性・条件を含むc14分岐は対応済みと扱わ�
   ]) {
     const imported = importPptx(await raw(branch));
     expect(chart(imported.deck).style).toEqual({ legacy: 18 });
-    expect(imported.diagnostics.map((d) => d.code)).toContain("alternate-content-fallback");
+    expect(imported.diagnostics.map((d) => d.code)).toContain("unsupported-alternate-content");
   }
 });
 
@@ -91,6 +91,14 @@ it("スタイル編集・値の変更・移動を混ぜ、Undo/Redo後もネイ�
   while (editor.canRedo) expect(editor.redo()?.ok).toBe(true);
   expect(editor.deck).toEqual(after);
   expect(chart(importPptx((await exportPptx(after)).data).deck)).toEqual(chart(after));
-  for (const style of [{ legacy: 0 }, { legacy: 49 }, { legacy: 2, modern: 100 }, { legacy: 2, modern: 149 }, { legacy: 1.5 }])
-    expect(chartExtension.model.diagnostics(fixture(style)).length).toBeGreaterThan(0);
+  for (const [style, field] of [
+    [{ legacy: 0 }, "legacy"],
+    [{ legacy: 49 }, "legacy"],
+    [{ legacy: 2, modern: 100 }, "modern"],
+    [{ legacy: 2, modern: 149 }, "modern"],
+    [{ legacy: 1.5 }, "legacy"],
+  ] as const)
+    expect(chartExtension.model.diagnostics(fixture(style))).toEqual([
+      expect.objectContaining({ severity: "error", code: "extension-data", path: ["elements", "c", "data", "style", field] }),
+    ]);
 });

@@ -13,7 +13,7 @@ import {
   type PptxGraphicFrameWriter,
 } from "@ptica/ooxml";
 import type { PptxDiagramGroupWriter } from "@ptica/ooxml/adapter";
-import { basicDrawing, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/engine";
+import { basicDrawing, ElementLocator, type PptxExportProfile, type PptxImportProfile, readPptx, writePptx } from "@ptica/ooxml/engine";
 import type { DrawStaticImages } from "@ptica/renderer/adapter";
 
 import { distinctDiagnostics } from "./diagnostics.ts";
@@ -101,7 +101,8 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
    * Write a PPTX. A custom element that neither its extension nor a writer converts to PowerPoint content goes in as a
    * static image, which drawStaticImages draws, such as the output.drawStaticImages of a canvas. Without it, this layer
    * cannot draw: it writes such an element as an unsupported box and returns a warning that names it. An invalid
-   * document rejects with a DeckValidationError that carries every error.
+   * document rejects with a DeckValidationError that carries every error. Each diagnostic gives its position in deck,
+   * such as ["slides", 0, "elements", 1].
    */
   exportPptx(
     deck: Deck,
@@ -245,7 +246,10 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
         },
         exportProfile,
       );
-      return { data: result.data, diagnostics: [...prepared.diagnostics, ...result.diagnostics] };
+      // Preparing names the custom elements by ID, and writePptx gives positions in the prepared copy.
+      const locator = new ElementLocator(deck);
+      const diagnostics = [...prepared.diagnostics, ...result.diagnostics].map((d) => locator.locate(d, prepared.deck));
+      return { data: result.data, diagnostics };
     },
     exporters: exporters.list(),
     exportAs: (id, deck) => exporters.export(id, deck),

@@ -54,7 +54,7 @@ describe("独自要素へのコネクタのPPTX出力", () => {
     expect(xml).not.toContain("<a:stCxn");
     expect(xml).toContain('<a:endCxn id="4" idx="1"/>');
     expect(result.diagnostics.filter((d) => d.code === "custom-connection-detached")).toEqual([
-      expect.objectContaining({ severity: "warning", path: ["elements", "line"] }),
+      expect.objectContaining({ severity: "warning", path: ["slides", 0, "elements", 2] }),
     ]);
   });
 

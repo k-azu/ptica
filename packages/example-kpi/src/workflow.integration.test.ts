@@ -69,7 +69,7 @@ it("exports the custom data as native text and shapes deterministically, and as 
   expect(xml).toContain("売上");
   expect(exported.diagnostics.some((d) => d.code === "custom-data-not-exported")).toBe(true);
   expect((await exportPptx(deck)).diagnostics).toContainEqual(
-    expect.objectContaining({ code: "custom-element-unsupported", path: ["elements", "kpi"] }),
+    expect.objectContaining({ code: "custom-element-unsupported", path: ["slides", 0, "elements", 0] }),
   );
 });
 it("Exporterの選択・入力の不変性・重複登録を保証する", async () => {

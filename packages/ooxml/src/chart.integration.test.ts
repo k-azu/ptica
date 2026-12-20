@@ -17,7 +17,7 @@ it("グラフのデータキャッシュと編集用ワークブックを決定�
   expect(strFromU8(workbook["xl/worksheets/sheet1.xml"]!)).toContain('<c r="C2"><v>-2</v></c>');
   expect(strFromU8(files["ppt/charts/_rels/chart1.xml.rels"]!)).toContain("../embeddings/chart1.xlsx");
   expect(strFromU8(files["ppt/slides/slide4.xml"]!)).toContain('prst="bentConnector3"');
-  expect(first.diagnostics.filter((d) => d.code === "chart-layout-approximation")).toHaveLength(3);
+  expect(first.diagnostics.filter((d) => d.code === "chart-layout-not-exported")).toHaveLength(3);
 });
 
 it("PowerPointの既定値に頼らず、描画と同じ文字の大きさ・色・線と負の値の塗りを明示する", async () => {

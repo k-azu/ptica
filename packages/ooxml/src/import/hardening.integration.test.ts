@@ -78,8 +78,8 @@ describe("PPTX importer hardening and graceful degradation", () => {
     expect(shape.shadow?.distance).toBe(0);
     expect(imported.diagnostics.map(({ code, action, count }) => ({ code, action, count }))).toEqual([
       { code: "invalid-frame", action: "approximated", count: 1 },
-      { code: "approximated-gradient", action: "approximated", count: 2 },
-      { code: "unsupported-line", action: "approximated", count: 1 },
+      { code: "invalid-gradient", action: "approximated", count: 2 },
+      { code: "invalid-line", action: "approximated", count: 1 },
       { code: "invalid-effect", action: "approximated", count: 1 },
     ]);
   });
@@ -181,7 +181,7 @@ describe("PPTX importer hardening and graceful degradation", () => {
     const shape = imported.deck.slides[0]!.elements[0] as ShapeElement;
     expect(shape.geometry).toBe("rect");
     expect(shape.customGeometry).toBeUndefined();
-    expect(imported.diagnostics.some((d) => d.code === "unsupported-geometry")).toBe(true);
+    expect(imported.diagnostics.some((d) => d.code === "invalid-geometry")).toBe(true);
   });
 
   it("shortens a long element name and description by code points without splitting surrogate pairs", async () => {

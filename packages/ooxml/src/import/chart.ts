@@ -2,6 +2,7 @@ import type { Color } from "@ptica/core/app-api";
 import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
+import type { ImportCode } from "./diagnostics.ts";
 import { nodes, textOf } from "./helpers.ts";
 import { DEFAULT_IMPORT_LABELS } from "./labels.ts";
 import { NS, type XmlNode } from "./xml.ts";
@@ -86,12 +87,12 @@ const drawing = (node: XmlNode | undefined, name: string) => nodes(node).find((n
 const flag = (node: XmlNode | undefined) => !!node && (val(node) === undefined || val(node) === "1" || val(node) === "true");
 const CHART_FORMAT = /^(General|[¥$]?(#,##0|0)(\.0{1,6})?%?)$/;
 
-function formatOf(node: XmlNode | undefined, warn: (code: string, message: string) => void): string | undefined {
+function formatOf(node: XmlNode | undefined, warn: (code: ImportCode, message: string) => void): string | undefined {
   const format = c(node, "numFmt");
   const code = format?.attributes.formatCode;
   if (!code || flag({ ...format!, attributes: { val: format!.attributes.sourceLinked ?? "0" } }) || code === "General") return undefined;
   if (CHART_FORMAT.test(code)) return code;
-  warn("approximated-chart-format", "Showing an unsupported number format in the general format.");
+  warn("unsupported-chart-format", "Showing an unsupported number format in the general format.");
   return undefined;
 }
 
@@ -99,7 +100,7 @@ function formatOf(node: XmlNode | undefined, warn: (code: string, message: strin
 function readDataLabels(
   result: ChartData,
   sources: XmlNode[],
-  warn: (code: string, message: string) => void,
+  warn: (code: ImportCode, message: string) => void,
 ): ChartData["dataLabels"] | undefined {
   const property = (name: string) => sources.map((source) => c(source, name)).findLast(Boolean);
   if (flag(property("delete"))) return undefined;
@@ -134,7 +135,7 @@ function readDataLabels(
 function readAxis(
   node: XmlNode | undefined,
   options: { scale: boolean; title: boolean; gridlines: boolean | undefined; percent?: boolean },
-  warn: (code: string, message: string) => void,
+  warn: (code: ImportCode, message: string) => void,
 ): ChartData["valueAxis"] {
   if (!node) return undefined;
   const axis: NonNullable<ChartData["valueAxis"]> = {};
@@ -170,7 +171,7 @@ function readAxis(
 export function readChart(
   root: XmlNode,
   styles: { color(parent: XmlNode): Color },
-  warn: (code: string, message: string) => void,
+  warn: (code: ImportCode, message: string) => void,
   seriesName: (index: number) => string = DEFAULT_IMPORT_LABELS.seriesName,
 ): ChartData | undefined {
   const chart = c(root, "chart");
@@ -183,10 +184,10 @@ export function readChart(
   // 棒・折れ線・面は同じ分類の軸に重ねられる。それ以外の種類は1つだけ表す。
   const used = AXIS_CHART_KINDS.has(kind) ? groups.filter((g) => AXIS_CHART_KINDS.has(KINDS[g.name]!.kind)) : [base];
   if (used.length < all.length)
-    warn("approximated-chart-kind", "Omitted chart types that cannot be combined and showing only the supported types.");
+    warn("unsupported-chart-kind", "Omitted chart types that cannot be combined and showing only the supported types.");
   for (const group of used) {
     const approximated = KINDS[group.name]!.approximated;
-    if (approximated) warn("approximated-chart-kind", approximated);
+    if (approximated) warn("unsupported-chart-kind", approximated);
   }
 
   // 値の軸のID。最初の種類の値の軸を第1軸とし、別の値の軸を使う種類の系列を第2軸にする。
@@ -205,18 +206,18 @@ export function readChart(
       modern = styleNumber(modernNode, 101, 148);
     if (legacy !== undefined || modern !== undefined) {
       result.style = { legacy: legacy ?? 2, ...(modern !== undefined ? { modern } : {}) };
-      warn("approximated-chart-style", "Kept the PowerPoint style number. The preview does not reflect the appearance it selects.");
+      warn("unsupported-chart-style", "Kept the PowerPoint style number. The preview does not reflect the appearance it selects.");
     }
     if ((legacyNode && legacy === undefined) || (modernNode && modern === undefined))
-      warn("unsupported-chart-style", "Omitted a chart style with out-of-range or unknown settings.");
+      warn("invalid-chart-style", "Omitted a chart style with out-of-range or unknown settings.");
   }
   const horizontal = (g: XmlNode) => g.name.startsWith("bar") && val(c(g, "barDir")) === "bar";
   if (kind === "bar" && horizontal(base)) {
     if (used.every((g) => KINDS[g.name]!.kind === "bar")) result.direction = "horizontal";
-    else warn("approximated-chart-kind", "Showing a combination of horizontal bars and other types with vertical bars.");
+    else warn("unsupported-chart-kind", "Showing a combination of horizontal bars and other types with vertical bars.");
   }
   if (used.some((g) => KINDS[g.name]!.kind === "bar" && horizontal(g) !== horizontal(base)))
-    warn("approximated-chart-kind", "Showing a combination of vertical and horizontal bars in the direction of the first bar series.");
+    warn("unsupported-chart-kind", "Showing a combination of vertical and horizontal bars in the direction of the first bar series.");
   const groupingOf = (g: XmlNode) => {
     const value = val(c(g, "grouping"));
     return value === "stacked" || value === "percentStacked" ? value : undefined;
@@ -224,12 +225,12 @@ export function readChart(
   const grouping = AXIS_CHART_KINDS.has(kind) ? groupingOf(base) : undefined;
   if (grouping) result.grouping = grouping;
   if (used.slice(1).some((g) => groupingOf(g) && (KINDS[g.name]!.kind !== kind || groupingOf(g) !== grouping)))
-    warn("approximated-chart-stacked", "Showing stacked second and later types in a combination chart side by side.");
+    warn("unsupported-chart-stacking", "Showing stacked second and later types in a combination chart side by side.");
 
   let elements = used.flatMap((group) => cs(group, "ser").map((ser) => ({ group, ser })));
   if (!elements.length) return undefined;
   if ((kind === "pie" || kind === "doughnut") && elements.length > 1) {
-    warn("approximated-chart-series", "Omitted the second and later series of a pie or doughnut chart.");
+    warn("unsupported-chart-series", "Omitted the second and later series of a pie or doughnut chart.");
     elements = elements.slice(0, 1);
   }
   if (elements.length > LIMITS.series) return undefined;
@@ -296,12 +297,12 @@ export function readChart(
     }
     result.series.push(series);
   }
-  if (missing) warn("approximated-chart-value", "Showing points without values as 0.");
+  if (missing) warn("unsupported-chart-value", "Showing points without values as 0.");
   if (kind === "pie" || kind === "doughnut") {
     // 円グラフは負の値を絶対値で描く（Excel・PowerPointと同じ）。Coreは非負で合計が正の値だけを表せる。
     const values = result.series[0]!.values;
     if (values.some((v) => v < 0)) {
-      warn("approximated-chart-value", "Showing negative values in a pie or doughnut chart as absolute values.");
+      warn("unsupported-chart-value", "Showing negative values in a pie or doughnut chart as absolute values.");
       result.series[0]!.values = values.map(Math.abs);
     }
     if (!result.series[0]!.values.some((v) => v > 0)) return undefined;
@@ -322,10 +323,10 @@ export function readChart(
     if (scale !== undefined && scale !== 100) result.bubbleScale = Math.max(0, Math.min(300, Math.round(scale)));
     const represents = val(c(base, "sizeRepresents"));
     if (represents === "w") result.bubbleSizeRepresents = "w";
-    else if (represents && represents !== "area") warn("approximated-chart-value", "Kept an unknown bubble size representation as area.");
+    else if (represents && represents !== "area") warn("unsupported-chart-value", "Kept an unknown bubble size representation as area.");
     if (flag(c(base, "showNegBubbles"))) result.showNegativeBubbles = true;
     warn(
-      "approximated-bubble-rendering",
+      "unsupported-bubble-chart",
       "Kept the bubble data, scale and area or width ratio. Automatic axes, sizes and 3-D effects are approximated on screen.",
     );
   }

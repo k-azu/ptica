@@ -4,15 +4,15 @@
     "slides": 15,
     "elements": 215,
     "diagnostics": {
-      "approximated-gradient": 27,
       "line-with-text": 10,
       "missing-media": 2,
-      "notes-formatting": 2,
-      "unresolved-connection": 3,
       "unsupported-animation": 15,
+      "unsupported-connection": 3,
       "unsupported-element": 2,
+      "unsupported-gradient": 27,
       "unsupported-link": 1,
       "unsupported-media": 1,
+      "unsupported-notes-formatting": 2,
       "unsupported-table-border": 25,
       "unsupported-text-effect": 43
     },
@@ -23,8 +23,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-bullet": 1
+      "unsupported-bullet": 1,
+      "unsupported-strict-format": 1
     },
     "content": "cc0501649c410c8afd1bd08da700e198b2efea6576cba02f419522e40e741d14"
   },
@@ -42,8 +42,8 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-effects": 3
+      "unsupported-effects": 3,
+      "unsupported-strict-format": 1
     },
     "content": "1d9bdd18c0ae1d5ca68610ba7588b3edb9133ffbe653c8477380217ce8fa957d"
   },
@@ -79,14 +79,14 @@
     "slides": 18,
     "elements": 76,
     "diagnostics": {
-      "notes-formatting": 1,
-      "smartart-as-shapes": 2,
-      "smartart-placeholder-detached": 2,
       "unsupported-animation": 18,
       "unsupported-effects": 1,
       "unsupported-fill": 5,
       "unsupported-line-compound": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-smartart": 1,
+      "unsupported-smartart-layout": 2,
+      "unsupported-smartart-placeholder": 2,
       "unsupported-text-effect": 1
     },
     "content": "6768d765b98380f9a3ec9accb7f41aea58139fd50d1998cd90dfddd4d5a08bf5"
@@ -96,7 +96,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "5f9e4032a09f9ad48d00d71c8b7e2abeabf233a76fafedf4fc67732ace3afeb3"
   },
@@ -105,7 +105,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 2
     },
     "content": "d91a42c4a3966f5fdb49e872ca642ef794b0e225deab642c13253aa1c7eb82c2"
@@ -115,7 +115,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
   },
@@ -124,7 +124,7 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "062a6cc6384f0829adb0aedc9be12d8bff0a468cf2cd875c10f04c8bff0ed38d"
   },
@@ -133,7 +133,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "2cce01f44eace369acb8c94fdaf699916e9be6b6574606c388fb4ca502fce45f"
   },
@@ -142,8 +142,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-bullet": 3
+      "unsupported-bullet": 3,
+      "unsupported-strict-format": 1
     },
     "content": "a8bcf7d8dcfcd430e795878a2662b9b9fedf1e4d52f603b5f0ea28742d4de3d8"
   },
@@ -152,8 +152,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "9aeaf220bf779b6516958e10c119a9495d7bb71a9ce4d178540730e83c59e48c"
   },
@@ -171,8 +171,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "f747cd299fded8116075a26da391b32ba864f014b28f97497c50ed743834d29a"
   },
@@ -181,7 +181,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
   },
@@ -190,8 +190,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "f37052bf7a90ea953fb1dc455d1726669dc3619339afad91f2f1146b4a09132a"
   },
@@ -200,7 +200,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-strike": 1
     },
     "content": "cea1a9c3d2941af203694d773f0e7b7ce7f6f870ef5206ce7372c00ba38b1020"
@@ -210,7 +210,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -219,7 +219,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -228,7 +228,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "715956987ce6895f957455f22a20fca93cd685a7f9921d4ed732ea2ca5c259f1"
   },
@@ -248,8 +248,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "9100c6f803178cc8d2aea6804c51dabdd673db5c514bf29f31b4c928645b9655"
   },
@@ -258,7 +258,7 @@
     "slides": 1,
     "elements": 5,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "5dd119788b5ad24a59ed73c7b05df1c14c8d2852b1aaebbfa077762d2e4bf5e1"
   },
@@ -267,8 +267,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-strict-format": 1
     },
     "content": "db1b616d218a57136d36e4db53289acafcf704e1872b64012138f3fff70b13c9"
   },
@@ -277,7 +277,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 1
     },
     "content": "4414c445600c7160ba4d77932af1d0fe7f1105eb3db9dc369950a1e9efb8a6bf"
@@ -287,7 +287,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
   },
@@ -296,8 +296,8 @@
     "slides": 3,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-element": 3
+      "unsupported-element": 3,
+      "unsupported-strict-format": 1
     },
     "content": "a6724d25011fa94b9b28f713d884c4bbf9e5b817441b4a76504a2507ade8509b"
   },
@@ -315,7 +315,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -343,7 +343,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "7531ed273916c381b489ef20e0b7ebe5a62f53e7b22d83b17f53962c47a4372b"
   },
@@ -362,7 +362,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "2e9ccf571a1abd34dd84c4566d9eb51dc2f0201de34916a1c2e6750c23cae669"
   },
@@ -371,8 +371,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
@@ -382,7 +382,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "6b9745656b13481da307bd881d7302f9da7d400806f7399ff5e4900a9477c1cb"
   },
@@ -391,8 +391,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-strict-format": 1
     },
     "content": "e2f41246261c56e7e5dbe0b75829a42fd9cbf1828664f372b9136f08c164c226"
   },
@@ -401,7 +401,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "d04918246fb083cd96b5a700fbb714c8bc6aceb09302c2103450a7afbf0904ab"
   },
@@ -410,7 +410,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "8c1f6b500b4466bc8f763a484a6b259b00c8365e0c6af58973d70189f31c580c"
   },
@@ -419,8 +419,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "6ff5f6490bb7a0cf6923efb0948c640954f44fbf6d5061bb0bafe1cee2a871cd"
   },
@@ -429,8 +429,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-strict-format": 1
     },
     "content": "3ead7da83ff3a1b77dc74758c122b63dab43abd0689fd68e6f2b64172e1ac201"
   },
@@ -465,8 +465,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
@@ -476,7 +476,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-symbol-font": 1
     },
     "content": "84d34ed2be09ef417c61542ddfb5e12387a434ed2092c5029fd9e8f299eb680d"
@@ -486,8 +486,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
@@ -497,8 +497,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "9aeaf220bf779b6516958e10c119a9495d7bb71a9ce4d178540730e83c59e48c"
   },
@@ -517,7 +517,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "84f8c48f5754c2c32c32e7e86270097473f0656031a6590d6d039340fb80d07b"
   },
@@ -533,7 +533,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "alternate-content-fallback": 1
+      "unsupported-alternate-content": 1
     },
     "content": "b3c1c3fd5b8d4ee45a80b0fbc5ee5bf711fa150445ad4c97b9b50303d55856a6"
   },
@@ -552,7 +552,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -573,7 +573,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "f378550671c7373df08958fe3f50813ef41dc82b8505ebfb1c3e3b544661b233"
   },
@@ -582,8 +582,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "cbfea7423d8e66f94b3d6b57309e4a854672aefccd7e73a91979b77b627fc820"
   },
@@ -592,7 +592,7 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "9706600d30a2b879ef24ce5509951eb30ac7c1af68ffe86616b4cf333f3de6df"
   },
@@ -601,8 +601,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "5234273597a6132938374a7d86675bbb71b36cb99dc0d33e006a47a4da6fc0f0"
   },
@@ -620,8 +620,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
@@ -640,7 +640,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "466497c59d2d1aa8a01632802718b631da975c5dbbb31e94617d65692cb4f107"
   },
@@ -649,7 +649,7 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "7ca5446750ca79242e0e694ba37cc4ed158bad61c96ff855a78a5f6f5dddaa72"
   },
@@ -658,8 +658,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-strict-format": 1
     },
     "content": "db1b616d218a57136d36e4db53289acafcf704e1872b64012138f3fff70b13c9"
   },
@@ -668,7 +668,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "alternate-content-fallback": 1
+      "unsupported-alternate-content": 1
     },
     "content": "bf80029f2c3ad9831cb2c946229ac9f6dccae7b6f6f7668a85cde54a621b57ec"
   },
@@ -684,7 +684,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -693,7 +693,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "578486dfd13f75ae50c368037d09e096624677cf20bbe4dba4dc08406e226e79"
   },
@@ -712,7 +712,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "af3693851580a0a493775a87f0e6f2761636ce34e29d5f4c095180e5c3509903"
   },
@@ -728,11 +728,11 @@
     "slides": 2,
     "elements": 19,
     "diagnostics": {
-      "smartart-as-shapes": 1,
       "unsupported-animation": 2,
       "unsupported-effects": 2,
       "unsupported-fill": 37,
-      "unsupported-line-compound": 2
+      "unsupported-line-compound": 2,
+      "unsupported-smartart-layout": 1
     },
     "content": "d20b46b16b1f2af6b116a855bd7a187d796a2c4b2534473a0487b879b41ae41e"
   },
@@ -741,9 +741,9 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
       "unsupported-animation": 1,
-      "unsupported-element": 1
+      "unsupported-element": 1,
+      "unsupported-strict-format": 1
     },
     "content": "67e4433b9140feafaed588d315f96a80d764e57982565e97142f26cda917b326"
   },
@@ -752,7 +752,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "alternate-content-fallback": 1
+      "unsupported-alternate-content": 1
     },
     "content": "39906dce4f04a90395169f238c9f78ab1bad311bf6d29b9df2609bc0f49f21bd"
   },
@@ -761,7 +761,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 2
     },
     "content": "0ce76880547d6e02b5bc01067e4345aa7f314edef68d3e3f0535d7f66e40aab3"
@@ -771,13 +771,13 @@
     "slides": 11,
     "elements": 166,
     "diagnostics": {
-      "approximated-gradient": 17,
-      "approximated-group-transform": 21,
       "line-with-text": 9,
-      "unresolved-connection": 2,
       "unsupported-animation": 11,
+      "unsupported-connection": 2,
       "unsupported-effects": 1,
       "unsupported-element": 7,
+      "unsupported-gradient": 17,
+      "unsupported-group-transform": 21,
       "unsupported-media": 1,
       "unsupported-table-border": 4,
       "unsupported-text-effect": 25,
@@ -790,7 +790,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "ce974a0f627be32bc98ec5a7e205a3870fbfdf9927d39db945bb975e60460ae3"
   },
@@ -808,7 +808,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "alternate-content-fallback": 1
+      "unsupported-alternate-content": 1
     },
     "content": "bf80029f2c3ad9831cb2c946229ac9f6dccae7b6f6f7668a85cde54a621b57ec"
   },
@@ -817,7 +817,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "f0978874a4597c0c1e9854d8c2bcf7ae45f1c459b061826bfdf6cd060c45bedf"
   },
@@ -826,7 +826,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "a8b3aeaccaf15d568b3a611f5bcc33bb8e55b6ef50440dbfc98f11b68768f687"
   },
@@ -845,9 +845,9 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "approximated-chart-style": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1,
+      "unsupported-chart-style": 1
     },
     "content": "d3a89abafbe6dc4a8b3ff6bb0ba367ef0200f5fbec51d46fa856f5ce04dbb9bc"
   },
@@ -879,8 +879,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "6b9745656b13481da307bd881d7302f9da7d400806f7399ff5e4900a9477c1cb"
   },
@@ -889,8 +889,8 @@
     "slides": 2,
     "elements": 7,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-effects": 1
+      "unsupported-effects": 1,
+      "unsupported-strict-format": 1
     },
     "content": "d68541aa8fcf866ceb2abdaf30a5a1c10c725e9f6a6d5e47dae08de003ed384e"
   },
@@ -899,7 +899,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "cd8b641bfa6ecb554e128346ad61e48ef5923d38f4dce7164efd30844f764b9d"
   },
@@ -908,7 +908,7 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "74b065f3f18142a0aa66a610b6c1b62f64e88b6d221085f3fd58e0ac9b3a3e4c"
   },
@@ -917,8 +917,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "cbfea7423d8e66f94b3d6b57309e4a854672aefccd7e73a91979b77b627fc820"
   },
@@ -956,9 +956,9 @@
     "slides": 2,
     "elements": 7,
     "diagnostics": {
-      "strict-format": 1,
       "unsupported-effects": 3,
-      "unsupported-image-effect": 3
+      "unsupported-image-effect": 3,
+      "unsupported-strict-format": 1
     },
     "content": "9aa30446b0566a49fcf90070f3d0ded8cd9b0f86b5b4e9268a0db8a86b54eb09"
   },
@@ -967,7 +967,7 @@
     "slides": 14,
     "elements": 51,
     "diagnostics": {
-      "approximated-chart-style": 2,
+      "unsupported-chart-style": 2,
       "unsupported-smartart": 2,
       "unsupported-table-style-background": 1,
       "unsupported-table-style-region": 1
@@ -986,8 +986,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "6ff5f6490bb7a0cf6923efb0948c640954f44fbf6d5061bb0bafe1cee2a871cd"
   },
@@ -996,9 +996,9 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "alternate-content-fallback": 2,
-      "hidden-element": 2,
-      "unsupported-element": 2
+      "unsupported-alternate-content": 2,
+      "unsupported-element": 2,
+      "unsupported-hidden-element": 2
     },
     "content": "efd9eff849700f349a158567cb72d8a1413ae5605136ef6a3d4e05db31eff988"
   },
@@ -1007,7 +1007,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "50074f47aff182f63548fb774df58e9a7cc9c95491def4dc76eab815d7121f1f"
   },
@@ -1016,8 +1016,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 3
     },
     "content": "9d68e18302acd2fdbdfdd2ef69781b275b6f1aa1240b2f1c8f0d4e6bfc3300af"
@@ -1027,8 +1027,8 @@
     "slides": 2,
     "elements": 4,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-element": 2
+      "unsupported-element": 2,
+      "unsupported-strict-format": 1
     },
     "content": "28fdf4c02b027815aca889c8bf89a05ad7f404e315796f636c08d9e432838397"
   },
@@ -1037,7 +1037,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "857e11b47e6958bdd1f4b2fe17925c297b5b55860b1cb7f47a118fac07f65f62"
   },
@@ -1046,7 +1046,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "9a58abfa39a90dca9e184ca911b86ae914d7aa4c24d49551655be14bffa62ec9"
   },
@@ -1055,7 +1055,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "62c834de0dd20803361596bb65b90f41c698eedd3502f73637891a15ecf16d8a"
   },
@@ -1083,7 +1083,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 1
     },
     "content": "1d5cf08cf2876d9394b645838a4fd319bb269f3d08d75752541b311efaa02596"
@@ -1093,8 +1093,8 @@
     "slides": 2,
     "elements": 4,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-element": 2
+      "unsupported-element": 2,
+      "unsupported-strict-format": 1
     },
     "content": "a97081cbe5c97730ea0e600748f47bad2827fd6c1e27d1abb1621501c2554d67"
   },
@@ -1110,8 +1110,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "notes-formatting": 1,
       "unsupported-animation": 1,
+      "unsupported-notes-formatting": 1,
       "unsupported-text-effect": 6
     },
     "content": "a4c7a4313196d42adf1018deb89118e8eb71e2e9425fc9d4f2ce1646defdb096"
@@ -1131,10 +1131,10 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
       "unsupported-action": 1,
       "unsupported-animation": 1,
-      "unsupported-media": 1
+      "unsupported-media": 1,
+      "unsupported-strict-format": 1
     },
     "content": "1b90b2c2a629693a5794e9641dd4b9eb56c84120e2ec0f235b3b0bb4da2c6544"
   },
@@ -1143,8 +1143,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "6b9745656b13481da307bd881d7302f9da7d400806f7399ff5e4900a9477c1cb"
   },
@@ -1153,7 +1153,7 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "alternate-content-fallback": 1,
+      "unsupported-alternate-content": 1,
       "unsupported-animation": 2
     },
     "content": "4c3b03485c1920a0c9b06bc7bb8057006778f0ff7e966b569a15d146d00b3661"
@@ -1220,7 +1220,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "f378550671c7373df08958fe3f50813ef41dc82b8505ebfb1c3e3b544661b233"
   },
@@ -1229,7 +1229,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "80d897b600b1fbabf424c9a9ae38ce3c1301bea9f8de6e5dbc6f2ec5a99c2056"
   },
@@ -1258,7 +1258,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "f3cc5a73873d66e6d634c9792ede2c86b260c6c01430e91ca9b4058d2503a655"
   },
@@ -1276,8 +1276,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 3
+      "unsupported-paragraph": 3,
+      "unsupported-strict-format": 1
     },
     "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
   },
@@ -1286,8 +1286,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-paragraph": 1
+      "unsupported-paragraph": 1,
+      "unsupported-strict-format": 1
     },
     "content": "abe4e0658f956b6d66bf167a14aa98a4a6bd71e7eed9855987c09044ce000c04"
   },
@@ -1296,8 +1296,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "5234273597a6132938374a7d86675bbb71b36cb99dc0d33e006a47a4da6fc0f0"
   },
@@ -1315,7 +1315,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "alternate-content-fallback": 1
+      "unsupported-alternate-content": 1
     },
     "content": "39906dce4f04a90395169f238c9f78ab1bad311bf6d29b9df2609bc0f49f21bd"
   },
@@ -1324,9 +1324,9 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1,
       "unsupported-effects": 3,
       "unsupported-fill": 23,
+      "unsupported-strict-format": 1,
       "unsupported-text-effect": 15
     },
     "content": "aea5ddbcc1bd986f09b0fcb74bb8b146f57f2f6d79d72aa410d42368c1bfb459"
@@ -1336,7 +1336,7 @@
     "slides": 1,
     "elements": 5,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "ef4a0c73a709859d8378fca37c7e6a1e41ae3286f03f7c2c7a8ed293f057c028"
   },
@@ -1348,7 +1348,7 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "47e66b0f12eae18d0a92b198c603762730426c9589c1f423ad87c82f26f4ed8e"
   },
@@ -1357,7 +1357,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "f747cd299fded8116075a26da391b32ba864f014b28f97497c50ed743834d29a"
   },
@@ -1366,7 +1366,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "bb4840e103543174f0d73f4ddc63a8e9176fc79d4b6ee426feee6e4445c30cfd"
   },
@@ -1375,7 +1375,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-text-layout": 1
     },
     "content": "c94102bbe7726bc0d2375419a4f84833b948beb1487610619aef201b2855d7b0"
@@ -1392,10 +1392,10 @@
     "slides": 1,
     "elements": 4,
     "diagnostics": {
-      "strict-format": 1,
       "unsupported-action": 1,
       "unsupported-animation": 1,
-      "unsupported-media": 1
+      "unsupported-media": 1,
+      "unsupported-strict-format": 1
     },
     "content": "b431cca488554a2b90c75c231dcc0671e587986426b638e417aeea1c86065604"
   },
@@ -1404,7 +1404,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 1
     },
     "content": "4414c445600c7160ba4d77932af1d0fe7f1105eb3db9dc369950a1e9efb8a6bf"
@@ -1424,7 +1424,7 @@
     "slides": 2,
     "elements": 6,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "1fcb3942b1650c388bbc9c39835a866a2277e194f5f2f18feae211d47552b370"
   },
@@ -1433,7 +1433,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "14afba84ee7aa92e5d824fbe319ccd6f895f1c5068829d63f9171aefa8c62c55"
   },
@@ -1442,7 +1442,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "ad0ddc9b2f3c6d615a8afe23ed8f4d15fd1fa2e7b06d68f1927474a88fb40dce"
   },
@@ -1451,7 +1451,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "854d740892ddec2b6619d2f83a17441ad5db647a9f5ca53204cd25571dcf7b01"
   },
@@ -1469,7 +1469,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "6fe832c7c35ed9fbd89803cda26cf16993d8884e0aa4d3fafb68666c84761ad9"
   },
@@ -1489,7 +1489,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
+      "unsupported-strict-format": 1,
       "unsupported-underline": 1
     },
     "content": "1d5cf08cf2876d9394b645838a4fd319bb269f3d08d75752541b311efaa02596"
@@ -1523,7 +1523,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "ade24acffa3ea914fe1e99603d32c9731175c573ce0d3aab38c48f6480918ca3"
   },
@@ -1532,7 +1532,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "bee2209c35951c6eaa833cb114aac6996b7e2ac8896c45ae03701e31cd9e08f3"
   },
@@ -1541,7 +1541,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "71b3bc510a9ccec3a45db18c7c4e812a06339cb716c97af271e3d1f4928ab236"
   },
@@ -1557,8 +1557,8 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-strict-format": 1
     },
     "content": "168c00eb28f54504c7f7ea4de7ce02daa988fa3eaaa1ed8118cb1658914411b1"
   },
@@ -1585,8 +1585,8 @@
     "slides": 1,
     "elements": 3,
     "diagnostics": {
-      "approximated-chart-kind": 1,
-      "unsupported-animation": 1
+      "unsupported-animation": 1,
+      "unsupported-chart-kind": 1
     },
     "content": "f37052bf7a90ea953fb1dc455d1726669dc3619339afad91f2f1146b4a09132a"
   },
@@ -1595,7 +1595,7 @@
     "slides": 1,
     "elements": 2,
     "diagnostics": {
-      "strict-format": 1
+      "unsupported-strict-format": 1
     },
     "content": "7643d45676ce701fc4c657193b015b68ed2e0ed94482f6c3df622b67b8198f34"
   }

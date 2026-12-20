@@ -167,7 +167,7 @@ describe("ネイティブ表の取り込み", () => {
   it("保存外枠と行列合計の不一致を診断して比率を保持する", async () => {
     const { table, diagnostics } = first(await fixture(ordinary().replace('cx="6000000"', 'cx="3000000"')));
     expect(table.columns.map((c) => c.width)).toEqual([500000, 1000000, 1500000]);
-    expect(diagnostics).toMatchObject([{ code: "table-size-normalized" }]);
+    expect(diagnostics).toMatchObject([{ code: "invalid-table-size" }]);
   });
   it("外枠が本文で拡大済みでも保存行高を比例配分せず、計測前の下限として保持する", async () => {
     const { table, diagnostics, deck } = first(await fixture(ordinary().replace('cy="2000000"', 'cy="3000000"')));

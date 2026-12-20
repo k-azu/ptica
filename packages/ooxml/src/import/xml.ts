@@ -247,7 +247,7 @@ export function readXml(
       }
       if (selected === fallback)
         context.diagnostics.add(
-          "alternate-content-fallback",
+          "unsupported-alternate-content",
           "Used the fallback content of an XML extension.",
           context.sourceOf?.(part) ?? { part },
           "approximated",

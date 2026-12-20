@@ -25,7 +25,7 @@ async function checkChartEditing() {
   const result = await exportPptx({ ...fixture, slides: fixture.slides.slice(0, 1) });
   assert.deepEqual(
     result.diagnostics.map(({ code, severity }) => [code, severity]),
-    [["chart-layout-approximation", "warning"]],
+    [["chart-layout-not-exported", "warning"]],
   );
   writeFileSync(resolve(directory, "input.pptx"), result.data);
   runPowerShell(resolve("tests/visual/edit-chart.ps1"), ["-Directory", windowsPath(directory)], {

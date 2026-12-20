@@ -1,8 +1,11 @@
 import type { ImageAsset } from "@ptica/core/engine";
-import { PptxImportError } from "./diagnostics.ts";
+import type { Warn } from "./diagnostics.ts";
 
-/** 画像の画素は復号せず、寸法ヘッダーのみ読む。 */
-export function imageHeader(bytes: Uint8Array): Pick<ImageAsset, "mimeType" | "pixelWidth" | "pixelHeight"> {
+/**
+ * Read the dimensions from an image header without decoding its pixels. Report an image that is not PNG, JPEG or GIF,
+ * or whose dimensions are invalid, as missing, and return undefined.
+ */
+export function imageHeader(bytes: Uint8Array, warn: Warn): Pick<ImageAsset, "mimeType" | "pixelWidth" | "pixelHeight"> | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let width = 0,
     height = 0,
@@ -38,8 +41,13 @@ export function imageHeader(bytes: Uint8Array): Pick<ImageAsset, "mimeType" | "p
     mime = "image/gif";
     width = view.getUint16(6, true);
     height = view.getUint16(8, true);
-  } else throw new PptxImportError("unsupported-media", "Supported image headers are PNG, JPEG and GIF.");
-  if (!width || !height || width > 100000 || height > 100000 || width * height > 100000000)
-    throw new PptxImportError("invalid-media", "The image dimensions are invalid or exceed 100 million pixels.");
+  } else {
+    warn("unsupported-media", "Supported image headers are PNG, JPEG and GIF.", "missing");
+    return undefined;
+  }
+  if (!width || !height || width > 100000 || height > 100000 || width * height > 100000000) {
+    warn("invalid-media", "The image dimensions are invalid or exceed 100 million pixels.", "missing");
+    return undefined;
+  }
   return { mimeType: mime, pixelWidth: width, pixelHeight: height };
 }

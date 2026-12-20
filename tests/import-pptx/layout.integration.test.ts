@@ -48,10 +48,10 @@ it("grpFillだけが親の解決済み塗りを継承し、明示値と省略は
 
 it("非一様拡縮と回転の組み合わせ、およびゼロの子寸法は診断する", () => {
   expect(changed('cx="400" cy="200"', 'cx="800" cy="200"').diagnostics).toMatchObject([
-    { code: "approximated-group-transform", action: "approximated" },
+    { code: "unsupported-group-transform", action: "approximated" },
   ]);
   const invalid = changed('cx="50" cy="30"', 'cx="0" cy="30"');
-  expect(invalid.diagnostics).toMatchObject([{ code: "unsupported-group", action: "missing" }]);
+  expect(invalid.diagnostics).toMatchObject([{ code: "invalid-group", action: "missing" }]);
   expect(validateDeck(invalid.deck)).toEqual([]);
 });
 

@@ -20,13 +20,19 @@ const MAX_LENGTH_EMU = 51206400;
 const NUMBER_SCHEMES = literals(BulletSchema.anyOf[2].properties.scheme);
 const TEXT_DIRECTIONS = new Set(TEXT_VERTICAL_MODES);
 
+/**
+ * The field that an element keeps in place of its text: the number of a slide-number placeholder, or the automatic
+ * date of a date placeholder. Its text is not reported as a field converted to text.
+ */
+export type KeptField = "slideNumber" | "date";
+
 export function readText(
   body: XmlNode,
   chain: XmlNode[],
   styles: Styles,
   part: string,
   tableText?: TableTextDefaults,
-  preserveSlideNumber = false,
+  keptField?: KeptField,
   independentDrawing = false,
 ): TextBody {
   const ph = placeholder(chain.at(-1)!);
@@ -54,7 +60,7 @@ export function readText(
   }
   const clampAttr = (value: number, min: number, max: number): number => {
     const clamped = Math.max(min, Math.min(max, value));
-    if (clamped !== value) styles.warn("clamped-text-value", "Clamped an out-of-range text attribute.");
+    if (clamped !== value) styles.warn("invalid-text-value", "Clamped an out-of-range text attribute.");
     return clamped;
   };
   const applyStyle = (style: TextStyle, node: XmlNode | undefined): TextStyle => {
@@ -270,7 +276,7 @@ export function readText(
       else {
         // ページ番号のフィールドは、保存値ではなくスライドの実際の位置を表示する（保存値は並べ替えで古くなる）。
         const slideNumber =
-          run.name === "fld" && run.attributes.type === "slidenum" && !preserveSlideNumber ? styles.slideNumber : undefined;
+          run.name === "fld" && run.attributes.type === "slidenum" && keptField !== "slideNumber" ? styles.slideNumber : undefined;
         const text = slideNumber !== undefined ? String(slideNumber) : textOf(a(run, "t"));
         for (const [i, segment] of text.split(/\r\n|\r|\n/).entries()) {
           if (i) inlines.push({ type: "break", style: runStyle });
@@ -278,9 +284,9 @@ export function readText(
         }
         if (text.trim()) reportRun(runDetails(details, a(run, "rPr")));
         if (slideNumber !== undefined)
-          styles.warn("field-as-text", "Converted a page number mixed with text to the text of the current number.");
-        else if (run.name === "fld" && !(preserveSlideNumber && run.attributes.type === "slidenum") && !styles.dateFieldSlot)
-          styles.warn("field-as-text", "Converted a field to its saved display text.");
+          styles.warn("unsupported-field", "Converted a page number mixed with text to the text of the current number.");
+        else if (run.name === "fld" && !(keptField === "slideNumber" && run.attributes.type === "slidenum") && keptField !== "date")
+          styles.warn("unsupported-field", "Converted a field to its saved display text.");
       }
     }
     props.inlines = inlines;

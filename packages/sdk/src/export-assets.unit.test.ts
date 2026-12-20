@@ -1,7 +1,19 @@
-import { type CustomElement, createEmptyDeck, createFrame, createImage, createSlide, type Deck } from "@ptica/core";
+import {
+  type CustomElement,
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createImage,
+  createShape,
+  createSlide,
+  type Deck,
+} from "@ptica/core";
 import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
 import { DeckValidationError } from "@ptica/ooxml";
+import { CustomRendererRegistry } from "@ptica/renderer";
+import { prepareCustomAssetSelection } from "@ptica/renderer/adapter";
 import { strFromU8, unzipSync } from "fflate";
+import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { createSlideSdk } from "./index.ts";
 import { createRenderSdk } from "./render.ts";
@@ -69,19 +81,54 @@ function widgetDeck(): Deck {
     data: {},
     references: { assets: {}, elements: {} },
   };
-  deck.slides.push(createSlide("s1", [element]));
+  // In a group after another element, so that its position in the document differs from its ID and its index.
+  deck.slides.push(createSlide("s1", [createShape("box", "rect", createFrame(0, 0, 500000, 500000)), createGroup("g", [element])]));
   return deck;
 }
 const widgetModel = new ExtensionRegistry({ elements: [{ id: "test.widget", version: 1, schema: JsonValue }] });
+const widgetPath = ["slides", 0, "elements", 1, "children", 0];
 
-it("writes a custom element that it cannot draw as unsupported, with a warning, when no drawStaticImages is given", async () => {
+it("writes a custom element that it cannot draw as unsupported, with a warning at its position, when no drawStaticImages is given", async () => {
   const result = await createSlideSdk({ id: "test.widget", model: widgetModel }).exportPptx(widgetDeck());
   expect(result.diagnostics).toContainEqual(
-    expect.objectContaining({ severity: "warning", path: ["elements", "chart"], message: expect.stringContaining("test.widget") }),
+    expect.objectContaining({ severity: "warning", path: widgetPath, message: expect.stringContaining("test.widget") }),
   );
+  expect(result.diagnostics.filter((d) => d.path[0] === "elements")).toEqual([]);
   const slide = strFromU8(unzipSync(result.data)["ppt/slides/slide1.xml"]!);
   expect(slide).toContain('name="Chart"');
   expect(slide).toContain("test.widget");
+});
+
+it("locates the warnings of the static image drawer at the position of the element in the document", async () => {
+  const renderers = new CustomRendererRegistry([
+    {
+      id: "test.widget",
+      version: 1,
+      static: {
+        revision: "1",
+        async render(_element, context) {
+          context.reportWarning?.("Clipped the labels.");
+          return { data: PNG_1X1, pixelWidth: 1, pixelHeight: 1 };
+        },
+      },
+      create() {
+        throw new Error("A static image does not render live.");
+      },
+    },
+  ]);
+  const sdk = createRenderSdk({ id: "test.widget", model: widgetModel, renderers });
+  const document = new Window().document as unknown as Document;
+  Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
+  const result = await sdk.exportPptx(
+    widgetDeck(),
+    {},
+    { drawStaticImages: (view, images, ids) => prepareCustomAssetSelection(view, { ...images }, sdk.renderOptions({ document }), ids) },
+  );
+  expect(result.diagnostics.filter((d) => d.code.startsWith("custom-"))).toEqual([
+    { severity: "warning", code: "custom-render-warning", message: "Clipped the labels.", path: widgetPath },
+    { severity: "warning", code: "custom-rasterized", message: "Drew the custom element as a static image.", path: widgetPath },
+  ]);
+  expect(result.diagnostics.filter((d) => d.path[0] === "elements")).toEqual([]);
 });
 
 it("draws such an element on the page in a host that renders, and reports one that no renderer draws", async () => {

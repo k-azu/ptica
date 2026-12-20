@@ -68,7 +68,7 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(result.deck);
   }
-  expect(result.diagnostics.some((d) => d.code === "smartart-as-shapes")).toBe(true);
+  expect(result.diagnostics.some((d) => d.code === "unsupported-smartart-layout")).toBe(true);
   const back = importPptx((await exportPptx(result.deck)).data);
   expect(JSON.stringify(back.deck.slides)).toContain("本文1");
   expect(JSON.stringify(back.deck.slides)).toContain("本文2");
@@ -76,7 +76,7 @@ it("複数SmartArtの参照・位置・本文を区別し、通常図形とし�
 
 it("names the SmartArt frame on the slide part, not the last shape of its saved drawing", async () => {
   const { deck, diagnostics } = importPptx(await fixture());
-  expect(diagnostics.filter((d) => d.code === "smartart-as-shapes")).toEqual([
+  expect(diagnostics.filter((d) => d.code === "unsupported-smartart-layout")).toEqual([
     expect.objectContaining({
       source: { part: "ppt/slides/slide1.xml", slideNumber: 1, elementId: deck.slides[0]!.elements[0]!.id },
       count: 2,
@@ -178,6 +178,6 @@ it("入力枠に置かれたSmartArtも本文と描画を保持し、通常グ�
   expect(group.type).toBe("group");
   expect(group).not.toHaveProperty("placeholder");
   expect(JSON.stringify(group)).toContain("本文1");
-  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "smartart-placeholder-detached" }));
+  expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: "unsupported-smartart-placeholder" }));
   expect(JSON.stringify(importPptx((await exportPptx(result.deck)).data).deck.slides)).toContain("本文1");
 });

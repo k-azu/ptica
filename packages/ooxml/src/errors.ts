@@ -1,8 +1,8 @@
 import type { Diagnostic } from "@ptica/core/app-api";
 
 /**
- * Export refused the document. Each diagnostic names the cause, and its path names the element when one element is
- * the cause, such as a custom element that its writer could not convert.
+ * Export refused the document. Each diagnostic names the cause, and its path is the position of the element in the
+ * document when one element is the cause, such as a custom element that its writer could not convert.
  */
 export class DeckValidationError extends Error {
   readonly diagnostics: Diagnostic[];
@@ -16,7 +16,8 @@ export class DeckValidationError extends Error {
 
 /**
  * Run the writing of one element, and turn an error other than DeckValidationError, such as one that an extension's
- * writer throws, into a DeckValidationError with the element's path. A host can then tell which element failed.
+ * writer throws, into a DeckValidationError that names the element by ID. The export then gives its position, so a
+ * host can tell which element failed.
  */
 export function writingElement<T>(element: { id: string; type: string; extension?: string }, write: () => T): T {
   try {

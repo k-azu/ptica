@@ -57,7 +57,7 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
     styles.warn("unsupported-table-style-region", "Conditional table styles for columns and corner cells are not supported.");
   if (a(root, "tblBg")) styles.warn("unsupported-table-style-background", "Table style backgrounds are not supported.");
   if (rows === 1 && first && last)
-    styles.warn("ambiguous-table-style-row", "In a single-row table, header row formatting takes precedence over the last row.");
+    styles.warn("unsupported-table-style-row", "In a single-row table, header row formatting takes precedence over the last row.");
   const regions = new Map<string, Region>();
   const reference = (node: XmlNode, line = false) => {
     const item = styles.matrix(node, line);
@@ -157,7 +157,7 @@ export function tableStyle(properties: XmlNode | undefined, styles: Styles, rows
     }
     if (rowSpan > 1 && (band || first || last))
       styles.warn(
-        "approximated-merged-table-style",
+        "unsupported-merged-table-style",
         "Approximated conditional formatting of a merged cell spanning several rows with its first row.",
       );
     const borders: Partial<Record<Side, Line>> = {};

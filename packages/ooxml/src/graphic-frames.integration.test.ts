@@ -6,12 +6,16 @@ import {
   createEmptyDeck,
   createFrame,
   createGroup,
+  createParagraph,
   createShape,
   createSlide,
+  createTextBody,
+  createTextRun,
   type Deck,
   JsonValue,
 } from "@ptica/extension-office/model";
 import { DeckValidationError, type PptxGraphicFrameWriter } from "@ptica/ooxml";
+import { PML_NS } from "@ptica/ooxml/adapter";
 import { chartGraphicFrame } from "@ptica/ooxml/chart";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, it } from "vitest";
@@ -70,7 +74,7 @@ it("登録した拡張を優先して、各スライド・グループに編集�
   const result = exportPptx(deck, options);
   expect(result.data).toEqual(exportPptx(deck, options).data);
   expect(result.diagnostics.map((d) => d.code)).not.toContain("custom-rasterized");
-  expect(result.diagnostics.filter((d) => d.code === "chart-layout-approximation")).toHaveLength(2);
+  expect(result.diagnostics.filter((d) => d.code === "chart-layout-not-exported")).toHaveLength(2);
   const slides = importPptx(result.data).deck.slides;
   expect(slides[0]!.elements[0]).toMatchObject({
     type: "custom",
@@ -144,7 +148,7 @@ it("reports a writer's failure as a DeckValidationError with the element, inside
       severity: "error",
       code: "element-export-failed",
       message: "Could not export the element inner (example:bars): The writer cannot convert this data.",
-      path: ["elements", "inner"],
+      path: ["slides", 0, "elements", 0, "children", 0],
     },
   ]);
   expect((error as Error).message).toContain("The writer cannot convert this data.");
@@ -178,7 +182,7 @@ it("reports a converter's failure as a DeckValidationError with the element, ins
       severity: "error",
       code: "element-export-failed",
       message: "Could not export the element inner (example:bars): The converter cannot convert this data.",
-      path: ["elements", "inner"],
+      path: ["slides", 0, "elements", 0, "children", 0],
     },
   ]);
   expect((error as Error).cause).toBeInstanceOf(RangeError);
@@ -205,7 +209,44 @@ it.each([
   }
   expect(error).toBeInstanceOf(DeckValidationError);
   expect((error as DeckValidationError).diagnostics).toEqual([
-    expect.objectContaining({ severity: "error", code: "element-export-failed", path: ["elements", "inner"] }),
+    expect.objectContaining({ severity: "error", code: "element-export-failed", path: ["slides", 0, "elements", 0] }),
   ]);
   expect((error as Error).message).toContain("not well-formed");
+});
+
+it("gives a part the relationships of the shapes and text that its writer draws in it", () => {
+  const linked = createShape("linked", "rect", createFrame(0, 0, 100, 100), {
+    text: createTextBody([createParagraph([createTextRun("a", { link: { url: "https://example.com/" } })])]),
+  });
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [bars("drawn", "a\t1")])];
+  const registry = new ExtensionRegistry({ elements: [{ id: extension, version: 1, schema: JsonValue }] });
+  const files = unzipSync(
+    exportPptx(deck, {
+      extensions: registry,
+      writers: [
+        {
+          extension,
+          dataVersion: 1,
+          write: (_, context) => {
+            const id = context.relate("urn:example:drawing", {
+              directory: "ex",
+              nameHint: "drawing",
+              extension: "xml",
+              contentType: "application/xml",
+              data: (part) => `<ex:drawing xmlns:ex="urn:example" ${PML_NS}>${part.shape(linked)}</ex:drawing>`,
+            });
+            return { uri: "urn:example", xml: `<ex:bars xmlns:ex="urn:example" r:id="${id}"/>` };
+          },
+        },
+      ],
+    }).data,
+  );
+  const drawing = strFromU8(files["ppt/ex/drawing1.xml"]!);
+  const rels = strFromU8(files["ppt/ex/_rels/drawing1.xml.rels"]!);
+  const id = drawing.match(/<a:hlinkClick r:id="([^"]+)"/)![1];
+  expect(rels).toContain(
+    `Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/" TargetMode="External"`,
+  );
+  expect(strFromU8(files["ppt/slides/_rels/slide1.xml.rels"]!)).not.toContain("hyperlink");
 });

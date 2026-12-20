@@ -1,7 +1,8 @@
-import type { CustomElement, Diagnostic } from "@ptica/core/app-api";
+import type { CustomElement, GroupElement, ShapeElement } from "@ptica/core/app-api";
 
 import { writingElement } from "./errors.ts";
-import type { PackageBuilder, PartData, Relationship } from "./package.ts";
+import type { PackageBuilder, PartData } from "./package.ts";
+import { SlideContext, shapeXml, textBodyXml } from "./slide.ts";
 import { xmlError } from "./xml.ts";
 
 /** パーツの名前と関係IDは出力側が割り当てる。子の関係を使うXMLは割り当て後に組み立てる。 */
@@ -12,7 +13,16 @@ export interface PptxGraphicPart {
   nameHint?: string;
   extension: string;
   contentType: string;
-  data: PartData | ((context: Pick<PptxGraphicFrameContext, "relate">) => string);
+  data: PartData | ((part: PptxPartContext) => string);
+}
+/** The part whose XML a writer builds. The relationships of its XML, such as those of images and links, belong to it. */
+export interface PptxPartContext {
+  /** Adds an internal part that this part refers to, and returns the relationship ID to write in its XML. */
+  relate(type: string, part: PptxGraphicPart): string;
+  /** The DrawingML of a shape, as slides write it. */
+  shape(element: ShapeElement): string;
+  /** The text body of a shape, as slides write it, or an empty string for a shape without text. */
+  text(element: ShapeElement): string;
 }
 export interface PptxGraphicFrameContext {
   /** この要素またはパーツから参照する内部パーツを追加し、XMLに書く関係IDを返す。 */
@@ -32,6 +42,12 @@ export interface PptxGraphicFrameWriter {
   dataVersion: number;
   write(element: Readonly<CustomElement>, context: PptxGraphicFrameContext): PptxGraphicData;
 }
+/** Writes a group that an extension binds, such as a SmartArt diagram, as one graphic frame with parts of its own. */
+export interface PptxDiagramGroupWriter {
+  extension: string;
+  dataVersion: number;
+  write(group: GroupElement, context: PptxGraphicFrameContext): PptxGraphicData;
+}
 
 /**
  * Return XML that a writer returned, or throw when it is not well-formed, so that the package never holds a part that
@@ -50,34 +66,19 @@ export function sdkPart(part: PptxGraphicPart): PptxGraphicPart {
   return part;
 }
 
-/** スライド・原本・拡張パーツはいずれもppt直下の各ディレクトリにある。 */
-function addGraphicPart(pkg: PackageBuilder, part: PptxGraphicPart, allocateName: (part: PptxGraphicPart) => string): string {
-  const file = allocateName(part);
-  const rels: Relationship[] = [];
-  const data =
-    typeof part.data === "function"
-      ? part.data({
-          relate(type, child) {
-            const target = addGraphicPart(pkg, child, allocateName);
-            const id = `rId${rels.length + 1}`;
-            rels.push({ id, type, target });
-            return id;
-          },
-        })
-      : part.data;
-  pkg.addPart(`ppt/${file}`, part.contentType, typeof data === "string" && !sdkParts.has(part) ? writtenXml(data, false) : data, rels);
-  return `../${file}`;
-}
-
+/** The writers of the graphic frames of custom elements and of the groups that an extension binds, for one export. */
 export class GraphicFrameWriters {
   readonly #writers = new Map<string, PptxGraphicFrameWriter>();
+  readonly #group: PptxDiagramGroupWriter | undefined;
   readonly #pkg: PackageBuilder;
   readonly #lang: string;
   #partNumbers = new Map<string, number>();
+  #drawings = 0;
 
-  constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[], lang: string) {
+  constructor(pkg: PackageBuilder, writers: readonly PptxGraphicFrameWriter[], group: PptxDiagramGroupWriter | undefined, lang: string) {
     this.#pkg = pkg;
     this.#lang = lang;
+    this.#group = group;
     for (const writer of writers) {
       if (this.#writers.has(writer.extension)) throw new Error(`Duplicate PPTX element writer: ${writer.extension}`);
       this.#writers.set(writer.extension, writer);
@@ -88,16 +89,60 @@ export class GraphicFrameWriters {
     return this.#writers.get(element.extension)?.dataVersion === element.dataVersion;
   }
 
-  write(element: CustomElement, addRel: (type: string, target: string) => string, diagnostics: Diagnostic[]): PptxGraphicData {
+  /** The graphic frame of a custom element, in the part that ctx writes. */
+  write(element: CustomElement, ctx: SlideContext): PptxGraphicData {
     const writer = this.#writers.get(element.extension);
     if (!writer || writer.dataVersion !== element.dataVersion) throw new Error(`No PPTX converter for the custom element: ${element.id}`);
-    return writingElement(element, () => {
-      const data = writer.write(element, this.context(element, addRel, diagnostics));
-      writtenXml(data.xml, true);
-      return data;
-    });
+    return writingElement(element, () => graphic(writer.write(element, this.#context(element, ctx))));
   }
-  allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
+
+  /** The graphic frame of a group that an extension binds, or undefined to write the group's children. */
+  group(group: GroupElement, ctx: SlideContext): PptxGraphicData | undefined {
+    const binding = group.binding!;
+    const writer = this.#group;
+    if (writer?.extension !== binding.extension || writer.dataVersion !== binding.dataVersion) return undefined;
+    return writingElement(group, () => graphic(writer.write(group, this.#context(group, ctx))));
+  }
+
+  #context(element: { id: string }, ctx: SlideContext): PptxGraphicFrameContext {
+    return {
+      relate: (type, part) => ctx.addRel(type, this.#add(part, element, ctx)),
+      warn: (code, message) => ctx.diagnostics.push({ severity: "warning", code, message, path: ["elements", element.id] }),
+      lang: this.#lang,
+    };
+  }
+
+  /**
+   * Adds part, and the parts that its XML relates, to the package. Returns its target relative to the part that refers
+   * to it, since every extension part is in a directory directly under ppt as slides, masters and layouts are.
+   */
+  #add(part: PptxGraphicPart, element: { id: string }, parent: SlideContext): string {
+    const file = this.#allocatePartName(part);
+    let data = part.data;
+    let rels: SlideContext["rels"] = [];
+    if (typeof data === "function") {
+      const own = new SlideContext(parent.writers, {
+        path: ["elements", element.id],
+        guidScope: { scope: "drawing", index: this.#drawings++ },
+        rels: [],
+      });
+      data = data({
+        relate: (type, child) => own.addRel(type, this.#add(child, element, own)),
+        shape: (el) => shapeXml(el, own, ["elements", el.id]),
+        text: (el) => (el.text ? textBodyXml(el.text, own, ["elements", el.id, "text"]) : ""),
+      });
+      rels = own.rels;
+    }
+    this.#pkg.addPart(
+      `ppt/${file}`,
+      part.contentType,
+      typeof data === "string" && !sdkParts.has(part) ? writtenXml(data, false) : data,
+      rels,
+    );
+    return `../${file}`;
+  }
+
+  #allocatePartName(part: Pick<PptxGraphicPart, "directory" | "nameHint" | "extension">): string {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(part.directory) || !/^[A-Za-z0-9]+$/.test(part.extension))
       throw new Error("The extension part directory or file extension is invalid.");
     const stem = part.nameHint ?? "pticaExt";
@@ -107,20 +152,10 @@ export class GraphicFrameWriters {
     this.#partNumbers.set(key, number);
     return `${part.directory}/${stem}${number}.${part.extension}`;
   }
+}
 
-  private context(
-    element: { id: string },
-    addRel: (type: string, target: string) => string,
-    diagnostics: Diagnostic[],
-  ): PptxGraphicFrameContext {
-    return {
-      relate: (type, part) =>
-        addRel(
-          type,
-          addGraphicPart(this.#pkg, part, (p) => this.allocatePartName(p)),
-        ),
-      warn: (code, message) => diagnostics.push({ severity: "warning", code, message, path: ["elements", element.id] }),
-      lang: this.#lang,
-    };
-  }
+/** Returns the graphic data that a writer returned, or throws when its XML is not well-formed. */
+function graphic(data: PptxGraphicData): PptxGraphicData {
+  writtenXml(data.xml, true);
+  return data;
 }

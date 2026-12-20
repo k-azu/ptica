@@ -73,12 +73,22 @@ export function strokesOpenPath(geometry: XmlNode | undefined): boolean {
   );
 }
 
+/** What one slide, master or layout reads with, besides its part. */
+export interface StylesOptions {
+  layoutPart?: string | undefined;
+  masterPart?: string | undefined;
+  /** Names a theme without a name. */
+  themeName?: string;
+  /** The number that the slide shows, counted from the starting number. Masters and layouts have none. */
+  slideNumber?: number;
+  /** Returns the asset ID of the image that rid of part names, or undefined after reporting why with warn. */
+  resolveImage?: (part: string, rid: string | undefined, warn: Warn) => string | undefined;
+}
+
 export class Styles {
-  resolveImage: (part: string, rid: string | undefined, warn: Warn) => string | undefined = () => undefined;
-  /** スライドで表示する番号（開始番号から数えた位置）。マスター・レイアウトでは未定義。 */
-  slideNumber: number | undefined;
-  /** 自動の日付として保持する枠の本文を読む間はtrue。フィールドの文字化を診断しない。 */
-  dateFieldSlot = false;
+  /** The number that slide-number fields in the text of the slide show. Masters and layouts have none. */
+  readonly slideNumber: number | undefined;
+  private readonly resolveImage: NonNullable<StylesOptions["resolveImage"]>;
   sourcePart(node: XmlNode): string {
     return sourceParts.get(node) ?? this.part;
   }
@@ -95,22 +105,15 @@ export class Styles {
   readonly pkg: PptxPackage;
   readonly part: string;
   readonly warn: Warn;
-  /** themeName names a theme without a name. */
-  constructor(
-    pkg: PptxPackage,
-    part: string,
-    slide: XmlNode,
-    warn: Warn,
-    layoutPart?: string,
-    masterPart?: string,
-    themeName = DEFAULT_IMPORT_LABELS.themeName,
-  ) {
+  constructor(pkg: PptxPackage, part: string, slide: XmlNode, warn: Warn, options: StylesOptions = {}) {
     this.pkg = pkg;
     this.part = part;
     this.warn = warn;
-    this.layoutPart = layoutPart ?? related(pkg, part, "slideLayout");
+    this.slideNumber = options.slideNumber;
+    this.resolveImage = options.resolveImage ?? (() => undefined);
+    this.layoutPart = options.layoutPart ?? related(pkg, part, "slideLayout");
     this.layout = this.layoutPart ? pkg.xml(this.layoutPart) : undefined;
-    this.masterPart = masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
+    this.masterPart = options.masterPart ?? (this.layoutPart ? related(pkg, this.layoutPart, "slideMaster") : undefined);
     this.master = this.masterPart ? pkg.xml(this.masterPart) : undefined;
     const themePart = (this.masterPart && related(pkg, this.masterPart, "theme")) || related(pkg, pkg.presentationPart, "theme");
     this.themeRoot = themePart ? pkg.xml(themePart) : undefined;
@@ -131,7 +134,7 @@ export class Styles {
       const rgb = c?.name === "sysClr" ? (c.attributes.lastClr ?? systemColor(c.attributes.val)) : c?.attributes.val;
       if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) this.theme.colors[n.name as ThemeColorName] = rgb.toUpperCase();
     }
-    this.theme.name = this.themeRoot?.attributes.name ?? themeName;
+    this.theme.name = this.themeRoot?.attributes.name ?? options.themeName ?? DEFAULT_IMPORT_LABELS.themeName;
     for (const [key, tag] of [
       ["major", "majorFont"],
       ["minor", "minorFont"],
@@ -165,6 +168,13 @@ export class Styles {
   /** Returns a copy for the content of part, such as one element of it, that names part in errors and reports with warn. */
   reportingTo(part: string, warn: Warn): Styles {
     return Object.assign(Object.create(Styles.prototype) as Styles, this, { part, warn });
+  }
+  /**
+   * Returns a copy for the master and layout that a slide reads with its styles. Their text does not show the number of
+   * the first slide that uses them.
+   */
+  withoutSlideNumber(): Styles {
+    return Object.assign(Object.create(Styles.prototype) as Styles, this, { slideNumber: undefined });
   }
   image(part: string, rid: string | undefined): string | undefined {
     return this.resolveImage(part, rid, this.warn);
@@ -302,7 +312,7 @@ export class Styles {
             .map((stop) => {
               const rawPos = Math.round(percentage(requiredAttribute(stop, "pos", this.part), this.part) * 100000);
               const position = clamp(rawPos, 0, 100000);
-              if (position !== rawPos) this.warn("approximated-gradient", "Clamped an out-of-range gradient stop position.");
+              if (position !== rawPos) this.warn("invalid-gradient", "Clamped an out-of-range gradient stop position.");
               return {
                 position,
                 color: this.color(stop, "000000", ph),
@@ -323,13 +333,13 @@ export class Styles {
         const rawFlip = fill.attributes.flip ?? inherited?.flip ?? "none";
         const flip = oneOf(GRADIENT_FLIPS, rawFlip, "none");
         if (!rotWithShape)
-          this.warn("approximated-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
+          this.warn("unsupported-gradient", "Kept the fixed gradient direction, but drawing approximates it as rotating with the shape.");
         if (tileRect && (tileRect.left + tileRect.right >= 100000 || tileRect.top + tileRect.bottom >= 100000))
           this.warn(
-            "approximated-gradient",
+            "unsupported-gradient",
             "Kept a gradient reference rectangle with a size of zero or less, but drawing approximates it as the whole shape.",
           );
-        if (flip !== rawFlip) this.warn("approximated-gradient", "Approximated an unknown gradient flip as no flip.");
+        if (flip !== rawFlip) this.warn("unsupported-gradient", "Approximated an unknown gradient flip as no flip.");
         const lin = a(fill, "lin");
         const pathNode = a(fill, "path");
         // lin・path のどちらもないときは参照元の形を引き継ぐ。
@@ -338,7 +348,7 @@ export class Styles {
           const kind = pathNode.attributes.path ?? "circle";
           const rect = a(pathNode, "fillToRect")?.attributes ?? {};
           path = { kind: oneOf(GRADIENT_PATHS, kind, "circle"), focus: relativeRect(rect) };
-          if (path.kind !== kind) this.warn("approximated-gradient", "Approximated an unknown gradient type as circular.");
+          if (path.kind !== kind) this.warn("unsupported-gradient", "Approximated an unknown gradient type as circular.");
         }
         return {
           kind: "gradient",
@@ -379,7 +389,7 @@ export class Styles {
     if (!isOneOf(DASHES, dash)) this.warn("unsupported-line", "Replaced an unsupported dash style with a solid line.");
     const rawWidth = number(node.attributes.w, fallback.kind === "solid" ? fallback.width : 9525, this.part);
     const width = clamp(rawWidth, 0, 20116800);
-    if (width !== rawWidth) this.warn("unsupported-line", "Clamped an out-of-range line width.");
+    if (width !== rawWidth) this.warn("invalid-line", "Clamped an out-of-range line width.");
     return {
       kind: "solid",
       color: fill.kind === "gradient" ? fill.stops[0]!.color : fill.kind === "pattern" ? fill.foreground : fill.color,

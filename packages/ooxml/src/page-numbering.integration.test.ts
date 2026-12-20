@@ -28,7 +28,7 @@ it("ネイティブの番号・開始値・非表示を決定的に出力し、�
   }
   expect(new Set(ids).size).toBe(3);
   const imported = importPptx(result.data);
-  expect(imported.diagnostics.filter((d) => ["field-as-text", "hidden-element"].includes(d.code))).toEqual([]);
+  expect(imported.diagnostics.filter((d) => ["unsupported-field", "unsupported-hidden-element"].includes(d.code))).toEqual([]);
   expect(imported.deck.pageNumbering).toEqual({ enabled: true, start: 0 });
   expect(imported.deck.slides.map((s) => isElementVisible(imported.deck, pageNumberElement(s)!))).toEqual([false, true, true]);
   const copy = new Editor(imported.deck);
@@ -69,7 +69,7 @@ it("未対応の日付・文字列混在フィールドを番号枠に誤認せ�
   const result = importPptx(zipSync(parts));
   expect(pageNumberElement(result.deck.slides[0]!)).toBeUndefined();
   expect(pageNumberElement(result.deck.slides[1]!)).toBeUndefined();
-  expect(result.diagnostics.filter((d) => d.code === "field-as-text")).toHaveLength(2);
+  expect(result.diagnostics.filter((d) => d.code === "unsupported-field")).toHaveLength(2);
 });
 
 it.each([undefined, "0", "1"])("マスターの番号枠はhf=%sの明示表示だけを補い、本文の箇条書きを継承しない", async (hf) => {
@@ -120,8 +120,7 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   const writers = {
     mediaTarget: () => "",
     diagnostics: [],
-    frames: new GraphicFrameWriters(new PackageBuilder(), [], "en-US"),
-    group: () => undefined,
+    frames: new GraphicFrameWriters(new PackageBuilder(), [], undefined, "en-US"),
   };
   const groupCtx = new SlideContext(writers, { path: ["elements", "group-1"], guidScope: { scope: "drawing", index: 0 }, rels: [] });
   expect(groupCtx.fieldGuid(2)).toMatch(guidPattern);
@@ -147,4 +146,25 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   expect(sectionGuid).toMatch(guidPattern);
   expect(slide1Guid).toMatch(guidPattern);
   expect(sectionGuid).not.toBe(slide1Guid);
+});
+
+it("shows the slide's number in its own text and keeps the saved text in the layout that the slide reads first", async () => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("first"), createSlide("second")];
+  const parts = unzipSync((await exportPptx(deck)).data);
+  const box = (id: number) =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Page"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Page </a:t></a:r><a:fld id="{00000000-0000-4000-8000-00000000000${id - 89}}" type="slidenum"><a:t>‹#›</a:t></a:fld></a:p></p:txBody></p:sp>`;
+  for (const [path, id] of [
+    ["ppt/slideLayouts/slideLayout1.xml", 90],
+    ["ppt/slides/slide2.xml", 91],
+  ] as const)
+    parts[path] = strToU8(strFromU8(parts[path]!).replace("</p:spTree>", `${box(id)}</p:spTree>`));
+  const result = importPptx(zipSync(parts));
+  const text = (el: unknown) => (el as { text: { paragraphs: { inlines: { text?: string }[] }[] } }).text.paragraphs[0]!.inlines;
+  expect(text(result.deck.masterLayouts![0]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "‹#›"]);
+  expect(text(result.deck.slides[1]!.elements.at(-1)).map((inline) => inline.text)).toEqual(["Page ", "2"]);
+  expect(result.diagnostics.filter((d) => d.code === "unsupported-field").map((d) => [d.source.part, d.source.slideNumber])).toEqual([
+    ["ppt/slideLayouts/slideLayout1.xml", undefined],
+    ["ppt/slides/slide2.xml", 2],
+  ]);
 });

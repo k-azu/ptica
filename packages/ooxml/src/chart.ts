@@ -50,7 +50,7 @@ function chartPart(chart: ChartData, lang: string, workbook?: Uint8Array): PptxG
 /** 系列のキャッシュと編集用のExcelブックを併せてネイティブグラフを出力する。 */
 export function chartGraphicFrame(chart: ChartData, context: PptxGraphicFrameContext, workbook?: Uint8Array): PptxGraphicData {
   context.warn(
-    "chart-layout-approximation",
+    "chart-layout-not-exported",
     chart.kind === "bubble"
       ? "Bubble data and settings are exported to PPTX, but the browser does not support absolute size, scale or 3-D display."
       : "PowerPoint recalculates chart label and axis placement, so it may differ from the browser.",
