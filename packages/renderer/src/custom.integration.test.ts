@@ -1,5 +1,5 @@
 import { type CustomElement, createDeck, createFrame, createSlide } from "@ptica/extension-office/model";
-import { CustomRendererRegistry, createSlideView } from "@ptica/renderer";
+import { CustomRendererRegistry, createSlideView, renderSlide } from "@ptica/renderer";
 import { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
 
@@ -201,4 +201,31 @@ it("解放エラーの通知先が例外でも残りの独自リソースを解�
   } finally {
     report.mockRestore();
   }
+});
+
+it("returns from renderSlide a view whose dispose releases the instances of the custom renderers", () => {
+  const doc = new Window().document as unknown as Document;
+  const deck = createDeck();
+  const element: CustomElement = {
+    type: "custom",
+    id: "chart",
+    name: "",
+    role: "none",
+    description: "",
+    frame: createFrame(0, 0, 1000, 1000),
+    extension: "test:owned",
+    dataVersion: 1,
+    data: {},
+    references: { assets: {}, elements: {} },
+  };
+  deck.slides.push(createSlide("s", [element]));
+  const dispose = vi.fn();
+  const customRenderers = new CustomRendererRegistry([
+    { id: "test:owned", version: 1, create: () => ({ element: doc.createElement("div"), update: () => {}, dispose }) },
+  ]);
+  const view = renderSlide(deck, deck.slides[0]!, { document: doc, customRenderers });
+  expect(view.element.querySelector('[data-element-id="chart"]')).not.toBeNull();
+  expect(dispose).not.toHaveBeenCalled();
+  view.dispose();
+  expect(dispose).toHaveBeenCalledOnce();
 });

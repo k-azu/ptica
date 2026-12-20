@@ -507,7 +507,6 @@
     "RenderOptions",
     "SlideView",
     "createSlideView",
-    "disposeRenderedSlide",
     "prepareCustomAssets",
     "renderSlide"
   ],
@@ -1984,7 +1983,6 @@
     "cssColor",
     "cssFontFamily",
     "deriveTextLayout",
-    "disposeRenderedSlide",
     "encodePng",
     "exportPdf",
     "measureTextBody",

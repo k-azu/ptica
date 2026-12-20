@@ -28,7 +28,7 @@ it("旧形式と標準プリセットの折れ線は同じ調整済み経路で�
   const preset = { ...line, id: "b", geometry: "bentConnector3" as const };
   delete preset.routing;
   deck.slides.push(createSlide("s", [line, preset]));
-  const node = renderSlide(deck, deck.slides[0]!, { document: doc, showOutsideSlide: true });
+  const node = renderSlide(deck, deck.slides[0]!, { document: doc, showOutsideSlide: true }).element;
   const [a, b] = [...node.querySelectorAll<HTMLElement>(".cx-element")];
   expect(a!.style.pointerEvents).toBe("none");
   expect(a!.querySelector("path")!.getAttribute("d")).toBe(b!.querySelector("path")!.getAttribute("d"));
@@ -37,7 +37,7 @@ it("旧形式と標準プリセットの折れ線は同じ調整済み経路で�
 });
 
 function render(deck: Deck, width = 1280) {
-  return renderSlide(deck, deck.slides[0]!, { width, document: doc, resolveAssetUrl: (a) => `https://example.com/${a.id}.png` });
+  return renderSlide(deck, deck.slides[0]!, { width, document: doc, resolveAssetUrl: (a) => `https://example.com/${a.id}.png` }).element;
 }
 
 function deckWith(...elements: SlideElement[]): Deck {
@@ -325,7 +325,9 @@ it("ひし形の本文を標準の内接矩形へ配置する", () => {
 it("通常の空のテキストボックスには案内文字を描かない", () => {
   const element = createTextBox("empty", createFrame(0, 0, 4000000, 2000000), createTextBody([createParagraph([])]));
   const deck = deckWith(element);
-  expect(renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true }).querySelector(".cx-placeholder-prompt")).toBeNull();
+  expect(
+    renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true }).element.querySelector(".cx-placeholder-prompt"),
+  ).toBeNull();
 });
 
 it("入力枠の案内文字は実際の書式・内余白・配置で描き、本文と出力には含めない", () => {
@@ -336,7 +338,7 @@ it("入力枠の案内文字は実際の書式・内余白・配置で描き、�
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [element]));
   const before = JSON.stringify(deck);
-  const node = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true });
+  const node = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true }).element;
   const prompt = node.querySelector<HTMLElement>(".cx-placeholder-prompt")!;
   expect(prompt.textContent).toContain("本文を入力");
   expect(prompt.getAttribute("aria-hidden")).toBe("true");
@@ -345,11 +347,11 @@ it("入力枠の案内文字は実際の書式・内余白・配置で描き、�
     ...body,
     paragraphs: [{ ...body.paragraphs[0]!, inlines: [{ type: "text", text: "本文を入力", style: body.paragraphs[0]!.endStyle }] }],
   });
-  const reference = renderSlide(deck, createSlide("ref", [actual]), { document: doc }).querySelector(".cx-text")!;
+  const reference = renderSlide(deck, createSlide("ref", [actual]), { document: doc }).element.querySelector(".cx-text")!;
   expect(prompt.innerHTML).toBe(reference.innerHTML);
   expect(node.querySelector(".cx-text")!.textContent).not.toContain("本文を入力");
   expect(JSON.stringify(deck)).toBe(before);
-  expect(renderSlide(deck, deck.slides[0]!, { document: doc }).querySelector(".cx-placeholder-prompt")).toBeNull();
+  expect(renderSlide(deck, deck.slides[0]!, { document: doc }).element.querySelector(".cx-placeholder-prompt")).toBeNull();
 });
 
 it("draws the labels it is given for empty placeholders and for elements it cannot draw", () => {
@@ -373,7 +375,7 @@ it("draws the labels it is given for empty placeholders and for elements it cann
   const deck = deckWith(title, footer, custom);
   const prompts = (node: HTMLElement) =>
     [...node.querySelectorAll(".cx-placeholder-prompt")].map((prompt) => prompt.textContent!.replace(/\u200b/g, ""));
-  const defaults = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true });
+  const defaults = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true }).element;
   expect(prompts(defaults)).toEqual(["タイトルを入力第3レベル", "フッター"]);
   expect(defaults.querySelector('[data-element-id="custom"]')!.textContent).toBe("未対応の要素: test:none");
   const labelled = renderSlide(deck, deck.slides[0]!, {
@@ -384,7 +386,7 @@ it("draws the labels it is given for empty placeholders and for elements it cann
       placeholderLevel: (level) => `Level ${level + 1}`,
       unsupportedElement: (extension) => `Cannot show ${extension}`,
     },
-  });
+  }).element;
   expect(prompts(labelled)).toEqual(["Add titleLevel 3", "Add footer"]);
   expect(labelled.querySelector('[data-element-id="custom"]')!.textContent).toBe("Cannot show test:none");
 });

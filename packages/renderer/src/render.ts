@@ -111,20 +111,13 @@ interface Context extends TextContext {
 }
 
 /**
- * スライドを描いた要素を返す。各要素には data-element-id が付く。
- * 要素の重なり順は配列の順（後ろほど手前）。表示を更新し続けるときは createSlideView を使う。
+ * Draw a slide and return its view. Each drawn element carries data-element-id, and a later element in the array lies in
+ * front. Call dispose when the slide leaves the page, which releases what the renderers of custom elements hold.
  */
-const renderedSlides = new WeakMap<HTMLElement, SlideView>();
-export function disposeRenderedSlide(element: HTMLElement): void {
-  renderedSlides.get(element)?.dispose();
-  renderedSlides.delete(element);
-}
-
-export function renderSlide(deck: Deck, slide: Slide, options: RenderOptions = {}): HTMLElement {
+export function renderSlide(deck: Deck, slide: Slide, options: RenderOptions = {}): SlideView {
   const view = createSlideView(options);
   view.update(deck, slide);
-  renderedSlides.set(view.element, view);
-  return view.element;
+  return view;
 }
 
 /** 表示を保持して、文書の変わったところだけ描き直すスライドの表示。 */

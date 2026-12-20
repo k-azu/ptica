@@ -6,7 +6,7 @@ import { prepareStaticRender } from "./export.ts";
 import { freezeExportStyles } from "./export-style.ts";
 import { escapeHtml } from "./html.ts";
 import { pdfLinkUri } from "./pdf-writer.ts";
-import { disposeRenderedSlide, type RenderOptions, renderSlide } from "./render.ts";
+import { type RenderOptions, renderSlide } from "./render.ts";
 import { EMU_PER_PX } from "./units.ts";
 
 export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
@@ -65,7 +65,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
       const errors: unknown[] = [];
       // 背景・図形・表の画像は<img>にならないので、アセットの参照時に集める。
       const images = new Map<string, HTMLImageElement>();
-      const node = renderSlide(prepared.deck, slide, {
+      const view = renderSlide(prepared.deck, slide, {
         ...prepared.options,
         width,
         document: doc,
@@ -81,6 +81,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
           options.onCustomRenderError?.(id, error);
         },
       });
+      const node = view.element;
       host.append(node);
       try {
         if (errors.length) throw new OperationError("render-failed", `Cannot print custom elements: ${errors.map(String).join(" / ")}`);
@@ -101,7 +102,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
         }
         pages.push(`<div class="${PAGE_CLASS}">${withLinks(node).outerHTML}</div>`);
       } finally {
-        disposeRenderedSlide(node);
+        view.dispose();
         node.remove();
       }
     }

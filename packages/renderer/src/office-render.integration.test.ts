@@ -5,7 +5,7 @@ import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-offi
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, it } from "vitest";
-import { renderSlide as basic, disposeRenderedSlide, prepareCustomAssets } from "./basic.ts";
+import { renderSlide as basic, prepareCustomAssets } from "./basic.ts";
 
 it("同じ文書を標準の表示でグラフとして描画し、基本の表示では登録した描画器だけを使う", async () => {
   Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
@@ -14,10 +14,10 @@ it("同じ文書を標準の表示でグラフとして描画し、基本の表�
   deck.slides.push(slide);
   const sdk = createRenderSdk(officeRenderExtension);
   const standard = sdk.renderSlide(sdk.storeDocument(deck), slide.id);
-  expect(standard.querySelector('[data-element-id="c"] svg')).not.toBeNull();
+  expect(standard.element.querySelector('[data-element-id="c"] svg')).not.toBeNull();
   const minimal = basic(deck, slide, { onCustomRenderWarning: () => {} });
-  expect(minimal.querySelector('[data-element-id="c"] svg')).toBeNull();
+  expect(minimal.element.querySelector('[data-element-id="c"] svg')).toBeNull();
   expect((await prepareCustomAssets(deck, {}, sdk.renderOptions({ document }))).diagnostics).toEqual([]);
-  disposeRenderedSlide(standard);
-  disposeRenderedSlide(minimal);
+  standard.dispose();
+  minimal.dispose();
 });

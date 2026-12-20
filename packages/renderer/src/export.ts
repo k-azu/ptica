@@ -14,7 +14,7 @@ import { refreshTextLayout } from "./alignment.ts";
 import { prepareCustomAssetSelection } from "./custom-static.ts";
 import { freezeExportStyles } from "./export-style.ts";
 import { encodePng } from "./png.ts";
-import { disposeRenderedSlide, type RenderOptions, renderSlide } from "./render.ts";
+import { type RenderOptions, renderSlide } from "./render.ts";
 
 /** 独立した描画をラスタ化する。画像URLは自己完結したdata URLで渡す。 */
 export async function renderSlidePng(deck: Deck, slideId: string, options: RenderOptions = {}): Promise<Uint8Array> {
@@ -114,7 +114,7 @@ export async function renderPreparedSlideCanvas(
     throw new OperationError("invalid-size", "Each image side must be 1 to 4096 px.");
   await doc.fonts.ready;
   const errors: unknown[] = [];
-  const node = renderSlide(deck, slide, {
+  const view = renderSlide(deck, slide, {
     ...options,
     width,
     document: doc,
@@ -124,6 +124,7 @@ export async function renderPreparedSlideCanvas(
       options.onCustomRenderError?.(id, error);
     },
   });
+  const node = view.element;
   const host = doc.createElement("div");
   Object.assign(host.style, { position: "fixed", left: "-100000px", top: "0", pointerEvents: "none" });
   host.append(node);
@@ -152,7 +153,7 @@ export async function renderPreparedSlideCanvas(
     ctx.drawImage(image, 0, 0);
     return canvas;
   } finally {
-    disposeRenderedSlide(node);
+    view.dispose();
     host.remove();
   }
 }

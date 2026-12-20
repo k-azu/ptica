@@ -53,7 +53,7 @@ const api = {
           resolveAssetUrl: (a) => imageUrls[a.id] ?? "",
           ...(fontMetrics ? { fontMetrics } : {}),
         }),
-      );
+      ).element;
       document.body.append(el);
       return el;
     });

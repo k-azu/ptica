@@ -2,7 +2,7 @@
 // A host may render a document that no editor checked. The bar chart's renderer refuses data that does not fit the schema
 // with a code that the host can branch on.
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/core/app-api";
-import { disposeRenderedSlide, renderSlide } from "@ptica/renderer";
+import { renderSlide } from "@ptica/renderer";
 import { expect, it } from "vitest";
 import { BAR_CHART_ID, barChartExtension } from "./index.ts";
 import { barChartRenderExtension } from "./renderer.ts";
@@ -22,6 +22,6 @@ it("reports the code of bar chart data that does not fit the schema", () => {
   try {
     expect(errors).toEqual([expect.objectContaining({ name: "OperationError", code: "extension-data" })]);
   } finally {
-    disposeRenderedSlide(view);
+    view.dispose();
   }
 });

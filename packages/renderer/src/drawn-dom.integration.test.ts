@@ -30,7 +30,7 @@ function drawn() {
   const table = createTable("table", createFrame(0, 2000000, 3000000, 1000000), 1, 2);
   table.cells[1]!.text = createTextBody([createParagraph([createTextRun("Cell")])]);
   deck.slides.push(createSlide("s", [createGroup("group", [box]), table]));
-  const slide = renderSlide(deck, deck.slides[0]!);
+  const slide = renderSlide(deck, deck.slides[0]!).element;
   document.body.append(slide);
   return { slide, table };
 }

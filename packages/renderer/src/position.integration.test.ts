@@ -27,7 +27,7 @@ function textRoot() {
   ]);
   const el = createTextBox("t", createFrame(0, 0, 1000, 500), body);
   deck.slides.push(createSlide("s", [el]));
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   // Range の比較は、文書の中にある DOM で行う（編集中の DOM は常に文書の中にある）。
   doc.body.replaceChildren(root);
   return { text: root.querySelector(".cx-text")!, length: textLength((el as ShapeElement).text!) };
@@ -58,7 +58,7 @@ describe("positions around hanging punctuation", () => {
     const deck = createEmptyDeck();
     const el = createTextBox("t", createFrame(0, 0, 1000, 500), createTextBody([createParagraph([createTextRun("です。続き。")])]));
     deck.slides.push(createSlide("s", [el]));
-    const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+    const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
     doc.body.replaceChildren(root);
     const text = root.querySelector(".cx-text")!;
     expect(text.querySelectorAll("[data-hang-mark]")).toHaveLength(2);
@@ -76,7 +76,7 @@ it("タブは1文字として数え、入力・IMEのカーソルは固定幅の
   const deck = createEmptyDeck();
   const body = createTextBody([createParagraph([createTextRun("\tA\t\tB\t")])]);
   deck.slides.push(createSlide("s", [createTextBox("t", createFrame(0, 0, 3000000, 2000000), body)]));
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   doc.body.replaceChildren(root);
   const text = root.querySelector(".cx-text")!;
   expect(text.querySelectorAll("[data-tab]")).toHaveLength(4);
@@ -95,7 +95,7 @@ it("段落末マーカーが空でも、末尾空白の各位置と次段落へ�
     createParagraph([createTextRun("次")]),
   ]);
   deck.slides.push(createSlide("s", [createTextBox("t", createFrame(0, 0, 3000000, 2000000), body)]));
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   doc.body.replaceChildren(root);
   const text = root.querySelector(".cx-text")!;
   expect(text.querySelector("[data-end]")!.textContent).toBe("");
@@ -115,7 +115,7 @@ it.each(["", "本文\n", "Body."])("箇条書きの段落末 %j に入力でき�
       : [];
   const body = createTextBody([createParagraph(inlines, { bullet: { kind: "char", char: "•", size: 100000 } })]);
   deck.slides.push(createSlide("s", [createTextBox("t", createFrame(0, 0, 3000000, 2000000), body)]));
-  const root = renderSlide(deck, deck.slides[0]!, { document: doc });
+  const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   doc.body.replaceChildren(root);
   const text = root.querySelector(".cx-text")!;
   const point = domFromTextPosition(text, textLength(body));

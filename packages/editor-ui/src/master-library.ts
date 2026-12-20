@@ -16,7 +16,7 @@ import {
   upsertSlideMaster,
 } from "@ptica/core/app-api";
 import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@ptica/core/engine";
-import { disposeRenderedSlide } from "@ptica/renderer/adapter";
+import type { SlideView } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
 import type { DocumentData } from "./document-data.ts";
 import { masterImportPanel } from "./master-import.ts";
@@ -88,10 +88,12 @@ function surface(root: HTMLElement, label: string, className: string, sdk: Rende
     if (!(e.target as Element).closest("[data-design-mode]")) e.stopPropagation();
   });
   const urls = new Map<Uint8Array, string>();
+  // The views of the previews, by their elements. Closing the dialog releases them.
+  const views = new Map<Element, SlideView>();
   // 下書きは保存用の文書。SDKで描画用へ解決してから描く。
   const preview = (deck: Deck, source: Source, images: DocumentData["images"]) => {
     const projected = sourceDeck(deck, source);
-    const node = renderSdkSlide(sdk, projected, projected.slides[0]!.id, {
+    const view = renderSdkSlide(sdk, projected, projected.slides[0]!.id, {
       document: doc,
       width: 156,
       showPlaceholders: true,
@@ -102,16 +104,23 @@ function surface(root: HTMLElement, label: string, className: string, sdk: Rende
         return urls.get(bytes)!;
       },
     });
-    node.setAttribute("aria-hidden", "true");
-    return node;
+    view.element.setAttribute("aria-hidden", "true");
+    views.set(view.element, view);
+    return view.element;
+  };
+  /** Release the view of a preview that is no longer shown. */
+  const release = (node: Element) => {
+    views.get(node)?.dispose();
+    views.delete(node);
   };
   dialog.addEventListener("close", () => {
-    for (const node of dialog.querySelectorAll<HTMLElement>(".cx-slide")) disposeRenderedSlide(node);
+    for (const view of views.values()) view.dispose();
+    views.clear();
     for (const url of urls.values()) URL.revokeObjectURL(url);
     dialog.remove();
   });
   root.append(dialog);
-  return { doc, dialog, status, button, preview };
+  return { doc, dialog, status, button, preview, release };
 }
 
 /** 複数の原本を1つの作業領域で編集し、確定時だけ親文書へ反映する。 */
@@ -121,7 +130,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   draft.transact({ operations: prepareMasterStyles(draft.deck) });
   const prepared = draft.deck;
   const images = { ...initial.images };
-  const { doc, dialog, status, button, preview } = surface(root, "マスター編集", "pg-master-editor", options.sdk);
+  const { doc, dialog, status, button, preview, release } = surface(root, "マスター編集", "pg-master-editor", options.sdk);
   const menu = new ContextMenu(dialog);
   dialog.addEventListener("close", () => menu.dispose());
   const bar = doc.createElement("header");
@@ -248,7 +257,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       }
       tree.append(group);
     }
-    for (const [id, { node }] of previews) if (rendered.get(id)?.node !== node) disposeRenderedSlide(node);
+    for (const [id, { node }] of previews) if (rendered.get(id)?.node !== node) release(node);
     previews = rendered;
     rename.hidden = true;
   };

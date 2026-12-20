@@ -6,13 +6,6 @@ export { renderElementsPng, renderSlidePng } from "./export.ts";
 export type { FontMetrics, FontMetricsProvider } from "./metrics.ts";
 export { exportPdf } from "./pdf.ts";
 export { createPrintDocument, type PrintDocumentOptions, printDeck } from "./print.ts";
-export {
-  createSlideView,
-  disposeRenderedSlide,
-  type RenderLabels,
-  type RenderOptions,
-  renderSlide,
-  type SlideView,
-} from "./render.ts";
+export { createSlideView, type RenderLabels, type RenderOptions, renderSlide, type SlideView } from "./render.ts";
 export { deriveTextLayout, prepareImportedTables } from "./text-layout.ts";
 export { measureTextBody } from "./text-measure.ts";
