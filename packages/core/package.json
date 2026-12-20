@@ -20,7 +20,7 @@
     "./engine": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./operations": "./src/operations.ts",
-    "./validation": "./src/check-schemas.ts",
+    "./validation": "./src/validation.ts",
     "./drawing": "./src/drawing.ts"
   },
   "publishConfig": {
@@ -55,8 +55,8 @@
         "default": "./dist/operations.js"
       },
       "./validation": {
-        "types": "./dist/check-schemas.d.ts",
-        "default": "./dist/check-schemas.js"
+        "types": "./dist/validation.d.ts",
+        "default": "./dist/validation.js"
       },
       "./drawing": {
         "types": "./dist/drawing.d.ts",

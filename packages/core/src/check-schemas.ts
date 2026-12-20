@@ -68,12 +68,6 @@ export interface ModelValidation {
 }
 export const coreValidation: ModelValidation = { schemas: checkSchemas, checks: schemaChecks, deck: Core.Deck, slide: Core.Slide };
 /**
- * The JSON Schema writer of a model that replaces core types, such as the drawing form of the Office extension, and the
- * core types that its documents share by name. ModelValidation.commandSchema can use the writer.
- */
-export { commonSchemaNames, createSchemaWriter } from "./json-schema.ts";
-
-/**
  * Whether the value is a JsonValue. It accepts and rejects the same values as Value.Check(JsonValue, value), with a
  * validator generated in advance: TypeBox resolves the recursive reference again at every nested value, which took
  * seconds for a chart with a large data set. Like that check, it looks at own enumerable properties only, so it also

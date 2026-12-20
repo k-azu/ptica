@@ -43,6 +43,10 @@ export const commonSchemaNames: Readonly<Record<string, TSchema>> = {
   ImageAsset: S.ImageAsset,
   Theme: S.Theme,
 };
+/**
+ * The JSON Schema writer of a model that replaces core types, such as the drawing form of the Office extension, with the
+ * core types that its documents share by name. ModelValidation.commandSchema can use the writer.
+ */
 export function createSchemaWriter(
   shapes: Readonly<Record<string, TSchema>>,
   basicShapes: Readonly<Record<string, string>> = {},

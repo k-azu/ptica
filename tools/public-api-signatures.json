@@ -1031,12 +1031,10 @@
     "export declare const SetTextBodyProps: TypeBox schema 6d9de83abb02"
   ],
   "@ptica/core/validation": [
-    "export declare const checkSchemas: { json: Type.TCyclic< { JsonValue: Type.TUnion<[Type.TNull, Type.TBoolean, Type.TNumber, Type.TString, TArray<Type.TRef<\"JsonValue\">>, Type.TRecord<\"^.*$\", Type.TRef<\"JsonValue\">>]> }, \"JsonValue\"> }",
     "export declare function checkValue(schema: TSchema, value: unknown): boolean",
     "export declare const commonSchemaNames: Readonly<Record<string, TSchema>>",
     "export declare const coreValidation: ModelValidation",
     "export declare function createSchemaWriter(shapes: Readonly<Record<string, TSchema>>, basicShapes?: Readonly<Record<string, string>>, extraProps?: readonly string[], aliases?: Readonly<Record<string, string>>): (schema: TSchema, options?: { id?: string; drawingProfile?: \"basic\" | \"office\" })=> Record<string, unknown>",
-    "export declare function isJsonValue(value: unknown): value is Core.JsonValue",
     "export declare function makeCheckSchemas(model: ModelShapes, operations: Readonly<Record<string, TSchema>>): Record<NamedSchema | string, TSchema>",
     "export interface ModelValidation { commandSchema?(schema: TSchema): TSchema; acceptsFocusArea?: boolean; checkShape?(shape: import(\"./drawing-view.ts\").ShapeElement, path: (string | number)[]): import(\"./validate.ts\").Diagnostic[]; schemas: Readonly<Record<string, TSchema>>; checks: Readonly<Record<string, (value: unknown)=> boolean>>; deck: TSchema; slide: TSchema }"
   ],

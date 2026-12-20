@@ -1338,12 +1338,10 @@
   ],
   "@ptica/core/validation": [
     "ModelValidation",
-    "checkSchemas",
     "checkValue",
     "commonSchemaNames",
     "coreValidation",
     "createSchemaWriter",
-    "isJsonValue",
     "makeCheckSchemas"
   ],
   "@ptica/core/drawing": [
