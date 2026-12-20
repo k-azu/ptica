@@ -119,6 +119,8 @@ it("誤りはllm-toolsの構造を保ち、ホストの誤りにもcodeを付け
     code: "document-not-open",
   });
   expect(await failure(callHostTool(workspace, "read_deck", {}))).toMatchObject({ code: "invalid-input" });
+  // The document's llm-tools reports a tool that does not exist, with the names of its tools.
+  expect(await failure(call("missing_tool"))).toMatchObject({ code: "unknown-tool", tools: expect.arrayContaining(["read_deck"]) });
   expect(await failure(call("render_slide", { slideId: "s1", version: read.version + 1 }))).toMatchObject({
     code: "stale-version",
     version: read.version,

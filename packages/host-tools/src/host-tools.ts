@@ -10,6 +10,7 @@ import {
   type DeckTools,
   type LayoutCommand,
   proposalMetadata,
+  type ToolDefinition,
   type ToolOutcome,
   withEditSuggestions,
 } from "@ptica/llm-tools";
@@ -83,42 +84,42 @@ const viewDescription = (render: boolean) =>
     render ? "render" : "inspect"
   } all slides (up to ${MAX_BATCH_SLIDES}) at the same version. Supply version to reject a stale request.`;
 
-/**
- * A tool that the host implements. call checks the arguments against input, which is also the published definition,
- * before it looks up the document.
- */
+/** A tool that the MCP server offers: its published definition and how it runs a call. */
 interface HostTool {
-  description: string;
-  input: TSchema;
+  definition: McpToolDefinition;
   call(workspace: HostWorkspace, args: unknown): Promise<unknown>;
 }
-/** A host's tool that runs on its checked input. message is the error for input that does not match. */
-function hostTool<T extends TSchema>(tool: {
-  description: string;
-  input: T;
-  message: string;
-  run: (workspace: HostWorkspace, input: Static<T>) => Promise<unknown>;
-}): HostTool {
+/**
+ * A tool that the host implements. It checks the arguments against input, which is also the published definition,
+ * before it looks up the document. message is the error for input that does not match.
+ */
+function hostTool<T extends TSchema>(
+  name: string,
+  tool: { description: string; input: T; message: string; run: (workspace: HostWorkspace, input: Static<T>) => Promise<unknown> },
+): HostTool {
   const { description, input, message, run } = tool;
-  return { description, input, call: (workspace, args) => run(workspace, checkInput(input, args ?? {}, message)) };
+  return {
+    definition: { name, description, inputSchema: publicSchema(input) },
+    call: (workspace, args) => run(workspace, checkInput(input, args ?? {}, message)),
+  };
 }
 
-const HOST_TOOLS: Record<string, HostTool> = {
-  propose_image: hostTool({
+const HOST_TOOLS: HostTool[] = [
+  hostTool("propose_image", {
     description:
       "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
     input: ProposeImageInput,
     message: "Supply baseVersion, slideId, path, and valid image insertion options.",
     run: (workspace, input) => inDocument(workspace, input, (host) => propose(host, { image: input })),
   }),
-  list_documents: hostTool({
+  hostTool("list_documents", {
     description:
       "List workspace slide documents, including closed files. Use the document URI for edits. Call open_document for a closed file.",
     input: Type.Object({}, { additionalProperties: false }),
     message: "list_documents takes no arguments.",
     run: (workspace) => workspace.listDocuments(),
   }),
-  create_document: hostTool({
+  hostTool("create_document", {
     description:
       "Create and open a .ptica slide document at a new workspace path, e.g. slides/report.ptica. Use propose_edits to change its content.",
     input: Type.Object(
@@ -142,13 +143,13 @@ const HOST_TOOLS: Record<string, HostTool> = {
         template: input.template ?? "standard",
       }),
   }),
-  open_document: hostTool({
+  hostTool("open_document", {
     description: "Open an existing document by URI from list_documents and preserve unsaved changes.",
     input: Type.Object({ document: DocumentUri }, { additionalProperties: false }),
     message: "Supply document.",
     run: (workspace, input) => workspace.openDocument(input.document),
   }),
-  list_fonts: hostTool({
+  hostTool("list_fonts", {
     description:
       "List editor-supported fonts and check availability on the display device. Choose status=available. supported=false indicates a name outside the catalog. Glyph coverage varies by font.",
     input: Type.Object(
@@ -161,44 +162,44 @@ const HOST_TOOLS: Record<string, HostTool> = {
     message: "Supply up to 100 font family names of at most 200 characters each.",
     run: (workspace, input) => inDocument(workspace, input, (host) => host.listFonts(input.families)),
   }),
-  inspect_slide: hostTool({
+  hostTool("inspect_slide", {
     description: viewDescription(false),
     input: InspectSlideInput,
     message: "Use slideId for one slide or slideIds for distinct slide IDs. See diagnostics for the input location.",
     run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "inspect_slide", input)),
   }),
-  render_slide: hostTool({
+  hostTool("render_slide", {
     description: viewDescription(true),
     input: RenderSlideInput,
     message:
       "Use slideId for one slide or slideIds for distinct slide IDs. Render width must be 64–2048. See diagnostics for the input location.",
     run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "render_slide", input)),
   }),
-};
+];
 
 /**
- * The tools of llm-tools that describe edits without a document. They publish no document argument and run on the
- * workspace's reference tools. Every other tool of llm-tools runs on the open document that its document argument names.
+ * A tool of llm-tools. get_edit_schema describes edits without a document, so it runs on the workspace's reference tools.
+ * Every other tool runs on the open document that its document argument names.
  */
-const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["get_edit_schema"]);
+function deckTool({ name, description, input_schema }: ToolDefinition): HostTool {
+  if (name === "get_edit_schema")
+    return {
+      definition: { name, description, inputSchema: input_schema },
+      call: async (workspace, args) => resultOf(workspace.reference.run(name, args)),
+    };
+  const inputSchema = {
+    ...input_schema,
+    properties: { ...(input_schema.properties as object), document: publicSchema(DocumentUri) },
+    required: [...((input_schema.required as string[] | undefined) ?? []), "document"],
+  };
+  return { definition: { name, description, inputSchema }, call: (workspace, args) => onDocument(workspace, name, args) };
+}
+
+/** Every tool that the server offers, in the order it lists them. */
+const hostTools = (reference: DeckTools): HostTool[] => [...HOST_TOOLS, ...reference.definitions.map(deckTool)];
 
 export function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefinition[] } {
-  return {
-    tools: [
-      ...Object.entries(HOST_TOOLS).map(([name, tool]) => ({ name, description: tool.description, inputSchema: publicSchema(tool.input) })),
-      ...reference.definitions.map(({ name, description, input_schema }) => ({
-        name,
-        description,
-        inputSchema: REFERENCE_TOOLS.has(name)
-          ? input_schema
-          : {
-              ...input_schema,
-              properties: { ...(input_schema.properties as object), document: publicSchema(DocumentUri) },
-              required: [...((input_schema.required as string[] | undefined) ?? []), "document"],
-            },
-      })),
-    ],
-  };
+  return { tools: hostTools(reference).map((tool) => tool.definition) };
 }
 
 const invalid = (message: string) => toolError("invalid-input", message);
@@ -214,10 +215,13 @@ function resultOf(outcome: ToolOutcome): unknown {
 
 /** Calls a tool. Errors are thrown as ToolError ({error, code, ...}). */
 export async function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
-  const tool = Object.hasOwn(HOST_TOOLS, name) ? HOST_TOOLS[name] : undefined;
-  if (tool) return tool.call(workspace, args);
-  if (REFERENCE_TOOLS.has(name)) return resultOf(workspace.reference.run(name, args));
-  // llm-tools checks the arguments of its own tools on the document.
+  const tool = hostTools(workspace.reference).find((candidate) => candidate.definition.name === name);
+  // The tools of the document's llm-tools report a name that no tool has.
+  return tool ? tool.call(workspace, args) : onDocument(workspace, name, args);
+}
+
+/** Runs a tool of llm-tools on the document that args names. llm-tools checks the other arguments. */
+async function onDocument(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown> {
   if (!args || typeof args !== "object" || !("document" in args) || typeof args.document !== "string")
     throw invalid("Specify the target document.");
   const { document, ...input } = args as Record<string, unknown> & { document: string };
