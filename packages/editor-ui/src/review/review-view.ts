@@ -6,7 +6,7 @@ import type { Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { changedElements, describeUnit, findSlide, type ReviewRow, slideNumber, unitLabel, unitSlides } from "./review-changes.ts";
-import { CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView, type ReviewSide } from "./review-focus.ts";
+import { BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
 import type { ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
 import { type ReviewBanner, ReviewPanel } from "./review-panel.ts";
 
@@ -482,13 +482,13 @@ export class ReviewView {
     const choices = state.input.choices;
     row.style.setProperty("--pg-review-columns", String(choices.length + 1));
     row.append(
-      this.#figure("変更前", this.#options.before(), this.#options.drawnBefore(), slideId, null, () => this.#open(slideId, "before")),
+      this.#figure("変更前", this.#options.before(), this.#options.drawnBefore(), slideId, null, () => this.#open(slideId, BEFORE_SIDE)),
     );
     for (const [index, choice] of choices.entries()) {
-      const caption = choices.length === 1 ? "変更後" : choice.label || `案${index + 1}`;
+      const caption = this.#sideLabel(index);
       const figure = this.#figure(caption, choice.after, this.#options.drawn(choice.after), slideId, choice, () => {
         if (index !== state.choice) this.#choose(index);
-        this.#open(slideId, "after");
+        this.#open(slideId, choiceSide(index));
       });
       figure.toggleAttribute("data-chosen", index === state.choice && choices.length > 1);
       if (choices.length > 1) {
@@ -616,21 +616,32 @@ export class ReviewView {
 
   // The one-slide view.
 
-  #open(slideId: string, side: ReviewSide): void {
+  #open(slideId: string, side: string): void {
     this.#listScroll = this.#list.scrollTop;
     this.#openFocus({ slideId, side, zoom: "fit", scrollLeft: 0, scrollTop: 0 });
     this.#focus?.focus();
+  }
+
+  /** The caption of one result: 変更後 when it is the only one, the name of the alternative when there are several. */
+  #sideLabel(index: number): string {
+    const choices = this.#state?.input.choices ?? [];
+    return choices.length === 1 ? "変更後" : choices[index]?.label || `案${index + 1}`;
   }
 
   #openFocus(state: ReviewFocusState): void {
     if (!this.#focusSlides.length) return;
     this.#focus?.dispose();
     this.#pane.dataset.mode = "focus";
+    // 変更前 and every result, so that a proposal with alternatives compares each of them in place (item 16, K1).
+    const sides = [
+      { key: BEFORE_SIDE, label: "変更前" },
+      ...(this.#state?.input.choices ?? []).map((_, index) => ({ key: choiceSide(index), label: this.#sideLabel(index) })),
+    ];
     this.#focus = new ReviewFocus(
       this.#pane,
       {
         slides: this.#focusSlides,
-        sides: ["before", "after"],
+        sides,
         render: (slideId, side) => this.#focusView(slideId, side),
         release: (element) => this.#release(element),
         close: () => this.#closeFocus(),
@@ -640,13 +651,14 @@ export class ReviewView {
     );
   }
 
-  #focusView(slideId: string, side: ReviewSide): ReviewFocusView {
-    const choice = this.#choice();
-    const deck = side === "before" ? this.#options.before() : choice.after;
+  #focusView(slideId: string, side: string): ReviewFocusView {
+    const choices = this.#state?.input.choices ?? [];
+    const choice = side === BEFORE_SIDE ? null : (choices[choiceIndex(side)] ?? null);
+    const deck = choice ? choice.after : this.#options.before();
     const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
-    if (!findSlide(deck, slideId)) return { content: side === "before" ? "（新しいスライド）" : "（削除されます）", size };
-    const drawing = side === "before" ? this.#options.drawnBefore() : this.#options.drawn(choice.after);
-    return { content: this.#drawSlide(drawing, slideId, side === "before" ? null : choice), size };
+    if (!findSlide(deck, slideId)) return { content: choice ? "（削除されます）" : "（新しいスライド）", size };
+    const drawing = choice ? this.#options.drawn(choice.after) : this.#options.drawnBefore();
+    return { content: this.#drawSlide(drawing, slideId, choice), size };
   }
 
   #closeFocus(): void {
@@ -720,6 +732,15 @@ export class ReviewView {
     if (className) node.className = className;
     return node;
   }
+}
+
+/** The key of the side of the one-slide view that shows what a choice would make of the slide. */
+function choiceSide(index: number): string {
+  return `choice:${index}`;
+}
+
+function choiceIndex(side: string): number {
+  return Number(side.slice("choice:".length));
 }
 
 /** The caption of a slide in a review, such as スライド3（追加）. */

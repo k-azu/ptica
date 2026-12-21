@@ -24,15 +24,15 @@ export {
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
 // The one-slide view of the review, which a host can also place in a review screen of its own.
 export {
+  BEFORE_SIDE,
   CHANGED_CLASS,
   type Rect,
   ReviewFocus,
   type ReviewFocusOptions,
+  type ReviewFocusSide,
   type ReviewFocusSlide,
   type ReviewFocusState,
   type ReviewFocusView,
-  type ReviewSide,
-  SIDE_LABELS,
   type Size,
   scaleSlide,
 } from "./review/review-focus.ts";

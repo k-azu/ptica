@@ -8,9 +8,8 @@ export interface Rect extends Size {
   x: number;
   y: number;
 }
-export type ReviewSide = "before" | "after";
-
-export const SIDE_LABELS: Readonly<Record<ReviewSide, string>> = { before: "変更前", after: "変更後" };
+/** The key of the side that shows the document as it is now. Every other side is a result the review offers. */
+export const BEFORE_SIDE = "before";
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 /** The zoom levels that the zoom buttons and keys step through. */
@@ -83,10 +82,20 @@ export interface ReviewFocusView {
   size: Size;
 }
 
+/**
+ * One version of a slide that the view switches between in place: the document as it is now (`BEFORE_SIDE`), and one
+ * side per result the review offers, so that a proposal with alternatives shows each of them here too (item 16, K1).
+ */
+export interface ReviewFocusSide {
+  key: string;
+  label: string;
+}
+
 /** What the focus view shows. The review keeps it while it draws the proposal again after a document update. */
 export interface ReviewFocusState {
   slideId: string;
-  side: ReviewSide;
+  /** The key of the side shown. */
+  side: string;
   /** "fit" follows the size of the view. */
   zoom: number | "fit";
   scrollLeft: number;
@@ -96,9 +105,9 @@ export interface ReviewFocusState {
 export interface ReviewFocusOptions {
   /** The changed slides in their order. There is at least one. */
   slides: readonly ReviewFocusSlide[];
-  /** The sides there are: only "before" while the proposal conflicts with the document. */
-  sides: readonly ReviewSide[];
-  render(slideId: string, side: ReviewSide): ReviewFocusView;
+  /** The sides to switch between, in their order. Only the before side while the proposal conflicts with the document. */
+  sides: readonly ReviewFocusSide[];
+  render(slideId: string, side: string): ReviewFocusView;
   /** Releases a slide element that `render` returned. */
   release(element: HTMLElement): void;
   /** Returns to the list of changed slides. */
@@ -125,7 +134,7 @@ export class ReviewFocus {
   readonly #position: HTMLElement;
   readonly #previous: HTMLButtonElement;
   readonly #next: HTMLButtonElement;
-  readonly #sideButtons = new Map<ReviewSide, HTMLButtonElement>();
+  readonly #sideButtons = new Map<string, HTMLButtonElement>();
   readonly #zoomOut: HTMLButtonElement;
   readonly #zoomIn: HTMLButtonElement;
   readonly #zoomSelect: HTMLSelectElement;
@@ -134,11 +143,11 @@ export class ReviewFocus {
   readonly #page: HTMLElement;
   readonly #gesture: CanvasZoom;
   readonly #resize: ResizeObserver | undefined;
-  #layers = new Map<ReviewSide, Layer>();
+  #layers = new Map<string, Layer>();
   #slideId: string;
-  #side: ReviewSide;
+  #side: string;
   /** The side to show again once it exists. A proposal in conflict for a moment has only its before side. */
-  #requested: ReviewSide | undefined;
+  #requested: string | undefined;
   #zoom = 1;
   #fit = true;
   #pan: { id: number; x: number; y: number; left: number; top: number } | undefined;
@@ -157,9 +166,10 @@ export class ReviewFocus {
     const sides = this.#el("div", "pg-review-sides");
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
-    for (const side of ["before", "after"] as const) {
-      const button = this.#button(SIDE_LABELS[side], "変更前と変更後を切り替え (Space)", () => this.setSide(side));
-      this.#sideButtons.set(side, button);
+    const hint = options.sides.length > 2 ? "変更前と各案を切り替え (Space)" : "変更前と変更後を切り替え (Space)";
+    for (const side of options.sides) {
+      const button = this.#button(side.label, hint, () => this.setSide(side.key));
+      this.#sideButtons.set(side.key, button);
       sides.append(button);
     }
     this.#zoomOut = this.#button("−", "縮小 (−)", () => this.zoomBy(-1), "縮小");
@@ -217,7 +227,7 @@ export class ReviewFocus {
       : undefined;
     this.#resize?.observe(this.#viewport);
     this.#slideId = options.slides.some((slide) => slide.id === initial.slideId) ? initial.slideId : options.slides[0]!.id;
-    this.#side = options.sides.includes(initial.side) ? initial.side : options.sides[0]!;
+    this.#side = this.#has(initial.side) ? initial.side : options.sides[0]!.key;
     if (this.#side !== initial.side) this.#requested = initial.side;
     this.#fit = initial.zoom === "fit";
     if (initial.zoom !== "fit") this.#zoom = clampZoom(initial.zoom);
@@ -252,16 +262,23 @@ export class ReviewFocus {
     this.#show();
   }
 
-  setSide(side: ReviewSide): void {
-    if (side === this.#side || !this.#options.sides.includes(side)) return;
+  setSide(side: string): void {
+    if (side === this.#side || !this.#has(side)) return;
     this.#requested = undefined;
     this.#side = side;
     this.#update();
     this.#layout();
   }
 
+  /** Shows the next side, back to the first one after the last: 変更前, then each result the review offers. */
   toggleSide(): void {
-    this.setSide(this.#side === "before" ? "after" : "before");
+    const { sides } = this.#options;
+    const next = sides[(sides.findIndex((side) => side.key === this.#side) + 1) % sides.length];
+    if (next) this.setSide(next.key);
+  }
+
+  #has(side: string): boolean {
+    return this.#options.sides.some((candidate) => candidate.key === side);
   }
 
   setZoom(zoom: number | "fit"): void {
@@ -343,10 +360,10 @@ export class ReviewFocus {
   #show(): void {
     for (const layer of this.#layers.values()) if (layer.slide) this.#options.release(layer.slide);
     this.#layers = new Map();
-    for (const side of this.#options.sides) {
-      const view = this.#options.render(this.#slideId, side);
+    for (const { key } of this.#options.sides) {
+      const view = this.#options.render(this.#slideId, key);
       const element = this.#el("div", "pg-review-layer");
-      element.dataset.side = side;
+      element.dataset.side = key;
       let slide: HTMLElement | null = null;
       if (typeof view.content === "string") {
         element.classList.add("pg-review-empty");
@@ -355,7 +372,7 @@ export class ReviewFocus {
         slide = view.content;
         element.append(slide);
       }
-      this.#layers.set(side, { element, slide, size: view.size });
+      this.#layers.set(key, { element, slide, size: view.size });
     }
     this.#page.replaceChildren(...[...this.#layers.values()].map((layer) => layer.element));
     this.#toChanges.disabled = !this.#page.querySelector(`.${CHANGED_CLASS}`);
@@ -370,12 +387,10 @@ export class ReviewFocus {
     this.#position.textContent = `${index + 1} / ${this.#options.slides.length}`;
     this.#previous.disabled = index <= 0;
     this.#next.disabled = index >= this.#options.slides.length - 1;
-    for (const [side, button] of this.#sideButtons) {
-      button.setAttribute("aria-pressed", String(side === this.#side));
-      button.disabled = !this.#options.sides.includes(side);
-    }
+    for (const [side, button] of this.#sideButtons) button.setAttribute("aria-pressed", String(side === this.#side));
     for (const [side, layer] of this.#layers) layer.element.toggleAttribute("data-active", side === this.#side);
-    this.#viewport.setAttribute("aria-label", `${slide.caption}の${SIDE_LABELS[this.#side]}`);
+    const label = this.#options.sides.find((side) => side.key === this.#side)?.label ?? "";
+    this.#viewport.setAttribute("aria-label", `${slide.caption}の${label}`);
   }
 
   #layout(): void {

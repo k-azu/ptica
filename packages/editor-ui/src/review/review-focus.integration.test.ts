@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { CHANGED_CLASS, ReviewFocus, type ReviewFocusOptions, type ReviewSide } from "./review-focus.ts";
+import { BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusOptions } from "./review-focus.ts";
 
 let focus: ReviewFocus | undefined;
 afterEach(() => {
@@ -12,8 +12,13 @@ afterEach(() => {
 
 const size = { width: 960, height: 540 };
 
+const SIDES = [
+  { key: BEFORE_SIDE, label: "変更前" },
+  { key: "after", label: "変更後" },
+];
+
 /** A focus view over two slides. "added" is new, so its before side has no slide. */
-function open(overrides: Partial<ReviewFocusOptions> = {}, side: ReviewSide = "after") {
+function open(overrides: Partial<ReviewFocusOptions> = {}, side = "after") {
   const drawn: HTMLElement[] = [];
   const close = vi.fn(),
     release = vi.fn();
@@ -24,7 +29,7 @@ function open(overrides: Partial<ReviewFocusOptions> = {}, side: ReviewSide = "a
       { id: "first", caption: "スライド 1" },
       { id: "added", caption: "スライド 2（追加）" },
     ],
-    sides: ["before", "after"],
+    sides: SIDES,
     render: (slideId, side) => {
       if (slideId === "added" && side === "before") return { content: "（新しいスライド）", size };
       const slide = document.createElement("div");
@@ -143,7 +148,7 @@ it("zooms in steps, follows the view when fitted and keeps the zoom in its state
     document.body,
     {
       slides: [{ id: "first", caption: "スライド 1" }],
-      sides: ["before", "after"],
+      sides: SIDES,
       render: () => ({ content: "", size }),
       release() {},
       close() {},
@@ -155,17 +160,38 @@ it("zooms in steps, follows the view when fitted and keeps the zoom in its state
 });
 
 it("shows only the before side of a proposal in conflict, and keeps the after side for the next drawing", () => {
-  const { panel, view, options } = open({ sides: ["before"] });
+  const { panel, view, options } = open({ sides: SIDES.slice(0, 1) });
   expect(button(panel, "変更前").getAttribute("aria-pressed")).toBe("true");
-  expect(button(panel, "変更後").disabled).toBe(true);
+  expect([...panel.querySelectorAll(".pg-review-sides button")].map((b) => b.textContent)).toEqual(["変更前"]);
   expect(press(view, panel.querySelector(".pg-review-viewport")!, " ")).toBe(true);
   expect(panel.querySelectorAll(".pg-review-layer")).toHaveLength(1);
   // A conflict can last only until the proposal is prepared again, so the review asks for the after side next time.
   expect(view.state.side).toBe("after");
   const { state } = view;
   view.dispose();
-  focus = new ReviewFocus(panel, { ...options, sides: ["before", "after"] }, state);
+  focus = new ReviewFocus(panel, { ...options, sides: SIDES }, state);
   expect(button(panel, "変更後").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("cycles through the document and every alternative with one key", () => {
+  const sides = [
+    { key: BEFORE_SIDE, label: "変更前" },
+    { key: "choice:0", label: "案A" },
+    { key: "choice:1", label: "案B" },
+  ];
+  const { panel, view } = open({ sides }, BEFORE_SIDE);
+  const viewport = panel.querySelector<HTMLElement>(".pg-review-viewport")!;
+  expect([...panel.querySelectorAll(".pg-review-sides button")].map((b) => b.textContent)).toEqual(["変更前", "案A", "案B"]);
+  // Each alternative is drawn once, so switching between them keeps the position and the zoom.
+  expect(panel.querySelectorAll(".pg-review-layer")).toHaveLength(3);
+  for (const side of ["choice:0", "choice:1", BEFORE_SIDE]) {
+    expect(press(view, viewport, " ")).toBe(true);
+    expect(view.state.side).toBe(side);
+    expect(panel.querySelector(`.pg-review-layer[data-side="${side}"]`)!.hasAttribute("data-active")).toBe(true);
+  }
+  button(panel, "案B").click();
+  expect(view.state.side).toBe("choice:1");
+  expect(viewport.getAttribute("aria-label")).toBe("スライド 1の案B");
 });
 
 it("leaves modified keys to the editor and VS Code", () => {

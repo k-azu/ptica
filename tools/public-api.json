@@ -318,6 +318,7 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "BEFORE_SIDE",
     "CHANGED_CLASS",
     "EditorExtension",
     "EditorSdk",
@@ -344,6 +345,7 @@
     "ReviewChoice",
     "ReviewFocus",
     "ReviewFocusOptions",
+    "ReviewFocusSide",
     "ReviewFocusSlide",
     "ReviewFocusState",
     "ReviewFocusView",
@@ -355,9 +357,7 @@
     "ReviewReject",
     "ReviewResult",
     "ReviewRevision",
-    "ReviewSide",
     "ReviewUnit",
-    "SIDE_LABELS",
     "Size",
     "StandardEditor",
     "StandardEditorOptions",

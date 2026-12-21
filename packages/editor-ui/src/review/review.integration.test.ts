@@ -327,3 +327,29 @@ it("says when the proposal arrived", () => {
   open(proposals, id);
   expect(document.querySelector(".pg-review-kicker")?.textContent).toBe("確認中の提案 · 10:42 に届きました");
 });
+
+it("switches the one-slide view between the document and each alternative", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "二つの案",
+    variants: [
+      { label: "短く", edits: [{ type: "setPlainText", elementId: "s1-text", text: "短い" }] },
+      { label: "長く", edits: [{ type: "setPlainText", elementId: "s1-text", text: "長いほうの案" }] },
+    ],
+  });
+  open(proposals, id);
+  // The request belongs to the proposal, so it is not repeated under each alternative.
+  expect(document.querySelectorAll(".pg-review-choice .pg-review-muted").length).toBe(0);
+  document.querySelector<HTMLButtonElement>(".pg-review-open")!.click();
+  const sides = () => [...document.querySelectorAll(".pg-review-sides button")].map((side) => side.textContent);
+  expect(sides()).toEqual(["変更前", "短く", "長く"]);
+  const shown = () => document.querySelector<HTMLElement>(".pg-review-layer[data-active]")!.dataset.side;
+  expect(shown()).toBe("before");
+  press(" ");
+  expect(shown()).toBe("choice:0");
+  press(" ");
+  expect(shown()).toBe("choice:1");
+  expect(document.querySelector('.pg-review-layer[data-side="choice:1"]')!.textContent).toContain("長いほうの案");
+  press(" ");
+  expect(shown()).toBe("before");
+});

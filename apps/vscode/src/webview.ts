@@ -812,7 +812,17 @@ function showReview(id: string, label: string, proposal: ProposalPreview): void 
   const openFocus = (state: ReviewFocusState) => {
     focus?.dispose();
     panel.dataset.mode = "focus";
-    focus = new ReviewFocus(panel, { slides, sides, render: draw, release: releaseReviewSlides, close: closeFocus }, state);
+    focus = new ReviewFocus(
+      panel,
+      {
+        slides,
+        sides: sides.map((side) => ({ key: side, label: SIDE_LABELS[side] })),
+        render: (slideId, side) => draw(slideId, side === "before" ? "before" : "after"),
+        release: releaseReviewSlides,
+        close: closeFocus,
+      },
+      state,
+    );
   };
   const closeFocus = () => {
     if (!focus) return;
