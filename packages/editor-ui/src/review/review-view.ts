@@ -141,6 +141,8 @@ export class ReviewView {
 
   open(input: ReviewInput, handlers: ReviewHandlers): void {
     if (!input.choices.length && !input.blocked) return;
+    // Another proposal starts in the list, so the one-slide view of the previous one goes before its slides do.
+    this.#dropFocus();
     this.#state = { input, handlers, choice: 0, checked: new Set(), revised: new Set(), banner: undefined, busy: false };
     this.#state.checked = new Set(this.#unitsOf(input, 0).map((unit) => unit.key));
     this.#pane.hidden = false;
@@ -351,6 +353,11 @@ export class ReviewView {
   #build(): void {
     const state = this.#state;
     if (!state) return;
+    // The one-slide view shows slides that this rebuild releases, so it is closed here and drawn again from the new
+    // choice below. A revision that arrives while it is open keeps showing the same slide (R12).
+    const focus = this.#focus?.state;
+    const focused = focus !== undefined && this.#pane.contains(this.#doc.activeElement);
+    this.#dropFocus();
     this.#releaseSlides();
     this.#cards.clear();
     this.#frames = [];
@@ -363,6 +370,9 @@ export class ReviewView {
     this.#renderCards();
     this.#renderPanel();
     this.#layout();
+    if (!focus || !this.#focusSlides.some((slide) => slide.id === focus.slideId)) return;
+    this.#openFocus(focus);
+    if (focused) this.#focus?.focus();
   }
 
   #choice(): ReviewChoice {
@@ -661,12 +671,18 @@ export class ReviewView {
     return { content: this.#drawSlide(drawing, slideId, choice), size };
   }
 
-  #closeFocus(): void {
+  /** Takes the one-slide view away, releasing the slides it drew, and leaves the list as it is. */
+  #dropFocus(): void {
     if (!this.#focus) return;
-    const { slideId } = this.#focus.state;
     this.#focus.dispose();
     this.#focus = undefined;
     delete this.#pane.dataset.mode;
+  }
+
+  #closeFocus(): void {
+    if (!this.#focus) return;
+    const { slideId } = this.#focus.state;
+    this.#dropFocus();
     this.#list.scrollTop = this.#listScroll;
     const unit = this.#units.find((candidate) => candidate.slides.includes(slideId));
     this.#cards

@@ -354,6 +354,28 @@ it("switches the one-slide view between the document and each alternative", () =
   expect(shown()).toBe("before");
 });
 
+it("draws the revision in the one-slide view when it arrives while a slide is open", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "文字を変える", edits: [{ type: "setPlainText", elementId: "s1-text", text: "はじめの案" }] });
+  open(proposals, id);
+  // The 変更後 side of the first card.
+  document.querySelectorAll<HTMLButtonElement>(".pg-review-open")[1]!.click();
+  const shown = () => document.querySelector('.pg-review-layer[data-side="choice:0"]')!.textContent;
+  expect(shown()).toContain("はじめの案");
+  const revision = propose(proposals, {
+    label: "書き直す",
+    proposalId: id,
+    edits: [{ type: "setPlainText", elementId: "s1-text", text: "書き直した案" }],
+  });
+  ui.updateReview(reviewInput(proposals.tools, revision)!);
+  // The view keeps the slide it was showing, with the slides of the revision instead of the released ones.
+  expect(pane().dataset.mode).toBe("focus");
+  expect(shown()).toContain("書き直した案");
+  press("Escape");
+  expect(pane().dataset.mode).toBeUndefined();
+  expect(cards()).toEqual(["slide:s1"]);
+});
+
 it("shows the decision panel alone in the AI tab while the review holds it", () => {
   const { proposals } = setup();
   const own = document.createElement("div");
