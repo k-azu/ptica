@@ -760,7 +760,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Table cellStyle contains formatting shared by all cells. " +
         "Specify proposalId to read a pending proposal. Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "proposals lists each pending proposal with its status, alternatives, after, overlapsWith and, when it needs rebuilding, its cause. outcomes reports the user's decisions on closed proposals, newest first.",
+        "proposals lists each pending proposal with its status, alternatives, after, overlapsWith and, when it needs rebuilding, its cause. outcomes reports the user's decisions on closed proposals, newest first. Act on them: follow the comment, never propose declinedUnits again, and do not redo a proposal that needs rebuilding because the user accepted another one.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
@@ -781,8 +781,9 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Supply proposalId to replace a pending proposal with a revision. Edits append to the original proposal, so send only the additional changes and use the latest baseVersion. revisionChanges identifies objects touched by these edits; changes covers the entire proposal. " +
-        "Keep one proposal per request: revise with proposalId, start a new proposal for a new request, offer alternatives with variants, and build on another request's pending proposal with after.",
+        "Keep one proposal per request: revise it with proposalId, which appends the edits you send to it, so send only the additional changes on the latest baseVersion and follow the returned ID. " +
+        "Start a new proposal for a new request, offer alternatives with variants, and build on another request's pending proposal with after. " +
+        "revisionChanges identifies objects touched by these edits; changes covers the entire proposal.",
       input_schema: proposeEditsAdvertised(),
     },
     {
