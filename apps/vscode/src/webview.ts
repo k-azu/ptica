@@ -703,6 +703,9 @@ window.addEventListener("message", (event) => {
         inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
       inbox.unseen.add(message.id);
       renderProposalList();
+      // An open review says how many proposals wait for it, so it hears about the one that just arrived (L10).
+      const open = reviewing();
+      if (open !== undefined && open !== message.id && accepting() === null) requestReview(open);
       return;
     }
     if (message.version !== sync.version) {

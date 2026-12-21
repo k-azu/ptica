@@ -805,7 +805,11 @@ const hostHandlers: {
 } = {
   ready: async () => true,
   showProposal: async (model, { id }, panel) => {
-    await postReview(model, id, panel ? [panel] : model.panels);
+    // A revision may have replaced the proposal between the view asking for it and this answer. The view then sees the
+    // revision, marked as one, instead of an error it cannot act on (R12). An accept still names the ID of the version
+    // the person reviewed (D10).
+    const latest = model.session.tools.latestProposal(id);
+    await postReview(model, latest, panel ? [panel] : model.panels, latest === id ? undefined : id);
     return true;
   },
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
