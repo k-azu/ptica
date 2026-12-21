@@ -16,6 +16,13 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
     sdk: options.sdk ?? createEditorSdk(officeEditorExtension),
     createEditor: proposals.createEditor,
   });
-  proposals.attach(editor.canvas);
+  // The editor reviews a proposal in place of the canvas, so the session never previews one on the canvas. It still
+  // measures text for the tools and reports why an accept failed.
+  proposals.attach({
+    previewId: null,
+    showProposal: () => false,
+    measureText: (deck, body, width) => editor.canvas.measureText(deck, body, width),
+    setStatus: (text, error) => editor.canvas.setStatus(text, error),
+  });
   return Object.assign(editor, { proposals });
 }

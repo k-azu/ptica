@@ -87,11 +87,11 @@ describe("runAssistant", () => {
     expect(send.requests[2]!.history).toEqual(send.requests[1]!.history.concat([send.requests[1]!.input, "assistant"]));
     expect(history).toHaveLength(6);
     expect(titleText()).toBe("古い");
-    expect(pg.canvas.previewId).toBe("p1");
+    expect(pg.proposals.tools.pending().map((p) => p.id)).toEqual(["p1"]);
 
     pg.proposals.accept("p1");
     expect(titleText()).toBe("新しい");
-    expect(pg.canvas.previewId).toBeNull();
+    expect(pg.proposals.tools.pending()).toEqual([]);
   });
 
   it("returns tool errors to the model and stops on refusals", async () => {
@@ -106,7 +106,7 @@ describe("runAssistant", () => {
   });
 });
 
-describe("proposal preview", () => {
+describe("proposal review", () => {
   function propose() {
     pg.proposals.tools.execute("read_deck", {});
     const r = pg.proposals.tools.execute("propose_edits", {
@@ -117,22 +117,50 @@ describe("proposal preview", () => {
     expect(r.isError, r.content).toBe(false);
   }
 
-  it("shows the proposed document with changed elements outlined, and blocks editing while previewing", () => {
+  it("opens the review of a proposal that arrives, with the changed elements outlined", () => {
     new AssistantPanel(pg, scripted());
     propose();
-    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("新しい");
-    expect(document.querySelectorAll(".pg-changed")).toHaveLength(1);
+    expect(pg.reviewId).toBe("p1");
+    const figures = [...document.querySelectorAll(".pg-review-figure")];
+    expect(figures.map((figure) => figure.querySelector(".cx-run")?.textContent)).toEqual(["古い", "新しい"]);
+    expect(document.querySelectorAll(".pg-review-changed")).toHaveLength(1);
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-active")).toBe(true);
-    // Esc でプレビューを閉じると、元の文書に戻る。
-    document.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(pg.canvas.previewId).toBeNull();
-    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("古い");
+    // Esc は確認を「あとで確認」で閉じる。文書は変わらない。
+    document.querySelector(".pg-review-pane")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pg.reviewId).toBeUndefined();
+    expect(titleText()).toBe("古い");
+    expect(pg.proposals.tools.pending()).toHaveLength(1);
+  });
+
+  it("applies the proposal from the review and closes it", () => {
+    new AssistantPanel(pg, scripted());
+    propose();
+    document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value = "ありがとう";
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(titleText()).toBe("新しい");
+    expect(pg.reviewId).toBeUndefined();
+    expect(pg.proposals.tools.proposalStatus("p1")).toMatchObject({ status: "accepted", comment: "ありがとう" });
+  });
+
+  it("opens the next proposal once the user decides on the one they are reviewing", () => {
+    new AssistantPanel(pg, scripted());
+    propose();
+    // 別の箇所を変える、別の依頼の提案。重ならないので、この確認の後に開く。
+    pg.proposals.tools.execute("propose_edits", {
+      baseVersion: 0,
+      label: "もう一つ",
+      edits: [{ type: "setSpeakerNotes", slideId: "s1", text: "メモ" }],
+    });
+    expect(pg.reviewId).toBe("p1");
+    expect(document.querySelector(".pg-review-notice")?.textContent).toContain("ほかに 1 件");
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(pg.reviewId).toBe("p2");
   });
 
   it("rejects a proposal without changing the document", () => {
     new AssistantPanel(pg, scripted());
     propose();
-    const reject = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "破棄")!;
+    const reject = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "差し戻す")!;
     reject.click();
     expect(pg.proposals.tools.pending()).toEqual([]);
     expect(titleText()).toBe("古い");
@@ -143,19 +171,19 @@ describe("proposal preview", () => {
     new AssistantPanel(pg, scripted());
     pg.canvas.startEditing("title");
     propose();
-    expect(pg.canvas.previewId).toBeNull();
+    expect(pg.reviewId).toBeUndefined();
     expect(pg.canvas.state.mode.kind).toBe("text");
     expect(document.querySelector(".pg-proposal-notice")?.textContent).toContain("1 件");
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
     pg.canvas.exitMode("text");
-    const preview = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "プレビュー")!;
+    const preview = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "確認")!;
     preview.click();
-    expect(pg.canvas.previewId).not.toBeNull();
+    expect(pg.reviewId).toBe("p1");
     expect(document.querySelector(".pg-proposal-notice")).toBeNull();
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
   });
 
-  it("previews the proposal that a request from the prompt produces while the prompt has the focus", async () => {
+  it("opens the review of the proposal that a request from the prompt produces while the prompt has the focus", async () => {
     const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
     const panel = new AssistantPanel(
       pg,
@@ -169,7 +197,7 @@ describe("proposal preview", () => {
     prompt.focus();
     prompt.value = "タイトルを変えて";
     await panel.ask();
-    expect(pg.canvas.previewId).not.toBeNull();
+    expect(pg.reviewId).toBe("p1");
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
   });
 
@@ -179,7 +207,7 @@ describe("proposal preview", () => {
       scripted(
         () => {
           propose();
-          expect(pg.canvas.previewId).toBeNull();
+          expect(pg.reviewId).toBeUndefined();
           document.querySelector<HTMLTextAreaElement>(".pg-json")!.value = "{}";
           panel.proposeJson();
           return call("own", "propose_edits", {
@@ -195,7 +223,10 @@ describe("proposal preview", () => {
     prompt.focus();
     prompt.value = "依頼";
     await panel.ask();
-    expect(pg.canvas.state.proposal?.label).toBe("依頼");
+    // 同じ文字を変える2件なので、確認画面は並べて比べる形になる。開いたのはパネル自身の依頼の提案。
+    const own = pg.proposals.tools.pending().find((p) => p.label === "依頼")!;
+    expect(pg.reviewId).toBe(own.id);
+    expect(document.querySelector(".pg-review-bar")?.textContent).toContain("比較中");
     expect(document.querySelector(".pg-proposal[data-new]")?.textContent).toContain("変更");
   });
 
@@ -213,7 +244,7 @@ describe("proposal preview", () => {
     );
     document.querySelector<HTMLTextAreaElement>(".pg-prompt")!.value = "タイトルを変えて";
     await panel.ask();
-    expect(pg.canvas.previewId).toBeNull();
+    expect(pg.reviewId).toBeUndefined();
     expect(pg.canvas.state.mode.kind).toBe("text");
     expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
   });
@@ -238,7 +269,7 @@ describe("proposal preview", () => {
     expect(document.querySelector(".pg-proposal")).toBe(list);
   });
 
-  it("previews a proposal on the current document, and tells why one no longer applies", () => {
+  it("reviews a proposal on the current document, and tells why one no longer applies", () => {
     new AssistantPanel(pg, scripted());
     pg.canvas.startEditing("title");
     propose();
@@ -251,9 +282,8 @@ describe("proposal preview", () => {
       buttons()
         .filter((b) => b.disabled)
         .map((b) => b.textContent),
-    ).toEqual(["プレビュー", "承認"]);
-    expect(pg.proposals.preview(pg.proposals.tools.pending()[0]!.id)).toBe(false);
-    expect(pg.canvas.previewId).toBeNull();
+    ).toEqual(["確認", "反映"]);
+    expect(pg.reviewId).toBeUndefined();
   });
 });
 
