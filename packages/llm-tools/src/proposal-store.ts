@@ -161,7 +161,7 @@ const PROPOSAL_ERRORS = {
 } as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
 
 /** One variant of a pending proposal that a revision extends, on the current version. */
-export interface RevisionVariant {
+interface RevisionVariant {
   label: string;
   deck: Deck;
   operations: Operation[];
@@ -169,7 +169,7 @@ export interface RevisionVariant {
 }
 
 /** A pending proposal that a revision extends. */
-export interface Revision {
+interface Revision {
   pending: PendingProposal;
   variants: RevisionVariant[];
   /** For a continuation, each variant's own operations, without those of the proposal it continues. */
@@ -182,7 +182,7 @@ export interface Revision {
 }
 
 /** A new proposal, or the revision that replaces one. */
-export interface NewProposal {
+interface NewProposal {
   label: string;
   variants: ProposalVariant[];
   request?: string;

@@ -77,6 +77,7 @@ describe("runAssistant", () => {
     expect(send.requests[1]!.tools.map((t) => t.name)).toEqual([
       "read_deck",
       "propose_edits",
+      "withdraw_proposal",
       "get_edit_schema",
       "get_extensions",
       "propose_extension",
