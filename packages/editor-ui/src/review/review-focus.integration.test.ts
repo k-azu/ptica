@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusOptions } from "./review-focus.ts";
+import { ADDED_CLASS, BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusOptions } from "./review-focus.ts";
 
 let focus: ReviewFocus | undefined;
 afterEach(() => {
@@ -99,6 +99,20 @@ it("switches sides in place, moves between slides and returns to the list from t
   focus = undefined;
   expect(panel.querySelector(".pg-review-focus")).toBeNull();
   expect(release).toHaveBeenCalledTimes(5);
+});
+
+it("zooms to the changes of a proposal that only adds elements", () => {
+  const { panel } = open({
+    render: () => {
+      const slide = document.createElement("div");
+      slide.className = "cx-slide";
+      const added = document.createElement("div");
+      added.className = ADDED_CLASS;
+      slide.append(added);
+      return { content: slide, size };
+    },
+  });
+  expect(button(panel, "変更箇所へズーム").disabled).toBe(false);
 });
 
 it("zooms in steps, follows the view when fitted and keeps the zoom in its state", () => {

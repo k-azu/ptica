@@ -20,6 +20,10 @@ export const FIT_MARGIN = 24;
 const CHANGE_MARGIN = 48;
 /** The class that marks a changed element in a drawn slide. */
 export const CHANGED_CLASS = "pg-review-changed";
+/** The class that marks an element the proposal adds, drawn with a dashed outline (R2). */
+export const ADDED_CLASS = "pg-review-added";
+/** Every element the proposal touched on a drawn slide: the view outlines these and zooms to them. */
+export const MARKED_SELECTOR = `.${CHANGED_CLASS}, .${ADDED_CLASS}`;
 
 export function clampZoom(zoom: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
@@ -375,7 +379,7 @@ export class ReviewFocus {
       this.#layers.set(key, { element, slide, size: view.size });
     }
     this.#page.replaceChildren(...[...this.#layers.values()].map((layer) => layer.element));
-    this.#toChanges.disabled = !this.#page.querySelector(`.${CHANGED_CLASS}`);
+    this.#toChanges.disabled = !this.#page.querySelector(MARKED_SELECTOR);
     this.#update();
     this.#layout();
   }
@@ -450,7 +454,7 @@ export class ReviewFocus {
     for (const layer of this.#layers.values()) {
       if (!layer.slide) continue;
       const origin = layer.slide.getBoundingClientRect();
-      for (const node of layer.slide.querySelectorAll(`.${CHANGED_CLASS}`)) {
+      for (const node of layer.slide.querySelectorAll(MARKED_SELECTOR)) {
         const rect = node.getBoundingClientRect();
         if (!rect.width && !rect.height) continue;
         rects.push({

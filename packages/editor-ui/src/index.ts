@@ -24,8 +24,10 @@ export {
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
 // The one-slide view of the review, which a host can also place in a review screen of its own.
 export {
+  ADDED_CLASS,
   BEFORE_SIDE,
   CHANGED_CLASS,
+  MARKED_SELECTOR,
   type Rect,
   ReviewFocus,
   type ReviewFocusOptions,

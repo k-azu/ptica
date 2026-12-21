@@ -318,6 +318,7 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "ADDED_CLASS",
     "BEFORE_SIDE",
     "CHANGED_CLASS",
     "EditorExtension",
@@ -337,6 +338,7 @@
     "InspectorScopeItem",
     "InspectorTab",
     "InspectorTabs",
+    "MARKED_SELECTOR",
     "PropertyFields",
     "PropertyIconName",
     "Rect",

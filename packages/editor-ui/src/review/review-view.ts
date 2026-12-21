@@ -6,14 +6,12 @@ import type { Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { changedElements, describeUnit, findSlide, type ReviewRow, slideNumber, unitLabel, unitSlides } from "./review-changes.ts";
-import { BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
+import { ADDED_CLASS, BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
 import type { ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
 import { type ReviewBanner, ReviewPanel } from "./review-panel.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas and the VS Code review draw it. */
 const SLIDE_WIDTH = 960;
-/** The class that marks an element the proposal adds, drawn with a dashed outline. */
-const ADDED_CLASS = "pg-review-added";
 /** Below this width the right panel overlays the editor, so the decision controls move to the bottom (R13). */
 const NARROW = 640;
 
