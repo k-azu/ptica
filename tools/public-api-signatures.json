@@ -318,6 +318,7 @@
     "export declare function xmlText(options?: Omit<TStringOptions, \"pattern\">): Type.TString"
   ],
   "@ptica/editor-ui": [
+    "export declare const CHANGED_CLASS = \"pg-review-changed\"",
     "export declare function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: EditorExtension<View>[]): EditorSdk<View>",
     "export declare function detailsBlock(parent: HTMLElement, summary: string, key?: string): HTMLElement",
     "export interface EditorExtension<View extends DrawingDeck = DrawingDeck> extends RenderExtension<View> { ui?: readonly EditorUiExtension[]; canvas?: { plugins?: readonly CanvasPlugin[] } }",
@@ -340,6 +341,16 @@
     "export declare class PropertyFields",
     "export declare function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement",
     "export type PropertyIconName = keyof typeof paths",
+    "export interface Rect extends Size { x: number; y: number }",
+    "export declare class ReviewFocus",
+    "export interface ReviewFocusOptions { slides: readonly ReviewFocusSlide[]; sides: readonly ReviewSide[]; render(slideId: string, side: ReviewSide): ReviewFocusView; release(element: HTMLElement): void; close(): void }",
+    "export interface ReviewFocusSlide { id: string; caption: string }",
+    "export interface ReviewFocusState { slideId: string; side: ReviewSide; zoom: number | \"fit\"; scrollLeft: number; scrollTop: number }",
+    "export interface ReviewFocusView { content: HTMLElement | string; size: Size }",
+    "export type ReviewSide = \"before\" | \"after\"",
+    "export declare function scaleSlide(frame: HTMLElement, slide: HTMLElement | null, size: Size, scale: number): void",
+    "export declare const SIDE_LABELS: Readonly<Record<ReviewSide, string>>",
+    "export interface Size { width: number; height: number }",
     "export declare class StandardEditor",
     "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFileActions; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }"
   ],
@@ -1739,6 +1750,21 @@
     "textarea(key: string, label: string, value: string, options?: FieldOptions & { rows?: number }): HTMLTextAreaElement",
     "value(key: string): string",
     "within(target: HTMLElement, run: ()=> void): void"
+  ],
+  "@ptica/editor-ui#ReviewFocus": [
+    "constructor(parent: HTMLElement, options: ReviewFocusOptions, initial: ReviewFocusState)",
+    "dispose(): void",
+    "focus(): void",
+    "get state(): ReviewFocusState",
+    "get zoom(): number",
+    "keydown(event: KeyboardEvent): boolean",
+    "move(offset: 1 | -1): void",
+    "readonly element: HTMLElement",
+    "setSide(side: ReviewSide): void",
+    "setZoom(zoom: number | \"fit\"): void",
+    "toggleSide(): void",
+    "zoomBy(direction: 1 | -1): void",
+    "zoomToChanges(): void"
   ],
   "@ptica/editor-ui#StandardEditor": [
     "constructor(root: HTMLElement, options: StandardEditorOptions)",

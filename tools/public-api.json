@@ -318,6 +318,7 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "CHANGED_CLASS",
     "EditorExtension",
     "EditorSdk",
     "EditorUiContext",
@@ -337,11 +338,21 @@
     "InspectorTabs",
     "PropertyFields",
     "PropertyIconName",
+    "Rect",
+    "ReviewFocus",
+    "ReviewFocusOptions",
+    "ReviewFocusSlide",
+    "ReviewFocusState",
+    "ReviewFocusView",
+    "ReviewSide",
+    "SIDE_LABELS",
+    "Size",
     "StandardEditor",
     "StandardEditorOptions",
     "createEditorSdk",
     "detailsBlock",
-    "propertyIcon"
+    "propertyIcon",
+    "scaleSlide"
   ],
   "@ptica/example-kpi": ["KPI_ID", "KpiData", "createKpi", "createKpiExtensions", "kpiExtension"],
   "@ptica/example-text-card": [
@@ -2087,6 +2098,20 @@
     "textarea",
     "value",
     "within"
+  ],
+  "@ptica/editor-ui#ReviewFocus": [
+    "dispose",
+    "element",
+    "focus",
+    "keydown",
+    "move",
+    "setSide",
+    "setZoom",
+    "state",
+    "toggleSide",
+    "zoom",
+    "zoomBy",
+    "zoomToChanges"
   ],
   "@ptica/editor-ui#StandardEditor": [
     "aside",
