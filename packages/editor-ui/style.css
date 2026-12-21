@@ -2931,3 +2931,386 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   font: inherit;
   cursor: pointer;
 }
+
+/*
+ * 提案の確認画面。キャンバスの上に重ね、決めるための部品は AI タブに置く（確認画面の仕様 案2）。
+ * 幅が 640px 未満のときだけ、決めるための部品を確認画面の下の帯へ移す（R13）。
+ */
+.ptica-editor[data-review] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers) {
+  visibility: hidden;
+}
+.pg-review-pane {
+  grid-area: 1 / 1;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pg-field);
+}
+.pg-review-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+  flex: none;
+}
+.pg-review-bar-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pg-review-bar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pg-review-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pg-review-pane[data-mode="focus"] .pg-review-list {
+  display: none;
+}
+.pg-review-pane[data-mode="focus"] .pg-review-focus {
+  padding: 8px 16px 16px;
+}
+.pg-review-bottom {
+  display: none;
+}
+.pg-review-pane[data-narrow] .pg-review-bottom {
+  display: block;
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-review-card {
+  background: var(--pg-bg);
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pg-review-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pg-review-card-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pg-review-count {
+  margin-left: auto;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.pg-review-columns {
+  display: grid;
+  grid-template-columns: repeat(var(--pg-review-columns, 2), minmax(0, 1fr));
+  gap: 16px;
+  justify-items: center;
+}
+.pg-review-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.pg-review-card[data-skipped] .pg-review-figure {
+  opacity: 0.45;
+}
+.pg-review-figure[data-chosen] {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.ptica-editor .pg-review-open {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.ptica-editor .pg-review-open:hover:not(:disabled) {
+  background: none;
+}
+.pg-review-pane .pg-review-slide {
+  background: var(--pg-bg);
+}
+.pg-review-open:hover .pg-review-slide {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--pg-accent) 40%, transparent),
+    0 8px 24px #0002;
+}
+.pg-review-added {
+  box-shadow: 0 0 0 calc(2px / var(--pg-review-zoom, 1)) var(--pg-accent);
+  outline: calc(2px / var(--pg-review-zoom, 1)) dashed var(--pg-accent);
+  outline-offset: calc(2px / var(--pg-review-zoom, 1));
+}
+.pg-review-pane[data-outlines="hidden"] :is(.pg-review-changed, .pg-review-added) {
+  box-shadow: none;
+  outline: none;
+}
+.ptica-editor .pg-review-pick {
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 11px;
+  border-color: var(--pg-border);
+  background: var(--pg-bg);
+}
+.ptica-editor .pg-review-pick[aria-pressed="true"] {
+  background: var(--pg-selected);
+  color: var(--pg-accent);
+  font-weight: 600;
+}
+.pg-review-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.pg-review-row-change {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.pg-review-what {
+  color: var(--pg-muted);
+  min-width: 96px;
+}
+.pg-review-to {
+  font-weight: 600;
+}
+.pg-review-muted {
+  color: var(--pg-muted);
+}
+/* The switch that outlines the changes, with the shapes of the outlines beside it. */
+.ptica-editor .pg-review-switch {
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: 11px;
+  justify-content: flex-start;
+}
+.pg-review-track {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--pg-accent);
+  flex-shrink: 0;
+}
+.pg-review-knob {
+  position: absolute;
+  top: 2px;
+  left: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 1px 2px #0003;
+}
+.pg-review-switch[aria-checked="false"] .pg-review-track {
+  background: var(--pg-muted);
+}
+.pg-review-switch[aria-checked="false"] .pg-review-knob {
+  left: 2px;
+}
+.pg-review-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--pg-muted);
+  white-space: nowrap;
+}
+.pg-review-switch[aria-checked="false"] ~ .pg-review-legend {
+  opacity: 0.45;
+}
+.pg-review-sample {
+  display: inline-block;
+  width: 14px;
+  height: 9px;
+  border: 1.5px solid var(--pg-accent);
+  border-radius: 2px;
+  margin-left: 4px;
+}
+.pg-review-sample-added {
+  border-style: dashed;
+}
+.pg-pill {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 20px;
+  background: var(--pg-field);
+  color: var(--pg-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.pg-pill-accent {
+  background: var(--pg-selected);
+  color: var(--pg-accent);
+}
+.pg-pill-warn {
+  background: #fdf1e3;
+  color: #8a4b00;
+}
+.pg-thumb-number .pg-pill {
+  margin-left: 4px;
+}
+/* The decision controls, in the AI tab or at the bottom of a narrow review. */
+.pg-review-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0;
+}
+.pg-review-pane[data-narrow] .pg-review-panel {
+  padding: 12px 16px;
+}
+.pg-review-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pg-review-name {
+  font-size: 13px;
+  margin: 0;
+}
+.pg-review-kicker,
+.pg-review-hint {
+  color: var(--pg-muted);
+  font-size: 11px;
+  margin: 0;
+}
+.pg-review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-review-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+.pg-review-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pg-selected);
+}
+.pg-review-warn {
+  background: #fdf1e3;
+  color: #6b3a00;
+}
+.pg-review-choices,
+.pg-review-units {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--pg-border);
+  padding-top: 12px;
+}
+.pg-review-units-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pg-review-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+.pg-review-choice[data-current] {
+  background: var(--pg-selected);
+}
+.pg-review-step-label {
+  display: block;
+  font-weight: 600;
+}
+.pg-review-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pg-review-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 7px;
+}
+.pg-review-unit[data-current] {
+  background: var(--pg-selected);
+}
+.ptica-editor .pg-review-unit-link {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.ptica-editor .pg-review-link {
+  min-height: 0;
+  padding: 0;
+  color: var(--pg-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.pg-review-comment {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--pg-field);
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.ptica-editor .pg-review-accept {
+  width: 100%;
+}
+.pg-review-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pg-review-revisions-summary {
+  font-size: 11px;
+  color: var(--pg-accent);
+  cursor: pointer;
+}
+.pg-review-revision-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--pg-muted);
+}

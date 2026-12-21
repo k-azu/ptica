@@ -103,6 +103,8 @@ export interface ReviewFocusOptions {
   release(element: HTMLElement): void;
   /** Returns to the list of changed slides. */
   close(): void;
+  /** Controls of the review that belong in the bar too, such as the switch that outlines the changes. */
+  extra?: readonly HTMLElement[];
 }
 
 interface Layer {
@@ -182,7 +184,7 @@ export class ReviewFocus {
     this.#toChanges = this.#button("変更箇所へズーム", "変更した要素が収まるように拡大", () => this.zoomToChanges());
     const zoom = this.#el("div", "pg-review-zoom");
     zoom.append(this.#zoomOut, this.#zoomSelect, this.#zoomIn, this.#toChanges);
-    bar.append(back, this.#previous, this.#title, this.#position, this.#next, sides, zoom);
+    bar.append(back, this.#previous, this.#title, this.#position, this.#next, sides, ...(options.extra ?? []), zoom);
     this.#viewport = this.#el("div", "pg-review-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");

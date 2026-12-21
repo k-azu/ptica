@@ -78,6 +78,8 @@ export class EditorShell {
   #peekHovered = false;
   #peekSuppressed = false;
   #draggingSlides = false;
+  /** The only tab the inspector may show, while a review holds it. */
+  #lockedTab: string | undefined;
   readonly #designOnly: boolean;
   /** Matches where style.css lays a pinned list over the slide and the menus. */
   readonly #narrow: MediaQueryList | undefined;
@@ -477,7 +479,32 @@ export class EditorShell {
     });
     return panel;
   }
+  /** The tab the inspector shows. */
+  get tab(): string {
+    for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
+    return "design";
+  }
+  /**
+   * Keeps the inspector on one tab and open, as a review does while the user decides on a proposal (U2, R13). The
+   * other tabs say why they cannot be used. Pass null to release them.
+   */
+  lockTab(key: string | null, reason = ""): void {
+    this.#lockedTab = key ?? undefined;
+    if (key !== null) this.showTab(key);
+    for (const [name, { button }] of this.#tabs) {
+      const disabled = key !== null && name !== key;
+      button.disabled = disabled;
+      if (disabled) button.title = reason;
+      else button.removeAttribute("title");
+    }
+    for (const button of this.header.querySelectorAll<HTMLButtonElement>('[data-panel-toggle="inspectorCollapsed"]')) {
+      button.disabled = key !== null;
+      if (key !== null) button.title = reason;
+      else button.removeAttribute("title");
+    }
+  }
   showTab(key: string): void {
+    if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
     this.#root.dataset.inspectorCollapsed = "false";
     this.syncToggles();
     for (const [name, { button, panel }] of this.#tabs) {

@@ -44,6 +44,8 @@ import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { present } from "./presentation.ts";
+import type { ReviewHandlers, ReviewInput, ReviewOptions } from "./review/review-input.ts";
+import { ReviewView } from "./review/review-view.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
@@ -162,6 +164,10 @@ export class StandardEditor {
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
+  private _review: ReviewView | undefined;
+  /** The tab the inspector showed before the review took it (U2). */
+  private _tabBeforeReview = "design";
+  private _reviewAssetUrl: ReviewOptions["resolveAssetUrl"];
   private _zoomSelect!: HTMLSelectElement;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
 
@@ -189,6 +195,7 @@ export class StandardEditor {
         }
       }
       this._format?.releaseExtension();
+      this._review?.dispose();
     } finally {
       this.canvas.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
@@ -230,6 +237,7 @@ export class StandardEditor {
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
     if (this.canvas.state.busy)
       throw new OperationError("busy", "Cannot replace the document while text is being composed. Wait until busy is false.");
+    this._review?.close();
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
@@ -275,7 +283,17 @@ export class StandardEditor {
    * a focused toolbar button.
    */
   private _onKeyDown = (event: KeyboardEvent): void => {
-    if (!this._owns(event.target) || this.canvas.handleStateKey(event)) return;
+    if (!this._owns(event.target)) return;
+    // While a proposal is reviewed the editing shortcuts are suspended, so that the person's own edits cannot make the
+    // proposal they are looking at stop applying (U3). Only the review's own keys act.
+    if (this._review?.showing) {
+      if (this._review.handleKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (this.canvas.handleStateKey(event)) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
     this.canvas.handleShortcut(event);
@@ -283,6 +301,7 @@ export class StandardEditor {
 
   /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
   private _slideClipboardEvent(event: ClipboardEvent): boolean {
+    if (this._review?.showing) return false;
     const area = (node: Element | null) => node?.closest?.(".pg-thumb") ?? (node?.matches?.(".pg-slides") ? node : null);
     // VS Code sends execCommand events to the remaining DOM selection, so the focus comes first.
     const owner = area(this._doc.activeElement) ?? area(event.target as Element | null);
@@ -752,6 +771,8 @@ export class StandardEditor {
       options,
       root,
       shell,
+      review: () =>
+        this._review?.showing ? { slides: this._review.slides, show: (id: string) => this._review?.showSlide(id) } : undefined,
       showSlideSettings: (section) => this.showSlideSettings(section),
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
@@ -836,17 +857,17 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
       this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
         this.canvas.exitMode("text");
         openMasterLibrary(root, designOptions);
       });
@@ -983,13 +1004,69 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.state.busy) return;
+    if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
     if (!target) return;
     target.scrollIntoView({ block: "start" });
     target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Review a proposal in place of the canvas. The host gives the proposal as plain data and the handlers that apply
+   * the decision, so that a host whose proposals live in another process posts the same data to its view.
+   *
+   * While the review is open the editor is locked: the canvas is hidden, the editing shortcuts, the clipboard and the
+   * history buttons are suspended, and the inspector stays on the AI tab, which holds the decision controls (U2, U3).
+   */
+  openReview(input: ReviewInput, handlers: ReviewHandlers, options: ReviewOptions = {}): void {
+    this._reviewAssetUrl = options.resolveAssetUrl;
+    const review = this._reviewView();
+    if (!review.showing) this._tabBeforeReview = this._shell.tab;
+    if (!this.canvas.state.busy) this.canvas.exitMode("text");
+    review.open(input, handlers);
+  }
+
+  /** Show another state of the review that is open: a revision that swaps in place, or a proposal that is blocked. */
+  updateReview(input: ReviewInput): void {
+    if (this._review?.id === input.id || this._review?.showing) this._review.update(input);
+  }
+
+  /** Close the review and give the editor back. */
+  closeReview(): void {
+    this._review?.close();
+  }
+
+  /** The proposal under review, or undefined while the editor shows the canvas. */
+  get reviewId(): string | undefined {
+    return this._review?.showing ? this._review.id : undefined;
+  }
+
+  private _reviewView(): ReviewView {
+    this._review ??= new ReviewView({
+      root: this._root,
+      workspace: this._shell.workspace,
+      aside: this.aside,
+      before: () => this.canvas.editor.deck,
+      drawnBefore: () => this.canvas.editor.drawingDeck(),
+      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
+      renderOptions: () => ({
+        ...this.canvas.view.renderOptions(),
+        ...(this._reviewAssetUrl ? { resolveAssetUrl: this._reviewAssetUrl } : {}),
+      }),
+      changed: () => this._reviewChanged(),
+    });
+    return this._review;
+  }
+
+  private _reviewChanged(): void {
+    const reviewing = this._review?.showing === true;
+    this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません");
+    if (!reviewing) this._shell.showTab(this._tabBeforeReview);
+    if (reviewing) this._bubble.hidden = true;
+    this._list?.update(this.canvas.shownDeck(), false);
+    this._updateCommands();
   }
 
   save(): Uint8Array {
@@ -1116,9 +1193,10 @@ export class StandardEditor {
 
   private _updateCommands(): void {
     if (!this._buttons) return;
-    setDisabled(this._buttons.undo, !this.canvas.canExecute("undo"));
-    setDisabled(this._buttons.redo, !this.canvas.canExecute("redo"));
-    setDisabled(this._buttons.delete, !this.canvas.canExecute("delete"));
+    const reviewing = this._review?.showing === true;
+    setDisabled(this._buttons.undo, reviewing || !this.canvas.canExecute("undo"));
+    setDisabled(this._buttons.redo, reviewing || !this.canvas.canExecute("redo"));
+    setDisabled(this._buttons.delete, reviewing || !this.canvas.canExecute("delete"));
   }
 }
 

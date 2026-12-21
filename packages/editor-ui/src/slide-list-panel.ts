@@ -38,6 +38,8 @@ interface SlideListPanelHost {
   readonly options: StandardEditorOptions;
   readonly root: HTMLElement;
   readonly shell: EditorShell;
+  /** While a proposal is reviewed: the slides it changes, and how to show one of them. */
+  review?(): { slides: ReadonlySet<string>; show(slideId: string): void } | undefined;
   showSlideSettings(section?: "page-numbering"): void;
   openSlideLayout(index: number): void;
   openLayoutChange(): void;
@@ -68,7 +70,7 @@ export class SlideListPanel {
     });
     this._slideReorder = new SlideReorder(
       this.element,
-      () => this.canvas.previewId === null && !this.canvas.state.busy,
+      () => this.canvas.previewId === null && !this.canvas.state.busy && !this._host.review?.(),
       (ids, slot) => {
         this.canvas.editStructure(() => moveSlides(this.canvas.editor.deck, ids, slot), { label: "スライドの移動", keepSlides: ids });
         this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus({ preventScroll: true });
@@ -187,7 +189,7 @@ export class SlideListPanel {
     if (target.closest('[contenteditable="true"]')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (this.canvas.previewId !== null || this.canvas.state.busy) return;
+    if (this.canvas.previewId !== null || this.canvas.state.busy || this._host.review?.()) return;
     const thumbnail = target.closest<HTMLElement>(".pg-thumb");
     this.canvas.exitMode("text");
     const index = thumbnail
@@ -429,27 +431,41 @@ export class SlideListPanel {
         button.append(this._el("span", "pg-thumb-number"), frame);
         this._undrawn.add(s.id);
         this._watchVisibility(button);
-        button.addEventListener("click", (event) =>
+        button.addEventListener("click", (event) => {
+          // While a proposal is reviewed, a slide shows its card in the review instead of taking the selection.
+          const review = this._host.review?.();
+          if (review) {
+            review.show(s.id);
+            return;
+          }
           this.canvas.selectSlide(
             this.canvas.shownDeck().slides.findIndex((x) => x.id === s.id),
             { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey },
-          ),
-        );
+          );
+        });
         thumb = { button, view };
         this._thumbs.set(s.id, thumb);
         this._thumbQueue.add(s.id);
       }
-      const draggable = this.canvas.previewId === null,
+      const review = this._host.review?.(),
+        marked = review?.slides.has(s.id) === true,
+        draggable = this.canvas.previewId === null && !review,
         current = i === shown.slideIndex,
         pressed = this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
-      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${!!s.hidden}`;
+      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${!!s.hidden}|${marked}`;
       if (thumb.state === state) continue;
       thumb.state = state;
       thumb.button.draggable = draggable;
-      thumb.button.firstChild!.textContent = String(i + 1);
+      const number = thumb.button.firstChild as HTMLElement;
+      number.textContent = String(i + 1);
+      if (marked) {
+        const pill = this._el("span", "pg-pill pg-pill-accent");
+        pill.textContent = "提案";
+        number.append(pill);
+      }
       thumb.button.setAttribute("aria-label", `スライド ${i + 1}${s.hidden ? "（非表示）" : ""}`);
       thumb.button.setAttribute("aria-current", String(current));
       thumb.button.toggleAttribute("data-hidden", !!s.hidden);

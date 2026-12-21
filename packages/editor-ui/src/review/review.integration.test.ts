@@ -1,0 +1,292 @@
+// @vitest-environment happy-dom
+
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "@ptica/extension-office/model";
+import { createProposalSession, reviewInput } from "@ptica/llm-tools";
+import { afterEach, expect, it, vi } from "vitest";
+import { StandardEditor } from "../standard-editor.ts";
+import type { ReviewAccept, ReviewHandlers, ReviewInput, ReviewReject } from "./review-input.ts";
+
+let ui: StandardEditor;
+afterEach(() => {
+  ui?.dispose();
+  document.body.replaceChildren();
+});
+
+function slide(id: string, text: string) {
+  return createSlide(id, [
+    createTextBox(`${id}-text`, createFrame(0, 0, 3000000, 600000), createTextBody([createParagraph([createTextRun(text)])])),
+  ]);
+}
+
+function setup() {
+  const deck = createEmptyDeck();
+  deck.slides = [slide("s1", "一枚目"), slide("s2", "二枚目")];
+  const root = document.createElement("div");
+  document.body.append(root);
+  const proposals = createProposalSession();
+  ui = new StandardEditor(root, { deck, createEditor: proposals.createEditor });
+  return { root, proposals };
+}
+
+type Session = ReturnType<typeof createProposalSession>;
+
+function propose(proposals: Session, input: Record<string, unknown>): string {
+  proposals.tools.execute("read_deck", {});
+  const result = proposals.tools.execute("propose_edits", { baseVersion: ui.canvas.editor.version, ...input });
+  expect(result.isError, result.content).toBe(false);
+  return proposals.tools.pending().at(-1)!.id;
+}
+
+function handlers() {
+  const accepted: ReviewAccept[] = [];
+  const rejected: ReviewReject[] = [];
+  const later = vi.fn();
+  const review: ReviewHandlers = {
+    accept: (request) => {
+      accepted.push(request);
+      return { ok: true };
+    },
+    reject: (request) => {
+      rejected.push(request);
+      return { ok: true };
+    },
+    later,
+  };
+  return { review, accepted, rejected, later };
+}
+
+const notes = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
+const button = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button")].find((b) => b.textContent === label);
+const primary = () => document.querySelector<HTMLButtonElement>(".pg-review-accept")!;
+const cards = () => [...document.querySelectorAll<HTMLElement>(".pg-review-card")].map((card) => card.dataset.unit);
+const checkboxes = () => [...document.querySelectorAll<HTMLInputElement>('.pg-review-panel .pg-review-unit input[type="checkbox"]')];
+const pane = () => document.querySelector<HTMLElement>(".pg-review-pane")!;
+/** A key pressed while the focus is in the review, as a person presses it. */
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  pane().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
+const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".pg-tab")].find((t) => t.textContent === label)!;
+
+function open(proposals: Session, id: string): ReturnType<typeof handlers> {
+  const parts = handlers();
+  ui.openReview(reviewInput(proposals.tools, id)!, parts.review);
+  return parts;
+}
+
+it("locks the editor while the user reviews and gives it back when the review closes", () => {
+  const { root, proposals } = setup();
+  tab("ノート").click();
+  const id = propose(proposals, { label: "ノートを書く", edits: [notes("s1", "はじめに")] });
+  const parts = open(proposals, id);
+  expect(root.dataset.review).toBe(id);
+  expect(ui.reviewId).toBe(id);
+  expect(tab("AI").getAttribute("aria-selected")).toBe("true");
+  expect(tab("デザイン").disabled).toBe(true);
+  expect(tab("ノート").disabled).toBe(true);
+  expect(root.querySelector<HTMLButtonElement>('button[aria-label="元に戻す"]')!.disabled).toBe(true);
+  // An editing shortcut does not reach the canvas while the review is open.
+  const undo = vi.spyOn(ui.canvas, "undo");
+  press("z", { ctrlKey: true });
+  expect(undo).not.toHaveBeenCalled();
+  ui.closeReview();
+  expect(ui.reviewId).toBeUndefined();
+  expect(root.dataset.review).toBeUndefined();
+  expect(tab("デザイン").disabled).toBe(false);
+  expect(tab("ノート").getAttribute("aria-selected")).toBe("true");
+  expect(parts.later).not.toHaveBeenCalled();
+});
+
+it("applies only the units the user kept, with their comment", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "両方", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  const parts = open(proposals, id);
+  expect(cards()).toEqual(["slide:s1", "slide:s2"]);
+  expect(primary().textContent).toBe("すべて反映");
+  const second = checkboxes()[1]!;
+  second.checked = false;
+  second.dispatchEvent(new Event("change"));
+  expect(primary().textContent).toBe("選んだ 1 件を反映");
+  document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value = "二枚目は今のままで";
+  primary().click();
+  expect(parts.accepted).toEqual([{ id, version: ui.canvas.editor.version, units: ["slide:s1"], comment: "二枚目は今のままで" }]);
+});
+
+it("refuses to apply nothing and says what to do", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const parts = open(proposals, id);
+  const box = checkboxes()[0]!;
+  box.checked = false;
+  box.dispatchEvent(new Event("change"));
+  expect(primary().disabled).toBe(true);
+  expect(document.querySelector(".pg-review-hint")?.textContent).toContain("選んでください");
+  primary().click();
+  expect(parts.accepted).toEqual([]);
+});
+
+it("sends the proposal back with the comment", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const parts = open(proposals, id);
+  document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value = "別の案で";
+  button("差し戻す")!.click();
+  expect(parts.rejected).toEqual([{ ids: [id], comment: "別の案で" }]);
+});
+
+it("swaps a revision in place, keeping the comment and the checks, and marks what the revision changed", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  const parts = open(proposals, id);
+  const second = checkboxes()[1]!;
+  second.checked = false;
+  second.dispatchEvent(new Event("change"));
+  document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value = "書きかけ";
+  const revision = propose(proposals, { label: "言い回しを直す", proposalId: id, edits: [notes("s2", "書き直した二つ目")] });
+  ui.updateReview(reviewInput(proposals.tools, revision)!);
+  expect(ui.reviewId).toBe(revision);
+  expect(document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value).toBe("書きかけ");
+  expect(checkboxes().map((box) => box.checked)).toEqual([true, false]);
+  expect(document.querySelector(".pg-review-notice")?.textContent).toContain("改訂");
+  expect([...document.querySelectorAll(".pg-review-unit")].map((unit) => unit.textContent)).toContainEqual(
+    expect.stringContaining("改訂で変わった"),
+  );
+  // The accept names the revision, never the version the user first saw (D10).
+  primary().click();
+  expect(parts.accepted[0]?.id).toBe(revision);
+});
+
+it("keeps the review open and stops the accept when the proposal no longer applies", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  open(proposals, id);
+  proposals.tools.execute("withdraw_proposal", { proposalId: id, reason: "The request changed." });
+  ui.updateReview(reviewInput(proposals.tools, id)!);
+  expect(ui.reviewId).toBe(id);
+  expect(cards()).toEqual(["slide:s1"]);
+  expect(document.querySelector(".pg-review-warn")?.textContent).toContain("取り下げました");
+  expect(primary().disabled).toBe(true);
+  expect(button("閉じる")).toBeTruthy();
+});
+
+it("says why a proposal that the user's own editing broke cannot be applied", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s2", "二つ目")] });
+  open(proposals, id);
+  ui.canvas.execute([{ type: "deleteSlide", slideId: "s2" }], "スライドの削除");
+  ui.updateReview(reviewInput(proposals.tools, id)!);
+  expect(document.querySelector(".pg-review-warn")?.textContent).toContain("反映できなくなりました");
+  expect(primary().disabled).toBe(true);
+});
+
+it("shows a warning when the accept was refused because a revision arrived first", async () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const parts = handlers();
+  ui.openReview(reviewInput(proposals.tools, id)!, { ...parts.review, accept: () => ({ ok: false, revised: true }) });
+  primary().click();
+  await vi.waitFor(() => expect(document.querySelector(".pg-review-warn")?.textContent).toContain("改訂"));
+  expect(primary().disabled).toBe(false);
+});
+
+it("outlines the changes until the switch or the H key turns them off", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "文字を変える",
+    edits: [{ type: "setPlainText", elementId: "s1-text", text: "書き直し" }],
+  });
+  open(proposals, id);
+  const view = pane();
+  expect(view.dataset.outlines).toBe("shown");
+  expect(view.querySelectorAll(".pg-review-changed").length).toBeGreaterThan(0);
+  document.querySelector<HTMLButtonElement>(".pg-review-switch")!.click();
+  expect(view.dataset.outlines).toBe("hidden");
+  press("h");
+  expect(view.dataset.outlines).toBe("shown");
+});
+
+it("marks an added element with its own outline", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "図形を足す",
+    edits: [{ type: "addShape", slideId: "s1", id: "added", geometry: "rect", rect: { x: 10, y: 10, width: 50, height: 20 } }],
+  });
+  open(proposals, id);
+  expect(document.querySelectorAll(".pg-review-added").length).toBe(1);
+});
+
+it("opens one slide at a time, and Esc goes back to the list and then closes the review", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const parts = open(proposals, id);
+  document.querySelector<HTMLButtonElement>(".pg-review-open")!.click();
+  expect(pane().dataset.mode).toBe("focus");
+  expect(pane().querySelector(".pg-review-focus")).toBeTruthy();
+  press("Escape");
+  expect(pane().dataset.mode).toBeUndefined();
+  expect(parts.later).not.toHaveBeenCalled();
+  press("Escape");
+  expect(parts.later).toHaveBeenCalledTimes(1);
+});
+
+it("chooses between the alternatives of one proposal and applies the one the user picked", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "二つの案",
+    variants: [
+      { label: "短く", edits: [notes("s1", "短い")] },
+      { label: "長く", edits: [notes("s1", "長いほうの案")] },
+    ],
+  });
+  const parts = open(proposals, id);
+  expect(document.querySelectorAll(".pg-review-choice").length).toBe(2);
+  expect(primary().textContent).toBe("短くを反映");
+  const second = document.querySelectorAll<HTMLInputElement>('.pg-review-choice input[type="radio"]')[1]!;
+  second.checked = true;
+  second.dispatchEvent(new Event("change"));
+  expect(primary().textContent).toBe("長くを反映");
+  primary().click();
+  expect(parts.accepted[0]).toMatchObject({ id, variant: 1 });
+});
+
+it("compares two proposals that change the same slide and sends both back together", () => {
+  const { proposals } = setup();
+  const first = propose(proposals, { label: "短く", edits: [notes("s1", "短い")] });
+  const second = propose(proposals, { label: "数字で", edits: [notes("s1", "1.2倍")] });
+  const parts = open(proposals, first);
+  expect(document.querySelector(".pg-review-bar")?.textContent).toContain("比較中");
+  expect(document.querySelectorAll(".pg-review-choice").length).toBe(2);
+  button("両方差し戻す")!.click();
+  expect(parts.rejected).toEqual([{ ids: [first, second] }]);
+});
+
+it("applies a continuation together with the proposal it builds on, without a partial choice", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "一枚目", edits: [notes("s1", "一つ目")] });
+  const next = propose(proposals, { label: "二枚目", after: base, edits: [notes("s2", "二つ目")] });
+  const parts = open(proposals, next);
+  expect(primary().textContent).toBe("2件まとめて反映");
+  expect(checkboxes().every((box) => box.disabled)).toBe(true);
+  primary().click();
+  expect(parts.accepted).toEqual([{ id: next, version: ui.canvas.editor.version }]);
+});
+
+it("moves the decision controls under the review when the editor is narrow (R13)", () => {
+  const { root, proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const wide = { width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) };
+  const rect = vi.spyOn(root, "getBoundingClientRect").mockReturnValue(wide as DOMRect);
+  open(proposals, id);
+  expect(document.querySelector(".pg-aside .pg-review-panel")).toBeTruthy();
+  rect.mockReturnValue({ ...wide, width: 480, right: 480 } as DOMRect);
+  ui.openReview(reviewInput(proposals.tools, id)! as ReviewInput, handlers().review);
+  expect(document.querySelector(".pg-review-bottom .pg-review-panel")).toBeTruthy();
+  expect(pane().hasAttribute("data-narrow")).toBe(true);
+});

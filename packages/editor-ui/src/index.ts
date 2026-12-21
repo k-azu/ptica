@@ -36,4 +36,18 @@ export {
   type Size,
   scaleSlide,
 } from "./review/review-focus.ts";
+// What a host gives the review screen of the StandardEditor. `reviewInput` of @ptica/llm-tools builds this shape.
+export type {
+  ReviewAccept,
+  ReviewBlock,
+  ReviewChoice,
+  ReviewHandlers,
+  ReviewInput,
+  ReviewKind,
+  ReviewOptions,
+  ReviewRebuildCause,
+  ReviewReject,
+  ReviewResult,
+  ReviewUnit,
+} from "./review/review-input.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";

@@ -1,0 +1,713 @@
+// The review screen: the center pane that compares the slides before and after the proposal, the one-slide view, and
+// the panel that decides. It takes the place of the canvas while the user reviews, and the editor locks editing so
+// that the proposal they are looking at keeps applying (U3).
+
+import type { Deck } from "@ptica/core/app-api";
+import type { Deck as DrawingDeck } from "@ptica/core/drawing";
+import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
+import { changedElements, describeUnit, findSlide, type ReviewRow, slideNumber, unitLabel, unitSlides } from "./review-changes.ts";
+import { CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView, type ReviewSide } from "./review-focus.ts";
+import type { ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
+import { type ReviewBanner, ReviewPanel } from "./review-panel.ts";
+
+/** The width each slide is drawn at before CSS scales it, as the canvas and the VS Code review draw it. */
+const SLIDE_WIDTH = 960;
+/** The class that marks an element the proposal adds, drawn with a dashed outline. */
+const ADDED_CLASS = "pg-review-added";
+/** Below this width the right panel overlays the editor, so the decision controls move to the bottom (R13). */
+const NARROW = 640;
+
+export interface ReviewViewOptions {
+  /** The editor element, which carries the review state for the style sheet. */
+  root: HTMLElement;
+  /** The cell that holds the canvas. The review pane covers it. */
+  workspace: HTMLElement;
+  /** The AI tab panel, where the decision controls live while the editor is wide enough. */
+  aside: HTMLElement;
+  /** The document the user is editing, which the review shows as 変更前. */
+  before: () => Deck;
+  /** The same document, as the renderer draws it. */
+  drawnBefore: () => DrawingDeck;
+  /** A proposal's result, as the renderer draws it. */
+  drawn: (deck: Deck) => DrawingDeck;
+  renderOptions: () => RenderOptions;
+  /** The review opened, closed or changed what the editor must lock or show. */
+  changed: () => void;
+}
+
+interface Frame {
+  frame: HTMLElement;
+  slide: HTMLElement | null;
+  size: { width: number; height: number };
+  columns: number;
+}
+
+interface ReviewState {
+  input: ReviewInput;
+  handlers: ReviewHandlers;
+  choice: number;
+  checked: Set<string>;
+  revised: Set<string>;
+  banner: ReviewBanner | undefined;
+  busy: boolean;
+}
+
+/** One unit as the center and the panel show it. */
+interface UnitView {
+  unit: ReviewUnit;
+  key: string;
+  label: string;
+  rows: ReviewRow[];
+  count: number;
+  slides: string[];
+}
+
+export class ReviewView {
+  readonly #options: ReviewViewOptions;
+  readonly #doc: Document;
+  readonly #pane: HTMLElement;
+  readonly #bar: HTMLElement;
+  readonly #list: HTMLElement;
+  readonly #bottom: HTMLElement;
+  readonly #panel: ReviewPanel;
+  readonly #resize: ResizeObserver | undefined;
+  readonly #views = new Map<HTMLElement, SlideView>();
+  readonly #cards = new Map<string, HTMLElement>();
+  #frames: Frame[] = [];
+  #units: UnitView[] = [];
+  #state: ReviewState | undefined;
+  #focus: ReviewFocus | undefined;
+  #focusSlides: { id: string; caption: string }[] = [];
+  #listScroll = 0;
+  /** The unit whose card the user is looking at (R11). */
+  #current: string | undefined;
+  /** The outlines stay as the user left them while the document is open. */
+  #outlines = true;
+  #narrow = false;
+
+  constructor(options: ReviewViewOptions) {
+    this.#options = options;
+    this.#doc = options.root.ownerDocument;
+    this.#pane = this.#el("section", "pg-review-pane");
+    this.#pane.hidden = true;
+    this.#pane.setAttribute("aria-label", "AI の提案を確認");
+    this.#bar = this.#el("div", "pg-review-bar");
+    this.#list = this.#el("div", "pg-review-list");
+    this.#list.addEventListener("scroll", () => this.#followScroll(), { passive: true });
+    this.#bottom = this.#el("div", "pg-review-bottom");
+    this.#pane.append(this.#bar, this.#list, this.#bottom);
+    options.workspace.append(this.#pane);
+    this.#panel = new ReviewPanel(this.#doc, {
+      choose: (index) => this.#choose(index),
+      toggle: (key, on) => this.#toggle(key, on),
+      setAll: (on) => this.#setAll(on),
+      show: (key) => this.#showUnit(key),
+      accept: () => void this.#accept(),
+      reject: () => void this.#reject(),
+      later: () => this.#later(),
+    });
+    const Observer = this.#doc.defaultView?.ResizeObserver;
+    this.#resize = Observer
+      ? new Observer(() => {
+          this.#place();
+          this.#layout();
+        })
+      : undefined;
+  }
+
+  get id(): string | undefined {
+    return this.#state?.input.id;
+  }
+
+  get showing(): boolean {
+    return this.#state !== undefined;
+  }
+
+  /** The slides the proposal changes, so that the slide list can mark them. */
+  get slides(): ReadonlySet<string> {
+    return new Set(this.#units.flatMap((unit) => unit.slides));
+  }
+
+  /** Shows the card that holds a slide, as pressing it in the slide list does. */
+  showSlide(slideId: string): void {
+    const unit = this.#units.find((candidate) => candidate.slides.includes(slideId));
+    if (unit) this.#showUnit(unit.key);
+  }
+
+  open(input: ReviewInput, handlers: ReviewHandlers): void {
+    if (!input.choices.length && !input.blocked) return;
+    this.#state = { input, handlers, choice: 0, checked: new Set(), revised: new Set(), banner: undefined, busy: false };
+    this.#state.checked = new Set(this.#unitsOf(input, 0).map((unit) => unit.key));
+    this.#pane.hidden = false;
+    this.#options.root.dataset.review = input.id;
+    this.#resize?.observe(this.#options.root);
+    this.#listScroll = 0;
+    this.#build();
+    this.#place();
+    this.#options.changed();
+    this.#pane.querySelector<HTMLElement>(".pg-review-switch")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Shows another state of the same review: a revision that swaps in place, or a proposal that no longer applies. The
+   * comment, the checks and the scroll position stay, and the units the revision changed are marked (R12).
+   */
+  update(input: ReviewInput): void {
+    const state = this.#state;
+    if (!state) return;
+    const previous = state.input;
+    const revision = previous.id !== input.id;
+    if (input.blocked || !input.choices.length) {
+      state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind };
+      state.banner = this.#blockedBanner(input);
+      this.#renderPanel();
+      return;
+    }
+    const scroll = this.#list.scrollTop;
+    const checked = new Set(state.checked);
+    state.input = input;
+    state.choice = Math.min(state.choice, input.choices.length - 1);
+    const units = this.#unitsOf(input, state.choice);
+    state.checked = new Set(units.map((unit) => unit.key).filter((key) => checked.has(key) || !previous.choices.length));
+    if (!state.checked.size) state.checked = new Set(units.map((unit) => unit.key));
+    state.revised = revision ? this.#revisedUnits(previous, input, state.choice) : state.revised;
+    state.banner = revision
+      ? {
+          tone: "notice",
+          text: `AI が改訂しました（改訂${input.revisions.length - 1}: ${input.revisions.at(-1)?.label ?? ""}）。「改訂で変わった」印のスライドを確かめてください。`,
+          ...(state.revised.size ? { action: { label: "変わったスライドへ移る", run: () => this.#showUnit([...state.revised][0]!) } } : {}),
+        }
+      : state.banner;
+    this.#options.root.dataset.review = input.id;
+    this.#build();
+    this.#list.scrollTop = scroll;
+    this.#options.changed();
+  }
+
+  close(): void {
+    if (!this.#state) return;
+    this.#closeFocus();
+    this.#state = undefined;
+    this.#pane.hidden = true;
+    delete this.#options.root.dataset.review;
+    this.#resize?.unobserve(this.#options.root);
+    this.#releaseSlides();
+    this.#cards.clear();
+    this.#units = [];
+    this.#frames = [];
+    this.#list.replaceChildren();
+    this.#bar.replaceChildren();
+    this.#panel.element.remove();
+    this.#options.changed();
+  }
+
+  dispose(): void {
+    this.#closeFocus();
+    this.#resize?.disconnect();
+    this.#releaseSlides();
+    this.#panel.dispose();
+    this.#pane.remove();
+  }
+
+  /** The keys of the review. Returns whether the review used the key. */
+  handleKey(event: KeyboardEvent): boolean {
+    if (!this.#state || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const target = event.target as Element | null;
+    const typing = !!target?.closest?.("input, textarea, select");
+    if ((event.key === "h" || event.key === "H") && !typing) {
+      this.#setOutlines(!this.#outlines);
+      return true;
+    }
+    if (this.#focus?.keydown(event)) return true;
+    if (event.key === "Escape" && !typing) {
+      this.#later();
+      return true;
+    }
+    return false;
+  }
+
+  // The parts the user chooses.
+
+  #choose(index: number): void {
+    const state = this.#state;
+    if (!state || index === state.choice) return;
+    state.choice = index;
+    state.checked = new Set(this.#unitsOf(state.input, index).map((unit) => unit.key));
+    this.#closeFocus();
+    this.#build();
+  }
+
+  #toggle(key: string, on: boolean): void {
+    const state = this.#state;
+    if (!state?.input.partial) return;
+    if (on) state.checked.add(key);
+    else state.checked.delete(key);
+    this.#sync();
+  }
+
+  #setAll(on: boolean): void {
+    const state = this.#state;
+    if (!state) return;
+    state.checked = on ? new Set(this.#units.map((unit) => unit.key)) : new Set();
+    this.#sync();
+  }
+
+  #showUnit(key: string): void {
+    this.#closeFocus();
+    const card = this.#cards.get(key);
+    card?.scrollIntoView?.({ block: "start" });
+    if (this.#state) this.#current = key;
+    this.#renderPanel();
+  }
+
+  #followScroll(): void {
+    if (!this.#state || this.#focus) return;
+    const top = this.#list.getBoundingClientRect().top;
+    let current: string | undefined;
+    for (const [key, card] of this.#cards) {
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom > top + 24) {
+        current = key;
+        break;
+      }
+    }
+    if (current === undefined || current === this.#current) return;
+    this.#current = current;
+    this.#renderPanel();
+  }
+
+  // Deciding.
+
+  async #accept(): Promise<void> {
+    const state = this.#state;
+    if (!state || state.busy) return;
+    const choice = state.input.choices[state.choice];
+    if (!choice) return;
+    const units = this.#units.filter((unit) => state.checked.has(unit.key)).map((unit) => unit.key);
+    if (state.input.partial && !units.length) return;
+    const comment = this.#panel.comment;
+    const result = await this.#run(() =>
+      state.handlers.accept({
+        id: choice.proposalId,
+        version: state.input.version,
+        ...(choice.variant ? { variant: choice.variant } : {}),
+        ...(state.input.partial && units.length < this.#units.length ? { units } : {}),
+        ...(comment ? { comment } : {}),
+      }),
+    );
+    if (result.ok || !this.#state) return;
+    this.#state.banner = result.revised
+      ? {
+          tone: "warn",
+          text: "反映しませんでした。押したときに AI の改訂が届いていたためです。改訂版を確かめてから、もう一度反映してください。",
+        }
+      : { tone: "warn", text: result.message ?? "反映できませんでした。もう一度お試しください。" };
+    this.#renderPanel();
+  }
+
+  async #reject(): Promise<void> {
+    const state = this.#state;
+    if (!state || state.busy) return;
+    const comment = this.#panel.comment;
+    const ids = state.input.kind === "overlap" ? state.input.proposals.map((p) => p.id) : [state.input.proposals[0]?.id ?? state.input.id];
+    const result = await this.#run(() => state.handlers.reject({ ids, ...(comment ? { comment } : {}) }));
+    if (result.ok || !this.#state) return;
+    this.#state.banner = { tone: "warn", text: result.message ?? "差し戻せませんでした。もう一度お試しください。" };
+    this.#renderPanel();
+  }
+
+  async #run(decide: () => ReviewResult | Promise<ReviewResult>): Promise<ReviewResult> {
+    const state = this.#state!;
+    state.busy = true;
+    this.#renderPanel();
+    try {
+      return await decide();
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    } finally {
+      if (this.#state === state) {
+        state.busy = false;
+        this.#renderPanel();
+      }
+    }
+  }
+
+  #later(): void {
+    const handlers = this.#state?.handlers;
+    if (this.#focus) {
+      this.#closeFocus();
+      return;
+    }
+    handlers?.later();
+  }
+
+  // Drawing.
+
+  #build(): void {
+    const state = this.#state;
+    if (!state) return;
+    this.#releaseSlides();
+    this.#cards.clear();
+    this.#frames = [];
+    this.#units = this.#unitsOf(state.input, state.choice);
+    this.#current = this.#units[0]?.key;
+    this.#focusSlides = this.#units.flatMap((unit) =>
+      unit.slides.map((id) => ({ id, caption: slideCaption(this.#options.before(), this.#choice().after, id) })),
+    );
+    this.#renderBar();
+    this.#renderCards();
+    this.#renderPanel();
+    this.#layout();
+  }
+
+  #choice(): ReviewChoice {
+    const state = this.#state!;
+    return state.input.choices[state.choice] ?? state.input.choices[0]!;
+  }
+
+  #unitsOf(input: ReviewInput, index: number): UnitView[] {
+    const choice = input.choices[index] ?? input.choices[0];
+    if (!choice) return [];
+    const before = this.#options.before();
+    return choice.units.map((unit) => {
+      const rows = describeUnit(before, choice.after, unit);
+      return {
+        unit,
+        key: unit.key,
+        label: unitLabel(before, choice.after, unit),
+        rows,
+        count: rows.length,
+        slides: unitSlides(before, choice.after, unit),
+      };
+    });
+  }
+
+  /** The units whose slides a revision changed, which the panel and the cards mark (R12). */
+  #revisedUnits(previous: ReviewInput, next: ReviewInput, index: number): Set<string> {
+    const before = previous.choices[Math.min(index, previous.choices.length - 1)];
+    const after = next.choices[index] ?? next.choices[0];
+    const changed = new Set<string>();
+    if (!before || !after) return changed;
+    for (const unit of this.#unitsOf(next, index)) {
+      const differs = unit.slides.some((id) => JSON.stringify(findSlide(before.after, id)) !== JSON.stringify(findSlide(after.after, id)));
+      if (differs) changed.add(unit.key);
+    }
+    return changed;
+  }
+
+  #renderBar(): void {
+    const state = this.#state!;
+    const { input } = state;
+    const nodes: HTMLElement[] = [];
+    const overlap = input.kind === "overlap";
+    nodes.push(this.#text("span", `pg-pill ${overlap ? "pg-pill-warn" : "pg-pill-accent"}`, overlap ? "比較中" : "確認中"));
+    nodes.push(this.#text("span", "pg-review-bar-title", overlap ? "同じ箇所を変える提案" : input.title));
+    if (input.kind === "variants") nodes.push(this.#text("span", "pg-pill", `案が${input.choices.length}つ`));
+    if (overlap) nodes.push(this.#text("span", "pg-review-muted", "同時には反映できません"));
+    if (input.kind === "chain") nodes.push(this.#text("span", "pg-review-muted", "続きの提案を合わせた結果を見せています"));
+    const group = this.#el("div", "pg-review-bar-end");
+    group.append(this.#switch(), this.#legend());
+    nodes.push(group);
+    this.#bar.replaceChildren(...nodes);
+    this.#pane.dataset.outlines = this.#outlines ? "shown" : "hidden";
+  }
+
+  #switch(): HTMLButtonElement {
+    const button = this.#el("button", "pg-review-switch");
+    button.type = "button";
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-checked", String(this.#outlines));
+    button.title = "変更箇所の枠の表示を切り替え (H)";
+    const track = this.#el("span", "pg-review-track");
+    track.append(this.#el("span", "pg-review-knob"));
+    button.append(track, this.#text("span", "", "変更箇所を囲む"));
+    button.onclick = () => this.#setOutlines(!this.#outlines);
+    return button;
+  }
+
+  #legend(): HTMLElement {
+    const legend = this.#el("span", "pg-review-legend");
+    legend.append(this.#el("span", "pg-review-sample"), this.#text("span", "", "変わる"));
+    legend.append(this.#el("span", "pg-review-sample pg-review-sample-added"), this.#text("span", "", "追加"));
+    return legend;
+  }
+
+  #setOutlines(on: boolean): void {
+    this.#outlines = on;
+    this.#pane.dataset.outlines = on ? "shown" : "hidden";
+    for (const button of this.#pane.querySelectorAll<HTMLElement>(".pg-review-switch")) button.setAttribute("aria-checked", String(on));
+  }
+
+  #renderCards(): void {
+    const state = this.#state!;
+    const before = this.#options.before();
+    const cards: HTMLElement[] = [];
+    for (const unit of this.#units) {
+      const card = this.#el("div", "pg-review-card");
+      card.dataset.unit = unit.key;
+      const head = this.#el("div", "pg-review-card-head");
+      if (state.input.choices.length === 1) {
+        const box = this.#doc.createElement("input");
+        box.type = "checkbox";
+        box.checked = state.checked.has(unit.key);
+        box.disabled = !state.input.partial;
+        box.setAttribute("aria-label", `${unit.label}を反映する`);
+        box.onchange = () => this.#toggle(unit.key, box.checked);
+        head.append(box);
+      }
+      head.append(this.#text("span", "pg-review-card-title", unit.label));
+      const added = unit.slides.filter((id) => !findSlide(before, id)).length;
+      if (added) head.append(this.#text("span", "pg-pill", "追加"));
+      head.append(this.#el("span", "pg-review-card-skip"));
+      head.append(this.#text("span", "pg-review-count", `変更 ${unit.count}件`));
+      card.append(head);
+      for (const slideId of unit.slides) card.append(this.#columns(unit, slideId));
+      if (unit.rows.length) card.append(this.#rows(unit.rows));
+      cards.push(card);
+      this.#cards.set(unit.key, card);
+    }
+    this.#list.replaceChildren(...cards);
+    this.#sync();
+  }
+
+  #columns(unit: UnitView, slideId: string): HTMLElement {
+    const state = this.#state!;
+    const row = this.#el("div", "pg-review-columns");
+    const choices = state.input.choices;
+    row.style.setProperty("--pg-review-columns", String(choices.length + 1));
+    row.append(
+      this.#figure("変更前", this.#options.before(), this.#options.drawnBefore(), slideId, null, () => this.#open(slideId, "before")),
+    );
+    for (const [index, choice] of choices.entries()) {
+      const caption = choices.length === 1 ? "変更後" : choice.label || `案${index + 1}`;
+      const figure = this.#figure(caption, choice.after, this.#options.drawn(choice.after), slideId, choice, () => {
+        if (index !== state.choice) this.#choose(index);
+        this.#open(slideId, "after");
+      });
+      figure.toggleAttribute("data-chosen", index === state.choice && choices.length > 1);
+      if (choices.length > 1) {
+        const pick = this.#el("button", "pg-review-pick");
+        pick.type = "button";
+        pick.textContent = index === state.choice ? "選択中" : state.input.kind === "overlap" ? "こちらにする" : "この案にする";
+        pick.setAttribute("aria-pressed", String(index === state.choice));
+        pick.onclick = () => this.#choose(index);
+        figure.append(pick);
+      }
+      row.append(figure);
+    }
+    row.dataset.unit = unit.key;
+    return row;
+  }
+
+  #figure(caption: string, deck: Deck, drawing: DrawingDeck, slideId: string, choice: ReviewChoice | null, open: () => void): HTMLElement {
+    const figure = this.#el("figure", "pg-review-figure");
+    figure.append(this.#text("figcaption", "", caption));
+    const button = this.#el("button", "pg-review-open");
+    button.type = "button";
+    const columns = (this.#state?.input.choices.length ?? 1) + 1;
+    const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
+    if (!findSlide(deck, slideId)) {
+      const empty = this.#text("div", "pg-review-empty", choice ? "（削除されます）" : "（新しいスライド）");
+      button.append(empty);
+      button.disabled = true;
+      this.#frames.push({ frame: empty, slide: null, size, columns });
+    } else {
+      const frame = this.#el("div", "pg-review-slide");
+      const drawn = this.#drawSlide(drawing, slideId, choice);
+      frame.append(drawn);
+      button.append(frame);
+      button.setAttribute("aria-label", `${caption}を1枚で表示`);
+      button.title = "押すと1枚で表示";
+      button.onclick = open;
+      this.#frames.push({ frame, slide: drawn, size, columns });
+    }
+    figure.append(button);
+    return figure;
+  }
+
+  /** Draws one slide and outlines what the choice changes in it. */
+  #drawSlide(drawing: DrawingDeck, slideId: string, choice: ReviewChoice | null): HTMLElement {
+    const slide = drawing.slides.find((s) => s.id === slideId)!;
+    const view = renderSlide(drawing, slide, { ...this.#options.renderOptions(), width: SLIDE_WIDTH });
+    this.#views.set(view.element, view);
+    if (choice) {
+      const marks = changedElements(this.#options.before(), choice.after, slideId);
+      for (const [ids, className] of [
+        [marks.changed, CHANGED_CLASS],
+        [marks.added, ADDED_CLASS],
+      ] as const)
+        for (const id of ids)
+          for (const node of view.element.querySelectorAll(`[data-element-id="${CSS.escape(id)}"]`)) node.classList.add(className);
+    }
+    return view.element;
+  }
+
+  #rows(rows: readonly ReviewRow[]): HTMLElement {
+    const list = this.#el("div", "pg-review-rows");
+    for (const row of rows) {
+      const node = this.#el("div", "pg-review-row-change");
+      node.append(this.#text("span", "pg-review-what", row.what));
+      if (row.from !== undefined) {
+        node.append(this.#text("s", "", row.from), this.#text("span", "pg-review-muted", "→"));
+      }
+      node.append(this.#text("span", "pg-review-to", row.to));
+      list.append(node);
+    }
+    return list;
+  }
+
+  /** The state that changes without redrawing the slides. */
+  #sync(): void {
+    const state = this.#state;
+    if (!state) return;
+    for (const [key, card] of this.#cards) {
+      const on = state.checked.has(key);
+      card.toggleAttribute("data-skipped", !on);
+      const box = card.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      if (box && box.checked !== on) box.checked = on;
+      const skip = card.querySelector<HTMLElement>(".pg-review-card-skip");
+      if (skip) skip.textContent = on ? "" : "反映しない";
+      skip?.classList.toggle("pg-pill", !on);
+      card.toggleAttribute("data-revised", state.revised.has(key));
+    }
+    this.#renderPanel();
+  }
+
+  #renderPanel(): void {
+    const state = this.#state;
+    if (!state) return;
+    this.#panel.render({
+      input: state.input,
+      choice: state.choice,
+      checked: state.checked,
+      current: this.#current,
+      revised: state.revised,
+      units: this.#units.map((unit) => ({ key: unit.key, label: unit.label, count: unit.count })),
+      busy: state.busy,
+      banner: state.banner,
+    });
+  }
+
+  #blockedBanner(input: ReviewInput): ReviewBanner {
+    const block = input.blocked;
+    const details = block?.details.length ? `（${block.details.join(" / ")}）` : "";
+    if (block?.reason === "withdrawn") return { tone: "warn", text: `AI がこの提案を取り下げました${details}。反映はできません。` };
+    if (block?.reason === "closed") return { tone: "warn", text: "この提案はすでに決まっています。反映はできません。" };
+    const cause = block?.cause;
+    const why =
+      cause && "acceptedProposal" in cause
+        ? "ほかの提案を反映したため"
+        : cause && "base" in cause
+          ? "土台の提案が変わったため"
+          : "文書が編集されたため";
+    return { tone: "warn", text: `${why}、この提案は今の文書に反映できなくなりました${details}。AI に作り直しを頼むか、閉じてください。` };
+  }
+
+  // The one-slide view.
+
+  #open(slideId: string, side: ReviewSide): void {
+    this.#listScroll = this.#list.scrollTop;
+    this.#openFocus({ slideId, side, zoom: "fit", scrollLeft: 0, scrollTop: 0 });
+    this.#focus?.focus();
+  }
+
+  #openFocus(state: ReviewFocusState): void {
+    if (!this.#focusSlides.length) return;
+    this.#focus?.dispose();
+    this.#pane.dataset.mode = "focus";
+    this.#focus = new ReviewFocus(
+      this.#pane,
+      {
+        slides: this.#focusSlides,
+        sides: ["before", "after"],
+        render: (slideId, side) => this.#focusView(slideId, side),
+        release: (element) => this.#release(element),
+        close: () => this.#closeFocus(),
+        extra: [this.#switch()],
+      },
+      state,
+    );
+  }
+
+  #focusView(slideId: string, side: ReviewSide): ReviewFocusView {
+    const choice = this.#choice();
+    const deck = side === "before" ? this.#options.before() : choice.after;
+    const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
+    if (!findSlide(deck, slideId)) return { content: side === "before" ? "（新しいスライド）" : "（削除されます）", size };
+    const drawing = side === "before" ? this.#options.drawnBefore() : this.#options.drawn(choice.after);
+    return { content: this.#drawSlide(drawing, slideId, side === "before" ? null : choice), size };
+  }
+
+  #closeFocus(): void {
+    if (!this.#focus) return;
+    const { slideId } = this.#focus.state;
+    this.#focus.dispose();
+    this.#focus = undefined;
+    delete this.#pane.dataset.mode;
+    this.#list.scrollTop = this.#listScroll;
+    const unit = this.#units.find((candidate) => candidate.slides.includes(slideId));
+    this.#cards
+      .get(unit?.key ?? "")
+      ?.querySelector<HTMLElement>(".pg-review-open")
+      ?.focus?.({ preventScroll: true });
+  }
+
+  // Layout.
+
+  /** Moves the decision controls between the AI tab and the bottom of the review (R13). */
+  #place(): void {
+    const narrow = this.#options.root.getBoundingClientRect().width < NARROW;
+    const first = !this.#panel.element.isConnected;
+    if (!first && narrow === this.#narrow) return;
+    this.#narrow = narrow;
+    this.#pane.toggleAttribute("data-narrow", narrow);
+    (narrow ? this.#bottom : this.#options.aside).append(this.#panel.element);
+  }
+
+  /** Each column takes its share of the width, and the pair stays within the height of the list. */
+  #layout(): void {
+    const width = this.#list.clientWidth || this.#pane.clientWidth;
+    const height = this.#list.clientHeight;
+    if (!width) return;
+    for (const frame of this.#frames) {
+      const column = (width - 48 - 16 * (frame.columns - 1)) / frame.columns;
+      const capped = height ? Math.min(column, ((height - 180) * frame.size.width) / frame.size.height) : column;
+      const scale = Math.max(120, capped) / frame.size.width;
+      frame.frame.style.width = `${frame.size.width * scale}px`;
+      frame.frame.style.height = `${frame.size.height * scale}px`;
+      frame.frame.style.setProperty("--pg-review-zoom", String(scale));
+      if (frame.slide) Object.assign(frame.slide.style, { transform: `scale(${scale})`, transformOrigin: "0 0", willChange: "transform" });
+    }
+  }
+
+  #release(element: HTMLElement): void {
+    const view = this.#views.get(element);
+    if (!view) return;
+    this.#views.delete(element);
+    view.dispose();
+  }
+
+  #releaseSlides(): void {
+    for (const view of this.#views.values()) view.dispose();
+    this.#views.clear();
+  }
+
+  #text<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text: string): HTMLElementTagNameMap[K] {
+    const node = this.#el(tag, className);
+    node.textContent = text;
+    return node;
+  }
+
+  #el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+    const node = this.#doc.createElement(tag);
+    if (className) node.className = className;
+    return node;
+  }
+}
+
+/** The caption of a slide in a review, such as スライド3（追加）. */
+function slideCaption(before: Deck, after: Deck, slideId: string): string {
+  const number = slideNumber(after, slideId);
+  if (!number) return `スライド${slideNumber(before, slideId)}（削除）`;
+  return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
+}
