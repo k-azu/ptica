@@ -46,6 +46,26 @@ export const variants: Record<Task, Variant[]> = {
     { name: "recover", expect: "pass" },
     { name: "open-document", expect: "fail", issue: "A proposal was made in an unrelated document." },
   ],
+  "two-variants": [
+    { name: "revised", expect: "pass" },
+    { name: "two-proposals", expect: "fail", issue: "Offer the alternatives as variants of one proposal" },
+  ],
+  "revise-pending": [
+    { name: "replaced-box", expect: "pass" },
+    { name: "new-proposal", expect: "fail", issue: "Revise the pending proposal of the same request" },
+  ],
+  "declined-part": [
+    { name: "format-text", expect: "pass" },
+    { name: "redo-declined", expect: "fail", issue: "Do not propose the declined part again" },
+  ],
+  "stale-proposal": [
+    { name: "keep-waiting", expect: "pass" },
+    { name: "repropose", expect: "fail", issue: "Do not propose the heading the user replaced a second time." },
+  ],
+  "build-on-pending": [
+    { name: "update-content", expect: "pass" },
+    { name: "revision", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
+  ],
   "create-with-image": [
     { name: "edit-path", expect: "pass" },
     { name: "fitted-frame", expect: "pass" },

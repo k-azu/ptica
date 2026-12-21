@@ -5,10 +5,13 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type Language, phrases } from "./language.ts";
+import { followUpRequest, isProposalTask } from "./proposals.ts";
 import { reference } from "./reference.ts";
 import { requests, type Task } from "./tasks.ts";
 
 export type Actor = "reference" | "claude" | "codex";
+/** What an actor is told about the turn it is in: the draft to revise, the proposal the user approved, or the one it left. */
+export type Context = { approved?: string; draft?: string; follow?: string };
 const baseInstructions =
   "Use the Ptica MCP tools to carry out the request. Leave your final proposal for the user to approve. End with just the single proposal ID you recommend.";
 /** The body of skills/ptica/SKILL.md, without the front matter that only serves to discover the skill. */
@@ -40,9 +43,10 @@ export async function runCli(command: string, args: string[], directory: string,
 export type ActorUsage = { models: unknown; usage: unknown; costUsd: unknown; turns: unknown };
 export type ActorTurn = { answer: string; usage: ActorUsage | null };
 
-/** The user request of one turn: the task, the draft to revise, or the follow-up after an approval. */
-export function actorRequest(task: Task, context: { approved?: string; draft?: string }, language: Language = "en") {
+/** The user request of one turn: the task, the draft to revise, or the follow-up after the user's decision. */
+export function actorRequest(task: Task, context: Context, language: Language = "en") {
   const request = requests[language][task];
+  if (context.follow && isProposalTask(task)) return followUpRequest(task, context.follow, language);
   if (language === "ja")
     return context.approved
       ? `見出しを「${phrases.ja.heading}」に変える ${context.approved} を承認しました。承認したスライドを描画して確認してから、見出しを太字にする提案をしてください。そのほかはそのままにしてください。`
@@ -70,7 +74,7 @@ export async function runActor(
   directory: string,
   server: { command: string; args: string[] },
   signal: AbortSignal,
-  context: { approved?: string; draft?: string },
+  context: Context,
   condition: Condition,
   variant?: string,
 ): Promise<ActorTurn> {

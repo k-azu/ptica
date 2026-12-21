@@ -12,6 +12,7 @@ import { startBridge } from "../../apps/vscode/src/bridge.ts";
 import { type Actor, type ActorUsage, actorRequest, actorVersion, type Condition, instructionsFor, runActor, skillGuide } from "./actor.ts";
 import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
+import { gradeFirstProposal, gradeProposal, type Interlude, isProposalTask, proposalStages } from "./proposals.ts";
 import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { tasks as allTasks, fixture, grade, humanNote, reportedProposal, type Task } from "./tasks.ts";
 import { asExpected, type Variant, variants } from "./variants.ts";
@@ -39,6 +40,13 @@ async function trial(
   let conflictCall: number | null = null;
   let humanEdited = false;
   let graderErrors = 0;
+  // The turns of a task that measures the proposal rules: what the first turn must leave, what the user then decides.
+  const stage = isProposalTask(task) ? proposalStages[task] : undefined;
+  let turn = 1;
+  let earlier: string | undefined;
+  let answered = "";
+  /** What the user's scripted decision refused, such as a proposal whose parts they cannot choose between. */
+  const decisionIssues: string[] = [];
   const usage: ActorUsage[] = [];
   let inputs: { definitions: string; prompt: string; fixture: string } | undefined;
   const dir = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
@@ -74,6 +82,19 @@ async function trial(
       // An exception while grading counts against the trial. Excluding it as an infrastructure error would raise the pass rate.
       try {
         if (task === "after-approval" && !approved) return gradeApproval(baseline, deck, condition.language);
+        if (isProposalTask(task)) {
+          if (stage?.first && turn === 1) return gradeFirstProposal(task, baseline, deck, condition.language);
+          // Mid-trial the actor has not answered yet, so a rule about the answer is settled by the final assessment.
+          return gradeProposal(task, {
+            before: baseline,
+            language: condition.language,
+            reviewed: id,
+            ...(earlier ? { earlier } : {}),
+            pending: await page.evaluate(() => window.mcpTrial.views()),
+            outcomes: await page.evaluate(() => window.mcpTrial.outcomes()),
+            answer: answered,
+          });
+        }
         const issues = grade(task, baseline, deck, condition.language);
         if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
           issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
@@ -160,7 +181,7 @@ async function trial(
           return result;
         }
         call.issues = await assess(result.proposalId);
-        if (task === "after-approval" && !approved) return result;
+        if ((task === "after-approval" && !approved) || (stage?.follow && turn === 1)) return result;
         call.issues.push(...protocolIssues(task, calls, result.proposalId));
         if (!call.issues.length) firstPassingCall ??= calls.length;
       }
@@ -182,16 +203,33 @@ async function trial(
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     let answer: string;
     const answers: string[] = [];
-    const act = async (context: { approved?: string; draft?: string }) => {
-      if (context.approved) {
+    const act = async (context: { approved?: string; draft?: string; follow?: string }) => {
+      if (context.approved || context.follow) {
         prompts.push({ instructions, request: actorRequest(task, context, condition.language) });
         inputs!.prompt = sha256(prompts);
       }
-      const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
-      if (turn.usage) usage.push(turn.usage);
-      answers.push(turn.answer);
-      return turn.answer;
+      const result = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
+      if (result.usage) usage.push(result.usage);
+      answers.push(result.answer);
+      answered = result.answer;
+      return result.answer;
     };
+    /** The user's decision between two turns, which the next turn's actor only learns from read_deck. */
+    async function decide(between: Interlude, id: string): Promise<string[]> {
+      if (between.kind === "accept-units") {
+        const comment = between.comment[condition.language];
+        return page.evaluate(([id, units, comment]) => window.mcpTrial.acceptUnits(id as string, units as string[], comment as string), [
+          id,
+          between.units,
+          comment,
+        ] as const);
+      }
+      const other = await page.evaluate(([edits, label]) => window.mcpTrial.seed(edits, label), [between.edits, between.label] as const);
+      await page.evaluate((id) => window.mcpTrial.accept(id), other);
+      // The task only measures anything if the accepted proposal left the actor's own one needing a rebuild.
+      const stale = (await page.evaluate(() => window.mcpTrial.views())).find((view) => view.id === id);
+      return stale?.variants.every((v) => !v.preview) ? [] : ["The accepted proposal left the earlier one applying as it was."];
+    }
     actorStarted = performance.now();
     const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
     try {
@@ -209,6 +247,24 @@ async function trial(
           baseline = await page.evaluate(() => window.mcpTrial.current());
           committed = await page.evaluate(() => window.mcpTrial.all());
           answer = await act({ approved });
+        }
+      }
+      if (stage?.follow && !controller.signal.aborted) {
+        const pending = await page.evaluate(() => window.mcpTrial.pending());
+        const id = reviewProposal(pending, answer);
+        const call = calls.find((c) => c.proposal === id && id !== undefined);
+        // The user decides on a first proposal that answers the request. Any other first turn ends the trial here.
+        if (id && call && call.issues?.length === 0 && isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed)) {
+          const refused = stage.between ? await decide(stage.between, id) : [];
+          if (refused.length) decisionIssues.push(...refused);
+          else {
+            earlier = id;
+            turn = 2;
+            call.event = "decided";
+            baseline = await page.evaluate(() => window.mcpTrial.current());
+            committed = await page.evaluate(() => window.mcpTrial.all());
+            answer = await act({ follow: id });
+          }
         }
       }
     } catch (error) {
@@ -235,6 +291,8 @@ async function trial(
         ];
     if (controller.signal.aborted)
       issues.push(controller.signal.reason === "timeout" ? "Actor time limit exceeded." : "MCP call limit exceeded.");
+    issues.push(...decisionIssues);
+    if (stage?.follow && turn === 1) issues.push("The trial did not reach the second request.");
     issues.push(...protocolIssues(task, calls, reviewId));
     if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed))
       issues.push("The committed document changed before approval.");

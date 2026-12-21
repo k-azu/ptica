@@ -80,7 +80,7 @@ export type Call = {
   error?: string;
   proposal?: string;
   issues?: string[];
-  event?: "human-conflict" | "approved" | "rendered-approval" | "wrong-document";
+  event?: "human-conflict" | "approved" | "decided" | "rendered-approval" | "wrong-document";
 };
 // Some user requests specify a sequence as well as a final document.
 export function protocolIssues(task: Task, calls: Call[], recommended: string | undefined) {

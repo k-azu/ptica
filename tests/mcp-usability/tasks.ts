@@ -16,6 +16,7 @@ import {
 import { documentRequests, gradeDocumentTask, isDocumentTask } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
 import { gradeOverflow, overflowRequest } from "./overflow.ts";
+import { isProposalTask, proposalRequests } from "./proposals.ts";
 import { gradeWorkflow, prepareFixture, workflowRequests } from "./workflows.ts";
 
 /** The user request of each task, in each language. */
@@ -28,6 +29,7 @@ export const requests = {
     "repair-overflow": overflowRequest.en,
     ...workflowRequests.en,
     ...documentRequests.en,
+    ...proposalRequests.en,
   },
   ja: {
     "native-chart":
@@ -37,6 +39,7 @@ export const requests = {
     "repair-overflow": overflowRequest.ja,
     ...workflowRequests.ja,
     ...documentRequests.ja,
+    ...proposalRequests.ja,
   },
 } as const satisfies Record<Language, Record<string, string>>;
 export type Task = keyof (typeof requests)["en"];
@@ -66,6 +69,8 @@ export function grade(task: Task, before: Deck, after: Deck, language: Language 
   const words = phrases[language];
   if (task === "repair-overflow") return gradeOverflow(before, after);
   if (isDocumentTask(task)) return gradeDocumentTask(task, before, after, language);
+  // A task about the proposal rules is graded on the proposals themselves, which run.ts reads from the store.
+  if (isProposalTask(task)) return ["Grade this task with gradeProposal."];
   if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after, language);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];

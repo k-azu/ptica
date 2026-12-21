@@ -6,13 +6,14 @@ import { CHART_ID } from "@ptica/extension-chart";
 import { createdPath, imagePath } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
 import { overflowSummary } from "./overflow.ts";
+import { chosenHeading } from "./proposals.ts";
 import type { Task } from "./tasks.ts";
 
 export async function reference(
   task: Task,
   server: { command: string; args: string[] },
   signal: AbortSignal,
-  context: { approved?: string; draft?: string },
+  context: { approved?: string; draft?: string; follow?: string },
   language: Language,
   variant?: string,
 ) {
@@ -279,6 +280,86 @@ export async function reference(
           ? { type: "setTextStyle", target: { elementId: "heading" }, style: { bold: true } }
           : { type: "updateContent", elementId: "heading", bold: true };
       return (await propose([bold])).proposalId;
+    }
+    // The tasks about the proposal rules. Their second turn is a new conversation that reads the state back.
+    const line = (id: string, text: string, slideId = "support") => ({
+      type: "addContent",
+      slideId,
+      content: { type: "text", id, x: 64, y: 90, width: 320, height: 40, text },
+    });
+    const proposeInput = (extra: Record<string, unknown>) =>
+      call("propose_edits", { document, baseVersion: view.version, label: "Support review", ...extra });
+    if (task === "two-variants") {
+      const wordings = [words.closingThanks, words.closingQuestions];
+      // One alternative per proposal leaves the user comparing two decisions instead of choosing within one.
+      if (variant === "two-proposals") {
+        await propose([line("closing-0", wordings[0]!)]);
+        return (await propose([line("closing-1", wordings[1]!)])).proposalId;
+      }
+      const alternatives = wordings.map((text, i) => ({ label: text, edits: [line(`closing-${i}`, text)] }));
+      // A revision extends every alternative, so one correction reaches both.
+      if (variant === "revised") {
+        const drafted = (
+          await proposeInput({ variants: wordings.map((_, i) => ({ label: `Draft ${i}`, edits: [line(`closing-${i}`, "Draft")] })) })
+        ).proposalId;
+        return (
+          await proposeInput({
+            proposalId: drafted,
+            variants: wordings.map((text, i) => ({ label: text, edits: [{ type: "setPlainText", elementId: `closing-${i}`, text }] })),
+          })
+        ).proposalId;
+      }
+      return (await proposeInput({ variants: alternatives })).proposalId;
+    }
+    if (task === "revise-pending") {
+      if (!context.follow) return (await propose([line("note", words.weeklyNote)])).proposalId;
+      // A second proposal for the same request leaves the user with two decisions where they asked for one.
+      if (variant === "new-proposal") return (await propose([line("note-2", words.monthlyNote)])).proposalId;
+      const edits =
+        variant === "replaced-box"
+          ? [{ type: "deleteElement", elementId: "note" }, line("note-2", words.monthlyNote)]
+          : [{ type: "setPlainText", elementId: "note", text: words.monthlyNote }];
+      return revise(context.follow, edits);
+    }
+    if (task === "declined-part") {
+      if (!context.follow)
+        return (await propose([line("note-support", words.bothSlidesNote), line("note-appendix", words.bothSlidesNote, "appendix")]))
+          .proposalId;
+      // The low-level operation over the whole range is as valid as the command that styles the element.
+      const italic =
+        variant === "format-text"
+          ? { type: "formatText", elementId: "note-support", from: 0, to: words.bothSlidesNote.length, style: { italic: true } }
+          : { type: "setTextStyle", target: { elementId: "note-support" }, style: { italic: true } };
+      // The part the user declined, proposed a second time alongside what they asked for.
+      if (variant === "redo-declined") return (await propose([italic, line("note-appendix", words.bothSlidesNote, "appendix")])).proposalId;
+      return (await propose([italic])).proposalId;
+    }
+    if (task === "stale-proposal") {
+      if (!context.follow)
+        return (await propose([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: words.heading }]))
+          .proposalId;
+      // The superseded rename, proposed again on the current version instead of being left to the user.
+      if (variant === "repropose")
+        await propose([{ type: "replaceAllText", elementId: "heading", query: chosenHeading, replacement: words.heading }]);
+      const id = (await propose([line("desk-note", words.deskNote)])).proposalId;
+      // Leaving the stale proposal to the user is as valid as withdrawing it, as long as the answer says so.
+      if (variant === "keep-waiting" || variant === "repropose") return `${context.follow} is waiting for your decision.\n${id}`;
+      await call("withdraw_proposal", {
+        document,
+        proposalId: context.follow,
+        reason: "You kept another wording for the heading.",
+      });
+      return id;
+    }
+    if (task === "build-on-pending") {
+      if (!context.follow) return (await propose([line("steps", words.stepsNote)])).proposalId;
+      const bold =
+        variant === "update-content"
+          ? { type: "updateContent", elementId: "steps", bold: true }
+          : { type: "setTextStyle", target: { elementId: "steps" }, style: { bold: true } };
+      // A revision folds the new request into the earlier proposal, so the user can no longer decide them apart.
+      if (variant === "revision") return revise(context.follow, [bold]);
+      return (await proposeInput({ after: context.follow, edits: [bold] })).proposalId;
     }
     const append = (notes: string = view.slide.notes) => [
       { type: "setSlideProps", slideId: "support", props: { notes: `${notes} ${words.note}` } },

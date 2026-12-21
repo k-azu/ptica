@@ -43,7 +43,7 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
     const input = textMeasurement(proposal);
     return input ? measureView(input) : [];
   };
-  const prepare = (id: string) => session.prepareProposal(id, measure);
+  const prepare = (id: string, variant = 0) => session.prepareProposal(id, measure, variant ? { variant } : undefined);
   const host: HostDocument = {
     editor: session.editor,
     tools: session.tools,
@@ -95,7 +95,12 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
     },
     proposed: async () => {},
   };
-  return { host, session, prepare, accept: (id: string) => session.accept(id, measure) };
+  return {
+    host,
+    session,
+    prepare,
+    accept: (id: string, selection?: { units?: string[]; comment?: string }) => session.accept(id, measure, selection),
+  };
 }
 function trial(fixture: Workspace) {
   let sequence = 0;
@@ -196,11 +201,11 @@ function trial(fixture: Workspace) {
     },
     version: () => target().session.editor.version,
     visualIssues,
-    async seed(edits: unknown[]) {
+    async seed(edits: unknown[], label = "Support summary draft") {
       const result = await callHostTool(workspace, "propose_edits", {
         document: uri,
         baseVersion: target().session.editor.version,
-        label: "Support summary draft",
+        label,
         edits,
       });
       if (!result || typeof result !== "object" || !("proposalId" in result) || typeof result.proposalId !== "string")
@@ -243,10 +248,39 @@ function trial(fixture: Workspace) {
       return true;
     },
     current: () => docs.get(uri)?.session.editor.deck ?? template!,
-    async preview(id: string) {
+    async preview(id: string, variant = 0) {
       const doc = docs.get(uri);
       if (doc?.session.tools.proposalStatus(id).status !== "pending") return null;
-      return (await doc.prepare(id)).preview ?? null;
+      return (await doc.prepare(id, variant)).preview ?? null;
+    },
+    /** Every proposal still waiting, with its chain, the proposal it builds on, and the document each alternative leaves. */
+    async views() {
+      const doc = docs.get(uri);
+      const views = [];
+      for (const pending of doc?.session.tools.pending() ?? []) {
+        const applies = doc!.session.tools.proposalStatus(pending.id).status === "pending";
+        const variants = [];
+        for (const [index, variant] of pending.variants.entries())
+          variants.push({ label: variant.label, preview: applies ? ((await doc!.prepare(pending.id, index)).preview ?? null) : null });
+        views.push({
+          id: pending.id,
+          revisions: pending.revisions.map((revision) => revision.id),
+          ...(pending.after !== undefined ? { after: pending.after } : {}),
+          variants,
+        });
+      }
+      return views;
+    },
+    /** What the user decided about the proposals that are no longer waiting. */
+    outcomes: () => (docs.get(uri)?.session.tools.proposalOutcomes() ?? []).map(({ id, status }) => ({ id, status })),
+    /** The user accepts the named parts of a proposal, declines the rest and says why. */
+    async acceptUnits(id: string, units: string[], comment: string) {
+      const doc = target();
+      const keys = doc.session.tools.proposalUnits(id).map((unit) => unit.key);
+      const missing = units.filter((unit) => !keys.includes(unit));
+      if (missing.length) return [`The proposal has no part for ${missing.join(", ")}. Its parts are ${keys.join(", ")}.`];
+      await doc.accept(id, { units, comment });
+      return [];
     },
   };
 }
