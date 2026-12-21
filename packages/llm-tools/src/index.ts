@@ -12,12 +12,15 @@ export {
 } from "./proposal-session.ts";
 export {
   type AcceptResult,
+  type AcceptSelection,
   type ClosedProposalStatus,
   type PendingProposal,
   type ProposalAcceptance,
   type ProposalMetadata,
+  type ProposalOutcome,
   type ProposalStatus,
   type ProposalTarget,
+  type ProposalVariant,
   proposalMetadata,
   type RebuildCause,
 } from "./proposal-store.ts";

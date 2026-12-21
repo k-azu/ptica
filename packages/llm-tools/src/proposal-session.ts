@@ -2,7 +2,7 @@
 
 import type { Deck, Editor, EditorOptions, Proposal, TextBody, TextExtent } from "@ptica/core/app-api";
 import { Editor as BasicEditor, OperationError } from "@ptica/core/app-api";
-import type { ClosedProposalStatus, PendingProposal } from "./proposal-store.ts";
+import type { AcceptSelection, ClosedProposalStatus, PendingProposal } from "./proposal-store.ts";
 import { createDeckTools, type DeckTools, type DeckToolsOptions } from "./tools.ts";
 
 /** A view that shows proposals. A SlideCanvas can be passed as it is. */
@@ -76,9 +76,9 @@ export interface ProposalSession<D extends Deck = Deck> {
    * refuses it.
    */
   preview(id: string | null): boolean;
-  /** Accepts a proposal. The view stays on the slide it shows. When accepting fails, the view tells why. */
-  accept(id: string): ReturnType<DeckTools["accept"]>;
-  reject(id: string): void;
+  /** Accepts a proposal, or the variant and units the user chose. The view stays on the slide it shows. When accepting fails, the view tells why. */
+  accept(id: string, selection?: AcceptSelection): ReturnType<DeckTools["accept"]>;
+  reject(id: string, options?: { comment?: string }): void;
   /** Tells about proposals that arrive and leave, so that a list of them can follow, also when none is shown. */
   subscribe(listener: (event: ProposalSessionEvent) => void): () => void;
 }
@@ -187,9 +187,9 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
       const next = rebased(own, id);
       return next ? view.showProposal(next) !== false : false;
     },
-    accept(id) {
+    accept(id, selection) {
       const own = requireTools();
-      const result = own.accept(id);
+      const result = own.accept(id, selection);
       if (!result.ok) {
         view?.setStatus?.(`Cannot apply the proposal: ${result.errors.map((e) => e.message).join(" / ")}`, true);
         // The proposal stays pending. Show it on the current version, or close it when it no longer applies.
@@ -197,8 +197,8 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
       }
       return result;
     },
-    reject(id) {
-      requireTools().reject(id);
+    reject(id, options) {
+      requireTools().reject(id, options);
     },
     subscribe(listener) {
       listeners.add(listener);

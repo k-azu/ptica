@@ -74,6 +74,9 @@ export function decisionOutcome(status: ProposalStatus["status"], method: Decisi
       replaced: "A newer AI revision replaced this proposal. Review the new proposal in the list.",
       unknown: "Proposal not found.",
       "needs-rebuild": "This proposal no longer applies to the document. Request a new proposal or discard this one.",
+      "partially-accepted": "Part of this proposal is already applied. Use Undo (Ctrl+Z) to revert it.",
+      "base-rejected": "This proposal closed with the proposal it built on.",
+      withdrawn: "The AI withdrew this proposal.",
     }[status],
   };
 }

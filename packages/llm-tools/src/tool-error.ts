@@ -24,7 +24,12 @@ export const DECK_TOOL_ERRORS = {
   "proposal-needs-rebuild":
     "The proposal no longer applies to the current document. Wait for the user's decision, or withdraw it and create a new proposal on the current version.",
   "proposal-accepted": "The user accepted the proposal. Read the deck again and start a new proposal from the current version.",
+  "proposal-partially-accepted":
+    "The user accepted part of the proposal. Read the deck again and propose the rest from the current version.",
   "proposal-rejected": "The user discarded the proposal. Read the deck again and create a new proposal.",
+  "proposal-base-rejected": "The proposal closed with the proposal it continued, which the user did not keep.",
+  "proposal-withdrawn": "The proposal was withdrawn. Create a new proposal on the current version.",
+  "invalid-selection": "The parts of the proposal chosen for acceptance cannot be applied as chosen.",
   "proposal-replaced": "A revision replaced the proposal. Use the ID in replacedBy.",
   "proposal-unknown": "No proposal has this ID. Check the ID.",
   "proposal-busy": "The user is applying the proposal. Read the deck with its proposalId to see the outcome.",

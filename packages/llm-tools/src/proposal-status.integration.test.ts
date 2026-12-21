@@ -305,7 +305,9 @@ it("LLM向けの読み取りと入力：既定のptの要約・置き換え先�
 
 it("propose_editsの広告はよく使う小さな操作の型だけを載せ、その他は名前を列挙する", () => {
   const definitions = toolDefinitions();
-  expect(JSON.stringify(definitions).length).toBeLessThan(20000);
+  // The advertisement travels in every turn, so each tool earns its room. withdraw_proposal and the proposal-review
+  // arguments of propose_edits raised the budget once, from 20000.
+  expect(JSON.stringify(definitions).length).toBeLessThan(21000);
   const variants = (
     definitions.find((d) => d.name === "propose_edits")!.input_schema.properties as {
       edits: { items: { anyOf: { properties: { type: { const?: string; enum?: string[] } } }[] } };

@@ -607,11 +607,46 @@ export const ProposeEditsInput = Type.Object(
     baseVersion: Type.Integer({ minimum: 0, description: "Version returned by read_deck" }),
     proposalId: Type.Optional(Id),
     label: Type.String({ description: "Short description of the proposal for the reviewer" }),
-    edits: Type.Array(Type.Unknown(), {
-      minItems: 1,
+    request: Type.Optional(
+      Type.String({
+        maxLength: 2000,
+        description: "The user's request in their own words, shown with the proposal.",
+      }),
+    ),
+    summary: Type.Optional(Type.String({ maxLength: 2000, description: "Why these edits answer the request, for the reviewer." })),
+    after: Type.Optional({
+      ...Id,
       description:
-        "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples.",
+        "A pending proposal of an earlier request that this one builds on. Its edits come first, so the review shows both and accepting this one accepts both. Within one request, revise with proposalId instead.",
     }),
+    edits: Type.Optional(
+      Type.Array(Type.Unknown(), {
+        minItems: 1,
+        description:
+          "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples. With variants, these apply before each variant's own.",
+      }),
+    ),
+    variants: Type.Optional(
+      Type.Array(
+        Type.Object(
+          { label: Type.String({ minLength: 1, maxLength: 120 }), edits: Type.Array(Type.Unknown(), { minItems: 1 }) },
+          { additionalProperties: false },
+        ),
+        {
+          minItems: 1,
+          maxItems: 4,
+          description: "Alternatives for the same request; the user accepts exactly one. A revision sends the same number of them.",
+        },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const WithdrawProposalInput = Type.Object(
+  {
+    proposalId: Id,
+    reason: Type.Optional(Type.String({ maxLength: 500, description: "Why you withdrew it, shown to the user." })),
   },
   { additionalProperties: false },
 );
@@ -724,7 +759,8 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "The point-based summary omits default values: bold=false, align=left, verticalAlign=top, zero insets, wrap=true, autofit=none, spaceBefore=0, spaceAfter=0, no fill or line, and the body font theme. " +
         "Table cellStyle contains formatting shared by all cells. " +
         "Specify proposalId to read a pending proposal. Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
-        "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation.",
+        "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
+        "proposals lists each pending proposal with its status, alternatives, after, overlapsWith and, when it needs rebuilding, its cause. outcomes reports the user's decisions on closed proposals, newest first.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
@@ -745,8 +781,15 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Supply proposalId to replace a pending proposal with a revision. Edits append to the original proposal, so send only the additional changes and use the latest baseVersion. revisionChanges identifies objects touched by these edits; changes covers the entire proposal.",
+        "Supply proposalId to replace a pending proposal with a revision. Edits append to the original proposal, so send only the additional changes and use the latest baseVersion. revisionChanges identifies objects touched by these edits; changes covers the entire proposal. " +
+        "Keep one proposal per request: revise with proposalId, start a new proposal for a new request, offer alternatives with variants, and build on another request's pending proposal with after.",
       input_schema: proposeEditsAdvertised(),
+    },
+    {
+      name: "withdraw_proposal",
+      description:
+        "Withdraw a pending proposal you created, with the reason the user sees, when it no longer fits the request or no longer applies. Proposals built on it close with it.",
+      input_schema: jsonSchemaOf(WithdrawProposalInput),
     },
     {
       name: "get_edit_schema",

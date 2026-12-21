@@ -103,6 +103,7 @@ it("文書の説明以外のツールは対象の文書を必須にし、ホス�
       "propose_image",
       "read_deck",
       "render_slide",
+      "withdraw_proposal",
     ].sort(),
   );
   for (const tool of tools) {
