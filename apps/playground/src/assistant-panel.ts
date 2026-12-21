@@ -173,7 +173,7 @@ export class AssistantPanel {
       item.append(title);
       // A proposal that no longer applies to the current document shows why instead of a preview.
       const status = proposals.tools.proposalStatus(p.id);
-      if (status.status === "conflicted") {
+      if (status.status === "needs-rebuild") {
         const reason = this.#doc.createElement("div");
         reason.className = "pg-proposal-conflict";
         reason.textContent = `今の文書には反映できません: ${status.conflicts.map((c) => c.message).join(" / ")}`;
@@ -188,10 +188,10 @@ export class AssistantPanel {
         b.addEventListener("click", onClick);
         row.append(b);
       };
-      const conflicted = status.status === "conflicted";
+      const stale = status.status === "needs-rebuild";
       if (canvas.previewId === p.id) button("プレビューを閉じる", () => proposals.preview(null));
-      else button("プレビュー", () => proposals.preview(p.id), conflicted);
-      button("承認", () => proposals.accept(p.id), conflicted);
+      else button("プレビュー", () => proposals.preview(p.id), stale);
+      button("承認", () => proposals.accept(p.id), stale);
       button("破棄", () => proposals.reject(p.id));
       item.append(row);
       return item;

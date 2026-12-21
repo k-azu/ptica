@@ -133,7 +133,7 @@ it("does not preview a proposal that no longer applies", () => {
   expect(session.preview(id)).toBe(false);
   expect(session.preview("missing")).toBe(false);
   expect(screen.calls).toHaveLength(calls);
-  expect(session.tools.proposalStatus(id).status).toBe("conflicted");
+  expect(session.tools.proposalStatus(id).status).toBe("needs-rebuild");
 });
 
 it("shows the shown proposal on each new version, and closes it with the reason when it no longer applies", async () => {

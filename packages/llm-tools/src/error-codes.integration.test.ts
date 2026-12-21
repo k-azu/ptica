@@ -106,19 +106,19 @@ it("names each state of a proposal with its own listed code", () => {
         ...extra,
       }),
     ).proposalId as string;
-  // Every proposal but this one changes the same title, so the accepted one conflicts with the last.
+  // Every proposal but this one changes the same title, so the accepted one keeps the last from applying.
   const pending = propose("pending", {}, "other");
   const replaced = propose("replaced");
   propose("revision", { proposalId: replaced });
   const rejected = propose("rejected");
   tools.reject(rejected);
   const accepted = propose("accepted");
-  const conflicted = propose("conflicted");
+  const stale = propose("stale");
   expect(tools.accept(accepted).ok).toBe(true);
-  const codes = [pending, conflicted, accepted, rejected, replaced, "p999"].map((id) => tools.proposalError(id).body.code);
+  const codes = [pending, stale, accepted, rejected, replaced, "p999"].map((id) => tools.proposalError(id).body.code);
   expect(codes).toEqual([
     "proposal-pending",
-    "proposal-conflicted",
+    "proposal-needs-rebuild",
     "proposal-accepted",
     "proposal-rejected",
     "proposal-replaced",

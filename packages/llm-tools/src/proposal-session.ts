@@ -124,7 +124,7 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
     if (next && view.showProposal(next) !== false) return;
     view.showProposal(null);
     const status = own.proposalStatus(id);
-    if (report && status.status === "conflicted")
+    if (report && status.status === "needs-rebuild")
       view.setStatus?.(`The proposal no longer applies: ${status.conflicts.map((c) => c.message).join(" / ")}`, true);
   };
   return {

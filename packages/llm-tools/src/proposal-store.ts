@@ -12,13 +12,24 @@ export interface PendingProposal {
 }
 
 /**
+ * Why a pending proposal no longer applies: the user accepted another proposal that changed the same content, the user
+ * edited it themselves, or the proposal this one continues is no longer the one under review.
+ */
+export type RebuildCause = { acceptedProposal: string } | { humanEdit: true } | { base: string };
+
+/**
  * The state of a proposal. A closed proposal keeps its reason, so that an agent can tell whether to read again, to
- * propose again or to use the new ID. A conflicted proposal is pending, but a later change of the document keeps it from
- * being rebased.
+ * propose again or to use the new ID. A proposal that needs rebuilding is still pending for the user, but a later
+ * change of the document keeps it from being rebased.
  */
 export type ProposalStatus =
   | { status: "pending"; version: number }
-  | { status: "conflicted"; version: number; conflicts: { code: string; message: string; target?: Conflict["target"] }[] }
+  | {
+      status: "needs-rebuild";
+      version: number;
+      cause: RebuildCause;
+      conflicts: { code: string; message: string; target?: Conflict["target"] }[];
+    }
   | { status: "accepted"; version: number }
   | { status: "rejected" }
   | { status: "replaced"; replacedBy: string }
@@ -84,7 +95,7 @@ const CLOSED_LIMIT = 200;
 /** The code that tells an agent why a proposal it named cannot be used, by the state of the proposal. */
 const PROPOSAL_ERRORS = {
   pending: "proposal-pending",
-  conflicted: "proposal-conflicted",
+  "needs-rebuild": "proposal-needs-rebuild",
   accepted: "proposal-accepted",
   rejected: "proposal-rejected",
   replaced: "proposal-replaced",
@@ -166,8 +177,9 @@ export class ProposalStore {
     const proposal = this.#current(pending);
     if (proposal.preview && !proposal.errors.length && !proposal.conflicts.length) return { status: "pending", version: proposal.version };
     return {
-      status: "conflicted",
+      status: "needs-rebuild",
       version: this.#editor.version,
+      cause: { humanEdit: true },
       conflicts: [
         ...proposal.conflicts.map(({ code, message, target }) => ({ code, message, target })),
         ...proposal.errors.map(({ code, message }) => ({ code, message })),
@@ -180,7 +192,7 @@ export class ProposalStore {
     const state = this.status(id);
     const message = {
       pending: `Proposal ${id} is pending.`,
-      conflicted: `Proposal ${id} conflicts with later edits. Read the deck again with read_deck and create a new proposal.`,
+      "needs-rebuild": state.status === "needs-rebuild" ? rebuildMessage(id, state.cause) : "",
       accepted: `Proposal ${id} was accepted and applied. To continue, read the latest version with read_deck and use it as baseVersion in a new proposal.`,
       rejected: `Proposal ${id} was discarded. Read the deck again with read_deck and create a new proposal.`,
       replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
@@ -369,6 +381,17 @@ export class ProposalStore {
   #assertNotAccepting(id: string): void {
     if (this.#accepting.has(id)) throw fail("proposal-busy", `Proposal ${id} is being applied. Decide again after it finishes.`);
   }
+}
+
+/** Why the proposal no longer applies and what the agent can do, so that it can tell a decision from a human edit. */
+function rebuildMessage(id: string, cause: RebuildCause): string {
+  const why =
+    "acceptedProposal" in cause
+      ? `the user accepted proposal ${cause.acceptedProposal}, which changed the same content`
+      : "base" in cause
+        ? `proposal ${cause.base}, which it continues, is no longer the one under review`
+        : "the user edited the same content";
+  return `Proposal ${id} needs rebuilding: ${why}. Wait for the user's decision, or withdraw it and create a new proposal on the current version.`;
 }
 
 /** An accept that fails before the Editor changes, for the reason of a tool error. */

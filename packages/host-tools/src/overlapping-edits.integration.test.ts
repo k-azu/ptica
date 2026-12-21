@@ -120,8 +120,8 @@ const accepted = (host: Host, id: string) =>
 // the conflict, VS Code with the status of the proposal.
 describe.each([
   ["a ProposalSession", playground, "concurrent-edit"],
-  ["a DocumentSession", vscode, "proposal-conflicted"],
-])("overlapping edits with %s", (_, make, conflicted) => {
+  ["a DocumentSession", vscode, "proposal-needs-rebuild"],
+])("overlapping edits with %s", (_, make, stale) => {
   it.each([
     ["another slide", notes("B", "human"), 1],
     ["another value of the same slide", notes("A", "human"), 0],
@@ -138,9 +138,9 @@ describe.each([
     const host = make();
     const id = propose(host, AI_TEXT);
     await host.edit(typing);
-    await expect(host.accept(id)).rejects.toThrow(conflicted);
+    await expect(host.accept(id)).rejects.toThrow(stale);
     expect(text(host.deck())).toBe("human");
-    expect(host.tools.proposalStatus(id)).toMatchObject({ status: "conflicted" });
+    expect(host.tools.proposalStatus(id)).toMatchObject({ status: "needs-rebuild" });
   });
 
   it("keeps the person's move of the element a proposal rewrites", async () => {
@@ -151,7 +151,7 @@ describe.each([
     // Refusing the proposal is allowed and counted, since the edits are independent. Losing the move is not.
     expect(body(host.deck()).frame.x).toBe(50000);
     expect(text(host.deck())).toBe(ok ? "AI" : "orig");
-    expect(host.tools.proposalStatus(id)).toMatchObject({ status: ok ? "accepted" : "conflicted" });
+    expect(host.tools.proposalStatus(id)).toMatchObject({ status: ok ? "accepted" : "needs-rebuild" });
   });
 
   it("accepts a proposal on the version that the AI read when the person edited something else", async () => {
@@ -192,7 +192,7 @@ describe.each([
     const second = propose(host, [{ type: "setPlainText", elementId: "body", text: "AI2" }], 0);
     const third = propose(host, notes("B", "agent"), 0);
     await host.accept(first);
-    expect(host.tools.proposalStatus(second)).toMatchObject({ status: "conflicted" });
+    expect(host.tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild" });
     await host.accept(third);
     expect(text(host.deck())).toBe("AI");
     expect(slideNotes(host.deck(), 1)).toBe("agent");
@@ -205,7 +205,7 @@ describe.each([
     const elsewhere = propose(host, notes("B", "agent"));
     await host.undo();
     expect(text(host.deck())).toBe("orig");
-    expect(host.tools.proposalStatus(onText)).toMatchObject({ status: "conflicted" });
+    expect(host.tools.proposalStatus(onText)).toMatchObject({ status: "needs-rebuild" });
     await host.accept(elsewhere);
     expect(slideNotes(host.deck(), 1)).toBe("agent");
   });

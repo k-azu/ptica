@@ -29,9 +29,9 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
   const { editor, tools } = setup();
   const accepted = propose(tools, 0, "承認");
   const rejected = propose(tools, 0, "破棄");
-  const conflicted = propose(tools, 0, "競合");
+  const stale = propose(tools, 0, "競合");
   const replaced = propose(tools, 0, "置換");
-  expect(tools.proposalStatus(conflicted)).toEqual({ status: "pending", version: 0 });
+  expect(tools.proposalStatus(stale)).toEqual({ status: "pending", version: 0 });
   tools.reject(rejected);
   const revised = toolValue(
     tools.execute("propose_edits", {
@@ -56,10 +56,10 @@ it("承認・破棄・置換・競合・不明の提案を、エラーのcodeで
   expect(read(replaced)).toMatchObject({ proposal: { id: revised } });
   expect(read("p999").code).toBe("proposal-unknown");
   // 同じ本文を変える提案は、承認された提案と競合して失効する。
-  expect(read(conflicted).code).toBe("proposal-conflicted");
+  expect(read(stale).code).toBe("proposal-needs-rebuild");
   const conflicts = [{ code: "concurrent-edit", target: "element:body" }];
-  expect(tools.proposalStatus(conflicted)).toMatchObject({ status: "conflicted", version: editor.version, conflicts });
-  expect(read(conflicted)).toMatchObject({ proposal: { conflicts } });
+  expect(tools.proposalStatus(stale)).toMatchObject({ status: "needs-rebuild", version: editor.version, conflicts });
+  expect(read(stale)).toMatchObject({ proposal: { conflicts } });
   const partial = tools.execute("propose_edits", {
     baseVersion: editor.version,
     proposalId: accepted,

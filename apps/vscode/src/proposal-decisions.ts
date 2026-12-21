@@ -66,14 +66,14 @@ export async function acceptWithImages<Images extends Record<string, Uint8Array>
  */
 export function decisionOutcome(status: ProposalStatus["status"], method: Decision): "done" | "proceed" | { message: string } {
   if (status === (method === "accept" ? "accepted" : "rejected")) return "done";
-  if (status === "pending" || (status === "conflicted" && method === "reject")) return "proceed";
+  if (status === "pending" || (status === "needs-rebuild" && method === "reject")) return "proceed";
   return {
     message: {
       accepted: "Proposal already applied. Use Undo (Ctrl+Z) to revert it.",
       rejected: "Proposal discarded.",
       replaced: "A newer AI revision replaced this proposal. Review the new proposal in the list.",
       unknown: "Proposal not found.",
-      conflicted: "This proposal conflicts with a document change. Request a new proposal or discard this one.",
+      "needs-rebuild": "This proposal no longer applies to the document. Request a new proposal or discard this one.",
     }[status],
   };
 }

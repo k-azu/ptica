@@ -76,15 +76,15 @@ it("unlocks after a failed accept without executing a discard requested during t
   expect(() => decisions.assertEditable()).not.toThrow();
 });
 
-it("使えない提案の反映は理由を利用者向けに返し、破棄済み・競合した提案の破棄は誤りにしない", async () => {
+it("使えない提案の反映は理由を利用者向けに返し、破棄済み・載せ直しが要る提案の破棄は誤りにしない", async () => {
   const { propose, decide, session } = setup();
   const rejected = propose("a");
   await decide(rejected, "reject");
   await expect(decide(rejected, "reject")).resolves.toBe(true);
   await expect(decide(rejected, "accept")).rejects.toThrow("Proposal discarded");
   await expect(decide("p404", "accept")).rejects.toThrow("Proposal not found");
-  expect(decisionOutcome("conflicted", "accept")).toEqual({ message: expect.stringContaining("conflict") });
-  expect(decisionOutcome("conflicted", "reject")).toBe("proceed");
+  expect(decisionOutcome("needs-rebuild", "accept")).toEqual({ message: expect.stringContaining("no longer applies") });
+  expect(decisionOutcome("needs-rebuild", "reject")).toBe("proceed");
   expect(decisionOutcome("replaced", "accept")).toEqual({ message: expect.stringContaining("replaced this proposal") });
   expect(session.editor.version).toBe(0);
 });

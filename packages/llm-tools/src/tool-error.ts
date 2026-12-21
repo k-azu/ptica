@@ -21,7 +21,8 @@ export const DECK_TOOL_ERRORS = {
   "extension-command-failed": "The extension command refused its arguments. Correct them as the message says.",
   "no-changes": "The extension command made no changes with these arguments.",
   "proposal-pending": "The proposal is still waiting for the user.",
-  "proposal-conflicted": "Later changes conflict with the proposal. Read the deck again and create a new proposal.",
+  "proposal-needs-rebuild":
+    "The proposal no longer applies to the current document. Wait for the user's decision, or withdraw it and create a new proposal on the current version.",
   "proposal-accepted": "The user accepted the proposal. Read the deck again and start a new proposal from the current version.",
   "proposal-rejected": "The user discarded the proposal. Read the deck again and create a new proposal.",
   "proposal-replaced": "A revision replaced the proposal. Use the ID in replacedBy.",

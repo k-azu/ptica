@@ -19,6 +19,7 @@ export {
   type ProposalStatus,
   type ProposalTarget,
   proposalMetadata,
+  type RebuildCause,
 } from "./proposal-store.ts";
 export { type DeckOutline, outline } from "./read-view.ts";
 export { DECK_TOOL_ERRORS, DeckToolError, type DeckToolErrorCode, type ToolErrorBody } from "./tool-error.ts";

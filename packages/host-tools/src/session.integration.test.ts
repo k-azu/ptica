@@ -104,7 +104,7 @@ it("AIの提案は承認前に文書を変えず、並行変更で競合する",
   const before = session.editor.deck;
   expect(session.editor.deck).toBe(before);
   await session.apply(setPlainText(before, { elementId: "t" }, "人間の変更"), 1);
-  await expect(session.accept(proposal.proposalId)).rejects.toThrow("conflict");
+  await expect(session.accept(proposal.proposalId)).rejects.toThrow("proposal-needs-rebuild");
   expect(session.editor.deck.slides[0]!.elements[0]).toMatchObject({ text: { paragraphs: [{ inlines: [{ text: "人間の変更" }] }] } });
 });
 it("書き込み失敗・計測中の変更では提案を確定しない", async () => {
@@ -210,7 +210,7 @@ it("計測済みでも後の競合を無視せず、承認に失敗した提案�
   );
   await session.prepareProposal(next.proposalId, measure);
   await session.apply([{ type: "deleteElement", elementId: "t" }], 1);
-  await expect(session.accept(next.proposalId, measure)).rejects.toThrow("conflict");
+  await expect(session.accept(next.proposalId, measure)).rejects.toThrow("proposal-needs-rebuild");
 });
 
 it("外部更新では変更したページだけを置換し、未変更ページを保持する", () => {
