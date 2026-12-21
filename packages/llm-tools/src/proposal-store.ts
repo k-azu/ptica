@@ -516,6 +516,7 @@ export class ProposalStore {
         const status = acceptance.outcome(editor.version);
         if (this.#record(id, status, editor.deck)) {
           this.#options.onProposalClosed?.(id, status);
+          // The host wrote the document before this, so which proposals still applied beforehand cannot be told here.
           this.#applied(id, bases, status.version, []);
         }
       },

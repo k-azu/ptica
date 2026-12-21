@@ -158,7 +158,7 @@ export function createProposalSession<D extends Deck = Deck>(options: ProposalSe
           if (tools !== own) return;
           if (view?.previewId === id) {
             if (status.status === "replaced") following = status.replacedBy;
-            else view.showProposal(null, { stay: status.status === "accepted" });
+            else view.showProposal(null, { stay: status.status === "accepted" || status.status === "partially-accepted" });
           }
           emit({ kind: "closed", id, status });
         },
