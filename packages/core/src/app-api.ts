@@ -79,6 +79,7 @@ export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 export { pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "./page-numbering.ts";
 export { PRESET_NAMES, shapeTextRect } from "./preset-geometry.ts";
+export { type ProposalUnit, proposalUnits, selectUnitOperations, type UnitMember } from "./proposal-units.ts";
 export * from "./quality.ts";
 export type { Conflict } from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
