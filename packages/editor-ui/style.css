@@ -3206,6 +3206,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
 .pg-thumb-number .pg-pill {
   margin-left: 4px;
 }
+/* While the review holds the AI tab, the decision panel is the only thing the tab shows (review screen, item 3). */
+.pg-aside[data-reviewing] > :not(.pg-review-panel) {
+  display: none;
+}
 /* The decision controls, in the AI tab or at the bottom of a narrow review. */
 .pg-review-panel {
   display: flex;

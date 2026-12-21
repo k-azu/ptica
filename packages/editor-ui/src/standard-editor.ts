@@ -1066,6 +1066,9 @@ export class StandardEditor {
   private _reviewChanged(): void {
     const reviewing = this._review?.showing === true;
     this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません", { open: this._review?.narrow !== true });
+    // The AI tab shows the decision panel alone while it holds it, so the host's own content does not push it down
+    // (U1). A narrow review carries its controls itself, and the tab keeps showing what the host put there.
+    this.aside.toggleAttribute("data-reviewing", reviewing && this._review?.narrow !== true);
     if (!reviewing) this._shell.showTab(this._tabBeforeReview);
     if (reviewing) this._bubble.hidden = true;
     this._list?.update(this.canvas.shownDeck(), false);

@@ -353,3 +353,17 @@ it("switches the one-slide view between the document and each alternative", () =
   press(" ");
   expect(shown()).toBe("before");
 });
+
+it("shows the decision panel alone in the AI tab while the review holds it", () => {
+  const { proposals } = setup();
+  const own = document.createElement("div");
+  own.textContent = "ホストの一覧";
+  ui.aside.append(own);
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  open(proposals, id);
+  expect(ui.aside.hasAttribute("data-reviewing")).toBe(true);
+  expect(ui.aside.querySelector(".pg-review-panel")).toBeTruthy();
+  ui.closeReview();
+  expect(ui.aside.hasAttribute("data-reviewing")).toBe(false);
+  expect(own.isConnected).toBe(true);
+});
