@@ -14,14 +14,14 @@ export interface ReviewRow {
 }
 
 /** The elements to outline: a solid outline for a changed one, a dashed one for an added one (R2). */
-export interface ChangedElements {
+interface ChangedElements {
   changed: Set<string>;
   added: Set<string>;
 }
 
 const NONE = "（なし）";
 
-export function plainText(body: TextBody | null | undefined): string {
+function plainText(body: TextBody | null | undefined): string {
   if (!body) return "";
   return body.paragraphs
     .map((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")).join(""))
@@ -82,7 +82,7 @@ export function slideNumber(deck: Deck, slideId: string): number {
 }
 
 /** The text of the slide's title, or of its first element with text. */
-export function slideTitle(slide: Slide | undefined): string {
+function slideTitle(slide: Slide | undefined): string {
   if (!slide) return "";
   const elements = elementsOf(slide);
   const title = elements.find((element) => element.role === "title");

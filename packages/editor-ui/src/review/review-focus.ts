@@ -14,11 +14,11 @@ export const SIDE_LABELS: Readonly<Record<ReviewSide, string>> = { before: "å¤‰æ
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 /** The zoom levels that the zoom buttons and keys step through. */
-export const ZOOM_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const ZOOM_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 /** Space in CSS pixels around a slide that fits the view, as on the editor canvas. */
 export const FIT_MARGIN = 24;
 /** Space in CSS pixels around the changed elements when the view zooms to them. */
-export const CHANGE_MARGIN = 48;
+const CHANGE_MARGIN = 48;
 /** The class that marks a changed element in a drawn slide. */
 export const CHANGED_CLASS = "pg-review-changed";
 

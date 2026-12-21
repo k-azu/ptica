@@ -17,7 +17,7 @@ const ADDED_CLASS = "pg-review-added";
 /** Below this width the right panel overlays the editor, so the decision controls move to the bottom (R13). */
 const NARROW = 640;
 
-export interface ReviewViewOptions {
+interface ReviewViewOptions {
   /** The editor element, which carries the review state for the style sheet. */
   root: HTMLElement;
   /** The cell that holds the canvas. The review pane covers it. */

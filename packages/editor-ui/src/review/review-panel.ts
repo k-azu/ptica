@@ -10,7 +10,7 @@ export interface ReviewBanner {
   action?: { label: string; run: () => void };
 }
 
-export interface ReviewPanelState {
+interface ReviewPanelState {
   input: ReviewInput;
   /** The index of the chosen alternative in `input.choices`. */
   choice: number;
@@ -27,7 +27,7 @@ export interface ReviewPanelState {
   banner: ReviewBanner | undefined;
 }
 
-export interface ReviewPanelActions {
+interface ReviewPanelActions {
   choose(index: number): void;
   toggle(key: string, on: boolean): void;
   setAll(on: boolean): void;
