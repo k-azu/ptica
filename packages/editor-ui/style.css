@@ -1055,22 +1055,19 @@ input[data-color-alpha]::-moz-color-swatch {
   flex-wrap: wrap;
   margin: 8px 0;
 }
-.pg-log,
-.pg-proposals {
+.pg-log {
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 12px;
 }
-.pg-entry,
-.pg-proposal {
+.pg-entry {
   padding: 10px;
   border-radius: 8px;
   background: var(--pg-surface);
   white-space: pre-wrap;
 }
-.pg-entry.user,
-.pg-proposal[data-active] {
+.pg-entry.user {
   background: var(--pg-selected);
 }
 .pg-entry.tool,
@@ -1089,24 +1086,6 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 10px;
   white-space: pre-wrap;
   word-break: break-all;
-}
-.pg-proposal {
-  border: 1px solid var(--pg-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pg-proposal[data-new] {
-  border-color: var(--pg-accent);
-}
-.pg-proposal-notice {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pg-selected);
-  color: var(--pg-text);
-}
-.pg-proposal-conflict {
-  color: #d74455;
 }
 .pg-manual summary {
   font-size: 11px;

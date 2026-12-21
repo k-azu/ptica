@@ -45,8 +45,9 @@ import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
-import type { ProposalListHandlers, ProposalListInput, ProposalListOptions } from "./review/list-input.ts";
+import type { ProposalDecision, ProposalListHandlers, ProposalListInput, ProposalListOptions } from "./review/list-input.ts";
 import { ProposalList } from "./review/proposal-list.ts";
+import { type DecisionNoticeOptions, decisionNotice, waitingNotice } from "./review/proposal-notices.ts";
 import type { ReviewHandlers, ReviewInput, ReviewOptions } from "./review/review-input.ts";
 import { ReviewView } from "./review/review-view.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -1045,6 +1046,21 @@ export class StandardEditor {
    */
   notify(notice: EditorNotice): void {
     this._notices.show(notice);
+  }
+
+  /**
+   * Tell the person how a decision ended: what was applied, what it left needing a rebuild, and how to undo it
+   * (T1–T3, T5). A decision that needs no notice of its own, such as one that closed with the proposal it continued,
+   * shows nothing.
+   */
+  notifyDecision(decision: ProposalDecision, options: DecisionNoticeOptions = {}): void {
+    const notice = decisionNotice(decision, this.canvas.editor.deck, options);
+    if (notice) this._notices.show(notice);
+  }
+
+  /** Tell the person that proposals still wait after they closed a review without deciding (T4). */
+  notifyWaiting(count: number, open: () => void): void {
+    if (count > 0) this._notices.show(waitingNotice(count, open));
   }
 
   /** Take the notice on screen away, such as when the next action succeeds. */

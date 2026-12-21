@@ -424,7 +424,7 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
   assert.equal(proposed.explicit, false);
   assert.equal(proposed.reviewId, null, "the review does not open behind the dialog");
   // The list marks it new. The list is on a tab of its own, which may be hidden.
-  await page.locator(".pg-proposal[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
+  await page.locator(".pg-proposal-card[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
   await editor.locator(".pg-master-manage > summary").click();
   await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
   await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
@@ -432,7 +432,7 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
   // Once the dialog is closed, the list opens the review of the proposal that waited.
   await page.getByRole("tab", { name: "AI" }).click();
   await page
-    .locator(".pg-proposal")
+    .locator(".pg-proposal-card")
     .filter({ hasText: "ダイアログの間に届く提案" })
     .getByRole("button", { name: "確認", exact: true })
     .click();
@@ -478,7 +478,7 @@ test("a revision takes the place of the proposal under review, and another propo
   // Another request's proposal waits in the list instead of taking over the review.
   await propose("別の提案");
   assert.equal(await reviewId(), revision);
-  await page.locator(".pg-proposal[data-new]").filter({ hasText: "別の提案" }).waitFor({ state: "attached" });
+  await page.locator(".pg-proposal-card[data-new]").filter({ hasText: "別の提案" }).waitFor({ state: "attached" });
 });
 
 test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {

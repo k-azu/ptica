@@ -1,6 +1,13 @@
-// AI に依頼するパネル。会話の記録と、確認を待っている提案を並べ、提案が届いたら確認画面を開く。
-import type { ReviewHandlers } from "@ptica/editor-ui";
-import { type ClosedProposalStatus, proposalDisplay, reviewInput } from "@ptica/llm-tools";
+// AI に依頼するパネル。会話の記録を残し、届いた提案はエディタの提案の一覧とトーストに任せる。
+import type { ProposalListHandlers, ReviewHandlers } from "@ptica/editor-ui";
+import {
+  type ClosedProposalStatus,
+  nextProposal,
+  type ProposalListInput,
+  proposalArrival,
+  proposalListInput,
+  reviewInput,
+} from "@ptica/llm-tools";
 import { type AssistantEvent, runAssistant, type SendTurn } from "./assistant.ts";
 import type { Playground } from "./playground.ts";
 
@@ -11,8 +18,6 @@ export class AssistantPanel {
   /** これまでの会話（API ごとの形。中身は開発サーバーだけが扱う）。 */
   #history: unknown[] = [];
   #busy = false;
-  /** Only synchronous tool calls made by this panel produce proposals the person asked for. */
-  #executingTool = false;
   /** Proposals that arrived while the person was busy and that they have not looked at yet. */
   readonly #unseen = new Set<string>();
   /** What the list shows, so that a notification that changes none of it does not rebuild the list. */
@@ -24,7 +29,6 @@ export class AssistantPanel {
   readonly #sendButton: HTMLButtonElement;
   readonly #resetButton: HTMLButtonElement;
   readonly #log: HTMLElement;
-  readonly #proposals: HTMLElement;
   readonly #json: HTMLTextAreaElement;
 
   constructor(playground: Playground, send: SendTurn) {
@@ -55,9 +59,8 @@ export class AssistantPanel {
     const actions = el("div", "pg-row");
     actions.append(this.#sendButton, this.#resetButton);
     this.#log = el("div", "pg-log");
-    this.#proposals = el("div", "pg-proposals");
 
-    // API キーがなくても、提案の表示と承認を試せるようにする。
+    // API キーがなくても、提案の表示と反映を試せるようにする。
     const manual = el("details", "pg-manual");
     this.#json = el("textarea", "pg-json");
     this.#json.placeholder = '{"baseVersion": 0, "label": "…", "edits": [{"type": "setPlainText", "elementId": "…", "text": "…"}]}';
@@ -65,7 +68,7 @@ export class AssistantPanel {
     proposeButton.addEventListener("click", () => this.proposeJson());
     manual.append(el("summary", "", "JSON で提案する（API を使わずに試す）"), this.#json, proposeButton);
 
-    playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, el("h2", "", "提案"), this.#proposals, manual);
+    playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, manual);
     playground.canvas.subscribe(() => {
       this.#renderProposals();
       const version = playground.canvas.editor.version;
@@ -73,9 +76,6 @@ export class AssistantPanel {
       this.#version = version;
       this.#refreshReview();
     });
-    // The session shows a proposal that arrives while the person is idle. One that a request of this panel made counts
-    // as asked for while the focus is still in the panel, as after sending the request with Ctrl+Enter. Any other one
-    // waits in the list instead of taking over the canvas.
     playground.proposals.subscribe((event) => {
       if (event.kind === "proposal") this.#arrived(event.id);
       else {
@@ -95,7 +95,7 @@ export class AssistantPanel {
     this.#entry("user", prompt);
     const thinking = this.#entry("note", "考えています…");
     try {
-      this.#history = await runAssistant(prompt, this.#history, this.#panelTools(), this.#send, (e) => this.#onEvent(e));
+      this.#history = await runAssistant(prompt, this.#history, this.#playground.proposals.tools, this.#send, (e) => this.#onEvent(e));
     } catch (error) {
       this.#entry("error", (error as Error).message);
     } finally {
@@ -112,32 +112,13 @@ export class AssistantPanel {
       this.#entry("error", `JSON として読めません: ${(error as Error).message}`);
       return;
     }
-    const result = this.#panelTools().execute("propose_edits", input);
+    const result = this.#playground.proposals.tools.execute("propose_edits", input);
     this.#onEvent({ kind: "tool", name: "propose_edits", input, result: result.content, isError: result.isError });
   }
 
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#sendButton.disabled = this.#resetButton.disabled = busy;
-  }
-
-  #panelTools() {
-    const tools = this.#playground.proposals.tools;
-    return {
-      // The tools build the definitions on first use, which executing a tool does not need.
-      get definitions() {
-        return tools.definitions;
-      },
-      execute: (name: string, input: unknown) => {
-        const previous = this.#executingTool;
-        this.#executingTool = true;
-        try {
-          return tools.execute(name, input);
-        } finally {
-          this.#executingTool = previous;
-        }
-      },
-    };
   }
 
   #onEvent(event: AssistantEvent): void {
@@ -182,8 +163,35 @@ export class AssistantPanel {
         this.#playground.proposals.reject(id, request.comment === undefined ? {} : { comment: request.comment });
       return { ok: true };
     },
-    later: () => this.#playground.closeReview(),
+    later: () => this.#later(),
   };
+
+  /** 一覧の操作。カードからの差し戻しはコメントなしで、すぐ送り返す（U5）。 */
+  readonly #list: ProposalListHandlers = {
+    review: (id) => {
+      this.#openReview(id);
+    },
+    accept: (id) => {
+      try {
+        const result = this.#playground.proposals.accept(id);
+        if (!result.ok) this.#failed(result.errors.map((error) => error.message).join(" / "));
+      } catch (error) {
+        this.#failed((error as Error).message);
+      }
+    },
+    reject: (ids) => {
+      try {
+        for (const id of ids) this.#playground.proposals.reject(id);
+      } catch (error) {
+        this.#failed((error as Error).message);
+      }
+    },
+  };
+
+  /** 反映や差し戻しができなかったとき（T6）。 */
+  #failed(message: string): void {
+    this.#playground.notify({ kind: "error", text: `反映できませんでした。${message}` });
+  }
 
   /** 確認画面を開く。使えない提案は開かない。 */
   #openReview(id: string): boolean {
@@ -193,6 +201,16 @@ export class AssistantPanel {
     this.#unseen.delete(id);
     this.#renderProposals();
     return true;
+  }
+
+  /** あとで確認。残っている提案の数を知らせ、「確認する」で一番上の提案を開く（T4）。 */
+  #later(): void {
+    this.#playground.closeReview();
+    const list = proposalListInput(this.#playground.proposals.tools);
+    this.#playground.notifyWaiting(list.items.length, () => {
+      const next = nextProposal(list);
+      if (next) this.#openReview(next);
+    });
   }
 
   /** 開いている確認画面を、今の文書の上で出し直す（改訂・作り直し・待っている提案の数）。 */
@@ -209,84 +227,55 @@ export class AssistantPanel {
     const { proposals, canvas } = this.#playground;
     const reviewing = this.#playground.reviewId;
     const input = reviewInput(proposals.tools, id);
-    if (reviewing !== undefined) {
-      if (input?.revisions.some((revision) => revision.id === reviewing)) this.#playground.updateReview(input);
-      else {
-        this.#unseen.add(id);
-        this.#refreshReview();
-      }
+    const action = proposalArrival({
+      reviewing,
+      revises: reviewing !== undefined && (id === reviewing || (input?.revisions.some((r) => r.id === reviewing) ?? false)),
+      canShow: canvas.canShowProposal({ trigger: "explicit" }),
+    });
+    if (action === "swap") {
+      if (input) this.#playground.updateReview(input);
       return;
     }
-    const asked = this.#executingTool && this.#playground.aside.contains(this.#doc.activeElement);
-    const trigger = proposalDisplay({ asked }) === "explicit" ? "explicit" : "automatic";
-    if (!(canvas.canShowProposal({ trigger }) && this.#openReview(id))) this.#unseen.add(id);
+    if (action === "open" && this.#openReview(id)) return;
+    this.#unseen.add(id);
+    // 確認中の画面は、待っている提案が増えたことを知らせる（B4）。
+    this.#refreshReview();
   }
 
   /** 提案が終わったとき。確認していた提案なら閉じ、決めたのなら次の提案を開く（L10）。 */
   #closed(id: string, status: ClosedProposalStatus): void {
-    if (this.#playground.reviewId !== id) return;
-    // 改訂は同じ確認画面に差し替わるので、閉じない。
+    // 改訂は同じ確認画面に差し替わるので、何も知らせない。
     if (status.status === "replaced") return;
+    const reviewing = this.#playground.reviewId === id;
+    const list = proposalListInput(this.#playground.proposals.tools);
+    const decision = list.history.find((entry) => entry.id === id);
+    // 確認画面を開いたまま取り下げられた提案は、画面が理由を出して止まる（B3）。
+    if (status.status === "withdrawn" && reviewing) return;
+    if (decision) this.#playground.notifyDecision(decision, { rebuild: list.rebuild, undo: () => this.#undo() });
+    if (!reviewing) return;
     this.#playground.closeReview();
-    if (status.status === "withdrawn") return;
-    const next = this.#playground.proposals.tools.pending()[0];
-    if (next) this.#openReview(next.id);
+    const next = nextProposal(list, [id]);
+    if (next) this.#openReview(next);
+  }
+
+  /** トーストの「元に戻す」。Ctrl+Z と同じ一歩を戻す。 */
+  #undo(): void {
+    this.#playground.canvas.undo();
   }
 
   #renderProposals(): void {
     const { proposals, canvas } = this.#playground;
-    const pending = proposals.tools.pending();
     const reviewing = this.#playground.reviewId;
     if (reviewing !== undefined) this.#unseen.delete(reviewing);
+    for (const id of [...this.#unseen]) if (!proposals.tools.pending().some((p) => p.id === id)) this.#unseen.delete(id);
     // The canvas notifies on every caret move and keystroke. Rebuild the list only when what it shows can change.
-    const key = JSON.stringify([reviewing, canvas.editor.version, pending.map((p) => p.id), [...this.#unseen]]);
+    const key = JSON.stringify([reviewing, canvas.editor.version, proposals.tools.pending().map((p) => p.id), [...this.#unseen]]);
     if (this.#listed?.tools === proposals.tools && this.#listed.key === key) return;
     this.#listed = { tools: proposals.tools, key };
-    if (!pending.length) {
-      this.#proposals.textContent = "承認を待っている提案はありません";
-      return;
-    }
-    const items = pending.map((p) => {
-      const item = this.#doc.createElement("div");
-      item.className = "pg-proposal";
-      item.toggleAttribute("data-active", reviewing === p.id);
-      item.toggleAttribute("data-new", this.#unseen.has(p.id));
-      const title = this.#doc.createElement("div");
-      title.textContent = `${this.#unseen.has(p.id) ? "【新着】" : ""}${p.label}（要素 ${p.proposal.changes.elements.length} 個）`;
-      item.append(title);
-      // A proposal that no longer applies to the current document shows why instead of a preview.
-      const status = proposals.tools.proposalStatus(p.id);
-      if (status.status === "needs-rebuild") {
-        const reason = this.#doc.createElement("div");
-        reason.className = "pg-proposal-conflict";
-        reason.textContent = `今の文書には反映できません: ${status.conflicts.map((c) => c.message).join(" / ")}`;
-        item.append(reason);
-      }
-      const row = this.#doc.createElement("div");
-      row.className = "pg-row";
-      const button = (label: string, onClick: () => void, disabled = false) => {
-        const b = this.#doc.createElement("button");
-        b.textContent = label;
-        b.disabled = disabled;
-        b.addEventListener("click", onClick);
-        row.append(b);
-      };
-      const stale = status.status === "needs-rebuild";
-      if (reviewing === p.id) button("確認を閉じる", () => this.#playground.closeReview());
-      else button("確認", () => this.#openReview(p.id), stale);
-      button("反映", () => proposals.accept(p.id), stale);
-      button("差し戻す", () => proposals.reject(p.id));
-      item.append(row);
-      return item;
+    const list: ProposalListInput = proposalListInput(proposals.tools);
+    this.#playground.showProposals(list, this.#list, {
+      unseen: [...this.#unseen],
+      emptyHint: "AI に依頼すると、ここに届き、すぐに確認画面が開きます。",
     });
-    const nodes: HTMLElement[] = [];
-    if (this.#unseen.size) {
-      const notice = this.#doc.createElement("div");
-      notice.className = "pg-proposal-notice";
-      notice.setAttribute("role", "status");
-      notice.textContent = `新しい提案が ${this.#unseen.size} 件あります。「確認」で開けます`;
-      nodes.push(notice);
-    }
-    this.#proposals.replaceChildren(...nodes, ...items);
   }
 }

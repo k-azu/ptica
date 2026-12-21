@@ -290,15 +290,22 @@ export class ProposalList {
   }
 }
 
-/** The names of the parts a key stands for, as the review's index names them. A key joins its members with "+". */
-function unitNames(keys: readonly string[], deck: Deck): string {
-  const names = keys.flatMap((key) =>
-    key.split("+").map((member) => {
-      if (member === "order") return "スライドの順序";
-      if (member === "deck") return "テーマ";
-      const number = slideNumber(deck, member.slice("slide:".length));
-      return number ? `スライド${number}` : "スライド";
-    }),
-  );
-  return [...new Set(names)].join("、");
+/**
+ * The parts a set of unit keys stands for, as スライド2、3、テーマ. A key joins its members with "+", so the names come
+ * from the keys and the document the user is editing.
+ */
+export function unitNames(keys: readonly string[], deck: Deck): string {
+  const slides = new Set<number>();
+  const rest: string[] = [];
+  for (const key of keys)
+    for (const member of key.split("+")) {
+      if (member === "order") rest.push("スライドの順序");
+      else if (member === "deck") rest.push("テーマ");
+      else {
+        const number = slideNumber(deck, member.slice("slide:".length));
+        if (number) slides.add(number);
+      }
+    }
+  const numbers = [...slides].sort((a, b) => a - b);
+  return [...(numbers.length ? [`スライド${numbers.join("、")}`] : []), ...new Set(rest)].join("、");
 }
