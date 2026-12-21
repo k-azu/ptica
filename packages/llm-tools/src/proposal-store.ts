@@ -234,6 +234,8 @@ export class ProposalStore {
   readonly #own = new Map<string, Operation[][]>();
   /** Why a pending proposal stopped applying, when it was not the user's own editing. */
   readonly #causes = new Map<string, RebuildCause>();
+  /** The accept that made the current version, with the proposals that still applied just before it (see #endedBy). */
+  #lastAccept: { id: string; version: number; applying: ReadonlySet<string> } | undefined;
   #nextId = 1;
 
   constructor(editor: Editor, options: StoreOptions) {
@@ -312,7 +314,7 @@ export class ProposalStore {
     return {
       status: "needs-rebuild",
       version: this.#editor.version,
-      cause: this.#causes.get(id) ?? { humanEdit: true },
+      cause: this.#causes.get(id) ?? this.#endedByLastAccept(id) ?? { humanEdit: true },
       conflicts: [
         ...failed.conflicts.map(({ code, message, target }) => ({ code, message, target })),
         ...failed.errors.map(({ code, message }) => ({ code, message })),
@@ -517,7 +519,7 @@ export class ProposalStore {
         if (this.#record(id, status, editor.deck)) {
           this.#options.onProposalClosed?.(id, status);
           // The host wrote the document before this, so which proposals still applied beforehand cannot be told here.
-          this.#applied(id, bases, status.version, []);
+          this.#applied(id, bases, status.version);
         }
       },
       commit: (proposal) => {
@@ -535,11 +537,16 @@ export class ProposalStore {
         const result = editor.acceptWithCommit(proposal, ({ version, deck }) => {
           status = acceptance.outcome(version);
           this.#record(id, status, deck);
+          // Noted before the listeners hear of the change, so that a view which redraws on it already reads why the
+          // other proposals stopped applying, instead of blaming the user's own editing. Which of them stopped is
+          // worked out when it is asked for: an editor hook cannot ask the editor to rebase them here.
+          this.#lastAccept = { id, version, applying: new Set(applying) };
         });
         if (!result.ok) return { ok: false, errors: result.errors };
         if (status) {
           this.#options.onProposalClosed?.(id, status);
-          this.#applied(id, bases, status.version, applying);
+          this.#applied(id, bases, status.version);
+          this.#endedBy(id, applying);
         }
         return { ok: true };
       },
@@ -660,17 +667,27 @@ export class ProposalStore {
   }
 
   /**
-   * After a commit: the proposals it applied with it close too, the ones that build on them start again from the
-   * version of the accept, and the ones this decision ended say so instead of blaming the user's editing.
+   * After a commit: the proposals it applied with it close too, and the ones that build on them start again from the
+   * version of the accept.
    */
-  #applied(id: string, bases: string[], version: number, applying: string[]): void {
+  #applied(id: string, bases: string[], version: number): void {
     for (const base of bases) {
       const status = { status: "accepted", version } as const;
       if (this.#record(base, status, this.#editor.deck)) this.#options.onProposalClosed?.(base, status);
     }
     for (const applied of [id, ...bases]) this.#rebuildContinuations(applied, version);
+  }
+
+  /** Marks the pending proposals that applied until `id` was accepted and no longer do, so that they say why. */
+  #endedBy(id: string, applying: readonly string[]): void {
     for (const other of applying)
       if (this.#pending.has(other) && this.status(other).status === "needs-rebuild") this.#causes.set(other, { acceptedProposal: id });
+  }
+
+  /** The accept that ended `id`, while the document is still the one that accept made and no cause is recorded yet. */
+  #endedByLastAccept(id: string): RebuildCause | undefined {
+    const last = this.#lastAccept;
+    return last?.version === this.#editor.version && last.applying.has(id) ? { acceptedProposal: last.id } : undefined;
   }
 
   /** A continuation of a proposal that was applied stands on its own, from the version of the accept. */

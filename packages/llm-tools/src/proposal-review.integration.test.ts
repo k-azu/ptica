@@ -285,7 +285,12 @@ it("reports the pending proposals that change the same content, and tells a deci
   expect(tools.proposalOverlaps(elsewhere)).toEqual([]);
   expect(overview(tools).proposals?.map((p) => p.overlapsWith)).toEqual([[second], [first], undefined]);
 
+  // A view redraws when the editor tells it about the accept, so the cause is set by then, not after.
+  const seen: unknown[] = [];
+  const stop = editor.subscribe(() => seen.push(tools.proposalStatus(second)));
   expect(tools.accept(first)).toEqual({ ok: true });
+  stop();
+  expect(seen).toEqual([expect.objectContaining({ status: "needs-rebuild", cause: { acceptedProposal: first } })]);
   expect(tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: first } });
   expect(tools.proposalStatus(elsewhere).status).toBe("pending");
   // Undoing the accept lets the other proposal apply again.
