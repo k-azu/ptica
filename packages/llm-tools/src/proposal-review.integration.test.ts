@@ -153,6 +153,22 @@ it("offers alternatives, extends every one of them in a revision, and names the 
   ]);
 });
 
+it("appends the plain edits of a revision to every alternative", () => {
+  const { editor, tools } = setup();
+  const created = propose(editor, tools, "Two wordings", {
+    variants: [
+      { label: "Short", edits: [note("s1", "short")] },
+      { label: "Long", edits: [note("s1", "the long wording")] },
+    ],
+  });
+  proposeNotes(editor, tools, "The same note on slide 2", [note("s2", "both")], { proposalId: created.proposalId });
+  const pending = tools.pending()[0]!;
+  expect(pending.variants.map((variant) => variant.proposal.preview!.slides.map((slide) => slide.notes ?? ""))).toEqual([
+    ["short", "both", ""],
+    ["the long wording", "both", ""],
+  ]);
+});
+
 it("refuses to build on a proposal whose alternatives the user has not chosen between", () => {
   const { editor, tools } = setup();
   const created = propose(editor, tools, "Two wordings", {
