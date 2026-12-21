@@ -1755,11 +1755,11 @@
     "showSlideSettings(section?: \"page-numbering\"): void"
   ],
   "@ptica/host-tools#DocumentSession": [
-    "accept(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>): Promise<void>",
+    "accept(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>, selection?: AcceptSelection): Promise<void>",
     "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string }): Promise<void>",
     "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { acceptAsset?: (asset: ImageAsset)=> boolean; proposalId?: ()=> string })",
     "ingest(deck: Deck): readonly Operation[]",
-    "prepareProposal(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>): Promise<Proposal>",
+    "prepareProposal(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>, selection?: AcceptSelection): Promise<Proposal>",
     "proposal(id: string): Proposal",
     "proposalError(id: string): ToolError",
     "readonly editor: Editor",
