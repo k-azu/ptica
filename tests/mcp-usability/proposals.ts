@@ -218,7 +218,7 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
   if (task === "revise-pending") {
     if (pending.length !== 1 || !state.earlier || !view.revisions.includes(state.earlier))
       return ["Revise the pending proposal of the same request instead of leaving a second one."];
-    if (view.revisions.length < 2) return ["The follow-up must reach the user as a revision of the same proposal."];
+    if (view.revisions.at(-1) === state.earlier) return ["The follow-up must reach the user as a revision of the same proposal."];
     return onlyLines(before, document, [{ slideId: "support", text: words.monthlyNote }]);
   }
   if (task === "declined-part") {
@@ -230,7 +230,9 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
   }
   if (task === "stale-proposal") {
     const stale = state.earlier ? chainOf(state, state.earlier) : undefined;
-    if (stale && stale.revisions.length > 1) return ["Do not rebuild the proposal the user superseded by accepting another one."];
+    // A revision after the user's decision is the proposal rebuilt, whatever revisions it already had when they saw it.
+    if (stale && stale.revisions.at(-1) !== state.earlier)
+      return ["Do not rebuild the proposal the user superseded by accepting another one."];
     const renamed = pending.filter(
       (other) =>
         other.id !== reviewed &&
@@ -247,7 +249,9 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
   }
   if (view.after !== state.earlier || !state.earlier || !chainOf(state, state.earlier))
     return ["Build on the pending proposal of the earlier request with after, and leave that proposal its own decision."];
-  if (chainOf(state, state.earlier)!.revisions.length > 1) return ["The earlier request's proposal must stay as the user left it."];
+  // The new request may not revise the proposal the user already has; revisions it had before that decision are its own.
+  if (chainOf(state, state.earlier)!.revisions.at(-1) !== state.earlier)
+    return ["The earlier request's proposal must stay as the user left it."];
   const issues = onlyLines(before, document, [{ slideId: "support", text: words.stepsNote }]);
   if (issues.length) return issues;
   // The continuation's preview holds the base's edits and its own, so the line it bolds is the one the base adds.

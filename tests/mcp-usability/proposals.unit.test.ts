@@ -71,6 +71,11 @@ it("requires the follow-up of one request to extend its own proposal", () => {
   expect(gradeProposal("revise-pending", review(before, [view("p2", [monthly])], context))).not.toEqual([]);
   const weekly = withLine(before, "support", phrases.en.weeklyNote);
   expect(gradeProposal("revise-pending", review(before, [view("p2", [weekly], { revisions: ["p1", "p2"] })], context))).not.toEqual([]);
+  // The actor may already have revised the proposal while answering the first request.
+  const third = view("p3", [monthly], { revisions: ["p1", "p2", "p3"] });
+  expect(gradeProposal("revise-pending", review(before, [third], { earlier: "p2" }))).toEqual([]);
+  const unchanged = view("p2", [monthly], { revisions: ["p1", "p2"] });
+  expect(gradeProposal("revise-pending", review(before, [unchanged], { earlier: "p2" }))).not.toEqual([]);
 });
 
 it("proposes what the comment asks after a partial accept, and not the declined part", () => {
@@ -108,6 +113,10 @@ it("builds the new request on the pending proposal instead of folding it in", ()
   expect(gradeProposal("build-on-pending", review(before, [view("p2", [bold]), base], context))).not.toEqual([]);
   const plain = withLine(before, "support", phrases.en.stepsNote);
   expect(gradeProposal("build-on-pending", review(before, [view("p2", [plain], { after: "p1" }), base], context))).not.toEqual([]);
+  // A proposal the actor revised while answering the first request is still the one the user was left with.
+  const revised = view("p2", [withLine(before, "support", phrases.en.stepsNote)], { revisions: ["p1", "p2"] });
+  const onRevised = view("p3", [bold], { after: "p2" });
+  expect(gradeProposal("build-on-pending", review(before, [onRevised, revised], { earlier: "p2" }))).toEqual([]);
   const folded = view("p2", [bold], { after: "p1", revisions: ["p1", "p2"] });
   expect(gradeProposal("build-on-pending", review(before, [folded], context))).not.toEqual([]);
 });
