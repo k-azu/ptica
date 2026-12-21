@@ -456,6 +456,10 @@
     "RebuildCause",
     "Rect",
     "RemoveDesignElement",
+    "ReviewBlock",
+    "ReviewChoice",
+    "ReviewInput",
+    "ReviewKind",
     "SVG_ELEMENTS",
     "SvgPreparer",
     "ToolDefinition",
@@ -472,6 +476,7 @@
     "outline",
     "proposalDisplay",
     "proposalMetadata",
+    "reviewInput",
     "toolDefinitions",
     "withEditSuggestions"
   ],

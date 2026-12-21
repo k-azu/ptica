@@ -182,9 +182,10 @@ export interface DeckTools {
   /**
    * A pending proposal rebased on the current version of the document, as it would be accepted now. When the document
    * changed since the proposal was made, its preview shows those changes too. A proposal that no longer applies has no
-   * preview and lists its conflicts. Throws when the proposal is not pending.
+   * preview and lists its conflicts. The variant names the alternative to read; the default is the first one.
+   * Throws when the proposal is not pending.
    */
-  proposal(id: string): Proposal;
+  proposal(id: string, variant?: number): Proposal;
   /**
    * Accept a pending proposal and commit it to the Editor. When the document changed since the proposal was made, it is
    * rebased first. The selection names the variant and the units the user chose, and goes into the recorded outcome.
@@ -733,7 +734,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     run: (name, input) => outcome(call(name, input)),
     runAsync: async (...args) => outcome(await callAsync(...args)),
     pending: () => store.pending(),
-    proposal: (id) => store.proposal(id),
+    proposal: (id, variant) => store.proposal(id, variant),
     accept: (id, selection) => store.accept(id, selection),
     reject: (id, options) => store.reject(id, options),
     proposalUnits: (id, variant) => store.units(id, variant),

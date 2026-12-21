@@ -1,0 +1,133 @@
+// What a review screen reads about a pending proposal: its text, the results to choose between, the parts that can be
+// accepted on their own, and why it cannot be applied any more.
+import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
+import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
+import { createDeckTools, reviewInput } from "./index.ts";
+
+type Tools = ReturnType<typeof createDeckTools>;
+
+function setup() {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
+  const editor = new Editor(deck);
+  return { editor, tools: createDeckTools(editor) };
+}
+
+const note = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
+
+function propose(editor: Editor, tools: Tools, label: string, input: Record<string, unknown>): string {
+  return toolValue<{ proposalId: string }>(tools.execute("propose_edits", { baseVersion: editor.version, label, ...input })).proposalId;
+}
+
+it("describes a proposal with its request, its explanation and the parts the user can accept on their own", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Tidy the notes", {
+    request: "Write speaker notes for the first two slides",
+    summary: "I wrote one line for each.",
+    edits: [note("s1", "first"), note("s2", "second")],
+  });
+  const input = reviewInput(tools, id)!;
+  expect(input).toMatchObject({
+    id,
+    version: editor.version,
+    title: "Tidy the notes",
+    request: "Write speaker notes for the first two slides",
+    summary: "I wrote one line for each.",
+    kind: "single",
+    partial: true,
+    waiting: 0,
+  });
+  expect(input.revisions.map((revision) => revision.id)).toEqual([id]);
+  expect(input.proposals).toEqual([{ id, label: "Tidy the notes", request: "Write speaker notes for the first two slides" }]);
+  expect(input.blocked).toBeUndefined();
+  expect(input.choices).toHaveLength(1);
+  const [choice] = input.choices;
+  expect(choice).toMatchObject({ proposalId: id, variant: 0, label: "" });
+  expect(choice!.units.map((unit) => unit.key)).toEqual(["slide:s1", "slide:s2"]);
+  expect(choice!.after.slides.map((slide) => slide.notes ?? "")).toEqual(["first", "second", ""]);
+  expect(choice!.changes.slides).toEqual(["s1", "s2"]);
+  // The document itself does not change while the user reviews it.
+  expect(editor.deck.slides.map((slide) => slide.notes ?? "")).toEqual(["", "", ""]);
+});
+
+it("gives one choice per alternative, each with its own result and parts", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Two titles", {
+    variants: [
+      { label: "Short", edits: [note("s1", "short")] },
+      { label: "Long", edits: [note("s1", "long"), note("s2", "and more")] },
+    ],
+  });
+  const input = reviewInput(tools, id)!;
+  expect(input.kind).toBe("variants");
+  expect(input.partial).toBe(true);
+  expect(input.choices.map((choice) => [choice.variant, choice.label])).toEqual([
+    [0, "Short"],
+    [1, "Long"],
+  ]);
+  expect(input.choices[0]!.units.map((unit) => unit.key)).toEqual(["slide:s1"]);
+  expect(input.choices[1]!.units.map((unit) => unit.key)).toEqual(["slide:s1", "slide:s2"]);
+  expect(input.choices[1]!.after.slides[1]!.notes).toBe("and more");
+});
+
+it("reviews a continuation together with the proposal it builds on, and refuses a partial accept", () => {
+  const { editor, tools } = setup();
+  const base = propose(editor, tools, "Add the notes", { edits: [note("s1", "first")] });
+  const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
+  const input = reviewInput(tools, next)!;
+  expect(input.kind).toBe("chain");
+  expect(input.partial).toBe(false);
+  expect(input.proposals.map((proposal) => proposal.id)).toEqual([base, next]);
+  // The continuation carries the result of both, so one preview shows what accepting applies.
+  expect(input.choices[0]!.after.slides.map((slide) => slide.notes ?? "")).toEqual(["first", "second", ""]);
+  expect(input.waiting).toBe(0);
+});
+
+it("reviews two proposals that change the same slide side by side", () => {
+  const { editor, tools } = setup();
+  const first = propose(editor, tools, "Shorten the title", { request: "Make it shorter", edits: [note("s1", "short")] });
+  const second = propose(editor, tools, "Say the number", { request: "Say the number", edits: [note("s1", "1.2x")] });
+  const input = reviewInput(tools, first)!;
+  expect(input.kind).toBe("overlap");
+  expect(input.partial).toBe(false);
+  expect(input.proposals.map((proposal) => proposal.id)).toEqual([first, second]);
+  expect(input.choices.map((choice) => [choice.proposalId, choice.label, choice.request])).toEqual([
+    [first, "Shorten the title", "Make it shorter"],
+    [second, "Say the number", "Say the number"],
+  ]);
+  expect(input.choices[1]!.after.slides[0]!.notes).toBe("1.2x");
+});
+
+it("counts the proposals of other requests that wait for the review", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  propose(editor, tools, "Elsewhere", { edits: [note("s3", "third")] });
+  expect(reviewInput(tools, id)!.waiting).toBe(1);
+});
+
+it("keeps the review open and says why when the proposal no longer applies", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  editor.transact({ origin: "user", operations: [{ type: "deleteSlide", slideId: "s1" }] });
+  const input = reviewInput(tools, id)!;
+  expect(input.blocked?.reason).toBe("needs-rebuild");
+  expect(input.blocked?.cause).toEqual({ humanEdit: true });
+  expect(input.blocked!.details.join(" ")).not.toBe("");
+  expect(input.choices).toEqual([]);
+  expect(input.title).toBe("Notes");
+});
+
+it("says that the agent withdrew the proposal", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  tools.execute("withdraw_proposal", { proposalId: id, reason: "The request changed." });
+  const input = reviewInput(tools, id)!;
+  expect(input.blocked).toEqual({ reason: "withdrawn", details: ["The request changed."] });
+  expect(input.choices).toEqual([]);
+});
+
+it("knows nothing about an unknown proposal", () => {
+  const { tools } = setup();
+  expect(reviewInput(tools, "p99")).toBeUndefined();
+});
