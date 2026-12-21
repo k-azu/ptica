@@ -460,8 +460,10 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     for (const [branch, { label: variantLabel, deck: from, operations: prior, priorChanges, own: priorOwn }] of branches.entries()) {
       const list = [...(edits ?? []), ...(variants?.[branch]?.edits ?? [])];
       // Where an edit of this branch sits in the call, so that a refusal names the argument the agent sent.
-      const where = (index: number) =>
-        index < (edits?.length ?? 0) ? `edits[${index}]` : `variants[${branch}].edits[${index - (edits?.length ?? 0)}]`;
+      const inVariant = (index: number) => index - (edits?.length ?? 0);
+      const at = (index: number): (string | number)[] =>
+        inVariant(index) < 0 ? ["edits", index] : ["variants", branch, "edits", inVariant(index)];
+      const where = (index: number) => (inVariant(index) < 0 ? `edits[${index}]` : `variants[${branch}].edits[${inVariant(index)}]`);
       let deck = from;
       // コマンドは、それまでの編集を反映した文書の上で Operation に展開する。
       const operations: Operation[] = [...prior];
@@ -481,9 +483,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       }
       for (const [index, input] of list.entries()) {
         const edit = shorthand(input);
-        const misplaced = misplacedSlide(deck, input, index);
+        const misplaced = misplacedSlide(deck, input, at(index));
         if (misplaced) return fail("invalid-input", "Invalid edit.", { diagnostics: [misplaced] });
-        const diagnostics = validateEdit(edit, index, editor.validation);
+        const diagnostics = validateEdit(edit, at(index), editor.validation);
         if (diagnostics.length) {
           const type = edit && typeof edit === "object" && "type" in edit ? edit.type : undefined;
           const recovery = editLookup(type, editor.extensions);
@@ -855,7 +857,7 @@ function shorthand(edit: unknown): unknown {
 }
 
 /** 付いていたslideIdが、要素のあるスライドと違うときは取り違えとして返す。 */
-function misplacedSlide(deck: Deck, edit: unknown, index: number): Diagnostic | undefined {
+function misplacedSlide(deck: Deck, edit: unknown, at: (string | number)[]): Diagnostic | undefined {
   const original = edit && typeof edit === "object" ? (edit as Record<string, unknown>) : undefined;
   const key = typeof original?.type === "string" ? SLIDE_FROM_ELEMENT[original.type] : undefined;
   if (!original || !key || typeof original.slideId !== "string" || typeof original[key] !== "string") return;
@@ -867,13 +869,13 @@ function misplacedSlide(deck: Deck, edit: unknown, index: number): Diagnostic | 
     severity: "error",
     code: "invalid-input",
     message: `Element ${elementId} belongs to slide ${actual}, rather than ${original.slideId}. Omit slideId to let ${original.type} target the slide containing ${key}.`,
-    path: ["edits", index, "slideId"],
+    path: [...at, "slideId"],
   };
 }
 
-function validateEdit(edit: unknown, index: number, model: ModelValidation): Diagnostic[] {
+function validateEdit(edit: unknown, at: (string | number)[], model: ModelValidation): Diagnostic[] {
   if (isCommand(edit)) {
-    return check(model.commandSchema?.(COMMANDS[edit.type]) ?? COMMANDS[edit.type], edit, ["edits", index]) ?? [];
+    return check(model.commandSchema?.(COMMANDS[edit.type]) ?? COMMANDS[edit.type], edit, at) ?? [];
   }
   // Core lists only the low-level operations for an unknown type. An agent usually wants a command.
   const type = typeof edit === "object" && edit !== null ? (edit as { type?: unknown }).type : undefined;
@@ -883,11 +885,11 @@ function validateEdit(edit: unknown, index: number, model: ModelValidation): Dia
         severity: "error",
         code: "invalid-input",
         message: `${type === undefined ? "Each edit needs a type." : `Unknown edit type ${JSON.stringify(type)}.`} Supported types: ${ADVERTISED_EDITS.join(", ")}. Call get_edit_schema with no arguments for what each one does.`,
-        path: ["edits", index, "type"],
+        path: [...at, "type"],
       },
     ];
   // Operation errors come back at ["operations", 0, ...]. Move them to the position in edits.
-  return validateOperations([edit], model).map((d) => ({ ...d, path: ["edits", index, ...d.path.slice(2)] }));
+  return validateOperations([edit], model).map((d) => ({ ...d, path: [...at, ...d.path.slice(2)] }));
 }
 
 /** 画像の一部を囲み、説明文へつなぐ。囲みは画像に結び付け（attachedTo）、線は囲みと説明文に接続する。 */

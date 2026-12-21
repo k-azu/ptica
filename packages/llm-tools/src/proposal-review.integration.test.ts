@@ -153,6 +153,28 @@ it("offers alternatives, extends every one of them in a revision, and names the 
   ]);
 });
 
+it("names the alternative that holds a refused edit", () => {
+  const { editor, tools } = setup();
+  const input = (bad: unknown) => ({
+    baseVersion: editor.version,
+    label: "Two wordings",
+    edits: [note("s1", "first")],
+    variants: [
+      { label: "Short", edits: [note("s2", "short")] },
+      { label: "Long", edits: [bad] },
+    ],
+  });
+  // The shape of an edit: the position of the argument the agent sent.
+  const invalid = toolError<{ diagnostics: { path: (string | number)[] }[] }>(
+    tools.execute("propose_edits", input({ type: "setSpeakerNotes", slideId: "s2", text: 5 })),
+  );
+  expect(invalid.code).toBe("invalid-input");
+  expect(invalid.diagnostics.map((d) => d.path)).toEqual([["variants", 1, "edits", 0, "text"]]);
+  // An edit that cannot be applied: the same position in words.
+  const refused = toolError(tools.execute("propose_edits", input(note("missing", "gone"))));
+  expect(refused.error).toContain("Cannot apply variants[1].edits[0]");
+});
+
 it("appends the plain edits of a revision to every alternative", () => {
   const { editor, tools } = setup();
   const created = propose(editor, tools, "Two wordings", {
