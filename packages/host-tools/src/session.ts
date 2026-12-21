@@ -11,7 +11,8 @@ import {
   validateDeck,
 } from "@ptica/core/app-api";
 import type { SettableElementProps } from "@ptica/core/operations";
-import { createHostDeckTools, type DeckTools, type HostDeckTools, type ProposalAcceptance } from "@ptica/llm-tools";
+import type { AcceptSelection, DeckTools, HostDeckTools, ProposalAcceptance } from "@ptica/llm-tools";
+import { createHostDeckTools } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
 
@@ -37,7 +38,7 @@ export class DocumentSession {
   #recovery: { error: ToolError; proposal: Proposal; acceptance?: ProposalAcceptance } | undefined;
   readonly #prepared = new WeakMap<
     Proposal,
-    { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; result: Promise<Proposal> }
+    { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; selection?: AcceptSelection; result: Promise<Proposal> }
   >();
   /**
    * Write an accepted change through the host. `change.mergeKey` is the key that `apply` was given: the host, which keeps
@@ -128,14 +129,20 @@ export class DocumentSession {
     if (!pending) throw this.proposalError(id);
     return this.tools.proposal(id);
   }
-  async prepareProposal(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
+  async prepareProposal(
+    id: string,
+    prepare?: (proposal: Proposal) => Promise<Operation[]>,
+    selection?: AcceptSelection,
+  ): Promise<Proposal> {
     const source = this.tools.pending().find((p) => p.id === id)?.proposal;
     if (!source) throw this.proposalError(id);
-    if (!prepare) return this.prepare(id);
+    if (!prepare) return this.prepare(id, undefined, selection);
     const cached = this.#prepared.get(source);
-    if (cached?.version === this.editor.version && cached.prepare === prepare) return cached.result;
-    const result = this.prepare(id, prepare);
-    this.#prepared.set(source, { version: this.editor.version, prepare, result });
+    // A measurement belongs to the selection it was made for: another alternative or another set of parts is another document.
+    if (cached?.version === this.editor.version && cached.prepare === prepare && sameJson(cached.selection ?? null, selection ?? null))
+      return cached.result;
+    const result = this.prepare(id, prepare, selection);
+    this.#prepared.set(source, { version: this.editor.version, prepare, ...(selection ? { selection } : {}), result });
     try {
       return await result;
     } catch (error) {
@@ -143,8 +150,14 @@ export class DocumentSession {
       throw error;
     }
   }
-  private async prepare(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<Proposal> {
-    const proposal = this.proposal(id);
+  private async prepare(
+    id: string,
+    prepare?: (proposal: Proposal) => Promise<Operation[]>,
+    selection?: AcceptSelection,
+  ): Promise<Proposal> {
+    // The proposal a selection measures and commits is the chosen alternative, or the parts of it that were chosen.
+    const whole = this.proposal(id);
+    const proposal = selection ? this.#host.prepare(id, [], selection) : whole;
     if (!proposal.operations || !proposal.preview) throw this.proposalError(id);
     const version = this.editor.version;
     if (prepare) {
@@ -152,17 +165,20 @@ export class DocumentSession {
       if (version !== this.editor.version)
         throw toolError("stale-measurement", "The document changed during measurement. Review the proposal again.");
       if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
-      return this.#host.prepare(id, extra);
+      return this.#host.prepare(id, extra, selection);
     }
     return proposal;
   }
-  /** Reserve the document from measurement through the host write and Editor commit. External updates still enter via ingest. */
-  async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>): Promise<void> {
+  /**
+   * Reserve the document from measurement through the host write and Editor commit. External updates still enter via
+   * ingest. `selection` is the user's decision when the proposal offers alternatives or is accepted in parts.
+   */
+  async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>, selection?: AcceptSelection): Promise<void> {
     if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
     await this.exclusive(async () => {
-      const acceptance = this.#host.beginAccept(id);
+      const acceptance = this.#host.beginAccept(id, selection);
       try {
-        await this.commit(await this.prepareProposal(id, prepare), {}, acceptance);
+        await this.commit(await this.prepareProposal(id, prepare, selection), {}, acceptance);
       } finally {
         if (this.#recovery?.acceptance !== acceptance) acceptance.release();
       }
