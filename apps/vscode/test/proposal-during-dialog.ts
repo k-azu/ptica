@@ -46,7 +46,7 @@ export async function checkProposalDuringDialog(frame: Frame, doc: ScenarioDocum
   await finish.click();
   await editor.waitFor({ state: "hidden" });
   // The person reviews it after the dialog, from the list. The panels return to how they were.
-  const aiTab = frame.getByRole("tab", { name: "AI", exact: true });
+  const aiTab = frame.getByRole("tab", { name: /^AI/ });
   const collapsed = !(await aiTab.isVisible());
   if (collapsed) await frame.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
   const shownTab = await frame.locator('.pg-inspector [role="tab"][aria-selected="true"]').first().textContent();

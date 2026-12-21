@@ -478,6 +478,10 @@ const listHandlers: ProposalListHandlers = {
  */
 function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: boolean } = {}): void {
   inbox.list = list;
+  // The list the host sends says which proposals are left; a decided one is no longer new. A proposal that has just
+  // arrived is marked before its list does, so only this message takes the marks away.
+  const ids = listed(list);
+  for (const id of inbox.unseen) if (!ids.includes(id)) inbox.unseen.delete(id);
   const fresh = list.history.filter((decision) => !inbox.told.has(decision.id));
   for (const decision of list.history) inbox.told.add(decision.id);
   // The newest decision is the one that just happened; an older one in the same message was already applied.
@@ -487,8 +491,6 @@ function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: 
 /** AIタブに提案の一覧を出し、確認画面を閉じた後も反映・差し戻しができるようにする。 */
 function renderProposalList(): void {
   if (!standardUi) return;
-  const ids = listed(inbox.list);
-  for (const id of inbox.unseen) if (!ids.includes(id)) inbox.unseen.delete(id);
   // 案内のカードは、提案がないときだけ出す（右のパネル 4）。
   standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", inbox.list.items.length > 0);
   standardUi.showProposals(inbox.list, listHandlers, { unseen: [...inbox.unseen] });

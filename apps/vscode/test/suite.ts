@@ -837,7 +837,7 @@ export async function run(): Promise<void> {
     console.log("VSCode実機: 別資料の読み込み・スライド挿入・ネイティブUndo/Redoが合格");
     const inspectorToggle = frame.getByRole("button", { name: "プロパティの表示切替", exact: true });
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
-    await frame.getByRole("tab", { name: "AI", exact: true }).click();
+    await frame.getByRole("tab", { name: /^AI/ }).click();
     assert.ok(await frame.getByText("アイデアを、スライドに。", { exact: true }).isVisible());
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
     await frame.locator('summary[aria-label="メインメニュー"]').click();
@@ -1471,7 +1471,7 @@ export async function run(): Promise<void> {
     });
     await frame.getByRole("button", { name: "あとで確認", exact: true }).click();
     await review.waitFor({ state: "hidden" });
-    await frame.getByRole("tab", { name: "AI", exact: true }).click();
+    await frame.getByRole("tab", { name: /^AI/ }).click();
     const later = frame.locator(".pg-proposal-card").filter({ hasText: "後で確認するノート" });
     // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
     await later.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();

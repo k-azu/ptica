@@ -289,7 +289,7 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   await panel.getByRole("button", { name: "あとで確認", exact: true }).click();
   await pane.waitFor({ state: "hidden" });
   // Closing the review gives the editor back the tab the person had open, so the list needs the AI tab again.
-  await frame.getByRole("tab", { name: "AI", exact: true }).click();
+  await frame.getByRole("tab", { name: /^AI/ }).click();
   const item = frame.locator(".pg-proposal-card").filter({ hasText: "あとで見るノート" });
   // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
   await item.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
@@ -330,14 +330,17 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   await until(() => doc.deck.slides.length === 2, "The slide comes back");
 
   // The list sends back what is left, so the document ends as it started.
-  await frame.getByRole("tab", { name: "AI", exact: true }).click();
-  // A revision keeps the title of the first one, so the list still calls the proposal あとで見るノート.
-  for (const label of ["あとで見るノート", "別の依頼のノート"]) {
-    const row = frame.locator(".pg-proposal-card").filter({ hasText: label });
-    await row.getByRole("button", { name: "差し戻す", exact: true }).click();
-    await row.waitFor({ state: "detached" });
-  }
-  await frame.locator(".pg-proposal-empty").waitFor({ state: "visible" });
+  await frame.getByRole("tab", { name: /^AI/ }).click();
+  // 人の編集で使えなくなった提案は「作り直しが必要」に移り、理由を伝えたうえで閉じられる（L5）。スライドが
+  // 戻った後は、また確認待ちに並んで差し戻せる。改訂は名前を変えないので、一覧はまだ「あとで見るノート」と呼ぶ。
+  const left = frame.locator("[data-proposal]").filter({ hasText: "あとで見るノート" });
+  await left.getByRole("button", { name: /^(閉じる|差し戻す)$/ }).click();
+  await left.waitFor({ state: "detached" });
+  // 確認待ちの提案は、確認画面を閉じた後もカードから差し戻せる。
+  const row = frame.locator(".pg-proposal-card").filter({ hasText: "別の依頼のノート" });
+  await row.getByRole("button", { name: "差し戻す", exact: true }).click();
+  // 決めたことはお知らせで伝える（T3）。
+  await frame.locator(".pg-notice").filter({ hasText: "「別の依頼のノート」を差し戻しました。" }).waitFor();
   assert.deepEqual(
     doc.deck.slides.map((slide) => slide.notes ?? ""),
     ["", ""],

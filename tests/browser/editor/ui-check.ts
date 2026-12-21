@@ -254,7 +254,7 @@ test("ui-check", async ({ context }) => {
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.getByRole("tab", { name: "ノート", exact: true }).getAttribute("aria-selected"), "true");
   await page.keyboard.press("End");
-  assert.equal(await page.getByRole("tab", { name: "AI", exact: true }).getAttribute("aria-selected"), "true");
+  assert.equal(await page.getByRole("tab", { name: /^AI/ }).getAttribute("aria-selected"), "true");
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
   const unchanged = await state();
   const slidesToggle = page.locator(".pg-slide-pin");
