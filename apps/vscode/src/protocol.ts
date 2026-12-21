@@ -6,7 +6,7 @@ import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
 import type { HostDocument, ProposalPreview } from "@ptica/host-tools";
-import type { LayoutCommand } from "@ptica/llm-tools";
+import type { LayoutCommand, ReviewInput } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 
@@ -26,6 +26,8 @@ const None = Type.Undefined();
 const Done = Type.Literal(true);
 const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ args, result });
 
+/** The pending proposals, with the title the list shows for each. */
+const Proposals = Type.Array(Type.Object({ id: Type.String(), label: Type.String() }));
 /** A version of the document, in the stored form, with the images that the receiver does not have yet. */
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
 const Snapshot = Type.Object({
@@ -35,8 +37,8 @@ const Snapshot = Type.Object({
   extensions: Capabilities,
   title: Type.String(),
   dirty: Type.Boolean(),
-  /** The pending proposals, so that a view that opens again can review, accept and discard them. */
-  proposals: Type.Array(Type.Object({ id: Type.String(), label: Type.String() })),
+  /** The pending proposals, so that a view that opens again can review, accept and send them back. */
+  proposals: Proposals,
 });
 export type Snapshot = Static<typeof Snapshot>;
 const DocumentPatch = Type.Object({
@@ -46,7 +48,26 @@ const DocumentPatch = Type.Object({
   images: Images,
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
-const Decision = Type.Object({ id: Type.String(), reviewedVersion: Type.Optional(Type.Number()) });
+/**
+ * What the user applies: the proposal, the version they reviewed (the host refuses another one, D10), and their choice
+ * of alternative, of the parts to apply and of what to tell the agent.
+ */
+const Accept = Type.Object({
+  id: Type.String(),
+  reviewedVersion: Type.Optional(Type.Number()),
+  variant: Type.Optional(Type.Number()),
+  units: Type.Optional(Type.Array(Type.String())),
+  comment: Type.Optional(Type.String()),
+});
+/** The proposals the user sends back. A group of overlapping proposals goes back together. */
+const Reject = Type.Object({ ids: Type.Array(Type.String()), comment: Type.Optional(Type.String()) });
+/** How a decision ended, as the review screen reads it: a refusal the user can act on is not an error. */
+const DecisionResult = Type.Object({
+  ok: Type.Boolean(),
+  /** The accept named a proposal that a revision had already replaced (D10, notice B2). */
+  revised: Type.Optional(Type.Boolean()),
+  message: Type.Optional(Type.String()),
+});
 
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
@@ -67,8 +88,8 @@ export const hostMethods = {
   importPptx: method(None, Done),
   open: method(None, Done),
   exportPptx: method(None, Done),
-  accept: method(Decision, Done),
-  reject: method(Decision, Done),
+  accept: method(Accept, DecisionResult),
+  reject: method(Reject, DecisionResult),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };
@@ -117,9 +138,12 @@ const HostEvent = Type.Union([
     replaces: Type.Optional(Type.String()),
     label: Type.String(),
     version: Type.Number(),
-    proposal: Opaque<ProposalPreview>(),
+    /** The proposal as the review screen shows it, built by `reviewInput`, or null when the store lost it. */
+    review: Type.Union([Opaque<ReviewInput>(), Type.Null()]),
     images: Images,
   }),
+  /** The pending proposals changed: one arrived, one closed, or the agent took one back. */
+  Type.Object({ kind: Type.Literal("proposals"), proposals: Proposals }),
 ]);
 export type HostEvent = Static<typeof HostEvent>;
 const events = new Map<unknown, TSchema>(HostEvent.anyOf.map((schema) => [schema.properties.kind.const, schema]));

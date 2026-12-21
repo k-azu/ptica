@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, type Deck, type ImageAsset, OperationError, type Proposal } from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type ImageAsset, OperationError } from "@ptica/extension-office/model";
 import {
   callHostTool,
   DocumentSession,
@@ -14,7 +14,7 @@ import {
   textMeasurement,
   toolError,
 } from "@ptica/host-tools";
-import { createDeckTools } from "@ptica/llm-tools";
+import { type AcceptSelection, createDeckTools, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
@@ -23,7 +23,7 @@ import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
-import { acceptWithImages, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
+import { acceptWithImages, type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
 import {
   type HostArgs,
   type HostCall,
@@ -307,7 +307,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const model = activeModel();
     // The webview button waits for its edit queue. Commands must also flush edits made before acceptance.
     if (model.panels.size && !model.decisions.accepting) await requestView(model, "flush", undefined);
-    return dispatch(model, { method: "accept", args: { id } });
+    // A command has no review to show the reason in, so a refusal is an error here.
+    const result = (await dispatch(model, { method: "accept", args: { id } })) as HostResult<"accept">;
+    if (!result.ok) throw new Error(result.message ?? "Could not apply the proposal.");
+    return result;
   });
   register("newDocument", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -498,7 +501,7 @@ function documentHost(model: OpenDocument): HostDocument {
     releaseImage: (id) => releaseStagedImage(model, id),
     async proposed(id, replaced) {
       for (const panel of model.panels) panel.reveal(undefined, true);
-      await postProposal(model, id, model.panels, replaced);
+      await postReview(model, id, model.panels, replaced);
     },
   };
 }
@@ -524,7 +527,13 @@ function createModel(document: SlideDocument): OpenDocument {
       document.edit(deck, model.images, mergeKey);
       return true;
     },
-    { acceptAsset: (asset) => isStagedImage(model, asset), proposalId: nextProposalId },
+    {
+      acceptAsset: (asset) => isStagedImage(model, asset),
+      proposalId: nextProposalId,
+      // A proposal that the agent took back, or that closed with the one it built on, leaves the views' lists, and an
+      // open review of it asks for its state again and says why it cannot be applied (B3).
+      onProposalClosed: () => postProposals(model),
+    },
   );
   model = {
     document,
@@ -676,32 +685,56 @@ function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages =
     proposals: model.session.tools.pending().map((p) => ({ id: p.id, label: p.label })),
   };
 }
-/** 提案を画面へ送る。文書が更新されていれば載せ直して計測し、競合した提案は内容なしで送る。 */
-/** Sends a proposal to the views. replaces is the proposal it revises, which a view replaces in its review and list. */
-async function postProposal(
+/**
+ * Sends a proposal to the views as the review screen needs it: the plain data of `reviewInput`, with every result
+ * measured on the current version and the images they draw. `replaces` is the proposal it revises, which a view
+ * replaces in its review and its list. A proposal that no longer applies comes with the reason and without results.
+ */
+async function postReview(
   model: OpenDocument,
   id: string,
   panels: Iterable<vscode.WebviewPanel> = model.panels,
   replaces?: string,
 ): Promise<void> {
-  const pending = model.session.tools.pending().find((p) => p.id === id);
-  if (!pending) throw model.session.proposalError(id);
-  let proposal: Pick<Proposal, "preview" | "changes">;
-  try {
-    proposal = await model.session.prepareProposal(id, model.measure);
-  } catch {
-    proposal = { preview: null, changes: pending.proposal.changes };
-  }
+  const input = reviewInput(model.session.tools, id);
+  if (!input) throw model.session.proposalError(id);
+  const choices = await Promise.all(input.choices.map((choice) => measuredChoice(model, choice)));
+  const images: Record<string, Uint8Array> = {};
+  for (const choice of choices) Object.assign(images, imagesFor(model, choice.after));
+  const review = { ...input, choices };
   for (const panel of panels)
     void post(panel, {
       kind: "proposal",
       id,
       ...(replaces ? { replaces } : {}),
-      label: pending.label,
+      label: input.title,
       version: model.session.editor.version,
-      proposal: { preview: proposal.preview, changes: proposal.changes },
-      images: model.transfers.get(panel)!.take(proposal.preview ? imagesFor(model, proposal.preview) : {}),
+      review,
+      images: model.transfers.get(panel)!.take(images),
     });
+}
+/**
+ * One result of a review with its text measured in the view, so that the review draws the tables as the accept will
+ * write them. The accept measures the same selection again and shares this measurement.
+ */
+async function measuredChoice(model: OpenDocument, choice: ReviewChoice): Promise<ReviewChoice> {
+  try {
+    // The first alternative is the whole proposal, which needs no selection, so an accept of it shares this result.
+    const measured = await model.session.prepareProposal(
+      choice.proposalId,
+      model.measure,
+      choice.variant ? { variant: choice.variant } : undefined,
+    );
+    return measured.preview ? { ...choice, after: measured.preview, changes: measured.changes } : choice;
+  } catch {
+    // The measurement failed, such as when the view closed. The result is still shown, with its unmeasured layout.
+    return choice;
+  }
+}
+/** Tells the views which proposals wait for a decision, so that their lists and open reviews follow. */
+function postProposals(model: OpenDocument): void {
+  const proposals = model.session.tools.pending().map((p) => ({ id: p.id, label: p.label }));
+  for (const panel of model.panels) void post(panel, { kind: "proposals", proposals });
 }
 function broadcast(model: OpenDocument): void {
   for (const panel of model.panels) void post(panel, { kind: "state", state: snapshot(model, panel) });
@@ -772,7 +805,7 @@ const hostHandlers: {
 } = {
   ready: async () => true,
   showProposal: async (model, { id }, panel) => {
-    await postProposal(model, id, panel ? [panel] : model.panels);
+    await postReview(model, id, panel ? [panel] : model.panels);
     return true;
   },
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
@@ -866,34 +899,50 @@ const hostHandlers: {
     await exportFile(model, "pptx");
     return true;
   },
-  accept: (model, { id, reviewedVersion }) => decide(model, "accept", id, reviewedVersion),
-  reject: (model, { id }) => decide(model, "reject", id),
+  accept: (model, request) => decide(model, request.id, "accept", () => acceptProposal(model, request)),
+  reject: async (model, { ids, comment }) => {
+    // A group of overlapping proposals goes back together. The first refusal is the reason the review shows.
+    let result: HostResult<"reject"> = { ok: true };
+    for (const id of ids) {
+      result = await decide(model, id, "reject", () => rejectProposal(model, id, comment));
+      if (!result.ok) return result;
+    }
+    return result;
+  },
 };
-/** Accepts or discards a proposal. Overlapping requests for one proposal, such as repeated clicks, share one. */
-async function decide(model: OpenDocument, method: "accept" | "reject", id: string, reviewedVersion?: number): Promise<true> {
-  await model.decisions.run(id, method, () => decideProposal(model, method, id, reviewedVersion));
-  return true;
+/**
+ * Applies or sends back a proposal for the user. Overlapping requests for one proposal, such as repeated clicks, share
+ * one. A refusal the user can act on comes back as the result, so that the review says why and stays open.
+ */
+async function decide(model: OpenDocument, id: string, method: Decision, run: () => Promise<void>): Promise<HostResult<"accept">> {
+  try {
+    await model.decisions.run(id, method, run);
+    return { ok: true };
+  } catch (error) {
+    // A revision that arrived before the click replaced this proposal, so the review shows the revision instead (D10).
+    const revised = model.session.tools.proposalStatus(id).status === "replaced";
+    return { ok: false, ...(revised ? { revised: true } : {}), message: error instanceof Error ? error.message : String(error) };
+  }
 }
 /**
- * 利用者が画面で反映・破棄する。すでに同じ結果になっている提案は、誤りにせずそのまま終える（利用者の意図は満たされている）。
+ * 利用者が画面で反映する。すでに反映済みの提案は、誤りにせずそのまま終える（利用者の意図は満たされている）。
  * 使えない提案の理由は、AI向けの文言（read_deckで読み直す等）ではなく利用者向けの文言で返す。
  */
-async function decideProposal(model: OpenDocument, method: "accept" | "reject", id: string, reviewedVersion?: number): Promise<true> {
-  const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, method);
-  if (outcome === "done") return true;
+async function acceptProposal(model: OpenDocument, { id, reviewedVersion, variant, units, comment }: HostArgs<"accept">): Promise<void> {
+  const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, "accept");
+  if (outcome === "done") return;
   if (outcome !== "proceed") throw new Error(outcome.message);
-  if (method === "reject") {
-    model.session.tools.reject(id);
-    pruneStagedImages(model);
-    broadcast(model);
-    return true;
-  }
   if (reviewedVersion !== undefined && reviewedVersion !== model.session.editor.version)
     throw new Error("The document changed. Review the updated proposal before applying it.");
-  // Measurement adjusts layout only. Reserve the proposal before awaiting it, using the current preview for assets.
-  const proposal = model.session.proposal(id);
+  const selection: AcceptSelection | undefined =
+    variant || units || comment
+      ? { ...(variant ? { variant } : {}), ...(units ? { units } : {}), ...(comment ? { comment } : {}) }
+      : undefined;
+  // Measurement adjusts layout only. The images are those of what the user chose, which a partial accept writes.
+  const chosen = await model.session.prepareProposal(id, undefined, selection);
+  if (!chosen.preview) throw model.session.proposalError(id);
   try {
-    await acceptWithImages(model, imagesFor(model, proposal.preview!), () => model.session.accept(id, model.measure));
+    await acceptWithImages(model, imagesFor(model, chosen.preview), () => model.session.accept(id, model.measure, selection));
   } catch (error) {
     if (!(error instanceof ToolError && error.body.code === "resync-required")) throw error;
     showVersion(model, model.document.data);
@@ -901,7 +950,15 @@ async function decideProposal(model: OpenDocument, method: "accept" | "reject", 
   }
   pruneStagedImages(model);
   broadcast(model);
-  return true;
+}
+/** 利用者が画面で差し戻す。コメントはAIが次の提案で読む。すでに差し戻した提案はそのまま終える。 */
+async function rejectProposal(model: OpenDocument, id: string, comment?: string): Promise<void> {
+  const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, "reject");
+  if (outcome === "done") return;
+  if (outcome !== "proceed") throw new Error(outcome.message);
+  model.session.tools.reject(id, comment === undefined ? {} : { comment });
+  pruneStagedImages(model);
+  broadcast(model);
 }
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
   if (model.panels.size) await requestView(model, "flush", undefined);

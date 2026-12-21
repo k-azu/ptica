@@ -1,9 +1,7 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
-import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
-import type { Deck, Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
-import type { ProposalPreview } from "@ptica/host-tools";
-import { renderSlide, type SlideView } from "@ptica/renderer";
+import { type ReviewHandlers, type ReviewInput, type ReviewResult, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
@@ -30,16 +28,6 @@ import {
   viewReceives,
 } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
-import {
-  CHANGED_CLASS,
-  ReviewFocus,
-  type ReviewFocusState,
-  type ReviewFocusView,
-  type ReviewSide,
-  SIDE_LABELS,
-  type Size,
-  scaleSlide,
-} from "./review-focus.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
@@ -87,33 +75,20 @@ const lock: { renaming: boolean; localAccept: string | null; hostAccept: string 
 };
 /** The proposal being accepted, by this view or another way. */
 const accepting = () => lock.localAccept ?? lock.hostAccept;
-/** The width in CSS pixels at which the canvas and the review show a slide at 100%. */
+/** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
+/**
+ * What the view reviews. The review screen belongs to the editor UI, which both reference apps share; the proposals
+ * live in the extension host, which sends each one as the plain data of `reviewInput`.
+ */
 const review: {
   /** The proposal in review, or the one that waits for the document to catch up before the review shows it. */
   id: string | undefined;
-  /** The open review, which keeps its state across redraws of the same proposal and releases what it drew. */
-  open: ReviewView | undefined;
-  /** Whether the review outlines the changed elements. The choice lasts while the view is open. */
-  outlines: boolean;
-  /** The slides that the review drew, by their elements. Closing the review or drawing it again releases them. */
-  slides: Map<HTMLElement, SlideView>;
-} = { id: undefined, open: undefined, outlines: true, slides: new Map() };
-/** Release the slide with this element that the review drew, or every one of them. */
-function releaseReviewSlides(element?: HTMLElement): void {
-  for (const key of element ? [element] : [...review.slides.keys()]) {
-    review.slides.get(key)?.dispose();
-    review.slides.delete(key);
-  }
-}
-interface ReviewView {
-  updateButtons(): void;
-  /** The scroll position of the list, and the slide shown large, if any. */
-  keep(): { listScroll: number; focus: ReviewFocusState | undefined };
-  /** Handles a key of the review. Returns whether the key was used. */
-  keydown(event: KeyboardEvent): boolean;
-  dispose(): void;
-}
+  /** Whether the review says that the proposal cannot be applied. Such a review stays until the person closes it. */
+  blocked: boolean;
+} = { id: undefined, blocked: false };
+/** The proposal the editor shows the review of, if any. */
+const reviewing = (): string | undefined => standardUi?.reviewId;
 /** The proposals that wait for the person to accept or discard them. */
 const inbox: {
   proposals: { id: string; label: string }[];
@@ -186,14 +161,14 @@ root.addEventListener("keydown", (event) => {
     event.stopPropagation();
   }
 });
-// The review replaces the editor in the view, so its keys work wherever the focus is. VS Code does not receive them.
+/**
+ * While a proposal is being applied, and while one is reviewed, the editing keys of VS Code must not reach it: the
+ * review suspends editing so that the proposal the person is looking at keeps applying (U3), and an undo during an
+ * accept would race with it. Other undos still reach the extension, and the review then says it cannot be applied.
+ */
 document.addEventListener("keydown", (event) => {
-  if (accepting() && (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)))) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (!review.open || event.defaultPrevented || !review.open.keydown(event)) return;
+  const editing = (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key);
+  if (!(accepting() ? event.key === "Escape" || editing : reviewing() !== undefined && editing)) return;
   event.preventDefault();
   event.stopPropagation();
 });
@@ -338,19 +313,61 @@ function install(state: Snapshot): void {
     standardUi.aside.append(card);
   }
   renderProposalList();
-  // 確認中の提案は最新の文書へ載せ直して表示し直す。反映・破棄済みなら確認画面を閉じる。
+  // 確認中の提案は最新の文書の上で出し直す。反映・破棄済みなら確認画面を閉じるが、
+  // すでに理由を示している確認画面は、利用者が閉じるまで残す（U6、B3）。
   if (review.id && inbox.proposals.some((p) => p.id === review.id)) requestReview(review.id);
-  else if (review.id) closeReview();
+  else if (review.id && !review.blocked) closeReview();
   clearError();
 }
-function closeReview(): void {
-  review.open?.dispose();
-  review.open = undefined;
-  releaseReviewSlides();
-  document.getElementById("proposal")?.remove();
-  review.id = undefined;
-  root.hidden = false;
+/**
+ * Shows a proposal in the editor's review screen. A revision of the proposal under review swaps in place, keeping the
+ * comment, the checks and the scroll position (R12); any other proposal starts a new review.
+ */
+function showReview(id: string, input: ReviewInput): void {
+  // The review screen belongs to the standard editor. The canvas layout is a bare canvas for a host that builds the
+  // rest of its UI itself, so a proposal waits there until the host decides, such as with the ptica.acceptProposal
+  // command.
+  if (!standardUi) return;
+  review.id = id;
+  review.blocked = input.blocked !== undefined;
+  inbox.unseen.delete(id);
+  const open = standardUi.reviewId;
+  if (open !== undefined && (open === id || input.revisions.some((revision) => revision.id === open))) standardUi.updateReview(input);
+  else standardUi.openReview(input, reviewHandlers, { resolveAssetUrl: assetUrl });
+  renderProposalList();
 }
+function closeReview(): void {
+  review.id = undefined;
+  review.blocked = false;
+  standardUi?.closeReview();
+  renderProposalList();
+}
+/** The decisions of the review. A refusal that the person can act on stays in the review instead of the error box. */
+const reviewHandlers: ReviewHandlers = {
+  accept: async (request) => {
+    const result = await decide({
+      method: "accept",
+      args: {
+        id: request.id,
+        reviewedVersion: request.version,
+        ...(request.variant === undefined ? {} : { variant: request.variant }),
+        ...(request.units ? { units: request.units } : {}),
+        ...(request.comment ? { comment: request.comment } : {}),
+      },
+    });
+    if (result.ok) reviewDecided([request.id]);
+    return result;
+  },
+  reject: async (request) => {
+    const result = await decide({
+      method: "reject",
+      args: { ids: [...request.ids], ...(request.comment ? { comment: request.comment } : {}) },
+    });
+    if (result.ok) reviewDecided(request.ids);
+    return result;
+  },
+  later: () => closeReview(),
+};
 function requestReview(id: string): void {
   inbox.requested.add(id);
   inbox.unseen.delete(id);
@@ -362,23 +379,40 @@ function requestReview(id: string): void {
 function updateAcceptance(): void {
   const id = accepting();
   root.inert = lock.renaming || id !== null;
-  review.open?.updateButtons();
 }
-function decide(method: "accept" | "reject", id: string, reviewedVersion?: number): void {
-  if (accepting() || inbox.rejecting.has(id)) return;
-  if (method === "accept") lock.localAccept = id;
-  else inbox.rejecting.add(id);
+/** A decision of the user on its way to the extension host, with the arguments of its request. */
+type DecisionCall = { method: "accept"; args: HostArgs<"accept"> } | { method: "reject"; args: HostArgs<"reject"> };
+/**
+ * Sends a decision to the extension host, which applies it, and marks the proposals while it runs so that the list and
+ * the review show it. A decision that ends the review closes it and opens the next proposal that waits (L10).
+ */
+async function decide(request: DecisionCall): Promise<ReviewResult> {
+  const ids = request.method === "accept" ? [request.args.id] : request.args.ids;
+  if (accepting() || ids.some((id) => inbox.rejecting.has(id)))
+    return { ok: false, message: "ほかの提案を処理しています。終わってからもう一度お試しください。" };
+  if (request.method === "accept") lock.localAccept = request.args.id;
+  else for (const id of ids) inbox.rejecting.add(id);
   updateAcceptance();
   renderProposalList();
-  void sync.chain
-    .then(() => call(method, { id, ...(reviewedVersion === undefined ? {} : { reviewedVersion }) }))
-    .then(clearError, showError)
-    .finally(() => {
-      if (method === "accept") lock.localAccept = null;
-      else inbox.rejecting.delete(id);
-      updateAcceptance();
-      renderProposalList();
-    });
+  try {
+    await sync.chain;
+    const result = request.method === "accept" ? await call("accept", request.args) : await call("reject", request.args);
+    if (result.ok) clearError();
+    return result;
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  } finally {
+    if (request.method === "accept") lock.localAccept = null;
+    else for (const id of ids) inbox.rejecting.delete(id);
+    updateAcceptance();
+    renderProposalList();
+  }
+}
+/** Closes the review once its proposals are decided, and opens the next proposal that waits for a decision (L10). */
+function reviewDecided(ids: readonly string[]): void {
+  closeReview();
+  const next = inbox.proposals.find((proposal) => !ids.includes(proposal.id));
+  if (next) requestReview(next.id);
 }
 /** AIタブに未承認の提案を並べ、確認画面を閉じた後も反映・破棄できるようにする。 */
 function renderProposalList(): void {
@@ -411,9 +445,13 @@ function renderProposalList(): void {
     show.onclick = () => requestReview(proposal.id);
     const reject = document.createElement("button");
     reject.disabled = inbox.rejecting.has(proposal.id);
-    reject.textContent = reject.disabled ? "破棄中…" : "破棄";
+    reject.textContent = reject.disabled ? "差し戻し中…" : "差し戻す";
     reject.dataset.proposal = proposal.id;
-    reject.onclick = () => decide("reject", proposal.id);
+    reject.onclick = () => {
+      void decide({ method: "reject", args: { ids: [proposal.id] } }).then((result) => {
+        if (!result.ok) showError(new Error(result.message));
+      });
+    };
     item.append(label, show, reject);
     list.append(item);
   }
@@ -517,7 +555,8 @@ function installPatch(patch: DocumentPatch): void {
     !ui ||
     ui.state.busy ||
     sync.queued ||
-    root.hidden ||
+    // The open review compares the proposal with the whole document, which it takes again with the new version.
+    review.id !== undefined ||
     Object.keys(patch.images).length ||
     sync.localChanges ||
     sync.version !== patch.baseVersion
@@ -616,7 +655,7 @@ window.addEventListener("message", (event) => {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。
-    if (!root.hidden && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
+    if (!reviewing() && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);
@@ -652,12 +691,13 @@ window.addEventListener("message", (event) => {
         revises,
         asked,
         reviewing: review.id,
-        reviewOpen: review.open !== undefined,
+        reviewOpen: reviewing() !== undefined,
         accepting: accepting() !== null,
         canShow: (trigger) => canvas.canShowProposal({ trigger }),
       })
     ) {
-      if (!review.open && review.id !== undefined && (review.id === message.id || review.id === revises)) review.id = undefined;
+      if (reviewing() === undefined && review.id !== undefined && (review.id === message.id || review.id === revises))
+        review.id = undefined;
       // A new proposal from the agent does not take over the view while the person works. It waits in the list.
       if (!inbox.proposals.some((p) => p.id === message.id))
         inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
@@ -671,245 +711,19 @@ window.addEventListener("message", (event) => {
       return;
     }
     if (!inbox.proposals.some((p) => p.id === message.id)) inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
+    if (message.review) showReview(message.id, message.review);
+    else renderProposalList();
+  } else if (message.kind === "proposals") {
+    inbox.proposals = message.proposals;
     renderProposalList();
-    showReview(message.id, message.label, message.proposal);
+    // The open review follows every change of the proposals: a revision of another one, a withdrawal, or how many
+    // wait for it (L10). A decision of this view closes the review itself, so it does not ask again here.
+    const open = reviewing();
+    if (accepting() || inbox.rejecting.size) return;
+    if (open !== undefined) requestReview(open);
+    else if (review.id !== undefined && !inbox.proposals.some((p) => p.id === review.id)) review.id = undefined;
   }
 });
-/** Shows or hides the outlines around the changed elements in the review. */
-function setOutlines(shown: boolean): void {
-  review.outlines = shown;
-  const panel = document.getElementById("proposal");
-  if (!panel) return;
-  panel.dataset.outlines = shown ? "shown" : "hidden";
-  panel.querySelector(".pg-review-outlines")?.setAttribute("aria-pressed", String(shown));
-}
-/**
- * Shows each slide that a proposal changes, added and removed ones included, before and after the change, with
- * outlines around the changed elements. Selecting a slide shows it large in the focus view.
- */
-function showReview(id: string, label: string, proposal: ProposalPreview): void {
-  if (!ui) return;
-  const previous = document.getElementById("proposal");
-  // Drawing the same proposal again after a document update keeps the scroll position and the slide shown large.
-  const kept = previous?.dataset.id === id ? review.open?.keep() : undefined;
-  const hadFocus = !!previous?.contains(document.activeElement);
-  review.open?.dispose();
-  review.open = undefined;
-  releaseReviewSlides();
-  previous?.remove();
-  review.id = id;
-  inbox.unseen.delete(id);
-  const panel = document.createElement("section");
-  panel.id = "proposal";
-  panel.dataset.id = id;
-  panel.dataset.outlines = review.outlines ? "shown" : "hidden";
-  panel.className = "pg-review";
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "AIの提案を確認");
-  panel.setAttribute("aria-modal", "true");
-  document.body.append(panel);
-  const heading = document.createElement("h2");
-  heading.textContent = label;
-  const reviewHeader = document.createElement("header");
-  reviewHeader.className = "pg-review-header";
-  reviewHeader.append(heading);
-  panel.append(reviewHeader);
-  // The canvas and the proposals hold the stored form, with the Office types and the drawing types of the core.
-  const before = ui.editor.deck as StoredDeck,
-    after = proposal.preview as StoredDeck | null;
-  const beforeIds = new Set(before.slides.map((s) => s.id)),
-    afterIds = new Set(after?.slides.map((s) => s.id) ?? []);
-  const changed = new Set(proposal.changes.slides);
-  for (const s of before.slides) if (!afterIds.has(s.id)) changed.add(s.id);
-  for (const s of after?.slides ?? []) if (!beforeIds.has(s.id)) changed.add(s.id);
-  let targets = [...(after?.slides ?? []).map((s) => s.id), ...before.slides.filter((s) => !afterIds.has(s.id)).map((s) => s.id)].filter(
-    (s) => changed.has(s),
-  );
-  if (!targets.length && after && proposal.changes.scope !== "slides") targets = after.slides.map((s) => s.id);
-  const added = targets.filter((s) => !beforeIds.has(s)).length,
-    removed = targets.filter((s) => !afterIds.has(s)).length;
-  const detail = document.createElement("p");
-  detail.textContent = after
-    ? proposal.changes.scope === "order"
-      ? "スライドの順序が変わります。"
-      : `${targets.length}枚のスライドに変更があります${added || removed ? `（追加${added}枚・削除${removed}枚）` : ""}。枠で囲んだ要素が変わります。`
-    : "文書の更新と競合しています。AIに読み直しを依頼するか、提案を破棄してください。";
-  reviewHeader.append(detail);
-  const outlines = document.createElement("button");
-  outlines.className = "pg-review-outlines";
-  outlines.textContent = "変更箇所の枠";
-  outlines.title = "変更箇所の枠の表示を切り替え (H)";
-  outlines.setAttribute("aria-pressed", String(review.outlines));
-  outlines.onclick = () => setOutlines(!review.outlines);
-  reviewHeader.append(outlines);
-  const action = (run: () => void) => {
-    const button = document.createElement("button");
-    button.onclick = run;
-    reviewHeader.append(button);
-    return button;
-  };
-  const reviewedVersion = sync.version;
-  const accept = action(() => decide("accept", id, reviewedVersion));
-  accept.className = "pg-primary";
-  accept.dataset.proposal = id;
-  const reject = action(() => decide("reject", id));
-  reject.dataset.proposal = id;
-  const later = action(closeReview);
-  later.textContent = "あとで確認";
-  function updateButtons(): void {
-    const busy = accepting() !== null || inbox.rejecting.has(id);
-    panel.setAttribute("aria-busy", String(busy));
-    accept.textContent = accepting() === id ? "反映中…" : "提案を反映";
-    reject.textContent = inbox.rejecting.has(id) ? "破棄中…" : "提案を破棄";
-    accept.disabled = busy || !after;
-    reject.disabled = busy;
-    later.disabled = busy;
-  }
-  updateButtons();
-  const sides: ReviewSide[] = after ? ["before", "after"] : ["before"];
-  // Each deck is resolved once for all of its slides.
-  const views = new Map<StoredDeck, Deck>();
-  const drawn = (deck: StoredDeck) => {
-    const view = views.get(deck) ?? sdk.drawingDocument(deck);
-    views.set(deck, view);
-    return view;
-  };
-  /** Draws a side of a slide at 100% with outlines around the changed elements, or says why the side has no slide. */
-  const draw = (slideId: string, side: ReviewSide): ReviewFocusView => {
-    const deck = side === "before" ? before : after!;
-    const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
-    if (!deck.slides.some((s) => s.id === slideId)) return { content: side === "before" ? "（新しいスライド）" : "（削除されます）", size };
-    const view = drawn(deck);
-    const rendered = renderSlide(
-      view,
-      view.slides.find((s) => s.id === slideId)!,
-      sdk.renderOptions({ document, width: SLIDE_WIDTH, resolveAssetUrl: assetUrl }),
-    );
-    review.slides.set(rendered.element, rendered);
-    for (const elementId of proposal.changes.elements)
-      for (const node of rendered.element.querySelectorAll(`[data-element-id="${CSS.escape(elementId)}"]`))
-        node.classList.add(CHANGED_CLASS);
-    return { content: rendered.element, size };
-  };
-  const slides = targets.map((slideId) => {
-    const index = (after?.slides ?? before.slides).findIndex((s) => s.id === slideId);
-    const caption = !beforeIds.has(slideId)
-      ? `スライド ${index + 1}（追加）`
-      : !afterIds.has(slideId)
-        ? `スライド ${before.slides.findIndex((s) => s.id === slideId) + 1}（削除）`
-        : `スライド ${index + 1}`;
-    return { id: slideId, caption };
-  });
-  const frames: { frame: HTMLElement; slide: HTMLElement | null; size: Size }[] = [];
-  // The two sides share the width of the view, and each stays within its height.
-  const layoutList = () => {
-    const { clientWidth, clientHeight } = document.documentElement;
-    const width = Math.max(200, Math.min((clientWidth - 112) / 2, ((clientHeight - 160) * before.slideSize.cx) / before.slideSize.cy));
-    for (const { frame, slide, size } of frames) scaleSlide(frame, slide, size, width / SLIDE_WIDTH);
-  };
-  let focus: ReviewFocus | undefined;
-  let listScroll = 0;
-  const openFocus = (state: ReviewFocusState) => {
-    focus?.dispose();
-    panel.dataset.mode = "focus";
-    focus = new ReviewFocus(
-      panel,
-      {
-        slides,
-        sides: sides.map((side) => ({ key: side, label: SIDE_LABELS[side] })),
-        render: (slideId, side) => draw(slideId, side === "before" ? "before" : "after"),
-        release: releaseReviewSlides,
-        close: closeFocus,
-      },
-      state,
-    );
-  };
-  const closeFocus = () => {
-    if (!focus) return;
-    const { slideId, side } = focus.state;
-    focus.dispose();
-    focus = undefined;
-    delete panel.dataset.mode;
-    if (document.scrollingElement) document.scrollingElement.scrollTop = listScroll;
-    // Return the keyboard to the slide that was shown large.
-    panel.querySelector<HTMLElement>(`[data-review-slide="${CSS.escape(slideId)}"][data-review-side="${side}"]`)?.focus();
-  };
-  for (const slide of slides) {
-    const row = document.createElement("div");
-    row.className = "pg-review-row";
-    const caption = document.createElement("h3");
-    caption.textContent = slide.caption;
-    const pair = document.createElement("div");
-    pair.className = "pg-review-pair";
-    for (const side of sides) {
-      const figure = document.createElement("figure");
-      const figcaption = document.createElement("figcaption");
-      figcaption.textContent = SIDE_LABELS[side];
-      const view = draw(slide.id, side);
-      const frame = document.createElement("div");
-      frame.dataset.reviewSlide = slide.id;
-      frame.dataset.reviewSide = side;
-      frame.tabIndex = 0;
-      frame.setAttribute("role", "button");
-      frame.setAttribute("aria-label", `${slide.caption}の${SIDE_LABELS[side]}を拡大表示`);
-      frame.title = "クリックで拡大表示";
-      let rendered: HTMLElement | null = null;
-      if (typeof view.content === "string") {
-        frame.className = "pg-review-empty";
-        frame.textContent = view.content;
-      } else {
-        frame.className = "pg-review-slide";
-        rendered = view.content;
-        frame.append(rendered);
-      }
-      frames.push({ frame, slide: rendered, size: view.size });
-      // A side without the slide opens the other side, which has it.
-      const shown: ReviewSide = rendered || sides.length < 2 ? side : side === "before" ? "after" : "before";
-      const open = () => {
-        listScroll = document.scrollingElement?.scrollTop ?? 0;
-        openFocus({ slideId: slide.id, side: shown, zoom: "fit", scrollLeft: 0, scrollTop: 0 });
-        focus?.focus();
-      };
-      frame.onclick = open;
-      frame.onkeydown = (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        open();
-      };
-      figure.append(figcaption, frame);
-      pair.append(figure);
-    }
-    row.append(caption, pair);
-    panel.append(row);
-  }
-  window.addEventListener("resize", layoutList);
-  review.open = {
-    updateButtons,
-    keep: () => ({ listScroll: focus ? listScroll : (document.scrollingElement?.scrollTop ?? 0), focus: focus?.state }),
-    keydown: (event) => {
-      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-      if ((event.key === "h" || event.key === "H") && !(event.target as Element | null)?.closest?.("input, textarea, select")) {
-        setOutlines(!review.outlines);
-        return true;
-      }
-      return focus?.keydown(event) ?? false;
-    },
-    dispose: () => {
-      window.removeEventListener("resize", layoutList);
-      focus?.dispose();
-      focus = undefined;
-    },
-  };
-  root.hidden = true;
-  layoutList();
-  const keptFocus = kept?.focus;
-  if (keptFocus && slides.some((s) => s.id === keptFocus.slideId)) {
-    listScroll = kept.listScroll;
-    openFocus(keptFocus);
-    if (hadFocus) focus?.focus();
-  } else if (kept && document.scrollingElement) document.scrollingElement.scrollTop = kept.listScroll;
-  else reviewHeader.querySelector<HTMLButtonElement>("button[data-proposal]:not(:disabled)")?.focus();
-}
 void call("state")
   .then(async (state) => {
     install(state);
