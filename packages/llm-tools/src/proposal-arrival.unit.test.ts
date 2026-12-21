@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { proposalDisplay } from "./index.ts";
+import { proposalArrival, proposalDisplay } from "./index.ts";
 
 it("shows a proposal from an agent only while the person is idle, and one the person asked for on request", () => {
   expect(proposalDisplay({})).toBe("automatic");
@@ -17,4 +17,14 @@ it("keeps the shown proposal up to date during an accept and lets every other pr
   expect(proposalDisplay({ relation: "shown", accepting: true })).toBe("replace");
   for (const relation of ["revision", "other"] as const)
     for (const asked of [false, true]) expect(proposalDisplay({ relation, asked, accepting: true })).toBe("wait");
+});
+
+it("opens the review of a proposal at once, and lets another one wait while a review is open", () => {
+  expect(proposalArrival({})).toBe("open");
+  expect(proposalArrival({ reviewing: "p1" })).toBe("queue");
+  expect(proposalArrival({ reviewing: "p1", revises: true })).toBe("swap");
+  // A decision in flight, or an editor that cannot take the view, keeps every proposal in the list.
+  expect(proposalArrival({ accepting: true })).toBe("queue");
+  expect(proposalArrival({ reviewing: "p1", revises: true, accepting: true })).toBe("swap");
+  expect(proposalArrival({ canShow: false })).toBe("queue");
 });

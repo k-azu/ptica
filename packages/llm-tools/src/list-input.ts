@@ -79,6 +79,24 @@ export interface ProposalListInput {
   history: readonly ProposalDecision[];
 }
 
+/** The proposal whose review one item opens: a chain opens at its last step, which carries the whole result. */
+export function itemProposal(item: ProposalListItem): string {
+  if (item.kind === "chain") return item.steps.at(-1)!.id;
+  if (item.kind === "overlap") return item.members[0]!.id;
+  return item.proposal.id;
+}
+
+/**
+ * The proposal whose review opens once the one in hand ends with a decision: the first item waiting, leaving out the
+ * proposals that decision closed (L10). Undefined when nothing waits.
+ */
+export function nextProposal(list: ProposalListInput, decided: readonly string[] = []): string | undefined {
+  const members = (item: ProposalListItem) =>
+    item.kind === "chain" ? item.steps : item.kind === "overlap" ? item.members : [item.proposal];
+  const next = list.items.find((item) => !members(item).some((entry) => decided.includes(entry.id)));
+  return next && itemProposal(next);
+}
+
 /** The places a proposal changes, slides first in the order of the result. */
 function scopesOf(tools: DeckTools, id: string): ProposalScope[] {
   let units: readonly ProposalUnit[];

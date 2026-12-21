@@ -4,6 +4,8 @@ export { FitText, fitText, type IssueWithEdits, withEditSuggestions } from "./fi
 export { type Content, expandLayout, type LayoutCommand, type LayoutNode, SVG_ELEMENTS, type SvgPreparer } from "./layout.ts";
 // What a host gives the proposal list of the editor's AI tab.
 export {
+  itemProposal,
+  nextProposal,
   type ProposalCardResult,
   type ProposalDecision,
   type ProposalEntry,
@@ -19,6 +21,7 @@ export {
   type ProposalSessionEvent,
   type ProposalSessionOptions,
   type ProposalView,
+  proposalArrival,
   proposalDisplay,
 } from "./proposal-session.ts";
 export {

@@ -54,6 +54,31 @@ export function proposalDisplay(arrival: {
   return asked ? "explicit" : "automatic";
 }
 
+/**
+ * What an editor with a review screen does with a proposal that arrives, so that both reference apps follow one rule:
+ *
+ * - "swap": it is the proposal under review, on a newer version or revised. It takes that one's place, keeping the
+ *   comment, the checks and the scroll position (R12).
+ * - "open": its review opens at once. The person asked the agent for it, so it may interrupt editing (L9).
+ * - "queue": it waits in the list. Another review is open, a decision is being applied, or the editor cannot take the
+ *   view now. A review that is open says how many wait, and the next one opens when it ends with a decision (L10).
+ */
+export function proposalArrival(arrival: {
+  /** The proposal under review, when a review is open. */
+  reviewing?: string | undefined;
+  /** Whether the proposal that arrived is the one under review or a revision of it. */
+  revises?: boolean;
+  /** A decision is being applied, so nothing may take the view until it ends. */
+  accepting?: boolean;
+  /** Whether the editor can take over the view now, as `SlideCanvas.canShowProposal` with an explicit trigger tells. */
+  canShow?: boolean;
+}): "swap" | "open" | "queue" {
+  const { reviewing, revises = false, accepting = false, canShow = true } = arrival;
+  if (reviewing !== undefined && revises) return "swap";
+  if (accepting || reviewing !== undefined || !canShow) return "queue";
+  return "open";
+}
+
 /** A proposal that arrived and whether the view showed it, or a proposal that left the pending ones and why. */
 export type ProposalSessionEvent =
   | { kind: "proposal"; id: string; label: string; shown: boolean }
