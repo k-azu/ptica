@@ -7,6 +7,7 @@ import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { reviewPane } from "./review.ts";
 import { editorFrame, findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
@@ -60,8 +61,20 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         0,
         "検証・拡張用の挿入ボタンを表示しない",
       );
+    /**
+     * Apply a pending proposal. The standard layout reviews it in the editor, while the canvas layout has no review
+     * screen of its own, so there the host applies the proposal itself (stage 2b).
+     */
+    const apply = async (proposalId: string) => {
+      if (layout === "canvas") {
+        await vscode.commands.executeCommand("ptica.acceptProposal", proposalId);
+        return;
+      }
+      await frame.getByRole("button", { name: "すべて反映", exact: true }).click();
+      await reviewPane(frame).waitFor({ state: "hidden" });
+    };
     const kpi = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
-    await call("propose_edits", {
+    const kpiProposal = (await call("propose_edits", {
       baseVersion: (await read()).version,
       label: "検証用KPIを提案から追加",
       edits: [
@@ -71,16 +84,19 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
           content: { type: "custom", extension: "example:kpi", id: "kpi-test", x: 80, y: 80, width: 260, input: kpi },
         },
       ],
-    });
+    })) as { proposalId: string };
     assert.equal(await card(), undefined);
-    // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
-    const accept = frame.getByRole("button", { name: "提案を反映", exact: true });
-    await accept.dblclick();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
-    // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
-    for (let i = 0; i < 20; i++) {
-      assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
-      await sleep(50);
+    if (layout === "canvas") await apply(kpiProposal.proposalId);
+    else {
+      // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
+      const accept = frame.getByRole("button", { name: "すべて反映", exact: true });
+      await accept.dblclick();
+      await reviewPane(frame).waitFor({ state: "hidden" });
+      // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
+      for (let i = 0; i < 20; i++) {
+        assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
+        await sleep(50);
+      }
     }
     await until(card, "The accepted proposal adds the KPI card");
     const initial = (await card())!;
@@ -132,18 +148,17 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       width: 480,
       input: { spec: sampleVegaLiteSpec },
     };
-    await call("propose_edits", {
+    const vegaProposal = (await call("propose_edits", {
       baseVersion: (await read()).version,
       label: "LLMからグラフを追加",
       edits: [{ type: "addContent", slideId: "slide-1", content: vega }],
-    });
-    await frame.locator('#proposal [data-vega-ready="true"]').waitFor();
+    })) as { proposalId: string };
+    if (layout === "standard") await frame.locator('.pg-review-pane [data-vega-ready="true"]').waitFor();
     assert.equal(
       (await read()).slide.elements.some((element) => element.id === "vega-test"),
       false,
     );
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await apply(vegaProposal.proposalId);
     const graph = async () =>
       (await read()).slide.elements.find(
         (element): element is CustomElement => element.type === "custom" && element.extension === "ptica:vega-lite",
@@ -217,16 +232,15 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         },
       ],
     };
-    await call("propose_extension", {
+    const warningProposal = (await call("propose_extension", {
       baseVersion: (await read()).version,
       command: "vegaLite.update",
       label: "並び順に警告があるlayerを反映",
       arguments: { elementId: firstGraph.id, spec: warningSpec },
-    });
-    await frame.locator('#proposal [data-vega-ready="true"]').last().waitFor();
+    })) as { proposalId: string };
+    if (layout === "standard") await frame.locator('.pg-review-pane [data-vega-ready="true"]').last().waitFor();
     assert.deepEqual(await graph(), changedGraph, "警告のある提案もプレビューだけでは正本を変えない");
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await apply(warningProposal.proposalId);
     const warningGraph = (await graph())!;
     assert.deepEqual(warningGraph.data, { spec: warningSpec });
     await vscode.commands.executeCommand("undo");

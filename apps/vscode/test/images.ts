@@ -7,6 +7,7 @@ import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { reviewPane } from "./review.ts";
 import { parseDeck, testApi } from "./scenario-document.ts";
 import { editorFrame, until } from "./wait.ts";
 
@@ -84,14 +85,16 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   );
   await call("open_document");
   const frame = await editorFrame(browser, "MCP画像");
-  await frame.locator("#proposal img").first().waitFor({ state: "visible" });
+  // The images of a proposal arrive with it, and the review draws them from the bytes it received.
+  await frame.locator(".pg-review-pane img").first().waitFor({ state: "visible" });
   assert.ok(
     await frame
-      .locator("#proposal img")
+      .locator(".pg-review-pane img")
       .first()
       .evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0),
   );
-  await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
+  await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await reviewPane(frame).waitFor({ state: "hidden" });
   assert.deepEqual((await read()).slide, initial.slide);
   assert.deepEqual(await files(), originalFiles);
 
@@ -202,7 +205,8 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   const cropped = (await read(standalone.proposalId)).slide.elements.find((el) => el.id === "cropped-svg");
   assert.ok(cropped?.type === "image" && cropped.vectorAssetId);
   assert.equal(cropped.crop.right, 50000);
-  await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
+  await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await reviewPane(frame).waitFor({ state: "hidden" });
   const svgProposal = (await call("propose_edits", { baseVersion: version, label: "SVGの挿入", edits: [inline, file] })) as {
     proposalId: string;
   };

@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { Frame } from "playwright";
-import type { ScenarioDocument } from "./scenario-document.ts";
+import { createFrame, createParagraph, createSlide, createTextBody, createTextBox, createTextRun } from "@ptica/extension-office/model";
+import type { Browser, Frame } from "playwright";
+import * as vscode from "vscode";
+import { bridgeRequest } from "../src/bridge.ts";
+import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { editorFrame, until } from "./wait.ts";
+
+/** The review pane of the editor in the view. The editor keeps it hidden while no proposal is reviewed. */
+export const reviewPane = (frame: Frame) => frame.locator(".pg-review-pane");
+
+/** Whether the view has no review open and the editor takes input again. Pass it to waitForFunction. */
+export const reviewClosed = (): boolean =>
+  document.querySelector<HTMLElement>(".pg-review-pane")?.hidden !== false && !document.getElementById("app")!.inert;
 
 /** The zoom of the focus view, which scales the slide and the rings around changed elements. */
 async function focusZoom(frame: Frame): Promise<number> {
@@ -12,10 +23,13 @@ async function focusZoom(frame: Frame): Promise<number> {
   );
 }
 
-/** The ring around the first changed element of the visible side, as its style and its spread in CSS pixels. */
+/** The elements a proposal changed or added, which the one-slide view rings. */
+const MARKED = ".pg-review-layer[data-active] :is(.pg-review-changed, .pg-review-added)";
+
+/** The ring around the first marked element of the visible side, as its style and its spread in CSS pixels. */
 async function ring(frame: Frame): Promise<{ shown: boolean; spread: number }> {
   return frame
-    .locator(".pg-review-layer[data-active] .pg-review-changed")
+    .locator(MARKED)
     .first()
     .evaluate((node) => {
       const shadow = getComputedStyle(node).boxShadow;
@@ -28,7 +42,7 @@ function inView(frame: Frame, changes = false): Promise<boolean> {
   return frame.evaluate((changes) => {
     const view = document.querySelector(".pg-review-viewport")!.getBoundingClientRect();
     const targets = changes
-      ? [...document.querySelectorAll(".pg-review-layer[data-active] .pg-review-changed")]
+      ? [...document.querySelectorAll(".pg-review-layer[data-active] :is(.pg-review-changed, .pg-review-added)")]
       : [document.querySelector(".pg-review-page")!];
     return targets.every((target) => {
       const rect = target.getBoundingClientRect();
@@ -47,27 +61,28 @@ function inView(frame: Frame, changes = false): Promise<boolean> {
 export async function checkReviewFocus(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const page = frame.page(),
     keyboard = page.keyboard;
-  const after = frame.locator('.pg-review-slide[data-review-side="after"]').first();
-  const width = () => after.evaluate((node) => node.getBoundingClientRect().width);
+  // The 変更後 of the first card, which the list draws next to the 変更前 of the same slide.
+  const after = frame.locator(".pg-review-card").first().locator(".pg-review-open").nth(1);
+  const width = () => after.locator(".pg-review-slide").evaluate((node) => node.getBoundingClientRect().width);
+  /** Whether the 変更後 slide of the first card has grown well past the width it had, or has that width again. */
+  const drawnWidth = ({ listWidth, grown }: { listWidth: number; grown: boolean }) => {
+    const card = document.querySelector(".pg-review-card")!;
+    const slide = card.querySelectorAll(".pg-review-open")[1]!.querySelector(".pg-review-slide")!;
+    const width = slide.getBoundingClientRect().width;
+    return grown ? width > listWidth + 100 : Math.abs(width - listWidth) < 1;
+  };
   // The list scales its slides to the size of the view.
   const size = page.viewportSize()!;
   const listWidth = await width();
   await page.setViewportSize({ width: size.width + 600, height: size.height + 300 });
-  await frame.waitForFunction(
-    (listWidth) => document.querySelector('.pg-review-slide[data-review-side="after"]')!.getBoundingClientRect().width > listWidth + 100,
-    listWidth,
-  );
+  await frame.waitForFunction(drawnWidth, { listWidth, grown: true });
   await page.setViewportSize(size);
-  await frame.waitForFunction(
-    (listWidth) =>
-      Math.abs(document.querySelector('.pg-review-slide[data-review-side="after"]')!.getBoundingClientRect().width - listWidth) < 1,
-    listWidth,
-  );
+  await frame.waitForFunction(drawnWidth, { listWidth, grown: false });
 
   await after.click();
   const view = frame.locator(".pg-review-viewport");
   await view.waitFor({ state: "visible" });
-  assert.equal(await frame.locator(".pg-review-row").first().isVisible(), false, "The focus view replaces the list");
+  assert.equal(await frame.locator(".pg-review-card").first().isVisible(), false, "The focus view replaces the list");
   const menu = frame.getByRole("combobox", { name: "表示倍率", exact: true });
   assert.equal(await menu.inputValue(), "fit");
   assert.ok(await inView(frame), "A fitted slide lies whole in the view");
@@ -83,11 +98,11 @@ export async function checkReviewFocus(frame: Frame, doc: ScenarioDocument): Pro
 
   await keyboard.press("h");
   assert.equal((await ring(frame)).shown, false, "H hides the rings");
-  const toggle = frame.getByRole("button", { name: "変更箇所の枠", exact: true });
-  assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+  const toggle = frame.getByRole("switch", { name: "変更箇所を囲む", exact: true });
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
   await toggle.click();
-  assert.equal((await ring(frame)).shown, true, "The button shows the rings again");
-  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  assert.equal((await ring(frame)).shown, true, "The switch shows the rings again");
+  assert.equal(await toggle.getAttribute("aria-checked"), "true");
 
   await frame.getByRole("button", { name: "変更箇所へズーム", exact: true }).click();
   const changes = await focusZoom(frame);
@@ -134,7 +149,7 @@ export async function checkReviewFocus(frame: Frame, doc: ScenarioDocument): Pro
       )
       .catch(async (error: unknown) =>
         assert.fail(
-          `The redrawn review shows the after side again: ${await frame.locator(".pg-review-header p").textContent()} (${String(error)})`,
+          `The redrawn review shows the after side again: ${await frame.locator(".pg-review-panel").textContent()} (${String(error)})`,
         ),
       );
     assert.equal(await focusZoom(frame), changes, "The redrawn view keeps the zoom");
@@ -144,6 +159,192 @@ export async function checkReviewFocus(frame: Frame, doc: ScenarioDocument): Pro
   await keyboard.press("Escape");
   await view.waitFor({ state: "detached" });
   assert.ok(await after.isVisible(), "Escape returns to the list");
-  assert.equal(await after.evaluate((node) => node === document.activeElement), true, "The list focuses the slide that was shown");
+  assert.equal(
+    await frame.evaluate(() => document.activeElement?.closest(".pg-review-card") === document.querySelector(".pg-review-card")),
+    true,
+    "The list focuses the card of the slide that was shown",
+  );
   assert.ok(Math.abs((await width()) - listWidth) < 1);
+}
+
+/** What read_deck tells the test about the proposals of the document. */
+interface DeckOverview {
+  version: number;
+  proposalId?: string;
+  outcomes?: ({ id: string; label: string; status: string } & Record<string, unknown>)[];
+}
+
+/**
+ * Check the review screen of the editor UI in the extension's webview: it opens when a proposal arrives, applies the
+ * parts the person kept with their comment, chooses between alternatives, sends a proposal back, waits for later and
+ * opens again from the list, swaps a revision in place, and says why an edited document no longer takes the proposal.
+ */
+export async function checkReview(root: vscode.Uri, browser: Browser): Promise<void> {
+  const created = (await bridgeRequest(root.fsPath, "/call", {
+    name: "create_document",
+    arguments: { path: "slides/提案の確認.ptica" },
+  })) as { document: string };
+  const uri = vscode.Uri.parse(created.document);
+  const call = async (name: string, args: Record<string, unknown> = {}) =>
+    (await bridgeRequest(root.fsPath, "/call", { name, arguments: { document: created.document, ...args } })) as DeckOverview;
+  const doc = new ScenarioDocument(await testApi(), uri);
+  // Two slides, so that the person can apply the change to one of them and leave the other (D1).
+  const start = doc.deck;
+  start.slides.push(
+    createSlide("slide-2", [
+      createTextBox(
+        "slide-2-text",
+        createFrame(457200, 457200, 3000000, 600000),
+        createTextBody([createParagraph([createTextRun("二枚目")])]),
+      ),
+    ]),
+  );
+  doc.replace(start);
+  const frame = await editorFrame(browser, "提案の確認");
+  const pane = frame.locator(".pg-review-pane");
+  const panel = frame.locator(".pg-review-panel");
+  const cards = frame.locator(".pg-review-card");
+  const accept = frame.locator(".pg-review-accept");
+  const comment = frame.getByRole("textbox", { name: "AI へのコメント（任意）", exact: true });
+  const notes = (slideId: string, text: string) => ({ type: "setSlideProps", slideId, props: { notes: text } });
+  const propose = async (input: Record<string, unknown>) => {
+    const { version } = await call("read_deck");
+    const result = await call("propose_edits", { baseVersion: version, ...input });
+    assert.ok(result.proposalId);
+    return result.proposalId;
+  };
+  const outcome = async () => (await call("read_deck")).outcomes?.[0];
+
+  // A proposal that the person did not ask for opens the review while they are doing nothing else (L9).
+  await propose({
+    label: "ノートを書く",
+    request: "両方のスライドに話す内容を",
+    summary: "それぞれのスライドに話す内容を書きました。",
+    edits: [notes("slide-1", "はじめに"), notes("slide-2", "まとめ")],
+  });
+  await pane.waitFor({ state: "visible" });
+  assert.equal(await frame.locator(".pg-canvas-area").isVisible(), false, "The review takes the place of the canvas");
+  assert.equal(await frame.getByRole("tab", { name: "デザイン", exact: true }).isDisabled(), true, "The editor is locked (U2)");
+  assert.equal(await cards.count(), 2, "One card per slide the proposal changes");
+  assert.match((await panel.textContent()) ?? "", /両方のスライドに話す内容を/);
+  assert.match((await panel.textContent()) ?? "", /それぞれのスライドに話す内容を書きました。/);
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-list.png") });
+
+  // The person keeps the first slide only, and tells the agent why.
+  await cards.nth(1).getByRole("checkbox").uncheck();
+  assert.equal(await accept.textContent(), "選んだ 1 件を反映");
+  await comment.fill("二枚目は今のままで");
+  await accept.click();
+  await pane.waitFor({ state: "hidden" });
+  await until(() => doc.deck.slides[0]!.notes === "はじめに", "The note of the slide the person kept reaches the document");
+  assert.ok(!doc.deck.slides[1]!.notes, "The slide the person unchecked stays as it was");
+  const partial = await outcome();
+  assert.equal(partial?.status, "partially-accepted");
+  assert.deepEqual(partial?.acceptedUnits, ["slide:slide-1"]);
+  assert.equal(partial?.comment, "二枚目は今のままで");
+  await vscode.commands.executeCommand("undo");
+  await until(() => !doc.deck.slides[0]!.notes, "The accept is one step of undo");
+
+  // Alternatives: the person compares them and applies the one they picked (K1, D3).
+  await propose({
+    label: "まとめの言い方",
+    variants: [
+      { label: "短く", edits: [{ type: "setPlainText", elementId: "slide-2-text", text: "まとめ" }] },
+      { label: "ていねいに", edits: [{ type: "setPlainText", elementId: "slide-2-text", text: "本日のまとめです" }] },
+    ],
+  });
+  await pane.waitFor({ state: "visible" });
+  assert.equal(await frame.locator(".pg-review-choice").count(), 2);
+  assert.equal(await accept.textContent(), "短くを反映");
+  await frame.locator(".pg-review-choice").nth(1).getByRole("radio").check();
+  assert.equal(await accept.textContent(), "ていねいにを反映");
+  await accept.click();
+  await pane.waitFor({ state: "hidden" });
+  await until(() => text(doc, "slide-2-text") === "本日のまとめです", "The alternative the person picked reaches the document");
+  assert.equal((await outcome())?.variant, "ていねいに");
+  await vscode.commands.executeCommand("undo");
+  await until(() => text(doc, "slide-2-text") === "二枚目", "The applied alternative is one step of undo");
+
+  // Sending a proposal back keeps the document and gives the agent the reason.
+  await propose({ label: "色を変える", edits: [notes("slide-1", "色の案")] });
+  await pane.waitFor({ state: "visible" });
+  await comment.fill("色はこのままにしてください");
+  await panel.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+  const sentBack = await outcome();
+  assert.equal(sentBack?.status, "rejected");
+  assert.equal(sentBack?.comment, "色はこのままにしてください");
+  assert.ok(!doc.deck.slides[0]!.notes);
+
+  // あとで確認 leaves the proposal in the list, and the list opens it again.
+  const later = await propose({ label: "あとで見るノート", edits: [notes("slide-2", "あとで")] });
+  await pane.waitFor({ state: "visible" });
+  await panel.getByRole("button", { name: "あとで確認", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+  // Closing the review gives the editor back the tab the person had open, so the list needs the AI tab again.
+  await frame.getByRole("tab", { name: "AI", exact: true }).click();
+  const item = frame.locator(".pg-ai-proposals li").filter({ hasText: "あとで見るノート" });
+  await item.getByRole("button", { name: "確認", exact: true }).click();
+  await pane.waitFor({ state: "visible" });
+
+  // A proposal of another request waits for this review to end, and the review says how many wait (L10).
+  await propose({ label: "別の依頼のノート", edits: [notes("slide-1", "別の依頼")] });
+  await until(async () => ((await panel.textContent()) ?? "").includes("ほかに 1 件の提案"), "The review counts the proposals that wait");
+  assert.equal(await pane.isVisible(), true, "A proposal of another request does not take over the review");
+
+  // The agent revises the proposal under review: it swaps in place and keeps what the person wrote (R12).
+  await comment.fill("書きかけのコメント");
+  await call("propose_edits", {
+    baseVersion: (await call("read_deck")).version,
+    proposalId: later,
+    label: "ノートを書き直す",
+    edits: [notes("slide-2", "書き直したノート")],
+  });
+  await until(async () => ((await panel.textContent()) ?? "").includes("改訂"), "The review says that the agent revised the proposal");
+  assert.match((await panel.textContent()) ?? "", /あとで見るノート/, "A revision adds to the proposal rather than renaming it");
+  assert.equal(await comment.inputValue(), "書きかけのコメント");
+  assert.match((await cards.first().textContent()) ?? "", /書き直したノート/);
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-revision.png") });
+
+  // The person's own editing takes the slide away, so the proposal cannot be applied. The review says so and stays
+  // open until they close it (U6, R9, B3).
+  const without = doc.deck;
+  without.slides = without.slides.filter((slide) => slide.id !== "slide-2");
+  doc.replace(without);
+  await until(
+    async () => ((await panel.textContent()) ?? "").includes("今の文書には反映できません"),
+    "The review says why it cannot be applied",
+  );
+  assert.equal(await accept.isDisabled(), true);
+  await panel.getByRole("button", { name: "閉じる", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+  doc.replace(start);
+  await until(() => doc.deck.slides.length === 2, "The slide comes back");
+
+  // The list sends back what is left, so the document ends as it started.
+  await frame.getByRole("tab", { name: "AI", exact: true }).click();
+  // A revision keeps the title of the first one, so the list still calls the proposal あとで見るノート.
+  for (const label of ["あとで見るノート", "別の依頼のノート"]) {
+    const row = frame.locator(".pg-ai-proposals li").filter({ hasText: label });
+    await row.getByRole("button", { name: "差し戻す", exact: true }).click();
+    await row.waitFor({ state: "detached" });
+  }
+  await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
+  assert.deepEqual(
+    doc.deck.slides.map((slide) => slide.notes ?? ""),
+    ["", ""],
+    "The document ends as it started",
+  );
+  console.log("VS Code: the review applies the chosen parts, compares alternatives, waits, swaps a revision and blocks");
+}
+
+/** The text of an element of the first slide that holds it. */
+function text(doc: ScenarioDocument, elementId: string): string | undefined {
+  for (const slide of doc.deck.slides)
+    for (const element of slide.elements)
+      if (element.id === elementId && element.type === "shape")
+        return element.text?.paragraphs
+          .map((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")).join(""))
+          .join("\n");
+  return undefined;
 }

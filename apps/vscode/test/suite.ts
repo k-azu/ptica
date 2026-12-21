@@ -35,7 +35,7 @@ import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
 import { checkProposalDuringDialog } from "./proposal-during-dialog.ts";
-import { checkReviewFocus } from "./review.ts";
+import { checkReview, checkReviewFocus, reviewClosed, reviewPane } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -598,6 +598,10 @@ export async function run(): Promise<void> {
       await checkExtensions(root, browser);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "review") {
+      await checkReview(root, browser);
+      return;
+    }
     if (process.env.PTICA_TEST_ONLY === "typing-undo") {
       await checkTypingUndo(root, browser);
       return;
@@ -1098,7 +1102,7 @@ export async function run(): Promise<void> {
       ],
     });
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0);
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
+    await frame.getByRole("button", { name: "すべて反映", exact: true }).click();
     await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted text boxes reach the document");
     const textBoxes = parseDeck(doc.getText()).slides[0]!.elements;
     const autoText = textBoxes.find((element) => element.id === "fit-text")!;
@@ -1130,22 +1134,25 @@ export async function run(): Promise<void> {
       ],
     });
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0, "承認前は文書が変わらない");
-    const review = frame.getByRole("dialog", { name: "AIの提案を確認", exact: true });
+    const review = reviewPane(frame);
     await review.waitFor({ state: "visible" });
-    assert.equal(await frame.locator("#app").isVisible(), false);
+    assert.equal(await frame.locator(".pg-canvas-area").isVisible(), false, "The review takes the place of the canvas");
     await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review.png") });
     await checkReviewFocus(frame, doc);
     console.log("VS Code: the review zooms into a slide, switches its sides and keeps them across document updates");
     // The focus check changed the document and returned to the original content. Its old preview is still stale.
-    await assert.rejects(
-      api.viewRequest(doc.uri, "accept", { id: tableProposal.proposalId, reviewedVersion: initial.version }),
-      /Review the updated proposal/,
-    );
+    // The accept names the version the person reviewed, which is no longer the current one (D10).
+    const stale = (await api.viewRequest(doc.uri, "accept", {
+      id: tableProposal.proposalId,
+      reviewedVersion: initial.version,
+    })) as { ok: boolean; message?: string };
+    assert.equal(stale.ok, false);
+    assert.match(stale.message ?? "", /Review the updated proposal/);
     assert.equal(doc.deck.slides[0]!.elements.length, 0);
     // Inspect the click in the same event loop turn, before even a synchronous host can reply.
-    const locked = await frame.getByRole("button", { name: "提案を反映", exact: true }).evaluate((button) => {
+    const locked = await frame.getByRole("button", { name: "すべて反映", exact: true }).evaluate((button) => {
       (button as HTMLButtonElement).click();
-      const actions = [...document.querySelectorAll<HTMLButtonElement>("#proposal header button:disabled")];
+      const actions = [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button:disabled")];
       const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
       document.dispatchEvent(escapeKey);
       return {
@@ -1154,8 +1161,8 @@ export async function run(): Promise<void> {
         escape: escapeKey.defaultPrevented,
       };
     });
-    assert.deepEqual(locked, { labels: ["反映中…", "提案を破棄", "あとで確認"], inert: true, escape: true });
-    await frame.waitForFunction(() => !document.getElementById("proposal") && !document.getElementById("app")!.inert);
+    assert.deepEqual(locked, { labels: ["反映中…", "差し戻す", "あとで確認"], inert: true, escape: true });
+    await frame.waitForFunction(reviewClosed);
     await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted table reaches the document");
     const changed = parseDeck(doc.getText());
     assert.equal(changed.slides[0]!.elements[0]!.type, "table");
@@ -1453,9 +1460,9 @@ export async function run(): Promise<void> {
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "変更" } }],
     });
     assert.ok(notes.proposalId);
-    await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
-    // 確認画面を閉じても、AIタブから同じ提案を確認・破棄できる。
+    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+    await review.waitFor({ state: "hidden" });
+    // 確認画面を閉じても、AIタブから同じ提案を確認・差し戻しできる。
     current = await tool("read_deck");
     await tool("propose_edits", {
       baseVersion: current.version,
@@ -1463,12 +1470,13 @@ export async function run(): Promise<void> {
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "後で" } }],
     });
     await frame.getByRole("button", { name: "あとで確認", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await review.waitFor({ state: "hidden" });
     await frame.getByRole("tab", { name: "AI", exact: true }).click();
     const later = frame.locator(".pg-ai-proposals li").filter({ hasText: "後で確認するノート" });
     await later.getByRole("button", { name: "確認", exact: true }).click();
-    await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await review.waitFor({ state: "visible" });
+    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+    await review.waitFor({ state: "hidden" });
     await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
     // A new proposal from the agent does not interrupt typing in the notes. It waits in the list with a notice.
     if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
@@ -1484,12 +1492,13 @@ export async function run(): Promise<void> {
     const notice = frame.locator(".pg-ai-notice");
     await notice.waitFor({ state: "attached" });
     assert.match((await notice.textContent()) ?? "", /1 件/);
-    assert.equal(await frame.locator("#proposal").count(), 0, "The review does not open while the person types in the notes");
+    assert.equal(await review.isVisible(), false, "The review does not open while the person types in the notes");
     await frame.getByRole("tab", { name: "AI", exact: true }).click();
     const arrived = frame.locator(".pg-ai-proposals li").filter({ hasText: "入力中に届いたノート" });
     await arrived.getByRole("button", { name: "確認", exact: true }).click();
-    await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await review.waitFor({ state: "visible" });
+    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+    await review.waitFor({ state: "hidden" });
     await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
     // When the agent revises the proposal under review, the review shows the revision in its place and the list
     // keeps only the revision.
@@ -1505,16 +1514,16 @@ export async function run(): Promise<void> {
     await frame.getByRole("tab", { name: "AI", exact: true }).click();
     const drafted = frame.locator(".pg-ai-proposals li").filter({ hasText: "改訂前のノート" });
     await drafted.getByRole("button", { name: "確認", exact: true }).click();
-    await frame.locator(`#proposal[data-id="${draft.proposalId}"]`).waitFor();
+    await frame.locator(`#app[data-review="${draft.proposalId}"]`).waitFor();
     const revision = await tool("propose_edits", {
       baseVersion: current.version,
       proposalId: draft.proposalId,
       label: "改訂後のノート",
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "改訂後" } }],
     });
-    await frame.locator(`#proposal[data-id="${revision.proposalId}"]`).waitFor();
-    await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await frame.locator(`#app[data-review="${revision.proposalId}"]`).waitFor();
+    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
+    await review.waitFor({ state: "hidden" });
     await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
     assert.equal(
       await traffic.evaluate(({ requests }) => requests.filter((r) => r.method === "measure").length),
@@ -1528,7 +1537,7 @@ export async function run(): Promise<void> {
       label: "80セルの表を更新",
       edits: [{ type: "setPlainText", elementId: "dense-table", cellId: "dense-table.r0c0", text: "AIによる更新。" }],
     });
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).waitFor();
+    await frame.getByRole("button", { name: "すべて反映", exact: true }).waitFor();
     times.propose = performance.now() - started;
     const unaccepted = doc.getText();
     started = performance.now();
@@ -1567,8 +1576,8 @@ export async function run(): Promise<void> {
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 5);
     assert.equal(doc.getText(), unaccepted, "取得は提案を承認しない");
     started = performance.now();
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
+    await frame.getByRole("button", { name: "すべて反映", exact: true }).click();
+    await review.waitFor({ state: "hidden" });
     await frame.waitForFunction(() =>
       document.querySelector('.pg-canvas [data-element-id="dense-table"]')?.textContent?.includes("AIによる更新。"),
     );
@@ -1906,6 +1915,7 @@ export async function run(): Promise<void> {
     await checkArchive(root, browser);
     await checkAutoSave(root, browser);
     await checkImages(root, browser);
+    await checkReview(root, browser);
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);

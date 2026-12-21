@@ -3,6 +3,7 @@ import { createFrame, createShape } from "@ptica/extension-office/model";
 import type { Frame } from "playwright";
 import * as vscode from "vscode";
 import type { PticaTestApi } from "../src/extension.ts";
+import { reviewClosed } from "./review.ts";
 import type { ScenarioDocument } from "./scenario-document.ts";
 
 type Tool = (
@@ -62,12 +63,13 @@ export async function checkHistoryDuringAccept(frame: Frame, doc: ScenarioDocume
   await vscode.commands.executeCommand("redo");
   assert.deepEqual(elementIds(doc), withRedo, "VS Code redoes while a proposal is being measured");
   await frame.evaluate(() => (window as unknown as { releaseMeasurement: () => void }).releaseMeasurement());
-  await assert.rejects(accepting, /during measurement/);
+  // The accept comes back refused, with the reason the review shows, rather than as an error of the request.
+  assert.match(((await accepting) as { ok: boolean; message?: string }).message ?? "", /during measurement/);
   await proposing;
   assert.deepEqual(elementIds(doc), withRedo, "the failed accept keeps the redone version");
   await vscode.commands.executeCommand("undo");
   assert.deepEqual(doc.deck, before, "the undo history stays");
-  await api.viewRequest(doc.uri, "reject", { id: proposalId });
-  await frame.waitForFunction(() => !document.getElementById("proposal") && !document.getElementById("app")!.inert);
+  await api.viewRequest(doc.uri, "reject", { ids: [proposalId] });
+  await frame.waitForFunction(reviewClosed);
   console.log("VS Code: an undo or redo during the measurement of an accept goes through, and the accept fails");
 }
