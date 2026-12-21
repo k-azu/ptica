@@ -2936,7 +2936,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
  * 提案の確認画面。キャンバスの上に重ね、決めるための部品は AI タブに置く（確認画面の仕様 案2）。
  * 幅が 640px 未満のときだけ、決めるための部品を確認画面の下の帯へ移す（R13）。
  */
-.ptica-editor[data-review] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers) {
+.ptica-editor[data-review] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
   visibility: hidden;
 }
 .pg-review-pane {
@@ -2968,6 +2968,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   align-items: center;
   gap: 8px;
 }
+/* 1枚で見ている間は、その画面の帯が同じ切り替えを持っているので、上の帯からは外す。 */
+.pg-review-pane[data-mode="focus"] .pg-review-bar-end {
+  display: none;
+}
 .pg-review-list {
   flex: 1;
   min-height: 0;
@@ -2982,6 +2986,17 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
 }
 .pg-review-pane[data-mode="focus"] .pg-review-focus {
   padding: 8px 16px 16px;
+}
+.pg-review-decide {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 2px;
+  background: var(--pg-bg);
+  box-shadow: 0 -10px 12px -10px rgb(0 0 0 / 30%);
 }
 .pg-review-bottom {
   display: none;

@@ -485,12 +485,17 @@ export class EditorShell {
     return "design";
   }
   /**
-   * Keeps the inspector on one tab and open, as a review does while the user decides on a proposal (U2, R13). The
-   * other tabs say why they cannot be used. Pass null to release them.
+   * Keeps the inspector on one tab, as a review does while the user decides on a proposal (U2, R13). The other tabs
+   * say why they cannot be used. Pass null to release them. With open false the inspector closes instead, for a
+   * review narrow enough to carry its own controls.
    */
-  lockTab(key: string | null, reason = ""): void {
+  lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
     this.#lockedTab = key ?? undefined;
-    if (key !== null) this.showTab(key);
+    if (key !== null && open) this.showTab(key);
+    if (key !== null && !open) {
+      this.#root.dataset.inspectorCollapsed = "true";
+      this.syncToggles();
+    }
     for (const [name, { button }] of this.#tabs) {
       const disabled = key !== null && name !== key;
       button.disabled = disabled;

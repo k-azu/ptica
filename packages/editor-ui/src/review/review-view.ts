@@ -123,6 +123,11 @@ export class ReviewView {
     return this.#state !== undefined;
   }
 
+  /** The review carries the decision controls itself, so the editor does not need to open its panel (R13). */
+  get narrow(): boolean {
+    return this.#narrow;
+  }
+
   /** The slides the proposal changes, so that the slide list can mark them. */
   get slides(): ReadonlySet<string> {
     return new Set(this.#units.flatMap((unit) => unit.slides));
@@ -656,12 +661,16 @@ export class ReviewView {
 
   /** Moves the decision controls between the AI tab and the bottom of the review (R13). */
   #place(): void {
-    const narrow = this.#options.root.getBoundingClientRect().width < NARROW;
+    // A width of zero means the editor is not laid out yet; keep the controls in the panel until it is.
+    const width = this.#options.root.getBoundingClientRect().width;
+    const narrow = width > 0 && width < NARROW;
     const first = !this.#panel.element.isConnected;
     if (!first && narrow === this.#narrow) return;
     this.#narrow = narrow;
     this.#pane.toggleAttribute("data-narrow", narrow);
     (narrow ? this.#bottom : this.#options.aside).append(this.#panel.element);
+    // The editor keeps the AI tab open for the controls, and closed once the review carries them itself.
+    if (!first) this.#options.changed();
   }
 
   /** Each column takes its share of the width, and the pair stays within the height of the list. */

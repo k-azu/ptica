@@ -1065,7 +1065,7 @@ export class StandardEditor {
 
   private _reviewChanged(): void {
     const reviewing = this._review?.showing === true;
-    this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません");
+    this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません", { open: this._review?.narrow !== true });
     if (!reviewing) this._shell.showTab(this._tabBeforeReview);
     if (reviewing) this._bubble.hidden = true;
     this._list?.update(this.canvas.shownDeck(), false);

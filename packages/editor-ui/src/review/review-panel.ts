@@ -126,16 +126,18 @@ export class ReviewPanel {
     const accept = this.#button(state.busy ? "反映中…" : label, () => this.#actions.accept());
     accept.classList.add("pg-primary", "pg-review-accept");
     accept.disabled = state.busy || blocked || (input.partial && picked === 0);
-    const nodes: HTMLElement[] = [accept];
-    if (input.partial && picked === 0 && !blocked) nodes.push(this.#text("p", "pg-review-hint", "反映するスライドを選んでください"));
+    // The deciding buttons stay at the foot of whichever panel holds them, so they are always within reach (R13).
+    const decide = this.#el("div", "pg-review-decide");
+    decide.append(accept);
+    if (input.partial && picked === 0 && !blocked) decide.append(this.#text("p", "pg-review-hint", "反映するスライドを選んでください"));
     const row = this.#el("div", "pg-review-buttons");
     const reject = this.#button(input.kind === "overlap" ? "両方差し戻す" : "差し戻す", () => this.#actions.reject());
     reject.disabled = state.busy;
     const later = this.#button(input.blocked ? "閉じる" : "あとで確認", () => this.#actions.later());
     later.disabled = state.busy;
     row.append(reject, later);
-    nodes.push(row);
-    return nodes;
+    decide.append(row);
+    return [decide];
   }
 
   #steps(input: ReviewInput): HTMLElement {
@@ -165,7 +167,8 @@ export class ReviewPanel {
       radio.onchange = () => this.#actions.choose(index);
       const text = this.#el("div", "");
       text.append(this.#text("span", "pg-review-step-label", choice.label || `案${index + 1}`));
-      if (choice.request) text.append(this.#text("span", "pg-review-muted", `「${choice.request}」`));
+      // 同じ依頼の中の案は依頼文が同じなので、提案ごとに依頼が違うときだけ見せる（重なりの比較）。
+      if (choice.request && state.input.kind !== "variants") text.append(this.#text("span", "pg-review-muted", `「${choice.request}」`));
       label.append(radio, text);
       label.toggleAttribute("data-current", index === state.choice);
       group.append(label);
