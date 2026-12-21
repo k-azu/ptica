@@ -2815,6 +2815,57 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   opacity: 0.35;
   cursor: default;
 }
+/* お知らせ。編集領域の下、ツールバーの 16px 上に中央そろえで1つだけ出す（通知の仕様 U7）。 */
+.pg-notices {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: calc(var(--pg-dock-height, 0px) + 16px);
+  max-width: min(560px, calc(100% - 32px));
+  z-index: 40;
+  pointer-events: none;
+}
+.pg-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 8px;
+  background: #262834;
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 8px 24px #0000004d;
+  pointer-events: auto;
+}
+.pg-notice-error {
+  background: #a12835;
+}
+.pg-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+.ptica-editor .pg-notice button {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  color: inherit;
+  background: transparent;
+}
+.ptica-editor .pg-notice button:hover {
+  background: rgb(255 255 255 / 15%);
+}
+.ptica-editor .pg-notice-action {
+  font-weight: 700;
+  color: #d9d2ff;
+}
+.pg-notice-error .pg-notice-action {
+  color: #fff;
+}
+.ptica-editor .pg-notice-close {
+  border: 1px solid rgb(255 255 255 / 35%);
+}
+
 #error:not(:empty) {
   position: fixed;
   bottom: 12px;

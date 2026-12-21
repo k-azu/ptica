@@ -21,6 +21,8 @@ export {
   type InspectorTab,
   InspectorTabs,
 } from "./inspector-parts.ts";
+// What a host tells the person at the foot of the editing area, in place of a notification of its own application.
+export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
 // The one-slide view of the review, which a host can also place in a review screen of its own.
 export {

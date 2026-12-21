@@ -43,6 +43,7 @@ import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import type { ReviewHandlers, ReviewInput, ReviewOptions } from "./review/review-input.ts";
 import { ReviewView } from "./review/review-view.ts";
@@ -164,6 +165,7 @@ export class StandardEditor {
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
+  private _notices!: Notices;
   private _review: ReviewView | undefined;
   /** The tab the inspector showed before the review took it (U2). */
   private _tabBeforeReview = "design";
@@ -195,6 +197,7 @@ export class StandardEditor {
         }
       }
       this._format?.releaseExtension();
+      this._notices?.dispose();
       this._review?.dispose();
     } finally {
       this.canvas.dispose();
@@ -352,9 +355,11 @@ export class StandardEditor {
     menu.querySelector<HTMLInputElement>("input")?.focus();
   }
 
-  /** The dock covers the bottom of the canvas surface. */
+  /** The dock covers the bottom of the canvas surface, and a notice sits just above it (U7). */
   private _applyViewportInsets(): void {
-    this.canvas.view.setInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
+    const dock = this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0);
+    this.canvas.view.setInsets({ bottom: dock });
+    this._root.style.setProperty("--pg-dock-height", `${dock}px`);
   }
 
   private _showCustomZoom(): void {
@@ -796,7 +801,8 @@ export class StandardEditor {
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    shell.workspace.append(this._bubble);
+    this._notices = new Notices(this._doc);
+    shell.workspace.append(this._bubble, this._notices.element);
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this.canvas.view.layout.status);
     this.canvas.view.layout.status.setAttribute("role", "status");
@@ -1014,6 +1020,24 @@ export class StandardEditor {
     if (!target) return;
     target.scrollIntoView({ block: "start" });
     target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Tell the person what happened, at the foot of the editing area. One notice shows at a time, and a new one takes
+   * the place of the one before it. A host uses this instead of a notification of its own application (L11).
+   */
+  notify(notice: EditorNotice): void {
+    this._notices.show(notice);
+  }
+
+  /** Take the notice on screen away, such as when the next action succeeds. */
+  dismissNotice(): void {
+    this._notices.clear();
+  }
+
+  /** The notice on screen, or undefined when there is none. */
+  get notice(): string | undefined {
+    return this._notices.text;
   }
 
   /**
