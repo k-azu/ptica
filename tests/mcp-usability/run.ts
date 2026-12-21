@@ -44,7 +44,6 @@ async function trial(
   const stage = isProposalTask(task) ? proposalStages[task] : undefined;
   let turn = 1;
   let earlier: string | undefined;
-  let answered = "";
   /** What the user's scripted decision refused, such as a proposal whose parts they cannot choose between. */
   const decisionIssues: string[] = [];
   const usage: ActorUsage[] = [];
@@ -92,7 +91,7 @@ async function trial(
             ...(earlier ? { earlier } : {}),
             pending: await page.evaluate(() => window.mcpTrial.views()),
             outcomes: await page.evaluate(() => window.mcpTrial.outcomes()),
-            answer: answered,
+            answer: answers.at(-1) ?? "",
           });
         }
         const issues = grade(task, baseline, deck, condition.language);
@@ -211,7 +210,6 @@ async function trial(
       const result = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
       if (result.usage) usage.push(result.usage);
       answers.push(result.answer);
-      answered = result.answer;
       return result.answer;
     };
     /** The user's decision between two turns, which the next turn's actor only learns from read_deck. */
@@ -281,7 +279,7 @@ async function trial(
       calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
     );
     const pending = await page.evaluate(() => window.mcpTrial.pending());
-    const reviewId = reviewProposal(pending, answer);
+    const reviewId = reviewProposal(pending, answer, earlier);
     const issues = reviewId
       ? await assess(reviewId)
       : [

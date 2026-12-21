@@ -55,7 +55,7 @@ export function summarize(results: Trial[]) {
   });
 }
 
-export function reviewProposal(pending: readonly string[], answer: string) {
+export function reviewProposal(pending: readonly string[], answer: string, earlier?: string) {
   // A standalone final ID takes precedence over earlier drafts mentioned in the answer.
   const last = answer
     .trim()
@@ -66,7 +66,9 @@ export function reviewProposal(pending: readonly string[], answer: string) {
   if (last && /^p\d+$/.test(last)) return pending.includes(last) ? last : undefined;
   const mentions = [...new Set(answer.match(/\bp\d+\b/g) ?? [])];
   // Only pending proposals can be reviewed. The request itself may name a draft that has been replaced since, or an approved one.
-  const reviewable = mentions.filter((id) => pending.includes(id));
+  let reviewable = mentions.filter((id) => pending.includes(id));
+  // A task may ask the actor to report on the still pending proposal of an earlier request. Naming it is not a second recommendation.
+  if (reviewable.length > 1 && earlier) reviewable = reviewable.filter((id) => id !== earlier);
   if (mentions.length) return reviewable.length === 1 ? reviewable[0] : undefined;
   return pending.length === 1 ? pending[0] : undefined;
 }

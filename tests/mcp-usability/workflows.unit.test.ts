@@ -169,6 +169,10 @@ it("grades the reviewable proposal independently of final-line formatting", () =
   expect(reviewProposal(["p2"], "p1 の承認を確認し、見出しを太字にする p2 を提案しました。")).toBe("p2");
   expect(reviewProposal(["p2"], "I replaced draft p1 with p2, which fits the box.")).toBe("p2");
   expect(reviewProposal(["p2"], "I recommend p1.")).toBeUndefined();
+  // A task that leaves the earlier request's proposal pending asks the answer to report on it as well.
+  expect(reviewProposal(["p1", "p3"], "p1 awaits your decision. I recommend **p3**.", "p1")).toBe("p3");
+  expect(reviewProposal(["p1", "p3", "p4"], "p1 awaits your decision. Take p3 or p4.", "p1")).toBeUndefined();
+  expect(reviewProposal(["p1", "p3"], "p1 awaits your decision. I recommend **p3**.")).toBeUndefined();
 });
 
 it("rejects a look-alike title, overlapping sections and damage to an earlier slide", () => {
