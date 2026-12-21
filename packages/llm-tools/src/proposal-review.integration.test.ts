@@ -309,6 +309,17 @@ it("withdraws a proposal and reports the decisions an agent missed", () => {
   expect(toolError(tools.execute("withdraw_proposal", { proposalId: gone })).code).toBe("proposal-withdrawn");
 });
 
+it("reports every decision the store remembers, however many there are", () => {
+  const { editor, tools } = setup();
+  const decided: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    const id = proposeNotes(editor, tools, `Note ${i}`, [note("s1", `note ${i}`)]);
+    tools.reject(id, { comment: `Not this one (${i}).` });
+    decided.push(id);
+  }
+  expect(overview(tools).outcomes?.map((outcome) => outcome.id)).toEqual([...decided].reverse());
+});
+
 it("refuses to accept an ID that a revision replaced and keeps the revision pending", () => {
   const { editor, tools } = setup();
   const first = proposeNotes(editor, tools, "First", [note("s1", "one")]);

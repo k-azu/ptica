@@ -114,9 +114,6 @@ import { updateContent } from "./update-content.ts";
 
 type ExpandableCommand = Exclude<Command, DesignCommand>;
 
-/** How many decided proposals read_deck reports, newest first. The store remembers more for a direct lookup. */
-const OUTCOME_LIMIT = 20;
-
 export interface ToolResult {
   /** The JSON text of the result or of the error, for a language model. */
   content: string;
@@ -361,7 +358,8 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     if (slideId === undefined) {
       // 確定文書の概要では、未承認の提案がまだ使えるか（更新で失効していないか）も返す。
       const waiting = store.pending();
-      const outcomes = requested === undefined ? store.outcomes(OUTCOME_LIMIT) : [];
+      // Every decision the store remembers while the document is open: an agent that missed one cannot ask for it again.
+      const outcomes = requested === undefined ? store.outcomes() : [];
       const pending = {
         ...(requested === undefined && waiting.length
           ? {
