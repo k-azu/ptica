@@ -47,45 +47,75 @@ export function imagePaths(edits: unknown[]): string[] {
   return [...found];
 }
 
-/** Replaces paths with assetIds and puts the registration of the imported images at the start of the proposal. */
-export function withImportedImages(edits: unknown[], assets: ReadonlyMap<string, ImportedImage>, assetCount: number): unknown[] {
+/**
+ * Replaces paths with assetIds and puts the registration of the images in `register` at the start of the edits. The
+ * other paths are registered elsewhere in the same proposal, such as in the edits every alternative shares.
+ */
+export function withImportedImages(
+  edits: unknown[],
+  assets: ReadonlyMap<string, ImportedImage>,
+  assetCount: number,
+  register: readonly string[] = [...assets.keys()],
+): unknown[] {
   const replaced = mapImagePaths(edits, ({ path: _, ...node }, path) => {
     const { raster, vector } = assets.get(path)!;
     return { ...node, assetId: raster.id, ...(vector ? { vectorAssetId: vector.id } : {}) };
   });
-  const all = [...assets.values()].flatMap(({ raster, vector }) => (vector ? [vector, raster] : [raster]));
+  const all = register.flatMap((path) => {
+    const { raster, vector } = assets.get(path)!;
+    return vector ? [vector, raster] : [raster];
+  });
   return [...all.map((asset, i) => ({ type: "insertAsset", index: assetCount + i, asset })), ...replaced];
+}
+
+/** The edits the host added at the start of the proposal's own edit lists, and how to name one of its own. */
+export interface ImportedEdits {
+  /** Registrations added at the start of the edits that every alternative shares. */
+  common: number;
+  /** Registrations added at the start of each alternative's own edits. */
+  variants?: readonly number[];
+  /** Names an edit that the host built itself, rather than imported, for an error in one. */
+  name?: (index: number) => string;
 }
 
 const shift = (index: number, offset: number) => (index >= offset ? index - offset : undefined);
 /**
- * Maps the positions in an error (index, edits[N] in the message and the paths of diagnostics) back to the edits that the
- * AI sent, by the offset edits that the host added at the start. An error in an edit that the host added gets no number;
- * it names that edit as hostEdit.
+ * Maps the positions in an error (index, edits[N] and variants[B].edits[N] in the message and the paths of diagnostics)
+ * back to the edits that the AI sent, by the edits that the host added at the start of each list. An error in an edit
+ * that the host added gets no number; it names that edit instead.
  */
-export function originalEditPositions<T extends Record<string, unknown>>(
-  body: T,
-  offset: number,
-  hostEdit: (index: number) => string = () => "Register imported image",
-): T {
-  if (!offset) return body;
+export function originalEditPositions<T extends Record<string, unknown>>(body: T, added: ImportedEdits): T {
+  const { common, variants = [], name = () => "Register imported image" } = added;
+  /** The edits the host added before the ones the AI sent in this list: the common edits or one alternative's own. */
+  const ahead = (branch: number | undefined) => (branch === undefined ? common : (variants[branch] ?? 0));
+  if (!common && !variants.some((count) => count)) return body;
   const out: Record<string, unknown> = { ...body };
+  // Only the message names the alternative that an error belongs to, so read it before mapping index.
+  let failed: { offset: number; host: boolean } | undefined;
+  if (typeof body.error === "string")
+    out.error = body.error.replace(/(?:variants\[(\d+)\]\.)?edits\[(\d+)\]( ?)/gu, (_, b: string | undefined, n: string, space: string) => {
+      const branch = b === undefined ? undefined : Number(b);
+      const index = shift(Number(n), ahead(branch));
+      // An alternative applies the common edits before its own, so both counts stand before an edit of its own.
+      failed ??= { offset: branch === undefined ? common : common + ahead(branch), host: index === undefined };
+      if (index === undefined) return name(Number(n));
+      return branch === undefined ? `edits[${index}]${space}` : `variants[${branch}].edits[${index}]${space}`;
+    });
   if (typeof body.index === "number") {
-    const index = shift(body.index, offset);
+    const index = failed?.host ? undefined : shift(body.index, failed?.offset ?? common);
     if (index === undefined) delete out.index;
     else out.index = index;
   }
-  if (typeof body.error === "string")
-    out.error = body.error.replace(/edits\[(\d+)\]( ?)/gu, (_, n: string, space: string) => {
-      const index = shift(Number(n), offset);
-      return index === undefined ? hostEdit(Number(n)) : `edits[${index}]${space}`;
-    });
   if (Array.isArray(body.diagnostics))
     out.diagnostics = body.diagnostics.map((d: unknown) => {
-      if (!record(d) || !Array.isArray(d.path) || d.path[0] !== "edits" || typeof d.path[1] !== "number") return d;
-      const index = shift(d.path[1], offset);
+      if (!record(d) || !Array.isArray(d.path)) return d;
+      const branch = d.path[0] === "variants" && typeof d.path[1] === "number" ? d.path[1] : undefined;
+      const head = d.path.slice(0, branch === undefined ? 1 : 3);
+      const position = d.path[head.length];
+      if (head[head.length - 1] !== "edits" || typeof position !== "number") return d;
+      const index = shift(position, ahead(branch));
       // Positions inside edits that the AI did not send are not shown.
-      return index === undefined ? { ...d, path: [] } : { ...d, path: ["edits", index, ...d.path.slice(2)] };
+      return index === undefined ? { ...d, path: [] } : { ...d, path: [...head, index, ...d.path.slice(head.length + 1)] };
     });
   return out as T;
 }

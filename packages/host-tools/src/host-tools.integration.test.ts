@@ -51,7 +51,7 @@ function setup(
     listFonts: async (families) => ({ fonts: families ?? [] }),
     layout: async () => ({ operations: [], staged: [] }),
     stageImage: async (path) => {
-      if (path !== "images/photo.png") throw new Error(`Image file not found: ${path}`);
+      if (!["images/photo.png", "images/logo.png"].includes(path)) throw new Error(`Image file not found: ${path}`);
       const id = `image-${staged.size + 1}`;
       staged.add(id);
       return { raster: { id, kind: "image", uri: `asset:${id}`, mimeType: "image/png", pixelWidth: 200, pixelHeight: 100 } };
@@ -244,6 +244,65 @@ it("画像のpathを取り込んでも、誤りの位置はAIが送った編集�
   const paths = (invalid.diagnostics as { path: unknown[] }[]).map((d) => d.path.slice(0, 2));
   expect(paths.length).toBeGreaterThan(0);
   expect(paths).toEqual(paths.map(() => ["edits", 1]));
+});
+
+it("registers the image of an alternative in that alternative alone", async () => {
+  const { call, session, host } = setup();
+  const placed: unknown[] = [];
+  host.layout = async (_deck, command) => {
+    placed.push(command);
+    return { operations: [], staged: [] };
+  };
+  const image = (path: string) => ({
+    type: "addContent",
+    slideId: "s1",
+    content: { type: "image", id: "pic", path, x: 0, y: 0, width: 100, height: 50 },
+  });
+  const { proposalId } = (await call("propose_edits", {
+    baseVersion: 0,
+    label: "A picture for the title",
+    variants: [
+      { label: "Photo", edits: [image("images/photo.png")] },
+      { label: "Logo", edits: [image("images/logo.png")] },
+    ],
+  })) as { proposalId: string };
+  // Each alternative places the image it imported, by its assetId.
+  expect(placed).toMatchObject([{ content: { assetId: "image-1" } }, { content: { assetId: "image-2" } }]);
+  expect(JSON.stringify(placed)).not.toContain("path");
+  // It registers that image on its own, so the image of the alternative the user declines never reaches the document.
+  const variants = session.tools.pending()[0]!.variants;
+  expect(variants.map((variant) => variant.proposal.preview!.assets.map((asset) => asset.id))).toEqual([["image-1"], ["image-2"]]);
+  await session.accept(proposalId, undefined, { variant: 1 });
+  expect(session.editor.deck.assets.map((asset) => asset.id)).toEqual(["image-2"]);
+  expect(session.tools.proposalStatus(proposalId)).toMatchObject({ status: "accepted", variant: "Logo" });
+});
+
+it("maps an error in an alternative back to the edit the AI sent in it", async () => {
+  const { call } = setup();
+  const image = {
+    type: "addContent",
+    slideId: "s1",
+    content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50 },
+  };
+  const applied = await failure(
+    call("propose_edits", {
+      baseVersion: 0,
+      label: "A picture for the title",
+      variants: [{ label: "Photo", edits: [image, { type: "deleteElement", elementId: "missing" }] }],
+    }),
+  );
+  expect(applied).toMatchObject({ index: 1, error: expect.stringMatching(/^Cannot apply variants\[0\]\.edits\[1\]/u) });
+  const invalid = await failure(
+    call("propose_edits", {
+      baseVersion: 0,
+      label: "A picture for the title",
+      edits: [image],
+      variants: [{ label: "Photo", edits: [{ type: "moveBy", elementIds: ["pic"], dx: "右へ", dy: 0 }] }],
+    }),
+  );
+  expect((invalid.diagnostics as { path: unknown[] }[]).map((d) => d.path.slice(0, 4))).toEqual(
+    (invalid.diagnostics as unknown[]).map(() => ["variants", 0, "edits", 0]),
+  );
 });
 
 it("propose_imageの誤りは、AIが送っていない編集の番号ではなく画像の登録・配置の誤りとして返す", async () => {

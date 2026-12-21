@@ -15,7 +15,7 @@ import {
   withEditSuggestions,
 } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
-import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
+import { type ImportedEdits, type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
 import { type ImageProposalInput, imageProposalRect, ProposeImageInput } from "./image-proposal.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
@@ -356,7 +356,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
   let value: unknown;
   // Importing an image by path adds its registration edit at the start, and propose_image builds all of its edits. Error
   // positions are mapped back to the edits that the AI sent, and an error in an edit that the host added names that edit.
-  let hostEdits: { count: number; name?: (index: number) => string } = { count: 0 };
+  let hostEdits: ImportedEdits = { common: 0 };
   try {
     if ("image" in call) {
       const params = call.image;
@@ -405,12 +405,21 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
       };
       // The AI sent no edits, so an error in the built edits is reported as the registration or the placement, not by number.
       const assetEdits = vector ? 2 : 1;
-      hostEdits = { count: assetEdits + 1, name: (index) => (index < assetEdits ? "Register image" : "Place image") };
+      hostEdits = { common: assetEdits + 1, name: (index) => (index < assetEdits ? "Register image" : "Place image") };
     }
     // Image paths are imported here, and the import, placement and deletion form one proposal (no intermediate state to approve).
-    if (name === "propose_edits" && input && typeof input === "object" && Array.isArray((input as { edits?: unknown }).edits)) {
-      const request = input as { baseVersion: number; label?: unknown; proposalId?: string; edits: unknown[] };
-      const paths = imagePaths(request.edits);
+    if (name === "propose_edits" && input && typeof input === "object") {
+      const request = input as { baseVersion: number; label?: unknown; proposalId?: string; edits?: unknown[]; variants?: unknown[] };
+      const common = Array.isArray(request.edits) ? request.edits : undefined;
+      const sent = Array.isArray(request.variants) ? request.variants : [];
+      // An alternative's own edits are a list of their own. An input that is not one is left to the checks of llm-tools.
+      const alternatives = sent.map((variant) => {
+        const edits = (variant as { edits?: unknown } | null)?.edits;
+        return Array.isArray(edits) ? edits : undefined;
+      });
+      const commonPaths = common ? imagePaths(common) : [];
+      const branchPaths = alternatives.map((edits) => (edits ? imagePaths(edits) : []));
+      const paths = [...new Set([...commonPaths, ...branchPaths.flat()])];
       if (paths.length) {
         // Check what reading the images depends on first. The host compares baseVersion with the document while it reads
         // them, so an invalid one would otherwise be reported as a changed document.
@@ -425,9 +434,21 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
           if (asset.vector) staged.push(asset.vector.id);
           assets.set(path, asset);
         }
-        const edits = withImportedImages(request.edits, assets, base.assets.length);
-        hostEdits = { count: edits.length - request.edits.length };
-        input = { ...request, edits };
+        // One registration edit per image, and one more for the raster behind a vector.
+        const registrations = (list: readonly string[]) => list.reduce((count, path) => count + (assets.get(path)!.vector ? 2 : 1), 0);
+        // An image an alternative shares with the common edits is registered there. The rest belong to that alternative,
+        // so that the images of the alternatives the user declines never reach the document.
+        const own = branchPaths.map((list) => list.filter((path) => !commonPaths.includes(path)));
+        const shared = registrations(commonPaths);
+        const edits = common ? withImportedImages(common, assets, base.assets.length, commonPaths) : undefined;
+        // Every alternative applies the common edits first, so its own registrations follow theirs among the assets.
+        const variants = sent.map((variant, i) => {
+          const branch = alternatives[i];
+          if (!branch || !branchPaths[i]!.length) return variant;
+          return { ...(variant as object), edits: withImportedImages(branch, assets, base.assets.length + shared, own[i]!) };
+        });
+        hostEdits = { common: shared, variants: own.map(registrations) };
+        input = { ...request, ...(edits ? { edits } : {}), ...(sent.length ? { variants } : {}) };
       }
     }
     const outcome = await host.tools.runAsync(
@@ -447,7 +468,7 @@ async function propose(host: HostDocument, call: { name: string; input: Record<s
       },
       (id) => host.prepareProposal(id),
     );
-    if (!outcome.ok) throw new ToolError(originalEditPositions(outcome.error.body, hostEdits.count, hostEdits.name));
+    if (!outcome.ok) throw new ToolError(originalEditPositions(outcome.error.body, hostEdits));
     value = outcome.value;
   } catch (error) {
     release();
