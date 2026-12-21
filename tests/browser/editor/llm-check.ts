@@ -416,32 +416,34 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
     if (result.isError) throw new Error(result.content);
     return {
       id: JSON.parse(result.content).proposalId as string,
-      previewId: pg.canvas.previewId,
-      explicit: pg.proposals.preview(JSON.parse(result.content).proposalId),
+      reviewId: pg.reviewId ?? null,
+      explicit: pg.canvas.canShowProposal({ trigger: "explicit" }),
       masters: pg.canvas.editor.deck.masters?.length ?? 0,
     };
   });
   assert.equal(proposed.explicit, false);
-  assert.equal(proposed.previewId, null, "the canvas does not show the proposal behind the dialog");
+  assert.equal(proposed.reviewId, null, "the review does not open behind the dialog");
   // The list marks it new. The list is on a tab of its own, which may be hidden.
   await page.locator(".pg-proposal[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
   await editor.locator(".pg-master-manage > summary").click();
   await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
   await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
-  const after = await page.evaluate((id) => {
+  // Once the dialog is closed, the list opens the review of the proposal that waited.
+  await page.locator(".pg-proposal").filter({ hasText: "ダイアログの間に届く提案" }).getByRole("button", { name: "確認" }).click();
+  const after = await page.evaluate(() => {
     const pg = window.playground;
     return {
       masters: pg.canvas.editor.deck.masters?.length ?? 0,
       pending: pg.proposals.tools.pending().map((p) => p.id),
-      shown: pg.proposals.preview(id),
+      shown: pg.reviewId ?? null,
     };
-  }, proposed.id);
-  assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: true });
+  });
+  assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: proposed.id });
   assert.deepEqual(errors, []);
 });
 
-test("a revision takes the place of the shown proposal under a modal dialog", async ({ page }) => {
+test("a revision takes the place of the proposal under review, and another proposal waits", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const propose = (text: string, proposalId?: string) =>
     page.evaluate(
@@ -458,19 +460,20 @@ test("a revision takes the place of the shown proposal under a modal dialog", as
       },
       { text, proposalId },
     );
-  const previewId = () => page.evaluate(() => window.playground.canvas.previewId);
+  const reviewId = () => page.evaluate(() => window.playground.reviewId ?? null);
+  // A proposal that arrives while the person is doing nothing else opens its review at once (L9).
   const first = await propose("最初の提案");
-  assert.ok(await page.evaluate((id) => window.playground.proposals.preview(id), first));
-  // The slide import opens also while the canvas shows a proposal.
-  await clickEditorButton(page, "別の資料からスライドを追加");
-  await page.locator("dialog:modal").waitFor();
-  assert.equal(await previewId(), first);
+  assert.equal(await reviewId(), first);
+  await page.locator(".pg-review-bar-title").filter({ hasText: "最初の提案" }).waitFor();
   const revision = await propose("改訂した提案", first);
   assert.notEqual(revision, first);
-  assert.equal(await previewId(), revision);
-  // Another proposal still waits.
+  assert.equal(await reviewId(), revision);
+  // The review keeps the title of the proposal and says that a revision arrived (R8, B1).
+  await page.locator(".pg-review-notice").filter({ hasText: "改訂" }).waitFor();
+  // Another request's proposal waits in the list instead of taking over the review.
   await propose("別の提案");
-  assert.equal(await previewId(), revision);
+  assert.equal(await reviewId(), revision);
+  await page.locator(".pg-proposal[data-new]").filter({ hasText: "別の提案" }).waitFor({ state: "attached" });
 });
 
 test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {

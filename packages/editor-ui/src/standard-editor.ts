@@ -819,7 +819,10 @@ export class StandardEditor {
       insert: (source, ids) => this.canvas.insertSlides(source, ids),
     });
     if (!options.designMode)
-      this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => this._slideImport.open());
+      this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
+        if (this._review?.showing) return;
+        this._slideImport.open();
+      });
 
     if (!options.designMode) {
       const designOptions = {
