@@ -158,7 +158,12 @@ export class ProposalList {
   #overlap(members: readonly ProposalEntry[]): HTMLElement {
     const group = this.#el("div", "pg-proposal-group pg-proposal-group-warn");
     group.append(this.#groupTitle("同じ箇所を変える提案", members.length));
-    group.append(this.#text("span", "pg-proposal-warn", "どちらかを反映すると、もう片方は作り直しが必要になります。"));
+    // The spec writes this for a pair. Three or more proposals can overlap, so the sentence counts them.
+    const warning =
+      members.length === 2
+        ? "どちらかを反映すると、もう片方は作り直しが必要になります。"
+        : "ひとつを反映すると、ほかは作り直しが必要になります。";
+    group.append(this.#text("span", "pg-proposal-warn", warning));
     const list = this.#el("ul", "pg-proposal-names");
     for (const member of members) list.append(this.#text("li", "", member.title));
     group.append(list);

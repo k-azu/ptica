@@ -290,6 +290,7 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   await pane.waitFor({ state: "hidden" });
   // Closing the review gives the editor back the tab the person had open, so the list needs the AI tab again.
   await frame.getByRole("tab", { name: /^AI/ }).click();
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-list.png") });
   const item = frame.locator(".pg-proposal-card").filter({ hasText: "あとで見るノート" });
   // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
   await item.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
