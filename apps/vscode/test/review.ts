@@ -5,7 +5,7 @@ import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { bridgeRequest } from "../src/bridge.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
-import { editorFrame, until } from "./wait.ts";
+import { editorFrame, sleep, until } from "./wait.ts";
 
 /** The review pane of the editor in the view. The editor keeps it hidden while no proposal is reviewed. */
 export const reviewPane = (frame: Frame) => frame.locator(".pg-review-pane");
@@ -229,6 +229,13 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   assert.match((await panel.textContent()) ?? "", /両方のスライドに話す内容を/);
   assert.match((await panel.textContent()) ?? "", /それぞれのスライドに話す内容を書きました。/);
   await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-list.png") });
+
+  // The editing shortcuts stop at the review, so Ctrl+Z does not reach VS Code's undo while it is open (U3).
+  await comment.focus();
+  await frame.page().keyboard.press("Control+z");
+  await sleep(300);
+  assert.equal(doc.deck.slides.length, 2, "The review keeps the undo shortcut to itself");
+  assert.equal(await pane.isVisible(), true);
 
   // The person keeps the first slide only, and tells the agent why.
   await cards.nth(1).getByRole("checkbox").uncheck();
