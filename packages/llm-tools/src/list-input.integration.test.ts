@@ -1,0 +1,146 @@
+// What the AI tab's list reads: the proposals waiting in arrival order, grouped as one decision covers them, the ones
+// that no longer apply, and the history of what the user decided.
+import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
+import { expect, it } from "vitest";
+import { toolValue } from "../../../tests/fixtures/tool-results.ts";
+import { createDeckTools, proposalListInput } from "./index.ts";
+
+type Tools = ReturnType<typeof createDeckTools>;
+
+const START = Date.UTC(2026, 0, 2, 1, 42);
+
+function setup() {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
+  const editor = new Editor(deck);
+  const clock = { at: START };
+  return { editor, clock, tools: createDeckTools(editor, { now: () => clock.at }) };
+}
+
+const note = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
+
+function propose(editor: Editor, tools: Tools, label: string, input: Record<string, unknown>): string {
+  return toolValue<{ proposalId: string }>(tools.execute("propose_edits", { baseVersion: editor.version, label, ...input })).proposalId;
+}
+
+it("lists each waiting proposal with its request, its arrival time and what it changes", () => {
+  const { editor, clock, tools } = setup();
+  const first = propose(editor, tools, "Tidy the notes", {
+    request: "Write notes for the first two slides",
+    edits: [note("s2", "second"), note("s1", "first")],
+  });
+  clock.at += 60_000;
+  const second = propose(editor, tools, "Recolour the deck", { edits: [{ type: "setTheme", colors: { accent1: "1F6FEB" } }] });
+  const list = proposalListInput(tools);
+  expect(list.items.map((item) => item.kind)).toEqual(["single", "single"]);
+  expect(list.items.map((item) => item.at)).toEqual([START, START + 60_000]);
+  const [one, two] = list.items;
+  expect(one).toMatchObject({
+    kind: "single",
+    proposal: { id: first, title: "Tidy the notes", request: "Write notes for the first two slides", revisions: 0 },
+  });
+  // The chips name the slides in the order of the result, not in the order the edits happened to come in.
+  expect(one!.kind === "single" && one.proposal.scopes).toEqual([
+    { kind: "slide", id: "s1", number: 1 },
+    { kind: "slide", id: "s2", number: 2 },
+  ]);
+  expect(two!.kind === "single" && two.proposal.id).toBe(second);
+  expect(two!.kind === "single" && two.proposal.scopes).toEqual([{ kind: "deck" }]);
+  expect(list.rebuild).toEqual([]);
+  expect(list.history).toEqual([]);
+});
+
+it("keeps a revised proposal in the place it first arrived and counts its revisions", () => {
+  const { editor, clock, tools } = setup();
+  const first = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  clock.at += 60_000;
+  propose(editor, tools, "Elsewhere", { edits: [note("s3", "third")] });
+  clock.at += 60_000;
+  const revised = propose(editor, tools, "Shorter notes", { proposalId: first, edits: [note("s1", "short")] });
+  const list = proposalListInput(tools);
+  expect(list.items.map((item) => item.kind === "single" && [item.proposal.id, item.proposal.at, item.proposal.revisions])).toEqual([
+    [revised, START, 1],
+    [list.items[1]!.kind === "single" ? list.items[1]!.proposal.id : "", START + 60_000, 0],
+  ]);
+});
+
+it("puts the continuations of one chain in a single item, oldest step first", () => {
+  const { editor, tools } = setup();
+  const base = propose(editor, tools, "Add the notes", { edits: [note("s1", "first")] });
+  const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
+  const list = proposalListInput(tools);
+  expect(list.items).toHaveLength(1);
+  const [item] = list.items;
+  expect(item!.kind).toBe("chain");
+  expect(item!.kind === "chain" && item.steps.map((step) => step.id)).toEqual([base, next]);
+  expect(item!.kind === "chain" && item.steps[1]!.after).toBe(base);
+});
+
+it("puts proposals of different requests that change the same content in one item", () => {
+  const { editor, tools } = setup();
+  const first = propose(editor, tools, "Shorten the title", { edits: [note("s1", "short")] });
+  const second = propose(editor, tools, "Say the number", { edits: [note("s1", "1.2x")] });
+  const list = proposalListInput(tools);
+  expect(list.items).toHaveLength(1);
+  const [item] = list.items;
+  expect(item!.kind === "overlap" && item.members.map((member) => member.id)).toEqual([first, second]);
+  // A proposal that one card could show whole is never one of an overlapping pair: the user compares them first.
+  expect(list.items.every((entry) => entry.kind !== "single")).toBe(true);
+});
+
+it("carries the result of a proposal that changes one slide, so that a card can show it whole", () => {
+  const { editor, tools } = setup();
+  const small = propose(editor, tools, "Write one note", { edits: [note("s1", "first")] });
+  const wide = propose(editor, tools, "Write two notes", { edits: [note("s2", "second"), note("s3", "third")] });
+  const results = new Map(
+    proposalListInput(tools).items.map((item) => [item.kind === "single" ? item.proposal.id : "", item.kind === "single" && item.result]),
+  );
+  expect(results.get(small)).toMatchObject({ unit: { key: "slide:s1" } });
+  expect((results.get(small) as { after: { slides: { notes?: string }[] } }).after.slides[0]!.notes).toBe("first");
+  expect(results.get(wide)).toBeUndefined();
+});
+
+it("moves a proposal that no longer applies out of the waiting ones and names the reason", () => {
+  const { editor, tools } = setup();
+  const mine = propose(editor, tools, "Write the notes", { edits: [note("s1", "first")] });
+  const other = propose(editor, tools, "Say it another way", { edits: [note("s1", "another")] });
+  expect(tools.accept(other)).toEqual({ ok: true });
+  const list = proposalListInput(tools);
+  expect(list.items).toEqual([]);
+  expect(list.rebuild).toEqual([
+    { id: mine, title: "Write the notes", cause: { kind: "acceptedProposal", id: other, title: "Say it another way" } },
+  ]);
+});
+
+it("remembers what the user decided, newest first, with the parts applied and the words they sent", () => {
+  const { editor, clock, tools } = setup();
+  const partial = propose(editor, tools, "Write both notes", { edits: [note("s1", "first"), note("s2", "second")] });
+  expect(tools.accept(partial, { units: ["slide:s1"], comment: "The second one is fine as it is" })).toEqual({ ok: true });
+  clock.at += 60_000;
+  const sent = propose(editor, tools, "Replace the photo", { edits: [note("s3", "photo")] });
+  tools.reject(sent, { comment: "Keep the photo" });
+  clock.at += 60_000;
+  const taken = propose(editor, tools, "Shorten the summary", { edits: [note("s3", "shorter")] });
+  tools.execute("withdraw_proposal", { proposalId: taken, reason: "The request changed." });
+  expect(proposalListInput(tools).history).toEqual([
+    { id: taken, title: "Shorten the summary", at: START + 120_000, result: "withdrawn", said: "The request changed." },
+    { id: sent, title: "Replace the photo", at: START + 60_000, result: "rejected", comment: "Keep the photo" },
+    {
+      id: partial,
+      title: "Write both notes",
+      at: START,
+      result: "partially-accepted",
+      comment: "The second one is fine as it is",
+      accepted: ["slide:s1"],
+      declined: ["slide:s2"],
+    },
+  ]);
+});
+
+it("leaves the time of a decision out of what the agent reads", () => {
+  const { editor, tools } = setup();
+  const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  tools.reject(id);
+  const read = toolValue<{ outcomes?: Record<string, unknown>[] }>(tools.execute("read_deck", {}));
+  expect(read.outcomes).toEqual([{ id, label: "Notes", status: "rejected" }]);
+});

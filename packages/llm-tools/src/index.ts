@@ -2,6 +2,17 @@ export { Rect, type ToolDefinition, toolDefinitions } from "./definitions.ts";
 export { AddDesignContent, expandDesignCommand, RemoveDesignElement, UpdateDesignContent } from "./design-content.ts";
 export { FitText, fitText, type IssueWithEdits, withEditSuggestions } from "./fit-text.ts";
 export { type Content, expandLayout, type LayoutCommand, type LayoutNode, SVG_ELEMENTS, type SvgPreparer } from "./layout.ts";
+// What a host gives the proposal list of the editor's AI tab.
+export {
+  type ProposalCardResult,
+  type ProposalDecision,
+  type ProposalEntry,
+  type ProposalListInput,
+  type ProposalListItem,
+  type ProposalRebuild,
+  type ProposalScope,
+  proposalListInput,
+} from "./list-input.ts";
 export {
   createProposalSession,
   type ProposalSession,

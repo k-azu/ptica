@@ -365,7 +365,8 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
       // 確定文書の概要では、未承認の提案がまだ使えるか（更新で失効していないか）も返す。
       const waiting = store.pending();
       // Every decision the store remembers while the document is open: an agent that missed one cannot ask for it again.
-      const outcomes = requested === undefined ? store.outcomes() : [];
+      // The time the user's history shows is left out: an agent acts on what was decided, not on when.
+      const outcomes = requested === undefined ? store.outcomes().map(({ at: _at, ...outcome }) => outcome) : [];
       const pending = {
         ...(requested === undefined && waiting.length
           ? {

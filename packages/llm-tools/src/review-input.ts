@@ -81,7 +81,7 @@ function titleOf(tools: DeckTools, id: string): string | undefined {
 }
 
 /** The cause of a rebuild with the title of the proposal it names, so that the review can say which one it was. */
-function rebuildCause(tools: DeckTools, cause: RebuildCause): ReviewRebuildCause {
+export function rebuildCause(tools: DeckTools, cause: RebuildCause): ReviewRebuildCause {
   if ("humanEdit" in cause) return { kind: "humanEdit" };
   const kind = "acceptedProposal" in cause ? "acceptedProposal" : "base";
   const id = "acceptedProposal" in cause ? cause.acceptedProposal : cause.base;

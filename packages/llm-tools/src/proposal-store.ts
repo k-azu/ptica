@@ -80,8 +80,11 @@ export type ClosedProposalStatus = Extract<
   { status: "accepted" | "partially-accepted" | "rejected" | "base-rejected" | "withdrawn" | "replaced" }
 >;
 
-/** A closed proposal as an agent reads it back: what it was and how it ended. */
-export type ProposalOutcome = { id: string; label: string } & ClosedProposalStatus;
+/**
+ * A closed proposal as an agent reads it back: what it was and how it ended. `at` is when the store closed it, in
+ * milliseconds since the epoch, which a history written for a person shows; read_deck leaves it out.
+ */
+export type ProposalOutcome = { id: string; label: string; at: number } & ClosedProposalStatus;
 
 export type AcceptResult = { ok: true } | { ok: false; errors: Diagnostic[] };
 
@@ -215,7 +218,7 @@ export class ProposalStore {
   /** The document of each version that was read or accepted, which a new proposal can name as its base. */
   readonly #snapshots = new Map<number, Deck>();
   readonly #pending = new Map<string, PendingProposal>();
-  readonly #closed = new Map<string, { label: string; status: ClosedProposalStatus }>();
+  readonly #closed = new Map<string, { label: string; at: number; status: ClosedProposalStatus }>();
   /** Proposals that a host is accepting (see beginAccept). */
   readonly #accepting = new Set<string>();
   /** The document right after each accept, so that the proposal ID still reads what the proposal made. */
@@ -325,9 +328,9 @@ export class ProposalStore {
   /** The closed proposals the store remembers, newest first, except those a revision replaced. */
   outcomes(limit = CLOSED_LIMIT): ProposalOutcome[] {
     const out: ProposalOutcome[] = [];
-    for (const [id, { label, status }] of [...this.#closed].reverse()) {
+    for (const [id, { label, at, status }] of [...this.#closed].reverse()) {
       if (status.status === "replaced" || out.length >= limit) continue;
-      out.push({ id, label, ...status });
+      out.push({ id, label, at, ...status });
     }
     return out;
   }
@@ -726,7 +729,7 @@ export class ProposalStore {
     this.#pending.delete(id);
     this.#own.delete(id);
     this.#causes.delete(id);
-    this.#closed.set(id, { label: pending.label, status });
+    this.#closed.set(id, { label: pending.label, at: this.#options.now?.() ?? Date.now(), status });
     for (const key of this.#closed.keys()) if (this.#closed.size > CLOSED_LIMIT) this.#closed.delete(key);
     if ((status.status === "accepted" || status.status === "partially-accepted") && accepted) {
       this.#acceptedDecks.set(id, accepted);
