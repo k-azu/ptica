@@ -430,7 +430,12 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
   await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   // Once the dialog is closed, the list opens the review of the proposal that waited.
-  await page.locator(".pg-proposal").filter({ hasText: "ダイアログの間に届く提案" }).getByRole("button", { name: "確認" }).click();
+  await page.getByRole("tab", { name: "AI" }).click();
+  await page
+    .locator(".pg-proposal")
+    .filter({ hasText: "ダイアログの間に届く提案" })
+    .getByRole("button", { name: "確認", exact: true })
+    .click();
   const after = await page.evaluate(() => {
     const pg = window.playground;
     return {
