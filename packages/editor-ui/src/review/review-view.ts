@@ -471,7 +471,8 @@ export class ReviewView {
       cards.push(card);
       this.#cards.set(unit.key, card);
     }
-    this.#list.replaceChildren(...cards);
+    // While the panel is compact, what the proposal says sits above the cards instead of in the panel (R13).
+    this.#list.replaceChildren(this.#panel.head, ...cards);
     this.#sync();
   }
 
@@ -583,6 +584,7 @@ export class ReviewView {
     if (!state) return;
     this.#panel.render({
       input: state.input,
+      compact: this.#narrow,
       choice: state.choice,
       checked: state.checked,
       current: this.#current,
@@ -593,19 +595,23 @@ export class ReviewView {
     });
   }
 
+  /**
+   * Why the proposal cannot be applied, written from the cause in the words of the editor (B3). The conflicts that the
+   * rebase reported are written for the agent, so the person never reads them here.
+   */
   #blockedBanner(input: ReviewInput): ReviewBanner {
     const block = input.blocked;
-    const details = block?.details.length ? `（${block.details.join(" / ")}）` : "";
-    if (block?.reason === "withdrawn") return { tone: "warn", text: `AI がこの提案を取り下げました${details}。反映はできません。` };
+    if (block?.reason === "withdrawn")
+      return { tone: "warn", text: `AI がこの提案を取り下げました${block.said ? `（${block.said}）` : ""}。反映はできません。` };
     if (block?.reason === "closed") return { tone: "warn", text: "この提案はすでに決まっています。反映はできません。" };
-    const cause = block?.cause;
+    const cause = block?.reason === "needs-rebuild" ? block.cause : { kind: "humanEdit" as const };
     const why =
-      cause && "acceptedProposal" in cause
-        ? "ほかの提案を反映したため"
-        : cause && "base" in cause
-          ? "土台の提案が変わったため"
-          : "文書が編集されたため";
-    return { tone: "warn", text: `${why}、この提案は今の文書に反映できなくなりました${details}。AI に作り直しを頼むか、閉じてください。` };
+      cause.kind === "acceptedProposal"
+        ? `${cause.title ? `「${cause.title}」` : "ほかの提案"}を反映したため、この提案は今の文書には反映できません。`
+        : cause.kind === "base"
+          ? `土台の提案${cause.title ? `「${cause.title}」` : ""}が変わったため、この提案は今の文書には反映できません。`
+          : "あなたの編集と同じ箇所を変えていたため、今の文書には反映できません。";
+    return { tone: "warn", text: `${why}AI に作り直しを頼むか、閉じてください。` };
   }
 
   // The one-slide view.
@@ -669,6 +675,8 @@ export class ReviewView {
     this.#narrow = narrow;
     this.#pane.toggleAttribute("data-narrow", narrow);
     (narrow ? this.#bottom : this.#options.aside).append(this.#panel.element);
+    // The panel holds what fits where it now sits, and the rest moves to the head of the list.
+    this.#renderPanel();
     // The editor keeps the AI tab open for the controls, and closed once the review carries them itself.
     if (!first) this.#options.changed();
   }

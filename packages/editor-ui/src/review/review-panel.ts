@@ -12,6 +12,12 @@ export interface ReviewBanner {
 
 interface ReviewPanelState {
   input: ReviewInput;
+  /**
+   * The panel sits at the bottom of a narrow review, where only the comment and the buttons fit (R13, 案1's bottom
+   * bar). What the proposal says goes to `head`, which the review puts above the cards, and the check list is left to
+   * the cards, which carry a checkbox each.
+   */
+  compact: boolean;
   /** The index of the chosen alternative in `input.choices`. */
   choice: number;
   /** The keys of the units to apply. */
@@ -37,13 +43,22 @@ interface ReviewPanelActions {
   later(): void;
 }
 
+/** A time of day as the review writes it, such as 10:42, on the clock of the person reading it. */
+function clockTime(at: number): string {
+  const time = new Date(at);
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
+
 const KIND_NOTE: Partial<Record<ReviewInput["kind"], string>> = {
   chain: "続きの提案は、まとめて反映するか差し戻すかを選びます。",
   overlap: "反映しなかった方は「作り直しが必要」に移ります。理由は AI に伝わり、AI は今の文書の上で作り直せます。",
 };
 
 export class ReviewPanel {
+  /** The controls that decide: the comment, the buttons and what belongs with them. */
   readonly element: HTMLElement;
+  /** What the proposal says. The review puts it above the cards while the panel is compact, and leaves it empty otherwise. */
+  readonly head: HTMLElement;
   readonly #doc: Document;
   readonly #actions: ReviewPanelActions;
   readonly #comment: HTMLTextAreaElement;
@@ -53,6 +68,7 @@ export class ReviewPanel {
     this.#doc = doc;
     this.#actions = actions;
     this.element = this.#el("div", "pg-review-panel");
+    this.head = this.#el("div", "pg-review-head");
     this.#comment = this.#el("textarea", "pg-review-comment");
     this.#comment.rows = 2;
     this.#comment.placeholder = "例: 色は今のままにして";
@@ -66,33 +82,26 @@ export class ReviewPanel {
 
   dispose(): void {
     this.element.remove();
+    this.head.remove();
   }
 
   render(state: ReviewPanelState): void {
     const { input } = state;
-    const nodes: HTMLElement[] = [];
-    const heading = this.#el("div", "pg-review-heading");
-    heading.append(this.#text("span", "pg-review-kicker", input.kind === "overlap" ? "同じ箇所を変える提案" : "確認中の提案"));
-    heading.append(this.#text("h3", "pg-review-name", input.kind === "overlap" ? `${input.proposals.length} 件の提案` : input.title));
-    if (input.revisions.length > 1) {
-      const revisions = this.#el("details", "pg-review-revisions");
-      const summary = this.#doc.createElement("summary");
-      summary.className = "pg-review-revisions-summary";
-      summary.textContent = `改訂${input.revisions.length - 1}`;
-      const list = this.#el("ol", "pg-review-revision-list");
-      for (const revision of input.revisions) list.append(this.#text("li", "", revision.label));
-      revisions.append(summary, list);
-      heading.append(revisions);
-    }
-    nodes.push(heading);
-    if (state.banner) nodes.push(this.#banner(state.banner));
-    if (input.request) nodes.push(this.#field("依頼", `「${input.request}」`));
-    if (input.summary) nodes.push(this.#field("AI の説明", input.summary));
-    if (input.kind === "chain") nodes.push(this.#steps(input));
-    if (input.choices.length > 1) nodes.push(this.#choices(state));
+    // What the proposal says, and what decides on it. A compact panel keeps only the second part (R13).
+    const said: HTMLElement[] = [this.#heading(input)];
+    if (input.request) said.push(this.#field("依頼", `「${input.request}」`));
+    if (input.summary) said.push(this.#field("AI の説明", input.summary));
+    if (input.kind === "chain") said.push(this.#steps(input));
+    if (input.choices.length > 1) said.push(this.#choices(state));
     const note = KIND_NOTE[input.kind];
-    if (note) nodes.push(this.#notice(input.kind === "overlap" ? "warn" : "notice", note));
-    if (input.partial && state.units.length) nodes.push(this.#units(state));
+    if (note) said.push(this.#notice(input.kind === "overlap" ? "warn" : "notice", note));
+    const waiting =
+      input.waiting > 0
+        ? this.#notice("notice", `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`)
+        : undefined;
+    const decide: HTMLElement[] = [];
+    if (state.banner) decide.push(this.#banner(state.banner));
+    if (!state.compact && input.partial && state.units.length) decide.push(this.#units(state));
     const commentLabel = this.#el("label", "pg-review-field");
     if (!this.#commentLabelled) {
       this.#comment.id = `pg-review-comment-${crypto.randomUUID()}`;
@@ -100,11 +109,36 @@ export class ReviewPanel {
     }
     commentLabel.htmlFor = this.#comment.id;
     commentLabel.append(this.#text("span", "pg-review-label", "AI へのコメント（任意）"));
-    nodes.push(commentLabel, this.#comment);
-    nodes.push(...this.#buttons(state));
-    if (input.waiting > 0)
-      nodes.push(this.#notice("notice", `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`));
-    this.element.replaceChildren(...nodes);
+    decide.push(commentLabel, this.#comment, ...this.#buttons(state));
+    if (state.compact) {
+      this.head.replaceChildren(...said, ...(waiting ? [waiting] : []));
+      this.element.replaceChildren(...decide);
+      return;
+    }
+    this.head.replaceChildren();
+    this.element.replaceChildren(...said, ...decide, ...(waiting ? [waiting] : []));
+  }
+
+  /** 確認中の提案 · 10:42 に届きました, the title, and the revisions behind a disclosure (item 5, R8). */
+  #heading(input: ReviewInput): HTMLElement {
+    const heading = this.#el("div", "pg-review-heading");
+    const arrived = input.revisions.at(-1)?.at;
+    const kicker = input.kind === "overlap" ? "同じ箇所を変える提案" : "確認中の提案";
+    heading.append(
+      this.#text("span", "pg-review-kicker", arrived === undefined ? kicker : `${kicker} · ${clockTime(arrived)} に届きました`),
+    );
+    heading.append(this.#text("h3", "pg-review-name", input.kind === "overlap" ? `${input.proposals.length} 件の提案` : input.title));
+    if (input.revisions.length > 1) {
+      const revisions = this.#el("details", "pg-review-revisions");
+      const summary = this.#doc.createElement("summary");
+      summary.className = "pg-review-revisions-summary";
+      summary.textContent = `改訂${input.revisions.length - 1}`;
+      const list = this.#el("ol", "pg-review-revision-list");
+      for (const revision of input.revisions) list.append(this.#text("li", "", `${clockTime(revision.at)} ${revision.label}`));
+      revisions.append(summary, list);
+      heading.append(revisions);
+    }
+    return heading;
   }
 
   #buttons(state: ReviewPanelState): HTMLElement[] {
@@ -207,6 +241,7 @@ export class ReviewPanel {
 
   #banner(banner: ReviewBanner): HTMLElement {
     const node = this.#notice(banner.tone, banner.text);
+    node.classList.add("pg-review-banner");
     if (banner.action) {
       const button = this.#button(banner.action.label, banner.action.run);
       button.classList.add("pg-review-link");

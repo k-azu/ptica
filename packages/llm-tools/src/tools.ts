@@ -152,6 +152,11 @@ export interface DeckToolsOptions {
    * 取り違えて指さないようにする）。省略時は p1, p2, … をこの道具の中で振る。
    */
   proposalId?: () => string;
+  /**
+   * The clock that times a proposal's arrival, in milliseconds since the epoch, as a review screen shows it. The
+   * default is Date.now; a test passes its own so that what it checks does not depend on when it runs.
+   */
+  now?: () => number;
 }
 
 export interface DeckTools {

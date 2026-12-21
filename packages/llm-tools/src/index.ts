@@ -30,6 +30,8 @@ export {
   type ReviewChoice,
   type ReviewInput,
   type ReviewKind,
+  type ReviewRebuildCause,
+  type ReviewRevision,
   reviewInput,
 } from "./review-input.ts";
 export { DECK_TOOL_ERRORS, DeckToolError, type DeckToolErrorCode, type ToolErrorBody } from "./tool-error.ts";

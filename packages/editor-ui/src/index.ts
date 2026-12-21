@@ -48,6 +48,7 @@ export type {
   ReviewRebuildCause,
   ReviewReject,
   ReviewResult,
+  ReviewRevision,
   ReviewUnit,
 } from "./review/review-input.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";

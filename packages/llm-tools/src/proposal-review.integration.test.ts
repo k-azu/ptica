@@ -142,8 +142,8 @@ it("offers alternatives, extends every one of them in a revision, and names the 
   const pending = tools.pending();
   expect(pending.map((p) => [p.id, p.label])).toEqual([[revised.proposalId, "Two wordings"]]);
   expect(pending[0]!.revisions).toEqual([
-    { id: created.proposalId, label: "Two wordings" },
-    { id: revised.proposalId, label: "Also the second slide" },
+    { id: created.proposalId, label: "Two wordings", at: expect.any(Number) },
+    { id: revised.proposalId, label: "Also the second slide", at: expect.any(Number) },
   ]);
   expect(tools.accept(revised.proposalId, { variant: 1 })).toEqual({ ok: true });
   expect(notes(editor)).toEqual(["the long wording", "the second slide too", ""]);

@@ -5,6 +5,14 @@ import type { Changes, Deck, ProposalUnit } from "@ptica/core/app-api";
 import type { PendingProposal, RebuildCause } from "./proposal-store.ts";
 import type { DeckTools } from "./tools.ts";
 
+/** When the proposal arrived and what happened, as the user reads it. */
+export interface ReviewRevision {
+  id: string;
+  label: string;
+  /** When the store received it, in milliseconds since the epoch. */
+  at: number;
+}
+
 /** One result the user chooses between: the only one, an alternative of a proposal, or one of two overlapping ones. */
 export interface ReviewChoice {
   /** The proposal this result comes from. The alternatives of one proposal share it. */
@@ -23,14 +31,22 @@ export interface ReviewChoice {
   units: readonly ProposalUnit[];
 }
 
-/** Why the proposal under review cannot be applied now. The review stays open and says so (R9). */
-export interface ReviewBlock {
-  reason: "needs-rebuild" | "withdrawn" | "closed";
-  /** For needs-rebuild: what stopped it from applying. */
-  cause?: RebuildCause;
-  /** The conflicts that the rebase reported, or the reason the agent gave for withdrawing it. */
-  details: readonly string[];
-}
+/** What stopped a proposal from applying, with the title of the proposal the cause names, for the user to read. */
+export type ReviewRebuildCause =
+  | { kind: "humanEdit" }
+  | { kind: "acceptedProposal"; id: string; title?: string }
+  | { kind: "base"; id: string; title?: string };
+
+/**
+ * Why the proposal under review cannot be applied now. The review stays open and says so in its own words (R9). The
+ * conflicts of the rebase are written for an agent, so they stay in the tools and out of what the user reads.
+ */
+export type ReviewBlock =
+  | { reason: "needs-rebuild"; cause: ReviewRebuildCause }
+  /** The agent took the proposal back. `said` is the reason it gave, in its own words. */
+  | { reason: "withdrawn"; said?: string }
+  /** The proposal was already decided. */
+  | { reason: "closed" };
 
 /** How the user decides on the proposal: one result, one of its alternatives, a chain, or one of two that overlap. */
 export type ReviewKind = "single" | "variants" | "chain" | "overlap";
@@ -45,7 +61,7 @@ export interface ReviewInput {
   request?: string;
   summary?: string;
   /** Every revision of the proposal, oldest first; the last one is `id`. */
-  revisions: readonly { id: string; label: string }[];
+  revisions: readonly ReviewRevision[];
   kind: ReviewKind;
   /** The proposals this review decides on: one, the chain oldest first, or the overlapping ones. */
   proposals: readonly { id: string; label: string; request?: string }[];
@@ -56,6 +72,21 @@ export interface ReviewInput {
   /** Pending proposals of other requests that wait for this review to end (L10). */
   waiting: number;
   blocked?: ReviewBlock;
+}
+
+/** The title of a proposal, whether it is pending, replaced by a revision of its own, or closed. */
+function titleOf(tools: DeckTools, id: string): string | undefined {
+  const pending = tools.pending().find((p) => p.id === id || p.revisions.some((revision) => revision.id === id));
+  return pending?.label ?? tools.proposalOutcomes().find((outcome) => outcome.id === id)?.label;
+}
+
+/** The cause of a rebuild with the title of the proposal it names, so that the review can say which one it was. */
+function rebuildCause(tools: DeckTools, cause: RebuildCause): ReviewRebuildCause {
+  if ("humanEdit" in cause) return { kind: "humanEdit" };
+  const kind = "acceptedProposal" in cause ? "acceptedProposal" : "base";
+  const id = "acceptedProposal" in cause ? cause.acceptedProposal : cause.base;
+  const title = titleOf(tools, id);
+  return { kind, id, ...(title === undefined ? {} : { title }) };
 }
 
 /** The proposals a continuation applies, oldest first, ending with `pending`. */
@@ -105,10 +136,10 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
     status.status === "pending"
       ? undefined
       : status.status === "needs-rebuild"
-        ? { reason: "needs-rebuild", cause: status.cause, details: status.conflicts.map((conflict) => conflict.message) }
+        ? { reason: "needs-rebuild", cause: rebuildCause(tools, status.cause) }
         : status.status === "withdrawn"
-          ? { reason: "withdrawn", details: status.reason === undefined ? [] : [status.reason] }
-          : { reason: "closed", details: [] };
+          ? { reason: "withdrawn", ...(status.reason === undefined ? {} : { said: status.reason }) }
+          : { reason: "closed" };
   if (!pending || blocked) {
     const outcome = tools.proposalOutcomes().find((o) => o.id === id);
     const title = pending?.label ?? outcome?.label;

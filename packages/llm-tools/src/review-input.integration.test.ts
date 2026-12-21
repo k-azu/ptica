@@ -7,11 +7,13 @@ import { createDeckTools, reviewInput } from "./index.ts";
 
 type Tools = ReturnType<typeof createDeckTools>;
 
+/** A clock the test moves itself, so that the arrival times it checks do not depend on when it runs. */
 function setup() {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
   const editor = new Editor(deck);
-  return { editor, tools: createDeckTools(editor) };
+  const clock = { at: Date.UTC(2026, 0, 2, 1, 42) };
+  return { editor, clock, tools: createDeckTools(editor, { now: () => clock.at }) };
 }
 
 const note = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
@@ -39,6 +41,7 @@ it("describes a proposal with its request, its explanation and the parts the use
     waiting: 0,
   });
   expect(input.revisions.map((revision) => revision.id)).toEqual([id]);
+  expect(input.revisions[0]!.at).toBe(Date.UTC(2026, 0, 2, 1, 42));
   expect(input.proposals).toEqual([{ id, label: "Tidy the notes", request: "Write speaker notes for the first two slides" }]);
   expect(input.blocked).toBeUndefined();
   expect(input.choices).toHaveLength(1);
@@ -106,24 +109,57 @@ it("counts the proposals of other requests that wait for the review", () => {
   expect(reviewInput(tools, id)!.waiting).toBe(1);
 });
 
-it("keeps the review open and says why when the proposal no longer applies", () => {
+it("times each revision by the clock the host gave", () => {
+  const { editor, clock, tools } = setup();
+  const first = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
+  clock.at += 7 * 60_000;
+  const revised = propose(editor, tools, "Shorter notes", { proposalId: first, edits: [note("s1", "short")] });
+  expect(reviewInput(tools, revised)!.revisions).toEqual([
+    { id: first, label: "Notes", at: Date.UTC(2026, 0, 2, 1, 42) },
+    { id: revised, label: "Shorter notes", at: Date.UTC(2026, 0, 2, 1, 49) },
+  ]);
+});
+
+it("keeps the review open and names what stopped the proposal, without the conflicts written for the agent", () => {
   const { editor, tools } = setup();
   const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
   editor.transact({ origin: "user", operations: [{ type: "deleteSlide", slideId: "s1" }] });
   const input = reviewInput(tools, id)!;
-  expect(input.blocked?.reason).toBe("needs-rebuild");
-  expect(input.blocked?.cause).toEqual({ humanEdit: true });
-  expect(input.blocked!.details.join(" ")).not.toBe("");
+  // The cause is all the screen needs: the conflicts of the rebase stay in proposalStatus, for the agent to read.
+  expect(input.blocked).toEqual({ reason: "needs-rebuild", cause: { kind: "humanEdit" } });
   expect(input.choices).toEqual([]);
   expect(input.title).toBe("Notes");
 });
 
-it("says that the agent withdrew the proposal", () => {
+it("names the accepted proposal that a pending one can no longer be applied over", () => {
+  const { editor, tools } = setup();
+  const mine = propose(editor, tools, "Write the notes", { edits: [note("s1", "first")] });
+  const other = propose(editor, tools, "Say it another way", { edits: [note("s1", "another")] });
+  expect(tools.accept(other)).toEqual({ ok: true });
+  expect(reviewInput(tools, mine)!.blocked).toEqual({
+    reason: "needs-rebuild",
+    cause: { kind: "acceptedProposal", id: other, title: "Say it another way" },
+  });
+});
+
+it("names the proposal a continuation builds on when that base is no longer under review", () => {
+  const { editor, tools } = setup();
+  const base = propose(editor, tools, "Add the notes", { edits: [note("s1", "first")] });
+  const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
+  // The base stops applying, so the continuation on top of it cannot be reviewed either.
+  editor.transact({ origin: "user", operations: [{ type: "deleteSlide", slideId: "s1" }] });
+  expect(reviewInput(tools, next)!.blocked).toEqual({
+    reason: "needs-rebuild",
+    cause: { kind: "base", id: base, title: "Add the notes" },
+  });
+});
+
+it("says that the agent withdrew the proposal, in the agent's own words", () => {
   const { editor, tools } = setup();
   const id = propose(editor, tools, "Notes", { edits: [note("s1", "first")] });
   tools.execute("withdraw_proposal", { proposalId: id, reason: "The request changed." });
   const input = reviewInput(tools, id)!;
-  expect(input.blocked).toEqual({ reason: "withdrawn", details: ["The request changed."] });
+  expect(input.blocked).toEqual({ reason: "withdrawn", said: "The request changed." });
   expect(input.choices).toEqual([]);
 });
 

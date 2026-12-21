@@ -4,6 +4,14 @@
 
 import type { Changes, Deck, ImageAsset, UnitMember } from "@ptica/core/app-api";
 
+/** One revision of the proposal: what the agent called it and when the host received it. */
+export interface ReviewRevision {
+  id: string;
+  label: string;
+  /** When it arrived, in milliseconds since the epoch. The review shows the time of the latest one. */
+  at: number;
+}
+
 /** One part of a choice that the user can accept on its own: some slides, the order of the slides, or the deck. */
 export interface ReviewUnit {
   /** Its stable key, which an accept names. */
@@ -27,16 +35,22 @@ export interface ReviewChoice {
   units: readonly ReviewUnit[];
 }
 
-/** Why a pending proposal no longer applies. */
-export type ReviewRebuildCause = { acceptedProposal: string } | { humanEdit: true } | { base: string };
+/** What stopped a pending proposal from applying, with the title of the proposal the cause names. */
+export type ReviewRebuildCause =
+  | { kind: "humanEdit" }
+  | { kind: "acceptedProposal"; id: string; title?: string }
+  | { kind: "base"; id: string; title?: string };
 
-/** Why the proposal under review cannot be applied now. The review stays open and says so (R9). */
-export interface ReviewBlock {
-  reason: "needs-rebuild" | "withdrawn" | "closed";
-  cause?: ReviewRebuildCause;
-  /** The conflicts that the rebase reported, or the reason the agent gave for withdrawing it. */
-  details: readonly string[];
-}
+/**
+ * Why the proposal under review cannot be applied now. The review stays open and says so in the user's language (R9).
+ * The conflicts of the rebase are written for an agent, so they never reach this screen.
+ */
+export type ReviewBlock =
+  | { reason: "needs-rebuild"; cause: ReviewRebuildCause }
+  /** The agent took the proposal back. `said` is the reason it gave, in its own words. */
+  | { reason: "withdrawn"; said?: string }
+  /** The proposal was already decided. */
+  | { reason: "closed" };
 
 /** How the user decides: one result, one of its alternatives, a chain accepted together, or one of two that overlap. */
 export type ReviewKind = "single" | "variants" | "chain" | "overlap";
@@ -50,7 +64,7 @@ export interface ReviewInput {
   request?: string;
   summary?: string;
   /** Every revision of the proposal, oldest first; the last one is `id`. */
-  revisions: readonly { id: string; label: string }[];
+  revisions: readonly ReviewRevision[];
   kind: ReviewKind;
   /** The proposals this review decides on: one, the chain oldest first, or the overlapping ones. */
   proposals: readonly { id: string; label: string; request?: string }[];

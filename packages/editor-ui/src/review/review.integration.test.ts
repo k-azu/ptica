@@ -26,12 +26,15 @@ function slide(id: string, text: string) {
   ]);
 }
 
+/** 10:42 on the clock of whoever runs the test, so that what the review shows does not depend on when it runs. */
+const ARRIVED = new Date(2026, 0, 2, 10, 42).getTime();
+
 function setup() {
   const deck = createEmptyDeck();
   deck.slides = [slide("s1", "一枚目"), slide("s2", "二枚目")];
   const root = document.createElement("div");
   document.body.append(root);
-  const proposals = createProposalSession();
+  const proposals = createProposalSession({ now: () => ARRIVED });
   ui = new StandardEditor(root, { deck, createEditor: proposals.createEditor });
   return { root, proposals };
 }
@@ -70,6 +73,8 @@ const primary = () => document.querySelector<HTMLButtonElement>(".pg-review-acce
 const cards = () => [...document.querySelectorAll<HTMLElement>(".pg-review-card")].map((card) => card.dataset.unit);
 const checkboxes = () => [...document.querySelectorAll<HTMLInputElement>('.pg-review-panel .pg-review-unit input[type="checkbox"]')];
 const pane = () => document.querySelector<HTMLElement>(".pg-review-pane")!;
+const head = () => document.querySelector<HTMLElement>(".pg-review-head")!;
+const panelButtons = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button")].map((b) => b.textContent);
 /** A key pressed while the focus is in the review, as a person presses it. */
 const press = (key: string, init: KeyboardEventInit = {}) =>
   pane().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
@@ -182,8 +187,23 @@ it("says why a proposal that the user's own editing broke cannot be applied", ()
   open(proposals, id);
   ui.canvas.execute([{ type: "deleteSlide", slideId: "s2" }], "スライドの削除");
   ui.updateReview(reviewInput(proposals.tools, id)!);
-  expect(document.querySelector(".pg-review-warn")?.textContent).toContain("反映できなくなりました");
+  // The reason is written from the cause, never from the conflicts the tools report to the agent in English (A3).
+  expect(document.querySelector(".pg-review-banner")?.textContent).toBe(
+    "あなたの編集と同じ箇所を変えていたため、今の文書には反映できません。AI に作り直しを頼むか、閉じてください。",
+  );
   expect(primary().disabled).toBe(true);
+});
+
+it("names the proposal whose accept left this one unusable", () => {
+  const { proposals } = setup();
+  const mine = propose(proposals, { label: "ノートを書く", edits: [notes("s1", "一つ目")] });
+  const other = propose(proposals, { label: "別の言い方にする", edits: [notes("s1", "別の案")] });
+  open(proposals, mine);
+  proposals.accept(other);
+  ui.updateReview(reviewInput(proposals.tools, mine)!);
+  expect(document.querySelector(".pg-review-banner")?.textContent).toBe(
+    "「別の言い方にする」を反映したため、この提案は今の文書には反映できません。AI に作り直しを頼むか、閉じてください。",
+  );
 });
 
 it("shows a warning when the accept was refused because a revision arrived first", async () => {
@@ -280,13 +300,30 @@ it("applies a continuation together with the proposal it builds on, without a pa
 
 it("moves the decision controls under the review when the editor is narrow (R13)", () => {
   const { root, proposals } = setup();
-  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
   const wide = { width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) };
   const rect = vi.spyOn(root, "getBoundingClientRect").mockReturnValue(wide as DOMRect);
   open(proposals, id);
   expect(document.querySelector(".pg-aside .pg-review-panel")).toBeTruthy();
+  expect(head().textContent).toBe("");
   rect.mockReturnValue({ ...wide, width: 480, right: 480 } as DOMRect);
   ui.openReview(reviewInput(proposals.tools, id)! as ReviewInput, handlers().review);
   expect(document.querySelector(".pg-review-bottom .pg-review-panel")).toBeTruthy();
   expect(pane().hasAttribute("data-narrow")).toBe(true);
+  // The bottom bar keeps only what 案1's bar holds: the comment and the three buttons.
+  expect(document.querySelector(".pg-review-panel .pg-review-comment")).toBeTruthy();
+  expect(panelButtons()).toEqual(["すべて反映", "差し戻す", "あとで確認"]);
+  // The check list is not repeated: each card carries its own checkbox.
+  expect(checkboxes()).toEqual([]);
+  expect(document.querySelectorAll('.pg-review-card input[type="checkbox"]').length).toBe(2);
+  // What the proposal says moves above the cards.
+  expect(head().textContent).toContain("ノート");
+  expect(head().nextElementSibling?.className).toBe("pg-review-card");
+});
+
+it("says when the proposal arrived", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  open(proposals, id);
+  expect(document.querySelector(".pg-review-kicker")?.textContent).toBe("確認中の提案 · 10:42 に届きました");
 });

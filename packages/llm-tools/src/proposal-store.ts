@@ -30,8 +30,8 @@ export interface PendingProposal {
   readonly request?: string;
   /** The agent's explanation for the reviewer. The latest revision that gave one wins. */
   readonly summary?: string;
-  /** Every revision of this proposal, oldest first; the last one is this ID. */
-  readonly revisions: readonly { id: string; label: string }[];
+  /** Every revision of this proposal, oldest first; the last one is this ID. `at` is when the store received it. */
+  readonly revisions: readonly { id: string; label: string; at: number }[];
   /** At least one. A proposal without alternatives has one unnamed variant. */
   readonly variants: readonly ProposalVariant[];
   /** The pending proposal this one continues (after). */
@@ -202,7 +202,7 @@ interface Acceptance {
   outcome: (version: number) => Extract<ClosedProposalStatus, { version: number }>;
 }
 
-type StoreOptions = Pick<DeckToolsOptions, "onProposal" | "onProposalClosed" | "snapshotLimit" | "proposalId"> & {
+type StoreOptions = Pick<DeckToolsOptions, "onProposal" | "onProposalClosed" | "snapshotLimit" | "proposalId" | "now"> & {
   /** The host writes an accepted proposal before the Editor commits it, so it accepts only through beginAccept. */
   hostWrites: boolean;
 };
@@ -440,7 +440,7 @@ export class ProposalStore {
       label,
       ...(request !== undefined ? { request } : {}),
       ...(summary !== undefined ? { summary } : {}),
-      revisions: [...(replaced?.revisions ?? []), { id, label: input.label }],
+      revisions: [...(replaced?.revisions ?? []), { id, label: input.label, at: this.#options.now?.() ?? Date.now() }],
       variants: input.variants,
       ...(after !== undefined ? { after } : {}),
       proposal: input.variants[0]!.proposal,

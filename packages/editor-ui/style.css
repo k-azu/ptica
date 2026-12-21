@@ -3009,6 +3009,19 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   border-top: 1px solid var(--pg-border);
   background: var(--pg-bg);
 }
+/* Holds what the proposal says above the cards while the review is narrow (R13). It is empty, and gone, when wide. */
+.pg-review-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+}
+.pg-review-head:empty {
+  display: none;
+}
 .pg-review-card {
   background: var(--pg-bg);
   border: 1px solid var(--pg-border);
