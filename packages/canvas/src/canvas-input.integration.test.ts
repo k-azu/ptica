@@ -530,7 +530,7 @@ it("tells a person on the status line, instead of throwing, why an action that n
   const proposal = editor.propose({ baseVersion: editor.version, operations: [{ type: "deleteSlide", slideId: "B" }] });
   canvas.showProposal({ id: "p", label: "P", proposal });
   root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
-  expect(status()).toBe("編集中の変換や提案のプレビューを終えてください");
+  expect(status()).toBe("編集中の変換や提案の確認を終えてください");
   canvas.showProposal(null);
 
   editor.transact({ operations: ["A", "B"].map((slideId) => ({ type: "deleteSlide" as const, slideId })), origin: "user" });

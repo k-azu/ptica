@@ -94,7 +94,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       await reviewPane(frame).waitFor({ state: "hidden" });
       // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
       for (let i = 0; i < 20; i++) {
-        assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
+        assert.equal(await frame.locator(".pg-notice-error").count(), 0, "反映ボタンの連続クリックで誤りを表示しない");
         await sleep(50);
       }
     }

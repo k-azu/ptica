@@ -32,7 +32,7 @@ it("shows the notice under the editing area and takes it away after its time", (
   ui.notify({ text: "「売上の整理」を反映しました。" });
   expect(root.querySelector(".pg-workspace > .pg-notices")).not.toBeNull();
   expect(toast()?.getAttribute("role")).toBe("status");
-  expect(ui.notice).toBe("「売上の整理」を反映しました。");
+  expect(ui.notice?.text).toBe("「売上の整理」を反映しました。");
   vi.advanceTimersByTime(7999);
   expect(toast()).not.toBeNull();
   vi.advanceTimersByTime(2);
@@ -46,7 +46,7 @@ it("shows one notice at a time, the newest one", () => {
   ui.notify({ text: "最初" });
   ui.notify({ text: "次" });
   expect(document.querySelectorAll(".pg-notice")).toHaveLength(1);
-  expect(ui.notice).toBe("次");
+  expect(ui.notice?.text).toBe("次");
 });
 
 it("runs the action it offers and closes, and closes when the person says so", () => {

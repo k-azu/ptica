@@ -1,5 +1,5 @@
 // LLM に文書の編集を依頼する、tool use のループ。tool はブラウザの Editor に対して実行する。
-// LLM の変更は提案として作られ、ユーザーが承認するまで文書は変わらない。
+// LLM の変更は提案として作られ、ユーザーが反映するまで文書は変わらない。
 // API（Claude・OpenAI）ごとの違いは開発サーバー（src/server/）が吸収し、ここでは共通の形（Turn）だけを扱う。
 import type { DeckTools } from "@ptica/llm-tools";
 import type { Turn, TurnRequest } from "./server/types.ts";
@@ -14,7 +14,7 @@ export type AssistantEvent =
 
 export const SYSTEM_PROMPT = [
   "あなたは、ユーザーといっしょにスライドを編集するアシスタントです。",
-  "文書は read_deck で読み、変更は propose_edits で提案します。提案はユーザーが差分を見て承認したときに反映されるので、",
+  "文書は read_deck で読み、変更は propose_edits で提案します。提案はユーザーが内容を確認して反映したときに文書が変わるので、",
   "提案した時点では「反映しました」ではなく「提案しました」と伝えてください。",
   "propose_edits がエラーや競合を返したら、内容を読んで直し、必要なら read_deck で読み直してから提案し直してください。",
   "返答は日本語で、短くまとめてください。",

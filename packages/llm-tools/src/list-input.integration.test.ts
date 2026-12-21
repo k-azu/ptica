@@ -34,18 +34,18 @@ it("lists each waiting proposal with its request, its arrival time and what it c
   const list = proposalListInput(tools);
   expect(list.items.map((item) => item.kind)).toEqual(["single", "single"]);
   expect(list.items.map((item) => item.at)).toEqual([START, START + 60_000]);
-  const [one, two] = list.items;
+  const [one, two] = [list.items[0]!, list.items[1]!];
   expect(one).toMatchObject({
     kind: "single",
     proposal: { id: first, title: "Tidy the notes", request: "Write notes for the first two slides", revisions: 0 },
   });
   // The chips name the slides in the order of the result, not in the order the edits happened to come in.
-  expect(one!.kind === "single" && one.proposal.scopes).toEqual([
+  expect(one.kind === "single" && one.proposal.scopes).toEqual([
     { kind: "slide", id: "s1", number: 1 },
     { kind: "slide", id: "s2", number: 2 },
   ]);
-  expect(two!.kind === "single" && two.proposal.id).toBe(second);
-  expect(two!.kind === "single" && two.proposal.scopes).toEqual([{ kind: "deck" }]);
+  expect(two.kind === "single" && two.proposal.id).toBe(second);
+  expect(two.kind === "single" && two.proposal.scopes).toEqual([{ kind: "deck" }]);
   expect(list.rebuild).toEqual([]);
   expect(list.history).toEqual([]);
 });
@@ -70,10 +70,10 @@ it("puts the continuations of one chain in a single item, oldest step first", ()
   const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
   const list = proposalListInput(tools);
   expect(list.items).toHaveLength(1);
-  const [item] = list.items;
-  expect(item!.kind).toBe("chain");
-  expect(item!.kind === "chain" && item.steps.map((step) => step.id)).toEqual([base, next]);
-  expect(item!.kind === "chain" && item.steps[1]!.after).toBe(base);
+  const item = list.items[0]!;
+  expect(item.kind).toBe("chain");
+  expect(item.kind === "chain" && item.steps.map((step) => step.id)).toEqual([base, next]);
+  expect(item.kind === "chain" && item.steps[1]!.after).toBe(base);
 });
 
 it("puts proposals of different requests that change the same content in one item", () => {
@@ -82,8 +82,8 @@ it("puts proposals of different requests that change the same content in one ite
   const second = propose(editor, tools, "Say the number", { edits: [note("s1", "1.2x")] });
   const list = proposalListInput(tools);
   expect(list.items).toHaveLength(1);
-  const [item] = list.items;
-  expect(item!.kind === "overlap" && item.members.map((member) => member.id)).toEqual([first, second]);
+  const item = list.items[0]!;
+  expect(item.kind === "overlap" && item.members.map((member) => member.id)).toEqual([first, second]);
   // A proposal that one card could show whole is never one of an overlapping pair: the user compares them first.
   expect(list.items.every((entry) => entry.kind !== "single")).toBe(true);
 });

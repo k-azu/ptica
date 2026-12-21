@@ -1472,48 +1472,37 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "あとで確認", exact: true }).click();
     await review.waitFor({ state: "hidden" });
     await frame.getByRole("tab", { name: "AI", exact: true }).click();
-    const later = frame.locator(".pg-ai-proposals li").filter({ hasText: "後で確認するノート" });
-    await later.getByRole("button", { name: "確認", exact: true }).click();
+    const later = frame.locator(".pg-proposal-card").filter({ hasText: "後で確認するノート" });
+    // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
+    await later.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
     await review.waitFor({ state: "visible" });
     await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
     await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
-    // A new proposal from the agent does not interrupt typing in the notes. It waits in the list with a notice.
+    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
+    // 依頼した提案は、ノートを書いている最中でもすぐ確認画面を開く（L9）。
     if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
       await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
     await frame.getByRole("tab", { name: "ノート", exact: true }).click();
     await frame.getByLabel("発表者ノート本文").click();
     current = await tool("read_deck");
-    await tool("propose_edits", {
+    const arrived = await tool("propose_edits", {
       baseVersion: current.version,
       label: "入力中に届いたノート",
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "届いた" } }],
     });
-    const notice = frame.locator(".pg-ai-notice");
-    await notice.waitFor({ state: "attached" });
-    assert.match((await notice.textContent()) ?? "", /1 件/);
-    assert.equal(await review.isVisible(), false, "The review does not open while the person types in the notes");
-    await frame.getByRole("tab", { name: "AI", exact: true }).click();
-    const arrived = frame.locator(".pg-ai-proposals li").filter({ hasText: "入力中に届いたノート" });
-    await arrived.getByRole("button", { name: "確認", exact: true }).click();
+    await frame.locator(`#app[data-review="${arrived.proposalId}"]`).waitFor();
     await review.waitFor({ state: "visible" });
     await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
     await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
+    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
     // When the agent revises the proposal under review, the review shows the revision in its place and the list
     // keeps only the revision.
-    await frame.getByRole("tab", { name: "ノート", exact: true }).click();
-    await frame.getByLabel("発表者ノート本文").click();
     current = await tool("read_deck");
     const draft = await tool("propose_edits", {
       baseVersion: current.version,
       label: "改訂前のノート",
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "改訂前" } }],
     });
-    await frame.locator(".pg-ai-notice").waitFor({ state: "attached" });
-    await frame.getByRole("tab", { name: "AI", exact: true }).click();
-    const drafted = frame.locator(".pg-ai-proposals li").filter({ hasText: "改訂前のノート" });
-    await drafted.getByRole("button", { name: "確認", exact: true }).click();
     await frame.locator(`#app[data-review="${draft.proposalId}"]`).waitFor();
     const revision = await tool("propose_edits", {
       baseVersion: current.version,
@@ -1524,7 +1513,7 @@ export async function run(): Promise<void> {
     await frame.locator(`#app[data-review="${revision.proposalId}"]`).waitFor();
     await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
     await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
+    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
     assert.equal(
       await traffic.evaluate(({ requests }) => requests.filter((r) => r.method === "measure").length),
       0,

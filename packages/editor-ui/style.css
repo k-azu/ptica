@@ -1240,32 +1240,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-review-layer:not([data-active]) {
   visibility: hidden;
 }
-.pg-ai-proposals {
-  padding-top: 14px;
-}
-.pg-ai-proposals h3 {
-  font-size: 12px;
-  margin: 0 0 8px;
-}
-.pg-ai-proposals ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.pg-ai-proposals li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--pg-border);
-}
-.pg-ai-notice {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pg-selected);
-  font-size: 12px;
-}
 @media (max-width: 1100px) {
   .pg-document-title {
     --pg-title-max: 110px;
@@ -2189,13 +2163,6 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
   transform: rotate(var(--pg-gradient-angle));
   transform-origin: 0 50%;
-}
-.pg-ai-proposals li span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.pg-ai-proposals li[data-new] span {
-  font-weight: 700;
 }
 .pg-gradient-focus-field {
   grid-column: 1 / -1;

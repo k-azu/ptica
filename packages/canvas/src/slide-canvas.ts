@@ -1622,7 +1622,7 @@ export class SlideCanvas {
       }
       this._round.changes.push({ kind: "replace", preserveView, imagesChanged });
       this._render();
-      if (!preserveView) this._setStatus("文書を開きました（Undo履歴と未承認の提案は初期化しました）");
+      if (!preserveView) this._setStatus("文書を開きました（Undo履歴と確認待ちの提案は初期化しました）");
     });
   }
 

@@ -1069,8 +1069,8 @@ export class StandardEditor {
   }
 
   /** The notice on screen, or undefined when there is none. */
-  get notice(): string | undefined {
-    return this._notices.text;
+  get notice(): { kind: "info" | "error"; text: string } | undefined {
+    return this._notices.shown;
   }
 
   /**

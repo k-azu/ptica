@@ -1,14 +1,22 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
-import { type ReviewHandlers, type ReviewInput, type ReviewResult, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import {
+  type ProposalListHandlers,
+  type ReviewHandlers,
+  type ReviewInput,
+  type ReviewResult,
+  StandardEditor,
+  type StandardEditorOptions,
+} from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
+import { nextProposal, type ProposalListInput, proposalArrival } from "@ptica/llm-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
-import { showsArrival } from "./proposal-arrival.ts";
+
 import {
   type DocumentPatch,
   type HostArgs,
@@ -89,9 +97,10 @@ const review: {
 } = { id: undefined, blocked: false };
 /** The proposal the editor shows the review of, if any. */
 const reviewing = (): string | undefined => standardUi?.reviewId;
-/** The proposals that wait for the person to accept or discard them. */
+/** The proposals as the AI tab lists them, and what this view knows about them on top of what the host sends. */
 const inbox: {
-  proposals: { id: string; label: string }[];
+  /** The list the extension built with `proposalListInput`, which the AI tab draws. */
+  list: ProposalListInput;
   /**
    * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
    * The extension sends those and the agent's new proposals in the same message.
@@ -101,7 +110,22 @@ const inbox: {
   unseen: Set<string>;
   /** Proposals that this view asked to discard, until the host replies. */
   rejecting: Set<string>;
-} = { proposals: [], requested: new Set(), unseen: new Set(), rejecting: new Set() };
+  /** The decisions the view has already told the person about, so that a notice shows once (T1–T3, T5). */
+  told: Set<string>;
+} = { list: { items: [], rebuild: [], history: [] }, requested: new Set(), unseen: new Set(), rejecting: new Set(), told: new Set() };
+/** Every proposal the list holds, waiting or not, which the view marks as seen and asks about. */
+function listed(list: ProposalListInput): string[] {
+  return [
+    ...list.items.flatMap((item) =>
+      item.kind === "chain"
+        ? item.steps.map((step) => step.id)
+        : item.kind === "overlap"
+          ? item.members.map((m) => m.id)
+          : [item.proposal.id],
+    ),
+    ...list.rebuild.map((entry) => entry.id),
+  ];
+}
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
 const encodedImages = new WeakMap<Uint8Array, string>();
 const pngCache = new RenderCache<string>();
@@ -191,19 +215,30 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
     post({ kind: "request", id, ...request, extensions: extensions.capabilities() });
   });
 }
-/** 誤りを画面の下に出す。文言だけを示し、閉じるボタンか次の操作の成功で消す。 */
+/**
+ * 誤りを画面の下に出す。文言だけを示し、閉じるボタンか次の操作の成功で消す。編集画面があるときは、
+ * その赤いお知らせに任せる（T6）。キャンバスだけの配置には編集画面がないので、ページの箱を使う。
+ */
 function showError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  if (standardUi) {
+    standardUi.notify({ kind: "error", text: message });
+    return;
+  }
   const box = document.getElementById("error")!;
-  const message = document.createElement("span");
-  message.textContent = error instanceof Error ? error.message : String(error);
+  const text = document.createElement("span");
+  text.textContent = message;
   const close = document.createElement("button");
   close.type = "button";
   close.textContent = "閉じる";
   close.onclick = clearError;
-  box.replaceChildren(message, close);
+  box.replaceChildren(text, close);
 }
 function clearError(): void {
-  document.getElementById("error")!.replaceChildren();
+  // Only an error goes: a notice about a decision stays for its time, even when the document arrives again.
+  if (standardUi) {
+    if (standardUi.notice?.kind === "error") standardUi.dismissNotice();
+  } else document.getElementById("error")!.replaceChildren();
 }
 function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
@@ -230,7 +265,7 @@ function install(state: Snapshot): void {
     queuedTimer ??= setInterval(installQueued, 30);
     return;
   }
-  inbox.proposals = state.proposals;
+  receiveProposals(state.proposals, { quiet: true });
   sync.generation++;
   sync.version = state.version;
   if (ui) {
@@ -313,9 +348,9 @@ function install(state: Snapshot): void {
     standardUi.aside.append(card);
   }
   renderProposalList();
-  // 確認中の提案は最新の文書の上で出し直す。反映・破棄済みなら確認画面を閉じるが、
+  // 確認中の提案は最新の文書の上で出し直す。反映・差し戻し済みなら確認画面を閉じるが、
   // すでに理由を示している確認画面は、利用者が閉じるまで残す（U6、B3）。
-  if (review.id && inbox.proposals.some((p) => p.id === review.id)) requestReview(review.id);
+  if (review.id && listed(inbox.list).includes(review.id)) requestReview(review.id);
   else if (review.id && !review.blocked) closeReview();
   clearError();
 }
@@ -366,7 +401,16 @@ const reviewHandlers: ReviewHandlers = {
     if (result.ok) reviewDecided(request.ids);
     return result;
   },
-  later: () => closeReview(),
+  // 「あとで確認」と「一覧を見る」は確認画面を閉じるだけ。残りの数を知らせ、一覧から開き直せるようにする（T4、B4）。
+  later: () => {
+    closeReview();
+    const waiting = inbox.list.items.length;
+    if (!waiting || !standardUi) return;
+    standardUi.notifyWaiting(waiting, () => {
+      const next = nextProposal(inbox.list);
+      if (next) requestReview(next);
+    });
+  },
 };
 function requestReview(id: string): void {
   inbox.requested.add(id);
@@ -411,52 +455,43 @@ async function decide(request: DecisionCall): Promise<ReviewResult> {
 /** Closes the review once its proposals are decided, and opens the next proposal that waits for a decision (L10). */
 function reviewDecided(ids: readonly string[]): void {
   closeReview();
-  const next = inbox.proposals.find((proposal) => !ids.includes(proposal.id));
-  if (next) requestReview(next.id);
+  const next = nextProposal(inbox.list, ids);
+  if (next) requestReview(next);
 }
-/** AIタブに未承認の提案を並べ、確認画面を閉じた後も反映・破棄できるようにする。 */
+/** The list's own buttons: open a review, apply a small proposal from its card, or send proposals back at once. */
+const listHandlers: ProposalListHandlers = {
+  review: (id) => requestReview(id),
+  accept: (id) => {
+    void decide({ method: "accept", args: { id } }).then((result) => {
+      if (!result.ok) showError(new Error(result.message));
+    });
+  },
+  reject: (ids) => {
+    void decide({ method: "reject", args: { ids: [...ids] } }).then((result) => {
+      if (!result.ok) showError(new Error(result.message));
+    });
+  },
+};
+/**
+ * Takes the proposals the extension sent, tells the person about a decision it has not reported yet, and draws the
+ * list. `quiet` records the decisions of a snapshot without reporting them, such as when a view opens again.
+ */
+function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: boolean } = {}): void {
+  inbox.list = list;
+  const fresh = list.history.filter((decision) => !inbox.told.has(decision.id));
+  for (const decision of list.history) inbox.told.add(decision.id);
+  // The newest decision is the one that just happened; an older one in the same message was already applied.
+  const latest = fresh[0];
+  if (!quiet && latest && standardUi) standardUi.notifyDecision(latest, { rebuild: list.rebuild, undo: () => ui?.undo() });
+}
+/** AIタブに提案の一覧を出し、確認画面を閉じた後も反映・差し戻しができるようにする。 */
 function renderProposalList(): void {
   if (!standardUi) return;
-  standardUi.aside.querySelector(".pg-ai-proposals")?.remove();
-  standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", inbox.proposals.length > 0);
-  for (const id of inbox.unseen) if (!inbox.proposals.some((p) => p.id === id)) inbox.unseen.delete(id);
-  if (!inbox.proposals.length) return;
-  const section = document.createElement("section");
-  section.className = "pg-ai-proposals";
-  const heading = document.createElement("h3");
-  heading.textContent = `未承認の提案（${inbox.proposals.length}件）`;
-  section.append(heading);
-  if (inbox.unseen.size) {
-    const notice = document.createElement("p");
-    notice.className = "pg-ai-notice";
-    notice.setAttribute("role", "status");
-    notice.textContent = `新しい提案が ${inbox.unseen.size} 件届きました。「確認」で内容を見られます`;
-    section.append(notice);
-  }
-  const list = document.createElement("ul");
-  for (const proposal of inbox.proposals) {
-    const item = document.createElement("li");
-    item.toggleAttribute("data-new", inbox.unseen.has(proposal.id));
-    const label = document.createElement("span");
-    label.textContent = proposal.label;
-    const show = document.createElement("button");
-    show.textContent = "確認";
-    show.className = "pg-primary";
-    show.onclick = () => requestReview(proposal.id);
-    const reject = document.createElement("button");
-    reject.disabled = inbox.rejecting.has(proposal.id);
-    reject.textContent = reject.disabled ? "差し戻し中…" : "差し戻す";
-    reject.dataset.proposal = proposal.id;
-    reject.onclick = () => {
-      void decide({ method: "reject", args: { ids: [proposal.id] } }).then((result) => {
-        if (!result.ok) showError(new Error(result.message));
-      });
-    };
-    item.append(label, show, reject);
-    list.append(item);
-  }
-  section.append(list);
-  standardUi.aside.prepend(section);
+  const ids = listed(inbox.list);
+  for (const id of inbox.unseen) if (!ids.includes(id)) inbox.unseen.delete(id);
+  // 案内のカードは、提案がないときだけ出す（右のパネル 4）。
+  standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", inbox.list.items.length > 0);
+  standardUi.showProposals(inbox.list, listHandlers, { unseen: [...inbox.unseen] });
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
@@ -676,35 +711,21 @@ window.addEventListener("message", (event) => {
     receiveImages(message.images);
     // A revision takes the place of the proposal it revises, in the review and in the list.
     const revises = message.replaces;
-    const asked =
-      inbox.requested.delete(message.id) ||
-      review.id === message.id ||
-      (revises !== undefined && (inbox.requested.delete(revises) || review.id === revises));
-    if (revises !== undefined) {
-      inbox.proposals = inbox.proposals.filter((p) => p.id !== revises);
-      inbox.unseen.delete(revises);
-    }
-    const canvas = ui;
-    if (
-      !showsArrival({
-        id: message.id,
-        revises,
-        asked,
-        reviewing: review.id,
-        reviewOpen: reviewing() !== undefined,
-        accepting: accepting() !== null,
-        canShow: (trigger) => canvas.canShowProposal({ trigger }),
-      })
-    ) {
-      if (reviewing() === undefined && review.id !== undefined && (review.id === message.id || review.id === revises))
-        review.id = undefined;
-      // A new proposal from the agent does not take over the view while the person works. It waits in the list.
-      if (!inbox.proposals.some((p) => p.id === message.id))
-        inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
+    if (revises !== undefined) inbox.unseen.delete(revises);
+    inbox.requested.delete(message.id);
+    if (revises !== undefined) inbox.requested.delete(revises);
+    const open = reviewing();
+    const action = proposalArrival({
+      reviewing: open,
+      revises: open !== undefined && (open === message.id || open === revises || review.id === message.id),
+      accepting: accepting() !== null,
+      canShow: ui.canShowProposal({ trigger: "explicit" }),
+    });
+    if (action === "queue") {
+      if (open === undefined && review.id !== undefined && (review.id === message.id || review.id === revises)) review.id = undefined;
       inbox.unseen.add(message.id);
       renderProposalList();
-      // An open review says how many proposals wait for it, so it hears about the one that just arrived (L10).
-      const open = reviewing();
+      // An open review says how many proposals wait for it, so it hears about the one that just arrived (B4, L10).
       if (open !== undefined && open !== message.id && accepting() === null) requestReview(open);
       return;
     }
@@ -713,18 +734,17 @@ window.addEventListener("message", (event) => {
       review.id = message.id;
       return;
     }
-    if (!inbox.proposals.some((p) => p.id === message.id)) inbox.proposals = [...inbox.proposals, { id: message.id, label: message.label }];
     if (message.review) showReview(message.id, message.review);
     else renderProposalList();
   } else if (message.kind === "proposals") {
-    inbox.proposals = message.proposals;
+    receiveProposals(message.proposals);
     renderProposalList();
     // The open review follows every change of the proposals: a revision of another one, a withdrawal, or how many
     // wait for it (L10). A decision of this view closes the review itself, so it does not ask again here.
     const open = reviewing();
     if (accepting() || inbox.rejecting.size) return;
     if (open !== undefined) requestReview(open);
-    else if (review.id !== undefined && !inbox.proposals.some((p) => p.id === review.id)) review.id = undefined;
+    else if (review.id !== undefined && !listed(inbox.list).includes(review.id)) review.id = undefined;
   }
 });
 void call("state")

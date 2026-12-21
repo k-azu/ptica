@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// LLM の応答を偽物にして、tool use のループと、提案のプレビュー・承認の流れを確かめる。
+// LLM の応答を偽物にして、tool use のループと、提案の確認・反映の流れを確かめる。
 // API ごとの変換（src/server/）は server/*.test.ts で確かめる。
 
 import { locateElement } from "@ptica/extension-office/app-api";
@@ -132,7 +132,7 @@ describe("proposal review", () => {
     expect(pg.reviewId).toBeUndefined();
     expect(titleText()).toBe("古い");
     expect(pg.proposals.tools.pending()).toHaveLength(1);
-    expect(pg.notice).toBe("確認待ちの提案が 1 件あります。");
+    expect(pg.notice?.text).toBe("確認待ちの提案が 1 件あります。");
   });
 
   it("applies the proposal from the review, closes it and says what it applied", () => {
@@ -143,7 +143,7 @@ describe("proposal review", () => {
     expect(titleText()).toBe("新しい");
     expect(pg.reviewId).toBeUndefined();
     expect(pg.proposals.tools.proposalStatus("p1")).toMatchObject({ status: "accepted", comment: "ありがとう" });
-    expect(pg.notice).toBe("「変更」を反映しました。");
+    expect(pg.notice?.text).toBe("「変更」を反映しました。");
     // 「元に戻す」は Ctrl+Z と同じ一歩を戻す（T1）。
     press(document.querySelector(".pg-notice")!, "元に戻す");
     expect(titleText()).toBe("古い");
@@ -185,7 +185,7 @@ describe("proposal review", () => {
     expect(pg.proposals.tools.pending()).toEqual([]);
     expect(titleText()).toBe("古い");
     expect(document.querySelector(".pg-proposal-empty")?.textContent).toContain("ありません");
-    expect(pg.notice).toBe("「変更」を差し戻しました。");
+    expect(pg.notice?.text).toBe("「変更」を差し戻しました。");
   });
 
   it("opens the review even while the person is editing text, since they asked the AI themselves", () => {

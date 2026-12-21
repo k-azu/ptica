@@ -373,7 +373,7 @@ it("リサイズをAltで確定・Escapeで破棄・開始点に戻したとき�
   expect(pg.canvas.editor.deck).toBe(before);
 });
 
-it("提案した星形を承認・Undo・Redo・再読込の各段階で表示する", async () => {
+it("提案した星形を反映・Undo・Redo・再読込の各段階で表示する", async () => {
   const editor = pg.canvas.editor;
   const response = pg.proposals.tools.execute("propose_extension", {
     baseVersion: editor.version,

@@ -36,11 +36,11 @@ export async function checkProposalDuringDialog(frame: Frame, doc: ScenarioDocum
   await frame.waitForFunction(
     (label) =>
       document.querySelector<HTMLElement>(".pg-review-pane")?.hidden === false ||
-      [...document.querySelectorAll(".pg-ai-proposals li")].some((li) => li.textContent?.includes(label)),
+      [...document.querySelectorAll(".pg-proposal-card")].some((card) => card.textContent?.includes(label)),
     label,
   );
   assert.equal(await reviewPane(frame).isVisible(), false, "the review does not open behind the dialog");
-  const item = frame.locator(".pg-ai-proposals li[data-new]").filter({ hasText: label });
+  const item = frame.locator(".pg-proposal-card[data-new]").filter({ hasText: label });
   assert.equal(await item.count(), 1, "the list marks the proposal new");
   assert.ok(await editor.isVisible(), "the dialog stays");
   await finish.click();
@@ -53,7 +53,7 @@ export async function checkProposalDuringDialog(frame: Frame, doc: ScenarioDocum
   await aiTab.click();
   // Open the dialog in the same task as the request, before the extension can send the review back.
   const before = await item.elementHandle();
-  await item.getByRole("button", { name: "確認", exact: true }).evaluate((button) => {
+  await item.getByRole("button", { name: /^(詳しく確認|確認)$/ }).evaluate((button) => {
     (button as HTMLButtonElement).click();
     [...document.querySelectorAll("button")].find((b) => b.textContent === "マスター編集")!.click();
   });
@@ -72,7 +72,7 @@ export async function checkProposalDuringDialog(frame: Frame, doc: ScenarioDocum
   await review.waitFor({ state: "visible" });
   await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
   await review.waitFor({ state: "hidden" });
-  await frame.locator(".pg-ai-proposals").waitFor({ state: "detached" });
+  await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
   if (shownTab) await frame.getByRole("tab", { name: shownTab, exact: true }).click();
   if (collapsed) await frame.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
   console.log("VS Code: a proposal that arrives while the master editor is open waits in the list");

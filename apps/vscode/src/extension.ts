@@ -14,7 +14,7 @@ import {
   textMeasurement,
   toolError,
 } from "@ptica/host-tools";
-import { type AcceptSelection, createDeckTools, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
+import { type AcceptSelection, createDeckTools, proposalListInput, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
@@ -502,6 +502,8 @@ function documentHost(model: OpenDocument): HostDocument {
     async proposed(id, replaced) {
       for (const panel of model.panels) panel.reveal(undefined, true);
       await postReview(model, id, model.panels, replaced);
+      // The list shows the proposal whether its review opens or it waits, so the views get both messages.
+      postProposals(model);
     },
   };
 }
@@ -525,6 +527,8 @@ function createModel(document: SlideDocument): OpenDocument {
     async (deck, { mergeKey }, isCurrent) => {
       if (!isCurrent()) return false;
       document.edit(deck, model.images, mergeKey);
+      // An edit of the person can leave a pending proposal behind, which moves its card to 作り直しが必要 (L5).
+      postPendingProposals(model);
       return true;
     },
     {
@@ -658,18 +662,27 @@ function showVersion(model: OpenDocument, data: DocumentData): void {
   const baseVersion = model.session.editor.version;
   const operations = model.session.ingest(data.deck);
   model.images = data.images;
-  if (!operations.length) broadcast(model);
-  else
-    for (const panel of model.panels)
-      void post(panel, {
-        kind: "patch",
-        patch: {
-          baseVersion,
-          version: model.session.editor.version,
-          operations,
-          images: model.transfers.get(panel)!.take(model.images),
-        },
-      });
+  if (!operations.length) {
+    broadcast(model);
+    return;
+  }
+  for (const panel of model.panels)
+    void post(panel, {
+      kind: "patch",
+      patch: {
+        baseVersion,
+        version: model.session.editor.version,
+        operations,
+        images: model.transfers.get(panel)!.take(model.images),
+      },
+    });
+  // A patch carries the document alone. An undo can return a proposal to the waiting ones (U8), so the lists follow.
+  postPendingProposals(model);
+}
+
+/** Tells the views about the proposals after the document changed, which can move one between the sections. */
+function postPendingProposals(model: OpenDocument): void {
+  if (model.session.tools.pending().length) postProposals(model);
 }
 function postFileState(model: OpenDocument): void {
   for (const panel of model.panels) void post(panel, { kind: "file_state", ...fileState(model) });
@@ -682,7 +695,7 @@ function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages =
     version: model.session.editor.version,
     images: model.transfers.get(panel)!.take(model.images, resetImages),
     accepting: model.decisions.accepting,
-    proposals: model.session.tools.pending().map((p) => ({ id: p.id, label: p.label })),
+    proposals: proposalListInput(model.session.tools),
   };
 }
 /**
@@ -731,9 +744,9 @@ async function measuredChoice(model: OpenDocument, choice: ReviewChoice): Promis
     return choice;
   }
 }
-/** Tells the views which proposals wait for a decision, so that their lists and open reviews follow. */
+/** Tells the views about every proposal, so that their lists, their notices and their open reviews follow. */
 function postProposals(model: OpenDocument): void {
-  const proposals = model.session.tools.pending().map((p) => ({ id: p.id, label: p.label }));
+  const proposals = proposalListInput(model.session.tools);
   for (const panel of model.panels) void post(panel, { kind: "proposals", proposals });
 }
 function broadcast(model: OpenDocument): void {

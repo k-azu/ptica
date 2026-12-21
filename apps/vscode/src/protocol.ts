@@ -6,7 +6,7 @@ import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
 import type { HostDocument, ProposalPreview } from "@ptica/host-tools";
-import type { LayoutCommand, ReviewInput } from "@ptica/llm-tools";
+import type { LayoutCommand, ProposalListInput, ReviewInput } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 
@@ -26,8 +26,8 @@ const None = Type.Undefined();
 const Done = Type.Literal(true);
 const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ args, result });
 
-/** The pending proposals, with the title the list shows for each. */
-const Proposals = Type.Array(Type.Object({ id: Type.String(), label: Type.String() }));
+/** The proposals as the AI tab's list shows them, built by `proposalListInput`. */
+const Proposals = Opaque<ProposalListInput>();
 /** A version of the document, in the stored form, with the images that the receiver does not have yet. */
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
 const Snapshot = Type.Object({
@@ -37,7 +37,7 @@ const Snapshot = Type.Object({
   extensions: Capabilities,
   title: Type.String(),
   dirty: Type.Boolean(),
-  /** The pending proposals, so that a view that opens again can review, accept and send them back. */
+  /** The proposals, so that a view that opens again lists them and can review, accept and send them back. */
   proposals: Proposals,
 });
 export type Snapshot = Static<typeof Snapshot>;

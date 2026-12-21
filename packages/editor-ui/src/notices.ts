@@ -44,9 +44,14 @@ export class Notices {
     });
   }
 
-  /** The text of the notice on screen, or undefined when there is none. Hosts and tests read what the person reads. */
-  get text(): string | undefined {
-    return this.element.firstElementChild?.querySelector(".pg-notice-text")?.textContent ?? undefined;
+  /** The notice on screen, or undefined when there is none. Hosts and tests read what the person reads. */
+  get shown(): { kind: "info" | "error"; text: string } | undefined {
+    const toast = this.element.firstElementChild;
+    if (!toast) return undefined;
+    return {
+      kind: toast.classList.contains("pg-notice-error") ? "error" : "info",
+      text: toast.querySelector(".pg-notice-text")?.textContent ?? "",
+    };
   }
 
   show(notice: EditorNotice): void {
