@@ -2815,6 +2815,201 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   opacity: 0.35;
   cursor: default;
 }
+/*
+ * AI タブの提案の一覧。ホストの部品（依頼の欄、VS Code の案内）の下に置き、確認待ち・作り直しが必要・
+ * 終わった提案をこの順に並べる（右のパネルの仕様 A〜D）。
+ */
+.pg-proposal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  font-size: 12px;
+}
+.pg-proposal-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.pg-proposal-muted {
+  color: var(--pg-muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+.pg-proposal-empty {
+  margin: 0;
+  color: var(--pg-muted);
+}
+.pg-proposal-card,
+.pg-proposal-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--pg-surface);
+}
+.pg-proposal-card[data-new] {
+  border-color: var(--pg-accent);
+}
+.pg-proposal-stale {
+  background: var(--pg-bg);
+}
+.pg-proposal-group-warn {
+  background: #fffaf2;
+  border-color: #f0d9b5;
+}
+.pg-proposal-warn {
+  color: #6b3a00;
+  font-size: 11px;
+}
+.pg-proposal-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pg-proposal-title {
+  flex: 1;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pg-proposal-time {
+  flex: none;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.pg-proposal-request {
+  color: var(--pg-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-proposal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pg-proposal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+  background: var(--pg-bg);
+  font-size: 11px;
+}
+.pg-proposal-row s {
+  color: var(--pg-muted);
+}
+.pg-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ptica-editor .pg-proposal-actions button {
+  min-height: 28px;
+  padding: 3px 10px;
+}
+.ptica-editor .pg-proposal-primary {
+  border-color: var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-proposal-group-title {
+  font-weight: 600;
+}
+.pg-proposal-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.pg-proposal-steps li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.pg-proposal-step-number {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--pg-selected);
+  color: var(--pg-accent);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 18px;
+}
+.pg-proposal-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+.pg-proposal-names {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+}
+.ptica-editor .pg-proposal-link,
+.ptica-editor .pg-proposal-history-toggle {
+  min-height: 0;
+  padding: 0;
+  color: var(--pg-accent);
+  font-size: 11px;
+  font-weight: 600;
+  justify-content: flex-start;
+}
+.ptica-editor .pg-proposal-history-toggle {
+  margin-top: 6px;
+  color: var(--pg-muted);
+}
+.ptica-editor .pg-proposal-history-toggle[aria-expanded="true"] {
+  color: var(--pg-text);
+  font-weight: 700;
+}
+.pg-proposal-history {
+  display: flex;
+  flex-direction: column;
+}
+.pg-proposal-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--pg-border);
+}
+.pg-proposal-history-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-pill-ok {
+  background: #e6f4ec;
+  color: #1d6b3f;
+}
+.pg-tab-count {
+  min-width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--pg-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
 /* お知らせ。編集領域の下、ツールバーの 16px 上に中央そろえで1つだけ出す（通知の仕様 U7）。 */
 .pg-notices {
   grid-area: 1 / 1;

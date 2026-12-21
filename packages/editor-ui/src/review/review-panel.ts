@@ -1,6 +1,7 @@
 // The part of the review that decides: the proposal's text, the alternatives, the list of changes to apply, the
 // comment for the agent and the buttons. It sits in the AI tab, and below 640px at the bottom of the review (R13).
 
+import { clockTime } from "./review-changes.ts";
 import type { ReviewInput } from "./review-input.ts";
 
 /** A message that stays until the user acts on it, above the buttons (notices B1–B4). */
@@ -41,12 +42,6 @@ interface ReviewPanelActions {
   accept(): void;
   reject(): void;
   later(): void;
-}
-
-/** A time of day as the review writes it, such as 10:42, on the clock of the person reading it. */
-function clockTime(at: number): string {
-  const time = new Date(at);
-  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
 }
 
 const KIND_NOTE: Partial<Record<ReviewInput["kind"], string>> = {
@@ -95,9 +90,15 @@ export class ReviewPanel {
     if (input.choices.length > 1) said.push(this.#choices(state));
     const note = KIND_NOTE[input.kind];
     if (note) said.push(this.#notice(input.kind === "overlap" ? "warn" : "notice", note));
+    // B4: another request's proposal arrived and waits for this review to end (L10). Seeing the list means leaving
+    // the review, so the button closes it without deciding, as あとで確認 does.
     const waiting =
       input.waiting > 0
-        ? this.#notice("notice", `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`)
+        ? this.#banner({
+            tone: "notice",
+            text: `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`,
+            action: { label: "一覧を見る", run: () => this.#actions.later() },
+          })
         : undefined;
     const decide: HTMLElement[] = [];
     if (state.banner) decide.push(this.#banner(state.banner));

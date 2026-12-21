@@ -1,0 +1,241 @@
+// @vitest-environment happy-dom
+
+// The AI tab's proposal list: what each kind of item shows, what its buttons do, and the badge on the tab.
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "@ptica/extension-office/model";
+import { createProposalSession, proposalListInput } from "@ptica/llm-tools";
+import { afterEach, expect, it } from "vitest";
+import { StandardEditor } from "../standard-editor.ts";
+import type { ProposalListHandlers } from "./list-input.ts";
+
+let ui: StandardEditor;
+afterEach(() => {
+  ui?.dispose();
+  document.body.replaceChildren();
+});
+
+const ARRIVED = new Date(2026, 0, 2, 10, 42).getTime();
+
+function slide(id: string, text: string) {
+  return createSlide(id, [
+    createTextBox(`${id}-text`, createFrame(0, 0, 3000000, 600000), createTextBody([createParagraph([createTextRun(text)])])),
+  ]);
+}
+
+function setup() {
+  const deck = createEmptyDeck();
+  deck.slides = [slide("s1", "一枚目"), slide("s2", "二枚目"), slide("s3", "三枚目")];
+  const root = document.createElement("div");
+  document.body.append(root);
+  const clock = { at: ARRIVED };
+  const proposals = createProposalSession({ now: () => clock.at });
+  ui = new StandardEditor(root, { deck, createEditor: proposals.createEditor });
+  return { clock, proposals };
+}
+
+type Session = ReturnType<typeof createProposalSession>;
+
+function propose(proposals: Session, input: Record<string, unknown>): string {
+  proposals.tools.execute("read_deck", {});
+  const result = proposals.tools.execute("propose_edits", { baseVersion: ui.canvas.editor.version, ...input });
+  expect(result.isError, result.content).toBe(false);
+  return proposals.tools.pending().at(-1)!.id;
+}
+
+function handlers() {
+  const reviewed: string[] = [];
+  const accepted: string[] = [];
+  const rejected: string[][] = [];
+  const list: ProposalListHandlers = {
+    review: (id) => reviewed.push(id),
+    accept: (id) => accepted.push(id),
+    reject: (ids) => rejected.push([...ids]),
+  };
+  return { list, reviewed, accepted, rejected };
+}
+
+function show(proposals: Session, options: Parameters<StandardEditor["showProposals"]>[2] = {}) {
+  const parts = handlers();
+  ui.showProposals(proposalListInput(proposals.tools), parts.list, options);
+  return parts;
+}
+
+const notes = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
+const text = (selector: string) => document.querySelector<HTMLElement>(selector)?.textContent ?? "";
+const cards = () => [...document.querySelectorAll<HTMLElement>(".pg-proposal-card")];
+const chips = (card: HTMLElement) => [...card.querySelectorAll(".pg-pill")].map((pill) => pill.textContent);
+const press = (within: Element, label: string) =>
+  [...within.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label)!.click();
+const aiTab = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-tab")].find((tab) => tab.textContent?.startsWith("AI"))!;
+
+it("says that nothing is waiting, with the host's own note under it", () => {
+  const { proposals } = setup();
+  show(proposals, { emptyHint: "AI に依頼すると、ここに届き、すぐに確認画面が開きます。" });
+  expect(text(".pg-proposal-heading")).toBe("提案");
+  expect(text(".pg-proposal-empty")).toBe("確認待ちの提案はありません。AI に依頼すると、ここに届き、すぐに確認画面が開きます。");
+  expect(aiTab().querySelector(".pg-tab-count")).toBeNull();
+  // The list sits at the end of the AI tab, below whatever the host put there.
+  expect(ui.aside.lastElementChild?.className).toBe("pg-proposal-list");
+});
+
+it("shows a proposal with its request, the time it arrived and the places it changes", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "売上と施策のスライドを整える",
+    request: "売上と重点施策のスライドを、伝わりやすく直して",
+    edits: [notes("s2", "二枚目のノート"), notes("s3", "三枚目のノート"), { type: "setTheme", colors: { accent1: "1F6FEB" } }],
+  });
+  const { reviewed, rejected } = show(proposals);
+  const [card] = cards();
+  expect(card!.dataset.proposal).toBe(id);
+  expect(card!.querySelector(".pg-proposal-title")?.textContent).toBe("売上と施策のスライドを整える");
+  expect(card!.querySelector(".pg-proposal-time")?.textContent).toBe("10:42");
+  expect(card!.querySelector(".pg-proposal-request")?.textContent).toBe("「売上と重点施策のスライドを、伝わりやすく直して」");
+  expect(chips(card!)).toEqual(["スライド2", "スライド3", "テーマ"]);
+  expect([...card!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+  press(card!, "確認");
+  expect(reviewed).toEqual([id]);
+  press(card!, "差し戻す");
+  expect(rejected).toEqual([[id]]);
+  expect(text(".pg-proposal-heading")).toBe("確認待ち1");
+  expect(aiTab().querySelector(".pg-tab-count")?.textContent).toBe("1");
+});
+
+it("marks a proposal the person has not looked at yet", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "新しい提案", edits: [notes("s1", "ノート")] });
+  show(proposals, { unseen: [id] });
+  const [card] = cards();
+  expect(card!.hasAttribute("data-new")).toBe(true);
+  expect(chips(card!)).toContain("新着");
+});
+
+it("shows a small change in full on its card and applies it from there", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "サブタイトルを具体的にする",
+    edits: [{ type: "setPlainText", elementId: "s1-text", text: "2026年4月 経営会議 資料" }],
+  });
+  const { accepted, reviewed } = show(proposals);
+  const [card] = cards();
+  const row = card!.querySelector(".pg-proposal-row")!;
+  expect(row.textContent).toContain("スライド1 · テキストの文字");
+  expect(row.querySelector("s")?.textContent).toBe("一枚目");
+  expect(row.querySelector("b")?.textContent).toBe("2026年4月 経営会議 資料");
+  expect([...card!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["反映", "詳しく確認", "差し戻す"]);
+  press(card!, "反映");
+  expect(accepted).toEqual([id]);
+  press(card!, "詳しく確認");
+  expect(reviewed).toEqual([id]);
+});
+
+it("leaves a change too large for a card to the review", () => {
+  const { proposals } = setup();
+  propose(proposals, {
+    label: "一枚を作り直す",
+    edits: [
+      { type: "setPlainText", elementId: "s1-text", text: "新しい見出し" },
+      { type: "addTextBox", slideId: "s1", id: "s1-extra", rect: { x: 10, y: 60, width: 40, height: 15 }, text: "足した文" },
+    ],
+  });
+  show(proposals);
+  expect(document.querySelector(".pg-proposal-rows")).toBeNull();
+  expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+});
+
+it("ties the continuations together and opens the chain up to the step the person picks", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "スライドを追加", request: "最後にスライドを足して", edits: [notes("s1", "一")] });
+  const next = propose(proposals, { label: "施策を3つ並べる", after: base, edits: [notes("s2", "二")] });
+  const { reviewed, rejected } = show(proposals);
+  const group = document.querySelector<HTMLElement>(".pg-proposal-group")!;
+  expect(group.querySelector(".pg-proposal-group-title")?.textContent).toBe("続きの提案 · 2件");
+  expect([...group.querySelectorAll(".pg-proposal-step-title")].map((step) => step.textContent)).toEqual([
+    "スライドを追加",
+    "施策を3つ並べる",
+  ]);
+  press(group, "1 だけを確認");
+  expect(reviewed).toEqual([base]);
+  press(group, "確認");
+  expect(reviewed).toEqual([base, next]);
+  press(group, "差し戻す");
+  expect(rejected).toEqual([[base, next]]);
+});
+
+it("groups the proposals that change the same content and compares them side by side", () => {
+  const { proposals } = setup();
+  const first = propose(proposals, { label: "表紙のタイトルを短くする", edits: [notes("s1", "短く")] });
+  propose(proposals, { label: "タイトルを強調色にする", edits: [notes("s1", "強調")] });
+  const { reviewed } = show(proposals);
+  const group = document.querySelector<HTMLElement>(".pg-proposal-group-warn")!;
+  expect(group.querySelector(".pg-proposal-group-title")?.textContent).toBe("同じ箇所を変える提案 · 2件");
+  expect(group.querySelector(".pg-proposal-warn")?.textContent).toBe("どちらかを反映すると、もう片方は作り直しが必要になります。");
+  expect([...group.querySelectorAll("li")].map((name) => name.textContent)).toEqual(["表紙のタイトルを短くする", "タイトルを強調色にする"]);
+  press(group, "並べて比べる");
+  expect(reviewed).toEqual([first]);
+});
+
+it("moves a proposal the document left behind to its own section, and closes its card on request", () => {
+  const { proposals } = setup();
+  const mine = propose(proposals, { label: "グラフの数値を更新する", edits: [notes("s1", "数値")] });
+  const other = propose(proposals, { label: "タイトルを強調色にする", edits: [notes("s1", "強調")] });
+  expect(proposals.tools.accept(other)).toEqual({ ok: true });
+  show(proposals);
+  const [stale] = document.querySelectorAll<HTMLElement>(".pg-proposal-stale");
+  expect(stale!.dataset.proposal).toBe(mine);
+  expect(stale!.querySelector(".pg-proposal-muted")?.textContent).toBe(
+    "「タイトルを強調色にする」を反映したため、今の文書には反映できません。理由は AI に伝わっています。",
+  );
+  expect([...document.querySelectorAll(".pg-proposal-heading")].map((h) => h.textContent)).toEqual(["確認待ち0", "作り直しが必要1"]);
+  press(stale!, "閉じる");
+  expect(document.querySelector(".pg-proposal-stale")).toBeNull();
+  // The AI still has the reason, so the tab counts nothing new.
+  expect(aiTab().querySelector(".pg-tab-count")).toBeNull();
+});
+
+it("keeps the history closed until the person opens it, and says how each proposal ended", () => {
+  const { proposals } = setup();
+  const partial = propose(proposals, { label: "売上と施策のスライドを整える", edits: [notes("s1", "一"), notes("s2", "二")] });
+  expect(proposals.tools.accept(partial, { units: ["slide:s1"] })).toEqual({ ok: true });
+  const sent = propose(proposals, { label: "表紙の写真を差し替える", edits: [notes("s3", "写真")] });
+  proposals.tools.reject(sent, { comment: "写真は今のままにして" });
+  show(proposals);
+  const toggle = document.querySelector<HTMLButtonElement>(".pg-proposal-history-toggle")!;
+  expect(toggle.textContent).toBe("終わった提案（2）");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector(".pg-proposal-history")).toBeNull();
+  toggle.click();
+  const rows = [...document.querySelectorAll<HTMLElement>(".pg-proposal-history-row")];
+  expect(rows.map((row) => row.querySelector(".pg-pill")?.textContent)).toEqual(["差し戻し", "一部反映"]);
+  expect(rows[0]!.textContent).toContain("コメント: 写真は今のままにして");
+  expect(rows[1]!.textContent).toContain("スライド1を反映。スライド2は見送り");
+});
+
+it("counts only the proposals that wait for a decision on the AI tab", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "一つ目", edits: [notes("s1", "一")] });
+  propose(proposals, { label: "続き", after: base, edits: [notes("s2", "二")] });
+  propose(proposals, { label: "別の場所", edits: [notes("s3", "三")] });
+  show(proposals);
+  // The chain is one decision, so the badge counts it once.
+  expect(aiTab().querySelector(".pg-tab-count")?.textContent).toBe("2");
+  expect(aiTab().querySelector(".pg-tab-count")?.getAttribute("aria-label")).toBe("確認待ち 2 件");
+});
+
+it("keeps the proposals the host already put in the tab above the list", () => {
+  const { proposals } = setup();
+  const welcome = document.createElement("section");
+  welcome.className = "pg-ai-welcome";
+  ui.aside.append(welcome);
+  propose(proposals, { label: "届いた提案", edits: [notes("s1", "ノート")] });
+  show(proposals);
+  show(proposals);
+  expect([...ui.aside.children].map((child) => child.className)).toEqual(["pg-ai-welcome", "pg-proposal-list"]);
+});

@@ -24,6 +24,19 @@ export {
 // What a host tells the person at the foot of the editing area, in place of a notification of its own application.
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
+// What a host gives the proposal list of the AI tab. `proposalListInput` of @ptica/llm-tools builds this shape.
+export type {
+  ProposalCardResult,
+  ProposalDecision,
+  ProposalEntry,
+  ProposalListHandlers,
+  ProposalListInput,
+  ProposalListItem,
+  ProposalListOptions,
+  ProposalRebuild,
+  ProposalRebuildCause,
+  ProposalScope,
+} from "./review/list-input.ts";
 // The one-slide view of the review, which a host can also place in a review screen of its own.
 export {
   ADDED_CLASS,

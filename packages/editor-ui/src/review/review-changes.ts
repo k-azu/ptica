@@ -17,9 +17,17 @@ export interface ReviewRow {
 interface ChangedElements {
   changed: Set<string>;
   added: Set<string>;
+  /** The elements the result no longer has. Nothing outlines them; a card reads them to see how large the change is. */
+  removed: Set<string>;
 }
 
 const NONE = "（なし）";
+
+/** A time of day as the review and the list write it, such as 10:42, on the clock of the person reading it. */
+export function clockTime(at: number): string {
+  const time = new Date(at);
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
 
 function plainText(body: TextBody | null | undefined): string {
   if (!body) return "";
@@ -115,7 +123,7 @@ export function unitSlides(before: Deck, after: Deck, unit: ReviewUnit): string[
 
 /** The elements to outline in the result of a slide. */
 export function changedElements(before: Deck, after: Deck, slideId: string): ChangedElements {
-  const result: ChangedElements = { changed: new Set(), added: new Set() };
+  const result: ChangedElements = { changed: new Set(), added: new Set(), removed: new Set() };
   const source = findSlide(before, slideId),
     target = findSlide(after, slideId);
   if (!target) return result;
@@ -124,8 +132,25 @@ export function changedElements(before: Deck, after: Deck, slideId: string): Cha
     const previous = old.get(element.id);
     if (!previous) result.added.add(element.id);
     else if (previous !== element && !sameJson(previous, element)) result.changed.add(element.id);
+    old.delete(element.id);
   }
+  for (const id of old.keys()) result.removed.add(id);
   return result;
+}
+
+/**
+ * The whole of a proposal that one card can show and apply on its own: one slide that stays, with at most three
+ * values changed and nothing added or removed (L7, L8). Undefined when the proposal is larger than that.
+ */
+export function cardRows(before: Deck, after: Deck, unit: ReviewUnit): ReviewRow[] | undefined {
+  const member = unit.members.length === 1 ? unit.members[0]! : "";
+  if (!member.startsWith("slide:")) return undefined;
+  const slideId = member.slice("slide:".length);
+  if (!findSlide(before, slideId) || !findSlide(after, slideId)) return undefined;
+  const marks = changedElements(before, after, slideId);
+  if (marks.added.size || marks.removed.size) return undefined;
+  const rows = describeUnit(before, after, unit);
+  return rows.length && rows.length <= 3 ? rows : undefined;
 }
 
 function elementRows(before: Deck, after: Deck, slideId: string): ReviewRow[] {

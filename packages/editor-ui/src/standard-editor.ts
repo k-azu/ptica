@@ -45,6 +45,8 @@ import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
+import type { ProposalListHandlers, ProposalListInput, ProposalListOptions } from "./review/list-input.ts";
+import { ProposalList } from "./review/proposal-list.ts";
 import type { ReviewHandlers, ReviewInput, ReviewOptions } from "./review/review-input.ts";
 import { ReviewView } from "./review/review-view.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -166,6 +168,7 @@ export class StandardEditor {
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
   private _notices!: Notices;
+  private _proposals: ProposalList | undefined;
   private _review: ReviewView | undefined;
   /** The tab the inspector showed before the review took it (U2). */
   private _tabBeforeReview = "design";
@@ -198,6 +201,7 @@ export class StandardEditor {
       }
       this._format?.releaseExtension();
       this._notices?.dispose();
+      this._proposals?.dispose();
       this._review?.dispose();
     } finally {
       this.canvas.dispose();
@@ -1020,6 +1024,19 @@ export class StandardEditor {
     if (!target) return;
     target.scrollIntoView({ block: "start" });
     target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Show the proposals in the AI tab, below whatever the host put there: the ones waiting in the order they arrived,
+   * the ones the document left behind, and the history of what the user decided. The host gives them as plain data,
+   * as it gives a review, and the AI tab counts the waiting ones on its badge.
+   */
+  showProposals(input: ProposalListInput, handlers: ProposalListHandlers, options: ProposalListOptions = {}): void {
+    this._proposals ??= new ProposalList(this._doc, () => this.canvas.editor.deck);
+    this._proposals.render(input, handlers, options);
+    // The host's own content comes first, so the list goes to the end of the tab each time it is drawn again.
+    this.aside.append(this._proposals.element);
+    this._shell.setTabCount("ai", this._proposals.waiting, "確認待ち");
   }
 
   /**

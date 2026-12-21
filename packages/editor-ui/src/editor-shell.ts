@@ -508,6 +508,18 @@ export class EditorShell {
       else button.removeAttribute("title");
     }
   }
+  /** The count a tab carries, such as the proposals waiting in the AI tab (right panel, item 5). 0 takes it away. */
+  setTabCount(key: string, count: number, label: string): void {
+    const tab = this.#tabs.get(key);
+    if (!tab) return;
+    tab.button.querySelector(".pg-tab-count")?.remove();
+    if (count <= 0) return;
+    const badge = this.#doc.createElement("span");
+    badge.className = "pg-tab-count";
+    badge.textContent = String(count);
+    badge.setAttribute("aria-label", `${label} ${count} 件`);
+    tab.button.append(badge);
+  }
   showTab(key: string): void {
     if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
     this.#root.dataset.inspectorCollapsed = "false";
