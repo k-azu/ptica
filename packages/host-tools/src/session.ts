@@ -11,7 +11,7 @@ import {
   validateDeck,
 } from "@ptica/core/app-api";
 import type { SettableElementProps } from "@ptica/core/operations";
-import type { AcceptSelection, DeckTools, HostDeckTools, ProposalAcceptance } from "@ptica/llm-tools";
+import type { AcceptSelection, ClosedProposalStatus, DeckTools, HostDeckTools, ProposalAcceptance } from "@ptica/llm-tools";
 import { createHostDeckTools } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
@@ -50,13 +50,18 @@ export class DocumentSession {
   /**
    * `sdk` gives the extensions of the document, and `deck` may be in either of its forms. `acceptAsset` tells which
    * images a proposal may add, those that the host has read; without it, a proposal adds none. A host with several
-   * documents passes `proposalId` to give proposals IDs that are unique across the documents.
+   * documents passes `proposalId` to give proposals IDs that are unique across the documents. `onProposalClosed`
+   * hears every proposal that ends, including one the agent withdrew, so that a host can tell its views.
    */
   constructor(
     sdk: SlideSdk,
     deck: Deck,
     write: DocumentSession["write"],
-    options: { acceptAsset?: (asset: ImageAsset) => boolean; proposalId?: () => string } = {},
+    options: {
+      acceptAsset?: (asset: ImageAsset) => boolean;
+      proposalId?: () => string;
+      onProposalClosed?: (id: string, status: ClosedProposalStatus) => void;
+    } = {},
   ) {
     this.write = write;
     this.sdk = sdk;
@@ -67,6 +72,7 @@ export class DocumentSession {
     this.#host = createHostDeckTools(this.editor, {
       ...(options.acceptAsset ? { acceptAsset: options.acceptAsset } : {}),
       ...(options.proposalId ? { proposalId: options.proposalId } : {}),
+      ...(options.onProposalClosed ? { onProposalClosed: options.onProposalClosed } : {}),
     });
     this.tools = this.#host.tools;
   }

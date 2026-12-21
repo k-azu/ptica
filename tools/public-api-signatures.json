@@ -1806,7 +1806,7 @@
   "@ptica/host-tools#DocumentSession": [
     "accept(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>, selection?: AcceptSelection): Promise<void>",
     "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string }): Promise<void>",
-    "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { acceptAsset?: (asset: ImageAsset)=> boolean; proposalId?: ()=> string })",
+    "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { acceptAsset?: (asset: ImageAsset)=> boolean; proposalId?: ()=> string; onProposalClosed?: (id: string, status: ClosedProposalStatus)=> void })",
     "ingest(deck: Deck): readonly Operation[]",
     "prepareProposal(id: string, prepare?: (proposal: Proposal)=> Promise<Operation[]>, selection?: AcceptSelection): Promise<Proposal>",
     "proposal(id: string): Proposal",
