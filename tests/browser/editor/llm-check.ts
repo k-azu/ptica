@@ -450,33 +450,33 @@ test("a proposal from the agent waits while a modal dialog is open", async ({ pa
 
 test("a revision takes the place of the proposal under review, and another proposal waits", async ({ page }) => {
   await page.goto(serverURL("playground"));
-  const propose = (text: string, proposalId?: string) =>
+  const propose = (text: string, { proposalId, slide = 0 }: { proposalId?: string; slide?: number } = {}) =>
     page.evaluate(
-      ({ text, proposalId }) => {
+      ({ text, proposalId, slide }) => {
         const { canvas, proposals } = window.playground;
         const result = proposals.tools.execute("propose_edits", {
           baseVersion: canvas.editor.version,
           label: text,
           ...(proposalId ? { proposalId } : {}),
-          edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[0]!.id, props: { notes: text } }],
+          edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[slide]!.id, props: { notes: text } }],
         });
         if (result.isError) throw new Error(result.content);
         return JSON.parse(result.content).proposalId as string;
       },
-      { text, proposalId },
+      { text, proposalId, slide },
     );
   const reviewId = () => page.evaluate(() => window.playground.reviewId ?? null);
   // A proposal that arrives while the person is doing nothing else opens its review at once (L9).
   const first = await propose("最初の提案");
   assert.equal(await reviewId(), first);
   await page.locator(".pg-review-bar-title").filter({ hasText: "最初の提案" }).waitFor();
-  const revision = await propose("改訂した提案", first);
+  const revision = await propose("改訂した提案", { proposalId: first });
   assert.notEqual(revision, first);
   assert.equal(await reviewId(), revision);
   // The review keeps the title of the proposal and says that a revision arrived (R8, B1).
   await page.locator(".pg-review-notice").filter({ hasText: "改訂" }).waitFor();
-  // Another request's proposal waits in the list instead of taking over the review.
-  await propose("別の提案");
+  // Another request's proposal, on another slide, waits in the list instead of taking over the review.
+  await propose("別の提案", { slide: 1 });
   assert.equal(await reviewId(), revision);
   await page.locator(".pg-proposal-card[data-new]").filter({ hasText: "別の提案" }).waitFor({ state: "attached" });
 });
