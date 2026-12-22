@@ -187,6 +187,18 @@ const withoutNumber = memoizeOnSnapshot((slide: Slide): Slide => {
 const withoutNumbers = (deck: Deck): Deck =>
   deck.slides.some((slide) => withoutNumber(slide) !== slide) ? { ...deck, slides: deck.slides.map(withoutNumber) } : deck;
 
+/**
+ * The document with the sections of `start`, where they differ only by the slides that came or went. The editor writes
+ * the sections again for those, which is no edit of a section.
+ */
+function withSectionsOf(start: Deck, deck: Deck): Deck {
+  if (!start.sections || !deck.sections || start.sections === deck.sections) return deck;
+  const [was, is] = [slidesById(start), slidesById(deck)];
+  const own = ({ sections }: Deck) =>
+    sections!.map((section) => ({ ...section, slideIds: section.slideIds.filter((id) => was.has(id) && is.has(id)).sort() }));
+  return sameJson(own(start), own(deck)) ? { ...deck, sections: start.sections } : deck;
+}
+
 const setsSections = (op: Operation) => op.type === "setDeckProps" && "sections" in op.props;
 const movesSlides = (op: Operation) => op.type === "insertSlide" || op.type === "deleteSlide" || op.type === "moveSlide";
 
@@ -281,9 +293,10 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
       }
       if (result.conflict && !edited) {
         const content = (at: number) => part[i]!.picked(at) && !step.follows(at);
-        const [start, base] = [result.start, result.base].map(withoutNumbers);
+        const start = withoutNumbers(result.start);
+        const base = withSectionsOf(start, withoutNumbers(result.base));
         const same = start === result.start && base === result.base && step.operations.every((_, at) => step.picked(at) === content(at));
-        edited = same || rebaseOver(start!, step.operations, base!, content).conflict;
+        edited = same || rebaseOver(start, step.operations, base, content).conflict;
       }
       operations.push(...result.operations);
       latest = result.deck;

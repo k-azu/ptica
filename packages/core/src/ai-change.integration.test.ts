@@ -410,6 +410,18 @@ describe("taking a change back", () => {
     expect(states(editor, taken)).toEqual({ "slide:n": "applied" });
   });
 
+  it("does not take a slide that joins or leaves a section for an edit of the section", () => {
+    const editor = open(4);
+    const taken = change(editor, addSection(editor.deck, "ai", "By the agent", "s3"));
+    person(editor, ...addSlide(editor.deck, "mine", 4));
+    person(editor, { type: "deleteSlide", slideId: "s1" });
+    expect(states(editor, taken)).toEqual({ deck: "applied" });
+    person(editor, ...renameSection(editor.deck, "ai", "Mine"));
+    expect(states(editor, taken)).toEqual({ deck: "edited" });
+    revert(editor, taken);
+    expect(editor.deck.sections).toBeUndefined();
+  });
+
   it("does not take a write of another part of the change for an edit of the person", () => {
     const editor = open(4);
     person(editor, ...addSection(editor.deck, "one", "One", "s1"));
