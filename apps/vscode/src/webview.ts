@@ -10,6 +10,7 @@ import {
   type StandardEditorOptions,
 } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
+import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
 import { itemProposals, nextProposal, type ProposalListInput, proposalArrival, remainingReview, reviewAfterClose } from "@ptica/llm-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
@@ -59,19 +60,24 @@ const calls = {
 let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined;
 /** The document of the extension host that the view shows, and the edits of the view on their way to it. */
 const sync: {
-  /** The version of the host's document that the view shows. */
-  version: number;
-  /** Counts the documents that the view has installed. An edit made on an earlier one is not sent. */
-  generation: number;
+  /** The host's document with the person's edits that it does not have yet. The first document creates it. */
+  document: MirroredDocument | undefined;
   /** The edits of the view in their order, and the requests that must come after them. */
   chain: Promise<void>;
-  /** A document from the host that waits for the composition of text to end. */
-  queued: Snapshot | undefined;
-  /** The edits of the view that the host has not taken yet. */
-  localChanges: number;
+  /** The last snapshot of the host, until the view shows its document. */
+  snapshot: Snapshot | undefined;
   /** Applies operations from the host to the editor without sending them back. */
   receivePatch: ((operations: readonly Operation[]) => void) | undefined;
-} = { version: 0, generation: 0, chain: Promise.resolve(), queued: undefined, localChanges: 0, receivePatch: undefined };
+  /** Images arrived that the canvas does not have. */
+  newImages: boolean;
+  /** The person was told that an edit lost its target, and has made no other edit since. */
+  lost: boolean;
+} = { document: undefined, chain: Promise.resolve(), snapshot: undefined, receivePatch: undefined, newImages: false, lost: false };
+/**
+ * The person composes text or drags. What the host sends waits for that to end, since showing it would cut the input
+ * short, and so do the writes and the saves that ask with flush.
+ */
+const personBusy = () => (standardUi ?? ui)?.personBusy ?? false;
 /**
  * What locks the editor of the view: a rename, or the accept of a proposal. The click comes before the host's first
  * message, and a command can start an accept outside the view, so the view keeps a mark for each. The table on
@@ -84,6 +90,8 @@ const lock: { renaming: boolean; localAccept: string | null; hostAccept: string 
 };
 /** The proposal being accepted, by this view or another way. */
 const accepting = () => lock.localAccept ?? lock.hostAccept;
+/** How long flush waits for the person. The extension stops waiting for any answer of the view after 10 seconds. */
+const BUSY_WAIT_MS = 5000;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
 /**
@@ -246,100 +254,135 @@ function clearError(): void {
 function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
   Object.assign(receivedImages, images);
+  sync.newImages = true;
   invalidatePng();
 }
-/** Waits for the composition of text to end while a document from the host is queued, so that an idle view does no work. */
-let queuedTimer: ReturnType<typeof setInterval> | undefined;
-/** Installs the queued document once the composition ends, without interrupting the composition. */
-function installQueued(): void {
-  if (ui?.state.busy) return;
-  clearInterval(queuedTimer);
-  queuedTimer = undefined;
-  const state = sync.queued;
-  sync.queued = undefined;
-  if (state) install(state);
-}
-function install(state: Snapshot): void {
-  if (state.version < sync.version) return;
-  extensions.assertCapabilities(state.extensions);
-  receiveImages(state.images);
-  if (ui?.state.busy) {
-    sync.queued = state;
-    queuedTimer ??= setInterval(installQueued, 30);
+/** Waits for the person while a change of the host waits to be shown, so that an idle view does no work. */
+let waiting: ReturnType<typeof setInterval> | undefined;
+/** Shows what the host changed, with the person's edits on top, once the person neither composes text nor drags. */
+function catchUp(): void {
+  const { document: mirror } = sync;
+  if (!mirror || !ui) return;
+  if (personBusy()) {
+    waiting ??= setInterval(catchUp, 30);
     return;
   }
-  // A view that opens again lists the decisions of its first document without telling them.
-  const fresh = receiveProposals(state.proposals, { quiet: !ui });
-  sync.generation++;
-  sync.version = state.version;
-  if (ui) {
-    ui.setDocument(documentEditor(state.deck), receivedImages, { preserveView: true });
-  } else {
-    // Only initialize from the snapshot. A queued snapshot may outlive the unlock message.
-    lock.hostAccept = state.accepting;
-    const options: StandardEditorOptions = {
-      ...editorUi,
-      deck: state.deck,
-      images: receivedImages,
-      width: SLIDE_WIDTH,
-      title: state.title,
-      fitToViewport: true,
-      createEditor,
-      files: {
-        loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
-        newDocument: () => {
-          void sync.chain.then(() => call("newDocument")).catch(showError);
-        },
-        importPptx: () => {
-          void call("importPptx").catch(showError);
-        },
-        download: (data, name) => {
-          void sync.chain.then(() => call("download", { data, name })).catch(showError);
-        },
-        rename: async (name) => {
-          if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
-          lock.renaming = true;
-          root.inert = true;
-          try {
-            await sync.chain;
-            return await call("rename", { name });
-          } finally {
-            lock.renaming = false;
-            updateAcceptance();
-          }
-        },
-        save: () => sync.chain.then(() => call("save")),
-        open: () => {
-          void call("open").catch(showError);
-        },
-        exportPptx: () => {
-          void sync.chain.then(() => call("exportPptx")).catch(showError);
-        },
-      },
-    };
-    if (document.body.dataset.layout === "canvas")
-      ui = new SlideCanvas(root, {
-        ...sdk.canvasOptions(),
-        ...options,
-        drawStaticImagesAhead: true,
-        editor: documentEditor(state.deck),
-        images: receivedImages,
-      });
-    else {
-      standardUi = new StandardEditor(root, options);
-      ui = standardUi.canvas;
+  clearInterval(waiting);
+  waiting = undefined;
+  const update = mirror.catchUp(ui.editor.deck);
+  if (update) show(mirror, update);
+  const state = sync.snapshot;
+  sync.snapshot = undefined;
+  if (state) installRest(state);
+  tellLost(mirror);
+  if (mirror.behind) void call("state").then(install).catch(showError);
+}
+function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void {
+  // The canvas takes new images only when it opens a document.
+  if (operations && !sync.newImages)
+    try {
+      sync.receivePatch!(operations as Operation[]);
+      return;
+    } catch (error) {
+      console.warn("The change could not be shown as an edit:", error);
     }
-    if (!standardUi)
-      mountCanvasToolbar(root, ui, () => {
-        void sync.chain.then(() => call("save")).catch(showError);
-      });
+  sync.newImages = false;
+  ui!.setDocument(documentEditor(deck as StoredDeck), receivedImages, { preserveView: true });
+  mirror.opened(ui!.editor.deck);
+}
+/** An edit whose target another change deleted is left out. The person hears of it once. */
+function tellLost(mirror: MirroredDocument): void {
+  if (!mirror.takeLost()) return;
+  sync.lost = true;
+  showError("編集していたものがほかの変更で削除されたため、その編集は反映されませんでした。");
+}
+function install(state: Snapshot): void {
+  extensions.assertCapabilities(state.extensions);
+  receiveImages(state.images);
+  if (ui && sync.document) {
+    // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
+    if (state.version < (sync.snapshot?.version ?? sync.document.version)) return;
+    sync.snapshot = state;
+    sync.document.receive({ version: state.version, deck: state.deck });
+    catchUp();
+    return;
   }
+  open(state);
+  // A view that opens again lists the decisions of its first document without telling them.
+  installRest(state, { quiet: true });
+}
+/** Creates the editor of the view with the first document. */
+function open(state: Snapshot): void {
+  // Only initialize from the snapshot. A queued snapshot may outlive the unlock message.
+  lock.hostAccept = state.accepting;
+  const options: StandardEditorOptions = {
+    ...editorUi,
+    deck: state.deck,
+    images: receivedImages,
+    width: SLIDE_WIDTH,
+    title: state.title,
+    fitToViewport: true,
+    createEditor,
+    files: {
+      loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
+      newDocument: () => {
+        void sync.chain.then(() => call("newDocument")).catch(showError);
+      },
+      importPptx: () => {
+        void call("importPptx").catch(showError);
+      },
+      download: (data, name) => {
+        void sync.chain.then(() => call("download", { data, name })).catch(showError);
+      },
+      rename: async (name) => {
+        if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
+        lock.renaming = true;
+        root.inert = true;
+        try {
+          await sync.chain;
+          return await call("rename", { name });
+        } finally {
+          lock.renaming = false;
+          updateAcceptance();
+        }
+      },
+      save: () => sync.chain.then(() => call("save")),
+      open: () => {
+        void call("open").catch(showError);
+      },
+      exportPptx: () => {
+        void sync.chain.then(() => call("exportPptx")).catch(showError);
+      },
+    },
+  };
+  if (document.body.dataset.layout === "canvas")
+    ui = new SlideCanvas(root, {
+      ...sdk.canvasOptions(),
+      ...options,
+      drawStaticImagesAhead: true,
+      editor: documentEditor(state.deck),
+      images: receivedImages,
+    });
+  else {
+    standardUi = new StandardEditor(root, options);
+    ui = standardUi.canvas;
+  }
+  if (!standardUi)
+    mountCanvasToolbar(root, ui, () => {
+      void sync.chain.then(() => call("save")).catch(showError);
+    });
+  sync.document = new MirroredDocument(state.version, ui.editor.deck);
+  sync.newImages = false;
+}
+/** Shows what a snapshot holds besides the document, once the view shows the document. */
+function installRest(state: Snapshot, options: { quiet?: boolean } = {}): void {
+  const fresh = receiveProposals(state.proposals, options);
   updateAcceptance();
   standardUi?.setFileState({ title: state.title, dirty: state.dirty });
   renderProposalList();
   // The review is drawn again on the new document, or opens now that the view has caught up.
   follow(fresh);
-  clearError();
+  if (!sync.lost) clearError();
 }
 /**
  * Shows a proposal in the editor's review screen. Into a review that is open it swaps in place, keeping the comment,
@@ -523,11 +566,9 @@ function renderProposalList(): void {
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
-  type Batch = { operations: Operation[]; images: Record<string, Uint8Array>; count: number; mergeKey: string | undefined };
-  let waiting: Batch | undefined;
   class MirrorEditor extends BasicEditor {
     override undo(): null {
-      waiting = undefined;
+      sync.document?.endRun();
       sync.chain = sync.chain
         .then(async () => {
           await call("undo");
@@ -536,7 +577,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
       return null;
     }
     override redo(): null {
-      waiting = undefined;
+      sync.document?.endRun();
       sync.chain = sync.chain
         .then(async () => {
           await call("redo");
@@ -567,73 +608,64 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     }
   };
   editor.subscribe((event) => {
-    if (receiving) return;
-    sync.localChanges++;
-    const ownGeneration = sync.generation;
+    if (receiving || !sync.document) return;
     const images: Record<string, Uint8Array> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
         const data = ui?.images.bytes(op.asset.id);
         if (data) images[op.asset.id] = data;
       }
+    sync.lost = false;
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
-    const mergeKey = event.mergeKey;
-    if (mergeKey && waiting?.mergeKey === mergeKey) {
-      waiting.operations.push(...event.operations);
-      Object.assign(waiting.images, images);
-      waiting.count++;
-      return;
-    }
-    const batch: Batch = { operations: [...event.operations], images, count: 1, mergeKey };
-    waiting = mergeKey ? batch : undefined;
-    sync.chain = sync.chain
-      .then(async () => {
-        if (waiting === batch) waiting = undefined;
-        if (sync.generation !== ownGeneration) return;
-        try {
-          const state = await call("transact", {
-            baseVersion: sync.version,
-            operations: batch.operations,
-            images: batch.images,
-            ...(batch.mergeKey ? { mergeKey: batch.mergeKey } : {}),
-          });
-          sync.version = state.version;
-        } catch (error) {
-          install(await call("state"));
-          showError(error);
-        }
-      })
-      .catch(showError)
-      .finally(() => {
-        sync.localChanges -= batch.count;
-      });
+    if (sync.document.edited(event.operations, { mergeKey: event.mergeKey, images }))
+      sync.chain = sync.chain.then(sendEdit).catch(showError);
   });
   return editor;
 }
+/**
+ * Sends the oldest edit of the view that the host does not have. When another change commits first, the host refuses the
+ * edit, and it goes again, rebased on that change.
+ */
+async function sendEdit(): Promise<void> {
+  const mirror = sync.document!;
+  for (;;) {
+    const edit = mirror.next();
+    if (!edit) {
+      tellLost(mirror);
+      return;
+    }
+    let reply: HostResult<"transact">;
+    try {
+      reply = await call("transact", edit);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "stale-write") {
+        mirror.refused();
+        // The view shows the document without the edit. An edit that the host wrote but could not commit is in it.
+        install(await call("state"));
+        throw error;
+      }
+      mirror.returned();
+      catchUp();
+      // The change that came first arrives before the refusal, or else with the whole document.
+      if (mirror.latest === edit.baseVersion) install(await call("state"));
+      continue;
+    }
+    mirror.accepted(reply);
+    catchUp();
+    return;
+  }
+}
 function installPatch(patch: DocumentPatch): void {
-  if (patch.version <= sync.version) return;
-  receiveImages(patch.images);
-  if (
-    !ui ||
-    ui.state.busy ||
-    sync.queued ||
-    // The open review compares the proposal with the whole document, which it takes again with the new version.
-    review.id !== undefined ||
-    Object.keys(patch.images).length ||
-    sync.localChanges ||
-    sync.version !== patch.baseVersion
-  ) {
+  if (!ui || !sync.document) {
     void call("state").then(install).catch(showError);
     return;
   }
-  try {
-    sync.receivePatch?.(patch.operations);
-    sync.version = patch.version;
-  } catch (error) {
-    void call("state").then(install).catch(showError);
-    showError(error);
-  }
+  receiveImages(patch.images);
+  sync.document.receive(patch);
+  // The open review compares the proposal with the whole document, which it takes again with the new version.
+  if (review.id !== undefined) void call("state").then(install).catch(showError);
+  else catchUp();
 }
 
 /** The handler of each request of the extension host, by its method. */
@@ -664,14 +696,20 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
   },
   list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
   flush: async () => {
+    const deadline = performance.now() + BUSY_WAIT_MS;
     await sync.chain;
-    if (ui?.state.busy)
-      throw viewError("editor-composing", "The editor is composing text with an input method. Finish the composition, then retry.");
+    while (personBusy()) {
+      if (performance.now() > deadline)
+        throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      // What the person just finished goes to the host first.
+      await sync.chain;
+    }
     return true;
   },
   auto_save_ready: async () => {
     await sync.chain;
-    return Boolean(ui && !ui.state.busy);
+    return ui !== undefined && !personBusy();
   },
   inspect_slide: async ({ state, slideId }) => {
     receiveImages(state.images);
@@ -726,7 +764,7 @@ window.addEventListener("message", (event) => {
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);
     calls.pending.delete(message.id);
-    if (message.error !== undefined) p?.reject(new Error(message.error));
+    if (message.error !== undefined) p?.reject(Object.assign(new Error(message.error), { code: message.code }));
     else p?.resolve(message.value);
   } else if (message.kind === "state") install(message.state);
   else if (message.kind === "patch") installPatch(message.patch);
@@ -770,7 +808,7 @@ window.addEventListener("message", (event) => {
       if (open !== undefined) refreshReview();
       return;
     }
-    if (message.version !== sync.version) {
+    if (message.version !== sync.document?.version) {
       // Wait for the view's document to catch up. The view asks for the proposal again once it has (see install).
       review.id = message.id;
       return;

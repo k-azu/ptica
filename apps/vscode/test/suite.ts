@@ -28,6 +28,7 @@ import { bridgeRequest } from "../src/bridge.ts";
 import { checkHistoryDuringAccept } from "./accept-history.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
+import { checkConcurrentEdits } from "./concurrent-edits.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
@@ -601,6 +602,10 @@ export async function run(): Promise<void> {
     if (process.env.PTICA_TEST_ONLY === "review") {
       await checkReview(root, browser);
       await checkReviewDecisions(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
+      await checkConcurrentEdits(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "typing-undo") {
@@ -1913,6 +1918,7 @@ export async function run(): Promise<void> {
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);
+    await checkConcurrentEdits(root, browser);
     await checkRename(root, browser);
     await checkMoves(root);
     await checkSavePoint(root, browser);

@@ -284,6 +284,10 @@ export class FormatPanel {
    */
   #fieldChange: { frame: number; focus: HTMLElement | undefined } | undefined;
   private _writingNotes = false;
+  /** The field of the notes. It stays while its slide does, so that a change of others leaves the person's caret in it. */
+  #notes: { slideId: string; field: HTMLTextAreaElement } | undefined;
+  /** The field whose value the person is typing and has not applied, and whether the panel owes a redraw since. */
+  #typing: { field: HTMLElement; redraw: boolean } | undefined;
   private _propertyContext = "";
   private _alignToSlide = false;
   /** The details that the user left open. They stay open when another element is selected. */
@@ -293,6 +297,15 @@ export class FormatPanel {
   private _borderPen = new TableBorderPen();
   /** 入力欄の変更で書式欄を作り直し、操作していた欄へフォーカスと入力中の値を戻す。 */
   watchChanges(container: HTMLElement): void {
+    container.addEventListener("input", (event) => {
+      if (event.target !== this.#typing?.field) this.#typing = { field: event.target as HTMLElement, redraw: false };
+    });
+    container.addEventListener("focusout", (event) => {
+      if (event.target !== this.#typing?.field) return;
+      const { redraw } = this.#typing;
+      this.#typing = undefined;
+      if (redraw) this._doc.defaultView!.requestAnimationFrame(() => this.renderPanels());
+    });
     // 文字の編集中にマウスで操作したかどうか。キーボードで操作したときは、操作した欄へフォーカスを戻す（読み上げ・連続入力のため）。
     let pointer = false;
     container.addEventListener("pointerdown", () => {
@@ -327,6 +340,7 @@ export class FormatPanel {
     container.addEventListener(
       "change",
       (event) => {
+        this.#typing = undefined;
         // A field that holds no value to apply changes nothing, and the rebuild shows the value again. Say why.
         const field = (event.target as Element).closest?.<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
           "input, select, textarea",
@@ -574,6 +588,11 @@ export class FormatPanel {
     const scope = this.inspectorScope;
     const context = `${this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.id}:${scope}:${this.canvas.state.selection.join(",")}:${this.canvas.state.cells?.anchor ?? ""}:${this.canvas.state.cells?.focus ?? ""}`;
     const sameContext = context === this._propertyContext;
+    // A change of others comes while the person types a value. The change event or the end of the focus redraws the panel.
+    if (sameContext && this.#typing?.field.isConnected) {
+      this.#typing.redraw = true;
+      return;
+    }
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
     this._propertyContext = context;
     if (!sameContext) this._gradientStop.index = 0;
@@ -591,7 +610,6 @@ export class FormatPanel {
       this.element.replaceChildren();
       // 前の要素の入力欄は文書を閉じ込めている。スライドの範囲へ移ってもタブに残さず手放す。
       this._tabs.setTabs([]);
-      this._shell.notes.replaceChildren();
       this._renderNotes();
       this.scopeBar.update(this._scopeItems(), scope);
       if (!this.scopeBar.element.isConnected || this.element.contains(this.scopeBar.element)) {
@@ -638,8 +656,21 @@ export class FormatPanel {
 
   private _renderNotes(): void {
     const currentSlide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
-    if (!currentSlide || this.canvas.previewId !== null || this._options.designMode) return;
+    if (!currentSlide || this.canvas.previewId !== null || this._options.designMode) {
+      this.#notes = undefined;
+      this._shell.notes.replaceChildren();
+      return;
+    }
+    if (this.#notes?.slideId === currentSlide.id) {
+      const { field } = this.#notes;
+      if (field.value === currentSlide.notes) return;
+      const { selectionStart, selectionEnd } = field;
+      field.value = currentSlide.notes;
+      field.setSelectionRange(selectionStart, selectionEnd);
+      return;
+    }
     const text = this._doc.createElement("textarea");
+    this.#notes = { slideId: currentSlide.id, field: text };
     text.setAttribute("aria-label", "発表者ノート本文");
     text.value = currentSlide.notes;
     text.placeholder = "発表者ノートを入力";
@@ -655,7 +686,7 @@ export class FormatPanel {
         this._writingNotes = false;
       }
     };
-    this._shell.notes.append(text);
+    this._shell.notes.replaceChildren(text);
   }
 
   /** 文字のはみ出し・スライド外を、その場で直す操作と一緒に集める。 */

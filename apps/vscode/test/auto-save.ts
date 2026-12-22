@@ -107,7 +107,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     await assert.rejects(
       call("read_deck"),
       (error: unknown) =>
-        error instanceof ToolError && error.body.code === "editor-composing" && /^The editor is composing text/.test(error.body.error),
+        error instanceof ToolError && error.body.code === "editor-busy" && /^The user is composing text/.test(error.body.error),
     );
     await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
     // Over twice the 500 ms autosave delay, since the check is that no save happens while text is being composed.

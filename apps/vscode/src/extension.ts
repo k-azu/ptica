@@ -23,15 +23,7 @@ import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
-import {
-  acceptProposal,
-  acceptWithImages,
-  type DecisionEffects,
-  decide,
-  imagesFor,
-  ProposalDecisions,
-  rejectProposals,
-} from "./proposal-decisions.ts";
+import { acceptProposal, type DecisionEffects, decide, imagesFor, ProposalDecisions, rejectProposals } from "./proposal-decisions.ts";
 import {
   type HostArgs,
   type HostCall,
@@ -52,6 +44,7 @@ import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, type DocumentData, encodeArchive, type SlideDocument } from "./slide-document.ts";
 import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
+import { applyViewEdit } from "./view-edit.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
@@ -806,8 +799,8 @@ function requestView<M extends ViewMethod>(
       );
   });
 }
-/** The requests of the view that change the document. They fail while a proposal is accepted. */
-const EDITS: ReadonlySet<HostMethod> = new Set(["transact", "undo", "redo", "rename"]);
+/** The requests of the view that fail while a proposal is accepted. An edit of the person waits for the accept instead. */
+const EDITS: ReadonlySet<HostMethod> = new Set(["undo", "redo", "rename"]);
 async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
   if (EDITS.has(request.method)) model.decisions.assertEditable();
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
@@ -829,25 +822,11 @@ const hostHandlers: {
   },
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
   transact: async (model, input) => {
-    if (input.baseVersion !== model.session.editor.version) throw new Error("The document changed.");
-    const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
-    if (!proposal.preview) throw new Error("Invalid operation.");
-    for (const [id, data] of Object.entries(input.images)) {
-      if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
-      if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
-    }
-    // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
-    const mergeKey = input.mergeKey ? { mergeKey: input.mergeKey } : {};
-    try {
-      await acceptWithImages(model, input.images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
-    } catch (error) {
-      if (error instanceof ToolError && error.body.code === "resync-required") showVersion(model, model.document.data);
-      throw error;
-    }
+    const result = await applyViewEdit(model, input, () => showVersion(model, model.document.data));
     // The edit can leave a pending proposal behind, which moves its card to 作り直しが必要 (L5). The list is built once
     // the session has committed the edit, since the proposals are judged against the session's document.
     postPendingProposals(model);
-    return { version: model.session.editor.version };
+    return result;
   },
   undo: async () => {
     await vscode.commands.executeCommand("undo");

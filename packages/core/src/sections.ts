@@ -105,6 +105,74 @@ export function sectionOperations(before: Deck, after: Deck, operations: readonl
   return sameJson(sections, after.sections) ? [] : set(sections);
 }
 
+/**
+ * The sections of `slides` when edits, one after the other, win over what others made of the sections in `current`. Each
+ * edit changed the sections of its `before` into those of its `after`. A slide goes to the section that an edit moved it
+ * to, and otherwise stays in the one it is in.
+ */
+export function mergeSections(edits: readonly { before: Deck; after: Deck }[], current: Deck, slides: Deck): Section[] | null {
+  let merged = current.sections ?? [];
+  const owners = sectionOwners(current);
+  for (const { before, after } of edits) {
+    merged = mergeEdit(before.sections ?? [], after.sections ?? [], merged);
+    const from = sectionOwners(before);
+    for (const [slideId, section] of sectionOwners(after))
+      if (from.get(slideId) !== section || !owners.has(slideId)) owners.set(slideId, section);
+  }
+  if (!merged.length) return null;
+  return partition(
+    merged,
+    slides.slides.map((slide) => slide.id),
+    owners,
+  );
+}
+
+/** Removes, changes and adds the sections that differ between `before` and `after`, whatever slides they hold. */
+function mergeEdit(before: readonly Section[], after: readonly Section[], current: readonly Section[]): Section[] {
+  const known = new Map(before.map((section) => [section.id, section]));
+  const wanted = new Map(after.map((section) => [section.id, section]));
+  const merged = current
+    .filter((section) => !known.has(section.id) || wanted.has(section.id))
+    .map((section) => {
+      const own = wanted.get(section.id);
+      return own && !sameJson({ ...known.get(section.id), slideIds: [] }, { ...own, slideIds: [] }) ? own : section;
+    });
+  for (const [i, section] of after.entries()) {
+    if (known.has(section.id) || merged.some((other) => other.id === section.id)) continue;
+    const previous = after.slice(0, i).findLast((other) => merged.some((candidate) => candidate.id === other.id));
+    merged.splice(merged.findIndex((other) => other.id === previous?.id) + 1, 0, section);
+  }
+  return merged;
+}
+
+const sectionOwners = (deck: Deck) =>
+  new Map((deck.sections ?? []).flatMap((section) => section.slideIds.map((id) => [id, section.id] as const)));
+
+/** Sections that hold every slide once, in the order of the document. A slide apart from its section joins its neighbor's. */
+function partition(sections: readonly Section[], slideIds: readonly string[], owners: ReadonlyMap<string, string>): Section[] {
+  const members = new Map(sections.map((section) => [section.id, [] as string[]]));
+  const closed = new Set<string>();
+  let current = slideIds.map((id) => owners.get(id)).find((id) => id !== undefined && members.has(id)) ?? sections[0]!.id;
+  for (const slideId of slideIds) {
+    const wanted = owners.get(slideId);
+    if (wanted !== undefined && wanted !== current && members.has(wanted) && !closed.has(wanted)) {
+      closed.add(current);
+      current = wanted;
+    }
+    members.get(current)!.push(slideId);
+  }
+  const position = (section: Section) => {
+    const slideId = members.get(section.id)![0];
+    return slideId === undefined ? undefined : slideIds.indexOf(slideId);
+  };
+  // Sections come in the order of their slides. An empty one stays where it is unless that order changes.
+  const positions = sections.map(position).filter((at) => at !== undefined);
+  const ordered = positions.every((at, i) => !i || positions[i - 1]! < at)
+    ? sections
+    : sections.toSorted((a, b) => (position(a) ?? slideIds.length) - (position(b) ?? slideIds.length));
+  return ordered.map((section) => ({ ...section, slideIds: members.get(section.id)! }));
+}
+
 /** テンプレートなど一部のページだけを保存するとき、範囲外の参照を落とす。 */
 export function subsetSections(deck: Deck, slideIds: readonly string[]): Section[] {
   const sections = (deck.sections ?? [])

@@ -150,6 +150,15 @@ export class StandardEditor {
 
   /** 編集領域。選択・書式・履歴などの操作はここから行う。 */
   readonly canvas: SlideCanvas;
+  /** As {@link SlideCanvas.personBusy}, also in the fields around the canvas and in the list of slides. */
+  get personBusy(): boolean {
+    return this.canvas.personBusy || this._list.dragging || this._composing?.isConnected === true;
+  }
+  /** The field where text is being composed. */
+  private _composing: Element | undefined;
+  private readonly _onComposition = (event: Event): void => {
+    this._composing = event.type === "compositionstart" ? (event.target as Element) : undefined;
+  };
   private readonly _root: HTMLElement;
   /** The options other than the fonts, which setFonts replaces. */
   private readonly _options: Omit<StandardEditorOptions, "fonts">;
@@ -185,6 +194,7 @@ export class StandardEditor {
     if (this._disposed) return;
     this._disposed = true;
     this._root.removeEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    for (const type of ["compositionstart", "compositionend"]) this._root.removeEventListener(type, this._onComposition);
     this._doc.removeEventListener("keydown", this._onKeyDown);
     this._doc.removeEventListener("copy", this._onSlideCopy);
     this._doc.removeEventListener("cut", this._onSlideCopy);
@@ -839,6 +849,7 @@ export class StandardEditor {
     this.canvas.view.layout.status.setAttribute("role", "status");
     root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
     });

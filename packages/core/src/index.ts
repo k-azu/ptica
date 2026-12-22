@@ -52,6 +52,7 @@ export * from "./preset-geometry.ts";
 export * from "./proposal-units.ts";
 export * from "./quality.ts";
 export * from "./rebase.ts";
+export * from "./rebase-over.ts";
 export * from "./resize-snapping.ts";
 export * from "./sections.ts";
 export * from "./selection-format.ts";

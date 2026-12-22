@@ -5,7 +5,7 @@
 import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
-import type { HostDocument, ProposalPreview } from "@ptica/host-tools";
+import { type HostDocument, type ProposalPreview, ToolError } from "@ptica/host-tools";
 import type { LayoutCommand, ProposalListInput, ReviewInput } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
@@ -81,7 +81,8 @@ export const hostMethods = {
   showProposal: method(Type.Object({ id: Type.String() }), Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
-    Type.Object({ version: Type.Number() }),
+    /** The operations that the host committed, when its rules made something else of the edit. */
+    Type.Object({ version: Type.Number(), operations: Type.Optional(Type.Immutable(Operations)) }),
   ),
   undo: method(None, Done),
   redo: method(None, Done),
@@ -241,6 +242,6 @@ export function viewError(code: string, message: string): Error & { code: string
 /** The error part of a reply: the message without the error type, such as "Error:", and the code if the error has one. */
 export function replyError(error: unknown): Pick<Reply, "error" | "code"> {
   if (!(error instanceof Error)) return { error: String(error) };
-  const { code } = error as Error & { code?: unknown };
+  const { code } = error instanceof ToolError ? error.body : (error as Error & { code?: unknown });
   return { error: error.message, ...(typeof code === "string" ? { code } : {}) };
 }

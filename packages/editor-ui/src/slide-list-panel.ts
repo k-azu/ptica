@@ -117,6 +117,11 @@ export class SlideListPanel {
     });
   }
 
+  /** Whether a slide or a section is being dragged. */
+  get dragging(): boolean {
+    return this._slideReorder.dragging;
+  }
+
   /** 進行中のドラッグを止める。 */
   cancelInteractions(): void {
     this._slideReorder.cancel();
@@ -508,7 +513,7 @@ export class SlideListPanel {
     this._revealFrame = view.requestAnimationFrame(() => {
       this._revealFrame = undefined;
       // Dragging selects the dragged slide. The list keeps its place under the pointer.
-      if (!this._slideReorder.dragging) this._revealCurrent();
+      if (!this.dragging) this._revealCurrent();
     });
   }
 

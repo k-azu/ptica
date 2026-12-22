@@ -1266,6 +1266,14 @@ export class SlideCanvas {
     return !active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   }
 
+  /**
+   * The person composes text or holds a pointer operation, such as a drag, which a change of the document would cut
+   * short. A host that takes in changes of others, such as an agent's, waits until this ends.
+   */
+  get personBusy(): boolean {
+    return this._busy || this._pointer.gesture !== null;
+  }
+
   /** 画面に配置する要素。Canvasのrootの外へ動かして周辺UIと並べられる。 */
   private get _layout(): { surface: HTMLElement; marqueeLayer: HTMLElement; status: HTMLElement } {
     return { surface: this._surface, marqueeLayer: this._marqueeLayer, status: this._status };

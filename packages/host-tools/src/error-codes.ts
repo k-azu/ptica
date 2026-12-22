@@ -23,7 +23,7 @@ const HOST_TOOL_ERRORS = {
   "editor-not-open": "The document has no open editor to measure text. Open it by its listed URI with open_document.",
   "editor-closed": "The editor closed during the call. Open the document again and retry.",
   "editor-timeout": "The editor did not respond. Wait briefly and retry.",
-  "editor-composing": "The user is composing text with an input method. Retry after the composition ends.",
+  "editor-busy": "The user is composing text or dragging in the editor. Wait a moment and retry.",
   "not-connected": "The MCP server cannot reach the host. Open the project in the host and connect the AI integration again.",
   "bridge-timeout": "The host did not respond in time. Retry after it becomes available.",
   unauthorized: "The host refused the connection. Set up the AI integration again.",

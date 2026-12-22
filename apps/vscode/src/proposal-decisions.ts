@@ -29,6 +29,11 @@ export class ProposalDecisions {
     if (this.#running) throw new Error("A proposal is being applied. Wait for it to finish.");
   }
 
+  /** Waits until no accept runs, whether it applied its proposal or not. */
+  async settled(): Promise<void> {
+    while (this.#running) await this.#running.done.catch(() => {});
+  }
+
   async run(id: string, method: Decision, task: () => Promise<unknown>): Promise<unknown> {
     if (method === "accept" && this.#running?.id === id) return this.#running.done;
     this.assertEditable();

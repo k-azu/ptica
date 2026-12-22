@@ -7,9 +7,9 @@ import {
   type Proposal,
   type Slide,
   sameJson,
-  textLength,
   validateDeck,
 } from "@ptica/core/app-api";
+import { replaceParagraphs } from "@ptica/core/engine";
 import type { SettableElementProps } from "@ptica/core/operations";
 import type { AcceptSelection, ClosedProposalStatus, DeckTools, HostDeckTools, ProposalAcceptance } from "@ptica/llm-tools";
 import { createHostDeckTools } from "@ptica/llm-tools";
@@ -348,22 +348,7 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
         const previous = old.textSlots![textSlot]!;
         if (sameJson(previous, body)) continue;
         const target = { elementId: el.id, textSlot };
-        if (!sameJson(previous.paragraphs, body.paragraphs)) {
-          operations.push({ type: "replaceText", ...target, from: 0, to: textLength(previous), paragraphs: body.paragraphs });
-          // replaceText keeps the properties of the first paragraph, so a separate operation restores the stored ones.
-          const { inlines: _, ...paragraph } = body.paragraphs[0]!;
-          operations.push({
-            type: "setParagraphProps",
-            ...target,
-            index: 0,
-            props: {
-              ...paragraph,
-              tabs: paragraph.tabs ?? null,
-              defaultTabSize: paragraph.defaultTabSize ?? null,
-              latinLineBreak: paragraph.latinLineBreak ?? null,
-            },
-          });
-        }
+        if (!sameJson(previous.paragraphs, body.paragraphs)) operations.push(...replaceParagraphs(target, previous, body.paragraphs));
         // Send only changed properties. setTextBodyProps keeps omitted properties, so send null for removals.
         // A change to any text slot conflicts with pending edits to the same element.
         const { paragraphs: _, ...props } = body as unknown as Record<string, unknown>;
