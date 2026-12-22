@@ -30,7 +30,7 @@ import {
   decide,
   imagesFor,
   ProposalDecisions,
-  rejectProposal,
+  rejectProposals,
 } from "./proposal-decisions.ts";
 import {
   type HostArgs,
@@ -922,15 +922,7 @@ const hostHandlers: {
     return true;
   },
   accept: (model, request) => decide(model, request.id, "accept", () => acceptProposal(model, request, decisionEffects(model))),
-  reject: async (model, { ids, comment }) => {
-    // A group of overlapping proposals goes back together. The first refusal is the reason the review shows.
-    let result: HostResult<"reject"> = { ok: true };
-    for (const id of ids) {
-      result = await decide(model, id, "reject", () => rejectProposal(model, id, comment, decisionEffects(model)));
-      if (!result.ok) return result;
-    }
-    return result;
-  },
+  reject: (model, { ids, comment }) => rejectProposals(model, ids, comment, decisionEffects(model)),
 };
 /** What a decision of the person changes outside the session: the document of VS Code and the views. */
 function decisionEffects(model: OpenDocument): DecisionEffects {

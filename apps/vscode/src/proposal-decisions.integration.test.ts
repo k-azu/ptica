@@ -13,6 +13,7 @@ import {
   decisionOutcome,
   ProposalDecisions,
   rejectProposal,
+  rejectProposals,
 } from "./proposal-decisions.ts";
 
 function setup() {
@@ -95,6 +96,9 @@ it("gives the reason for an accept that cannot run, and takes a discard of a dis
   expect(decisionOutcome("needs-rebuild", "accept")).toEqual({ message: expect.stringContaining("no longer applies") });
   expect(decisionOutcome("needs-rebuild", "reject")).toBe("proceed");
   expect(decisionOutcome("replaced", "accept")).toEqual({ message: expect.stringContaining("replaced this proposal") });
+  // A proposal that closed without applying is already where a discard would leave it.
+  for (const status of ["base-rejected", "withdrawn", "base-withdrawn"] as const) expect(decisionOutcome(status, "reject")).toBe("done");
+  expect(decisionOutcome("accepted", "reject")).toEqual({ message: expect.stringContaining("already applied") });
   expect(session.editor.version).toBe(0);
 });
 
@@ -216,4 +220,13 @@ it("reports a partial accept as applied when the reload after resync-required re
   expect(model.session.editor.deck.slides.map((slide) => slide.notes ?? "")).toEqual(["one", ""]);
   expect(effects.released).toEqual(["orphan"]);
   expect(effects.broadcasts).toBe(1);
+});
+
+it("sends a whole chain back as one decision, though its continuation closes with its base before the host reaches it", async () => {
+  const { model, effects, propose } = openDocument();
+  const base = propose({ label: "base", edits: [notes("s1", "base")] });
+  const next = propose({ label: "next", after: base, edits: [notes("s2", "next")] });
+  await expect(rejectProposals(model, [base, next], "not now", effects)).resolves.toEqual({ ok: true });
+  expect(model.session.tools.proposalStatus(base)).toMatchObject({ status: "rejected", comment: "not now" });
+  expect(model.session.tools.proposalStatus(next)).toMatchObject({ status: "base-rejected", base });
 });

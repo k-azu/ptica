@@ -66,12 +66,17 @@ export async function acceptWithImages<Images extends Record<string, Uint8Array>
   }
 }
 
+/** The states of a proposal that closed without applying, which a discard leaves as they are. */
+const UNAPPLIED: ReadonlySet<ProposalStatus["status"]> = new Set(["rejected", "base-rejected", "withdrawn", "base-withdrawn"]);
+
 /**
  * How the host treats the person's accept or discard of a proposal in this state: done when it already has that
- * result, proceed when it can run, or else the reason, written for developers rather than for the agent.
+ * result, proceed when it can run, or else the reason, written for developers rather than for the agent. A discard
+ * is done for any proposal that closed without applying, such as the continuation of a chain whose base went back
+ * before it in the same decision.
  */
 export function decisionOutcome(status: ProposalStatus["status"], method: Decision): "done" | "proceed" | { message: string } {
-  if (status === (method === "accept" ? "accepted" : "rejected")) return "done";
+  if (method === "accept" ? status === "accepted" : UNAPPLIED.has(status)) return "done";
   if (status === "pending" || (status === "needs-rebuild" && method === "reject")) return "proceed";
   return {
     message: {
@@ -186,7 +191,24 @@ export async function acceptProposal(
   effects.broadcast();
 }
 
-/** The person sends a proposal back in the view. The agent reads the comment. A proposal already sent back ends there. */
+/**
+ * The person sends proposals back as one decision, such as every step of a chain from its card or every proposal of a
+ * comparison. The first refusal is the reason the view shows.
+ */
+export async function rejectProposals(
+  model: DecisionDocument,
+  ids: readonly string[],
+  comment: string | undefined,
+  effects: DecisionEffects,
+): Promise<HostResult<"reject">> {
+  for (const id of ids) {
+    const result = await decide(model, id, "reject", () => rejectProposal(model, id, comment, effects));
+    if (!result.ok) return result;
+  }
+  return { ok: true };
+}
+
+/** The person sends a proposal back in the view. The agent reads the comment. A proposal already closed ends there. */
 export async function rejectProposal(
   model: DecisionDocument,
   id: string,
