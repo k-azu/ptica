@@ -267,6 +267,13 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   press("Escape");
   expect(document.activeElement?.closest(".pg-compare-card")).toBe(cardOf("slide:s1"));
   press("Escape");
+  // The theme of a master is a theme too, and here no slide uses the master.
+  const master = { id: "m", name: "M", theme, elements: [], background: deck().slides[0]!.background };
+  canvas().execute([{ type: "setDeckProps", props: { masters: [master] } }] as never);
+  await look([{ type: "setTheme", masterId: "m", colors: { accent1: "00FF00" } }], { title: "マスターの色" });
+  expect(cards()).toEqual([{ title: "テーマ", end: ["この変更を元に戻す"], outlined: [] }]);
+  expect(cardOf("deck").querySelector("figure")).toBeNull();
+  press("Escape");
   // Sections and settings show on no slide.
   await look([{ type: "setDeckProps", props: { strictFirstAndLastChars: false } }], { title: "設定" });
   expect(cards()).toEqual([{ title: "文書の設定", end: ["この変更を元に戻す"], outlined: [] }]);

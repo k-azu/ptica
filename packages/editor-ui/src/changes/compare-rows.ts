@@ -96,7 +96,7 @@ export function findSlide(deck: Deck, slideId: string): Slide | undefined {
 }
 
 /** The number of a slide, counted from 1, or 0 when the deck does not hold it. */
-export function slideNumber(deck: Deck, slideId: string): number {
+function slideNumber(deck: Deck, slideId: string): number {
   return deck.slides.findIndex((slide) => slide.id === slideId) + 1;
 }
 
@@ -470,9 +470,11 @@ const DECK_PARTS = new Set(["slides", "assets", "theme", "masters", "masterLayou
 
 function deckChanges(before: Deck, after: Deck): CompareRow[] {
   const changes: CompareRow[] = [];
-  if (!sameJson(before.theme, after.theme)) changes.push({ what: "テーマ", to: "配色や書体の変更" });
-  if (!sameJson(before.masters ?? [], after.masters ?? []) || !sameJson(before.masterLayouts ?? [], after.masterLayouts ?? []))
-    changes.push({ what: "レイアウト", to: "原本の変更" });
+  // A master can have a theme of its own, which its slides take in place of the deck's.
+  const themes = ({ theme, masters = [] }: Deck) => [theme, masters.flatMap((master) => (master.theme ? [[master.id, master.theme]] : []))];
+  const designs = ({ masters = [], masterLayouts = [] }: Deck) => [masters.map(({ theme: _, ...master }) => master), masterLayouts];
+  if (!sameJson(themes(before), themes(after))) changes.push({ what: "テーマ", to: "配色や書体の変更" });
+  if (!sameJson(designs(before), designs(after))) changes.push({ what: "レイアウト", to: "原本の変更" });
   if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
   if (!sameJson(before.sections ?? [], after.sections ?? [])) changes.push({ what: "セクション", to: "変更" });
   const rest = (deck: Deck) => Object.fromEntries(Object.entries(deck).filter(([key]) => !DECK_PARTS.has(key)));
