@@ -184,7 +184,7 @@ const PROPOSAL_ERRORS = {
 } as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
 
 /** A continuation's own operations, and the document they apply to. */
-export interface ContinuationParts {
+interface ContinuationParts {
   start: Deck;
   own: Operation[];
 }

@@ -4,7 +4,7 @@
 import type { PendingProposal } from "./proposal-store.ts";
 import type { DeckTools } from "./tools.ts";
 
-export type ProposalGroup =
+type ProposalGroup =
   /** A proposal on its own. */
   | { kind: "single"; proposals: readonly [PendingProposal] }
   /** Continuations, oldest first. The review of the last one decides on them together. */
