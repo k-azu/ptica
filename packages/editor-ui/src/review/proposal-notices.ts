@@ -13,21 +13,45 @@ export interface DecisionNoticeOptions {
   undo?: () => void;
 }
 
-/** How a decision ended, for the person to read. Undefined when the decision needs no notice of its own. */
-export function decisionNotice(decision: ProposalDecision, deck: Deck, options: DecisionNoticeOptions = {}): EditorNotice | undefined {
-  const name = `「${decision.title}」`;
-  if (decision.result === "rejected")
-    return { text: `${name}を差し戻しました。${decision.comment ? "コメントは AI に届きます。" : ""}`.trim(), duration: 5000 };
-  if (decision.result === "withdrawn")
-    return { text: `AI が${name}を取り下げました${decision.said ? `（${decision.said}）` : ""}。`, duration: 5000 };
-  if (decision.result !== "accepted" && decision.result !== "partially-accepted") return undefined;
-  // Only a partial accept says which parts it applied; applying the whole proposal needs no list.
-  const applied = decision.result === "partially-accepted" ? unitNames(decision.accepted ?? [], deck) : "";
-  const stale = (options.rebuild ?? [])
-    .filter((entry) => entry.cause.kind === "acceptedProposal" && entry.cause.id === decision.id)
-    .map((entry) => `「${entry.title}」`);
-  const text = `${name}を反映しました${applied ? `（${applied}）` : ""}。${stale.length ? `${stale.join("、")}は作り直しが必要になりました。` : ""}`;
-  return { text, ...(options.undo ? { actions: [{ label: "元に戻す", run: options.undo }] } : {}) };
+/**
+ * How one action ended, for the person to read: what it applied, sent back or what the agent withdrew. Accepting a
+ * chain or sending back a group closes several proposals at once, so `decisions` holds every proposal the action
+ * closed, in the order the person saw them, and the notice names them together. Undefined when none of them needs a
+ * notice of its own, such as a proposal that closed with the one it continued.
+ */
+export function decisionNotice(
+  decisions: readonly ProposalDecision[],
+  deck: Deck,
+  options: DecisionNoticeOptions = {},
+): EditorNotice | undefined {
+  const named = (results: readonly ProposalDecision["result"][]) => {
+    const matching = decisions.filter((decision) => results.includes(decision.result));
+    return { matching, names: matching.map((decision) => `「${decision.title}」`).join("、") };
+  };
+  const applied = named(["accepted", "partially-accepted"]);
+  if (applied.matching.length) {
+    // Only a partial accept says which parts it applied; applying the whole proposal needs no list.
+    const parts = unitNames(
+      applied.matching.flatMap((decision) => (decision.result === "partially-accepted" ? (decision.accepted ?? []) : [])),
+      deck,
+      true,
+    );
+    const ids = new Set(applied.matching.map((decision) => decision.id));
+    const stale = (options.rebuild ?? [])
+      .filter((entry) => entry.cause.kind === "acceptedProposal" && ids.has(entry.cause.id))
+      .map((entry) => `「${entry.title}」`);
+    const text = `${applied.names}を反映しました${parts ? `（${parts}）` : ""}。${stale.length ? `${stale.join("、")}は作り直しが必要になりました。` : ""}`;
+    return { text, ...(options.undo ? { actions: [{ label: "元に戻す", run: options.undo }] } : {}) };
+  }
+  const rejected = named(["rejected", "base-rejected"]);
+  if (rejected.matching.length) {
+    const comment = rejected.matching.some((decision) => decision.comment);
+    return { text: `${rejected.names}を差し戻しました。${comment ? "コメントは AI に届きます。" : ""}`, duration: 5000 };
+  }
+  const withdrawn = named(["withdrawn"]);
+  if (!withdrawn.matching.length) return undefined;
+  const said = withdrawn.matching.length === 1 ? withdrawn.matching[0]!.said : undefined;
+  return { text: `AI が${withdrawn.names}を取り下げました${said ? `（${said}）` : ""}。`, duration: 5000 };
 }
 
 /** That proposals still wait after the person closed a review without deciding (T4). */

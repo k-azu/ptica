@@ -169,6 +169,8 @@ export class StandardEditor {
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
   private _notices!: Notices;
+  /** The notice about the list that is or was last on screen, which a review that opens takes away. */
+  private _shownListNotice: EditorNotice | undefined;
   private _proposals: ProposalList | undefined;
   private _review: ReviewView | undefined;
   private _reviewAssetUrl: ReviewOptions["resolveAssetUrl"];
@@ -1058,18 +1060,34 @@ export class StandardEditor {
   }
 
   /**
-   * Tell the person how a decision ended: what was applied, what it left needing a rebuild, and how to undo it
-   * (T1–T3, T5). A decision that needs no notice of its own, such as one that closed with the proposal it continued,
-   * shows nothing.
+   * Tell the person how one action ended: what it applied, what it left needing a rebuild and how to undo it, what it
+   * sent back, or what the agent withdrew (T1–T3, T5). `decisions` holds every proposal the action closed, in the
+   * order the person saw them, so that accepting a chain says so once. A proposal that closed with the one it
+   * continued needs no notice of its own.
+   *
+   * A withdrawal is about the list, so it never covers a review: the review says so itself when it is the proposal
+   * under review (B3), and its count of waiting proposals follows (B4).
    */
-  notifyDecision(decision: ProposalDecision, options: DecisionNoticeOptions = {}): void {
-    const notice = decisionNotice(decision, this.canvas.editor.deck, options);
-    if (notice) this._notices.show(notice);
+  notifyDecision(decisions: readonly ProposalDecision[], options: DecisionNoticeOptions = {}): void {
+    const notice = decisionNotice(decisions, this.canvas.editor.deck, options);
+    if (!notice) return;
+    if (decisions.every((decision) => decision.result === "withdrawn" || decision.result === "base-withdrawn")) this._listNotice(notice);
+    else this._notices.show(notice);
   }
 
   /** Tell the person that proposals still wait after they closed a review without deciding (T4). */
   notifyWaiting(count: number, open: () => void): void {
-    if (count > 0) this._notices.show(waitingNotice(count, open));
+    if (count > 0) this._listNotice(waitingNotice(count, open));
+  }
+
+  /**
+   * Show a notice about the list (T4, T5) while no review covers it. A review that opens takes it away; what a
+   * decision applied stays, so that its 元に戻す can still be pressed over the next review.
+   */
+  private _listNotice(notice: EditorNotice): void {
+    if (this.reviewId !== undefined) return;
+    this._shownListNotice = notice;
+    this._notices.show(notice);
   }
 
   /** Take the notice on screen away, such as when the next action succeeds. */
@@ -1094,6 +1112,9 @@ export class StandardEditor {
     const review = this._reviewView();
     if (!this.canvas.state.busy) this.canvas.exitMode("text");
     review.open(input, handlers);
+    if (!review.showing || !this._shownListNotice) return;
+    this._notices.dismiss(this._shownListNotice);
+    this._shownListNotice = undefined;
   }
 
   /** Show another state of the review that is open: a revision that swaps in place, or a proposal that is blocked. */

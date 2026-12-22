@@ -222,8 +222,8 @@ export class ProposalList {
     const parts: string[] = [];
     if (decision.variant) parts.push(`案「${decision.variant}」を反映`);
     if (decision.result === "partially-accepted") {
-      const applied = unitNames(decision.accepted ?? [], deck);
-      const left = unitNames(decision.declined ?? [], deck);
+      const applied = unitNames(decision.accepted ?? [], deck, true);
+      const left = unitNames(decision.declined ?? [], deck, false);
       parts.push(`${applied}を反映${left ? `。${left}は見送り` : ""}`);
     }
     if (decision.result === "base-rejected") parts.push("土台の提案と一緒に差し戻しました");
@@ -299,20 +299,25 @@ export class ProposalList {
 
 /**
  * The parts a set of unit keys stands for, as スライド2、3、テーマ. A key joins its members with "+", so the names come
- * from the keys and the document the user is editing.
+ * from the keys and the document the user is editing. A slide that document does not have is one the proposal
+ * removed, among the parts `applied`, or one it would have added, among the parts left out.
  */
-export function unitNames(keys: readonly string[], deck: Deck): string {
+export function unitNames(keys: readonly string[], deck: Deck, applied: boolean): string {
   const slides = new Set<number>();
+  const absent = new Set<string>();
   const rest: string[] = [];
   for (const key of keys)
     for (const member of key.split("+")) {
       if (member === "order") rest.push("スライドの順序");
       else if (member === "deck") rest.push("テーマ");
       else {
-        const number = slideNumber(deck, member.slice("slide:".length));
+        const id = member.slice("slide:".length);
+        const number = slideNumber(deck, id);
         if (number) slides.add(number);
+        else absent.add(id);
       }
     }
   const numbers = [...slides].sort((a, b) => a - b);
-  return [...(numbers.length ? [`スライド${numbers.join("、")}`] : []), ...new Set(rest)].join("、");
+  const missing = absent.size ? [`${applied ? "スライドの削除" : "スライドの追加"}${absent.size > 1 ? `（${absent.size}枚）` : ""}`] : [];
+  return [...(numbers.length ? [`スライド${numbers.join("、")}`] : []), ...missing, ...new Set(rest)].join("、");
 }

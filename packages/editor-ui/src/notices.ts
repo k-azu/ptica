@@ -34,6 +34,7 @@ export class Notices {
   #pointer = false;
   #focused = false;
   #held = false;
+  #current: EditorNotice | undefined;
 
   constructor(doc: Document) {
     this.#doc = doc;
@@ -69,6 +70,7 @@ export class Notices {
   }
 
   show(notice: EditorNotice): void {
+    this.#current = notice;
     const error = notice.kind === "error";
     const toast = this.#doc.createElement("div");
     toast.className = `pg-notice${error ? " pg-notice-error" : ""}`;
@@ -102,7 +104,13 @@ export class Notices {
   clear(): void {
     this.#stop();
     this.#left = 0;
+    this.#current = undefined;
     this.element.replaceChildren();
+  }
+
+  /** Take a notice away if it is still the one on screen. */
+  dismiss(notice: EditorNotice): void {
+    if (this.#current === notice) this.clear();
   }
 
   dispose(): void {

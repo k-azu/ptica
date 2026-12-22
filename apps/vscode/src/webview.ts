@@ -471,7 +471,7 @@ function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: 
   for (const decision of list.history) inbox.told.add(decision.id);
   // The newest decision is the one that just happened; an older one in the same message was already applied.
   const latest = fresh[0];
-  if (!quiet && latest && standardUi) standardUi.notifyDecision(latest, { rebuild: list.rebuild, undo: () => ui?.undo() });
+  if (!quiet && latest && standardUi) standardUi.notifyDecision([latest], { rebuild: list.rebuild, undo: () => ui?.undo() });
 }
 /** AIタブに提案の一覧を出し、確認画面を閉じた後も反映・差し戻しができるようにする。 */
 function renderProposalList(): void {

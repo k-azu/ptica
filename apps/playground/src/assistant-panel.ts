@@ -251,7 +251,7 @@ export class AssistantPanel {
     const decision = list.history.find((entry) => entry.id === id);
     // 確認画面を開いたまま取り下げられた提案は、画面が理由を出して止まる（B3）。
     if (status.status === "withdrawn" && reviewing) return;
-    if (decision) this.#playground.notifyDecision(decision, { rebuild: list.rebuild, undo: () => this.#undo() });
+    if (decision) this.#playground.notifyDecision([decision], { rebuild: list.rebuild, undo: () => this.#undo() });
     if (!reviewing) return;
     this.#playground.closeReview();
     const next = nextProposal(list, [id]);
