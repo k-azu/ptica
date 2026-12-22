@@ -113,6 +113,23 @@ export class Notices {
     if (this.#current === notice) this.clear();
   }
 
+  /** Whether a notice is still the one on screen. */
+  showing(notice: EditorNotice): boolean {
+    return this.#current === notice;
+  }
+
+  /**
+   * Take the buttons of a notice away while its text stays, as when what they would do no longer applies. A button
+   * that had the focus gives it to 閉じる.
+   */
+  dropActions(notice: EditorNotice): void {
+    if (this.#current !== notice) return;
+    const actions = [...this.element.querySelectorAll<HTMLButtonElement>(".pg-notice-action")];
+    const focused = actions.some((button) => button === this.#doc.activeElement);
+    for (const button of actions) button.remove();
+    if (focused) this.element.querySelector<HTMLButtonElement>(".pg-notice-close")?.focus();
+  }
+
   dispose(): void {
     this.#stop();
     this.element.remove();

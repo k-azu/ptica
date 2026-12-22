@@ -478,6 +478,21 @@ describe("decisions on a review", () => {
     expect(titleText()).toBe("古い");
   });
 
+  it("takes 元に戻す off the notice once another change follows the accept, so that it never undoes that change", () => {
+    new AssistantPanel(pg, scripted());
+    send("タイトル", [title("新しい")]);
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    const undo = [...document.querySelectorAll<HTMLButtonElement>(".pg-notice button")].find((b) => b.textContent === "元に戻す")!;
+    expect(undo).toBeTruthy();
+    pg.canvas.execute([{ type: "setSlideProps", slideId: "s1", props: { notes: "あとの編集" } }]);
+    expect([...document.querySelectorAll(".pg-notice button")].map((b) => b.textContent)).toEqual(["閉じる"]);
+    expect(pg.notice?.text).toBe("「タイトル」を反映しました。");
+    // A press that was already on its way does nothing either.
+    undo.click();
+    expect(pg.canvas.editor.deck.slides[0]!.notes).toBe("あとの編集");
+    expect(titleText()).toBe("新しい");
+  });
+
   it("says in the next review that it no longer applies when the undo took away what it built on", () => {
     new AssistantPanel(pg, scripted());
     send("スライドを足す", [{ type: "addSlide", id: "s2" }]);

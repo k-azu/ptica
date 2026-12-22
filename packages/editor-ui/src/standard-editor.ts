@@ -34,7 +34,7 @@ import {
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
+import { resolvePosition, sameJson, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
 import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
@@ -1072,10 +1072,29 @@ export class StandardEditor {
   notifyDecision(decisions: readonly ProposalDecision[], options: DecisionNoticeOptions = {}): void {
     const withdrawn = decisions.filter((decision) => decision.result === "withdrawn");
     if (withdrawn.length) this._review?.withdrawn(withdrawn.map(({ id, said }) => (said === undefined ? { id } : { id, said })));
-    const notice = decisionNotice(decisions, this.canvas.editor.deck, options);
+    // 元に戻す takes back the accept only while the document is as the accept left it. After another change it would
+    // take back that change instead, so it does nothing and leaves the notice (T1, T2).
+    const deck = this.canvas.editor.deck;
+    const { undo } = options;
+    const guarded = undo ? { undo: () => (sameJson(deck, this.canvas.editor.deck) ? undo() : undefined) } : {};
+    const notice = decisionNotice(decisions, deck, { ...options, ...guarded });
     if (!notice) return;
     if (decisions.every((decision) => decision.result === "withdrawn" || decision.result === "base-withdrawn")) this._listNotice(notice);
-    else this._notices.show(notice);
+    else {
+      this._notices.show(notice);
+      this._undoNotice = notice.actions?.length ? { notice, deck } : undefined;
+    }
+  }
+
+  /** The notice whose 元に戻す undoes an accept, with the document as that accept left it (T1, T2). */
+  private _undoNotice: { notice: EditorNotice; deck: Deck } | undefined;
+
+  /** Takes 元に戻す off its notice once the document changed after the accept. */
+  private _followUndo(): void {
+    const shown = this._undoNotice;
+    if (!shown || (this._notices.showing(shown.notice) && sameJson(shown.deck, this.canvas.editor.deck))) return;
+    this._undoNotice = undefined;
+    this._notices.dropActions(shown.notice);
   }
 
   /** Tell the person that proposals still wait after they closed a review without deciding (T4). */
@@ -1243,6 +1262,7 @@ export class StandardEditor {
   }
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
   private _canvasChanged(change: CanvasChange): void {
+    this._followUndo();
     switch (change.kind) {
       case "view": {
         // A continuous change from the color picker is drawn while the picker stays open.
