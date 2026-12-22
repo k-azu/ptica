@@ -35,7 +35,7 @@ import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
 import { checkProposalDuringDialog } from "./proposal-during-dialog.ts";
-import { checkReview, checkReviewFocus, reviewClosed, reviewPane } from "./review.ts";
+import { checkReview, checkReviewDecisions, checkReviewFocus, reviewClosed, reviewPane } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -600,6 +600,7 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "review") {
       await checkReview(root, browser);
+      await checkReviewDecisions(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "typing-undo") {
@@ -1908,6 +1909,7 @@ export async function run(): Promise<void> {
     await checkAutoSave(root, browser);
     await checkImages(root, browser);
     await checkReview(root, browser);
+    await checkReviewDecisions(root, browser);
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);

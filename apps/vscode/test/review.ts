@@ -386,7 +386,47 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
 
   // The agent's revision is on its way when the person presses 反映: the view gets the host's messages after the press,
   // in their order. The accept names the version the person saw, so nothing is applied and the review says why (D10, B2).
-  // The view's own listener hears each message first, so the hold hides the data of the host's messages from it.
+  await holdMessages(frame);
+  await call("propose_edits", {
+    baseVersion: (await call("read_deck")).version,
+    proposalId: cover,
+    label: "表紙のノート",
+    edits: [notes("slide-1", "改訂した表紙")],
+  });
+  await frame.waitForFunction(() => (window as unknown as { held: { kind: string }[] }).held.some((m) => m.kind === "proposal"));
+  assert.equal(await reviewOf(frame), cover, "The view has not heard of the revision yet");
+  await accept.click();
+  await releaseAfterRevisedReply(frame);
+  await panel
+    .locator(".pg-review-banner")
+    .filter({ hasText: "反映しませんでした。押したときに AI の改訂が届いていたためです。" })
+    .waitFor();
+  assert.ok(!doc.deck.slides[0]!.notes, "Nothing is applied");
+  assert.notEqual(await reviewOf(frame), cover, "The review shows the revision in place of what the person saw");
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-stale.png") });
+  await panel.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+
+  // With nothing left to decide, the AI tab shows the proposals section alone, with what was decided (SpecPanel B).
+  await frame.getByRole("tab", { name: /^AI/ }).click();
+  await frame.locator(".pg-proposal-stale").filter({ hasText: "短くする" }).getByRole("button", { name: "閉じる", exact: true }).click();
+  await frame.locator(".pg-proposal-empty").filter({ hasText: "確認待ちの提案はありません。" }).waitFor();
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-empty.png") });
+  assert.deepEqual(
+    doc.deck.slides.map((slide) => slide.notes ?? ""),
+    ["", "人が書いたノート"],
+    "The document keeps the person's edit and none of the proposals they sent back",
+  );
+  console.log(
+    "VS Code: the review applies the chosen parts, compares alternatives and proposals, waits, swaps a revision, blocks, refuses a replaced version and lists a proposal an edit left behind",
+  );
+}
+
+/**
+ * Hold back the host's messages to the view, as when they are still on their way, until `releaseAfterRevisedReply`.
+ * The view's own listener hears each message first, so the hold hides the data of the host's messages from it.
+ */
+async function holdMessages(frame: Frame): Promise<void> {
   await frame.evaluate(() => {
     const view = window as unknown as { held: unknown[]; release: () => void };
     const original = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data")!;
@@ -411,43 +451,142 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
       for (const data of view.held.splice(0)) window.dispatchEvent(new MessageEvent("message", { data }));
     };
   });
-  await call("propose_edits", {
-    baseVersion: (await call("read_deck")).version,
-    proposalId: cover,
-    label: "表紙のノート",
-    edits: [notes("slide-1", "改訂した表紙")],
-  });
-  await frame.waitForFunction(() => (window as unknown as { held: { kind: string }[] }).held.some((m) => m.kind === "proposal"));
-  assert.equal(await reviewOf(frame), cover, "The view has not heard of the revision yet");
-  await accept.click();
+}
+
+/** Wait until the host refused the accept as revised, then let the held messages reach the view in their order. */
+async function releaseAfterRevisedReply(frame: Frame): Promise<void> {
   await frame.waitForFunction(() =>
     (window as unknown as { held: { kind: string; value?: { revised?: boolean } }[] }).held.some(
       (m) => m.kind === "reply" && m.value?.revised === true,
     ),
   );
   await frame.evaluate(() => (window as unknown as { release: () => void }).release());
+}
+
+/**
+ * Check the decisions that end or move on a review as the playground makes them: a chain sent back from its card says
+ * so once (T3), a revision of the side of a comparison the person chose, on its way while they pressed 反映, takes its
+ * place and applies next (B2, R12), and the base of a chain applied alone, with text that the view measures as the
+ * accept writes it, leaves its continuation waiting and opens it next (L10).
+ */
+export async function checkReviewDecisions(root: vscode.Uri, browser: Browser): Promise<void> {
+  const created = (await bridgeRequest(root.fsPath, "/call", {
+    name: "create_document",
+    arguments: { path: "slides/提案の判断.ptica" },
+  })) as { document: string };
+  const call = async (name: string, args: Record<string, unknown> = {}) =>
+    (await bridgeRequest(root.fsPath, "/call", { name, arguments: { document: created.document, ...args } })) as DeckOverview & {
+      proposals?: { id: string; status: string }[];
+    };
+  const doc = new ScenarioDocument(await testApi(), vscode.Uri.parse(created.document));
+  // A heading to compare two proposals on, and a box that grows to fit its text, which only the view can measure.
+  const start = doc.deck;
+  start.slides.push(
+    createSlide("slide-2", [
+      createTextBox("heading", createFrame(457200, 457200, 6000000, 600000), createTextBody([createParagraph([createTextRun("まとめ")])])),
+      createTextBox(
+        "fitted",
+        createFrame(457200, 1371600, 3000000, 400000),
+        createTextBody([createParagraph([createTextRun("説明")])], { autofit: { kind: "resizeShape" } }),
+      ),
+    ]),
+  );
+  doc.replace(start);
+  const frame = await editorFrame(browser, "提案の判断");
+  const page = frame.page();
+  const pane = frame.locator(".pg-review-pane");
+  const panel = frame.locator(".pg-review-panel");
+  const accept = frame.locator(".pg-review-accept");
+  const notice = frame.locator(".pg-notice");
+  const notes = (slideId: string, text: string) => ({ type: "setSlideProps", slideId, props: { notes: text } });
+  const setText = (elementId: string, text: string) => ({ type: "setPlainText", elementId, text });
+  const propose = async (input: Record<string, unknown>) => {
+    const result = await call("propose_edits", { baseVersion: (await call("read_deck")).version, ...input });
+    assert.ok(result.proposalId);
+    return result.proposalId;
+  };
+  const status = async (id: string) =>
+    [...((await call("read_deck")).proposals ?? []), ...((await call("read_deck")).outcomes ?? [])].find((entry) => entry.id === id)
+      ?.status;
+
+  // A chain sent back from its card goes back whole, and the notice says so once, as in the playground (T3).
+  const base = await propose({ label: "ノートの土台", edits: [notes("slide-1", "土台")] });
+  await pane.waitFor({ state: "visible" });
+  const next = await propose({ label: "ノートの続き", after: base, edits: [notes("slide-2", "続き")] });
+  await until(async () => ((await panel.textContent()) ?? "").includes("ほかに 1 件の提案"), "The continuation waits for the review");
+  await panel.getByRole("button", { name: "あとで確認", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+  await frame.getByRole("tab", { name: /^AI/ }).click();
+  await frame
+    .locator(".pg-proposal-group")
+    .filter({ hasText: "ノートの続き" })
+    .getByRole("button", { name: "差し戻す", exact: true })
+    .click();
+  await notice.filter({ hasText: "「ノートの土台」、「ノートの続き」を差し戻しました。" }).waitFor();
+  assert.equal(await frame.locator(".pg-notice-error").count(), 0, "Sending the chain back is no failure");
+  assert.equal(await status(base), "rejected");
+  assert.equal(await status(next), "base-rejected");
+  await page.screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-chain-sent-back.png") });
+
+  // The person picks the second of two proposals that change the heading, and presses 反映 while the agent's revision
+  // of it is on its way. Nothing is applied; the review then shows the revision in the column they chose, and applies
+  // it on the next press (B2, R12).
+  await propose({ label: "短くする", request: "短く", edits: [setText("heading", "要点")] });
+  await pane.waitFor({ state: "visible" });
+  const strong = await propose({ label: "強調する", request: "強調", edits: [setText("heading", "本日のまとめ！")] });
+  const choices = frame.locator(".pg-review-choice");
+  await until(async () => (await choices.count()) === 2, "The review compares the two proposals");
+  await choices.nth(1).getByRole("radio").check();
+  await holdMessages(frame);
+  const revision = await propose({
+    label: "強調を強める",
+    request: "強調",
+    proposalId: strong,
+    edits: [setText("heading", "本日のまとめ！！")],
+  });
+  await frame.waitForFunction(() => (window as unknown as { held: { kind: string }[] }).held.some((m) => m.kind === "proposal"));
+  await accept.click();
+  await releaseAfterRevisedReply(frame);
   await panel
     .locator(".pg-review-banner")
     .filter({ hasText: "反映しませんでした。押したときに AI の改訂が届いていたためです。" })
     .waitFor();
-  assert.ok(!doc.deck.slides[0]!.notes, "Nothing is applied");
-  assert.notEqual(await reviewOf(frame), cover, "The review shows the revision in place of what the person saw");
-  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-stale.png") });
-  await panel.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await until(
+    async () => ((await frame.locator(".pg-review-list").textContent()) ?? "").includes("本日のまとめ！！"),
+    "The review shows the revision after the accept it stopped",
+  );
+  assert.equal(await choices.nth(1).getByRole("radio").isChecked(), true, "The choice follows the proposal to its revision");
+  assert.equal(text(doc, "heading"), "まとめ", "Nothing is applied");
+  await page.screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-comparison-revised.png") });
+  await accept.click();
+  await until(() => text(doc, "heading") === "本日のまとめ！！", "The next press applies the revision");
+  assert.equal(await status(revision), "accepted");
   await pane.waitFor({ state: "hidden" });
 
-  // With nothing left to decide, the AI tab shows the proposals section alone, with what was decided (SpecPanel B).
-  await frame.getByRole("tab", { name: /^AI/ }).click();
-  await frame.locator(".pg-proposal-stale").filter({ hasText: "短くする" }).getByRole("button", { name: "閉じる", exact: true }).click();
-  await frame.locator(".pg-proposal-empty").filter({ hasText: "確認待ちの提案はありません。" }).waitFor();
-  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-empty.png") });
-  assert.deepEqual(
-    doc.deck.slides.map((slide) => slide.notes ?? ""),
-    ["", "人が書いたノート"],
-    "The document keeps the person's edit and none of the proposals they sent back",
-  );
+  // The base of a chain is applied alone. The view measures the box that grows with its text as the accept writes it,
+  // and the continuation, which changes the same box again, still applies and opens next (X-2, L10).
+  const height = () => doc.deck.slides[1]!.elements.find((element) => element.id === "fitted")!.frame.cy;
+  const before = height();
+  const longer = "説明を三行に分けて書きました。一行目の説明です。二行目の説明です。三行目の説明です。";
+  const explain = await propose({ label: "説明を書く", edits: [setText("fitted", longer)] });
+  await pane.waitFor({ state: "visible" });
+  const extend = await propose({ label: "説明を足す", after: explain, edits: [setText("fitted", `${longer}四行目を足しました。`)] });
+  await until(async () => ((await panel.textContent()) ?? "").includes("ほかに 1 件の提案"), "The continuation waits for its base");
+  assert.equal(await reviewOf(frame), explain);
+  await accept.click();
+  await until(() => text(doc, "fitted") === longer, "The base reaches the document");
+  assert.ok(height() > before, `The accept writes the measured height: ${before} -> ${height()}`);
+  await until(async () => (await reviewOf(frame)) === extend, "The review moves on to the continuation");
+  await notice.filter({ hasText: "「説明を書く」を反映しました。" }).waitFor();
+  assert.equal(await status(extend), "pending", "The measured accept of the base leaves its continuation waiting");
+  assert.equal(await accept.isDisabled(), false);
+  await page.screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-base-alone.png") });
+  await accept.click();
+  await until(() => text(doc, "fitted") === `${longer}四行目を足しました。`, "The continuation applies on the measured base");
+  await pane.waitFor({ state: "hidden" });
+  assert.equal(await status(extend), "accepted");
   console.log(
-    "VS Code: the review applies the chosen parts, compares alternatives and proposals, waits, swaps a revision, blocks, refuses a replaced version and lists a proposal an edit left behind",
+    "VS Code: a chain sent back from its card says so once, a revision on its way to a comparison applies next, and a measured base applied alone leaves its continuation",
   );
 }
 
