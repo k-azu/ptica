@@ -668,6 +668,59 @@ it("offers only 閉じる once the agent withdrew the proposal, since nothing is
   expect(reject().hidden).toBe(false);
 });
 
+it("keeps the checks from changing while the review cannot apply, and keeps what the withdrawn proposal said (B3)", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "ノート",
+    request: "ノートを足して",
+    summary: "二枚にノートを足しました。",
+    edits: [notes("s1", "一つ目"), notes("s2", "二つ目")],
+  });
+  open(proposals, id);
+  const cardBoxes = () => [...document.querySelectorAll<HTMLInputElement>('.pg-review-card input[type="checkbox"]')];
+  const all = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button")].find((b) => b.textContent === "すべて外す")!;
+  expect([all().disabled, ...checkboxes().map((box) => box.disabled), ...cardBoxes().map((box) => box.disabled)]).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  proposals.tools.execute("withdraw_proposal", { proposalId: id, reason: "やめた" });
+  ui.updateReview(reviewInput(proposals.tools, id)!);
+  expect(banner()).toBe("AI がこの提案を取り下げました（やめた）。反映はできません。");
+  expect([all().disabled, ...checkboxes().map((box) => box.disabled), ...cardBoxes().map((box) => box.disabled)]).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
+  all().click();
+  toggle(cardBoxes()[0]!);
+  expect(checkboxes().map((box) => box.checked)).toEqual([true, true]);
+  // The person still sees what they were reviewing: when it arrived, what they asked and what the agent said.
+  const panel = document.querySelector<HTMLElement>(".pg-review-panel")!.textContent;
+  expect(document.querySelector(".pg-review-kicker")?.textContent).toBe("確認中の提案 · 10:42 に届きました");
+  expect(panel).toContain("「ノートを足して」");
+  expect(panel).toContain("二枚にノートを足しました。");
+});
+
+it("keeps the checks from changing once the person's own edit stopped the proposal", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  open(proposals, id);
+  ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s2" }], origin: "user", label: "スライドの削除" });
+  ui.updateReview(reviewInput(proposals.tools, id)!);
+  expect(banner()).toContain("あなたの編集と同じ箇所を変えていたため");
+  expect(checkboxes().map((box) => box.disabled)).toEqual([true, true]);
+  expect([...document.querySelectorAll<HTMLInputElement>('.pg-review-card input[type="checkbox"]')].map((box) => box.disabled)).toEqual([
+    true,
+    true,
+  ]);
+});
+
 it("words a rebuild that the base caused by what became of the base", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });

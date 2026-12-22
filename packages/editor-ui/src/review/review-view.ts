@@ -250,8 +250,13 @@ export class ReviewView {
     if (!state) return;
     const previous = state.input;
     if (input.blocked || !input.choices.length) {
-      // The review keeps showing what the person saw, the proposals it names included, and says why it stopped.
-      state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
+      // The review keeps showing what the person saw, the proposals it names included, and says why it stopped. A
+      // proposal the agent withdrew no longer carries what it said or when it arrived, so the same proposal keeps all of
+      // it (B3); a revision that arrives blocked brings its own words.
+      state.input =
+        input.id === previous.id
+          ? { ...previous, version: input.version, waiting: input.waiting, ...(input.blocked ? { blocked: input.blocked } : {}) }
+          : { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
       state.notice = { kind: "blocked", block: input.blocked };
       this.#renderPanel();
       return;
@@ -366,7 +371,7 @@ export class ReviewView {
 
   #toggle(key: string, on: boolean): void {
     const state = this.#state;
-    if (!state?.input.partial) return;
+    if (!state?.input.partial || state.input.blocked) return;
     if (on) state.unchecked.delete(key);
     else state.unchecked.add(key);
     this.#sync();
@@ -374,7 +379,7 @@ export class ReviewView {
 
   #setAll(on: boolean): void {
     const state = this.#state;
-    if (!state?.input.partial) return;
+    if (!state?.input.partial || state.input.blocked) return;
     for (const unit of this.#units) {
       if (on) state.unchecked.delete(unit.key);
       else state.unchecked.add(unit.key);
@@ -670,7 +675,6 @@ export class ReviewView {
         box.type = "checkbox";
         box.dataset.focus = `check:${unit.key}`;
         box.checked = checked.has(unit.key);
-        box.disabled = !state.input.partial;
         box.setAttribute("aria-label", `${unit.label}を反映する`);
         box.onchange = () => this.#toggle(unit.key, box.checked);
         head.append(box);
@@ -843,6 +847,9 @@ export class ReviewView {
       banner: this.#banner(state),
     });
     for (const drop of this.#list.querySelectorAll<HTMLButtonElement>(".pg-review-drop")) drop.disabled = state.busy;
+    // The checks choose what an accept applies, so they stay as they are while nothing can be applied (B3).
+    const fixed = !state.input.partial || state.input.blocked !== undefined;
+    for (const box of this.#list.querySelectorAll<HTMLInputElement>('.pg-review-card-head input[type="checkbox"]')) box.disabled = fixed;
   }
 
   /** The words of the notice the review shows, with the action that goes with it. */

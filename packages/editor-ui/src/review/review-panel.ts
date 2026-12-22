@@ -342,13 +342,15 @@ export class ReviewPanel {
    * checked and cannot be cleared (K3-9).
    */
   #renderUnits(state: ReviewPanelState): HTMLElement {
-    const partial = state.input.partial;
+    // A review that cannot apply keeps the checks as they are, since they choose what an accept applies (B3).
+    const choosable = state.input.partial && state.input.blocked === undefined;
     const picked = state.units.filter((unit) => state.checked.has(unit.key)).length;
     setText(this.#unitsLabel, `反映する変更（${picked} / ${state.units.length}）`);
     const all = picked < state.units.length;
     this.#unitsToggle.dataset.all = String(all);
     setText(this.#unitsToggle, all ? "すべて選ぶ" : "すべて外す");
-    this.#unitsToggle.hidden = !partial;
+    this.#unitsToggle.hidden = !state.input.partial;
+    this.#unitsToggle.disabled = !choosable;
     const rows = state.units.map((unit) => {
       let row = this.#unitRows.get(unit.key);
       if (!row) {
@@ -367,7 +369,7 @@ export class ReviewPanel {
       row.row.toggleAttribute("data-current", unit.key === state.current);
       const on = state.checked.has(unit.key);
       if (row.box.checked !== on) row.box.checked = on;
-      row.box.disabled = !partial;
+      row.box.disabled = !choosable;
       row.box.setAttribute("aria-label", `${unit.label}を反映する`);
       setText(row.link, unit.label);
       row.revised.hidden = !state.revised.has(unit.key);
