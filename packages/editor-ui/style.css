@@ -3357,7 +3357,9 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   border-radius: 8px;
   background: var(--pg-selected);
 }
+/* The ground stays light in every theme, so a link on it keeps the light theme's accent text. */
 .pg-review-warn {
+  --pg-accent-text: #5b45cf;
   background: #fdf1e3;
   color: #6b3a00;
 }

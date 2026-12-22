@@ -90,3 +90,29 @@ it("colors text with the text variables, not the accent or a fixed red", () => {
   expect(css.match(/(?<![\w-])color: var\(--pg-accent\)/g) ?? []).toEqual([]);
   expect(css.match(/(?<![\w-])color: #d74455/g) ?? []).toEqual([]);
 });
+
+/** The declarations of the rule whose selector is exactly `selector`. */
+const rule = (selector: string): Record<string, string> => {
+  const match = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, found]) => found!.replace(/\/\*.*?\*\//gs, "").trim() === selector);
+  if (!match) throw new Error(`style.css has no rule ${selector}`);
+  return Object.fromEntries(
+    match[2]!
+      .split(";")
+      .map((declaration) => declaration.split(/:(.*)/s).map((part) => part.trim()))
+      .filter(([name, value]) => name && value),
+  );
+};
+
+it("keeps the text and the links of the review's warnings at 4.5:1 in the light and the dark themes", () => {
+  // The warnings (B2, B3) keep their light ground in every theme, so a link there cannot take the dark themes' lighter
+  // accent text, which is made for a dark ground.
+  const warn = rule(".pg-review-warn");
+  const ground = hex(warn.background!);
+  const own = warn["--pg-accent-text"];
+  const links = {
+    light: own ? hex(own) : fallback("pg-accent-text"),
+    dark: own ? hex(own) : darkValue("pg-accent-text", () => fallback("pg-accent")),
+  };
+  expect(contrast(hex(warn.color!), ground), "text").toBeGreaterThanOrEqual(AA);
+  for (const [theme, link] of Object.entries(links)) expect(contrast(link, ground), `link, ${theme}`).toBeGreaterThanOrEqual(AA);
+});
