@@ -904,13 +904,24 @@ export class ReviewView {
     if (!first) this.#options.changed();
   }
 
-  /** Each column takes its share of the width, and the pair stays within the height of the list. */
+  /**
+   * Each column takes its share of its row's width, and the pair stays within the height of the list. The row is
+   * measured, since the list and the card around it have their own padding and border.
+   */
   #layout(): void {
     const width = this.#list.clientWidth || this.#pane.clientWidth;
     const height = this.#list.clientHeight;
     if (!width) return;
+    const rows = new Map<Element, number>();
     for (const frame of this.#frames) {
-      const column = (width - 48 - 16 * (frame.columns - 1)) / frame.columns;
+      const row = frame.frame.closest(".pg-review-columns");
+      let room = row ? rows.get(row) : undefined;
+      if (row && room === undefined) {
+        const gap = Number.parseFloat(this.#doc.defaultView?.getComputedStyle(row).columnGap ?? "") || 0;
+        room = row.clientWidth ? row.clientWidth - gap * (frame.columns - 1) : undefined;
+        if (room !== undefined) rows.set(row, room);
+      }
+      const column = (room ?? width - 48 - 16 * (frame.columns - 1)) / frame.columns;
       const capped = height ? Math.min(column, ((height - 180) * frame.size.width) / frame.size.height) : column;
       const scale = Math.max(120, capped) / frame.size.width;
       frame.frame.style.width = `${frame.size.width * scale}px`;

@@ -9,7 +9,7 @@ import { serverURL, test } from "../../playwright/fixtures.ts";
 test.use({ viewport: { width: 1800, height: 1200 } });
 
 test("llm-check", async ({ context }) => {
-  // 実際のモデルAPIには接続せず、toolからプレビュー・承認・保存・PPTXまでを確認する。
+  // Without a real model API, this checks the path from a tool call to the preview, the accept, saving and PPTX.
 
   const png = new PNG({ width: 80, height: 40 });
   png.data.fill(255);
@@ -343,7 +343,7 @@ test("llm-check", async ({ context }) => {
     "一括作成した標準表と上下揃えをPPTXに保持する",
   );
   assert.ok(xml.includes("実測済み"), "自動配置の文字も編集可能なPPTXテキストにする");
-  // 文字とVega-Liteグラフを並べたスライドを、1回の提案と1回の承認で作る。グラフは配置の幅で実際に描かれる。
+  // One proposal and one accept make a slide with text next to a Vega-Lite chart. The chart is drawn at its placed width.
   const chartSlide = await page.evaluate((spec) => {
     const pg = window.playground;
     const creatable = JSON.parse(pg.proposals.tools.execute("get_extensions", {}).content).creatable as { extension: string }[];
@@ -580,4 +580,38 @@ test("the group of overlapping proposals keeps its text readable in light and da
     for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
   });
   for (const [part, ratio] of Object.entries(await contrasts())) assert.ok(ratio >= 4.5, `dark ${part}: ${ratio.toFixed(2)}`);
+});
+
+test("the columns of a comparison keep their gap, so the chosen one's outline clears the next caption", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  await proposeNotes(page, "表紙のノートを短くする");
+  await proposeNotes(page, "表紙のノートを強調する");
+  await page.locator(".pg-review-choice").nth(1).waitFor();
+  const rows = await page.locator(".pg-review-columns").evaluateAll((nodes) =>
+    nodes.map((row) => {
+      const box = row.getBoundingClientRect();
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap);
+      const figures = [...row.querySelectorAll<HTMLElement>(".pg-review-figure")].map((figure) => {
+        const rect = figure.getBoundingClientRect();
+        const style = getComputedStyle(figure);
+        const outline = figure.hasAttribute("data-chosen")
+          ? Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth)
+          : 0;
+        return { left: rect.left, right: rect.right, outline };
+      });
+      return { left: box.left, right: box.right, gap, figures };
+    }),
+  );
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    assert.equal(row.figures.length, 3, "The slide before the proposals and the two proposals");
+    assert.ok(row.figures[0]!.left >= row.left - 0.5 && row.figures.at(-1)!.right <= row.right + 0.5, "The columns fit the card");
+    for (const [i, figure] of row.figures.slice(1).entries()) {
+      const before = row.figures[i]!;
+      assert.ok(figure.left - before.right >= row.gap - 0.5, `column ${i + 1} keeps the gap: ${figure.left - before.right}`);
+      // The outline of the chosen column leaves room before the caption of the column next to it (U2).
+      assert.ok(figure.left - (before.right + before.outline) >= 8, "The outline clears the next caption");
+      assert.ok(figure.left - figure.outline - before.right >= 8, "The outline clears the caption before it");
+    }
+  }
 });
