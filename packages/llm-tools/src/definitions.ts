@@ -607,17 +607,12 @@ export const ProposeEditsInput = Type.Object(
     baseVersion: Type.Integer({ minimum: 0, description: "Version returned by read_deck" }),
     proposalId: Type.Optional(Id),
     label: Type.String({ description: "Short description of the proposal for the reviewer" }),
-    request: Type.Optional(
-      Type.String({
-        maxLength: 2000,
-        description: "The user's request in their own words, shown with the proposal.",
-      }),
-    ),
-    summary: Type.Optional(Type.String({ maxLength: 2000, description: "Why these edits answer the request, for the reviewer." })),
+    request: Type.Optional(Type.String({ description: "The user's request in their own words, shown with the proposal." })),
+    summary: Type.Optional(Type.String({ description: "Why these edits answer the request, for the reviewer." })),
     after: Type.Optional({
       ...Id,
       description:
-        "A pending proposal of an earlier request that this one builds on. Its edits come first, so the review shows both and accepting this one accepts both. Within one request, revise with proposalId instead.",
+        "The last pending proposal of an earlier request's chain, which this one builds on. Its edits come first, so the review shows both and accepting this one accepts both. Within one request, revise with proposalId instead.",
     }),
     edits: Type.Optional(
       Type.Array(Type.Unknown(), {
@@ -629,13 +624,13 @@ export const ProposeEditsInput = Type.Object(
     variants: Type.Optional(
       Type.Array(
         Type.Object(
-          { label: Type.String({ minLength: 1, maxLength: 120 }), edits: Type.Array(Type.Unknown(), { minItems: 1 }) },
+          { label: Type.String({ minLength: 1 }), edits: Type.Array(Type.Unknown(), { minItems: 1 }) },
           { additionalProperties: false },
         ),
         {
           minItems: 1,
-          maxItems: 4,
-          description: "Alternatives for the same request; the user accepts exactly one. A revision sends the same number of them.",
+          description:
+            "Alternatives for the same request; the user accepts exactly one. A revision sends one for each alternative that still applies, in order.",
         },
       ),
     ),
@@ -646,7 +641,7 @@ export const ProposeEditsInput = Type.Object(
 export const WithdrawProposalInput = Type.Object(
   {
     proposalId: Id,
-    reason: Type.Optional(Type.String({ maxLength: 500, description: "Why you withdrew it, shown to the user." })),
+    reason: Type.Optional(Type.String({ description: "Why you withdrew it, shown to the user." })),
   },
   { additionalProperties: false },
 );
@@ -736,6 +731,21 @@ function proposeEditsAdvertised() {
           ],
         },
       },
+      // Each alternative takes the same edits. Listing them again would double the largest part of the advertisement,
+      // so the item names the list above, and each edit is checked against its own schema when it runs.
+      variants: {
+        ...base.properties.variants,
+        items: {
+          ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }),
+          properties: {
+            ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }).properties,
+            edits: {
+              ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }).properties.edits,
+              items: { type: "object", required: ["type"], properties: { type: { type: "string", description: "As in edits" } } },
+            },
+          },
+        },
+      },
     },
   });
   return advertised;
@@ -760,7 +770,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Table cellStyle contains formatting shared by all cells. " +
         "Specify proposalId to read a pending proposal. Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "proposals lists each pending proposal with its status, alternatives, after, overlapsWith and, when it needs rebuilding, its cause. outcomes reports the user's decisions on closed proposals, newest first. Act on them: follow the comment, never propose declinedUnits again, and do not redo a proposal that needs rebuilding because the user accepted another one.",
+        "proposals lists each pending proposal with its status, variants (alternative labels), after, overlapsWith and, when it needs rebuilding, its cause and the conflicts to rebuild. outcomes reports the user's decisions on closed proposals, newest first. Act on them: follow the comment, never propose declinedUnits again, and do not redo a proposal that needs rebuilding because the user accepted another one.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {

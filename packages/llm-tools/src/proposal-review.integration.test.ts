@@ -492,3 +492,17 @@ it("names the accept again when the user redoes it", () => {
   expect(editor.redo()?.ok).toBe(true);
   expect(tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: first } });
 });
+
+it("takes the user's words, the agent's summary and alternatives at any length", () => {
+  const { editor, tools } = setup();
+  const long = "word ".repeat(1000);
+  const created = propose(editor, tools, "Many ways", {
+    request: long,
+    summary: long,
+    variants: Array.from({ length: 6 }, (_, i) => ({ label: `${long}${i}`, edits: [note("s1", `way ${i}`)] })),
+  });
+  expect(tools.pending()[0]).toMatchObject({ request: long, summary: long });
+  expect(created.variants).toHaveLength(6);
+  toolValue(tools.execute("withdraw_proposal", { proposalId: created.proposalId, reason: long }));
+  expect(overview(tools).outcomes?.[0]).toMatchObject({ status: "withdrawn", reason: long });
+});

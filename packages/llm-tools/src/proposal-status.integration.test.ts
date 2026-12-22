@@ -319,6 +319,11 @@ it("propose_editsの広告はよく使う小さな操作の型だけを載せ、
   const inline = variants.slice(0, -1).map((v) => v.properties.type.const as string);
   expect([...inline, ...(variants.at(-1)!.properties.type.enum as string[])].sort()).toEqual([...listed].sort());
   expect(JSON.stringify(variants.slice(0, -1))).not.toContain("$ref");
+  // Each alternative takes edits of the same shape, which the item names without listing them again.
+  const alternatives = definitions.find((d) => d.name === "propose_edits")!.input_schema.properties as {
+    variants: { items: { properties: { edits: { items: unknown } } } };
+  };
+  expect(alternatives.variants.items.properties.edits.items).toMatchObject({ type: "object", required: ["type"] });
 });
 
 it("接続は辺を位置関係から選び、辺・カギ線・線端・書式・ラベルを指定できる", () => {
