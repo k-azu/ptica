@@ -2745,8 +2745,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   cursor: default;
 }
 /*
- * AI タブの提案の一覧。ホストの部品（依頼の欄、VS Code の案内）の下に置き、確認待ち・作り直しが必要・
- * 終わった提案をこの順に並べる（右のパネルの仕様 A〜D）。
+ * The proposals of the AI tab, below the host's own parts such as the playground's request field: waiting,
+ * needing a rebuild, then decided, in that order (the side panel's spec, A to D).
  */
 .pg-proposal-list {
   display: flex;
@@ -2941,7 +2941,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   text-align: center;
 }
 
-/* お知らせ。編集領域の下、ツールバーの 16px 上に中央そろえで1つだけ出す（通知の仕様 U7）。 */
+/* A notice: one at a time, centered below the editing area, 16px above the toolbar (the notices' spec, U7). */
 .pg-notices {
   grid-area: 1 / 1;
   align-self: end;
@@ -3019,8 +3019,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 }
 
 /*
- * 提案の確認画面。キャンバスの上に重ね、決めるための部品は AI タブに置く（確認画面の仕様 案2）。
- * 幅が 640px 未満のときだけ、決めるための部品を確認画面の下の帯へ移す（R13）。
+ * The review of a proposal lies over the canvas, and the parts to decide with sit in the AI tab (the review's spec,
+ * option 2). Only below 640px wide do they move to a bar at the bottom of the review (R13).
  */
 .ptica-editor[data-review] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
   visibility: hidden;
@@ -3054,7 +3054,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   align-items: center;
   gap: 8px;
 }
-/* 1枚で見ている間は、その画面の帯が同じ切り替えを持っているので、上の帯からは外す。 */
+/* While one slide is shown, that view's own bar holds the same switch, so the top bar leaves it out. */
 .pg-review-pane[data-mode="focus"] .pg-review-bar-end {
   display: none;
 }
