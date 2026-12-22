@@ -95,17 +95,11 @@ export function itemProposal(item: ProposalListItem): string {
 }
 
 /**
- * The proposal whose review opens once a decision on the one in hand ends, leaving out the proposals that decision
- * closed. What is left of the review's own proposals comes first, such as the rest of a comparison after the person
- * sent one of it back from its column (K2-8); otherwise the first item waiting (L10). Undefined when nothing waits.
+ * The proposal whose review opens next: that of the first item waiting, leaving out the items that hold a proposal in
+ * `decided`, such as what the decision in hand closed (L10). Undefined when nothing waits.
  */
-export function nextProposal(
-  list: ProposalListInput,
-  decided: readonly string[] = [],
-  reviewed: readonly string[] = [],
-): string | undefined {
-  const open = list.items.filter((item) => !itemProposals(item).some((id) => decided.includes(id)));
-  const next = open.find((item) => itemProposals(item).some((id) => reviewed.includes(id))) ?? open[0];
+export function nextProposal(list: ProposalListInput, decided: readonly string[] = []): string | undefined {
+  const next = list.items.find((item) => !itemProposals(item).some((id) => decided.includes(id)));
   return next && itemProposal(next);
 }
 
