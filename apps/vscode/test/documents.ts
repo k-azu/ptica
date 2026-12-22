@@ -13,8 +13,9 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const uriA = vscode.Uri.joinPath(root, "slides/企画書.ptica");
   await vscode.commands.executeCommand("ptica.newDocument", { target: uriA });
   const b = (await call("create_document", { path: "slides/報告書.ptica" })) as { document: string; version: number };
-  assert.equal(b.version, 0);
   const a = uriA.toString();
+  const versionOf = async (document: string) => ((await call("read_deck", { document })) as { version: number }).version;
+  assert.equal(b.version, await versionOf(b.document));
   const raw = createEmptyDeck();
   raw.slides.push(createSlide("unopened"));
   const uriC = vscode.Uri.joinPath(root, "slides/未表示.ptica");
@@ -62,10 +63,10 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const docB = new ScenarioDocument(api, vscode.Uri.parse(b.document));
   const beforeA = docA.getText();
   const beforeB = docB.getText();
-  const edit = (document: string, notes: string) =>
+  const edit = async (document: string, notes: string) =>
     call("edit_deck", {
       document,
-      baseVersion: 0,
+      baseVersion: await versionOf(document),
       title: notes,
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes } }],
     }) as Promise<{ changeId: string; version: number }>;
@@ -120,7 +121,11 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
       (error: unknown) => error instanceof ToolError && error.body.code === "stale-version",
     );
   const empty = (await call("create_document", { path: "slides/雛形.ptica", template: "empty" })) as { document: string };
-  const outline = (await call("read_deck", { document: empty.document })) as { slides: unknown[]; designs?: { layouts: unknown[] } };
+  const outline = (await call("read_deck", { document: empty.document })) as {
+    version: number;
+    slides: unknown[];
+    designs?: { layouts: unknown[] };
+  };
   assert.deepEqual(outline.slides, []);
   assert.deepEqual(outline.designs?.layouts ?? [], []);
   // 空の文書に、ptだけで独自マスター・レイアウトの入力枠を作り、スライドへ適用する。
@@ -131,7 +136,7 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3"/></svg>';
   await call("edit_deck", {
     document: empty.document,
-    baseVersion: 0,
+    baseVersion: outline.version,
     title: "独自マスター",
     edits: [
       { type: "upsertSlideMaster", master: { id: "brand", name: "ブランド", theme, background, elements: [] } },
