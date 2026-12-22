@@ -474,6 +474,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.equal(left, false);
   await inside(".pg-footer .pg-zoom");
   // The right panel lies over the slide, from the header down to the footer.
+  await page.setViewportSize({ width: 420, height: 737 });
   await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
   const [header, panel, bottom] = [await inside(".pg-header"), await inside(".pg-inspector"), await inside(".pg-footer")];
   assert.deepEqual([panel.y, panel.y + panel.height].map(Math.round), [header.y + header.height, bottom.y].map(Math.round));
