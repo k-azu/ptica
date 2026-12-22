@@ -10,7 +10,7 @@ import {
   type StandardEditorOptions,
 } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
-import { nextProposal, type ProposalListInput, type ProposalListItem, proposalArrival } from "@ptica/llm-tools";
+import { itemProposals, nextProposal, type ProposalListInput, proposalArrival, remainingReview, reviewAfterClose } from "@ptica/llm-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
@@ -99,7 +99,12 @@ const review: {
   id: string | undefined;
   /** The proposals the open review decides on, such as every proposal of a comparison. A review that stopped keeps them. */
   reviewed: readonly string[];
-} = { id: undefined, reviewed: [] };
+  /**
+   * The proposals of the open review that came back stopped while the view looked for what is left of it, so that the
+   * search ends even when the list it reads is behind the host.
+   */
+  gone: readonly string[];
+} = { id: undefined, reviewed: [], gone: [] };
 /** The proposal the editor shows the review of, if any. */
 const reviewing = (): string | undefined => standardUi?.reviewId;
 /** The proposals as the AI tab lists them, and what this view knows about them on top of what the host sends. */
@@ -113,20 +118,14 @@ const inbox: {
 } = { list: { items: [], rebuild: [], history: [] }, unseen: new Set(), told: new Set() };
 /**
  * The decision in progress, by this view or by the extension host, with the proposals it has closed so far. They are
- * told together once it ends, and the review moves on then (T1–T3, L10).
+ * told together once it ends, and the review moves on then (T1–T3, L10). `refresh` marks that the document or the
+ * proposals changed meanwhile, so the review is drawn again once the decision ends, also when it was refused.
  */
-let decision: { closed: string[] } | undefined;
-/** The proposals of one item of the list: a proposal, the steps of a chain, or the proposals that overlap. */
-function itemIds(item: ProposalListItem): string[] {
-  return item.kind === "chain"
-    ? item.steps.map((step) => step.id)
-    : item.kind === "overlap"
-      ? item.members.map((m) => m.id)
-      : [item.proposal.id];
-}
+let decision: DecisionInProgress | undefined;
+type DecisionInProgress = { closed: string[]; refresh: boolean };
 /** Every proposal the list holds, waiting or not, which the view marks as seen. */
 function listed(list: ProposalListInput): string[] {
-  return [...list.items.flatMap(itemIds), ...list.rebuild.map((entry) => entry.id)];
+  return [...list.items.flatMap(itemProposals), ...list.rebuild.map((entry) => entry.id)];
 }
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
 const encodedImages = new WeakMap<Uint8Array, string>();
@@ -338,11 +337,8 @@ function install(state: Snapshot): void {
   updateAcceptance();
   standardUi?.setFileState({ title: state.title, dirty: state.dirty });
   renderProposalList();
-  // The review is drawn again on the new document, or opens now that the view has caught up. A decision moves it on
-  // itself once it ends.
-  if (decision) decision.closed.push(...fresh);
-  else if (fresh.length) ended(fresh);
-  else if (review.id !== undefined) requestReview(review.id);
+  // The review is drawn again on the new document, or opens now that the view has caught up.
+  follow(fresh);
   clearError();
 }
 /**
@@ -352,15 +348,17 @@ function install(state: Snapshot): void {
 function showReview(id: string, input: ReviewInput): void {
   if (!standardUi) return;
   review.id = id;
+  review.gone = [];
   if (!input.blocked) review.reviewed = input.proposals.map((proposal) => proposal.id);
-  inbox.unseen.delete(id);
+  // What the review shows does not wait behind it, such as the revision of the other side of a comparison.
+  for (const proposal of [id, ...review.reviewed]) inbox.unseen.delete(proposal);
   if (standardUi.reviewId !== undefined) standardUi.updateReview(input);
   else standardUi.openReview(input, reviewHandlers, { resolveAssetUrl: assetUrl });
   renderProposalList();
 }
 function closeReview(): void {
   review.id = undefined;
-  review.reviewed = [];
+  review.reviewed = review.gone = [];
   standardUi?.closeReview();
   renderProposalList();
 }
@@ -393,10 +391,26 @@ function requestReview(id: string): void {
   inbox.unseen.delete(id);
   void call("showProposal", { id }).catch(showError);
 }
-/** Draws the open review again on the current document: a revision, why it stopped, or how many proposals wait. */
+/**
+ * Draws the open review again on the current document, or asks for the review the view waits for: a revision, why it
+ * stopped, what is left of it, or how many proposals wait. A decision in progress keeps the request until it ends.
+ */
 function refreshReview(): void {
-  const open = reviewing();
-  if (open !== undefined) requestReview(review.id ?? open);
+  const id = review.id ?? reviewing();
+  if (id === undefined) return;
+  if (decision) decision.refresh = true;
+  else requestReview(id);
+}
+/**
+ * The document or the proposals changed, and `fresh` are the decisions on them the person has not been told about.
+ * They are told now and the review follows them, or the decision in progress does both once it ends.
+ */
+function follow(fresh: readonly string[]): void {
+  if (fresh.length && !decision) ended(fresh);
+  else {
+    decision?.closed.push(...fresh);
+    refreshReview();
+  }
 }
 function updateAcceptance(): void {
   const id = accepting();
@@ -411,7 +425,7 @@ type DecisionCall = { method: "accept"; args: HostArgs<"accept"> } | { method: "
  */
 async function decide(request: DecisionCall): Promise<ReviewResult> {
   if (accepting() || decision) return { ok: false, message: "ほかの提案を処理しています。終わってからもう一度お試しください。" };
-  const current: { closed: string[] } = { closed: [] };
+  const current: DecisionInProgress = { closed: [], refresh: false };
   decision = current;
   if (request.method === "accept") lock.localAccept = request.args.id;
   updateAcceptance();
@@ -433,12 +447,13 @@ async function decide(request: DecisionCall): Promise<ReviewResult> {
     if (decision === current) endDecision();
   }
 }
-/** Ends the decision in progress: tells what it closed and moves the review on. */
+/** Ends the decision in progress: tells what it closed and moves the review on, or draws it again on what changed. */
 function endDecision(): void {
-  const closed = decision?.closed ?? [];
+  const { closed, refresh } = decision ?? { closed: [], refresh: false };
   decision = undefined;
   renderProposalList();
   if (closed.length) ended(closed);
+  else if (refresh) refreshReview();
 }
 /** The list's own buttons: open a review, apply a small proposal from its card, or send proposals back at once (U5). */
 const listHandlers: ProposalListHandlers = {
@@ -464,15 +479,19 @@ function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: 
   // arrived is marked before its list does, so only this message takes the marks away.
   const ids = listed(list);
   for (const id of inbox.unseen) if (!ids.includes(id)) inbox.unseen.delete(id);
-  const fresh = list.history.filter((entry) => !inbox.told.has(entry.id)).map((entry) => entry.id);
+  // Oldest first, in the order they closed, as the playground hears of them: a chain's base before its continuation.
+  const fresh = list.history
+    .filter((entry) => !inbox.told.has(entry.id))
+    .map((entry) => entry.id)
+    .reverse();
   for (const entry of list.history) inbox.told.add(entry.id);
   return quiet ? [] : fresh;
 }
 /**
  * Proposals closed together, by a decision of the person or because the agent withdrew one. The editor tells it in
- * one notice. A decision on the review's own proposals ends it and opens the next one that waits, or keeps reviewing
- * what is left of a comparison (L10, K2-8). Anything else only redraws the review: why it stopped when the agent
- * withdrew its proposal (B3), or how many proposals wait (B4).
+ * one notice, and the review follows as `reviewAfterClose` says, as in the playground: it goes on with what is left of
+ * its proposals (K2-8, R9), ends and opens the next one that waits (L10), or is drawn again to say why it stopped (B3)
+ * or how many proposals wait (B4).
  */
 function ended(closed: readonly string[]): void {
   if (!standardUi) return;
@@ -484,20 +503,15 @@ function ended(closed: readonly string[]): void {
   const decisions = closed.flatMap((id) => list.history.filter((entry) => entry.id === id)).sort((a, b) => seen(a.id) - seen(b.id));
   standardUi.notifyDecision(decisions, { rebuild: list.rebuild, undo: () => ui?.undo() });
   if (open === undefined) return;
-  const withdrawn = decisions.some((entry) => entry.id === open && (entry.result === "withdrawn" || entry.result === "base-withdrawn"));
-  if (!closed.some((id) => reviewed.includes(id)) || withdrawn) {
-    refreshReview();
-    return;
+  const step = reviewAfterClose(list, closed, open, reviewed);
+  if (step.kind === "refresh") refreshReview();
+  else if (step.kind === "rest") {
+    review.id = step.id;
+    requestReview(step.id);
+  } else {
+    closeReview();
+    if (step.next !== undefined) requestReview(step.next);
   }
-  const next = nextProposal(list, closed, reviewed);
-  const item = list.items.find((candidate) => next !== undefined && itemIds(candidate).includes(next));
-  if (next !== undefined && item && itemIds(item).some((id) => reviewed.includes(id))) {
-    review.id = next;
-    requestReview(next);
-    return;
-  }
-  closeReview();
-  if (next !== undefined) requestReview(next);
 }
 /** Draws the proposals in the AI tab, so that they can be applied and sent back after the review closes too. */
 function renderProposalList(): void {
@@ -698,7 +712,7 @@ window.addEventListener("message", (event) => {
     lock.hostAccept = message.id;
     updateAcceptance();
     // An accept that the extension started, such as with the ptica.acceptProposal command, is told once it ends too.
-    if (message.id !== null) decision ??= { closed: [] };
+    if (message.id !== null) decision ??= { closed: [], refresh: false };
     else if (lock.localAccept === null && decision) endDecision();
   } else if (message.kind === "file_state") {
     standardUi?.setFileState(message);
@@ -748,8 +762,9 @@ window.addEventListener("message", (event) => {
       if (open === undefined && awaited) review.id = undefined;
       inbox.unseen.add(message.id);
       renderProposalList();
-      // An open review says how many proposals wait for it, so it hears about the one that just arrived (B4, L10).
-      if (open !== undefined && !decision) refreshReview();
+      // An open review says how many proposals wait for it, so it hears about the one that just arrived (B4, L10), and
+      // it shows a revision of the other side of a comparison (R12).
+      if (open !== undefined) refreshReview();
       return;
     }
     if (message.version !== sync.version) {
@@ -757,16 +772,31 @@ window.addEventListener("message", (event) => {
       review.id = message.id;
       return;
     }
-    if (input) showReview(message.id, input);
-    else renderProposalList();
+    if (!input) renderProposalList();
+    else if (!input.blocked) showReview(message.id, input);
+    else if (open === undefined) {
+      // A proposal that cannot be applied opens no review, as in the playground: it waits in the list with the reason.
+      if (awaited) review.id = undefined;
+      inbox.unseen.add(message.id);
+      renderProposalList();
+    } else {
+      // The open review goes on with what is left of it, such as the other side of a comparison (R9), or says why it
+      // stopped.
+      const gone = [...review.gone, message.id];
+      const rest = remainingReview(inbox.list, gone, review.reviewed);
+      if (rest === undefined) showReview(message.id, input);
+      else {
+        review.id = rest;
+        review.gone = gone;
+        requestReview(rest);
+      }
+    }
   } else if (message.kind === "proposals") {
     const fresh = receiveProposals(message.proposals);
     renderProposalList();
     // The open review follows every change of the proposals: a decision on them, a withdrawal, or how many wait for it
-    // (L10). A decision in progress moves the review on itself once it ends.
-    if (decision) decision.closed.push(...fresh);
-    else if (fresh.length) ended(fresh);
-    else refreshReview();
+    // (L10).
+    follow(fresh);
   }
 });
 void call("state")

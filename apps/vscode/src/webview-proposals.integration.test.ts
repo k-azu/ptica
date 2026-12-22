@@ -12,6 +12,8 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
+  type Deck,
+  type Operation,
 } from "@ptica/extension-office/model";
 import { DocumentSession } from "@ptica/host-tools";
 import { proposalListInput, reviewInput } from "@ptica/llm-tools";
@@ -23,7 +25,7 @@ import {
   type DecisionEffects,
   decide,
   ProposalDecisions,
-  rejectProposal,
+  rejectProposals,
 } from "./proposal-decisions.ts";
 import type { HostArgs, Request, Snapshot } from "./protocol.ts";
 
@@ -44,6 +46,9 @@ class Host {
   extensions: unknown;
   readonly model: DecisionDocument;
   readonly effects: DecisionEffects;
+  /** The documents the host wrote, as VS Code's undo stack holds them, and the place of the one it shows. */
+  readonly written: Deck[] = [];
+  at = 0;
 
   constructor() {
     this.model = {
@@ -51,10 +56,18 @@ class Host {
       stagedImages: Object.create(null),
       measure: async () => [],
       decisions: new ProposalDecisions((id) => this.post({ kind: "accepting", id })),
-      session: new DocumentSession(documentSdk(), deck(), async () => !this.failWrite, {
-        onProposalClosed: () => this.postProposals(),
-      }),
+      session: new DocumentSession(
+        documentSdk(),
+        deck(),
+        async (next) => {
+          if (this.failWrite) return false;
+          this.written.splice(++this.at, Infinity, next);
+          return true;
+        },
+        { onProposalClosed: () => this.postProposals() },
+      ),
     };
+    this.written.push(this.model.session.editor.deck);
     this.effects = { reload: () => {}, release: () => {}, broadcast: () => this.post({ kind: "state", state: this.snapshot() }) };
   }
 
@@ -90,6 +103,25 @@ class Host {
 
   postProposals(): void {
     this.post({ kind: "proposals", proposals: proposalListInput(this.tools) });
+  }
+
+  /** Takes in a version of the document from outside the view, as VS Code's undo or a change of the file gives it. */
+  showVersion(next: Deck): void {
+    const { session } = this.model;
+    const baseVersion = session.editor.version;
+    const operations = session.ingest(next);
+    if (!operations.length) return;
+    this.post({ kind: "patch", patch: { baseVersion, version: session.editor.version, operations, images: {} } });
+    if (this.tools.pending().length) this.postProposals();
+  }
+
+  /** A change of the document that does not come from the view, such as an edit of the file in another editor. */
+  async edit(operations: readonly Record<string, unknown>[]): Promise<void> {
+    const { session } = this.model;
+    const baseVersion = session.editor.version;
+    await session.apply(operations as Operation[], baseVersion);
+    this.post({ kind: "patch", patch: { baseVersion, version: session.editor.version, operations, images: {} } });
+    if (this.tools.pending().length) this.postProposals();
   }
 
   postReview(id: string, replaces?: string): void {
@@ -139,12 +171,14 @@ class Host {
     }
     if (method === "reject") {
       const { ids, comment } = args as HostArgs<"reject">;
-      let result: Awaited<ReturnType<typeof decide>> = { ok: true };
-      for (const id of ids) {
-        result = await decide(model, id, "reject", () => rejectProposal(model, id, comment, effects));
-        if (!result.ok) return result;
-      }
-      return result;
+      return rejectProposals(model, ids, comment, effects);
+    }
+    if (method === "undo" || method === "redo") {
+      const to = this.at + (method === "undo" ? -1 : 1);
+      if (to < 0 || to >= this.written.length) return true;
+      this.at = to;
+      this.showVersion(this.written[to]!);
+      return true;
     }
     throw new Error(`The test host does not handle ${method}.`);
   }
@@ -345,5 +379,168 @@ it("keeps the comment's own undo while it stops the document's undo during a rev
   }
   button(panel(), "差し戻す").click();
   await settle();
+  expect(reviewId()).toBeUndefined();
+}, 30_000);
+
+it("sends a chain back from its card as one decision and says so once, never as a failure", async () => {
+  const base = host.propose({ label: "土台", edits: [notes("s1", "一")] });
+  const next = host.propose({ label: "続き", after: base, edits: [title("続き")] });
+  await settle();
+  button(panel(), "あとで確認").click();
+  await settle();
+  button(document.querySelector(".pg-proposal-group:not(.pg-proposal-group-warn)")!, "差し戻す").click();
+  await settle();
+  expect([base, next].map((id) => host.tools.proposalStatus(id).status)).toEqual(["rejected", "base-rejected"]);
+  // The continuation closed with its base, which the person sent back with it, so the whole chain went back.
+  expect(notice()).toContain("「土台」、「続き」を差し戻しました。");
+  expect(document.querySelector(".pg-notice-error")).toBeNull();
+}, 30_000);
+
+it("shows the revision of the proposal the person chose in a comparison after the accept it stopped, and applies it next", async () => {
+  const first = host.propose({ label: "短くする", request: "短く", edits: [title("E1")] });
+  const second = host.propose({ label: "強調する", request: "強調", edits: [title("E2")] });
+  await settle();
+  expect(reviewId()).toBe(first);
+  choose(1);
+  // The revision is on its way to the view when the person presses 反映.
+  host.held = [];
+  const revision = host.propose({ label: "強調を強める", request: "強調", proposalId: second, edits: [title("E2改")] });
+  accept().click();
+  await vi.waitFor(() => expect(host.held!.some((m) => (m as { kind: string }).kind === "reply")).toBe(true));
+  host.release();
+  await settle();
+  expect(host.tools.proposalStatus(revision).status).toBe("pending");
+  expect(banners()).toContain("反映しませんでした。押したときに AI の改訂が届いていたためです。");
+  // The review now shows the revision in the column the person chose, and marks what it changed.
+  expect([...document.querySelectorAll<HTMLInputElement>('.pg-review-choice input[type="radio"]')].map((r) => r.checked)).toEqual([
+    false,
+    true,
+  ]);
+  expect(document.querySelector(".pg-review-list")?.textContent).toContain("E2改");
+  expect(document.querySelectorAll(".pg-review-card[data-revised]")).toHaveLength(1);
+  accept().click();
+  await settle();
+  expect(host.tools.proposalStatus(revision).status).toBe("accepted");
+  expect(text("title")).toBe("E2改");
+  expect(reviewId()).toBeUndefined();
+}, 30_000);
+
+it("draws the next review again on the document the notice's 元に戻す left, also when 反映 was pressed before it came", async () => {
+  const notesNow = () => host.model.session.editor.deck.slides.map((slide) => slide.notes ?? "");
+  const [first] = notesNow();
+  const one = host.propose({ label: "一枚目のノート", edits: [notes("s1", "G1")] });
+  const two = host.propose({ label: "二枚目のノート", edits: [notes("s2", "G2")] });
+  await settle();
+  expect(reviewId()).toBe(one);
+  accept().click();
+  await settle();
+  expect(reviewId()).toBe(two);
+  button(document.querySelector(".pg-notice")!, "元に戻す").click();
+  accept().click();
+  await settle();
+  expect(notesNow()[0]).toBe(first);
+  expect(host.tools.proposalStatus(two).status).toBe("pending");
+  expect(banners()).toContain("反映しませんでした。押したときに文書が変わっていたためです。");
+  // The review shows the proposal on the document as it is now, so the next press applies it.
+  accept().click();
+  await settle();
+  expect(host.tools.proposalStatus(two).status).toBe("accepted");
+  expect(notesNow()).toEqual([first, "G2"]);
+  expect(reviewId()).toBeUndefined();
+}, 30_000);
+
+it("opens no review for a proposal that cannot be applied when it arrives, as the playground does, and lists why", async () => {
+  const result = host.tools.execute("propose_edits", {
+    baseVersion: host.model.session.editor.version,
+    label: "題の名前",
+    edits: [{ type: "setElementProps", elementId: "title", props: { name: "AI の名前" } }],
+  });
+  const id = JSON.parse(result.content).proposalId as string;
+  // The person's edit reaches the host before the view hears of the proposal.
+  await host.edit([{ type: "setElementProps", elementId: "title", props: { name: "人の名前" } }]);
+  host.postReview(id);
+  host.postProposals();
+  await settle();
+  expect(host.tools.proposalStatus(id).status).toBe("needs-rebuild");
+  expect(reviewId()).toBeUndefined();
+  const card = [...document.querySelectorAll(".pg-proposal-stale")].find((node) => node.textContent?.includes("題の名前"))!;
+  expect(card.textContent).toContain("今の文書には反映できません");
+  host.tools.reject(id);
+  host.postProposals();
+  await settle();
+}, 30_000);
+
+it("closes a review that stopped applying once the person sends its proposal back", async () => {
+  const id = host.propose({ label: "題を変える", edits: [title("F")] });
+  await settle();
+  expect(reviewId()).toBe(id);
+  await host.edit([{ type: "setElementProps", elementId: "title", props: { name: "人が付けた名前" } }]);
+  await settle();
+  expect(banners()).toContain("今の文書には反映できません");
+  button(panel(), "差し戻す").click();
+  await settle();
+  expect(host.tools.proposalStatus(id).status).toBe("rejected");
+  expect(reviewId()).toBeUndefined();
+  expect(notice()).toContain("「題を変える」を差し戻しました。");
+}, 30_000);
+
+it("tells the agent's revision of the other proposal of a comparison and keeps the person's choice on it", async () => {
+  const first = host.propose({ label: "言い切る", request: "言い切り", edits: [title("H1")] });
+  const second = host.propose({ label: "問いかける", request: "問い", edits: [title("H2")] });
+  await settle();
+  expect(reviewId()).toBe(first);
+  choose(1);
+  const revision = host.propose({ label: "問いを短く", request: "問い", proposalId: second, edits: [title("H2改")] });
+  await settle();
+  expect(reviewId()).toBe(first);
+  expect(banners()).toContain("AI が「問いかける」を改訂しました（改訂1: 問いを短く）。");
+  expect([...document.querySelectorAll<HTMLInputElement>('.pg-review-choice input[type="radio"]')].map((r) => r.checked)).toEqual([
+    false,
+    true,
+  ]);
+  // The revision is on screen, so it does not wait behind the review.
+  expect(banners()).not.toContain("ほかに");
+  accept().click();
+  await settle();
+  expect(host.tools.proposalStatus(revision).status).toBe("accepted");
+  expect(text("title")).toBe("H2改");
+}, 30_000);
+
+it("keeps the rest of a comparison applying when the agent withdraws the proposal the review opened on", async () => {
+  const first = host.propose({ label: "削る", request: "削り", edits: [title("I1")] });
+  const second = host.propose({ label: "足す", request: "足し", edits: [title("I2")] });
+  const waiting = host.propose({ label: "待つノート", edits: [notes("s2", "待つ")] });
+  await settle();
+  expect(reviewId()).toBe(first);
+  host.tools.execute("withdraw_proposal", { proposalId: first, reason: "やめた" });
+  await settle();
+  expect(reviewId()).toBe(second);
+  expect(banners()).toContain("AI が「削る」を取り下げました（やめた）。");
+  expect(banners()).toContain("ほかに 1 件");
+  expect(accept().disabled).toBe(false);
+  accept().click();
+  await settle();
+  expect(text("title")).toBe("I2");
+  expect(reviewId()).toBe(waiting);
+  button(panel(), "差し戻す").click();
+  await settle();
+  expect(reviewId()).toBeUndefined();
+}, 30_000);
+
+it("goes on reviewing the rest of a comparison when a change of the document stops the proposal it opened on", async () => {
+  const first = host.propose({ label: "題とノート", request: "まとめて", edits: [title("J1"), notes("s2", "J1")] });
+  const second = host.propose({ label: "題だけ", request: "題", edits: [title("J2")] });
+  await settle();
+  expect(reviewId()).toBe(first);
+  // The note of the second slide changes outside the view, which stops only the first proposal.
+  await host.edit([notes("s2", "外の編集")]);
+  await settle();
+  expect(host.tools.proposalStatus(first).status).toBe("needs-rebuild");
+  expect(reviewId()).toBe(second);
+  expect(banners()).toContain("「題とノート」は今の文書には反映できなくなりました。");
+  expect(accept().disabled).toBe(false);
+  accept().click();
+  await settle();
+  expect(text("title")).toBe("J2");
   expect(reviewId()).toBeUndefined();
 }, 30_000);
