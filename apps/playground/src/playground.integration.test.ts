@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// 画面の操作が、意図した Operation になって Editor に渡ることを確かめる。見た目はブラウザで確かめる。
+// Checks that the screen's interactions reach the Editor as the intended operations. The browser checks how they look.
 
 import { locateElement } from "@ptica/extension-office/app-api";
 import {
@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createPlayground, type Playground } from "./playground.ts";
 
-/** 幅 960px で描くので、1px は 12700 EMU。 */
+/** The slide is drawn 960px wide, so 1px is 12700 EMU. */
 const PX = 12700;
 
 function sampleDeck(): Deck {
@@ -48,7 +48,7 @@ beforeEach(() => {
   document.body.append(root);
   pg = createPlayground(root, { deck: sampleDeck(), width: 960 });
 });
-// 前のテストの画面が文書のキー入力を受け続けないようにする。
+// Keeps the previous test's screen from going on receiving the document's key presses.
 afterEach(() => pg.dispose());
 
 const node = (id: string) => root.querySelector<HTMLElement>(`.pg-canvas [data-element-id="${id}"]`)!;
@@ -58,7 +58,7 @@ function pointer(type: string, target: Element, clientX: number, clientY: number
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY, ...init }));
 }
 
-/** init の修飾キーは移動と確定だけに付ける（ドラッグの途中で押したのと同じ）。 */
+/** init's modifier keys go only on the moves and the release, as if pressed in the middle of a drag. */
 function drag(id: string, dx: number, dy: number, init: PointerEventInit = {}) {
   pointer("pointerdown", node(id), 10, 10);
   pointer("pointermove", node(id), 10 + dx, 10 + dy, init);
@@ -72,7 +72,7 @@ function key(key: string, init: KeyboardEventInit = {}) {
 describe("Playground", () => {
   it("renders the current slide and a thumbnail per slide", () => {
     expect(root.querySelectorAll(".pg-thumb")).toHaveLength(2);
-    // サムネイルは本体と同じ幅で描いて縮小する（小さい幅で描くと折り返しが変わるため）。
+    // A thumbnail is drawn at the main slide's width and scaled down, since a narrower drawing wraps text differently.
     const thumb = root.querySelector<HTMLElement>(".pg-thumb .cx-slide")!;
     expect(thumb.style.width).toBe("960px");
     expect(thumb.style.transform).toBe(`scale(${160 / 960})`);
@@ -110,11 +110,11 @@ describe("Playground", () => {
     expect(x("g2")).toBe(510 * PX);
   });
 
-  it("グループの移動でスライド中央にスナップし、ガイドと確定位置が一致する", () => {
+  it("snaps a moved group to the slide's center, with the guide where the move lands", () => {
     pointer("pointerdown", node("g2"), 10, 10);
     pointer("pointermove", node("g2"), 20, 10);
     expect(root.querySelectorAll(".pg-guide").length).toBeGreaterThan(0);
-    // ドラッグ中は DOM を描き直さず、translate だけで動かす。
+    // While dragging, the DOM is not drawn again: only translate moves it.
     expect(node("g").style.left).toBe("400px");
     expect(node("g").style.translate).toBe("5px 0px");
     expect(x("g")).toBe(400 * PX);
@@ -127,7 +127,7 @@ describe("Playground", () => {
     expect(x("g")).toBe(400 * PX);
   });
 
-  it("図形だけが動くドラッグは DOM の位置を変えず、コネクタが追従するときは描き直す", () => {
+  it("leaves the DOM in place while only shapes move, and draws again when a connector follows", () => {
     pointer("pointerdown", node("a"), 10, 10);
     pointer("pointermove", node("a"), 40, 30, { altKey: true });
     expect(node("a").style.left).toBe("0px");
@@ -149,7 +149,7 @@ describe("Playground", () => {
     expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.y).toBe(50 * PX);
   });
 
-  it("Shift でドラッグすると左右か上下に限り、ドラッグ中の押し離しも反映する", () => {
+  it("limits a drag with Shift to horizontal or vertical, also when Shift is pressed or released during it", () => {
     const y = (id: string) => locateElement(pg.canvas.editor.deck, id)!.element.frame.y;
     drag("a", 30, 8, { shiftKey: true });
     expect([x("a"), y("a")]).toEqual([30 * PX, 0]);
@@ -165,7 +165,7 @@ describe("Playground", () => {
       .querySelector(".pg-canvas")!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, altKey: true, bubbles: true }));
     expect(node("a").style.translate).toBe("30px 0px");
-    // 左右に限った移動では、動かす前の上下の中心（50px）に横の破線を示す。
+    // A move limited to horizontal shows a dashed line at the vertical center before the move (50px).
     const track = root.querySelector<HTMLElement>(".pg-guide[data-track]")!;
     expect([track.style.top, track.style.width]).toEqual(["50px", "100%"]);
     root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", altKey: true, bubbles: true }));
@@ -175,14 +175,14 @@ describe("Playground", () => {
     expect([x("a"), y("a")]).toEqual([30 * PX, 0]);
   });
 
-  it("スライドの上の Alt の押下はホストへ伝えず、他の場所の Alt は伝える", () => {
+  it("keeps Alt pressed over the slide from the host, and passes Alt pressed elsewhere", () => {
     const host = vi.fn();
     window.addEventListener("keydown", host);
     try {
       const alt = (target: Element) => target.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }));
       alt(root.querySelector(".pg-canvas")!);
       expect(host).not.toHaveBeenCalled();
-      // Alt を押したままのドラッグは吸着せず、確定もする。
+      // A drag with Alt held does not snap, and still lands.
       drag("a", 30, 0, { altKey: true });
       expect(x("a")).toBe(30 * PX);
       alt(document.body);
@@ -192,7 +192,7 @@ describe("Playground", () => {
     }
   });
 
-  it("Shift で押した要素を選択に加えてまとめて動かし、動かさずに離せば選択を切り替える", () => {
+  it("adds an element pressed with Shift to the selection and moves them together, or toggles it when released without moving", () => {
     pg.canvas.select(["a"]);
     const init = { shiftKey: true, altKey: true };
     pointer("pointerdown", node("b"), 10, 10, init);
@@ -283,7 +283,7 @@ describe("text editing", () => {
 
     editable.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "d", bubbles: true, cancelable: true }));
     expect(textOf("t")).toBe("abcd");
-    // 描き直した後も編集が続き、新しい DOM が編集できる。
+    // Editing goes on after the redraw, in the new DOM.
     expect(root.querySelector('[contenteditable="true"]')).not.toBeNull();
 
     root.querySelector('[contenteditable="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -304,7 +304,7 @@ function textOf(id: string) {
   return el.text!.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")).join("\n");
 }
 
-it("外部ボタンへのUndo/Deleteは文書や選択を変更しない", () => {
+it("leaves the document and the selection alone on Undo or Delete pressed on an outside button", () => {
   drag("a", 30, 20);
   const before = pg.canvas.editor.deck;
   const button = document.createElement("button");
@@ -348,7 +348,7 @@ it.each([0.5, 1, 2])("リサイズのガイドとAltの即時切替・確定・U
   expect(locateElement(pg.canvas.editor.deck, "a")!.element.frame.cx).toBe(200 * PX);
 });
 
-it("リサイズをAltで確定・Escapeで破棄・開始点に戻したときにガイドを残さない", () => {
+it("leaves no guide when a resize lands with Alt, is dropped with Escape or returns to where it started", () => {
   pg.canvas.select(["a"]);
   const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;
   const start = () => pointer("pointerdown", root.querySelector('[data-handle="shape:e"]')!, 100, 50);
