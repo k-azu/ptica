@@ -91,7 +91,7 @@ it("先頭に足した画像の登録の分だけ誤りの位置を戻し、登�
   expect(originalEditPositions(body, { common: 0 })).toBe(body);
 });
 
-it("選択肢の中の誤りは、その選択肢で送られた編集の位置に戻す", () => {
+it("points an error inside an alternative back to the position of the edit that alternative sent", () => {
   // The common edits took one registration and the second alternative two, so its index counts both.
   const added = { common: 1, variants: [0, 2] };
   expect(
