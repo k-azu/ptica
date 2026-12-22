@@ -231,11 +231,11 @@ it("counts only the proposals that wait for a decision on the AI tab", () => {
 
 it("keeps the proposals the host already put in the tab above the list", () => {
   const { proposals } = setup();
-  const welcome = document.createElement("section");
-  welcome.className = "pg-ai-welcome";
-  ui.aside.append(welcome);
+  const host = document.createElement("section");
+  host.className = "host-content";
+  ui.aside.append(host);
   propose(proposals, { label: "届いた提案", edits: [notes("s1", "ノート")] });
   show(proposals);
   show(proposals);
-  expect([...ui.aside.children].map((child) => child.className)).toEqual(["pg-ai-welcome", "pg-proposal-list"]);
+  expect([...ui.aside.children].map((child) => child.className)).toEqual(["host-content", "pg-proposal-list"]);
 });

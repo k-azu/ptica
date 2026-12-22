@@ -1092,33 +1092,6 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-muted);
   margin-top: 16px;
 }
-.pg-ai-welcome {
-  line-height: 1.8;
-  padding-top: 14px;
-}
-.pg-eyebrow {
-  color: var(--pg-accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-.pg-ai-welcome h2 {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.6;
-  margin: 16px 0 10px;
-}
-.pg-ai-welcome p {
-  color: var(--pg-muted);
-}
-.pg-ai-welcome blockquote {
-  margin: 20px 0;
-  padding: 14px;
-  background: var(--pg-surface);
-  border-left: 2px solid var(--pg-accent);
-  border-radius: 6px;
-  font-size: 11px;
-}
 .pg-footer {
   grid-area: footer;
   display: flex;

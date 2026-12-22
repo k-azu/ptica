@@ -332,21 +332,6 @@ function install(state: Snapshot): void {
   }
   updateAcceptance();
   standardUi?.setFileState({ title: state.title, dirty: state.dirty });
-  if (standardUi && !standardUi.aside.querySelector(".pg-ai-welcome")) {
-    const card = document.createElement("section");
-    card.className = "pg-ai-welcome";
-    const label = document.createElement("span");
-    label.className = "pg-eyebrow";
-    label.textContent = "AI アシスタント";
-    const heading = document.createElement("h2");
-    heading.textContent = "アイデアを、スライドに。";
-    const description = document.createElement("p");
-    description.textContent = "VSCodeのCodexやClaude Codeから作成・修正を依頼できます。届いた提案は、反映する前に確認できます。";
-    const example = document.createElement("blockquote");
-    example.textContent = "「このスライドを、図と表でわかりやすく整理して」";
-    card.append(label, heading, description, example);
-    standardUi.aside.append(card);
-  }
   renderProposalList();
   // 確認中の提案は最新の文書の上で出し直す。反映・差し戻し済みなら確認画面を閉じるが、
   // すでに理由を示している確認画面は、利用者が閉じるまで残す（U6、B3）。
@@ -491,8 +476,6 @@ function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: 
 /** AIタブに提案の一覧を出し、確認画面を閉じた後も反映・差し戻しができるようにする。 */
 function renderProposalList(): void {
   if (!standardUi) return;
-  // 案内のカードは、提案がないときだけ出す（右のパネル 4）。
-  standardUi.aside.querySelector(".pg-ai-welcome")?.toggleAttribute("hidden", inbox.list.items.length > 0);
   standardUi.showProposals(inbox.list, listHandlers, { unseen: [...inbox.unseen] });
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {

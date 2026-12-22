@@ -838,7 +838,9 @@ export async function run(): Promise<void> {
     const inspectorToggle = frame.getByRole("button", { name: "プロパティの表示切替", exact: true });
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
     await frame.getByRole("tab", { name: /^AI/ }).click();
-    assert.ok(await frame.getByText("アイデアを、スライドに。", { exact: true }).isVisible());
+    // With no proposal the AI tab shows only the empty proposal list, without a welcome card.
+    assert.ok(await frame.getByText("確認待ちの提案はありません。", { exact: true }).isVisible());
+    assert.equal(await frame.getByText("アイデアを、スライドに。").count(), 0);
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
     await frame.locator('summary[aria-label="メインメニュー"]').click();
     await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
