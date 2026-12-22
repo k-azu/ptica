@@ -192,6 +192,16 @@ describe("changes", () => {
     expect(revert()).toMatchObject({ version: 3, status: "already-taken-back" });
   });
 
+  it("takes the whole change back, also a master that only another write of the change uses", () => {
+    const { editor, tools } = setup();
+    const start = editor.deck;
+    const { changeId, version } = toolValue(edit(tools, 0, [{ type: "addStandardMaster", id: "m" }]));
+    const layoutId = editor.deck.masterLayouts!.at(-1)!.id;
+    toolValue(edit(tools, version, [{ type: "applyMasterLayout", slideId: "s1", layoutId }], { changeId }));
+    expect(tools.changes.revert(changeId)).toBe(true);
+    expect(editor.deck).toEqual(start);
+  });
+
   it("brings back an image whose slide the change deleted", () => {
     const deck = createDeck();
     deck.assets.push({ id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 });
