@@ -22,12 +22,15 @@ export const DECK_TOOL_ERRORS = {
   "no-changes": "The extension command made no changes with these arguments.",
   "proposal-pending": "The proposal is still waiting for the user.",
   "proposal-needs-rebuild":
-    "The proposal no longer applies to the current document. Wait for the user's decision, or withdraw it and create a new proposal on the current version.",
+    "The proposal no longer applies to the current document. Its cause says why, and the message says what to do for that cause.",
   "proposal-accepted": "The user accepted the proposal. Read the deck again and start a new proposal from the current version.",
   "proposal-partially-accepted":
     "The user accepted part of the proposal. Read the deck again and propose the rest from the current version.",
   "proposal-rejected": "The user discarded the proposal. Read the deck again and create a new proposal.",
-  "proposal-base-rejected": "The proposal closed with the proposal it continued, which the user did not keep.",
+  "proposal-base-rejected": "The proposal closed with the proposal it continued, which the user discarded.",
+  "proposal-base-withdrawn": "The proposal closed with the proposal it continued, which the agent withdrew. The user decided nothing.",
+  "proposal-continued":
+    "Another pending proposal already builds on this one. Build on the last proposal of that chain with after, so that the chain stays one line.",
   "proposal-withdrawn": "The proposal was withdrawn. Create a new proposal on the current version.",
   "invalid-selection": "The parts of the proposal chosen for acceptance cannot be applied as chosen.",
   "proposal-replaced": "A revision replaced the proposal. Use the ID in replacedBy.",

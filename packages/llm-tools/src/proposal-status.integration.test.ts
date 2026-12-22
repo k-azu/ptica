@@ -682,8 +682,8 @@ it("ホストが渡した採番で提案IDを振り、部分修正の置き換�
 it("rebases a pending proposal once for each version, however often its status is read", () => {
   const { editor, tools } = setup();
   const id = propose(tools, 0, "提案");
-  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "a" } }] });
   const rebase = vi.spyOn(editor, "propose");
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "a" } }] });
   for (let i = 0; i < 3; i++) expect(tools.proposalStatus(id)).toEqual({ status: "pending", version: 1 });
   expect(tools.proposal(id).version).toBe(1);
   expect(rebase).toHaveBeenCalledTimes(1);

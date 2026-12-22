@@ -383,7 +383,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
                   ...(p.variants.length > 1 ? { variants: p.variants.map((variant) => variant.label) } : {}),
                   ...(p.after !== undefined ? { after: p.after } : {}),
                   ...(overlaps.length ? { overlapsWith: overlaps } : {}),
-                  ...(state.status === "needs-rebuild" ? { cause: state.cause } : {}),
+                  ...(state.status === "needs-rebuild"
+                    ? { cause: state.cause, ...(state.conflicts.length ? { conflicts: state.conflicts } : {}) }
+                    : {}),
                 };
               }),
             }
@@ -433,37 +435,55 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     const base = after === undefined ? undefined : store.continuation(after, baseVersion);
     if (base instanceof DeckToolError) return base;
     const source = revised ?? base;
+    const dropped = revised?.dropped ?? [];
     const start = source ? undefined : store.base(baseVersion);
     if (!source && !start)
       return fail("base-unavailable", `Version ${baseVersion} is unavailable. Read the deck again with read_deck before proposing edits.`, {
         version: editor.version,
       });
-    // Each branch becomes one variant of the proposal: the revision's variants, or one per alternative sent here.
-    const branches = source
+    // Each branch becomes one variant of the proposal: the revision's variants, or one per alternative sent here. A
+    // continuation keeps its own operations apart, with the document they apply to (see ProposalStore.continuation).
+    type Branch = {
+      label: string;
+      deck: Deck;
+      operations: Operation[];
+      priorChanges: ReturnType<typeof emptyChanges>;
+      own?: { start: Deck; operations: Operation[] };
+    };
+    const branches: Branch[] = source
       ? source.variants.map((variant, i) => ({
           label: variants?.[i]?.label ?? variant.label,
           deck: variant.deck,
           operations: variant.operations,
           priorChanges: variant.changes,
-          own: base ? [] : source.own?.[i],
+          ...(base
+            ? { own: { start: variant.deck, operations: [] } }
+            : variant.continuation
+              ? { own: { start: variant.continuation.start, operations: [...variant.continuation.own] } }
+              : {}),
         }))
       : (variants ?? [{ label: "", edits: [] }]).map((variant) => ({
           label: variant.label,
           deck: start!,
-          operations: [] as Operation[],
+          operations: [],
           priorChanges: emptyChanges(),
-          own: undefined as Operation[] | undefined,
         }));
     // A continuation with alternatives starts each of them from the same base proposal.
     if (base && variants && variants.length > 1)
-      while (branches.length < variants.length) branches.push({ ...branches[0]!, label: variants[branches.length]!.label, own: [] });
-    if (variants && variants.length !== branches.length)
+      while (branches.length < variants.length)
+        branches.push({ ...branches[0]!, label: variants[branches.length]!.label, own: { start: branches[0]!.deck, operations: [] } });
+    if (variants && variants.length !== branches.length) {
+      const count = (n: number) => `${n} ${n === 1 ? "alternative" : "alternatives"}`;
+      const left = dropped.length
+        ? ` ${dropped.map((name) => JSON.stringify(name)).join(", ")} no longer ${dropped.length === 1 ? "applies" : "apply"} and ${dropped.length === 1 ? "is" : "are"} left out.`
+        : "";
       return fail(
         "invalid-input",
-        `Proposal ${proposalId} has ${branches.length} alternatives, so send the same number in variants to extend each of them.`,
+        `Proposal ${proposalId} has ${count(branches.length)} to extend.${left} Send ${branches.length} in variants, one for each of them in order.`,
       );
+    }
 
-    const results: { label: string; proposal: Proposal; changes: ReturnType<typeof emptyChanges>; own?: Operation[] }[] = [];
+    const results: { label: string; proposal: Proposal; changes: ReturnType<typeof emptyChanges>; own?: Branch["own"] }[] = [];
     for (const [branch, { label: variantLabel, deck: from, operations: prior, priorChanges, own: priorOwn }] of branches.entries()) {
       const list = [...(edits ?? []), ...(variants?.[branch]?.edits ?? [])];
       // Where an edit of this branch sits in the call, so that a refusal names the argument the agent sent.
@@ -472,9 +492,9 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
         inVariant(index) < 0 ? ["edits", index] : ["variants", branch, "edits", inVariant(index)];
       const where = (index: number) => (inVariant(index) < 0 ? `edits[${index}]` : `variants[${branch}].edits[${inVariant(index)}]`);
       let deck = from;
-      // コマンドは、それまでの編集を反映した文書の上で Operation に展開する。
+      // Each command expands into operations on the document that the edits before it made.
       const operations: Operation[] = [...prior];
-      const own: Operation[] | undefined = priorOwn ? [...priorOwn] : undefined;
+      const own = priorOwn ? { start: priorOwn.start, operations: [...priorOwn.operations] } : undefined;
       let changes = emptyChanges();
       for (const [index, input] of list.entries()) {
         const asset =
@@ -514,16 +534,16 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             changes = mergeChanges(changes, applied.changes);
           }
           operations.push(...ops);
-          own?.push(...ops);
+          own?.operations.push(...ops);
         } catch (error) {
-          // 対象がない・範囲外などの誤りは、LLM が直せるように返す。それ以外は実装の誤りなので投げ直す。
+          // A missing target or a value out of range goes back to the agent to correct. Anything else is a fault here.
           if (!(error instanceof OperationError)) throw error;
-          // 部分修正は元の提案の編集に続けて適用する。作成済みの操作を再送したときは、その意味を知らせる。
+          // A revision applies after the edits of the proposal. Say so when the agent sends an operation it already made.
           const resent =
             source !== undefined && error.code === "duplicate-id"
               ? ". Revisions append to the pending proposal. Send only new changes and omit operations already included."
               : "";
-          // 古い版をもとにした提案は、その後に承認された変更（追加した要素など）を含まない。最新の版を知らせる。
+          // A proposal on an old version lacks the changes accepted since, such as added elements. Name the latest version.
           const stale =
             source === undefined && baseVersion !== editor.version
               ? `. baseVersion ${baseVersion} predates accepted changes. The current version is ${editor.version}. To continue from an accepted proposal, call read_deck and propose with baseVersion ${editor.version}.`
@@ -545,7 +565,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
             return options.measureText!(slide ? { ...deck, theme: slideTheme(deck, slide) } : deck, body, width);
           });
           operations.push(...measured);
-          own?.push(...measured);
+          own?.operations.push(...measured);
         } catch (error) {
           if (error instanceof OperationError) return refusedEdit(error, error.message);
           throw error;
@@ -569,11 +589,14 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     const first = results[0]!;
     const pending = store.add({
       label,
-      variants: results.map(({ label: variantLabel, proposal }) => ({ label: variantLabel, proposal })),
+      variants: results.map(({ label: variantLabel, proposal, own }) => ({
+        label: variantLabel,
+        proposal,
+        ...(own ? { continuation: { start: own.start, own: own.operations } } : {}),
+      })),
       ...(request !== undefined ? { request } : {}),
       ...(summary !== undefined ? { summary } : {}),
       ...(after !== undefined ? { after } : {}),
-      ...(first.own ? { own: results.map(({ own }) => own ?? []) } : {}),
       ...(proposalId !== undefined ? { replaces: proposalId } : {}),
     });
     const { proposal, changes } = first;
@@ -607,6 +630,7 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
           }
         : {}),
       ...(proposalId !== undefined ? { revisionChanges: { slides: changes.slides, elements: changes.elements } } : {}),
+      ...(dropped.length ? { droppedVariants: dropped } : {}),
       ...(added.length ? { fontIssues: added } : {}),
     };
   }
@@ -674,29 +698,41 @@ function buildDeckTools(editor: Editor, options: DeckToolsOptions, hostWrites: b
     propose_extension(input) {
       const value = parse(ProposeExtensionInput, input, "Invalid extension proposal input.");
       if (value instanceof DeckToolError) return value;
-      // A revision runs the command on the pending proposal, rebased on the current version, and appends its edits.
+      // A revision runs the command on each variant of the pending proposal, rebased on the current version, and
+      // appends to each variant the edits the command made on it.
       const revised = value.proposalId === undefined ? undefined : store.revision(value.proposalId, value.baseVersion);
       if (revised instanceof DeckToolError) return revised;
-      const deck = revised?.variants[0]?.deck ?? store.base(value.baseVersion);
-      if (!deck) return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
+      const start = revised ? undefined : store.base(value.baseVersion);
+      const decks = revised ? revised.variants.map((variant) => variant.deck) : start ? [start] : [];
+      if (!decks.length)
+        return fail("base-unavailable", "Version unavailable. Read the deck again with read_deck.", { version: editor.version });
       const commands = editor.extensions.commands().map(({ name }) => name);
       if (!commands.includes(value.command)) {
         const message = `No extension command is named ${value.command}. Add custom elements with addContent in propose_edits.`;
         return fail("unknown-edit", message, { commands });
       }
-      let edits: Operation[];
-      try {
-        edits = editor.command(value.command, value.arguments, deck);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
+      const edits: Operation[][] = [];
+      for (const [i, deck] of decks.entries()) {
+        let made: Operation[];
+        try {
+          made = editor.command(value.command, value.arguments, deck);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return fail("extension-command-failed", `Cannot execute the extension command: ${message}`);
+        }
+        if (!made.length) {
+          const on = decks.length > 1 ? ` on alternative ${JSON.stringify(revised!.variants[i]!.label)}` : "";
+          return fail("no-changes", `The extension command made no changes${on} with these arguments.`);
+        }
+        edits.push(made);
       }
-      if (!edits.length) return fail("no-changes", "The extension command made no changes with these arguments.");
       return call("propose_edits", {
         baseVersion: value.baseVersion,
         ...(value.proposalId !== undefined ? { proposalId: value.proposalId } : {}),
         label: value.label,
-        edits,
+        ...(revised && revised.variants.length > 1
+          ? { variants: revised.variants.map((variant, i) => ({ label: variant.label, edits: edits[i] })) }
+          : { edits: edits[0] }),
       });
     },
   };

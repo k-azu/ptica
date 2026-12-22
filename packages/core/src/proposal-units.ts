@@ -2,9 +2,10 @@
 // the order of the slides, or the deck. Operations that cannot be separated share a unit: one operation that changes
 // two of them, and a change that another one needs to apply, such as a new slide and the layout it uses.
 
-import { applyOperation } from "./apply.ts";
+import { applyOperation, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck } from "./drawing-view.ts";
+import type { Deck, SlideElement } from "./drawing-view.ts";
+import { place } from "./rebase/place.ts";
 import { changed, dependencies, type Index, index, named, type Target } from "./rebase/targets.ts";
 
 /** What a unit covers: one slide, the order of the slides, or the deck and everything shared by its slides. */
@@ -70,6 +71,17 @@ export function proposalUnits(before: Deck, operations: readonly Operation[]): P
     }
   }
 
+  // A page number, a footer or a date shows only as the deck's setting says, so the slots that a proposal adds or changes
+  // with the setting belong with it: one without the other shows nothing, or shows what the setting hides.
+  for (const [setting, follows] of SLOT_SETTINGS) {
+    if (!whole.has(`deck:${setting}`)) continue;
+    for (const target of whole) {
+      const holder = result.holders.get(target) ?? steps[0]!.holders.get(target);
+      if (holder?.kind !== "element" || !follows(holder.value)) continue;
+      for (const member of unitsOf(target, result, steps[0]!)) merge.union("deck", member);
+    }
+  }
+
   // An operation that changes nothing, such as one that writes the value a target already has, stays with its
   // neighbors rather than forming a unit of its own.
   const has = (member: UnitMember | undefined) => member !== undefined;
@@ -94,16 +106,48 @@ export function proposalUnits(before: Deck, operations: readonly Operation[]): P
   return listed.sort((a, b) => unitRank(a.members, positions) - unitRank(b.members, positions));
 }
 
-/** The operations of the chosen units, in their original order. Keys that no unit has are ignored. */
+/** The settings of the deck that decide whether a kind of slot shows, with the test for such a slot. */
+const SLOT_SETTINGS: readonly (readonly [setting: string, follows: (element: SlideElement) => boolean])[] = [
+  ["pageNumbering", (element) => element.type === "shape" && !!element.pageNumber],
+  [
+    "headerFooter",
+    (element) => element.type === "shape" && (element.placeholder?.kind === "footer" || element.placeholder?.kind === "date"),
+  ],
+];
+
+/**
+ * The operations of the chosen units, in their original order, applied to `before` without the others. A slide or an
+ * element that one of them inserts or moves keeps the place among its siblings that the whole proposal gave it, so the
+ * part lands where the whole proposal showed it. Keys that no unit has are ignored. Fails when the chosen operations
+ * cannot keep those places, or cannot apply, without the others.
+ */
 export function selectUnitOperations(
+  before: Deck,
+  operations: readonly Operation[],
   units: readonly ProposalUnit[],
   keys: readonly string[],
-  operations: readonly Operation[],
-): Operation[] {
+): { ok: true; operations: Operation[] } | { ok: false; message: string } {
   const chosen = new Set(keys);
   const picked = new Set<number>();
   for (const unit of units) if (chosen.has(unit.key)) for (const i of unit.operations) picked.add(i);
-  return operations.filter((_, i) => picked.has(i));
+  const selected: Operation[] = [];
+  let whole = before;
+  let part = before;
+  try {
+    for (const [i, op] of operations.entries()) {
+      whole = applyOperation(whole, op).deck;
+      if (!picked.has(i)) continue;
+      const placed = place(op, whole, part);
+      if ("conflict" in placed)
+        return { ok: false, message: `Operation ${i} cannot keep its place among ${placed.conflict} without the other parts.` };
+      part = applyOperation(part, placed).deck;
+      selected.push(placed);
+    }
+  } catch (error) {
+    if (!(error instanceof OperationError)) throw error;
+    return { ok: false, message: error.message };
+  }
+  return { ok: true, operations: selected };
 }
 
 /**

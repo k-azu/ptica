@@ -116,10 +116,10 @@ const accepted = (host: Host, id: string) =>
     () => false,
   );
 
-// Each host refuses a proposal that conflicts with the person's edit in its own words: the playground with the code of
-// the conflict, VS Code with the status of the proposal.
+// Each host refuses a proposal that conflicts with the person's edit with the status of the proposal, which names the
+// cause and the conflict.
 describe.each([
-  ["a ProposalSession", playground, "concurrent-edit"],
+  ["a ProposalSession", playground, "proposal-needs-rebuild"],
   ["a DocumentSession", vscode, "proposal-needs-rebuild"],
 ])("overlapping edits with %s", (_, make, stale) => {
   it.each([

@@ -57,7 +57,8 @@ export interface ProposalDecision {
   title: string;
   /** When the proposal closed, in milliseconds since the epoch. */
   at: number;
-  result: "accepted" | "partially-accepted" | "rejected" | "base-rejected" | "withdrawn";
+  /** base-rejected: the user discarded the proposal it built on. base-withdrawn: the agent withdrew that one. */
+  result: "accepted" | "partially-accepted" | "rejected" | "base-rejected" | "base-withdrawn" | "withdrawn";
   variant?: string;
   comment?: string;
   /** Why the agent took the proposal back, in its own words. */

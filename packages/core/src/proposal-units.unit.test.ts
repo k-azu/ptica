@@ -13,6 +13,8 @@ import {
   type Operation,
   proposalUnits,
   selectUnitOperations,
+  setHeaderFooter,
+  setPageNumbering,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
 
@@ -89,9 +91,9 @@ it("applies the operations of one chosen unit and leaves the other slide alone",
   const deck = setup();
   const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
   const units = proposalUnits(deck, operations);
-  const chosen = selectUnitOperations(units, ["slide:s2"], operations);
-  expect(chosen).toEqual([operations[1]]);
-  const after = apply(deck, chosen);
+  const chosen = selectUnitOperations(deck, operations, units, ["slide:s2"]);
+  expect(chosen).toEqual({ ok: true, operations: [operations[1]] });
+  const after = apply(deck, chosen.ok ? chosen.operations : []);
   expect(after.slides.map((slide) => slide.notes ?? "")).toEqual(["", "two"]);
 });
 
@@ -99,6 +101,64 @@ it("keeps every unit when all the keys are chosen and none when none is", () => 
   const deck = setup();
   const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
   const units = proposalUnits(deck, operations);
-  expect(selectUnitOperations(units, keys(deck, operations), operations)).toEqual(operations);
-  expect(selectUnitOperations(units, [], operations)).toEqual([]);
+  expect(selectUnitOperations(deck, operations, units, keys(deck, operations))).toEqual({ ok: true, operations });
+  expect(selectUnitOperations(deck, operations, units, [])).toEqual({ ok: true, operations: [] });
+});
+
+/** Three plain slides, to watch where chosen slides land. */
+function threeSlides(): Deck {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
+  return deck;
+}
+
+const order = (deck: Deck, operations: readonly Operation[], chosen: string[]) => {
+  const selected = selectUnitOperations(deck, operations, proposalUnits(deck, operations), chosen);
+  if (!selected.ok) throw new Error(selected.message);
+  return apply(deck, selected.operations).slides.map((slide) => slide.id);
+};
+
+it("puts a chosen new slide where the whole proposal showed it, without the new slide before it", () => {
+  const deck = threeSlides();
+  const operations: Operation[] = [
+    { type: "insertSlide", index: 1, slide: createSlide("n1") },
+    { type: "insertSlide", index: 2, slide: createSlide("n2") },
+  ];
+  expect(apply(deck, operations).slides.map((slide) => slide.id)).toEqual(["s1", "n1", "n2", "s2", "s3"]);
+  expect(order(deck, operations, ["slide:n2"])).toEqual(["s1", "n2", "s2", "s3"]);
+});
+
+it("moves a slide among the slides it was shown between when the new slide beside it is declined", () => {
+  const deck = threeSlides();
+  const operations: Operation[] = [
+    { type: "insertSlide", index: 0, slide: createSlide("n1") },
+    { type: "moveSlide", slideId: "s3", index: 1 },
+  ];
+  expect(apply(deck, operations).slides.map((slide) => slide.id)).toEqual(["n1", "s3", "s1", "s2"]);
+  const moved = proposalUnits(deck, operations).find((unit) => unit.members.includes("order"))!;
+  expect(order(deck, operations, [moved.key])).toEqual(["s3", "s1", "s2"]);
+});
+
+it("refuses a chosen slide whose place depends on a move the person declined", () => {
+  const deck = threeSlides();
+  const operations: Operation[] = [
+    { type: "moveSlide", slideId: "s3", index: 0 },
+    { type: "insertSlide", index: 1, slide: createSlide("n1") },
+  ];
+  const units = proposalUnits(deck, operations);
+  expect(selectUnitOperations(deck, operations, units, ["slide:n1"])).toMatchObject({ ok: false });
+});
+
+it("keeps page number slots with the setting that shows them", () => {
+  const deck = threeSlides();
+  const operations = setPageNumbering(deck, { enabled: true });
+  expect(operations.length).toBe(4);
+  expect(keys(deck, operations)).toEqual(["slide:s1+slide:s2+slide:s3+deck"]);
+});
+
+it("keeps footer slots with the setting that shows them", () => {
+  const deck = threeSlides();
+  const operations = setHeaderFooter(deck, { footer: { enabled: true, text: "Footer" }, date: { enabled: false, mode: "auto", text: "" } });
+  expect(operations.length).toBe(4);
+  expect(keys(deck, operations)).toEqual(["slide:s1+slide:s2+slide:s3+deck"]);
 });

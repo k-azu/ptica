@@ -27,6 +27,7 @@ export {
 export {
   type AcceptResult,
   type AcceptSelection,
+  type BaseChange,
   type ClosedProposalStatus,
   type PendingProposal,
   type ProposalAcceptance,

@@ -275,6 +275,34 @@ describe("extensions that cannot do what the agent asked", () => {
     expect(result.error).toContain("addContent");
   });
 
+  it("runs a command on each alternative of the proposal it revises", () => {
+    const { editor, tools } = setup();
+    const add = (id: string) => ({ type: "addSlide", id });
+    const created = toolValue<{ proposalId: string }>(
+      tools.execute("propose_edits", {
+        baseVersion: 0,
+        label: "Slides",
+        variants: [
+          { label: "One", edits: [add("a")] },
+          { label: "Two", edits: [add("b1"), add("b2")] },
+        ],
+      }),
+    ).proposalId;
+    const revised = tools.execute("propose_extension", {
+      baseVersion: editor.version,
+      command: "test.addSlide",
+      arguments: { id: "end" },
+      label: "Add a last slide",
+      proposalId: created,
+    });
+    const { proposalId } = toolValue<{ proposalId: string }>(revised);
+    // The command reads each alternative's result, so the last slide goes last in both.
+    expect([0, 1].map((variant) => tools.proposal(proposalId, variant).preview?.slides.map((slide) => slide.id))).toEqual([
+      ["s", "a", "end"],
+      ["s", "b1", "b2", "end"],
+    ]);
+  });
+
   it("adds the changes of a command to a pending proposal, as the definition offers", () => {
     const { editor, tools } = setup();
     const first = toolValue<{ proposalId: string }>(

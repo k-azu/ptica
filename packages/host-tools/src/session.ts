@@ -180,7 +180,8 @@ export class DocumentSession {
    * ingest. `selection` is the user's decision when the proposal offers alternatives or is accepted in parts.
    */
   async accept(id: string, prepare?: (proposal: Proposal) => Promise<Operation[]>, selection?: AcceptSelection): Promise<void> {
-    if (!this.tools.pending().some((p) => p.id === id)) throw this.proposalError(id);
+    // Only a proposal that applies can be accepted, whatever the selection.
+    if (this.tools.proposalStatus(id).status !== "pending") throw this.proposalError(id);
     await this.exclusive(async () => {
       const acceptance = this.#host.beginAccept(id, selection);
       try {

@@ -19,6 +19,7 @@ const RESULT_PILL: Record<ProposalDecision["result"], { label: string; tone: str
   "partially-accepted": { label: "一部反映", tone: "pg-pill-ok" },
   rejected: { label: "差し戻し", tone: "" },
   "base-rejected": { label: "差し戻し", tone: "" },
+  "base-withdrawn": { label: "取り下げ", tone: "" },
   withdrawn: { label: "取り下げ", tone: "" },
 };
 
@@ -226,6 +227,7 @@ export class ProposalList {
       parts.push(`${applied}を反映${left ? `。${left}は見送り` : ""}`);
     }
     if (decision.result === "base-rejected") parts.push("土台の提案と一緒に差し戻しました");
+    if (decision.result === "base-withdrawn") parts.push("AIが土台の提案を取り下げました");
     if (decision.result === "withdrawn") parts.push(`AI: ${decision.said ?? "取り下げました"}`);
     if (decision.comment) parts.push(`コメント: ${decision.comment}`);
     return parts.join("。");

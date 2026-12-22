@@ -8,17 +8,19 @@ import {
   type Operation,
   OperationError,
   type Proposal,
+  type ProposalInput,
   type ProposalUnit,
   proposalUnits,
   selectUnitOperations,
 } from "@ptica/core/app-api";
-import { changedTargets, sameJson } from "@ptica/core/engine";
+import { changedTargets, emptyChanges, rebaseFrom, sameJson } from "@ptica/core/engine";
 import { type DeckToolError, type DeckToolErrorCode, fail } from "./tool-error.ts";
 import type { DeckToolsOptions } from "./tools.ts";
 
 /** One of the alternatives of a proposal. A proposal without alternatives has one variant with an empty label. */
 export interface ProposalVariant {
   label: string;
+  /** The variant as the agent made it. DeckTools.proposal gives it on the current version. */
   proposal: Proposal;
 }
 
@@ -34,17 +36,26 @@ export interface PendingProposal {
   readonly revisions: readonly { id: string; label: string; at: number }[];
   /** At least one. A proposal without alternatives has one unnamed variant. */
   readonly variants: readonly ProposalVariant[];
-  /** The pending proposal this one continues (after). */
+  /** The proposal this one continues (after). It stays named after the user accepted that one. */
   readonly after?: string;
   /** variants[0].proposal, kept so that hosts that ignore variants keep working. */
   readonly proposal: Proposal;
 }
 
+/** What became of the proposal that a continuation builds on, when that stopped it from applying. */
+export type BaseChange =
+  /** A revision replaced it. The continuation is not carried over to the revision. */
+  | "revised"
+  /** The user accepted only part of it, and the continuation does not apply without the rest. */
+  | "partially-accepted"
+  /** It no longer applies itself. */
+  | "needs-rebuild";
+
 /**
  * Why a pending proposal no longer applies: the user accepted another proposal that changed the same content, the user
- * edited it themselves, or the proposal this one continues is no longer the one under review.
+ * edited it themselves, or the proposal this one continues changed as `change` says.
  */
-export type RebuildCause = { acceptedProposal: string } | { humanEdit: true } | { base: string };
+export type RebuildCause = { acceptedProposal: string } | { humanEdit: true } | { base: string; change: BaseChange };
 
 /**
  * The state of a proposal. A closed proposal keeps its reason, so that an agent can tell whether to read again, to
@@ -69,7 +80,10 @@ export type ProposalStatus =
       comment?: string;
     }
   | { status: "rejected"; comment?: string }
+  /** Closed with the proposal it continued, which the user discarded. */
   | { status: "base-rejected"; base: string }
+  /** Closed with the proposal it continued, which the agent withdrew. The user did nothing. */
+  | { status: "base-withdrawn"; base: string }
   | { status: "withdrawn"; reason?: string }
   | { status: "replaced"; replacedBy: string }
   | { status: "unknown" };
@@ -77,7 +91,7 @@ export type ProposalStatus =
 /** Why a proposal left the pending ones: the user decided on it, the agent withdrew it, or a revision replaced it. */
 export type ClosedProposalStatus = Extract<
   ProposalStatus,
-  { status: "accepted" | "partially-accepted" | "rejected" | "base-rejected" | "withdrawn" | "replaced" }
+  { status: "accepted" | "partially-accepted" | "rejected" | "base-rejected" | "base-withdrawn" | "withdrawn" | "replaced" }
 >;
 
 /**
@@ -90,7 +104,7 @@ export type AcceptResult = { ok: true } | { ok: false; errors: Diagnostic[] };
 
 /** What the user decided to apply: one variant, all of its units or some of them, with their comment. */
 export interface AcceptSelection {
-  /** The index of the variant to accept. The default is the first one. */
+  /** The index of the variant to accept. The default is the first one that applies. */
   variant?: number;
   /** The keys of the units to accept. Omit to accept the whole proposal. */
   units?: string[];
@@ -119,6 +133,8 @@ export interface ProposalTarget {
   version: number;
   /** The requested ID, when it was followed to the revision that replaced it. */
   followedFrom?: string;
+  /** For a pending proposal with alternatives, the label of the one shown: the first one that applies. */
+  variant?: string;
 }
 
 /**
@@ -131,6 +147,8 @@ export interface ProposalMetadata {
   status: "pending" | "accepted";
   /** The requested ID, when it was followed to the revision that replaced it. */
   followedFrom?: string;
+  /** For a pending proposal with alternatives, the label of the one the result shows. */
+  variant?: string;
   /** For an accepted proposal, the version of the accept, which the result shows. */
   acceptedVersion?: number;
   /** For an accepted proposal, the current version, which a new proposal takes as its baseVersion. */
@@ -143,6 +161,7 @@ export function proposalMetadata(target: ProposalTarget, currentVersion: number)
     proposalId: target.proposalId,
     status: target.status,
     ...(target.followedFrom ? { followedFrom: target.followedFrom } : {}),
+    ...(target.variant !== undefined ? { variant: target.variant } : {}),
     ...(target.status === "accepted" ? { acceptedVersion: target.version, nextBaseVersion: currentVersion } : {}),
   };
 }
@@ -158,25 +177,36 @@ const PROPOSAL_ERRORS = {
   "partially-accepted": "proposal-partially-accepted",
   rejected: "proposal-rejected",
   "base-rejected": "proposal-base-rejected",
+  "base-withdrawn": "proposal-base-withdrawn",
   withdrawn: "proposal-withdrawn",
   replaced: "proposal-replaced",
   unknown: "proposal-unknown",
 } as const satisfies Record<ProposalStatus["status"], DeckToolErrorCode>;
 
+/** A continuation's own operations, and the document they apply to. */
+export interface ContinuationParts {
+  start: Deck;
+  own: Operation[];
+}
+
 /** One variant of a pending proposal that a revision extends, on the current version. */
 interface RevisionVariant {
   label: string;
   deck: Deck;
+  /** Its operations on the current version, without those that the editor derives from them again. */
   operations: Operation[];
   changes: Proposal["changes"];
+  /** For a continuation, its own operations on the current version and the document they apply to. */
+  continuation?: ContinuationParts;
 }
 
 /** A pending proposal that a revision extends. */
 interface Revision {
   pending: PendingProposal;
+  /** The variants that apply on the current version. A revision leaves out those that do not. */
   variants: RevisionVariant[];
-  /** For a continuation, each variant's own operations, without those of the proposal it continues. */
-  own?: Operation[][];
+  /** The labels of the variants that no longer apply, which the revision leaves out. */
+  dropped: string[];
   /**
    * Why the revision can no longer replace the proposal: since the revision began, the user decided on it or started to
    * accept it, or another revision replaced it.
@@ -187,15 +217,40 @@ interface Revision {
 /** A new proposal, or the revision that replaces one. */
 interface NewProposal {
   label: string;
-  variants: ProposalVariant[];
+  /** Each variant as made on the current version. A continuation also gives its own operations. */
+  variants: (ProposalVariant & { continuation?: ContinuationParts })[];
   request?: string;
   summary?: string;
-  /** The pending proposal that this one builds on. Its operations come first in every variant. */
+  /** The pending proposal that this one builds on. */
   after?: string;
-  /** For a continuation, each variant's own operations, without those of the proposal it continues. */
-  own?: Operation[][];
   /** The pending proposal that this one revises. */
   replaces?: string;
+}
+
+/**
+ * How the store makes one variant again on each new version: a proposal of its own, which the Editor rebases, or a
+ * continuation's own operations, which go on the current preview of the proposal it continues, or on the document once
+ * the user accepted that one (see #compose).
+ */
+type VariantSource = { readonly input: ProposalInput } | { readonly parts: ContinuationParts };
+
+/** A pending proposal and what makes each of its variants on the current version. */
+interface Entry {
+  readonly pending: PendingProposal;
+  readonly sources: readonly VariantSource[];
+  /** For a continuation, what became of the proposal it continues once that one stopped being pending. */
+  base?: "accepted" | "partially-accepted" | "revised";
+}
+
+/** An accept that the store committed, to tell which proposals it stopped from applying. */
+interface AcceptRecord {
+  id: string;
+  version: number;
+  partial: boolean;
+  before: Deck;
+  after: Deck;
+  /** What the accept changed, worked out when first asked for. */
+  targets?: Set<string>;
 }
 
 /** What one accept applies and what it records. */
@@ -217,34 +272,40 @@ export class ProposalStore {
   readonly #limit: number;
   /** The document of each version that was read or accepted, which a new proposal can name as its base. */
   readonly #snapshots = new Map<number, Deck>();
-  readonly #pending = new Map<string, PendingProposal>();
+  readonly #entries = new Map<string, Entry>();
   readonly #closed = new Map<string, { label: string; at: number; status: ClosedProposalStatus }>();
-  /** Proposals that a host is accepting (see beginAccept). */
-  readonly #accepting = new Set<string>();
+  /** The proposals that an accept in progress applies, each with the proposal being accepted (see beginAccept). */
+  readonly #accepting = new Map<string, string>();
   /** The document right after each accept, so that the proposal ID still reads what the proposal made. */
   readonly #acceptedDecks = new Map<string, Deck>();
-  /** Each variant rebased on the latest version it was read at. Versions only grow, so one rebase serves a version. */
-  readonly #rebased = new WeakMap<Proposal, Proposal>();
+  /** Each variant on the latest version it was read at. Versions only grow, so one proposal serves a version. */
+  readonly #current = new WeakMap<VariantSource, Proposal>();
+  /** The own operations of each continuation on the version it was made at, and the document they apply to. */
+  readonly #parts = new WeakMap<Proposal, ContinuationParts>();
   /** The pending proposal that each prepared proposal extends. */
   readonly #sources = new WeakMap<Proposal, Proposal>();
-  /** The units of each rebased variant, which a view asks for on every draw. */
+  /** The units of each variant on its version, which a view asks for on every draw. */
   readonly #units = new WeakMap<Proposal, ProposalUnit[]>();
-  /** The targets each rebased variant changes in the current document, for finding overlaps. */
+  /** The targets each variant changes in the document of its version, for finding overlaps. */
   readonly #targets = new WeakMap<Proposal, Set<string>>();
   /** The part of a proposal that one selection of units accepts, so that preparing and committing share it. */
   readonly #partials = new Map<string, { version: number; proposal: Proposal }>();
-  /** A continuation's own operations per variant, without those of the proposal it continues. */
-  readonly #own = new Map<string, Operation[][]>();
-  /** Why a pending proposal stopped applying, when it was not the user's own editing. */
+  /** Why each pending proposal that no longer applies stopped, set on the version it stopped at (see #sync). */
   readonly #causes = new Map<string, RebuildCause>();
-  /** The accept that made the current version, with the proposals that still applied just before it (see #endedBy). */
-  #lastAccept: { id: string; version: number; applying: ReadonlySet<string> } | undefined;
+  /** The latest accepts, oldest first. */
+  readonly #accepts: AcceptRecord[] = [];
+  /** The version whose proposals #sync last went through. */
+  #synced: number;
   #nextId = 1;
 
   constructor(editor: Editor, options: StoreOptions) {
     this.#editor = editor;
     this.#options = options;
     this.#limit = options.snapshotLimit ?? 20;
+    this.#synced = editor.version;
+    // Every version is gone through, whether or not anyone reads a status on it, so that a cause names the change that
+    // stopped a proposal and not the one that happened to come before the next read.
+    editor.subscribe(() => this.#sync());
   }
 
   /** Keep the current version as a base that a new proposal can name. */
@@ -258,66 +319,67 @@ export class ProposalStore {
   }
 
   pending(): PendingProposal[] {
-    return [...this.#pending.values()];
+    return [...this.#entries.values()].map((entry) => entry.pending);
   }
 
   isPending(id: string): boolean {
-    return this.#pending.has(id);
+    return this.#entries.has(id);
   }
 
-  /** A pending proposal's variant on the current version. Throws the error of its state when it is not pending. */
-  proposal(id: string, variant = 0): Proposal {
-    const pending = this.#pending.get(id);
-    if (!pending) throw this.error(id);
-    const chosen = pending.variants[variant];
-    if (!chosen) throw this.#unknownVariant(id, pending, variant);
-    return this.#rebase(chosen.proposal);
+  /**
+   * A pending proposal's variant on the current version: the one named, or else the first one that applies. Throws the
+   * error of its state when it is not pending.
+   */
+  proposal(id: string, variant?: number): Proposal {
+    const entry = this.#entries.get(id);
+    if (!entry) throw this.error(id);
+    const index = variant ?? this.#shown(entry);
+    if (!entry.sources[index]) throw this.#unknownVariant(id, entry.pending, index);
+    return this.#variant(entry, index);
   }
 
   /** The units of a pending proposal's variant on the current version, which the user accepts one by one. */
-  units(id: string, variant = 0): ProposalUnit[] {
+  units(id: string, variant?: number): ProposalUnit[] {
     const current = this.proposal(id, variant);
     if (!current.operations) return [];
     const cached = this.#units.get(current);
     if (cached) return cached;
-    const units = proposalUnits(this.#editor.deck, current.operations);
+    // The operations that the editor derived come back from any part that is accepted, so they belong to no unit.
+    const units = proposalUnits(this.#editor.deck, current.operations.slice(0, current.inputCount));
     this.#units.set(current, units);
     return units;
   }
 
   /** The other pending proposals, outside this one's own chain, that change content this one also changes. */
   overlapsWith(id: string): string[] {
-    const pending = this.#pending.get(id);
-    if (!pending) return [];
-    const mine = this.#changed(pending);
+    const entry = this.#entries.get(id);
+    if (!entry) return [];
+    const mine = this.#changed(entry);
     if (!mine.size) return [];
     const chain = this.#chain(id);
-    return this.pending()
-      .filter((other) => !chain.has(other.id) && [...this.#changed(other)].some((target) => mine.has(target)))
-      .map((other) => other.id);
+    return [...this.#entries.values()]
+      .filter((other) => !chain.has(other.pending.id) && [...this.#changed(other)].some((target) => mine.has(target)))
+      .map((other) => other.pending.id);
   }
 
   status(id: string): ProposalStatus {
     const done = this.#closed.get(id);
     if (done) return done.status;
-    const pending = this.#pending.get(id);
-    if (!pending) return { status: "unknown" };
+    const entry = this.#entries.get(id);
+    if (!entry) return { status: "unknown" };
+    const version = this.#editor.version;
     // A continuation cannot be reviewed while the proposal it continues is no longer the one under review.
-    const base = pending.after;
-    if (base !== undefined && this.#staleBase(base))
-      return { status: "needs-rebuild", version: this.#editor.version, cause: { base }, conflicts: [] };
-    const attempts = pending.variants.map((variant) => this.#rebase(variant.proposal));
+    const stale = this.#staleBase(entry);
+    if (stale) return { status: "needs-rebuild", version, cause: stale, conflicts: [] };
+    this.#sync();
+    const attempts = entry.sources.map((_, i) => this.#variant(entry, i));
     // One variant that applies keeps the proposal under review: the user can still choose that one.
-    const usable = attempts.find((proposal) => applies(proposal));
-    if (usable) {
-      this.#causes.delete(id);
-      return { status: "pending", version: usable.version };
-    }
+    if (attempts.some(applies)) return { status: "pending", version };
     const failed = attempts[0]!;
     return {
       status: "needs-rebuild",
-      version: this.#editor.version,
-      cause: this.#causes.get(id) ?? this.#endedByLastAccept(id) ?? { humanEdit: true },
+      version,
+      cause: this.#causes.get(id) ?? { humanEdit: true },
       conflicts: [
         ...failed.conflicts.map(({ code, message, target }) => ({ code, message, target })),
         ...failed.errors.map(({ code, message }) => ({ code, message })),
@@ -339,12 +401,13 @@ export class ProposalStore {
   error(id: string): DeckToolError {
     const state = this.status(id);
     const message = {
-      pending: `Proposal ${id} is pending.`,
-      "needs-rebuild": state.status === "needs-rebuild" ? rebuildMessage(id, state.cause) : "",
+      pending: `Proposal ${id} is pending. The document changed while it was being read; read it again.`,
+      "needs-rebuild": state.status === "needs-rebuild" ? this.#rebuildMessage(id, state.cause) : "",
       accepted: `Proposal ${id} was accepted and applied. To continue, read the latest version with read_deck and use it as baseVersion in a new proposal.`,
       "partially-accepted": `The user accepted part of proposal ${id}. Read the latest version with read_deck and propose the rest from it.`,
       rejected: `Proposal ${id} was discarded. Read the deck again with read_deck and create a new proposal.`,
-      "base-rejected": `Proposal ${id} closed with the proposal it continued, which the user did not keep. Read the deck again with read_deck and create a new proposal.`,
+      "base-rejected": `Proposal ${id} closed with proposal ${"base" in state ? state.base : ""}, which it continued and which the user discarded. Read the deck again with read_deck and create a new proposal.`,
+      "base-withdrawn": `Proposal ${id} closed with proposal ${"base" in state ? state.base : ""}, which it continued and which you withdrew; the user decided nothing. Read the deck again with read_deck and create a new proposal if the request still needs it.`,
       withdrawn: `Proposal ${id} was withdrawn. Read the deck again with read_deck and create a new proposal.`,
       replaced: `Proposal ${id} was superseded by ${"replacedBy" in state ? state.replacedBy : ""}. Use the replacement ID.`,
       unknown: `Unknown proposal ${id}. Check the ID.`,
@@ -364,7 +427,10 @@ export class ProposalStore {
     return latest;
   }
 
-  /** The document to read for a proposal: the latest revision on the current version, or the document right after its accept. */
+  /**
+   * The document to read for a proposal: the latest revision on the current version, as its first variant that applies
+   * shows it, or the document right after its accept.
+   */
   target(requested: string, prepared?: Proposal): ProposalTarget | DeckToolError {
     const proposalId = this.latest(requested);
     const followed = proposalId !== requested ? { followedFrom: requested } : {};
@@ -373,36 +439,49 @@ export class ProposalStore {
       const deck = this.#acceptedDecks.get(proposalId);
       if (deck) return { deck, proposalId, status: "accepted", version: state.version, ...followed };
     }
-    const pending = this.#pending.get(proposalId);
-    if (!pending) return this.error(proposalId);
-    const proposal = prepared ?? this.#rebase(pending.variants[0]!.proposal);
+    const entry = this.#entries.get(proposalId);
+    if (!entry) return this.error(proposalId);
+    const shown = this.#shown(entry);
+    const proposal = prepared ?? this.#variant(entry, shown);
     if (!applies(proposal) || proposal.version !== this.#editor.version) return this.error(proposalId);
-    return { deck: proposal.preview!, proposalId, status: "pending", version: proposal.version, ...followed };
+    const variant = entry.pending.variants.length > 1 ? { variant: entry.pending.variants[shown]!.label } : {};
+    return { deck: proposal.preview!, proposalId, status: "pending", version: proposal.version, ...followed, ...variant };
   }
 
   /**
    * The pending proposal that a revision from baseVersion extends, with each variant's document and operations on the
    * current version, or why it cannot be revised.
    */
-  revision(id: string, baseVersion: number): Revision | DeckToolError {
-    const pending = this.#pending.get(id);
-    if (!pending) return this.error(id);
+  revision(id: string, baseVersion: number, building = false): Revision | DeckToolError {
+    const entry = this.#entries.get(id);
+    if (!entry) return this.error(id);
     if (this.#accepting.has(id)) return this.#busy(id);
-    if (baseVersion !== this.#editor.version) return this.#staleRevisionBase();
-    // When the document changed since the proposal, the revision continues on the current version if the proposal applies.
+    if (baseVersion !== this.#editor.version) return this.#staleRevisionBase(building);
+    if (this.status(id).status !== "pending") return this.error(id);
+    // When the document changed since the proposal, the revision continues on the current version.
     const variants: RevisionVariant[] = [];
-    for (const variant of pending.variants) {
-      const current = this.#rebase(variant.proposal);
-      if (!applies(current) || !current.operations) return this.error(id);
-      variants.push({ label: variant.label, deck: current.preview!, operations: current.operations, changes: current.changes });
+    const dropped: string[] = [];
+    for (const [i, { label }] of entry.pending.variants.entries()) {
+      const current = this.#variant(entry, i);
+      if (!applies(current)) {
+        dropped.push(label);
+        continue;
+      }
+      const parts = this.#parts.get(current);
+      variants.push({
+        label,
+        deck: current.preview!,
+        operations: current.operations!.slice(0, current.inputCount),
+        changes: current.changes,
+        ...(parts ? { continuation: { start: parts.start, own: [...parts.own] } } : {}),
+      });
     }
-    const own = this.#own.get(id);
     return {
-      pending,
+      pending: entry.pending,
       variants,
-      ...(own ? { own } : {}),
+      dropped,
       refusal: () => {
-        if (this.#pending.get(id) !== pending) return this.error(id);
+        if (this.#entries.get(id) !== entry) return this.error(id);
         if (this.#accepting.has(id)) return this.#busy(id);
         return undefined;
       },
@@ -410,63 +489,80 @@ export class ProposalStore {
   }
 
   /** The error for a revision or a continuation that did not use the current version. */
-  #staleRevisionBase(): DeckToolError {
+  #staleRevisionBase(building: boolean): DeckToolError {
     return fail(
       "stale-base",
-      `Use the latest version ${this.#editor.version} as baseVersion for a revision. Call read_deck with proposalId to read the rebased proposal.`,
+      `Use the latest version ${this.#editor.version} as baseVersion ${building ? "to build on a pending proposal" : "for a revision"}. Call read_deck with proposalId to read the rebased proposal.`,
       { version: this.#editor.version },
     );
   }
 
-  /** The pending proposal that a continuation builds on, with each variant's document, or why it cannot be continued. */
+  /** The pending proposal that a continuation builds on, with its document, or why it cannot be continued. */
   continuation(id: string, baseVersion: number): Revision | DeckToolError {
-    const pending = this.#pending.get(id);
-    if (!pending) return this.error(id);
-    if (pending.variants.length > 1)
+    const entry = this.#entries.get(id);
+    if (!entry) return this.error(id);
+    if (entry.pending.variants.length > 1)
       return fail(
         "invalid-input",
-        `Proposal ${id} offers ${pending.variants.length} alternatives. Wait for the user to choose one before building on it.`,
+        `Proposal ${id} offers ${entry.pending.variants.length} alternatives. Wait for the user to choose one before building on it.`,
       );
-    const revised = this.revision(id, baseVersion);
-    return revised;
+    // A chain stays one line, so that one review shows each step of it on top of the one before.
+    const next = this.#continuationOf(id);
+    if (next !== undefined) {
+      let last = next;
+      for (let step = this.#continuationOf(last); step !== undefined && step !== id; step = this.#continuationOf(last)) last = step;
+      return fail(
+        "proposal-continued",
+        `Proposal ${id} already has a pending continuation, ${next}. Build on the last step of its chain instead: send after: "${last}".`,
+        { proposal: { id, continuation: next, last } },
+      );
+    }
+    return this.revision(id, baseVersion, true);
   }
 
   /** Keep a new proposal pending, in place of the one that it revises. */
   add(input: NewProposal): PendingProposal {
-    const replaced = input.replaces === undefined ? undefined : this.#pending.get(input.replaces);
+    const replaced = input.replaces === undefined ? undefined : this.#entries.get(input.replaces);
     const id = this.#options.proposalId?.() ?? `p${this.#nextId++}`;
-    const label = replaced?.label ?? input.label;
+    const label = replaced?.pending.label ?? input.label;
     // A revision keeps the title, the request and the proposal it builds on, and the latest summary wins.
-    const request = input.request ?? replaced?.request;
-    const summary = input.summary ?? replaced?.summary;
-    const after = input.after ?? replaced?.after;
+    const request = input.request ?? replaced?.pending.request;
+    const summary = input.summary ?? replaced?.pending.summary;
+    const after = input.after ?? replaced?.pending.after;
+    const variants = input.variants.map(({ label: variantLabel, proposal }) => ({ label: variantLabel, proposal }));
     const pending: PendingProposal = Object.freeze({
       id,
       label,
       ...(request !== undefined ? { request } : {}),
       ...(summary !== undefined ? { summary } : {}),
-      revisions: [...(replaced?.revisions ?? []), { id, label: input.label, at: this.#options.now?.() ?? Date.now() }],
-      variants: input.variants,
+      revisions: [...(replaced?.pending.revisions ?? []), { id, label: input.label, at: this.#options.now?.() ?? Date.now() }],
+      variants,
       ...(after !== undefined ? { after } : {}),
-      proposal: input.variants[0]!.proposal,
+      proposal: variants[0]!.proposal,
     });
+    const sources = input.variants.map(({ proposal, continuation }): VariantSource => {
+      const source = Object.freeze(continuation ? { parts: continuation } : { input: proposal.input });
+      this.#current.set(source, proposal);
+      if (continuation) this.#parts.set(proposal, continuation);
+      return source;
+    });
+    const entry: Entry = { pending, sources, ...(replaced?.base !== undefined ? { base: replaced.base } : {}) };
     if (input.replaces !== undefined) this.#close(input.replaces, { status: "replaced", replacedBy: id });
-    this.#pending.set(id, pending);
-    if (input.own) this.#own.set(id, input.own);
+    this.#entries.set(id, entry);
     this.#options.onProposal?.(pending);
     return pending;
   }
 
-  /** Discard a pending proposal. Throws while the host is accepting it. A proposal that was already decided stays as it is. */
+  /** Discard a pending proposal. Throws while an accept applies it. A proposal that was already decided stays as it is. */
   reject(id: string, options: { comment?: string } = {}): void {
-    if (!this.#pending.has(id)) return;
+    if (!this.#entries.has(id)) return;
     this.#assertNotAccepting(id);
     this.#close(id, { status: "rejected", ...(options.comment !== undefined ? { comment: options.comment } : {}) });
   }
 
   /** The agent takes back a pending proposal. Its continuations close with it. */
   withdraw(id: string, reason?: string): DeckToolError | undefined {
-    if (!this.#pending.has(id)) return this.error(id);
+    if (!this.#entries.has(id)) return this.error(id);
     if (this.#accepting.has(id)) return this.#busy(id);
     this.#close(id, { status: "withdrawn", ...(reason !== undefined ? { reason } : {}) });
     return undefined;
@@ -476,7 +572,7 @@ export class ProposalStore {
   accept(id: string, selection: AcceptSelection = {}): AcceptResult {
     if (this.#options.hostWrites)
       return refused("accept-through-host", `Accept proposal ${id} through the host, which writes it before the editor changes.`);
-    if (!this.#pending.has(id)) return refusedBy(this.error(id));
+    if (!this.#entries.has(id)) return refusedBy(this.error(id));
     if (this.#accepting.has(id)) return refusedBy(this.#busy(id));
     const acceptance = this.#acceptance(id, selection);
     if (acceptance instanceof Error) return refusedBy(acceptance);
@@ -507,68 +603,78 @@ export class ProposalStore {
   beginAccept(id: string, selection: AcceptSelection = {}): ProposalAcceptance {
     const acceptance = this.#acceptance(id, selection);
     if (acceptance instanceof Error) throw acceptance;
-    this.#assertNotAccepting(id);
-    this.#accepting.add(id);
-    const source = acceptance.proposal;
-    // The proposals this one builds on are applied with it, so the user's decision closes them too.
+    // The proposals this one builds on are applied with it, so the user's decision closes them too, and nothing may
+    // close or revise them until the accept ends.
     const bases = this.#bases(id);
+    for (const member of [id, ...bases]) this.#assertNotAccepting(member);
+    for (const member of [id, ...bases]) this.#accepting.set(member, id);
+    const source = acceptance.proposal;
     let ended = false;
     const editor = this.#editor;
     const belongs = (proposal: Proposal) => proposal === source || this.#sources.get(proposal) === source;
+    /** Closes the proposal and its bases. Their continuations stand on their own from here (see #record). */
+    const close = (status: Extract<ClosedProposalStatus, { version: number }>, deck: Deck) => {
+      this.#record(id, status, deck);
+      for (const base of bases) this.#record(base, { status: "accepted", version: status.version }, deck);
+    };
+    const tell = (status: Extract<ClosedProposalStatus, { version: number }>) => {
+      this.#options.onProposalClosed?.(id, status);
+      for (const base of bases) this.#options.onProposalClosed?.(base, { status: "accepted", version: status.version });
+    };
     return {
       reconcile: (proposal) => {
         if (ended || !belongs(proposal) || !proposal.preview || !sameJson(editor.deck, proposal.preview)) return;
+        if (!this.#entries.has(id)) return;
         const status = acceptance.outcome(editor.version);
-        if (this.#record(id, status, editor.deck)) {
-          this.#options.onProposalClosed?.(id, status);
-          // The host wrote the document before this, so which proposals still applied beforehand cannot be told here.
-          this.#applied(id, bases, status.version);
-        }
+        close(status, editor.deck);
+        tell(status);
       },
       commit: (proposal) => {
         if (ended) throw new OperationError("accept-ended", `The accept of proposal ${id} has ended.`);
-        if (!this.#pending.has(id)) return refusedBy(this.error(id));
+        if (!this.#entries.has(id)) return refusedBy(this.error(id));
         if (!belongs(proposal)) return refused("proposal-mismatch", "The prepared proposal does not belong to this acceptance.");
         if (editor.version !== source.version) return refused("stale-proposal", "The document changed during acceptance.");
-        // Which other proposals apply now tells which ones this decision ends (see #applied).
-        const applying = this.pending()
-          .filter((other) => other.id !== id && this.status(other.id).status === "pending")
-          .map((other) => other.id);
+        // A proposal that already did not apply keeps its own cause rather than taking this accept's.
+        this.#sync();
+        const before = editor.deck;
         let status: ReturnType<Acceptance["outcome"]> | undefined;
-        // Record the proposal before the Editor's listeners hear of the change: they see it accepted, at the version of
-        // this commit, even when one of them changes the document again.
         const result = editor.acceptWithCommit(proposal, ({ version, deck }) => {
           status = acceptance.outcome(version);
-          this.#record(id, status, deck);
-          // Noted before the listeners hear of the change, so that a view which redraws on it already reads why the
-          // other proposals stopped applying, instead of blaming the user's own editing. Which of them stopped is
-          // worked out when it is asked for: an editor hook cannot ask the editor to rebase them here.
-          this.#lastAccept = { id, version, applying: new Set(applying) };
+          // Everything this decision closes and frees is recorded before the Editor's listeners hear of the change, and
+          // they see it at the version of this commit, even when one of them changes the document again.
+          close(status, deck);
+          this.#accepts.push({ id, version, partial: status.status === "partially-accepted", before, after: deck });
+          if (this.#accepts.length > this.#limit) this.#accepts.shift();
         });
         if (!result.ok) return { ok: false, errors: result.errors };
-        if (status) {
-          this.#options.onProposalClosed?.(id, status);
-          this.#applied(id, bases, status.version);
-          this.#endedBy(id, applying);
-        }
+        if (status) tell(status);
         return { ok: true };
       },
       release: () => {
         if (ended) return;
         ended = true;
-        this.#accepting.delete(id);
+        for (const member of [id, ...bases]) if (this.#accepting.get(member) === id) this.#accepting.delete(member);
       },
     };
   }
 
   /** What one accept applies and records: one variant, whole or by units, with the user's comment. */
   #acceptance(id: string, selection: AcceptSelection): Acceptance | DeckToolError {
-    const pending = this.#pending.get(id);
-    if (!pending) return this.error(id);
-    const index = selection.variant ?? 0;
+    const entry = this.#entries.get(id);
+    if (!entry) return this.error(id);
+    const { pending } = entry;
+    const index = selection.variant ?? this.#shown(entry);
     const chosen = pending.variants[index];
     if (!chosen) return this.#unknownVariant(id, pending, index);
-    const whole = this.#rebase(chosen.proposal);
+    // Only a proposal that applies can be accepted: one that needs rebuilding would apply what the user did not see.
+    if (this.status(id).status !== "pending") return this.error(id);
+    const whole = this.#variant(entry, index);
+    if (!applies(whole) || !whole.operations)
+      return fail(
+        "invalid-selection",
+        `Alternative "${chosen.label}" of proposal ${id} no longer applies to the current document. Choose another alternative.`,
+        { proposal: { id, variant: index } },
+      );
     const decided = {
       ...(pending.variants.length > 1 ? { variant: chosen.label } : {}),
       ...(selection.comment !== undefined ? { comment: selection.comment } : {}),
@@ -577,10 +683,8 @@ export class ProposalStore {
       proposal,
       outcome: (version) => ({ status: "accepted", version, ...decided }),
     });
-    // A whole proposal passes on even when it no longer applies, so that the caller reports the reason as it always has.
     if (!selection.units) return accepted(whole);
-    if (!applies(whole) || !whole.operations) return this.error(id);
-    if (pending.after !== undefined && this.#pending.has(pending.after))
+    if (pending.after !== undefined && this.#entries.has(pending.after))
       return fail("invalid-selection", `Proposal ${id} builds on proposal ${pending.after}. Accept or decline it as a whole.`, {
         proposal: { id, after: pending.after },
       });
@@ -600,24 +704,33 @@ export class ProposalStore {
     };
   }
 
-  /** The part of a proposal that the chosen units make, kept so that preparing and committing share one proposal. */
+  /**
+   * The part of a proposal that the chosen units make, kept so that preparing and committing share one proposal. What
+   * it inserts or moves keeps the place the whole proposal showed.
+   */
   #partial(id: string, variant: number, keys: string[], units: ProposalUnit[], whole: Proposal): Proposal | DeckToolError {
     const key = `${id}\n${variant}\n${keys.join("+")}`;
     const cached = this.#partials.get(key);
     if (cached?.version === this.#editor.version) return cached.proposal;
-    const operations = selectUnitOperations(units, keys, whole.operations!);
+    const refusal = (details: Record<string, unknown>) =>
+      fail(
+        "invalid-selection",
+        `The chosen parts of proposal ${id} do not apply on their own as the proposal shows them. Accept the whole proposal, or choose other parts.`,
+        details,
+      );
+    const selected = selectUnitOperations(this.#editor.deck, whole.operations!.slice(0, whole.inputCount), units, keys);
+    if (!selected.ok) return refusal({ reason: selected.message });
     const proposal = this.#editor.propose({
       baseVersion: whole.version,
-      operations,
+      operations: selected.operations,
       origin: "llm",
       label: whole.input.label ?? "AI proposal",
     });
     if (!applies(proposal))
-      return fail(
-        "invalid-selection",
-        `The chosen parts of proposal ${id} do not apply on their own. Accept the whole proposal, or choose other parts.`,
-        { diagnostics: proposal.errors, conflicts: proposal.conflicts.map(({ code, message, target }) => ({ code, message, target })) },
-      );
+      return refusal({
+        diagnostics: proposal.errors,
+        conflicts: proposal.conflicts.map(({ code, message, target }) => ({ code, message, target })),
+      });
     this.#partials.set(key, { version: this.#editor.version, proposal });
     for (const stale of this.#partials.keys()) if (this.#partials.size > this.#limit) this.#partials.delete(stale);
     return proposal;
@@ -626,12 +739,18 @@ export class ProposalStore {
   /** The chain of pending proposals that an accept of this one applies with it, nearest first. */
   #bases(id: string): string[] {
     const bases: string[] = [];
-    let current = this.#pending.get(id)?.after;
-    while (current !== undefined && this.#pending.has(current) && !bases.includes(current)) {
+    let current = this.#entries.get(id)?.pending.after;
+    while (current !== undefined && this.#entries.has(current) && !bases.includes(current)) {
       bases.push(current);
-      current = this.#pending.get(current)?.after;
+      current = this.#entries.get(current)?.pending.after;
     }
     return bases;
+  }
+
+  /** The pending proposal that continues this one. */
+  #continuationOf(id: string): string | undefined {
+    for (const entry of this.#entries.values()) if (entry.pending.after === id) return entry.pending.id;
+    return undefined;
   }
 
   /** This proposal, the ones it builds on, and the ones that build on it. They review as one decision, not as overlaps. */
@@ -640,7 +759,7 @@ export class ProposalStore {
     // A continuation of a member of the chain belongs to it too, however long the chain is.
     for (let added = true; added; ) {
       added = false;
-      for (const pending of this.#pending.values())
+      for (const { pending } of this.#entries.values())
         if (pending.after !== undefined && chain.has(pending.after) && !chain.has(pending.id)) {
           chain.add(pending.id);
           added = true;
@@ -649,17 +768,129 @@ export class ProposalStore {
     return chain;
   }
 
-  /** Whether the proposal a continuation builds on is no longer the one under review. */
-  #staleBase(base: string): boolean {
-    if (this.#closed.get(base)?.status.status === "replaced") return true;
-    return this.#pending.has(base) && this.status(base).status !== "pending";
+  /** The variant that a read shows and that an accept without a choice takes: the first one that applies. */
+  #shown(entry: Entry): number {
+    const index = entry.sources.findIndex((_, i) => applies(this.#variant(entry, i)));
+    return Math.max(index, 0);
+  }
+
+  /** Why a continuation cannot be reviewed because of the proposal it continues, if it cannot. */
+  #staleBase(entry: Entry): RebuildCause | undefined {
+    const base = entry.pending.after;
+    if (base === undefined) return undefined;
+    if (entry.base === "revised") return { base, change: "revised" };
+    // Once the user accepted the base, in whole or in part, the continuation stands on its own.
+    if (entry.base !== undefined) return undefined;
+    const pendingBase = this.#entries.get(base);
+    return pendingBase && !this.#applies(pendingBase) ? { base, change: "needs-rebuild" } : undefined;
+  }
+
+  /** Whether some variant of a pending proposal applies on the current version. */
+  #applies(entry: Entry): boolean {
+    return !this.#staleBase(entry) && entry.sources.some((_, i) => applies(this.#variant(entry, i)));
+  }
+
+  /** A variant on the current version. A view reads it often, and rebasing checks the whole document. */
+  #variant(entry: Entry, index: number): Proposal {
+    const source = entry.sources[index]!;
+    const cached = this.#current.get(source);
+    if (cached?.version === this.#editor.version) return cached;
+    const next = "input" in source ? this.#editor.propose(source.input) : this.#compose(entry, source.parts);
+    this.#current.set(source, next);
+    return next;
+  }
+
+  /**
+   * A continuation's variant on the current version. Its own operations were written on `start`, the preview of the
+   * proposal it continued when they were made. They are rebased from there onto that proposal's current preview while
+   * it is pending, and onto the document once the user accepted it, so that what happened since, such as an edit of the
+   * user's or a part of the base the user declined, conflicts or moves them as it would for any proposal.
+   */
+  #compose(entry: Entry, parts: ContinuationParts): Proposal {
+    const label = entry.pending.label;
+    const pendingBase = entry.base === undefined ? this.#entries.get(entry.pending.after!) : undefined;
+    if (entry.base === "revised" || (entry.base === undefined && !pendingBase)) return this.#unusable(label, parts.own, [], []);
+    const onto = pendingBase ? this.#variant(pendingBase, 0) : undefined;
+    if (onto && (!applies(onto) || !onto.operations)) return this.#unusable(label, parts.own, [], []);
+    const deck = onto?.preview ?? this.#editor.deck;
+    const rebased = rebaseFrom(parts.start, parts.own, deck);
+    if (!rebased.ok) return this.#unusable(label, parts.own, rebased.conflicts, rebased.errors);
+    const proposal = this.#editor.propose({
+      baseVersion: this.#editor.version,
+      operations: [...(onto ? onto.operations!.slice(0, onto.inputCount) : []), ...rebased.operations],
+      origin: "llm",
+      label,
+    });
+    if (applies(proposal)) this.#parts.set(proposal, { start: deck, own: rebased.operations });
+    return proposal;
+  }
+
+  /**
+   * A continuation that does not apply, with what stops it. Its input names a version the document never had, so that
+   * accepting it through the Editor directly changes nothing.
+   */
+  #unusable(label: string, own: readonly Operation[], conflicts: Conflict[], errors: Diagnostic[]): Proposal {
+    const version = this.#editor.version;
+    return Object.freeze({
+      input: { baseVersion: -1, operations: [...own], origin: "llm", label },
+      version,
+      operations: null,
+      inputCount: 0,
+      preview: null,
+      changes: emptyChanges(),
+      conflicts,
+      errors,
+    });
+  }
+
+  /**
+   * Goes through the pending proposals on the current version: one that applies has no cause, and one that stopped
+   * applying on this version takes the cause of this version's change. A proposal that had already stopped keeps the
+   * cause it stopped for.
+   */
+  #sync(): void {
+    const version = this.#editor.version;
+    const since = this.#synced;
+    if (since === version) return;
+    this.#synced = version;
+    for (const entry of this.#entries.values()) {
+      const id = entry.pending.id;
+      if (this.#applies(entry)) this.#causes.delete(id);
+      else if (!this.#causes.has(id) && !this.#staleBase(entry)) this.#causes.set(id, this.#cause(entry, since));
+    }
+  }
+
+  /**
+   * Why a proposal stopped applying since version `since`: the accept that made the current version, or an accept on
+   * the way to it that changed what stops the proposal, or one that the current document redoes; otherwise the user's
+   * own editing. Versions go by unread when a listener edits as it hears of an accept. An undo and a redo restore
+   * documents exactly, so a document that one of the latest accepts left is that accept redone.
+   */
+  #cause(entry: Entry, since: number): RebuildCause {
+    const { pending } = entry;
+    const version = this.#editor.version;
+    const over = (accept: AcceptRecord) => pending.after === accept.id || this.#stoppedOver(entry, accept);
+    const record =
+      this.#accepts.findLast((accept) => accept.version === version) ??
+      this.#accepts.findLast((accept) => accept.version > since && accept.version <= version && over(accept)) ??
+      this.#accepts.findLast((accept) => sameJson(accept.after, this.#editor.deck) && over(accept));
+    if (!record) return { humanEdit: true };
+    if (pending.after === record.id && record.partial) return { base: record.id, change: "partially-accepted" };
+    return { acceptedProposal: record.id };
+  }
+
+  /** Whether what keeps a proposal from applying is content that an accept changed. */
+  #stoppedOver(entry: Entry, accept: AcceptRecord): boolean {
+    accept.targets ??= changedTargets(accept.before, accept.after);
+    const targets = accept.targets;
+    return entry.sources.some((_, i) => this.#variant(entry, i).conflicts.some(({ target }) => target !== null && targets.has(target)));
   }
 
   /** The targets a pending proposal changes in the current document, over all of its variants. */
-  #changed(pending: PendingProposal): Set<string> {
+  #changed(entry: Entry): Set<string> {
     const targets = new Set<string>();
-    for (const variant of pending.variants) {
-      const current = this.#rebase(variant.proposal);
+    for (const [i] of entry.sources.entries()) {
+      const current = this.#variant(entry, i);
       if (!current.preview) continue;
       const cached = this.#targets.get(current);
       const own = cached ?? changedTargets(this.#editor.deck, current.preview);
@@ -669,111 +900,89 @@ export class ProposalStore {
     return targets;
   }
 
-  /**
-   * After a commit: the proposals it applied with it close too, and the ones that build on them start again from the
-   * version of the accept.
-   */
-  #applied(id: string, bases: string[], version: number): void {
-    for (const base of bases) {
-      const status = { status: "accepted", version } as const;
-      if (this.#record(base, status, this.#editor.deck)) this.#options.onProposalClosed?.(base, status);
-    }
-    for (const applied of [id, ...bases]) this.#rebuildContinuations(applied, version);
-  }
-
-  /** Marks the pending proposals that applied until `id` was accepted and no longer do, so that they say why. */
-  #endedBy(id: string, applying: readonly string[]): void {
-    for (const other of applying)
-      if (this.#pending.has(other) && this.status(other).status === "needs-rebuild") this.#causes.set(other, { acceptedProposal: id });
-  }
-
-  /** The accept that ended `id`, while the document is still the one that accept made and no cause is recorded yet. */
-  #endedByLastAccept(id: string): RebuildCause | undefined {
-    const last = this.#lastAccept;
-    return last?.version === this.#editor.version && last.applying.has(id) ? { acceptedProposal: last.id } : undefined;
-  }
-
-  /** A continuation of a proposal that was applied stands on its own, from the version of the accept. */
-  #rebuildContinuations(base: string, version: number): void {
-    for (const pending of [...this.#pending.values()]) {
-      const own = this.#own.get(pending.id);
-      if (pending.after !== base || !own) continue;
-      const variants = pending.variants.map((variant, i) => ({
-        label: variant.label,
-        proposal: this.#editor.propose({ baseVersion: version, operations: own[i] ?? [], origin: "llm", label: pending.label }),
-      }));
-      this.#pending.set(pending.id, Object.freeze({ ...pending, variants, proposal: variants[0]!.proposal }));
-      if (this.status(pending.id).status === "needs-rebuild") this.#causes.set(pending.id, { acceptedProposal: base });
-    }
-  }
-
-  /** A variant on the current version. A view reads it often, and rebasing checks the whole document. */
-  #rebase(proposal: Proposal): Proposal {
-    if (proposal.version === this.#editor.version) return proposal;
-    const cached = this.#rebased.get(proposal);
-    if (cached?.version === this.#editor.version) return cached;
-    const next = this.#editor.propose(proposal.input);
-    this.#rebased.set(proposal, next);
-    return next;
-  }
-
   #remember(version: number, deck: Deck): void {
     this.#snapshots.set(version, deck);
     for (const key of this.#snapshots.keys()) if (this.#snapshots.size > this.#limit) this.#snapshots.delete(key);
   }
 
-  /** Moves a pending proposal to the closed ones. An accepted one keeps the document of its commit. */
+  /**
+   * Moves a pending proposal to the closed ones. An accepted one keeps the document of its commit. The proposals that
+   * continue it stand on their own once it is accepted, and need rebuilding once a revision replaced it.
+   */
   #record(id: string, status: ClosedProposalStatus, accepted?: Deck): boolean {
-    const pending = this.#pending.get(id);
-    if (!pending) return false;
-    this.#pending.delete(id);
-    this.#own.delete(id);
+    const entry = this.#entries.get(id);
+    if (!entry) return false;
+    this.#entries.delete(id);
     this.#causes.delete(id);
-    this.#closed.set(id, { label: pending.label, at: this.#options.now?.() ?? Date.now(), status });
+    this.#closed.set(id, { label: entry.pending.label, at: this.#options.now?.() ?? Date.now(), status });
     for (const key of this.#closed.keys()) if (this.#closed.size > CLOSED_LIMIT) this.#closed.delete(key);
     if ((status.status === "accepted" || status.status === "partially-accepted") && accepted) {
       this.#acceptedDecks.set(id, accepted);
       for (const key of this.#acceptedDecks.keys()) if (this.#acceptedDecks.size > this.#limit) this.#acceptedDecks.delete(key);
       this.#remember(status.version, accepted);
     }
+    const fate =
+      status.status === "accepted" || status.status === "partially-accepted"
+        ? status.status
+        : status.status === "replaced"
+          ? "revised"
+          : undefined;
+    if (fate) for (const other of this.#entries.values()) if (other.pending.after === id) other.base = fate;
     return true;
   }
 
   #close(id: string, status: Exclude<ClosedProposalStatus, { status: "accepted" | "partially-accepted" }>): void {
     if (!this.#record(id, status)) return;
     this.#options.onProposalClosed?.(id, status);
-    // A proposal the user did not keep takes the proposals that build on it with it.
     if (status.status === "replaced") return;
-    for (const other of [...this.#pending.values()]) if (other.after === id) this.#close(other.id, { status: "base-rejected", base: id });
+    // A proposal that is not kept takes the proposals that build on it with it, saying who closed it.
+    const withdrawn = status.status === "withdrawn" || status.status === "base-withdrawn";
+    for (const other of [...this.#entries.values()])
+      if (other.pending.after === id) this.#close(other.pending.id, { status: withdrawn ? "base-withdrawn" : "base-rejected", base: id });
   }
 
+  /** Why a proposal cannot be closed or revised now: an accept that applies it is in progress. */
   #busy(id: string): DeckToolError {
-    return fail("proposal-busy", `The user is applying proposal ${id}. Check its status with read_deck before revising it.`);
+    const accepting = this.#accepting.get(id);
+    const by = accepting === undefined || accepting === id ? "" : `, together with proposal ${accepting}, which builds on it`;
+    return fail("proposal-busy", `The user is applying proposal ${id}${by}. Check its status with read_deck before changing it.`, {
+      proposal: { id, ...(by ? { accepting } : {}) },
+    });
   }
 
   #unknownVariant(id: string, pending: PendingProposal, variant: number): DeckToolError {
-    return fail("invalid-input", `Proposal ${id} has ${pending.variants.length} alternatives, so there is no alternative ${variant}.`);
+    const count = pending.variants.length;
+    return fail(
+      "invalid-input",
+      `Proposal ${id} has ${count} ${count === 1 ? "variant" : "alternatives"}, so there is no alternative ${variant}.`,
+    );
   }
 
   #assertNotAccepting(id: string): void {
-    if (this.#accepting.has(id)) throw fail("proposal-busy", `Proposal ${id} is being applied. Decide again after it finishes.`);
+    if (!this.#accepting.has(id)) return;
+    const accepting = this.#accepting.get(id);
+    const by = accepting === id ? "" : ` with proposal ${accepting}, which builds on it`;
+    throw fail("proposal-busy", `Proposal ${id} is being applied${by}. Decide again after it finishes.`);
+  }
+
+  /** Why the proposal no longer applies and what the agent can do, by the cause, so that it acts on the right one. */
+  #rebuildMessage(id: string, cause: RebuildCause): string {
+    const head = `Proposal ${id} needs rebuilding:`;
+    if ("acceptedProposal" in cause)
+      return `${head} the user accepted proposal ${cause.acceptedProposal}, which changed the same content. The user chose that one, so do not redo this one: withdraw it, or ask the user whether they still want it.`;
+    if ("humanEdit" in cause)
+      return `${head} the user edited the same content. Keep the user's edit: read the deck with read_deck, withdraw this proposal, and create a new one on the current version if the request still needs it.`;
+    if (cause.change === "revised")
+      return `${head} proposal ${cause.base}, which it continues, was revised as ${this.latest(cause.base)}. Withdraw it, and build again on ${this.latest(cause.base)} with after if the request still needs it.`;
+    if (cause.change === "partially-accepted")
+      return `${head} the user accepted only part of proposal ${cause.base}, which it continues, and it does not apply without the rest. Read the deck with read_deck, withdraw it, and propose what still fits on the current version. Do not propose the declined parts again.`;
+    return `${head} proposal ${cause.base}, which it continues, no longer applies. Wait for the user's decision on ${cause.base}, or withdraw both and create a new proposal on the current version.`;
   }
 }
 
-/** Whether a rebased proposal can be applied to the document it was rebased on. */
+/** Whether a proposal on the current version can be applied to the document it was made on. */
 function applies(proposal: Proposal): boolean {
   return !!proposal.preview && !proposal.errors.length && !proposal.conflicts.length;
-}
-
-/** Why the proposal no longer applies and what the agent can do, so that it can tell a decision from a human edit. */
-function rebuildMessage(id: string, cause: RebuildCause): string {
-  const why =
-    "acceptedProposal" in cause
-      ? `the user accepted proposal ${cause.acceptedProposal}, which changed the same content`
-      : "base" in cause
-        ? `proposal ${cause.base}, which it continues, is no longer the one under review`
-        : "the user edited the same content";
-  return `Proposal ${id} needs rebuilding: ${why}. Wait for the user's decision, or withdraw it and create a new proposal on the current version.`;
 }
 
 /** An accept that fails before the Editor changes, for the reason of a tool error. */

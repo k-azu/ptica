@@ -376,7 +376,9 @@ it("高水準の表・書式編集も同じ箇所の並行変更を上書きし�
     ],
   });
   const userEdit = editor.deck;
-  expect(tools.accept(r.value.proposalId)).toMatchObject({ ok: false, errors: [{ code: "concurrent-edit" }] });
+  // The proposal no longer applies, so the accept is refused with its state, and the status names the conflict.
+  expect(tools.accept(r.value.proposalId)).toMatchObject({ ok: false, errors: [{ code: "proposal-needs-rebuild" }] });
+  expect(tools.proposalStatus(r.value.proposalId)).toMatchObject({ conflicts: [{ code: "concurrent-edit", target: "element:t" }] });
   expect(editor.deck).toBe(userEdit);
   const conflict = call("propose_edits", {
     baseVersion,

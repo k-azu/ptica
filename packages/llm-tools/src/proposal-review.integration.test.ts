@@ -241,40 +241,6 @@ it("keeps a continuation pending on the version of the accept when the user acce
   expect(notes(editor)).toEqual(["base", "next", ""]);
 });
 
-it("asks for a rebuild, naming the base, when the user accepts only part of the base", () => {
-  const { editor, tools } = setup();
-  const base = proposeNotes(editor, tools, "A slide and a note", [
-    { type: "insertSlide", index: 3, slide: createSlide("n1") },
-    note("s1", "base"),
-  ]);
-  const next = proposeNotes(editor, tools, "Notes on the new slide", [note("n1", "on the new slide")], { after: base });
-  expect(tools.accept(base, { units: ["slide:s1"] })).toEqual({ ok: true });
-  expect(tools.proposalStatus(next)).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: base } });
-  expect(tools.proposalError(next).body.error).toContain(`the user accepted proposal ${base}`);
-});
-
-it("closes a continuation with the base the user discarded or the agent withdrew", () => {
-  for (const close of ["reject", "withdraw"] as const) {
-    const { tools, closed, base, next } = continued();
-    if (close === "reject") tools.reject(base, { comment: "Not this way." });
-    else expect(toolValue(tools.execute("withdraw_proposal", { proposalId: base, reason: "Out of date." })).status).toBe("withdrawn");
-    expect(tools.proposalStatus(next)).toEqual({ status: "base-rejected", base });
-    expect(closed.map((event) => `${event.id}:${event.status.status}`)).toEqual([
-      `${base}:${close === "reject" ? "rejected" : "withdrawn"}`,
-      `${next}:base-rejected`,
-    ]);
-    expect(tools.proposalError(next).body.code).toBe("proposal-base-rejected");
-  }
-});
-
-it("asks a continuation to be rebuilt when a revision replaces its base", () => {
-  const { editor, tools, base, next } = continued();
-  const revised = proposeNotes(editor, tools, "Revised base", [note("s3", "also")], { proposalId: base });
-  expect(tools.proposalStatus(next)).toEqual({ status: "needs-rebuild", version: editor.version, cause: { base }, conflicts: [] });
-  expect(tools.proposalError(next).body.error).toContain(`proposal ${base}, which it continues`);
-  expect(tools.proposalStatus(revised).status).toBe("pending");
-});
-
 it("reports the pending proposals that change the same content, and tells a decision from the user's own editing", () => {
   const { editor, tools } = setup();
   const first = proposeNotes(editor, tools, "First", [note("s1", "one")]);
@@ -374,4 +340,155 @@ it("needs edits or alternatives, and keeps the two ways of revising apart", () =
     }),
   );
   expect(both.error).toContain("without after");
+});
+
+const order = (editor: Editor) => editor.deck.slides.map((slide) => slide.id);
+
+it("puts the new slide that the user accepted alone where the review showed it", () => {
+  const { editor, tools } = setup();
+  const id = proposeNotes(editor, tools, "Two slides", [
+    { type: "insertSlide", index: 1, slide: createSlide("n1") },
+    { type: "insertSlide", index: 2, slide: createSlide("n2") },
+  ]);
+  expect(tools.proposal(id).preview!.slides.map((slide) => slide.id)).toEqual(["s1", "n1", "n2", "s2", "s3"]);
+  expect(tools.accept(id, { units: ["slide:n2"] })).toEqual({ ok: true });
+  expect(order(editor)).toEqual(["s1", "n2", "s2", "s3"]);
+});
+
+it("moves a slide where the review showed it when the user declines the new slide beside it", () => {
+  const { editor, tools } = setup();
+  const id = proposeNotes(editor, tools, "Add and reorder", [
+    { type: "insertSlide", index: 0, slide: createSlide("n1") },
+    { type: "moveSlide", slideId: "s3", index: 1 },
+  ]);
+  expect(tools.proposal(id).preview!.slides.map((slide) => slide.id)).toEqual(["n1", "s3", "s1", "s2"]);
+  const moved = tools.proposalUnits(id).find((unit) => unit.members.includes("order"))!;
+  expect(tools.accept(id, { units: [moved.key] })).toEqual({ ok: true });
+  expect(order(editor)).toEqual(["s3", "s1", "s2"]);
+});
+
+it("leaves what the editor derives, such as sections and page numbers, out of the parts the user chooses", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
+  deck.sections = [
+    { id: "a", name: "A", slideIds: ["s1", "s2"] },
+    { id: "b", name: "B", slideIds: ["s3"] },
+  ];
+  const editor = new Editor(deck);
+  const tools = createDeckTools(editor);
+  const id = proposeNotes(editor, tools, "New slide", [{ type: "insertSlide", index: 1, slide: createSlide("n1") }, note("n1", "x")]);
+  // The new slide changes its section, which the editor derives again from the slide whenever it is accepted.
+  expect(tools.proposalUnits(id).map((unit) => unit.key)).toEqual(["slide:n1"]);
+  expect(tools.accept(id, { units: ["slide:n1"] })).toEqual({ ok: true });
+  expect(tools.proposalStatus(id)).toEqual({ status: "accepted", version: editor.version });
+  expect(editor.deck.sections?.map((section) => section.slideIds)).toEqual([["s1", "n1", "s2"], ["s3"]]);
+  // Numbering the slides once more after a new one is derived too, so it makes no part of its own.
+  const numbered = toolValue<{ proposalId: string }>(
+    tools.execute("propose_edits", {
+      baseVersion: editor.version,
+      label: "Numbers",
+      edits: [{ type: "setPageNumbering", enabled: true }],
+    }),
+  ).proposalId;
+  // Turning the numbers on puts a number on every slide, which shows only with the setting: one part.
+  expect(tools.proposalUnits(numbered).map((unit) => unit.key)).toEqual(["slide:s1+slide:n1+slide:s2+slide:s3+deck"]);
+  expect(tools.accept(numbered)).toEqual({ ok: true });
+  // A slide added before the others renumbers them, which the editor derives from the new slide.
+  const added = proposeNotes(editor, tools, "Another slide", [{ type: "insertSlide", index: 0, slide: createSlide("n2") }]);
+  expect(tools.proposal(added).operations!.length).toBeGreaterThan(1);
+  expect(tools.proposalUnits(added).map((unit) => unit.key)).toEqual(["slide:n2"]);
+});
+
+it("reads, revises and accepts a proposal whose first alternative no longer applies", () => {
+  const { editor, tools } = setup();
+  const created = propose(editor, tools, "Two places", {
+    variants: [
+      { label: "First slide", edits: [note("s1", "a")] },
+      { label: "Second slide", edits: [note("s2", "b")] },
+    ],
+  }).proposalId;
+  editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "mine" } }] });
+  expect(tools.proposalStatus(created)).toEqual({ status: "pending", version: editor.version });
+  // A read shows the alternative that still applies, and names it.
+  const read = toolValue<{ proposalId: string; variant?: string }>(tools.execute("read_deck", { proposalId: created, slideId: "s2" }));
+  expect(read).toMatchObject({ proposalId: created, status: "pending", variant: "Second slide" });
+  expect(tools.proposal(created).preview!.slides.map((slide) => slide.notes ?? "")).toEqual(["mine", "b", ""]);
+  // The alternative that no longer applies cannot be accepted; the other one could.
+  expect(tools.accept(created, { variant: 0 })).toMatchObject({ ok: false, errors: [{ code: "invalid-selection" }] });
+  // A revision extends the alternatives that apply and leaves out the other.
+  const revised = toolValue<{ proposalId: string; droppedVariants?: string[] }>(
+    tools.execute("propose_edits", { baseVersion: editor.version, label: "More", proposalId: created, edits: [note("s3", "c")] }),
+  );
+  expect(revised.droppedVariants).toEqual(["First slide"]);
+  expect(tools.pending()[0]!.variants.map((variant) => variant.label)).toEqual(["Second slide"]);
+  expect(tools.accept(revised.proposalId)).toEqual({ ok: true });
+  expect(notes(editor)).toEqual(["mine", "b", "c"]);
+});
+
+it("says how many alternatives a revision extends when one no longer applies", () => {
+  const { editor, tools } = setup();
+  const created = propose(editor, tools, "Two places", {
+    variants: [
+      { label: "First slide", edits: [note("s1", "a")] },
+      { label: "Second slide", edits: [note("s2", "b")] },
+    ],
+  }).proposalId;
+  editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "mine" } }] });
+  const refused = toolError(
+    tools.execute("propose_edits", {
+      baseVersion: editor.version,
+      label: "More",
+      proposalId: created,
+      variants: [
+        { label: "First slide", edits: [note("s3", "x")] },
+        { label: "Second slide", edits: [note("s3", "y")] },
+      ],
+    }),
+  );
+  expect(refused.error).toBe(
+    `Proposal ${created} has 1 alternative to extend. "First slide" no longer applies and is left out. Send 1 in variants, one for each of them in order.`,
+  );
+  expect(() => tools.proposal(proposeNotes(editor, tools, "One", [note("s3", "z")]), 1)).toThrow(
+    "has 1 variant, so there is no alternative 1",
+  );
+});
+
+it("keeps an accept as the cause of a rebuild when a listener edits the document before anyone reads a status", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"));
+  const editor = new Editor(deck);
+  // A host that listens before the tools exist edits the document as soon as it hears of the accept.
+  let reaction: unknown;
+  editor.subscribe(({ origin }) => {
+    if (origin !== "llm" || reaction) return;
+    editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "mine" } }] });
+    reaction = tools.proposalStatus(second);
+  });
+  const tools = createDeckTools(editor);
+  const first = proposeNotes(editor, tools, "First", [note("s1", "one")]);
+  const second = proposeNotes(editor, tools, "Second", [note("s1", "another")]);
+  expect(tools.accept(first)).toEqual({ ok: true });
+  expect(reaction).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: first } });
+  expect(tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: first } });
+});
+
+it("drops the cause of a proposal that applied again, even when nobody read it then", () => {
+  const { editor, tools } = setup();
+  const first = proposeNotes(editor, tools, "First", [note("s1", "one")]);
+  const second = proposeNotes(editor, tools, "Second", [note("s1", "another")]);
+  expect(tools.accept(first)).toEqual({ ok: true });
+  expect(editor.undo()?.ok).toBe(true);
+  editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "mine" } }] });
+  expect(tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild", cause: { humanEdit: true } });
+});
+
+it("names the accept again when the user redoes it", () => {
+  const { editor, tools } = setup();
+  const first = proposeNotes(editor, tools, "First", [note("s1", "one"), note("s2", "two")]);
+  const second = proposeNotes(editor, tools, "Second", [note("s1", "another")]);
+  expect(tools.accept(first, { units: ["slide:s1"] })).toEqual({ ok: true });
+  expect(editor.undo()?.ok).toBe(true);
+  expect(tools.proposalStatus(second).status).toBe("pending");
+  expect(editor.redo()?.ok).toBe(true);
+  expect(tools.proposalStatus(second)).toMatchObject({ status: "needs-rebuild", cause: { acceptedProposal: first } });
 });
