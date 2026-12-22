@@ -243,7 +243,8 @@ export class ProposalList {
     }
     if (decision.result === "base-rejected") parts.push("土台の提案と一緒に差し戻しました");
     if (decision.result === "base-withdrawn") parts.push("AI が土台の提案と一緒に取り下げました");
-    if (decision.result === "withdrawn") parts.push(`AI: ${decision.said ?? "取り下げました"}`);
+    if (decision.result === "withdrawn")
+      parts.push(`${decision.neededRebuild ? "作り直しが必要になったあと、" : ""}AI: ${decision.said ?? "取り下げました"}`);
     if (decision.comment) parts.push(`コメント: ${decision.comment}`);
     return parts.join("。");
   }

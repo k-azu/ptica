@@ -74,6 +74,8 @@ export interface ProposalDecision {
   comment?: string;
   /** Why the agent took the proposal back, in its own words. */
   said?: string;
+  /** The agent took the proposal back once it no longer applied and needed a rebuild. */
+  neededRebuild?: true;
   /** The keys of the units applied, and of those left out, when the user applied part of the proposal. */
   accepted?: readonly string[];
   declined?: readonly string[];
@@ -261,6 +263,7 @@ export function proposalListInput(tools: DeckTools): ProposalListInput {
       ...("variant" in outcome && outcome.variant !== undefined ? { variant: outcome.variant } : {}),
       ...("comment" in outcome && outcome.comment !== undefined ? { comment: outcome.comment } : {}),
       ...(outcome.status === "withdrawn" && outcome.reason !== undefined ? { said: outcome.reason } : {}),
+      ...(outcome.status === "withdrawn" && outcome.neededRebuild ? { neededRebuild: true } : {}),
       ...(outcome.status === "partially-accepted" ? { accepted: outcome.acceptedUnits, declined: outcome.declinedUnits } : {}),
     });
   }

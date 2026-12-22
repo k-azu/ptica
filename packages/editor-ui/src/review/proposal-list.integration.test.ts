@@ -322,6 +322,19 @@ it("tells a continuation the agent withdrew with its base from one the person se
   ]);
 });
 
+it("tells a proposal the agent withdrew once it needed a rebuild from a plain withdrawal", () => {
+  const { proposals } = setup();
+  const stale = propose(proposals, {
+    label: "グラフの数値を更新する",
+    edits: [{ type: "setPlainText", elementId: "s2-text", text: "新しい数値" }],
+  });
+  ui.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "s2-text" }] });
+  proposals.tools.execute("withdraw_proposal", { proposalId: stale, reason: "あなたの編集を生かして作り直すため" });
+  show(proposals);
+  document.querySelector<HTMLButtonElement>(".pg-proposal-history-toggle")!.click();
+  expect(text(".pg-proposal-history-row .pg-proposal-muted")).toBe("作り直しが必要になったあと、AI: あなたの編集を生かして作り直すため");
+});
+
 it("shows each proposal once even when a host lists two continuations of one base", () => {
   const { proposals } = setup();
   const base = propose(proposals, { label: "土台", edits: [notes("s1", "一")] });

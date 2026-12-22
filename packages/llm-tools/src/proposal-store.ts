@@ -88,7 +88,8 @@ export type ProposalStatus =
   | { status: "base-rejected"; base: string }
   /** Closed with the proposal it continued, which the agent withdrew. The user did nothing. */
   | { status: "base-withdrawn"; base: string }
-  | { status: "withdrawn"; reason?: string }
+  /** `neededRebuild`: it no longer applied when the agent withdrew it, so the agent took it back to build it again. */
+  | { status: "withdrawn"; reason?: string; neededRebuild?: true }
   | { status: "replaced"; replacedBy: string }
   | { status: "unknown" };
 
@@ -575,7 +576,8 @@ export class ProposalStore {
   withdraw(id: string, reason?: string): DeckToolError | undefined {
     if (!this.#entries.has(id)) return this.error(id);
     if (this.#accepting.has(id)) return this.#busy(id);
-    this.#close(id, { status: "withdrawn", ...(reason !== undefined ? { reason } : {}) });
+    const stale = this.status(id).status === "needs-rebuild";
+    this.#close(id, { status: "withdrawn", ...(reason !== undefined ? { reason } : {}), ...(stale ? { neededRebuild: true } : {}) });
     return undefined;
   }
 

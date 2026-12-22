@@ -160,6 +160,24 @@ it("names the slides the person's own edit changed under a proposal that no long
   expect(proposalListInput(tools).rebuild).toEqual([{ id: mine, title: "Write the notes", cause: { kind: "humanEdit", slides: ["s2"] } }]);
 });
 
+it("remembers that a withdrawn proposal had stopped applying, for the history and for the agent", () => {
+  const { editor, tools } = setup();
+  const stale = propose(editor, tools, "Write the notes", { edits: [note("s2", "second")] });
+  const fresh = propose(editor, tools, "Elsewhere", { edits: [note("s3", "third")] });
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "mine" } }] });
+  tools.execute("withdraw_proposal", { proposalId: stale, reason: "I will build on your notes." });
+  tools.execute("withdraw_proposal", { proposalId: fresh });
+  expect(proposalListInput(tools).history.map(({ id, neededRebuild }) => ({ id, neededRebuild }))).toEqual([
+    { id: fresh, neededRebuild: undefined },
+    { id: stale, neededRebuild: true },
+  ]);
+  const read = toolValue<{ outcomes: { id: string; neededRebuild?: boolean }[] }>(tools.execute("read_deck", {}));
+  expect(read.outcomes.map(({ id, neededRebuild }) => ({ id, neededRebuild }))).toEqual([
+    { id: fresh, neededRebuild: undefined },
+    { id: stale, neededRebuild: true },
+  ]);
+});
+
 it("remembers what the user decided, newest first, with the parts applied and the words they sent", () => {
   const { editor, clock, tools } = setup();
   const partial = propose(editor, tools, "Write both notes", { edits: [note("s1", "first"), note("s2", "second")] });

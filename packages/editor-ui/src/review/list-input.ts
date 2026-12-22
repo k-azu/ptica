@@ -68,6 +68,8 @@ export interface ProposalDecision {
   comment?: string;
   /** Why the agent took the proposal back, in its own words. */
   said?: string;
+  /** The agent took the proposal back once it no longer applied and needed a rebuild. */
+  neededRebuild?: true;
   /** The keys of the units applied, and of those left out, when the user applied part of the proposal. */
   accepted?: readonly string[];
   declined?: readonly string[];
