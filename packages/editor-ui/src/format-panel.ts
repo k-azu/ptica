@@ -1358,8 +1358,13 @@ export class FormatPanel {
           if (!file) return;
           void (async () => {
             const image = await readImageFile(file, this._doc);
-            if (editor !== this.canvas.editor || editor.version !== version || this.canvas.previewId !== null || this.canvas.state.busy) {
+            if (editor !== this.canvas.editor || editor.version !== version) {
               this.canvas.setStatus("文書が変更されました。画像を選び直してください", true);
+              return;
+            }
+            // The person may have started composing text or reviewing a proposal while they chose the file (U3).
+            if (!this.canvas.canExecute("edit")) {
+              this.canvas.setStatus("編集中の変換や提案の確認を終えてください", true);
               return;
             }
             const id = `image-${crypto.randomUUID()}`;
@@ -1381,11 +1386,7 @@ export class FormatPanel {
               ),
             ];
             this.canvas.images.store[id] = image.bytes;
-            const result = editor.transact({ operations, label: "画像の箇条書き", origin: "user" });
-            if (!result.ok) {
-              delete this.canvas.images.store[id];
-              this.canvas.setStatus(result.errors.map((e) => e.message).join(" / "), true);
-            }
+            if (!this.canvas.execute(operations, "画像の箇条書き")) delete this.canvas.images.store[id];
           })().catch((error) => this.canvas.setStatus(error.message, true));
         };
         input.click();

@@ -8,6 +8,7 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
+  type TextBody,
 } from "@ptica/extension-office/model";
 import { createProposalSession, reviewInput } from "@ptica/llm-tools";
 import { afterEach, expect, it, vi } from "vitest";
@@ -139,6 +140,37 @@ it("keeps the slide list and the menus from changing the document while the user
   expect(menuButton("マスター編集").disabled).toBe(false);
   menuButton("スライドを追加").click();
   expect(ui.canvas.editor.deck.slides).toHaveLength(3);
+});
+
+it("keeps an image bullet whose file the person chose before a review opened from changing the document under it (U3)", async () => {
+  const { root, proposals } = setup();
+  ui.canvas.select(["s1-text"]);
+  let chooser: HTMLInputElement | undefined;
+  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) {
+    chooser = this;
+  });
+  vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(4);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(4);
+  [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
+  expect(chooser?.type).toBe("file");
+  open(proposals, propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] }));
+  const before = ui.canvas.editor.deck;
+  Object.defineProperty(chooser, "files", { value: [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png")] });
+  chooser!.onchange!(new Event("change"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(ui.canvas.editor.deck).toBe(before);
+  expect(root.querySelector(".pg-status[data-error]")?.textContent).toBe("編集中の変換や提案の確認を終えてください");
+  // Once the review closes, the same choice applies.
+  ui.closeReview();
+  ui.canvas.select(["s1-text"]);
+  [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
+  Object.defineProperty(chooser, "files", { value: [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png")] });
+  chooser!.onchange!(new Event("change"));
+  await vi.waitFor(() =>
+    expect((ui.canvas.editor.deck.slides[0]!.elements[0] as { text: TextBody }).text.paragraphs[0]!.bullet.kind).toBe("image"),
+  );
+  vi.restoreAllMocks();
 });
 
 it("gives the inspector back as it was before the review, closed or open, wide or narrow", () => {
