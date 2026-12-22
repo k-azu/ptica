@@ -58,7 +58,7 @@ const firstVersion = () => Math.floor(Math.random() * 1e9);
  * Opens a document in a session. Every write, of the person or of an agent, is one edit of VS Code's undo stack and
  * takes its images along, and the views hear of every change that they did not make.
  */
-export function createModel(document: SlideDocument): OpenDocument {
+export function createModel(document: SlideDocument, initialVersion = firstVersion()): OpenDocument {
   let model: OpenDocument;
   const session = new DocumentSession(
     documentSdk(),
@@ -70,7 +70,7 @@ export function createModel(document: SlideDocument): OpenDocument {
       keepImages(model, images);
       return true;
     },
-    { initialVersion: firstVersion(), reload: () => showVersion(model, document.data) },
+    { initialVersion, reload: () => showVersion(model, document.data) },
   );
   model = {
     document,

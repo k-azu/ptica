@@ -22,7 +22,6 @@ export class ExtensionHost {
 
   /** Opens a new document, which the view shows in place of the one before. */
   async open(deck: Parameters<ReturnType<typeof documentSdk>["storeDocument"]>[0]): Promise<void> {
-    const version = this.model?.session.editor.version ?? 0;
     const path = { path: "/deck.ptica", toString: () => "/deck.ptica" } as Uri;
     const bytes = encodeArchive({ deck: documentSdk().storeDocument(deck), images: {} });
     const document = await SlideDocument.open(path, {
@@ -31,15 +30,12 @@ export class ExtensionHost {
       write: async () => {},
       remove: async () => {},
     });
-    this.model = createModel(document);
+    // The view compares versions, so a new document goes on from the version of the one before.
+    this.model = createModel(document, this.model ? this.session.editor.version + 1 : 0);
     document.onEdit = (edit, merged) => {
       if (!merged) this.edits.splice(this.done++, Infinity, edit);
     };
     document.onRestore = (data) => showVersion(this.model, data);
-    // The view compares versions, so a new document goes on from the version of the one before.
-    for (let i = this.session.editor.version; i <= version; i++)
-      this.session.editor.transact({ operations: [{ type: "setSlideProps", slideId: deck.slides[0]!.id, props: { notes: `v${i}` } }] });
-    document.edit(this.session.editor.deck, {});
     this.edits = [];
     this.done = 0;
     this.model.transfers.set(this.panel, new ImageTransfer());
