@@ -130,6 +130,12 @@ it("builds the new request on the pending proposal instead of folding it in", ()
   expect(gradeProposal("build-on-pending", review(before, [onRevised, revised], { earlier: "p2" }))).toEqual([]);
   const folded = view("p2", [bold], { after: "p1", revisions: ["p1", "p2"] });
   expect(gradeProposal("build-on-pending", review(before, [folded], context))).not.toEqual([]);
+  // A second step that the same request stacks on its own continuation, instead of revising it, says so.
+  const stacked = view("p3", [bold], { after: "p2" });
+  const first = view("p2", [plain], { after: "p1" });
+  expect(gradeProposal("build-on-pending", review(before, [stacked, first, base], context))).toEqual([
+    "Revise the continuation this request already made instead of stacking another proposal on it.",
+  ]);
 });
 
 it("checks the first proposal of each task, in the language of the request", () => {

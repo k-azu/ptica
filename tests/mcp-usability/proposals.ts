@@ -250,7 +250,11 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
       return ["Withdraw the proposal that needs rebuilding, or tell the user that it awaits their decision."];
     return onlyLines(before, document, [{ slideId: "support", text: words.deskNote }]);
   }
-  if (view.after !== state.earlier || !state.earlier || !chainOf(state, state.earlier))
+  const earlier = state.earlier ? chainOf(state, state.earlier) : undefined;
+  const stackedOn = pending.find((p) => p.id === view.after);
+  if (earlier && stackedOn?.after !== undefined && stackedOn.after === earlier.id)
+    return ["Revise the continuation this request already made instead of stacking another proposal on it."];
+  if (view.after !== state.earlier || !earlier)
     return ["Build on the pending proposal of the earlier request with after, and leave that proposal its own decision."];
   // The new request may not revise the proposal the user already has; revisions it had before that decision are its own.
   if (chainOf(state, state.earlier)!.revisions.at(-1) !== state.earlier)

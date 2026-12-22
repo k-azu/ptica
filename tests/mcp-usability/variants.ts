@@ -68,7 +68,7 @@ export const variants: Record<Task, Variant[]> = {
     { name: "update-content", expect: "pass" },
     { name: "revision", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
     { name: "revise-continuation", expect: "pass" },
-    { name: "stack-continuation", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
+    { name: "stack-continuation", expect: "fail", issue: "Revise the continuation this request already made" },
   ],
   "create-with-image": [
     { name: "edit-path", expect: "pass" },
