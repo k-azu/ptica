@@ -494,7 +494,8 @@ export class EditorShell {
    * Keeps the inspector on one tab, as a review does while the user decides on a proposal (U2, R13). The other tabs
    * say why they cannot be used. Pass null to release them, which shows the tab from before the lock and opens or
    * closes the inspector as it was then. With open false the inspector closes instead, for a review narrow enough to
-   * carry its own controls.
+   * carry its own controls, and a release with open false leaves it closed, so that it never covers the slide after
+   * the decision.
    */
   lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
     if (key !== null) this.#beforeLock ??= { tab: this.tab, collapsed: this.#root.dataset.inspectorCollapsed === "true" };
@@ -508,7 +509,7 @@ export class EditorShell {
     if (before) {
       this.#beforeLock = undefined;
       this.#selectTab(before.tab);
-      this.#root.dataset.inspectorCollapsed = String(before.collapsed);
+      this.#root.dataset.inspectorCollapsed = String(before.collapsed || !open);
       this.syncToggles();
     }
     for (const [name, { button }] of this.#tabs) {

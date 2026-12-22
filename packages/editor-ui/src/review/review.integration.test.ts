@@ -163,6 +163,17 @@ it("gives the inspector back as it was before the review, closed or open, wide o
   ui.closeReview();
   expect(root.dataset.inspectorCollapsed).toBe("true");
   expect(tab("デザイン").getAttribute("aria-selected")).toBe("true");
+  // Open while wide, narrow by the time the review ends, as when the next review opens in a narrowed window: the panel
+  // would now cover the slide, so it stays closed.
+  size.mockReturnValue(rect as DOMRect);
+  toggle.click();
+  open(proposals, id);
+  expect(root.dataset.inspectorCollapsed).toBe("false");
+  size.mockReturnValue({ ...rect, width: 480, right: 480 } as DOMRect);
+  open(proposals, propose(proposals, { label: "二つ目", edits: [notes("s2", "二つ目")] }));
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  ui.closeReview();
+  expect(root.dataset.inspectorCollapsed).toBe("true");
 });
 
 it("applies only the units the user kept, with their comment", () => {
