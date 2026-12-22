@@ -56,12 +56,18 @@ function propertyNames(value: unknown, names = new Set<string>()): Set<string> {
 // Fields of results, such as the issues of inspect_slide, the errors and the state of a proposal, that SKILL.md tells
 // agents about. No input schema defines them.
 const RESULT_FIELDS = new Set([
+  "acceptedProposal",
+  "base",
   "cause",
+  "change",
   "code",
   "comment",
+  "conflicts",
   "custom",
   "declinedUnits",
+  "droppedVariants",
   "error",
+  "humanEdit",
   "nextBaseVersion",
   "outcomes",
   "replacedBy",
