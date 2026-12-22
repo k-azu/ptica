@@ -205,7 +205,7 @@ async function checkPasteStyle(frame: Frame, doc: ScenarioDocument): Promise<voi
     assert.equal(inlines.length, 1, mode);
     assert.ok(inlines[0]?.type === "text" && inlines[0].text === expectedText, mode);
     if (mode === "文字の貼り付け") {
-      // HTML経由の通常貼り付けではテーマフォントが実フォント名に解決される。
+      // A plain paste through HTML resolves theme fonts to the names of real fonts.
       assert.deepEqual(inlines[0].style.color, expectedStyle.color, mode);
       assert.equal(inlines[0].style.bold, expectedStyle.bold, mode);
       assert.equal(inlines[0].style.italic, expectedStyle.italic, mode);
@@ -408,7 +408,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await shownUnsaved();
   await frame.getByRole("button", { name: "文書名を変更" }).click();
   await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill(newName);
-  // フォーカス離脱で確定しても、VSCodeの改名後は通常の初期表示から開く。
+  // Even when the name is committed by leaving the field, the editor opens as usual after VS Code renames the file.
   await frame.getByLabel("発表者ノート本文").click();
   frame = await find(newName);
   assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit", "改名後は初期倍率に戻る");
@@ -773,7 +773,7 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), sectionsBefore);
     await tool("read_deck");
     console.log("VSCode実機: セクションの右クリック追加・ドラッグ・削除/解除・ネイティブUndoが合格");
-    // 以降の要素・同期検査は原本を持たない取り込み文書を対象にする。
+    // The element and sync checks from here on use an imported document that has no source file.
     const raw = createEmptyDeck();
     raw.slides.push(createSlide("slide-1"));
     doc.replace(raw);
@@ -847,7 +847,7 @@ export async function run(): Promise<void> {
     await frame.locator(".pg-master-manage > summary").click();
     await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
     await frame.getByRole("button", { name: "配色・フォント", exact: true }).click();
-    // 端末のフォントの取得は本体の画面に置かず、選択欄は対応フォントの一覧から選ぶ。
+    // The editor does not offer to read the fonts of the machine, and the menu picks from the supported fonts.
     await frame.locator('[aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
     assert.equal(await frame.getByRole("button", { name: "端末のフォント一覧を取得", exact: true }).count(), 0);
     await frame.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
@@ -978,7 +978,8 @@ export async function run(): Promise<void> {
     await frame.getByLabel("表示倍率", { exact: true }).selectOption("fit");
     await frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first().click();
     {
-      // VSCode は Alt 単独の押し離しでメニューへフォーカスを移すため、Alt での自由移動の後も Webview に残ることを確かめる。
+      // VS Code moves the focus to its menu when Alt is pressed and released alone, so this checks that the focus stays in
+      // the webview after a free move with Alt.
       const page = frame.page();
       const shape = frame.locator(`.pg-canvas .cx-element[data-element-id="${humanText.id}"]`);
       const box = (await shape.boundingBox())!;
@@ -999,7 +1000,7 @@ export async function run(): Promise<void> {
       );
       await vscode.commands.executeCommand("undo");
       assert.equal(doc.getText(), before);
-      // 後続の確認は元の位置で選択した状態から始める。
+      // The checks that follow start with the element selected at its original position.
       await frame.waitForFunction(
         ({ id, left }) => document.querySelector<HTMLElement>(`.pg-canvas .cx-element[data-element-id="${id}"]`)?.style.left === left,
         { id: humanText.id, left },
@@ -1184,7 +1185,7 @@ export async function run(): Promise<void> {
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
       "base64",
     );
-    // 画像の画素数と切り離して、ホスト通信に2MBを載せた場合の応答を測る。
+    // Apart from the pixel count of the image, this measures the reply when the host message carries 2 MB.
     const png = Buffer.concat([pngHeader, Buffer.alloc(2 * 1024 * 1024)]);
     const choosing = frame.page().waitForEvent("filechooser");
     await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
@@ -1233,7 +1234,7 @@ export async function run(): Promise<void> {
       await waitForSlide(id);
     }
     const slideTab = frame.page().getByRole("tab", { name: /presentation\.ptica\b/u });
-    // キャンバスにフォーカスが残っていない場合も、VS Codeのタブ選択だけで操作できる。
+    // With no focus left in the canvas, choosing the VS Code tab is enough to work in the editor.
     await frame.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await vscode.window.showTextDocument(other, { preview: false });
     await slideTab.click();
@@ -1264,7 +1265,7 @@ export async function run(): Promise<void> {
     await syncShape.click();
     console.log("VSCode実機: 未選択時は上下キーでページ送り、選択中は要素を移動");
 
-    // 先頭以外のページでUndo/Redoしても、未変更の画像とサムネイルを取り外さない。
+    // Undo and redo on a page other than the first keep the images and thumbnails that did not change.
     const watch = await frame.evaluateHandle(() => {
       const canvas = document.querySelector(".pg-canvas")!;
       const image = canvas.querySelector<HTMLImageElement>("img")!;
@@ -1464,7 +1465,7 @@ export async function run(): Promise<void> {
     assert.ok(notes.proposalId);
     await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
     await review.waitFor({ state: "hidden" });
-    // 確認画面を閉じても、AIタブから同じ提案を確認・差し戻しできる。
+    // After the review closes, the AI tab still opens the same proposal or sends it back.
     current = await tool("read_deck");
     await tool("propose_edits", {
       baseVersion: current.version,
@@ -1475,13 +1476,13 @@ export async function run(): Promise<void> {
     await review.waitFor({ state: "hidden" });
     await frame.getByRole("tab", { name: /^AI/ }).click();
     const later = frame.locator(".pg-proposal-card").filter({ hasText: "後で確認するノート" });
-    // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
+    // The card of a small proposal on one slide shows what it changes, so its review opens from 詳しく確認 (L7).
     await later.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
     await review.waitFor({ state: "visible" });
     await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
     await review.waitFor({ state: "hidden" });
     await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
-    // 依頼した提案は、ノートを書いている最中でもすぐ確認画面を開く（L9）。
+    // A proposal the person asked for opens its review at once, even while they write notes (L9).
     if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
       await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
     await frame.getByRole("tab", { name: "ノート", exact: true }).click();

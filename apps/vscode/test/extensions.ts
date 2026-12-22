@@ -88,13 +88,13 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     assert.equal(await card(), undefined);
     if (layout === "canvas") await apply(kpiProposal.proposalId);
     else {
-      // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
+      // An accept takes time, so the button is easy to press twice. The second press is taken as busy and shows no error.
       const accept = frame.getByRole("button", { name: "すべて反映", exact: true });
       await accept.dblclick();
       await reviewPane(frame).waitFor({ state: "hidden" });
-      // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
+      // An error for the second press would arrive around the end of the accept, so this checks for a while that none does.
       for (let i = 0; i < 20; i++) {
-        assert.equal(await frame.locator(".pg-notice-error").count(), 0, "反映ボタンの連続クリックで誤りを表示しない");
+        assert.equal(await frame.locator(".pg-notice-error").count(), 0, "Pressing 反映 twice shows no error");
         await sleep(50);
       }
     }

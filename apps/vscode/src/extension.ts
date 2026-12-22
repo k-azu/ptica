@@ -56,7 +56,8 @@ import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
 let requestId = 0;
-// 提案IDは開いている全文書で1つの連番にする。AIが文書を取り違えても、別の文書の提案を指さない。
+// Proposal IDs follow one sequence across every open document, so an agent that mixes up documents never names a
+// proposal of another document.
 let proposalSequence = 0;
 const nextProposalId = () => `p${++proposalSequence}`;
 /** What the extension returns only to its integration tests, which VS Code runs in the test mode of extensions. */
@@ -243,7 +244,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     });
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist")] };
     const js = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "dist/webview.js"));
-    // CSSOMを読める同一文書のスタイルにして、PNG出力時に適用された宣言だけを取得できるようにする。
+    // A style of the same document, whose CSSOM can be read, so that a PNG export takes only the declarations that apply.
     const css = await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/editor.css").fsPath, "utf8");
     const nonce = randomBytes(16).toString("hex");
     const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
@@ -473,7 +474,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
  * the core.
  */
 const stored = (deck: Parameters<HostDocument["layout"]>[0]) => deck as StoredDeck;
-/** 開いている文書を、MCPの共通層から描画・計測・画像の取り込みができる形にする。描画と計測は表示中の編集画面へ依頼する。 */
+/**
+ * Makes an open document something the shared MCP layer can draw, measure and import images into. Drawing and
+ * measuring go to the editor that shows the document.
+ */
 function documentHost(model: OpenDocument): HostDocument {
   return {
     editor: model.session.editor,
@@ -596,7 +600,7 @@ async function drawInView(
   }
   return { deck: response.deck, images: prepared, diagnostics: response.diagnostics };
 }
-/** ワークスペースの画像を読み、webviewで寸法を確かめて、承認まで文書の外に置く。 */
+/** Reads an image of the workspace, checks its size in the webview, and keeps it outside the document until an accept. */
 async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersion: number): Promise<ImportedImage> {
   const folder = vscode.workspace.getWorkspaceFolder(model.document.uri);
   if (folder?.uri.scheme !== "file") throw toolError("invalid-image", "Specify an image inside the workspace.");
@@ -611,7 +615,8 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
     panel,
   ).catch((error) => {
     releaseStagedImage(model, assetId);
-    // 画面側で読めない画像（形式・SVGの内容）は画像の誤りにする。応答の時間切れなどはその種類のまま返す。
+    // An image the view cannot read, by its format or its SVG content, is an image error. A timeout or another failure of
+    // the reply keeps its own kind.
     throw error instanceof ToolError ? error : toolError("invalid-image", error instanceof Error ? error.message : String(error));
   });
   if (baseVersion !== model.session.editor.version) {
@@ -628,7 +633,10 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
   return { raster: asset(rasterId, metadata), vector: asset(assetId, vector) };
 }
 
-/** ホストが読み込んで承認待ちに置いた画像か。LLMが書いただけの登録（uri・寸法のみ、data URL）は認めない。 */
+/**
+ * Whether the host read the image and holds it for an accept. An entry the model only wrote, with a URI and a size or a
+ * data URL, does not count.
+ */
 function isStagedImage(model: OpenDocument, asset: ImageAsset): boolean {
   return Boolean(model.stagedImages[asset.id]) && asset.uri === `asset:${asset.id}`;
 }
