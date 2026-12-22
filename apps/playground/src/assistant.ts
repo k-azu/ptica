@@ -4,7 +4,7 @@
 import type { DeckTools } from "@ptica/llm-tools";
 import type { Turn, TurnRequest } from "./server/types.ts";
 
-/** 1回分のリクエストを送る。プレイグラウンドでは開発サーバーの /api/assistant に中継する。 */
+/** Sends one request. The playground relays it to the development server's /api/assistant. */
 export type SendTurn = (request: TurnRequest) => Promise<Turn>;
 
 export type AssistantEvent =
@@ -20,11 +20,12 @@ export const SYSTEM_PROMPT = [
   "返答は日本語で、短くまとめてください。",
 ].join("\n");
 
-/** これより多く往復したら、ループを打ち切る（tool の呼び出しが終わらない場合の安全弁）。 */
+/** The loop stops after this many round trips, in case the tool calls never end. */
 const MAX_TURNS = 12;
 
 /**
- * ユーザーの依頼を1つ処理する。history はこれまでの会話（API ごとの形）で、処理後の会話を返す（次の依頼に引き継ぐ）。
+ * Handles one request of the user. `history` is the conversation so far, in each API's own shape; the conversation after
+ * the request is returned, for the next request to carry on.
  */
 export async function runAssistant(
   prompt: string,
@@ -50,7 +51,7 @@ export async function runAssistant(
     }
     if (reply.stop !== "tool_use") return current;
 
-    // 同じ応答の中の tool の結果は、まとめて返す。
+    // The results of the tool calls of one reply go back together.
     const results = reply.toolCalls.map((call) => {
       const result = tools.execute(call.name, call.input);
       onEvent({ kind: "tool", name: call.name, input: call.input, result: result.content, isError: result.isError });
@@ -62,7 +63,7 @@ export async function runAssistant(
   return current;
 }
 
-/** 開発サーバーの /api/assistant に送る。 */
+/** Sends to the development server's /api/assistant. */
 export const sendViaDevServer: SendTurn = async (request) => {
   const res = await fetch("/api/assistant", {
     method: "POST",
