@@ -228,9 +228,13 @@ export class AssistantPanel {
     this.#playground.updateReview(input);
   }
 
-  /** Remembers the proposals the open review decides on. A review that stopped keeps the ones it showed. */
+  /**
+   * Remembers the proposals the open review decides on. A review that stopped keeps the ones it showed, with a revision
+   * that arrived blocked in place of the one it revises.
+   */
   #show(input: ReviewInput): void {
     if (!input.blocked) this.#reviewed = input.proposals.map((proposal) => proposal.id);
+    else this.#reviewed = this.#reviewed.map((id) => (input.revisions.some((revision) => revision.id === id) ? input.id : id));
   }
 
   /** あとで確認. Says how many proposals wait; 確認する opens the first one that waits when it is pressed (T4). */
@@ -277,11 +281,13 @@ export class AssistantPanel {
     const next = primary === undefined ? undefined : reviewInput(proposals.tools, primary);
     const action = proposalArrival({
       reviewing,
-      revises: !next?.blocked && (next?.proposals.some((proposal) => proposal.id === id) ?? false),
+      revises: next?.proposals.some((proposal) => proposal.id === id) ?? false,
       canShow: canvas.canShowProposal({ trigger: "explicit" }),
     });
     if (action === "swap") {
-      this.#updateReview(next!);
+      // A revision that cannot apply when it arrives takes the place of the one it revises all the same, and the review
+      // says why, as in VS Code (B3).
+      this.#updateReview((next!.blocked && this.#rest([id])) || next!);
       return;
     }
     if (action === "open" && this.#openReview(id)) return;

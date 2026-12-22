@@ -381,6 +381,32 @@ describe("decisions on a review", () => {
     expect(titleText()).toBe("B2");
   });
 
+  it("swaps in a revision that arrives already unable to apply, says why and sends it back, as VS Code does", () => {
+    // A change that lands between the revision and the review hearing of it, as one on its way does in VS Code. Here a
+    // listener before the panel's makes it: the person's edit, past the locked review, as an undo in VS Code does.
+    let revising = false;
+    pg.proposals.subscribe((event) => {
+      if (revising && event.kind === "proposal")
+        pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }], origin: "user" });
+    });
+    new AssistantPanel(pg, scripted());
+    const id = send("見出し", [title("新")]);
+    expect(pg.reviewId).toBe(id);
+    revising = true;
+    const revision = send("見出しを短く", [title("短")], { proposalId: id });
+    expect(pg.proposals.tools.proposalStatus(revision).status).toBe("needs-rebuild");
+    expect(pg.reviewId).toBe(revision);
+    expect(banners()).toEqual([
+      "あなたの編集と同じ箇所を変えていたため、今の文書には反映できません。AI に作り直しを頼むか、閉じてください。",
+    ]);
+    expect(document.querySelector(".pg-review-revisions-summary")?.textContent).toBe("改訂1");
+    expect(document.querySelector<HTMLButtonElement>(".pg-review-accept")!.disabled).toBe(true);
+    // 差し戻す sends back the revision on screen and ends the review.
+    press(document.querySelector(".pg-review-panel")!, "差し戻す");
+    expect(pg.proposals.tools.proposalStatus(revision).status).toBe("rejected");
+    expect(pg.reviewId).toBeUndefined();
+  });
+
   it("tells the agent's withdrawal of one proposal of a comparison and keeps comparing the rest", () => {
     const { a, b, c } = comparison();
     pg.proposals.tools.execute("withdraw_proposal", { proposalId: b, reason: "依頼が変わったため" });
