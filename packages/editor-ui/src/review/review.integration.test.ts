@@ -939,6 +939,14 @@ it("titles a comparison's card with the slide's heading as it is now, whichever 
   expect(title()).toBe("スライド1「一枚目」");
 });
 
+it("titles the card of the slides' order by the order alone, which its rows and slides show", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "並べ替える", edits: [{ type: "moveSlide", slideId: "s2", index: 0 }] });
+  open(proposals, id);
+  expect([...document.querySelectorAll(".pg-review-card-title")].map((title) => title.textContent)).toEqual(["スライドの順序"]);
+  expect(unitRows().map((row) => row.querySelector(".pg-review-unit-link")?.textContent)).toEqual(["スライドの順序"]);
+});
+
 it("lists every change of a slide, its own settings and an element's format next to its text included", () => {
   const { proposals } = setup();
   const id = propose(proposals, {

@@ -134,11 +134,13 @@ function slideTitle(slide: Slide | undefined): string {
 }
 
 /**
- * The name of a unit, which names the same thing in the list, in the index and in the card. A slide is named as the
- * result has it, or with `current` as the document has it now, as a comparison names it, whose results differ (K2).
+ * The name of a unit, which names the same thing in the list, in the index and in the card. The order of the slides
+ * goes by that name alone, since its rows and its slides show which slides moved. A slide is named as the result has
+ * it, or with `current` as the document has it now, as a comparison names it, whose results differ (K2).
  */
 export function unitLabel(before: Deck, after: Deck, unit: ReviewUnit, current = false): string {
-  return unit.members
+  const members = unit.members.includes("order") ? unit.members.filter((member) => !member.startsWith("slide:")) : unit.members;
+  return members
     .map((member) => {
       if (member === "order") return "スライドの順序";
       if (member === "deck") return "テーマ・レイアウト";
