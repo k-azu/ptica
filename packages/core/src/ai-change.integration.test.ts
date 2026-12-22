@@ -223,6 +223,22 @@ describe("taking a change back", () => {
     expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
   });
 
+  it("keeps a part as it was when the content is neither the change's nor what it replaced", () => {
+    const editor = open(1);
+    const taken = change(editor, [set("t1", "AI")]);
+    const applied = { deck: editor.deck, parts: changeParts(taken, editor.deck) };
+    revert(editor, taken);
+    const takenBack = { deck: editor.deck, parts: changeParts(taken, editor.deck, applied) };
+    person(editor, set("t1", "mine"));
+    expect(changeParts(taken, editor.deck, takenBack)).toMatchObject([{ applied: false, editedSince: false }]);
+    // The same text can also be an edit of what the change made. Taking that back takes the edit along.
+    expect(changeParts(taken, editor.deck, applied)).toMatchObject([{ applied: true, editedSince: true }]);
+    expect(changeParts(taken, editor.deck)).toMatchObject([{ applied: true, editedSince: true }]);
+    // The document itself tells again once the content is the change's.
+    person(editor, set("t1", "AI"));
+    expect(changeParts(taken, editor.deck, takenBack)).toMatchObject([{ applied: true, editedSince: false }]);
+  });
+
   it("does nothing where the person removed what the change wrote", () => {
     const editor = open(2);
     const taken = change(editor, [set("t1", "AI"), set("t2", "AI")]);
@@ -562,6 +578,35 @@ describe("random histories of an agent and a person", () => {
       expect(lost, context).toEqual([]);
     }
     expect(Math.min(seen.clean, seen.edited), "both kinds of history occur").toBeGreaterThan(0);
+  });
+
+  it.each([1, 2, 3])("give the same parts whether every edit works out all of them or only those it touched (seed %i)", (seed) => {
+    const rand = rng(seed);
+    for (let trial = 0; trial < 40; trial++) {
+      const editor = new Editor(sample);
+      const steps: AiChangeStep[] = [];
+      for (let i = 0; i < 2; i++)
+        edit(editor, rand, "ai", (operations) => {
+          const step = write(editor, operations);
+          if (step && step.before !== step.after) steps.push(step);
+        });
+      if (!steps.length) continue;
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      let before = { deck: editor.deck, parts: changeParts(taken, editor.deck) };
+      for (let i = 0; i < 6; i++) {
+        const last = before;
+        const edits = [
+          () => edit(editor, rand, "me", (operations) => void editor.transact({ operations })),
+          () => void editor.undo(),
+          () => void editor.redo(),
+        ];
+        (edits[Math.floor(rand() * 4)] ?? edits[0]!)();
+        // A copy shares no slide with the document, so every part is worked out again.
+        const all = changeParts(taken, editor.deck, { ...last, deck: structuredClone(last.deck) });
+        before = { deck: editor.deck, parts: changeParts(taken, editor.deck, last) };
+        expect(before.parts, `seed ${seed}, trial ${trial}, edit ${i}`).toEqual(all);
+      }
+    }
   });
 
   it("restore the document exactly when nobody edited it since", () => {

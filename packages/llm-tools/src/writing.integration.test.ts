@@ -122,6 +122,47 @@ describe("changes", () => {
     expect(toolValue(tools.execute("read_deck", { slideId: "s1" }))).not.toHaveProperty("changes");
   });
 
+  it("keeps every change right through undo, take-backs and edits of the same content", () => {
+    const { editor, tools } = setup();
+    const change = (text: string) => toolValue(edit(tools, editor.version, [write("t1", text)], { title: text })).changeId as string;
+    /** The titles of the changes that are in the document. */
+    const applied = () =>
+      tools.changes
+        .list()
+        .filter(({ parts }) => parts[0]!.applied)
+        .map(({ title }) => title);
+    const [first, second] = [change("A"), change("B")];
+    expect(applied()).toEqual(["B", "A"]);
+    editor.undo();
+    expect(applied()).toEqual(["A"]);
+    editor.undo();
+    expect(applied()).toEqual([]);
+    editor.redo();
+    editor.redo();
+    expect(applied()).toEqual(["B", "A"]);
+    tools.changes.revert(second);
+    tools.changes.revert(first);
+    expect(applied()).toEqual([]);
+    // Neither an edit of the person nor another change brings back what was taken back.
+    editor.transact({ operations: [typed("t1", "person")] });
+    expect(applied()).toEqual([]);
+    expect(tools.changes.revert(second)).toBe(false);
+    change("C");
+    expect(applied()).toEqual(["C"]);
+    // An edit of the person on top of a change leaves it applied.
+    editor.transact({ operations: [typed("t1", "person again")] });
+    expect(tools.changes.list()[0]).toMatchObject({ title: "C", parts: [{ applied: true, editedSince: true }] });
+    expect(applied()).toEqual(["C"]);
+  });
+
+  it("follows the element of a change that the person moved to another slide", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
+    editor.transact({ operations: [{ type: "moveElement", elementId: "t1", slideId: "s2", parentId: null, index: 1 }] });
+    editor.transact({ operations: [typed("t1", "text 1")] });
+    expect(tools.changes.parts(changeId)).toMatchObject([{ applied: false }]);
+  });
+
   it("takes a change back after a later edit, keeps the other edits, and is undone as one step", () => {
     const { editor, tools } = setup();
     const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));

@@ -6,6 +6,7 @@ import {
   type AiChangeStep,
   type ChangePart,
   changeParts,
+  type Deck,
   type Editor,
   type Proposal,
   revertOperations,
@@ -26,6 +27,11 @@ export interface ChangeLogEvent {
   arrived?: string;
 }
 
+interface Entry {
+  readonly change: AiChange;
+  readonly parts: ChangePart[];
+}
+
 /**
  * The changes of one Editor. The tools record each write of an agent here, and a view follows it. Taking a change back
  * is an ordinary edit of the document, so the undo history holds it like any other.
@@ -34,42 +40,32 @@ export class ChangeLog {
   readonly #editor: Editor;
   readonly #nextId: () => string;
   /** In the order of their last write, oldest first. */
-  readonly #changes = new Map<string, AiChange>();
-  readonly #parts = new WeakMap<AiChange, { version: number; parts: ChangePart[] }>();
+  readonly #entries = new Map<string, Entry>();
+  /** The document that the parts were worked out for. */
+  #deck: Deck;
   readonly #listeners = new Set<(event: ChangeLogEvent) => void>();
 
   constructor(editor: Editor, options: { changeId?: () => string } = {}) {
     let last = 0;
     this.#editor = editor;
     this.#nextId = options.changeId ?? (() => `c${++last}`);
-    editor.subscribe(() => {
-      if (this.#changes.size) this.#emit({});
-    });
+    this.#deck = editor.deck;
+    editor.subscribe(() => this.#follow());
   }
 
   /** The changes, the one written last first. */
   list(): ChangeEntry[] {
-    return [...this.#changes.values()].reverse().map((change) => {
-      const { steps: _, ...about } = change;
-      return { ...about, parts: this.parts(change.id) };
-    });
-  }
-
-  /** What the current document says about each part of a change. Throws change-unknown for an ID that the log does not have. */
-  parts(id: string): ChangePart[] {
-    const change = this.#changes.get(id);
-    if (!change) throw unknownChange(id);
-    const { version, deck } = this.#editor;
-    const known = this.#parts.get(change);
-    if (known?.version === version) return known.parts;
-    const parts = changeParts(change, deck);
-    this.#parts.set(change, { version, parts });
-    return parts;
+    return [...this.#entries.values()].reverse().map(({ change: { steps: _, ...about }, parts }) => ({ ...about, parts }));
   }
 
   /** A change with the documents before and after each of its writes. */
   get(id: string): AiChange | undefined {
-    return this.#changes.get(id);
+    return this.#entries.get(id)?.change;
+  }
+
+  /** What the current document says about each part of a change. Throws change-unknown for an ID that the log does not have. */
+  parts(id: string): ChangePart[] {
+    return this.#entry(id).parts;
   }
 
   /**
@@ -77,12 +73,12 @@ export class ChangeLog {
    * itself. Undefined when none of it is in the document. Throws change-unknown for an ID that the log does not have.
    */
   takeBack(id: string, keys?: readonly string[], origin = "user"): Proposal | undefined {
-    const change = this.#changes.get(id);
-    if (!change) throw unknownChange(id);
-    const operations = revertOperations(change, this.#editor.deck, keys);
-    return operations.length
-      ? this.#editor.propose({ baseVersion: this.#editor.version, operations, origin, label: change.title })
-      : undefined;
+    const { change, parts } = this.#entry(id);
+    const applied = parts.filter((part) => part.applied && (!keys || keys.includes(part.key))).map((part) => part.key);
+    if (!applied.length) return undefined;
+    const { deck, version } = this.#editor;
+    const operations = revertOperations(change, deck, applied.length === parts.length ? undefined : applied);
+    return this.#editor.propose({ baseVersion: version, operations, origin, label: change.title });
   }
 
   /** Takes a change back in the Editor, as one step of its undo history. Returns false when none of it is in the document. */
@@ -96,10 +92,16 @@ export class ChangeLog {
 
   /** Adds a write that the Editor committed, to the change with this ID or as a new one. Returns the ID of the change. */
   record(step: AiChangeStep, about: ChangeAbout, id?: string): string {
-    const earlier = id === undefined ? undefined : this.#changes.get(id);
-    const change: AiChange = { ...earlier, ...about, id: earlier?.id ?? this.#nextId(), steps: [...(earlier?.steps ?? []), step] };
-    this.#changes.delete(change.id);
-    this.#changes.set(change.id, change);
+    const earlier = id === undefined ? undefined : this.#entries.get(id);
+    const change: AiChange = {
+      ...earlier?.change,
+      ...about,
+      id: earlier?.change.id ?? this.#nextId(),
+      steps: [...(earlier?.change.steps ?? []), step],
+    };
+    this.#entries.delete(change.id);
+    const parts = changeParts(change, this.#deck, earlier && { deck: this.#deck, parts: earlier.parts });
+    this.#entries.set(change.id, { change, parts });
     this.#emit({ arrived: change.id });
     return change.id;
   }
@@ -110,8 +112,24 @@ export class ChangeLog {
     return () => this.#listeners.delete(listener);
   }
 
+  /** The parts follow every edit, since what they were before it can decide what they are after it. */
+  #follow(): void {
+    const before = this.#deck;
+    this.#deck = this.#editor.deck;
+    if (!this.#entries.size) return;
+    for (const [id, { change, parts }] of this.#entries)
+      this.#entries.set(id, { change, parts: changeParts(change, this.#deck, { deck: before, parts }) });
+    this.#emit({});
+  }
+
   #emit(event: ChangeLogEvent): void {
     for (const listener of [...this.#listeners]) listener(event);
+  }
+
+  #entry(id: string): Entry {
+    const entry = this.#entries.get(id);
+    if (!entry) throw unknownChange(id);
+    return entry;
   }
 }
 

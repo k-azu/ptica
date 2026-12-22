@@ -1,6 +1,6 @@
 // What an agent changed for one request, and taking it back. A change goes into the document as ordinary edits, and
-// taking it back is an ordinary edit too, so whether the change is in the document is read from the document alone: the
-// undo and redo of any history keep it right.
+// taking it back is an ordinary edit too, so whether the change is in the document is read from the document: the undo
+// and redo of any history keep it right.
 
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
@@ -32,7 +32,10 @@ export interface ChangePart {
   /** The members joined with "+". It does not depend on the current document. */
   key: string;
   members: UnitMember[];
-  /** The part is in the document: taking it back would change something. */
+  /**
+   * The part is in the document: taking it back would change something. Where others changed the same content since,
+   * the document alone does not tell, and changeParts keeps what the part was before.
+   */
   applied: boolean;
   /** Content of the part was edited after the change, so taking it back may take that edit too. False unless applied. */
   editedSince: boolean;
@@ -107,7 +110,15 @@ function followsSlides(op: Operation, { before, after, operations }: AiChangeSte
 
 type Part = Pick<ProposalUnit, "key" | "members">;
 
-function partsOf({ steps }: AiChange): Part[] {
+const joined = new WeakMap<AiChange, Part[]>();
+
+function partsOf(change: AiChange): Part[] {
+  const known = joined.get(change) ?? joinParts(change);
+  joined.set(change, known);
+  return known;
+}
+
+function joinParts({ steps }: AiChange): Part[] {
   if (!steps.length) return [];
   const units = steps.flatMap((step) => inverseOf(step).members.map((members) => members ?? []));
   // An element that moved to another slide between two steps ties the slides together: its steps undo in their order.
@@ -203,17 +214,54 @@ export function revertOperations(change: AiChange, deck: Deck, keys?: readonly s
   return sameJson(result.deck, deck) ? [] : result.operations;
 }
 
-/** The parts of a change, in the order of the deck, with what the current document says about each. */
-export function changeParts(change: AiChange, deck: Deck): ChangePart[] {
+/** The parts of a change as they were before the last edit of the document, with that document. */
+export interface EarlierParts {
+  deck: Deck;
+  parts: readonly ChangePart[];
+}
+
+/**
+ * The parts of a change, in the order of the deck, with what the current document says about each. Content that is
+ * neither what the change made nor what it replaced can be a later edit of the change, or an edit of what was there
+ * without it. Such a part stays as it was `before`, and without that it counts as applied. A caller that follows every
+ * edit passes the last result, which also leaves only the parts to work out whose slides changed.
+ */
+export function changeParts(change: AiChange, deck: Deck, before?: EarlierParts): ChangePart[] {
   const next = [...change.steps.slice(1).map((step) => step.before), deck];
   const untouched = change.steps.every((step, i) => sameJson(step.after, next[i]));
   return partsOf(change).map(({ key, members }) => {
+    const known = before?.parts.find((part) => part.key === key);
     const steps = undoing(change, new Set(members));
-    const { deck: before, edited, from } = takeSlidesBack(steps, deck, members) ?? { ...takeBack(steps, deck), from: deck };
-    const applied = !sameJson(before, from);
-    return { key, members, applied, editedSince: applied && !untouched && edited };
+    const own = contentOf(steps, members);
+    if (known && own && !untouched && sameSlides(own, members, before!.deck, deck)) return known;
+    const { deck: without, edited, from } = (own && takeSlidesBack(steps, own, deck, members)) ?? { ...takeBack(steps, deck), from: deck };
+    const later = edited && !untouched;
+    const applied = !sameJson(without, from) && (later ? (known?.applied ?? true) : true);
+    return { key, members, applied, editedSince: applied && later };
   });
 }
+
+/** The operations of each step for a part that changes only the content of its slides. Undefined for any other part. */
+function contentOf(steps: readonly Undoing[], members: readonly UnitMember[]): Operation[][] | undefined {
+  if (members.some((member) => !member.startsWith("slide:"))) return undefined;
+  const own = steps.map((step) => step.operations.filter((_, at) => step.picked(at)));
+  return own.every((operations) => operations.every(changesContent)) ? own : undefined;
+}
+
+/** Whether an edit left the slides of a part alone, and what the deck gives them. */
+function sameSlides(own: readonly Operation[][], members: readonly UnitMember[], before: Deck, deck: Deck): boolean {
+  const { slides: _, sections: __, pageNumbering: ___, headerFooter: ____, ...settings } = deck;
+  if (Object.entries(settings).some(([key, value]) => before[key as keyof Deck] !== value)) return false;
+  const [was, is] = [slidesById(before), slidesById(deck)];
+  const slides = members.map((member) => is.get(member.slice("slide:".length)));
+  if (members.some((member, i) => was.get(member.slice("slide:".length)) !== slides[i])) return false;
+  // An element that the person moved to another slide changes there, and so does one that a slide names on another.
+  const near = { ...deck, slides: slides.filter((slide) => slide !== undefined) };
+  if (near.slides.some(refersToOthers)) return false;
+  return own.flat().every((op) => !("elementId" in op) || locateElement(near, op.elementId) !== undefined);
+}
+
+const slidesById = memoizeOnSnapshot((deck: Deck) => new Map(deck.slides.map((slide) => [slide.id, slide])));
 
 /** Whether a custom element of the slide can name an element of another slide. */
 const refersToOthers = memoizeOnSnapshot((slide: Slide): boolean => {
@@ -226,13 +274,15 @@ const refersToOthers = memoizeOnSnapshot((slide: Slide): boolean => {
 
 /**
  * Takes a part back from its slides alone, and gives the document of these slides to compare the result with. A list of
- * changes asks for every part after each edit, and a part that changes only the content of its slides does not depend on
- * the others. Undefined for any other part.
+ * changes asks for every part after each edit, and a part that changes only the content of its slides (contentOf) does
+ * not depend on the others. Undefined when an operation reaches beyond them.
  */
-function takeSlidesBack(steps: readonly Undoing[], deck: Deck, members: readonly UnitMember[]): (TakenBack & { from: Deck }) | undefined {
-  if (members.some((member) => !member.startsWith("slide:"))) return undefined;
-  const own = steps.map((step) => step.operations.filter((_, at) => step.picked(at)));
-  if (!own.every((operations) => operations.every(changesContent))) return undefined;
+function takeSlidesBack(
+  steps: readonly Undoing[],
+  own: readonly Operation[][],
+  deck: Deck,
+  members: readonly UnitMember[],
+): (TakenBack & { from: Deck }) | undefined {
   const ids = new Set(members.map((member) => member.slice("slide:".length)));
   // The settings are those of the current document throughout, without the ones that speak of all slides.
   const { sections: _, pageNumbering: __, headerFooter: ___, ...settings } = deck;
