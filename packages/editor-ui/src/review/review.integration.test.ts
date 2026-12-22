@@ -464,6 +464,41 @@ it("moves the decision controls under the review when the editor is narrow (R13)
   expect(head().nextElementSibling?.className).toBe("pg-review-card");
 });
 
+it("brings the decision controls back to the AI tab when the editor widens under a review that opened narrow (R13)", () => {
+  // The review follows the editor's width through a ResizeObserver, which happy-dom never calls back.
+  const resized: (() => void)[] = [];
+  const view = document.defaultView!;
+  const Observer = view.ResizeObserver;
+  view.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      resized.push(() => callback([], this as unknown as ResizeObserver));
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  try {
+    const { root, proposals } = setup();
+    const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+    const wide = { width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) };
+    const rect = vi.spyOn(root, "getBoundingClientRect").mockReturnValue({ ...wide, width: 480, right: 480 } as DOMRect);
+    open(proposals, id);
+    expect(document.querySelector(".pg-review-bottom .pg-review-panel")).toBeTruthy();
+    expect(root.dataset.inspectorCollapsed).toBe("true");
+    rect.mockReturnValue(wide as DOMRect);
+    for (const callback of resized) callback();
+    expect(pane().hasAttribute("data-narrow")).toBe(false);
+    expect(document.querySelector(".pg-aside .pg-review-panel")).toBeTruthy();
+    expect(panelButtons()).toEqual(["すべて外す", "スライド1「一枚目」", "すべて反映", "差し戻す", "あとで確認"]);
+    expect(head().textContent).toBe("");
+    expect(root.dataset.inspectorCollapsed).toBe("false");
+    expect(tab("AI").getAttribute("aria-selected")).toBe("true");
+    expect(ui.aside.hasAttribute("data-reviewing")).toBe(true);
+  } finally {
+    view.ResizeObserver = Observer;
+  }
+});
+
 it("says when the proposal arrived", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
