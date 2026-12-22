@@ -8,15 +8,20 @@ export function takenBackMark(doc: Document): HTMLElement {
   return mark;
 }
 
-/** What the person reads beside a button that takes back content which was edited after the change, which describes the button. */
-export function editedSinceWarning(doc: Document, button: HTMLButtonElement): HTMLElement {
+/**
+ * What the person reads beside a button that takes back content which was edited after the change. While it shows, its ID
+ * describes the button. A screen reader reads a description also from a hidden node, so a hidden one must not stay there.
+ */
+export function editedSinceWarning(doc: Document): HTMLElement {
   const text = doc.createElement("span");
   text.className = "pg-compare-warning";
   text.id = `pg-edited-since-${crypto.randomUUID()}`;
   text.textContent = "あとの編集も消えることがあります";
-  button.setAttribute("aria-describedby", text.id);
   return text;
 }
+
+/** What a host or an agent says, or undefined for a text without words, which the person has nothing to read in. */
+export const saidText = (text: string | undefined): string | undefined => (text?.trim() ? text : undefined);
 
 /** Writes a text only when it differs, so that a node the person is reading or using stays as it is. */
 export function setText(node: HTMLElement, text: string): void {

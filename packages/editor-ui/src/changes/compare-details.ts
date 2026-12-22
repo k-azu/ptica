@@ -5,7 +5,7 @@
 // what they say and where they sit. A control that the person is using keeps the focus.
 
 import type { EditorChange } from "./change-source.ts";
-import { editedSinceWarning, reconcile, setText, takenBackMark } from "./parts.ts";
+import { editedSinceWarning, reconcile, saidText, setText, takenBackMark } from "./parts.ts";
 
 interface CompareDetailsState {
   change: EditorChange;
@@ -48,7 +48,7 @@ export class CompareDetails {
     this.#actions = this.#el("div", "pg-compare-actions");
     this.#takeBack = this.#button("すべて元に戻す", actions.takeBack);
     this.#takeBack.classList.add("pg-compare-take-back");
-    this.#warning = editedSinceWarning(doc, this.#takeBack);
+    this.#warning = editedSinceWarning(doc);
     this.#actions.append(this.#warning, this.#takeBack, this.#button("閉じる", actions.close));
   }
 
@@ -75,14 +75,18 @@ export class CompareDetails {
     setText(this.#name, change.title);
     this.#mark.hidden = applied;
     this.#takeBack.hidden = !applied;
-    this.#warning.hidden = !change.parts.some((part) => part.editedSince);
-    const requested = this.#setClamped(this.#request, change.request === undefined ? undefined : `「${change.request}」`);
-    if (this.#setClamped(this.#summary, change.summary) || requested)
+    const edited = change.parts.some((part) => part.editedSince);
+    this.#warning.hidden = !edited;
+    if (edited) this.#takeBack.setAttribute("aria-describedby", this.#warning.id);
+    else this.#takeBack.removeAttribute("aria-describedby");
+    const [request, summary] = [saidText(change.request), saidText(change.summary)];
+    const requested = this.#setClamped(this.#request, request === undefined ? undefined : `「${request}」`);
+    if (this.#setClamped(this.#summary, summary) || requested)
       // The texts are measured once they are on screen, which is after the comparison placed the details.
       this.#doc.defaultView?.requestAnimationFrame?.(() => this.measure());
     const said = [this.#heading];
-    if (change.request) said.push(this.#request.node);
-    if (change.summary) said.push(this.#summary.node);
+    if (request) said.push(this.#request.node);
+    if (summary) said.push(this.#summary.node);
     reconcile(this.head, compact ? said : []);
     reconcile(this.element, compact ? [this.#actions] : [...said, this.#actions]);
   }

@@ -79,16 +79,7 @@ export class Notices {
     const text = this.#doc.createElement("span");
     text.className = "pg-notice-text";
     text.textContent = notice.text;
-    toast.append(text);
-    for (const action of notice.actions ?? []) {
-      const button = this.#button(action.label);
-      button.classList.add("pg-notice-action");
-      button.onclick = () => {
-        this.clear();
-        action.run();
-      };
-      toast.append(button);
-    }
+    toast.append(text, ...this.#actions(notice));
     this.#left = durationOf(notice);
     if (!this.#left) {
       const close = this.#button("閉じる");
@@ -96,8 +87,11 @@ export class Notices {
       close.onclick = () => this.clear();
       toast.append(close);
     }
+    const focused = this.element.contains(this.#doc.activeElement);
     this.element.replaceChildren(toast);
-    // A notice that takes the place of one under the pointer is held as that one was. The focus went with the old one.
+    // The keyboard stays in the notice, on its first button: the one that had it spoke of the notice before.
+    if (focused) toast.querySelector("button")?.focus({ preventScroll: true });
+    // A notice that takes the place of one under the pointer is held as that one was.
     this.#focused = this.element.contains(this.#doc.activeElement);
     this.#held = this.#pointer || this.#focused;
     if (this.#held) this.#stop();
@@ -116,11 +110,24 @@ export class Notices {
     if (this.#current === notice) this.clear();
   }
 
-  /** Gives a notice that is still on screen another text and its whole time again. Returns false when it is gone. */
-  update(notice: EditorNotice, text: string): boolean {
-    if (this.#current !== notice) return false;
-    const node = this.element.querySelector(".pg-notice-text")!;
-    if (node.textContent !== text) node.textContent = text;
+  /**
+   * Gives a notice that is still on screen another text and other actions. `again` gives it its whole time again.
+   * Returns false when it is gone.
+   */
+  update(notice: EditorNotice, next: Pick<EditorNotice, "text" | "actions">, again: boolean): boolean {
+    const toast = this.element.firstElementChild;
+    if (this.#current !== notice || !toast) return false;
+    const text = toast.querySelector(".pg-notice-text")!;
+    if (text.textContent !== next.text) text.textContent = next.text;
+    const buttons = [...toast.querySelectorAll<HTMLButtonElement>(".pg-notice-action")];
+    const actions = this.#actions(next);
+    if (buttons.map((button) => button.textContent).join() !== actions.map((button) => button.textContent).join()) {
+      const focused = this.element.contains(this.#doc.activeElement);
+      text.after(...actions);
+      if (focused) toast.querySelector("button")?.focus({ preventScroll: true });
+      for (const button of buttons) button.remove();
+    }
+    if (!again) return true;
     this.#left = durationOf(notice);
     if (!this.#held) this.#start();
     return true;
@@ -129,6 +136,18 @@ export class Notices {
   dispose(): void {
     this.#stop();
     this.element.remove();
+  }
+
+  #actions({ actions = [] }: Pick<EditorNotice, "actions">): HTMLButtonElement[] {
+    return actions.map((action) => {
+      const button = this.#button(action.label);
+      button.classList.add("pg-notice-action");
+      button.onclick = () => {
+        this.clear();
+        action.run();
+      };
+      return button;
+    });
   }
 
   #button(label: string): HTMLButtonElement {

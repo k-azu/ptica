@@ -124,30 +124,30 @@ export class AiChanges {
   }
 
   /**
-   * Tells the person of a change that arrived, unless they are looking at it. A further write of the same change keeps
-   * its notice and gives it its whole time again.
+   * Tells the person of a change that arrived, unless they are looking at it or an error waits for them to close it. A
+   * further write of the same change keeps its notice and gives it its whole time again.
    */
   #tell(changes: readonly EditorChange[], arrived: readonly { id: string }[]): void {
     const { notices, compare } = this.#options;
-    const inDocument = (id: string) => changes.find((change) => change.id === id && change.parts.some((part) => part.applied));
-    if (this.#notice && !inDocument(this.#notice.id)) {
+    const inDocument = (id: string | undefined) => changes.find((change) => change.id === id && change.parts.some((part) => part.applied));
+    const change = inDocument(arrived.at(-1)?.id);
+    const told = inDocument(this.#notice?.id);
+    if (this.#notice && !told) {
       notices.dismiss(this.#notice.notice);
       this.#notice = undefined;
     }
-    const change = inDocument(arrived.at(-1)?.id ?? "");
-    if (!change || change.id === compare.id) return;
-    const text = `「${change.title}」を反映しました`;
-    if (this.#notice?.id === change.id && notices.update(this.#notice.notice, text)) return;
-    const { id } = change;
-    const notice: EditorNotice = {
-      text,
-      actions: [
-        { label: "確認する", run: () => void this.compare(id) },
-        { label: "元に戻す", run: () => void this.takeBack(id).then(() => this.#options.leave()) },
-      ],
-    };
-    this.#notice = { id, notice };
+    const kept = told && notices.update(this.#notice!.notice, this.#noticeOf(told), change === told);
+    if (!change || change.id === compare.id || (kept && change === told) || notices.shown?.kind === "error") return;
+    const notice = this.#noticeOf(change);
+    this.#notice = { id: change.id, notice };
     notices.show(notice);
+  }
+
+  /** Where taking the change back can remove later edits, the notice leads to the comparison, which has room to say so. */
+  #noticeOf({ id, title, parts }: EditorChange): EditorNotice {
+    const look = { label: "確認する", run: () => void this.compare(id) };
+    const takeBack = { label: "元に戻す", run: () => void this.takeBack(id).then(() => this.#options.leave()) };
+    return { text: `「${title}」を反映しました`, actions: parts.some((part) => part.editedSince) ? [look] : [look, takeBack] };
   }
 
   /** Compares the document with what taking a change back would leave. */

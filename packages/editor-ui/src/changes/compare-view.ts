@@ -350,7 +350,7 @@ export class CompareView {
       button.textContent = takeBackLabel(view, this.#comparison!.deck);
       button.onclick = () => this.#takeBack([part.key]);
       // The buttons of the cards say the same, so the name of the part describes them.
-      const warning = part.editedSince ? editedSinceWarning(this.#doc, button) : undefined;
+      const warning = part.editedSince ? editedSinceWarning(this.#doc) : undefined;
       button.setAttribute("aria-describedby", [title.id, ...(warning ? [warning.id] : [])].join(" "));
       end.append(...(warning ? [warning] : []), button);
     } else end.append(takenBackMark(this.#doc));
