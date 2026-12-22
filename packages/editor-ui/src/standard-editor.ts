@@ -783,7 +783,9 @@ export class StandardEditor {
       root,
       shell,
       review: () =>
-        this._review?.showing ? { slides: this._review.slides, show: (id: string) => this._review?.showSlide(id) } : undefined,
+        this._review?.showing
+          ? { slides: this._review.slides, current: this._review.shownSlide, show: (id: string) => this._review?.showSlide(id) }
+          : undefined,
       showSlideSettings: (section) => this.showSlideSettings(section),
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
@@ -1116,6 +1118,7 @@ export class StandardEditor {
         ...(this._reviewAssetUrl ? { resolveAssetUrl: this._reviewAssetUrl } : {}),
       }),
       changed: () => this._reviewChanged(),
+      moved: () => this._list?.update(this.canvas.shownDeck(), false),
     });
     return this._review;
   }

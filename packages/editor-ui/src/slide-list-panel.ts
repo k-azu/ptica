@@ -38,8 +38,11 @@ interface SlideListPanelHost {
   readonly options: StandardEditorOptions;
   readonly root: HTMLElement;
   readonly shell: EditorShell;
-  /** While a proposal is reviewed: the slides it changes, and how to show one of them. */
-  review?(): { slides: ReadonlySet<string>; show(slideId: string): void } | undefined;
+  /**
+   * While a proposal is reviewed: the slides it changes, the one the review shows, which the list selects in place of
+   * the canvas's selection, and how to show one of them.
+   */
+  review?(): { slides: ReadonlySet<string>; current: string | undefined; show(slideId: string): void } | undefined;
   showSlideSettings(section?: "page-numbering"): void;
   openSlideLayout(index: number): void;
   openLayoutChange(): void;
@@ -349,7 +352,14 @@ export class SlideListPanel {
     if (!this.element) return;
     // Read the state once: the loop below visits every slide.
     const shown = this.canvas.state;
-    this._host.shell.updateSlideMarkers(deck.slides, shown.slideIndex, (index) => this.canvas.selectSlide(index));
+    // While a proposal is reviewed, the slide the review shows is the current one, without changing the canvas's.
+    const review = this._host.review?.();
+    const currentId = review ? review.current : deck.slides[shown.slideIndex]?.id;
+    this._host.shell.updateSlideMarkers(
+      deck.slides,
+      deck.slides.findIndex((slide) => slide.id === currentId),
+      (index) => this.canvas.selectSlide(index),
+    );
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
     const memberships = new Map(sections.flatMap((s) => s.slideIds.map((id) => [id, s.id] as const)));
@@ -447,11 +457,10 @@ export class SlideListPanel {
         this._thumbs.set(s.id, thumb);
         this._thumbQueue.add(s.id);
       }
-      const review = this._host.review?.(),
-        marked = review?.slides.has(s.id) === true,
+      const marked = review?.slides.has(s.id) === true,
         draggable = this.canvas.previewId === null && !review,
-        current = i === shown.slideIndex,
-        pressed = this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
+        current = s.id === currentId,
+        pressed = review ? current : this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
@@ -483,9 +492,8 @@ export class SlideListPanel {
     if (updateContent) for (const id of this._thumbs.keys()) this._thumbQueue.add(id);
     this._scheduleThumbnails();
     this._scheduleFirstDraws();
-    const current = deck.slides[shown.slideIndex]?.id;
-    if (current !== this._current) {
-      this._current = current;
+    if (currentId !== this._current) {
+      this._current = currentId;
       this._scheduleReveal();
     }
   }

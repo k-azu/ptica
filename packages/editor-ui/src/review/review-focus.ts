@@ -118,6 +118,8 @@ export interface ReviewFocusOptions {
   close(): void;
   /** Controls of the review that belong in the bar too, such as the switch that outlines the changes. */
   extra?: readonly HTMLElement[];
+  /** The view shows another slide, at first and after each move. */
+  shown?(slideId: string): void;
 }
 
 interface Layer {
@@ -362,6 +364,7 @@ export class ReviewFocus {
 
   /** Draws both sides of the current slide. Only the current side is visible, so switching sides keeps the layout. */
   #show(): void {
+    this.#options.shown?.(this.#slideId);
     for (const layer of this.#layers.values()) if (layer.slide) this.#options.release(layer.slide);
     this.#layers = new Map();
     for (const { key } of this.#options.sides) {

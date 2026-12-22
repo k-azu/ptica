@@ -3171,7 +3171,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   box-shadow: none;
   outline: none;
 }
-.ptica-editor .pg-review-pick {
+/* The buttons under a result: choosing it, and sending back one of the proposals that overlap (K2-3, K2-8). */
+.pg-review-figure-actions {
+  display: flex;
+  gap: 6px;
+}
+.ptica-editor :is(.pg-review-pick, .pg-review-drop) {
   min-height: 24px;
   padding: 2px 10px;
   font-size: 11px;
@@ -3317,6 +3322,19 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .pg-review-label {
   font-size: 11px;
   font-weight: 600;
+}
+/* A long request or explanation shows three lines until 続きを読む opens it (review screen, item 6). */
+.pg-review-clamp:not([data-expanded]) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pg-review-field > .pg-review-link {
+  align-self: flex-start;
+}
+.pg-review-step {
+  flex: none;
 }
 .pg-review-notice {
   display: flex;

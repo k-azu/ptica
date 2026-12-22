@@ -4,11 +4,31 @@
 
 import type { Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
+import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
-import { changedElements, describeUnit, findSlide, type ReviewRow, slideNumber, unitLabel, unitSlides } from "./review-changes.ts";
+import {
+  changedElements,
+  describeSteps,
+  describeUnit,
+  findSlide,
+  overlapNames,
+  type ReviewRow,
+  slideNumber,
+  unitContent,
+  unitLabel,
+  unitSlides,
+} from "./review-changes.ts";
 import { ADDED_CLASS, BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
-import type { ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
-import { type ReviewBanner, ReviewPanel } from "./review-panel.ts";
+import type {
+  ReviewBlock,
+  ReviewChoice,
+  ReviewHandlers,
+  ReviewInput,
+  ReviewRebuildCause,
+  ReviewResult,
+  ReviewUnit,
+} from "./review-input.ts";
+import { type ReviewBanner, ReviewPanel, reconcile, setText } from "./review-panel.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas and the VS Code review draw it. */
 const SLIDE_WIDTH = 960;
@@ -31,6 +51,8 @@ interface ReviewViewOptions {
   renderOptions: () => RenderOptions;
   /** The review opened, closed or changed what the editor must lock or show. */
   changed: () => void;
+  /** The review shows another slide, which the slide list selects (review screen, item 10). */
+  moved: () => void;
 }
 
 interface Frame {
@@ -40,13 +62,27 @@ interface Frame {
   columns: number;
 }
 
+/**
+ * What the review says above the buttons until the person acts (notices B1–B3): a revision arrived, an accept was
+ * refused for a revision the person had not seen, the proposal cannot be applied, or a decision failed.
+ */
+type ReviewNotice =
+  | { kind: "revised" }
+  | { kind: "stale" }
+  | { kind: "blocked"; block: ReviewBlock | undefined }
+  | { kind: "failed"; decision: "accept" | "reject"; message?: string };
+
 interface ReviewState {
   input: ReviewInput;
   handlers: ReviewHandlers;
   choice: number;
-  checked: Set<string>;
+  /**
+   * The units the person chose not to apply. Every other unit applies, so a unit that a revision adds starts checked
+   * and one the person cleared stays cleared (R12).
+   */
+  unchecked: Set<string>;
   revised: Set<string>;
-  banner: ReviewBanner | undefined;
+  notice: ReviewNotice | undefined;
   busy: boolean;
 }
 
@@ -65,6 +101,12 @@ export class ReviewView {
   readonly #doc: Document;
   readonly #pane: HTMLElement;
   readonly #bar: HTMLElement;
+  readonly #barPill: HTMLElement;
+  readonly #barTitle: HTMLElement;
+  readonly #barKind: HTMLElement;
+  readonly #barNote: HTMLElement;
+  readonly #barEnd: HTMLElement;
+  readonly #barSwitch: HTMLButtonElement;
   readonly #list: HTMLElement;
   readonly #bottom: HTMLElement;
   readonly #panel: ReviewPanel;
@@ -76,6 +118,8 @@ export class ReviewView {
   #state: ReviewState | undefined;
   #focus: ReviewFocus | undefined;
   #focusSlides: { id: string; caption: string }[] = [];
+  /** The slide the one-slide view shows. */
+  #focusSlide: string | undefined;
   #listScroll = 0;
   /** The unit whose card the user is looking at (R11). */
   #current: string | undefined;
@@ -90,6 +134,14 @@ export class ReviewView {
     this.#pane.hidden = true;
     this.#pane.setAttribute("aria-label", "AI の提案を確認");
     this.#bar = this.#el("div", "pg-review-bar");
+    // The bar stays while the review draws its cards again, so that the switch keeps the focus it starts with.
+    this.#barPill = this.#el("span", "pg-pill");
+    this.#barTitle = this.#el("span", "pg-review-bar-title");
+    this.#barKind = this.#el("span", "pg-pill");
+    this.#barNote = this.#el("span", "pg-review-muted");
+    this.#barEnd = this.#el("div", "pg-review-bar-end");
+    this.#barSwitch = this.#switch();
+    this.#barEnd.append(this.#barSwitch, this.#legend());
     this.#list = this.#el("div", "pg-review-list");
     this.#list.addEventListener("scroll", () => this.#followScroll(), { passive: true });
     this.#bottom = this.#el("div", "pg-review-bottom");
@@ -109,6 +161,7 @@ export class ReviewView {
       ? new Observer(() => {
           this.#place();
           this.#layout();
+          this.#panel.measure();
         })
       : undefined;
   }
@@ -131,6 +184,11 @@ export class ReviewView {
     return new Set(this.#units.flatMap((unit) => unit.slides));
   }
 
+  /** The slide the person is looking at: the one in the one-slide view, or the first of the card in view. */
+  get shownSlide(): string | undefined {
+    return this.#focusSlide ?? this.#units.find((unit) => unit.key === this.#current)?.slides[0];
+  }
+
   /** Shows the card that holds a slide, as pressing it in the slide list does. */
   showSlide(slideId: string): void {
     const unit = this.#units.find((candidate) => candidate.slides.includes(slideId));
@@ -141,16 +199,27 @@ export class ReviewView {
     if (!input.choices.length && !input.blocked) return;
     // Another proposal starts in the list, so the one-slide view of the previous one goes before its slides do.
     this.#dropFocus();
-    this.#state = { input, handlers, choice: 0, checked: new Set(), revised: new Set(), banner: undefined, busy: false };
-    this.#state.checked = new Set(this.#unitsOf(input, 0).map((unit) => unit.key));
+    this.#state = {
+      input,
+      handlers,
+      choice: 0,
+      unchecked: new Set(),
+      revised: new Set(),
+      // A proposal that was already blocked when the host opened it says why at once (B3).
+      notice: input.blocked ? { kind: "blocked", block: input.blocked } : undefined,
+      busy: false,
+    };
+    // What the person wrote and read for the previous proposal stays with it.
+    this.#panel.reset();
     this.#pane.hidden = false;
     this.#options.root.dataset.review = input.id;
     this.#resize?.observe(this.#options.root);
     this.#listScroll = 0;
     this.#build();
+    this.#list.scrollTop = 0;
     this.#place();
     this.#options.changed();
-    this.#pane.querySelector<HTMLElement>(".pg-review-switch")?.focus({ preventScroll: true });
+    this.#barSwitch.focus({ preventScroll: true });
   }
 
   /**
@@ -163,29 +232,23 @@ export class ReviewView {
     const previous = state.input;
     const revision = previous.id !== input.id;
     if (input.blocked || !input.choices.length) {
-      state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind };
-      state.banner = this.#blockedBanner(input);
+      // The review keeps showing what the person saw, the proposals it names included, and says why it stopped.
+      state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
+      state.notice = { kind: "blocked", block: input.blocked };
       this.#renderPanel();
       return;
     }
     const scroll = this.#list.scrollTop;
-    const checked = new Set(state.checked);
     state.input = input;
     state.choice = Math.min(state.choice, input.choices.length - 1);
-    const units = this.#unitsOf(input, state.choice);
-    state.checked = new Set(units.map((unit) => unit.key).filter((key) => checked.has(key) || !previous.choices.length));
-    if (!state.checked.size) state.checked = new Set(units.map((unit) => unit.key));
-    state.revised = revision ? this.#revisedUnits(previous, input, state.choice) : state.revised;
-    state.banner = revision
-      ? {
-          tone: "notice",
-          text: `AI が改訂しました（改訂${input.revisions.length - 1}: ${input.revisions.at(-1)?.label ?? ""}）。「改訂で変わった」印のスライドを確かめてください。`,
-          ...(state.revised.size ? { action: { label: "変わったスライドへ移る", run: () => this.#showUnit([...state.revised][0]!) } } : {}),
-        }
-      : state.banner;
+    if (revision) state.revised = this.#revisedUnits(previous, input, state.choice);
+    // B2 stays until the next accept, and a proposal that applies again no longer says it cannot (D10, B3).
+    if (revision && state.notice?.kind !== "stale") state.notice = { kind: "revised" };
+    if (!revision && state.notice?.kind === "blocked") state.notice = undefined;
     this.#options.root.dataset.review = input.id;
     this.#build();
     this.#list.scrollTop = scroll;
+    this.#followScroll();
     this.#options.changed();
   }
 
@@ -199,9 +262,9 @@ export class ReviewView {
     this.#releaseSlides();
     this.#cards.clear();
     this.#units = [];
+    this.#current = undefined;
     this.#frames = [];
     this.#list.replaceChildren();
-    this.#bar.replaceChildren();
     this.#panel.element.remove();
     this.#options.changed();
   }
@@ -218,14 +281,16 @@ export class ReviewView {
   handleKey(event: KeyboardEvent): boolean {
     if (!this.#state || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
     const target = event.target as Element | null;
-    const typing = !!target?.closest?.("input, textarea, select");
+    // A checkbox or a radio button takes no text, so the review's keys work there too.
+    const typing = !!target?.closest?.('textarea, select, input:not([type="checkbox"]):not([type="radio"])');
     if ((event.key === "h" || event.key === "H") && !typing) {
       this.#setOutlines(!this.#outlines);
       return true;
     }
     if (this.#focus?.keydown(event)) return true;
     if (event.key === "Escape" && !typing) {
-      this.#later();
+      // A decision that is running ends the review itself, or keeps it open to say why it did not apply (B2).
+      if (!this.#state.busy) this.#later();
       return true;
     }
     return false;
@@ -237,7 +302,8 @@ export class ReviewView {
     const state = this.#state;
     if (!state || index === state.choice) return;
     state.choice = index;
-    state.checked = new Set(this.#unitsOf(state.input, index).map((unit) => unit.key));
+    // Each alternative has units of its own, which all start checked.
+    state.unchecked = new Set();
     this.#closeFocus();
     this.#build();
   }
@@ -245,16 +311,25 @@ export class ReviewView {
   #toggle(key: string, on: boolean): void {
     const state = this.#state;
     if (!state?.input.partial) return;
-    if (on) state.checked.add(key);
-    else state.checked.delete(key);
+    if (on) state.unchecked.delete(key);
+    else state.unchecked.add(key);
     this.#sync();
   }
 
   #setAll(on: boolean): void {
     const state = this.#state;
-    if (!state) return;
-    state.checked = on ? new Set(this.#units.map((unit) => unit.key)) : new Set();
+    if (!state?.input.partial) return;
+    for (const unit of this.#units) {
+      if (on) state.unchecked.delete(unit.key);
+      else state.unchecked.add(unit.key);
+    }
     this.#sync();
+  }
+
+  /** The units that apply: those the person did not clear, or all of them where the choice applies whole. */
+  #checked(): Set<string> {
+    const state = this.#state;
+    return new Set(this.#units.filter((unit) => !state?.input.partial || !state.unchecked.has(unit.key)).map((unit) => unit.key));
   }
 
   #showUnit(key: string): void {
@@ -263,6 +338,7 @@ export class ReviewView {
     card?.scrollIntoView?.({ block: "start" });
     if (this.#state) this.#current = key;
     this.#renderPanel();
+    this.#options.moved();
   }
 
   #followScroll(): void {
@@ -279,6 +355,7 @@ export class ReviewView {
     if (current === undefined || current === this.#current) return;
     this.#current = current;
     this.#renderPanel();
+    this.#options.moved();
   }
 
   // Deciding.
@@ -288,10 +365,11 @@ export class ReviewView {
     if (!state || state.busy) return;
     const choice = state.input.choices[state.choice];
     if (!choice) return;
-    const units = this.#units.filter((unit) => state.checked.has(unit.key)).map((unit) => unit.key);
+    const checked = this.#checked();
+    const units = this.#units.filter((unit) => checked.has(unit.key)).map((unit) => unit.key);
     if (state.input.partial && !units.length) return;
     const comment = this.#panel.comment;
-    const result = await this.#run(() =>
+    const result = await this.#decide(state, () =>
       state.handlers.accept({
         id: choice.proposalId,
         version: state.input.version,
@@ -300,50 +378,67 @@ export class ReviewView {
         ...(comment ? { comment } : {}),
       }),
     );
-    if (result.ok || !this.#state) return;
-    this.#state.banner = result.revised
-      ? {
-          tone: "warn",
-          text: "反映しませんでした。押したときに AI の改訂が届いていたためです。改訂版を確かめてから、もう一度反映してください。",
-        }
-      : { tone: "warn", text: result.message ?? "反映できませんでした。もう一度お試しください。" };
+    if (!result) return;
+    state.notice = result.revised
+      ? { kind: "stale" }
+      : { kind: "failed", decision: "accept", ...(result.message ? { message: result.message } : {}) };
     this.#renderPanel();
   }
 
+  /** Sends back the proposal under review, or every proposal of a group of overlapping ones (K2-8). */
   async #reject(): Promise<void> {
     const state = this.#state;
     if (!state || state.busy) return;
     const comment = this.#panel.comment;
     const ids = state.input.kind === "overlap" ? state.input.proposals.map((p) => p.id) : [state.input.proposals[0]?.id ?? state.input.id];
-    const result = await this.#run(() => state.handlers.reject({ ids, ...(comment ? { comment } : {}) }));
-    if (result.ok || !this.#state) return;
-    this.#state.banner = { tone: "warn", text: result.message ?? "差し戻せませんでした。もう一度お試しください。" };
+    await this.#rejectIds(state, ids, comment);
+  }
+
+  /**
+   * Sends back one proposal of a group of overlapping ones from its column, at once and without the comment, as its
+   * card in the list does (K2-8, U5). The others stay, and the host shows the review of what remains.
+   */
+  async #rejectOne(id: string): Promise<void> {
+    const state = this.#state;
+    if (!state || state.busy) return;
+    await this.#rejectIds(state, [id], "");
+  }
+
+  async #rejectIds(state: ReviewState, ids: readonly string[], comment: string): Promise<void> {
+    const result = await this.#decide(state, () => state.handlers.reject({ ids, ...(comment ? { comment } : {}) }));
+    if (!result) return;
+    state.notice = { kind: "failed", decision: "reject", ...(result.message ? { message: result.message } : {}) };
     this.#renderPanel();
   }
 
-  async #run(decide: () => ReviewResult | Promise<ReviewResult>): Promise<ReviewResult> {
-    const state = this.#state!;
+  /**
+   * Runs a decision. The notice from before goes when the person decides again, unless the proposal cannot be applied.
+   * Returns the result when the decision failed and the same review is still open to say so.
+   */
+  async #decide(state: ReviewState, decide: () => ReviewResult | Promise<ReviewResult>): Promise<ReviewResult | undefined> {
+    if (state.notice?.kind !== "blocked") state.notice = undefined;
     state.busy = true;
     this.#renderPanel();
+    let result: ReviewResult;
     try {
-      return await decide();
+      result = await decide();
     } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : String(error) };
-    } finally {
-      if (this.#state === state) {
-        state.busy = false;
-        this.#renderPanel();
-      }
+      // What went wrong is written for developers, so the person reads the usual reason and the console keeps it.
+      console.error("The review's handler failed:", error);
+      result = { ok: false };
     }
+    if (this.#state !== state) return undefined;
+    state.busy = false;
+    this.#renderPanel();
+    return result.ok ? undefined : result;
   }
 
   #later(): void {
-    const handlers = this.#state?.handlers;
     if (this.#focus) {
       this.#closeFocus();
       return;
     }
-    handlers?.later();
+    this.#state?.handlers.later();
   }
 
   // Drawing.
@@ -354,7 +449,12 @@ export class ReviewView {
     // The one-slide view shows slides that this rebuild releases, so it is closed here and drawn again from the new
     // choice below. A revision that arrives while it is open keeps showing the same slide (R12).
     const focus = this.#focus?.state;
-    const focused = focus !== undefined && this.#pane.contains(this.#doc.activeElement);
+    const active = this.#doc.activeElement;
+    const focused = focus !== undefined && this.#pane.contains(active);
+    // A control of a card that the person is using gets the focus back in the card drawn again, and the review keeps it
+    // in any case, so that its keys keep working.
+    const control = this.#list.contains(active) ? active?.closest<HTMLElement>("[data-focus]")?.dataset.focus : undefined;
+    const held = this.#holds(active);
     this.#dropFocus();
     this.#releaseSlides();
     this.#cards.clear();
@@ -368,9 +468,19 @@ export class ReviewView {
     this.#renderCards();
     this.#renderPanel();
     this.#layout();
-    if (!focus || !this.#focusSlides.some((slide) => slide.id === focus.slideId)) return;
-    this.#openFocus(focus);
-    if (focused) this.#focus?.focus();
+    if (focus && this.#focusSlides.some((slide) => slide.id === focus.slideId)) {
+      this.#openFocus(focus);
+      if (focused) this.#focus?.focus();
+    } else if (control) {
+      this.#list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(control)}"]`)?.focus({ preventScroll: true });
+    }
+    if (held && !this.#holds(this.#doc.activeElement)) this.#barSwitch.focus({ preventScroll: true });
+    this.#options.moved();
+  }
+
+  /** Whether the focus is somewhere in the review: the pane, or the decision panel in the AI tab. */
+  #holds(node: Element | null): boolean {
+    return !!node && (this.#pane.contains(node) || this.#panel.element.contains(node));
   }
 
   #choice(): ReviewChoice {
@@ -382,8 +492,11 @@ export class ReviewView {
     const choice = input.choices[index] ?? input.choices[0];
     if (!choice) return [];
     const before = this.#options.before();
+    // A chain numbers each change with the step that made it, from the document each step leaves (K3-9).
+    const steps = input.kind === "chain" ? input.proposals.map((proposal) => proposal.after) : [];
+    const stepped = steps.length > 1 && steps.every((deck) => deck !== undefined) ? (steps as Deck[]) : undefined;
     return choice.units.map((unit) => {
-      const rows = describeUnit(before, choice.after, unit);
+      const rows = stepped ? describeSteps(before, stepped, unit) : describeUnit(before, choice.after, unit);
       return {
         unit,
         key: unit.key,
@@ -395,33 +508,36 @@ export class ReviewView {
     });
   }
 
-  /** The units whose slides a revision changed, which the panel and the cards mark (R12). */
+  /**
+   * The units that a revision changed, which the panel and the cards mark (R12): their slides, the order of the slides
+   * or the rest of the deck, whichever the unit holds.
+   */
   #revisedUnits(previous: ReviewInput, next: ReviewInput, index: number): Set<string> {
     const before = previous.choices[Math.min(index, previous.choices.length - 1)];
     const after = next.choices[index] ?? next.choices[0];
     const changed = new Set<string>();
     if (!before || !after) return changed;
-    for (const unit of this.#unitsOf(next, index)) {
-      const differs = unit.slides.some((id) => JSON.stringify(findSlide(before.after, id)) !== JSON.stringify(findSlide(after.after, id)));
-      if (differs) changed.add(unit.key);
-    }
+    for (const { unit } of this.#unitsOf(next, index))
+      if (!sameJson(unitContent(before.after, unit), unitContent(after.after, unit))) changed.add(unit.key);
     return changed;
   }
 
   #renderBar(): void {
-    const state = this.#state!;
-    const { input } = state;
-    const nodes: HTMLElement[] = [];
+    const { input } = this.#state!;
     const overlap = input.kind === "overlap";
-    nodes.push(this.#text("span", `pg-pill ${overlap ? "pg-pill-warn" : "pg-pill-accent"}`, overlap ? "比較中" : "確認中"));
-    nodes.push(this.#text("span", "pg-review-bar-title", overlap ? "同じ箇所を変える提案" : input.title));
-    if (input.kind === "variants") nodes.push(this.#text("span", "pg-pill", `案が${input.choices.length}つ`));
-    if (overlap) nodes.push(this.#text("span", "pg-review-muted", "同時には反映できません"));
-    if (input.kind === "chain") nodes.push(this.#text("span", "pg-review-muted", "続きの提案を合わせた結果を見せています"));
-    const group = this.#el("div", "pg-review-bar-end");
-    group.append(this.#switch(), this.#legend());
-    nodes.push(group);
-    this.#bar.replaceChildren(...nodes);
+    this.#barPill.className = `pg-pill ${overlap ? "pg-pill-warn" : "pg-pill-accent"}`;
+    setText(this.#barPill, overlap ? "比較中" : "確認中");
+    setText(this.#barTitle, overlap ? `同じ箇所を変える提案（${input.proposals.length}件）` : input.title);
+    setText(this.#barKind, `案が${input.choices.length}つ`);
+    const note = overlap ? "同時には反映できません" : input.kind === "chain" ? "続きの提案を合わせた結果を見せています" : "";
+    setText(this.#barNote, note);
+    reconcile(this.#bar, [
+      this.#barPill,
+      this.#barTitle,
+      ...(input.kind === "variants" ? [this.#barKind] : []),
+      ...(note ? [this.#barNote] : []),
+      this.#barEnd,
+    ]);
     this.#pane.dataset.outlines = this.#outlines ? "shown" : "hidden";
   }
 
@@ -454,6 +570,8 @@ export class ReviewView {
   #renderCards(): void {
     const state = this.#state!;
     const before = this.#options.before();
+    const checked = this.#checked();
+    const afters = state.input.choices.map((choice) => choice.after);
     const cards: HTMLElement[] = [];
     for (const unit of this.#units) {
       const card = this.#el("div", "pg-review-card");
@@ -462,7 +580,8 @@ export class ReviewView {
       if (state.input.choices.length === 1) {
         const box = this.#doc.createElement("input");
         box.type = "checkbox";
-        box.checked = state.checked.has(unit.key);
+        box.dataset.focus = `check:${unit.key}`;
+        box.checked = checked.has(unit.key);
         box.disabled = !state.input.partial;
         box.setAttribute("aria-label", `${unit.label}を反映する`);
         box.onchange = () => this.#toggle(unit.key, box.checked);
@@ -472,7 +591,10 @@ export class ReviewView {
       const added = unit.slides.filter((id) => !findSlide(before, id)).length;
       if (added) head.append(this.#text("span", "pg-pill", "追加"));
       head.append(this.#el("span", "pg-review-card-skip"));
-      head.append(this.#text("span", "pg-review-count", `変更 ${unit.count}件`));
+      // Proposals that overlap name what more than one of them changes, where one proposal counts its changes (K2-6).
+      const overlaps = state.input.kind === "overlap" ? [...new Set(unit.slides.flatMap((id) => overlapNames(before, afters, id)))] : [];
+      const count = overlaps.length ? `重なる要素: ${overlaps.join("、")}` : `変更 ${unit.count}件`;
+      head.append(this.#text("span", "pg-review-count", count));
       card.append(head);
       for (const slideId of unit.slides) card.append(this.#columns(unit, slideId));
       if (unit.rows.length) card.append(this.#rows(unit.rows));
@@ -480,7 +602,7 @@ export class ReviewView {
       this.#cards.set(unit.key, card);
     }
     // While the panel is compact, what the proposal says sits above the cards instead of in the panel (R13).
-    this.#list.replaceChildren(this.#panel.head, ...cards);
+    reconcile(this.#list, [this.#panel.head, ...cards]);
     this.#sync();
   }
 
@@ -489,35 +611,59 @@ export class ReviewView {
     const row = this.#el("div", "pg-review-columns");
     const choices = state.input.choices;
     row.style.setProperty("--pg-review-columns", String(choices.length + 1));
+    const before = this.#options.before();
     row.append(
-      this.#figure("変更前", this.#options.before(), this.#options.drawnBefore(), slideId, null, () => this.#open(slideId, BEFORE_SIDE)),
+      this.#figure("変更前", before, this.#options.drawnBefore(), slideId, null, BEFORE_SIDE, () => this.#open(slideId, BEFORE_SIDE)),
     );
     for (const [index, choice] of choices.entries()) {
-      const caption = this.#sideLabel(index);
-      const figure = this.#figure(caption, choice.after, this.#options.drawn(choice.after), slideId, choice, () => {
+      const side = choiceSide(index);
+      const figure = this.#figure(this.#sideLabel(index), choice.after, this.#options.drawn(choice.after), slideId, choice, side, () => {
         if (index !== state.choice) this.#choose(index);
-        this.#open(slideId, choiceSide(index));
+        this.#open(slideId, side);
       });
       figure.toggleAttribute("data-chosen", index === state.choice && choices.length > 1);
+      const actions = this.#el("div", "pg-review-figure-actions");
       if (choices.length > 1) {
         const pick = this.#el("button", "pg-review-pick");
         pick.type = "button";
+        pick.dataset.focus = `pick:${slideId}:${index}`;
         pick.textContent = index === state.choice ? "選択中" : state.input.kind === "overlap" ? "こちらにする" : "この案にする";
         pick.setAttribute("aria-pressed", String(index === state.choice));
         pick.onclick = () => this.#choose(index);
-        figure.append(pick);
+        actions.append(pick);
       }
+      if (state.input.kind === "overlap") {
+        // One proposal of the group goes back on its own from its column, and the others stay (K2-8).
+        const drop = this.#el("button", "pg-review-drop");
+        drop.type = "button";
+        drop.dataset.focus = `reject:${slideId}:${choice.proposalId}`;
+        drop.textContent = "差し戻す";
+        drop.setAttribute("aria-label", `「${choice.label}」だけを差し戻す`);
+        drop.disabled = state.busy;
+        drop.onclick = () => void this.#rejectOne(choice.proposalId);
+        actions.append(drop);
+      }
+      if (actions.childElementCount) figure.append(actions);
       row.append(figure);
     }
     row.dataset.unit = unit.key;
     return row;
   }
 
-  #figure(caption: string, deck: Deck, drawing: DrawingDeck, slideId: string, choice: ReviewChoice | null, open: () => void): HTMLElement {
+  #figure(
+    caption: string,
+    deck: Deck,
+    drawing: DrawingDeck,
+    slideId: string,
+    choice: ReviewChoice | null,
+    side: string,
+    open: () => void,
+  ): HTMLElement {
     const figure = this.#el("figure", "pg-review-figure");
     figure.append(this.#text("figcaption", "", caption));
     const button = this.#el("button", "pg-review-open");
     button.type = "button";
+    button.dataset.focus = `open:${slideId}:${side}`;
     const columns = (this.#state?.input.choices.length ?? 1) + 1;
     const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
     if (!findSlide(deck, slideId)) {
@@ -560,6 +706,12 @@ export class ReviewView {
     const list = this.#el("div", "pg-review-rows");
     for (const row of rows) {
       const node = this.#el("div", "pg-review-row-change");
+      if (row.step !== undefined) {
+        // The same number as the step in the list and in the panel.
+        const step = this.#text("span", "pg-proposal-step-number pg-review-step", String(row.step));
+        step.setAttribute("aria-label", `${row.step} の変更`);
+        node.append(step);
+      }
       node.append(this.#text("span", "pg-review-what", row.what));
       if (row.from !== undefined) {
         node.append(this.#text("s", "", row.from), this.#text("span", "pg-review-muted", "→"));
@@ -574,8 +726,9 @@ export class ReviewView {
   #sync(): void {
     const state = this.#state;
     if (!state) return;
+    const checked = this.#checked();
     for (const [key, card] of this.#cards) {
-      const on = state.checked.has(key);
+      const on = checked.has(key);
       card.toggleAttribute("data-skipped", !on);
       const box = card.querySelector<HTMLInputElement>('input[type="checkbox"]');
       if (box && box.checked !== on) box.checked = on;
@@ -594,37 +747,49 @@ export class ReviewView {
       input: state.input,
       compact: this.#narrow,
       choice: state.choice,
-      checked: state.checked,
+      checked: this.#checked(),
       current: this.#current,
       revised: state.revised,
       units: this.#units.map((unit) => ({ key: unit.key, label: unit.label, count: unit.count })),
       busy: state.busy,
-      banner: state.banner,
+      banner: this.#banner(state),
     });
+    for (const drop of this.#list.querySelectorAll<HTMLButtonElement>(".pg-review-drop")) drop.disabled = state.busy;
   }
 
-  /**
-   * Why the proposal cannot be applied, written from the cause in the words of the editor (B3). The conflicts that the
-   * rebase reported are written for the agent, so the person never reads them here.
-   */
-  #blockedBanner(input: ReviewInput): ReviewBanner {
-    const block = input.blocked;
-    if (block?.reason === "withdrawn")
-      return { tone: "warn", text: `AI がこの提案を取り下げました${block.said ? `（${block.said}）` : ""}。反映はできません。` };
-    if (block?.reason === "base-withdrawn")
-      return {
-        tone: "warn",
-        text: `AI が土台の提案${block.title ? `「${block.title}」` : ""}を取り下げたため、この提案も閉じました。反映はできません。`,
-      };
-    if (block?.reason === "closed") return { tone: "warn", text: "この提案はすでに決まっています。反映はできません。" };
-    const cause = block?.reason === "needs-rebuild" ? block.cause : { kind: "humanEdit" as const };
-    const why =
-      cause.kind === "acceptedProposal"
-        ? `${cause.title ? `「${cause.title}」` : "ほかの提案"}を反映したため、この提案は今の文書には反映できません。`
-        : cause.kind === "base"
-          ? `土台の提案${cause.title ? `「${cause.title}」` : ""}が変わったため、この提案は今の文書には反映できません。`
-          : "あなたの編集と同じ箇所を変えていたため、今の文書には反映できません。";
-    return { tone: "warn", text: `${why}AI に作り直しを頼むか、閉じてください。` };
+  /** The words of the notice the review shows, with the action that goes with it. */
+  #banner(state: ReviewState): ReviewBanner | undefined {
+    const notice = state.notice;
+    if (!notice) return undefined;
+    const revised = [...state.revised];
+    const toRevised = revised.length ? { action: { label: "変わったスライドへ移る", run: () => this.#showUnit(revised[0]!) } } : {};
+    switch (notice.kind) {
+      case "revised": {
+        const revision = `改訂${state.input.revisions.length - 1}: ${state.input.revisions.at(-1)?.label ?? ""}`;
+        return {
+          tone: "notice",
+          text: `AI が改訂しました（${revision}）。「改訂で変わった」印のスライドを確かめてください。`,
+          ...toRevised,
+        };
+      }
+      case "stale":
+        return {
+          tone: "warn",
+          text: "反映しませんでした。押したときに AI の改訂が届いていたためです。改訂版を確かめてから、もう一度反映してください。",
+          ...toRevised,
+        };
+      case "blocked":
+        return { tone: "warn", text: blockedText(notice.block) };
+      case "failed":
+        return {
+          tone: "warn",
+          text:
+            notice.message ??
+            (notice.decision === "accept"
+              ? "反映できませんでした。もう一度お試しください。"
+              : "差し戻せませんでした。もう一度お試しください。"),
+        };
+    }
   }
 
   // The one-slide view.
@@ -659,9 +824,19 @@ export class ReviewView {
         release: (element) => this.#release(element),
         close: () => this.#closeFocus(),
         extra: [this.#switch()],
+        shown: (slideId) => this.#shown(slideId),
       },
       state,
     );
+  }
+
+  /** The one-slide view moved to a slide: the panel highlights its card, and the slide list selects it (item 18). */
+  #shown(slideId: string): void {
+    this.#focusSlide = slideId;
+    const unit = this.#units.find((candidate) => candidate.slides.includes(slideId));
+    if (unit) this.#current = unit.key;
+    this.#renderPanel();
+    this.#options.moved();
   }
 
   #focusView(slideId: string, side: string): ReviewFocusView {
@@ -679,6 +854,7 @@ export class ReviewView {
     if (!this.#focus) return;
     this.#focus.dispose();
     this.#focus = undefined;
+    this.#focusSlide = undefined;
     delete this.#pane.dataset.mode;
   }
 
@@ -708,6 +884,7 @@ export class ReviewView {
     (narrow ? this.#bottom : this.#options.aside).append(this.#panel.element);
     // The panel holds what fits where it now sits, and the rest moves to the head of the list.
     this.#renderPanel();
+    this.#panel.measure();
     // The editor keeps the AI tab open for the controls, and closed once the review carries them itself.
     if (!first) this.#options.changed();
   }
@@ -767,4 +944,30 @@ function slideCaption(before: Deck, after: Deck, slideId: string): string {
   const number = slideNumber(after, slideId);
   if (!number) return `スライド${slideNumber(before, slideId)}（削除）`;
   return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
+}
+
+/** What became of the proposal this one continues, in the words of the notice (B3). */
+const BASE_CHANGE: Record<Extract<ReviewRebuildCause, { kind: "base" }>["change"], string> = {
+  revised: "が改訂された",
+  "partially-accepted": "の一部だけを反映した",
+  "needs-rebuild": "が作り直しになった",
+};
+
+/**
+ * Why the proposal cannot be applied, written from the cause in the words of the editor (B3). The conflicts that the
+ * rebase reported are written for the agent, so the person never reads them here.
+ */
+function blockedText(block: ReviewBlock | undefined): string {
+  if (block?.reason === "withdrawn") return `AI がこの提案を取り下げました${block.said ? `（${block.said}）` : ""}。反映はできません。`;
+  if (block?.reason === "base-withdrawn")
+    return `AI が土台の提案${block.title ? `「${block.title}」` : ""}を取り下げたため、この提案も閉じました。反映はできません。`;
+  if (block?.reason === "closed") return "この提案はすでに決まっています。反映はできません。";
+  const cause = block?.reason === "needs-rebuild" ? block.cause : { kind: "humanEdit" as const };
+  const why =
+    cause.kind === "acceptedProposal"
+      ? `${cause.title ? `「${cause.title}」` : "ほかの提案"}を反映したため、この提案は今の文書には反映できません。`
+      : cause.kind === "base"
+        ? `土台の提案${cause.title ? `「${cause.title}」` : ""}${BASE_CHANGE[cause.change]}ため、この提案は今の文書には反映できません。`
+        : "あなたの編集と同じ箇所を変えていたため、今の文書には反映できません。";
+  return `${why}AI に作り直しを頼むか、閉じてください。`;
 }

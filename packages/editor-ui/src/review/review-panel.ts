@@ -1,5 +1,9 @@
 // The part of the review that decides: the proposal's text, the alternatives, the list of changes to apply, the
 // comment for the agent and the buttons. It sits in the AI tab, and below 640px at the bottom of the review (R13).
+//
+// The review draws the panel again on every change, scrolling included, so the panel keeps its controls and only
+// changes what they say and where they sit. A control the person is using keeps the focus, and with it the review's
+// keys keep working.
 
 import { clockTime } from "./review-changes.ts";
 import type { ReviewInput } from "./review-input.ts";
@@ -22,11 +26,11 @@ interface ReviewPanelState {
   /** The index of the chosen alternative in `input.choices`. */
   choice: number;
   /** The keys of the units to apply. */
-  checked: Set<string>;
+  checked: ReadonlySet<string>;
   /** The unit whose card the user is looking at, highlighted in the list (R11). */
   current: string | undefined;
   /** The units a revision changed while the review was open (R12). */
-  revised: Set<string>;
+  revised: ReadonlySet<string>;
   /** The name and the number of changes of each unit of the chosen alternative, in their order. */
   units: readonly { key: string; label: string; count: number }[];
   /** A decision is running. */
@@ -49,6 +53,35 @@ const KIND_NOTE: Partial<Record<ReviewInput["kind"], string>> = {
   overlap: "反映しなかった方は「作り直しが必要」に移ります。理由は AI に伝わり、AI は今の文書の上で作り直せます。",
 };
 
+/** A text that shows three lines until the person asks for the rest (review screen, item 6). */
+interface Clamped {
+  node: HTMLElement;
+  value: HTMLElement;
+  more: HTMLButtonElement;
+  text: string | undefined;
+}
+
+interface Notice {
+  node: HTMLElement;
+  text: HTMLElement;
+  action: HTMLButtonElement;
+}
+
+interface UnitRow {
+  row: HTMLElement;
+  box: HTMLInputElement;
+  link: HTMLButtonElement;
+  revised: HTMLElement;
+  count: HTMLElement;
+}
+
+interface ChoiceRow {
+  label: HTMLLabelElement;
+  radio: HTMLInputElement;
+  name: HTMLElement;
+  request: HTMLElement;
+}
+
 export class ReviewPanel {
   /** The controls that decide: the comment, the buttons and what belongs with them. */
   readonly element: HTMLElement;
@@ -56,23 +89,118 @@ export class ReviewPanel {
   readonly head: HTMLElement;
   readonly #doc: Document;
   readonly #actions: ReviewPanelActions;
+  readonly #heading: HTMLElement;
+  readonly #kicker: HTMLElement;
+  readonly #name: HTMLElement;
+  readonly #revisions: HTMLDetailsElement;
+  readonly #revisionSummary: HTMLElement;
+  readonly #revisionList: HTMLElement;
+  readonly #request: Clamped;
+  readonly #summary: Clamped;
+  readonly #steps: HTMLOListElement;
+  readonly #choices: HTMLElement;
+  readonly #choiceTitle: HTMLElement;
+  readonly #choiceRows = new Map<string, ChoiceRow>();
+  readonly #choiceName = `pg-review-choice-${crypto.randomUUID()}`;
+  readonly #note: HTMLElement;
+  readonly #banner: Notice;
+  readonly #waiting: Notice;
+  readonly #units: HTMLElement;
+  readonly #unitsLabel: HTMLElement;
+  readonly #unitsToggle: HTMLButtonElement;
+  readonly #unitRows = new Map<string, UnitRow>();
+  readonly #commentLabel: HTMLLabelElement;
   readonly #comment: HTMLTextAreaElement;
-  #commentLabelled = false;
+  readonly #decide: HTMLElement;
+  readonly #accept: HTMLButtonElement;
+  readonly #hint: HTMLElement;
+  readonly #reject: HTMLButtonElement;
+  readonly #later: HTMLButtonElement;
+  #stepsKey = "";
 
   constructor(doc: Document, actions: ReviewPanelActions) {
     this.#doc = doc;
     this.#actions = actions;
     this.element = this.#el("div", "pg-review-panel");
     this.head = this.#el("div", "pg-review-head");
+
+    this.#heading = this.#el("div", "pg-review-heading");
+    this.#kicker = this.#el("span", "pg-review-kicker");
+    this.#name = this.#el("h3", "pg-review-name");
+    this.#revisions = this.#el("details", "pg-review-revisions");
+    this.#revisionSummary = this.#el("summary", "pg-review-revisions-summary");
+    this.#revisionList = this.#el("ol", "pg-review-revision-list");
+    this.#revisions.append(this.#revisionSummary, this.#revisionList);
+    this.#heading.append(this.#kicker, this.#name, this.#revisions);
+
+    this.#request = this.#clamped("依頼");
+    this.#summary = this.#clamped("AI の説明");
+    this.#steps = this.#el("ol", "pg-review-steps");
+
+    this.#choices = this.#el("div", "pg-review-choices");
+    this.#choices.setAttribute("role", "radiogroup");
+    this.#choiceTitle = this.#el("span", "pg-review-label");
+    this.#choices.append(this.#choiceTitle);
+
+    this.#note = this.#el("div", "pg-review-notice");
+    this.#note.setAttribute("role", "status");
+    this.#banner = this.#notice();
+    this.#banner.node.classList.add("pg-review-banner");
+    // B4: another request's proposal arrived and waits for this review to end (L10). Seeing the list means leaving
+    // the review, so the button closes it without deciding, as あとで確認 does.
+    this.#waiting = this.#notice();
+    this.#waiting.node.classList.add("pg-review-banner");
+    this.#waiting.action.textContent = "一覧を見る";
+    this.#waiting.action.onclick = () => this.#actions.later();
+    this.#waiting.action.hidden = false;
+
+    this.#units = this.#el("div", "pg-review-units");
+    const unitsHead = this.#el("div", "pg-review-units-head");
+    this.#unitsLabel = this.#el("span", "pg-review-label");
+    this.#unitsToggle = this.#button("", () => this.#actions.setAll(this.#unitsToggle.dataset.all === "true"));
+    this.#unitsToggle.classList.add("pg-review-link");
+    unitsHead.append(this.#unitsLabel, this.#unitsToggle);
+    this.#units.append(unitsHead);
+
     this.#comment = this.#el("textarea", "pg-review-comment");
     this.#comment.rows = 2;
     this.#comment.placeholder = "例: 色は今のままにして";
     this.#comment.setAttribute("aria-label", "AI へのコメント（任意）");
+    this.#comment.id = `pg-review-comment-${crypto.randomUUID()}`;
+    this.#commentLabel = this.#el("label", "pg-review-field");
+    this.#commentLabel.htmlFor = this.#comment.id;
+    this.#commentLabel.append(this.#text("span", "pg-review-label", "AI へのコメント（任意）"));
+
+    // The deciding buttons stay at the foot of whichever panel holds them, so they are always within reach (R13).
+    this.#decide = this.#el("div", "pg-review-decide");
+    this.#accept = this.#button("", () => this.#actions.accept());
+    this.#accept.classList.add("pg-primary", "pg-review-accept");
+    this.#hint = this.#text("p", "pg-review-hint", "反映するスライドを選んでください");
+    const row = this.#el("div", "pg-review-buttons");
+    this.#reject = this.#button("", () => this.#actions.reject());
+    this.#later = this.#button("", () => this.#actions.later());
+    row.append(this.#reject, this.#later);
+    this.#decide.append(this.#accept, this.#hint, row);
   }
 
   /** What the user wrote for the agent. It survives a revision that swaps the proposal in place (R12). */
   get comment(): string {
     return this.#comment.value.trim();
+  }
+
+  /** Starts another review: what the person wrote for the previous proposal stays with it. */
+  reset(): void {
+    this.#comment.value = "";
+    this.#revisions.open = false;
+    for (const field of [this.#request, this.#summary]) this.#setClamped(field, undefined);
+  }
+
+  /** Shows 続きを読む where a text is longer than its three lines. The review calls it once the panel is laid out. */
+  measure(): void {
+    for (const field of [this.#request, this.#summary]) {
+      if (field.value.hasAttribute("data-expanded")) continue;
+      field.more.hidden = !(field.value.scrollHeight > field.value.clientHeight + 1);
+    }
   }
 
   dispose(): void {
@@ -82,67 +210,55 @@ export class ReviewPanel {
 
   render(state: ReviewPanelState): void {
     const { input } = state;
+    this.#renderHeading(input);
+    const textChanged = this.#setClamped(this.#request, input.request === undefined ? undefined : `「${input.request}」`);
+    if (this.#setClamped(this.#summary, input.summary) || textChanged) this.#measureLater();
     // What the proposal says, and what decides on it. A compact panel keeps only the second part (R13).
-    const said: HTMLElement[] = [this.#heading(input)];
-    if (input.request) said.push(this.#field("依頼", `「${input.request}」`));
-    if (input.summary) said.push(this.#field("AI の説明", input.summary));
-    if (input.kind === "chain") said.push(this.#steps(input));
-    if (input.choices.length > 1) said.push(this.#choices(state));
+    const said: HTMLElement[] = [this.#heading];
+    if (input.request) said.push(this.#request.node);
+    if (input.summary) said.push(this.#summary.node);
+    if (input.kind === "chain") said.push(this.#renderSteps(input));
+    if (input.choices.length > 1) said.push(this.#renderChoices(state));
     const note = KIND_NOTE[input.kind];
-    if (note) said.push(this.#notice(input.kind === "overlap" ? "warn" : "notice", note));
-    // B4: another request's proposal arrived and waits for this review to end (L10). Seeing the list means leaving
-    // the review, so the button closes it without deciding, as あとで確認 does.
-    const waiting =
-      input.waiting > 0
-        ? this.#banner({
-            tone: "notice",
-            text: `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`,
-            action: { label: "一覧を見る", run: () => this.#actions.later() },
-          })
-        : undefined;
-    const decide: HTMLElement[] = [];
-    if (state.banner) decide.push(this.#banner(state.banner));
-    if (!state.compact && input.partial && state.units.length) decide.push(this.#units(state));
-    const commentLabel = this.#el("label", "pg-review-field");
-    if (!this.#commentLabelled) {
-      this.#comment.id = `pg-review-comment-${crypto.randomUUID()}`;
-      this.#commentLabelled = true;
+    if (note) {
+      setText(this.#note, note);
+      this.#note.classList.toggle("pg-review-warn", input.kind === "overlap");
+      said.push(this.#note);
     }
-    commentLabel.htmlFor = this.#comment.id;
-    commentLabel.append(this.#text("span", "pg-review-label", "AI へのコメント（任意）"));
-    decide.push(commentLabel, this.#comment, ...this.#buttons(state));
+    if (input.waiting > 0) {
+      setText(this.#waiting.text, `ほかに ${input.waiting} 件の提案が届いています。この確認を終えると開きます。`);
+      said.push(this.#waiting.node);
+    }
+    const decide: HTMLElement[] = [];
+    if (state.banner) decide.push(this.#renderBanner(state.banner));
+    if (!state.compact && state.units.length) decide.push(this.#renderUnits(state));
+    this.#renderButtons(state);
+    decide.push(this.#commentLabel, this.#comment, this.#decide);
     if (state.compact) {
-      this.head.replaceChildren(...said, ...(waiting ? [waiting] : []));
-      this.element.replaceChildren(...decide);
+      reconcile(this.head, said);
+      reconcile(this.element, decide);
       return;
     }
-    this.head.replaceChildren();
-    this.element.replaceChildren(...said, ...decide, ...(waiting ? [waiting] : []));
+    // The waiting notice sits under the buttons in the AI tab and above the cards in a narrow review (B4).
+    const waiting = said.at(-1) === this.#waiting.node ? said.pop()! : undefined;
+    reconcile(this.head, []);
+    reconcile(this.element, [...said, ...decide, ...(waiting ? [waiting] : [])]);
   }
 
   /** 確認中の提案 · 10:42 に届きました, the title, and the revisions behind a disclosure (item 5, R8). */
-  #heading(input: ReviewInput): HTMLElement {
-    const heading = this.#el("div", "pg-review-heading");
+  #renderHeading(input: ReviewInput): void {
     const arrived = input.revisions.at(-1)?.at;
     const kicker = input.kind === "overlap" ? "同じ箇所を変える提案" : "確認中の提案";
-    heading.append(
-      this.#text("span", "pg-review-kicker", arrived === undefined ? kicker : `${kicker} · ${clockTime(arrived)} に届きました`),
-    );
-    heading.append(this.#text("h3", "pg-review-name", input.kind === "overlap" ? `${input.proposals.length} 件の提案` : input.title));
-    if (input.revisions.length > 1) {
-      const revisions = this.#el("details", "pg-review-revisions");
-      const summary = this.#doc.createElement("summary");
-      summary.className = "pg-review-revisions-summary";
-      summary.textContent = `改訂${input.revisions.length - 1}`;
-      const list = this.#el("ol", "pg-review-revision-list");
-      for (const revision of input.revisions) list.append(this.#text("li", "", `${clockTime(revision.at)} ${revision.label}`));
-      revisions.append(summary, list);
-      heading.append(revisions);
-    }
-    return heading;
+    setText(this.#kicker, arrived === undefined ? kicker : `${kicker} · ${clockTime(arrived)} に届きました`);
+    setText(this.#name, input.kind === "overlap" ? `${input.proposals.length} 件の提案` : input.title);
+    this.#revisions.hidden = input.revisions.length < 2;
+    setText(this.#revisionSummary, `改訂${input.revisions.length - 1}`);
+    const items = input.revisions.map((revision) => `${clockTime(revision.at)} ${revision.label}`);
+    if (items.join("\n") !== [...this.#revisionList.children].map((item) => item.textContent).join("\n"))
+      this.#revisionList.replaceChildren(...items.map((item) => this.#text("li", "", item)));
   }
 
-  #buttons(state: ReviewPanelState): HTMLElement[] {
+  #renderButtons(state: ReviewPanelState): void {
     const { input } = state;
     const blocked = input.blocked !== undefined || !input.choices.length;
     const chosen = input.choices[state.choice];
@@ -158,109 +274,155 @@ export class ReviewPanel {
             : !input.partial || picked === total
               ? "すべて反映"
               : `選んだ ${picked} 件を反映`;
-    const accept = this.#button(state.busy ? "反映中…" : label, () => this.#actions.accept());
-    accept.classList.add("pg-primary", "pg-review-accept");
-    accept.disabled = state.busy || blocked || (input.partial && picked === 0);
-    // The deciding buttons stay at the foot of whichever panel holds them, so they are always within reach (R13).
-    const decide = this.#el("div", "pg-review-decide");
-    decide.append(accept);
-    if (input.partial && picked === 0 && !blocked) decide.append(this.#text("p", "pg-review-hint", "反映するスライドを選んでください"));
-    const row = this.#el("div", "pg-review-buttons");
-    const reject = this.#button(input.kind === "overlap" ? "両方差し戻す" : "差し戻す", () => this.#actions.reject());
-    reject.disabled = state.busy;
-    const later = this.#button(input.blocked ? "閉じる" : "あとで確認", () => this.#actions.later());
-    later.disabled = state.busy;
-    row.append(reject, later);
-    decide.append(row);
-    return [decide];
+    setText(this.#accept, state.busy ? "反映中…" : label);
+    this.#accept.disabled = state.busy || blocked || (input.partial && picked === 0);
+    this.#hint.hidden = !(input.partial && picked === 0 && !blocked);
+    setText(this.#reject, input.kind !== "overlap" ? "差し戻す" : input.proposals.length > 2 ? "すべて差し戻す" : "両方差し戻す");
+    this.#reject.disabled = state.busy;
+    setText(this.#later, input.blocked ? "閉じる" : "あとで確認");
+    this.#later.disabled = state.busy;
   }
 
-  #steps(input: ReviewInput): HTMLElement {
-    const list = this.#el("ol", "pg-review-steps");
-    for (const proposal of input.proposals) {
-      const item = this.#doc.createElement("li");
-      item.append(this.#text("span", "pg-review-step-label", proposal.label));
-      if (proposal.request) item.append(this.#text("span", "pg-review-muted", `「${proposal.request}」`));
-      list.append(item);
-    }
-    return list;
+  #renderSteps(input: ReviewInput): HTMLElement {
+    const key = JSON.stringify(input.proposals.map((proposal) => [proposal.label, proposal.request]));
+    if (key === this.#stepsKey) return this.#steps;
+    this.#stepsKey = key;
+    this.#steps.replaceChildren(
+      ...input.proposals.map((proposal) => {
+        const item = this.#doc.createElement("li");
+        item.append(this.#text("span", "pg-review-step-label", proposal.label));
+        if (proposal.request) item.append(this.#text("span", "pg-review-muted", `「${proposal.request}」`));
+        return item;
+      }),
+    );
+    return this.#steps;
   }
 
-  #choices(state: ReviewPanelState): HTMLElement {
-    const group = this.#el("div", "pg-review-choices");
-    group.setAttribute("role", "radiogroup");
+  #renderChoices(state: ReviewPanelState): HTMLElement {
     const title = state.input.kind === "overlap" ? "どちらを反映するか選ぶ" : "案を選ぶ";
-    group.setAttribute("aria-label", title);
-    group.append(this.#text("span", "pg-review-label", title));
-    const name = `pg-review-choice-${crypto.randomUUID()}`;
-    for (const [index, choice] of state.input.choices.entries()) {
-      const label = this.#el("label", "pg-review-choice");
-      const radio = this.#doc.createElement("input");
-      radio.type = "radio";
-      radio.name = name;
-      radio.checked = index === state.choice;
-      radio.onchange = () => this.#actions.choose(index);
-      const text = this.#el("div", "");
-      text.append(this.#text("span", "pg-review-step-label", choice.label || `案${index + 1}`));
-      // 同じ依頼の中の案は依頼文が同じなので、提案ごとに依頼が違うときだけ見せる（重なりの比較）。
-      if (choice.request && state.input.kind !== "variants") text.append(this.#text("span", "pg-review-muted", `「${choice.request}」`));
-      label.append(radio, text);
-      label.toggleAttribute("data-current", index === state.choice);
-      group.append(label);
-    }
-    return group;
+    this.#choices.setAttribute("aria-label", title);
+    setText(this.#choiceTitle, title);
+    const rows = state.input.choices.map((choice, index) => {
+      const key = `${choice.proposalId}:${choice.variant}`;
+      let row = this.#choiceRows.get(key);
+      if (!row) {
+        const label = this.#el("label", "pg-review-choice");
+        const radio = this.#doc.createElement("input");
+        radio.type = "radio";
+        radio.name = this.#choiceName;
+        const text = this.#el("div", "");
+        const name = this.#el("span", "pg-review-step-label");
+        const request = this.#el("span", "pg-review-muted");
+        text.append(name, request);
+        label.append(radio, text);
+        row = { label, radio, name, request };
+        this.#choiceRows.set(key, row);
+      }
+      row.radio.onchange = () => this.#actions.choose(index);
+      if (row.radio.checked !== (index === state.choice)) row.radio.checked = index === state.choice;
+      setText(row.name, choice.label || `案${index + 1}`);
+      // The alternatives of one request share its words, so only proposals from different requests show theirs.
+      const request = choice.request && state.input.kind !== "variants" ? `「${choice.request}」` : "";
+      setText(row.request, request);
+      row.request.hidden = !request;
+      row.label.toggleAttribute("data-current", index === state.choice);
+      return row.label;
+    });
+    for (const [key, row] of this.#choiceRows) if (!rows.includes(row.label)) this.#choiceRows.delete(key);
+    reconcile(this.#choices, [this.#choiceTitle, ...rows]);
+    return this.#choices;
   }
 
-  #units(state: ReviewPanelState): HTMLElement {
-    const section = this.#el("div", "pg-review-units");
-    const head = this.#el("div", "pg-review-units-head");
+  /**
+   * The units of the choice, which are the index of the cards too (R11). A chain applies whole, so its rows stay
+   * checked and cannot be cleared (K3-9).
+   */
+  #renderUnits(state: ReviewPanelState): HTMLElement {
+    const partial = state.input.partial;
     const picked = state.units.filter((unit) => state.checked.has(unit.key)).length;
-    head.append(this.#text("span", "pg-review-label", `反映する変更（${picked} / ${state.units.length}）`));
+    setText(this.#unitsLabel, `反映する変更（${picked} / ${state.units.length}）`);
     const all = picked < state.units.length;
-    const toggle = this.#button(all ? "すべて選ぶ" : "すべて外す", () => this.#actions.setAll(all));
-    toggle.classList.add("pg-review-link");
-    head.append(toggle);
-    section.append(head);
-    for (const unit of state.units) {
-      const row = this.#el("div", "pg-review-unit");
-      row.toggleAttribute("data-current", unit.key === state.current);
-      const box = this.#doc.createElement("input");
-      box.type = "checkbox";
-      box.checked = state.checked.has(unit.key);
-      box.disabled = !state.input.partial;
-      box.setAttribute("aria-label", `${unit.label}を反映する`);
-      box.onchange = () => this.#actions.toggle(unit.key, box.checked);
-      const link = this.#button(unit.label, () => this.#actions.show(unit.key));
-      link.classList.add("pg-review-unit-link");
-      row.append(box, link);
-      if (state.revised.has(unit.key)) row.append(this.#text("span", "pg-pill pg-pill-accent", "改訂で変わった"));
-      row.append(this.#text("span", "pg-review-count", `${unit.count}件`));
-      section.append(row);
-    }
-    return section;
+    this.#unitsToggle.dataset.all = String(all);
+    setText(this.#unitsToggle, all ? "すべて選ぶ" : "すべて外す");
+    this.#unitsToggle.hidden = !partial;
+    const rows = state.units.map((unit) => {
+      let row = this.#unitRows.get(unit.key);
+      if (!row) {
+        const node = this.#el("div", "pg-review-unit");
+        const box = this.#doc.createElement("input");
+        box.type = "checkbox";
+        box.onchange = () => this.#actions.toggle(unit.key, box.checked);
+        const link = this.#button("", () => this.#actions.show(unit.key));
+        link.classList.add("pg-review-unit-link");
+        const revised = this.#text("span", "pg-pill pg-pill-accent", "改訂で変わった");
+        const count = this.#el("span", "pg-review-count");
+        node.append(box, link, revised, count);
+        row = { row: node, box, link, revised, count };
+        this.#unitRows.set(unit.key, row);
+      }
+      row.row.toggleAttribute("data-current", unit.key === state.current);
+      const on = state.checked.has(unit.key);
+      if (row.box.checked !== on) row.box.checked = on;
+      row.box.disabled = !partial;
+      row.box.setAttribute("aria-label", `${unit.label}を反映する`);
+      setText(row.link, unit.label);
+      row.revised.hidden = !state.revised.has(unit.key);
+      setText(row.count, `${unit.count}件`);
+      return row.row;
+    });
+    for (const [key, row] of this.#unitRows) if (!rows.includes(row.row)) this.#unitRows.delete(key);
+    reconcile(this.#units, [this.#units.firstElementChild as HTMLElement, ...rows]);
+    return this.#units;
   }
 
-  #banner(banner: ReviewBanner): HTMLElement {
-    const node = this.#notice(banner.tone, banner.text);
-    node.classList.add("pg-review-banner");
+  #renderBanner(banner: ReviewBanner): HTMLElement {
+    setText(this.#banner.text, banner.text);
+    this.#banner.node.classList.toggle("pg-review-warn", banner.tone === "warn");
+    this.#banner.action.hidden = !banner.action;
     if (banner.action) {
-      const button = this.#button(banner.action.label, banner.action.run);
-      button.classList.add("pg-review-link");
-      node.append(button);
+      setText(this.#banner.action, banner.action.label);
+      this.#banner.action.onclick = banner.action.run;
     }
-    return node;
+    return this.#banner.node;
   }
 
-  #notice(tone: "notice" | "warn", text: string): HTMLElement {
-    const node = this.#text("div", `pg-review-notice${tone === "warn" ? " pg-review-warn" : ""}`, text);
-    node.setAttribute("role", "status");
-    return node;
-  }
-
-  #field(label: string, value: string): HTMLElement {
+  #clamped(label: string): Clamped {
     const node = this.#el("div", "pg-review-field");
-    node.append(this.#text("span", "pg-review-label", label), this.#text("span", "", value));
-    return node;
+    const value = this.#el("span", "pg-review-clamp");
+    const more = this.#button("続きを読む", () => {
+      value.toggleAttribute("data-expanded", true);
+      more.hidden = true;
+    });
+    more.classList.add("pg-review-link");
+    more.hidden = true;
+    node.append(this.#text("span", "pg-review-label", label), value, more);
+    return { node, value, more, text: undefined };
+  }
+
+  /** Puts a text in place, folded again when it is another text. Returns whether it changed. */
+  #setClamped(field: Clamped, text: string | undefined): boolean {
+    if (field.text === text) return false;
+    field.text = text;
+    field.value.textContent = text ?? "";
+    field.value.removeAttribute("data-expanded");
+    field.more.hidden = true;
+    return true;
+  }
+
+  /** Measures the texts once the panel shows them, which is after the review placed it. */
+  #measureLater(): void {
+    this.#doc.defaultView?.requestAnimationFrame?.(() => this.measure());
+  }
+
+  #notice(): Notice {
+    const node = this.#el("div", "pg-review-notice");
+    node.setAttribute("role", "status");
+    const text = this.#el("span", "");
+    const action = this.#button("", () => {});
+    action.classList.add("pg-review-link");
+    action.hidden = true;
+    node.append(text, action);
+    return { node, text, action };
   }
 
   #button(label: string, run: () => void): HTMLButtonElement {
@@ -282,4 +444,22 @@ export class ReviewPanel {
     if (className) node.className = className;
     return node;
   }
+}
+
+/** Writes a text only when it differs, so that a node the person is reading or using stays as it is. */
+export function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/**
+ * Puts nodes in a parent in this order. Nodes that leave go first, and only the nodes out of place move after that, so
+ * that a focused control that stays never leaves the document and keeps the focus.
+ */
+export function reconcile(parent: HTMLElement, nodes: readonly Node[]): void {
+  const keep = new Set(nodes);
+  for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove();
+  nodes.forEach((node, index) => {
+    const at = parent.childNodes[index];
+    if (at !== node) parent.insertBefore(node, at ?? null);
+  });
 }
