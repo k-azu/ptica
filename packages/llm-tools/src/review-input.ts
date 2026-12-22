@@ -55,6 +55,18 @@ export type ReviewBlock =
 /** How the user decides on the proposal: one result, one of its alternatives, a chain, or one of two that overlap. */
 export type ReviewKind = "single" | "variants" | "chain" | "overlap";
 
+/** One of the proposals a review decides on. */
+export interface ReviewProposal {
+  id: string;
+  label: string;
+  request?: string;
+  /**
+   * The document after this step of a chain, so that the review numbers each change with the step that made it
+   * (K3-9). Only the steps of a chain have it.
+   */
+  after?: Deck;
+}
+
 /** A proposal under review, with everything the review screen shows. */
 export interface ReviewInput {
   /** The proposal under review. For a chain it is the last one, which carries the whole result. */
@@ -68,7 +80,7 @@ export interface ReviewInput {
   revisions: readonly ReviewRevision[];
   kind: ReviewKind;
   /** The proposals this review decides on: one, the chain oldest first, or the overlapping ones. */
-  proposals: readonly { id: string; label: string; request?: string }[];
+  proposals: readonly ReviewProposal[];
   /** Whether the user can accept part of a choice. False for a chain, which is accepted whole (D7). */
   partial: boolean;
   /** Empty while the proposal is blocked: the review keeps what it shows and says why. */
@@ -193,11 +205,17 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
     kind === "overlap"
       ? [pending, ...group].flatMap((proposal) => choicesOf(tools, proposal, true))
       : choicesOf(tools, pending, kind === "variants");
-  const proposals = (kind === "chain" ? chain : kind === "overlap" ? [pending, ...group] : [pending]).map((p) => ({
-    id: p.id,
-    label: p.label,
-    ...(p.request === undefined ? {} : { request: p.request }),
-  }));
+  // A continuation builds on its base's first variant, so that is the step before it.
+  const stepAfter = (p: PendingProposal) => tools.proposal(p.id, p === pending ? undefined : 0).preview;
+  const proposals = (kind === "chain" ? chain : kind === "overlap" ? [pending, ...group] : [pending]).map((p): ReviewProposal => {
+    const after = kind === "chain" ? stepAfter(p) : undefined;
+    return {
+      id: p.id,
+      label: p.label,
+      ...(p.request === undefined ? {} : { request: p.request }),
+      ...(after ? { after } : {}),
+    };
+  });
   return {
     id,
     version,

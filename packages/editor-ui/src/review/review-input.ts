@@ -39,7 +39,8 @@ export interface ReviewChoice {
 export type ReviewRebuildCause =
   | { kind: "humanEdit" }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  | { kind: "base"; id: string; title?: string };
+  /** The proposal it continues was revised, accepted only in part, or no longer applies itself. */
+  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" };
 
 /**
  * Why the proposal under review cannot be applied now. The review stays open and says so in the user's language (R9).
@@ -57,6 +58,15 @@ export type ReviewBlock =
 /** How the user decides: one result, one of its alternatives, a chain accepted together, or one of two that overlap. */
 export type ReviewKind = "single" | "variants" | "chain" | "overlap";
 
+/** One of the proposals a review decides on. */
+export interface ReviewProposal {
+  id: string;
+  label: string;
+  request?: string;
+  /** The document after this step of a chain, which numbers each change with the step that made it (K3-9). */
+  after?: Deck;
+}
+
 export interface ReviewInput {
   /** The proposal under review. For a chain it is the last one, which carries the whole result. */
   id: string;
@@ -69,7 +79,7 @@ export interface ReviewInput {
   revisions: readonly ReviewRevision[];
   kind: ReviewKind;
   /** The proposals this review decides on: one, the chain oldest first, or the overlapping ones. */
-  proposals: readonly { id: string; label: string; request?: string }[];
+  proposals: readonly ReviewProposal[];
   /** Whether the user can accept part of a choice. */
   partial: boolean;
   /** Empty while the proposal is blocked: the review keeps what it shows and says why. */
@@ -89,7 +99,10 @@ export interface ReviewAccept {
   comment?: string;
 }
 
-/** The proposals to send back, with the user's comment. A group of overlapping proposals sends back both. */
+/**
+ * The proposals to send back, with the user's comment: the one under review, every proposal of a group of overlapping
+ * ones, or one of the group sent back from its column without a comment (K2-8).
+ */
 export interface ReviewReject {
   ids: readonly string[];
   comment?: string;

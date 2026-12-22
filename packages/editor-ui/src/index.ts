@@ -64,6 +64,7 @@ export type {
   ReviewInput,
   ReviewKind,
   ReviewOptions,
+  ReviewProposal,
   ReviewRebuildCause,
   ReviewReject,
   ReviewResult,

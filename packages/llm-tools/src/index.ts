@@ -45,6 +45,7 @@ export {
   type ReviewChoice,
   type ReviewInput,
   type ReviewKind,
+  type ReviewProposal,
   type ReviewRebuildCause,
   type ReviewRevision,
   reviewInput,

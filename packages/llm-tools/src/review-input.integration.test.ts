@@ -84,6 +84,11 @@ it("reviews a continuation together with the proposal it builds on, and refuses 
   expect(input.proposals.map((proposal) => proposal.id)).toEqual([base, next]);
   // The continuation carries the result of both, so one preview shows what accepting applies.
   expect(input.choices[0]!.after.slides.map((slide) => slide.notes ?? "")).toEqual(["first", "second", ""]);
+  // Each step carries the document it leaves, so that the review numbers each change with its step.
+  expect(input.proposals.map((proposal) => proposal.after?.slides.map((slide) => slide.notes ?? ""))).toEqual([
+    ["first", "", ""],
+    ["first", "second", ""],
+  ]);
   expect(input.waiting).toBe(0);
 });
 
