@@ -187,7 +187,7 @@ export interface DeckTools {
   /**
    * A pending proposal rebased on the current version of the document, as it would be accepted now. When the document
    * changed since the proposal was made, its preview shows those changes too. A proposal that no longer applies has no
-   * preview and lists its conflicts. The variant names the alternative to read; the default is the first one.
+   * preview and lists its conflicts. The variant names the alternative to read; the default is the first one that applies.
    * Throws when the proposal is not pending.
    */
   proposal(id: string, variant?: number): Proposal;
