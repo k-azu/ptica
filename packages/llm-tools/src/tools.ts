@@ -133,7 +133,9 @@ export interface DeckToolsOptions {
   /**
    * Called once when a proposal leaves the pending ones, with the reason: accepted, rejected or replaced by a revision.
    * A view closes its preview here, whichever way the proposal was decided. For an accepted proposal it comes after the
-   * Editor has told its listeners about the change.
+   * Editor has told its listeners about the change. The store has finished the change when it calls this: a revision is
+   * already pending when the proposal it replaces is reported, before onProposal reports the revision, and every step
+   * of a chain that closes with its base has closed when the first of them is reported.
    */
   onProposalClosed?: (id: string, status: ClosedProposalStatus) => void;
   /** 保持する読み取り時の文書の数。これより古い版をもとにした提案は、読み直しを求める。 */
