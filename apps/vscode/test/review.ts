@@ -506,9 +506,10 @@ export async function checkReviewDecisions(root: vscode.Uri, browser: Browser): 
     assert.ok(result.proposalId);
     return result.proposalId;
   };
-  const status = async (id: string) =>
-    [...((await call("read_deck")).proposals ?? []), ...((await call("read_deck")).outcomes ?? [])].find((entry) => entry.id === id)
-      ?.status;
+  const status = async (id: string) => {
+    const { proposals = [], outcomes = [] } = await call("read_deck");
+    return [...proposals, ...outcomes].find((entry) => entry.id === id)?.status;
+  };
 
   // A chain sent back from its card goes back whole, and the notice says so once, as in the playground (T3).
   const base = await propose({ label: "ノートの土台", edits: [notes("slide-1", "土台")] });
