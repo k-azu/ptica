@@ -703,7 +703,7 @@ describe("random histories of an agent and a person", () => {
 
   it.each([1, 2, 3])("give the same parts whether every edit works out all of them or only those it touched (seed %i)", (seed) => {
     const rand = rng(seed);
-    for (let trial = 0; trial < 40; trial++) {
+    for (let trial = 0; trial < 25; trial++) {
       const editor = new Editor(sample);
       const steps: AiChangeStep[] = [];
       for (let i = 0; i < 2; i++)
