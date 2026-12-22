@@ -60,12 +60,11 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     };
     const notes = async () => (await disk()).slides[0]!.notes;
     const editNotes = async (notes: string) => {
-      const proposal = (await call("propose_edits", {
+      await call("edit_deck", {
         baseVersion: (await read()).version,
-        label: "自動保存の検証",
+        title: "自動保存の検証",
         edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes } }],
-      })) as { proposalId: string };
-      await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
+      });
     };
     const clean = () =>
       !vscode.window.tabGroups.all

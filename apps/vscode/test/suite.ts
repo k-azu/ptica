@@ -25,7 +25,6 @@ import { images as sampleImages } from "../../../packages/ooxml/examples/sample-
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { checkHistoryDuringAccept } from "./accept-history.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
@@ -35,8 +34,6 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
-import { checkProposalDuringDialog } from "./proposal-during-dialog.ts";
-import { checkReview, checkReviewDecisions, checkReviewFocus, reviewClosed, reviewPane } from "./review.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -550,10 +547,9 @@ export async function run(): Promise<void> {
   const tool = async (name: string, args: Record<string, unknown> = {}) =>
     (await bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } })) as {
       version: number;
-      proposalId?: string;
-      followedFrom?: string;
+      changeId?: string;
     };
-  let initial: { version: number; proposalId?: string };
+  let initial: { version: number };
   await until(
     () =>
       tool("read_deck").then(
@@ -599,11 +595,6 @@ export async function run(): Promise<void> {
       await checkExtensions(root, browser);
       return;
     }
-    if (process.env.PTICA_TEST_ONLY === "review") {
-      await checkReview(root, browser);
-      await checkReviewDecisions(root, browser);
-      return;
-    }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
       await checkConcurrentEdits(root, browser);
       return;
@@ -613,14 +604,6 @@ export async function run(): Promise<void> {
       return;
     }
     const frame = await editorFrame(browser, "presentation");
-    if (process.env.PTICA_TEST_ONLY === "accept-history") {
-      await checkHistoryDuringAccept(frame, doc, api, tool);
-      return;
-    }
-    if (process.env.PTICA_TEST_ONLY === "dialog-proposal") {
-      await checkProposalDuringDialog(frame, doc, tool);
-      return;
-    }
     await checkInitialClipboard(frame, doc);
     if (process.env.PTICA_TEST_ONLY === "clipboard-initial") return;
     if (process.env.PTICA_TEST_ONLY === "clipboard") {
@@ -843,10 +826,6 @@ export async function run(): Promise<void> {
     console.log("VSCode実機: 別資料の読み込み・スライド挿入・ネイティブUndo/Redoが合格");
     const inspectorToggle = frame.getByRole("button", { name: "プロパティの表示切替", exact: true });
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
-    await frame.getByRole("tab", { name: /^AI/ }).click();
-    // With no proposal the AI tab shows only the empty proposal list, without a welcome card.
-    assert.ok(await frame.getByText("確認待ちの提案はありません。", { exact: true }).isVisible());
-    assert.equal(await frame.getByText("アイデアを、スライドに。").count(), 0);
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
     await frame.locator('summary[aria-label="メインメニュー"]').click();
     await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
@@ -1089,9 +1068,9 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("undo");
     initial = await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0);
-    await tool("propose_edits", {
+    await tool("edit_deck", {
       baseVersion: initial.version,
-      label: "文字に合わせた自動拡縮",
+      title: "文字に合わせた自動拡縮",
       edits: [
         {
           type: "addTextBox",
@@ -1110,25 +1089,20 @@ export async function run(): Promise<void> {
         },
       ],
     });
-    assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0);
-    await frame.getByRole("button", { name: "すべて反映", exact: true }).click();
-    await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted text boxes reach the document");
     const textBoxes = parseDeck(doc.getText()).slides[0]!.elements;
     const autoText = textBoxes.find((element) => element.id === "fit-text")!;
     const fixedText = textBoxes.find((element) => element.id === "fixed-text")!;
     assert.equal(fixedText.frame.cx, points(100));
     assert.equal(fixedText.frame.cy, points(30));
     assert.ok(fixedText.type === "shape" && fixedText.text?.autofit.kind === "none" && fixedText.text.wrap);
-    assert.ok(autoText.frame.cx > 100000 && autoText.frame.cy > 100000, "AI提案でも文字を計測して幅・高さを確定する");
+    assert.ok(autoText.frame.cx > 100000 && autoText.frame.cy > 100000, "AIの編集でも文字を計測して幅・高さを確定する");
     assert.ok(autoText.type === "shape" && autoText.text?.autofit.kind === "resizeShape");
     await vscode.commands.executeCommand("undo");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0, "追加と自動調整は同じUndoに含める");
-    await checkHistoryDuringAccept(frame, doc, api, tool);
-    await checkProposalDuringDialog(frame, doc, tool);
     initial = await tool("read_deck");
-    const tableProposal = await tool("propose_edits", {
+    await tool("edit_deck", {
       baseVersion: initial.version,
-      label: "結合表",
+      title: "結合表",
       edits: [
         {
           type: "addTable",
@@ -1142,37 +1116,6 @@ export async function run(): Promise<void> {
         { type: "mergeTableCells", elementId: "table", range: { row: 0, column: 0, rowSpan: 1, columnSpan: 2 } },
       ],
     });
-    assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 0, "承認前は文書が変わらない");
-    const review = reviewPane(frame);
-    await review.waitFor({ state: "visible" });
-    assert.equal(await frame.locator(".pg-canvas-area").isVisible(), false, "The review takes the place of the canvas");
-    await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review.png") });
-    await checkReviewFocus(frame, doc);
-    console.log("VS Code: the review zooms into a slide, switches its sides and keeps them across document updates");
-    // The focus check changed the document and returned to the original content. Its old preview is still stale.
-    // The accept names the version the person reviewed, which is no longer the current one (D10).
-    const stale = (await api.viewRequest(doc.uri, "accept", {
-      id: tableProposal.proposalId,
-      reviewedVersion: initial.version,
-    })) as { ok: boolean; message?: string };
-    assert.equal(stale.ok, false);
-    assert.match(stale.message ?? "", /Review the updated proposal/);
-    assert.equal(doc.deck.slides[0]!.elements.length, 0);
-    // Inspect the click in the same event loop turn, before even a synchronous host can reply.
-    const locked = await frame.getByRole("button", { name: "すべて反映", exact: true }).evaluate((button) => {
-      (button as HTMLButtonElement).click();
-      const actions = [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button:disabled")];
-      const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-      document.dispatchEvent(escapeKey);
-      return {
-        labels: actions.map((action) => action.textContent),
-        inert: document.getElementById("app")!.inert,
-        escape: escapeKey.defaultPrevented,
-      };
-    });
-    assert.deepEqual(locked, { labels: ["反映中…", "差し戻す", "あとで確認"], inert: true, escape: true });
-    await frame.waitForFunction(reviewClosed);
-    await until(() => parseDeck(doc.getText()).slides[0]!.elements.length, "The accepted table reaches the document");
     const changed = parseDeck(doc.getText());
     assert.equal(changed.slides[0]!.elements[0]!.type, "table");
     assert.ok(changed.slides[0]!.elements[0]!.frame.cy > 200000, "Webviewの計測結果を同じ編集に含める");
@@ -1463,89 +1406,36 @@ export async function run(): Promise<void> {
     let started = performance.now();
     let current = await tool("read_deck");
     times.read = performance.now() - started;
-    const notes = await tool("propose_edits", {
+    await tool("edit_deck", {
       baseVersion: current.version,
-      label: "ノートのみ",
+      title: "ノートのみ",
       edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "変更" } }],
     });
-    assert.ok(notes.proposalId);
-    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    // After the review closes, the AI tab still opens the same proposal or sends it back.
-    current = await tool("read_deck");
-    await tool("propose_edits", {
-      baseVersion: current.version,
-      label: "後で確認するノート",
-      edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "後で" } }],
-    });
-    await frame.getByRole("button", { name: "あとで確認", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    await frame.getByRole("tab", { name: /^AI/ }).click();
-    const later = frame.locator(".pg-proposal-card").filter({ hasText: "後で確認するノート" });
-    // The card of a small proposal on one slide shows what it changes, so its review opens from 詳しく確認 (L7).
-    await later.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
-    await review.waitFor({ state: "visible" });
-    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
-    // A proposal the person asked for opens its review at once, even while they write notes (L9).
-    if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-      await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
-    await frame.getByRole("tab", { name: "ノート", exact: true }).click();
-    await frame.getByLabel("発表者ノート本文").click();
-    current = await tool("read_deck");
-    const arrived = await tool("propose_edits", {
-      baseVersion: current.version,
-      label: "入力中に届いたノート",
-      edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "届いた" } }],
-    });
-    await frame.locator(`#app[data-review="${arrived.proposalId}"]`).waitFor();
-    await review.waitFor({ state: "visible" });
-    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
-    // When the agent revises the proposal under review, the review shows the revision in its place and the list
-    // keeps only the revision.
-    current = await tool("read_deck");
-    const draft = await tool("propose_edits", {
-      baseVersion: current.version,
-      label: "改訂前のノート",
-      edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "改訂前" } }],
-    });
-    await frame.locator(`#app[data-review="${draft.proposalId}"]`).waitFor();
-    const revision = await tool("propose_edits", {
-      baseVersion: current.version,
-      proposalId: draft.proposalId,
-      label: "改訂後のノート",
-      edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "改訂後" } }],
-    });
-    await frame.locator(`#app[data-review="${revision.proposalId}"]`).waitFor();
-    await frame.getByRole("button", { name: "差し戻す", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    await frame.locator(".pg-proposal-empty").waitFor({ state: "attached" });
     assert.equal(
       await traffic.evaluate(({ requests }) => requests.filter((r) => r.method === "measure").length),
       0,
-      "表を変更しない提案は計測しない",
+      "表を変更しない編集は計測しない",
     );
     current = await tool("read_deck");
     started = performance.now();
-    const denseProposal = await tool("propose_edits", {
+    const unedited = doc.getText();
+    const rewritten = await tool("edit_deck", {
       baseVersion: current.version,
-      label: "80セルの表を更新",
+      title: "80セルの表を更新",
       edits: [{ type: "setPlainText", elementId: "dense-table", cellId: "dense-table.r0c0", text: "AIによる更新。" }],
     });
-    await frame.getByRole("button", { name: "すべて反映", exact: true }).waitFor();
-    times.propose = performance.now() - started;
-    const unaccepted = doc.getText();
+    await frame.waitForFunction(() =>
+      document.querySelector('.pg-canvas [data-element-id="dense-table"]')?.textContent?.includes("AIによる更新。"),
+    );
+    times.edit = performance.now() - started;
+    assert.notEqual(doc.getText(), unedited);
     started = performance.now();
-    await tool("inspect_slide", { slideId: "slide-1", proposalId: denseProposal.proposalId });
+    await tool("inspect_slide", { slideId: "slide-1" });
     times.inspect = performance.now() - started;
     for (let i = 0; i < 2; i++) {
       started = performance.now();
       const picture = (await tool("render_slide", {
         slideId: "slide-1",
-        proposalId: denseProposal.proposalId,
         width: 1280,
       })) as unknown as {
         data: string;
@@ -1554,7 +1444,7 @@ export async function run(): Promise<void> {
       times[`render${i}`] = performance.now() - started;
     }
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 1, "同じPNGの取得ではWorkerによる圧縮を1回だけ行う");
-    const small = (await tool("render_slide", { slideId: "slide-1", proposalId: denseProposal.proposalId, width: 640 })) as unknown as {
+    const small = (await tool("render_slide", { slideId: "slide-1", width: 640 })) as unknown as {
       data: string;
     };
     assert.equal(Buffer.from(small.data, "base64").readUInt32BE(16), 640, "幅が違えば再描画する");
@@ -1562,31 +1452,27 @@ export async function run(): Promise<void> {
     await frame.evaluate(() => {
       document.body.style.setProperty("--png-test", "1");
     });
-    await tool("render_slide", { slideId: "slide-1", proposalId: denseProposal.proposalId, width: 640 });
+    await tool("render_slide", { slideId: "slide-1", width: 640 });
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 3, "スタイルの更新でキャッシュを無効化する");
     await frame.evaluate(() => {
       document.fonts.dispatchEvent(new Event("loadingdone"));
     });
-    await tool("render_slide", { slideId: "slide-1", proposalId: denseProposal.proposalId, width: 640 });
+    await tool("render_slide", { slideId: "slide-1", width: 640 });
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 4, "フォントの更新でキャッシュを無効化する");
-    const unchanged = (await tool("render_slide", { slideId: "slide-1", width: 640 })) as unknown as { data: string };
-    assert.notEqual(unchanged.data, small.data, "同じ版でも提案と現在の文書のPNGを混同しない");
+    // The version before the edit is another picture, although nothing else of the view changed.
+    await tool("revert_change", { changeId: rewritten.changeId });
+    assert.equal(doc.getText(), unedited, "元に戻すと、測り直しの跡を残さない");
+    const earlier = (await tool("render_slide", { slideId: "slide-1", width: 640 })) as unknown as { data: string };
+    assert.notEqual(earlier.data, small.data, "版が違うPNGを混同しない");
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 5);
-    assert.equal(doc.getText(), unaccepted, "取得は提案を承認しない");
-    started = performance.now();
-    await frame.getByRole("button", { name: "すべて反映", exact: true }).click();
-    await review.waitFor({ state: "hidden" });
-    await frame.waitForFunction(() =>
-      document.querySelector('.pg-canvas [data-element-id="dense-table"]')?.textContent?.includes("AIによる更新。"),
-    );
-    times.accept = performance.now() - started;
+    await vscode.commands.executeCommand("undo");
     const requests = await traffic.evaluate(({ requests, listener, OriginalWorker }) => {
       window.removeEventListener("message", listener);
       window.Worker = OriginalWorker;
       return requests;
     });
     await traffic.dispose();
-    assert.equal(requests.filter((r) => r.method === "measure").length, 1, "提案表示・検査・PNG取得・承認で表の計測は1回だけ");
+    assert.equal(requests.filter((r) => r.method === "measure").length, 1, "編集・検査・PNG取得・元に戻す操作で表の計測は1回だけ");
     for (const request of requests.filter((r) => r.method === "render_slide" || r.method === "inspect_slide")) {
       assert.equal(request.slides, 1, "描画と検査は対象ページだけを送る");
       assert.equal(request.images, 0, "受信済みの2MB画像を再送しない");
@@ -1694,9 +1580,9 @@ export async function run(): Promise<void> {
       .map(([, json]) => JSON.parse(json!))
       .find((edit) => edit?.type === "addContent" && edit.content?.extension === "ptica.chart");
     assert.ok(chartExample, "配布されたスキルに標準グラフの編集例がある");
-    const composed = await tool("propose_edits", {
+    await tool("edit_deck", {
       baseVersion: fresh.version,
-      label: "テンプレートと接続",
+      title: "テンプレートと接続",
       edits: [
         { type: "addSlide", id: "layout" },
         {
@@ -1719,20 +1605,19 @@ export async function run(): Promise<void> {
       ],
     });
     const prior = doc.getText();
-    const inspection = await tool("inspect_slide", { slideId: "layout", proposalId: composed.proposalId });
-    assert.equal(inspection.version, fresh.version);
+    const inspection = await tool("inspect_slide", { slideId: "layout" });
+    assert.equal(inspection.version, fresh.version + 1);
     const picture = (await bridgeRequest(root.fsPath, "/call", {
       name: "render_slide",
-      arguments: { document: uri.toString(), slideId: "layout", proposalId: composed.proposalId, width: 640 },
+      arguments: { document: uri.toString(), slideId: "layout", width: 640 },
     })) as { data: string; mimeType: string };
     assert.equal(picture.mimeType, "image/png");
     assert.deepEqual([...Buffer.from(picture.data, "base64").subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-    assert.equal(doc.getText(), prior, "診断と描画は提案を承認しない");
-    await vscode.commands.executeCommand("ptica.acceptProposal", composed.proposalId);
+    assert.equal(doc.getText(), prior, "診断と描画は文書を変えない");
     const composedDeck = parseDeck(doc.getText());
     assert.ok(composedDeck.slides.at(-1)!.elements.some((el) => el.type === "group"));
     const chart = composedDeck.slides.at(-1)!.elements.find(isChartElement);
-    assert.deepEqual(chart?.data, chartExample.content.input, "スキル掲載例のグラフを提案・描画・承認できる");
+    assert.deepEqual(chart?.data, chartExample.content.input, "スキル掲載例のグラフを追加・描画できる");
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), valid);
     assert.equal(await doc.save(), true);
@@ -1775,9 +1660,9 @@ export async function run(): Promise<void> {
       "ホストの誤りにもcodeを付けて返す",
     );
     const layoutBase = await tool("read_deck");
-    const auto = await tool("propose_edits", {
+    const auto = await tool("edit_deck", {
       baseVersion: layoutBase.version,
-      label: "自動配置",
+      title: "自動配置",
       edits: [
         {
           type: "composeSlide",
@@ -1806,24 +1691,22 @@ export async function run(): Promise<void> {
         { type: "reflowSlide", slideId: "auto" },
       ],
     });
-    const autoInspection = (await tool("inspect_slide", { slideId: "auto", proposalId: auto.proposalId })) as unknown as {
+    const autoInspection = (await tool("inspect_slide", { slideId: "auto" })) as unknown as {
       issues: unknown[];
     };
     assert.deepEqual(autoInspection.issues, []);
-    const autoImage = (await tool("render_slide", { slideId: "auto", proposalId: auto.proposalId, width: 640 })) as unknown as {
+    const autoImage = (await tool("render_slide", { slideId: "auto", width: 640 })) as unknown as {
       mimeType: string;
     };
     assert.equal(autoImage.mimeType, "image/png");
-    const initialLayout = (await tool("read_deck", { includeModel: true, slideId: "auto", proposalId: auto.proposalId })) as unknown as {
+    const initialLayout = (await tool("read_deck", { includeModel: true, slideId: "auto" })) as unknown as {
       slide: Deck["slides"][number];
-      status: string;
     };
-    assert.equal(initialLayout.status, "pending");
     const oldFooter = initialLayout.slide.elements.find((el) => el.id === "auto-footer")!.frame;
-    const revised = await tool("propose_edits", {
-      baseVersion: layoutBase.version,
-      proposalId: auto.proposalId,
-      label: "部分修正",
+    const revised = await tool("edit_deck", {
+      baseVersion: auto.version,
+      changeId: auto.changeId,
+      title: "部分修正",
       edits: [
         { type: "updateContent", elementId: "auto-title", text: "修正版", fontSize: 32 },
         { type: "updateContent", elementId: "auto-page", fontSize: 16 },
@@ -1838,15 +1721,10 @@ export async function run(): Promise<void> {
         },
       ],
     });
-    assert.equal(doc.getText(), valid, "プレビューと部分修正で文書を変更しない");
-    assert.deepEqual(
-      ((await tool("inspect_slide", { slideId: "auto", proposalId: revised.proposalId })) as unknown as { issues: unknown[] }).issues,
-      [],
-    );
+    assert.deepEqual(((await tool("inspect_slide", { slideId: "auto" })) as unknown as { issues: unknown[] }).issues, []);
     const revisedLayout = (await tool("read_deck", {
       includeModel: true,
       slideId: "auto",
-      proposalId: revised.proposalId,
       includePt: true,
     })) as unknown as {
       slide: Deck["slides"][number];
@@ -1874,15 +1752,11 @@ export async function run(): Promise<void> {
       gap: 32,
       widths: [1, 1],
     });
-    const followed = await tool("read_deck", { proposalId: auto.proposalId });
-    assert.equal(followed.proposalId, revised.proposalId);
-    assert.equal(followed.followedFrom, auto.proposalId);
-    await vscode.commands.executeCommand("ptica.acceptProposal", revised.proposalId);
     const automatic = parseDeck(doc.getText());
-    assert.deepEqual(automatic.slides.at(-1), revisedLayout.slide, "読み取った計測済みの内容で承認する");
+    assert.deepEqual(automatic.slides.at(-1), revisedLayout.slide, "読み取りは計測済みの内容を返す");
     assert.equal(automatic.slides.at(-1)!.id, "auto", "自動配置スライドを末尾に挿入する");
     assert.equal(automatic.slides.at(-1)!.elements.at(-1)!.id, "auto-page", "pt指定要素を末尾に追加する");
-    await vscode.commands.executeCommand("undo");
+    await tool("revert_change", { changeId: revised.changeId });
     assert.equal(doc.getText(), valid);
     assert.equal(await doc.save(), true);
     const distributed = await readFile(join(root.fsPath, claudeSkill), "utf8");
@@ -1913,8 +1787,6 @@ export async function run(): Promise<void> {
     await checkArchive(root, browser);
     await checkAutoSave(root, browser);
     await checkImages(root, browser);
-    await checkReview(root, browser);
-    await checkReviewDecisions(root, browser);
     await checkConnectors(root, browser);
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);

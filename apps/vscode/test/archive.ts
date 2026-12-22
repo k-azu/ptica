@@ -25,13 +25,11 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   const original = await vscode.workspace.fs.readFile(uri);
   const initial = await read();
   assert.equal(loadDocument(original).deck.slides.length, 1);
-  const proposal = (await call("propose_edits", {
+  await call("edit_deck", {
     baseVersion: initial.version,
-    label: "バイナリ文書の編集",
+    title: "バイナリ文書の編集",
     edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "AIからの変更" } }],
-  })) as { proposalId: string };
-  assert.equal((await read()).slide.notes, "", "未承認の提案で文書を変えない");
-  await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
+  });
   assert.equal((await read()).slide.notes, "AIからの変更");
   await waitDirty(true);
   assert.deepEqual(await vscode.workspace.fs.readFile(uri), original, "編集ごとにZIPを書き直さない");
@@ -75,12 +73,11 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   await vscode.commands.executeCommand("vscode.open", uri);
   assert.deepEqual((await read()).slide, withImage, "通常のファイルを開く操作でバイナリエディタへ戻れる");
   const reopened = await read();
-  const next = (await call("propose_edits", {
+  await call("edit_deck", {
     baseVersion: reopened.version,
-    label: "破棄する変更",
+    title: "破棄する変更",
     edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "破棄する" } }],
-  })) as { proposalId: string };
-  await vscode.commands.executeCommand("ptica.acceptProposal", next.proposalId);
+  });
   await waitDirty(true);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VSCodeの破棄コマンドはCustomDocumentの非同期再読込を待たずに戻る。
@@ -93,7 +90,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   })) as { document: string };
   assert.equal(loadDocument(await vscode.workspace.fs.readFile(vscode.Uri.parse(created.document))).deck.slides.length, 1);
   await checkImportOverOpenDocument(root);
-  console.log("VSCode実機: .pticaの新規作成・画像挿入・AI提案・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
+  console.log("VSCode実機: .pticaの新規作成・画像挿入・AIの編集・Undo/Redo・単一ファイル保存・再読込・変更の破棄が合格");
 }
 
 /** An import over a document open in the slide editor would leave the document with its version. */

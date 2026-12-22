@@ -10,9 +10,11 @@ import {
   createTextRun,
   type Deck,
 } from "@ptica/extension-office/model";
-import type { Browser } from "playwright";
+import { ToolError } from "@ptica/host-tools";
+import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { bridgeRequest } from "../src/bridge.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 import { findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
@@ -101,6 +103,101 @@ export async function checkConcurrentEdits(root: vscode.Uri, browser: Browser): 
   await until(() => locateElement(doc.deck, "mine")!.element.frame.x > before.x, "the drag reaches the document");
   assert.equal(plain(doc.deck, "other"), `change ${count}`);
   await untilEqual(() => shown("other"), `change ${count}`, "the view shows the change after the drag");
+
+  await checkAgentWrites(root, frame, doc);
   await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   console.log("VS Code: typing, notes and a drag keep what the person did while the document changes");
+}
+
+/**
+ * An agent writes through MCP while the person types in another shape. The write is one step of VS Code's undo history,
+ * and the change can be taken back later, after the person edited more.
+ */
+async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDocument): Promise<void> {
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    bridgeRequest(root.fsPath, "/call", { name, arguments: { document: doc.uri.toString(), ...args } }) as Promise<{
+      version: number;
+      changeId: string;
+      status?: string;
+      changes?: { id: string; applied?: { slides: string[] }; takenBack?: { slides: string[] } }[];
+    }>;
+  const write = (elementId: string, value: string, baseVersion: number) =>
+    call("edit_deck", { baseVersion, title: "Rewrite", edits: [{ type: "setPlainText", elementId, text: value }] });
+  const { keyboard } = frame.page();
+  const other = plain(doc.deck, "other");
+  const read = await call("read_deck");
+  await frame.locator('.pg-canvas [data-element-id="mine"]').first().dblclick();
+  await frame.locator('[contenteditable="true"]').waitFor();
+  await keyboard.press("Control+a");
+  await keyboard.type("Before. ", { delay: 15 });
+  await untilEqual(() => plain(doc.deck, "mine"), "Before. ", "the text replaces what was selected");
+  let typing = true;
+  const typed = (async () => {
+    let count = 0;
+    while (typing) {
+      await keyboard.type("x", { delay: 15 });
+      count++;
+    }
+    return `Before. ${"x".repeat(count)}`;
+  })();
+  const written = await write("other", "By the agent", read.version);
+  assert.equal(plain(doc.deck, "other"), "By the agent", "the write is in the document once the call returns");
+  assert.ok(await frame.locator('[contenteditable="true"]').count(), "the person can go on typing");
+  typing = false;
+  const mine = await typed;
+  await untilEqual(() => plain(doc.deck, "mine"), mine, "what the person types meanwhile reaches the document");
+  // The person changed this text after the read, so their text stays and the agent learns of it.
+  await assert.rejects(
+    () => write("mine", "By the agent", read.version),
+    (error: unknown) => error instanceof ToolError && error.body.code === "edit-conflict",
+  );
+  assert.equal(plain(doc.deck, "mine"), mine);
+
+  // A write waits until the person ends a composition.
+  await frame.locator('[contenteditable="true"]').evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  let landed = false;
+  const waiting = write("other", "After the composition", written.version).then((result) => {
+    landed = true;
+    return result;
+  });
+  // The check is that the write does not land, which has no state to wait on.
+  await sleep(400);
+  assert.deepEqual([landed, plain(doc.deck, "other")], [false, "By the agent"]);
+  await frame.locator('[contenteditable="true"]').evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  });
+  const second = await waiting;
+  assert.equal(plain(doc.deck, "other"), "After the composition");
+  await vscode.commands.executeCommand("undo");
+  assert.deepEqual([plain(doc.deck, "other"), plain(doc.deck, "mine")], ["By the agent", mine], "one undo removes the write alone");
+
+  await keyboard.type("!");
+  await untilEqual(() => plain(doc.deck, "mine"), `${mine}!`, "a later edit of the person reaches the document");
+  await keyboard.press("Escape");
+  assert.equal((await call("revert_change", { changeId: written.changeId })).status, "taken-back");
+  assert.deepEqual([plain(doc.deck, "other"), plain(doc.deck, "mine")], [other, `${mine}!`], "the change goes and the later edit stays");
+  assert.equal((await call("revert_change", { changeId: second.changeId })).status, "already-taken-back");
+  await vscode.commands.executeCommand("undo");
+  assert.equal(plain(doc.deck, "other"), "By the agent", "taking a change back is one step of the history");
+  // The person takes the change back from the view, which hears of it like of any change.
+  const api = await testApi();
+  const listed = (await api.viewRequest(doc.uri, "changes")) as { changes: { id: string; parts: { applied: boolean }[] }[] };
+  assert.deepEqual(
+    listed.changes.map(({ id, parts }) => [id, parts.map((part) => part.applied)]),
+    [
+      [second.changeId, [false]],
+      [written.changeId, [true]],
+    ],
+  );
+  assert.equal(await api.viewRequest(doc.uri, "revertChange", { id: written.changeId }), true);
+  await frame.waitForFunction(
+    (value) => document.querySelector('.pg-canvas [data-element-id="other"]')?.textContent?.replaceAll("\u200b", "") === value,
+    other,
+  );
+  assert.deepEqual(
+    (await call("read_deck")).changes?.map(({ takenBack }) => takenBack),
+    [{ slides: ["slide-1"] }, { slides: ["slide-1"] }],
+  );
 }
