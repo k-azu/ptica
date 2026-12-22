@@ -13,6 +13,7 @@ import {
   createTextRun,
   type Deck,
   type Operation,
+  type Proposal,
 } from "@ptica/extension-office/model";
 import { createProposalSession, type DeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
@@ -34,8 +35,11 @@ interface Host {
   deck(): Deck;
   version(): number;
   edit(operations: Operation[]): Promise<void>;
-  /** Rejects with the reason when the proposal cannot be accepted. */
-  accept(id: string): Promise<void>;
+  /**
+   * Rejects with the reason when the proposal cannot be accepted. `measure` gives what a host that measures as it
+   * accepts adds, as VS Code does. The playground measures as the tools make a proposal, so it adds nothing.
+   */
+  accept(id: string, measure?: (proposal: Proposal) => Promise<Operation[]>): Promise<void>;
   undo(): Promise<void>;
 }
 
@@ -74,7 +78,7 @@ function vscode(): Host {
     deck: () => session.editor.deck,
     version: () => session.editor.version,
     edit: (operations) => session.apply(operations, session.editor.version),
-    accept: (id) => session.accept(id),
+    accept: (id, measure) => session.accept(id, measure),
     async undo() {
       versions.pop();
       session.ingest(versions.at(-1)!);
@@ -96,8 +100,14 @@ const moving: Operation[] = [
 ];
 
 /** The ID of the new proposal, or the code of the error. */
-function propose(host: Host, edits: unknown[], baseVersion = host.version(), proposalId?: string): string {
-  const result = host.tools.execute("propose_edits", { baseVersion, label: "AI", edits, ...(proposalId ? { proposalId } : {}) });
+function propose(host: Host, edits: unknown[], baseVersion = host.version(), proposalId?: string, after?: string): string {
+  const result = host.tools.execute("propose_edits", {
+    baseVersion,
+    label: "AI",
+    edits,
+    ...(proposalId ? { proposalId } : {}),
+    ...(after ? { after } : {}),
+  });
   return result.isError ? `error:${toolError(result).code}` : toolValue(result).proposalId;
 }
 function body(deck: Deck) {
@@ -196,6 +206,25 @@ describe.each([
     await host.accept(third);
     expect(text(host.deck())).toBe("AI");
     expect(slideNotes(host.deck(), 1)).toBe("agent");
+  });
+
+  it("keeps a continuation of the same text waiting when the person accepts its base alone, measured as it is accepted", async () => {
+    const host = make();
+    const base = propose(host, [{ type: "setPlainText", elementId: "body", text: "A much longer text from the AI" }]);
+    const next = propose(host, AI_TEXT, host.version(), undefined, base);
+    // The text grew, so the host's measurement makes the box taller, as VS Code measures an autofit box.
+    const taller = async (proposal: Proposal): Promise<Operation[]> => [
+      {
+        type: "setElementProps",
+        elementId: "body",
+        props: { frame: { ...body(proposal.preview!).frame, cy: 900000 } },
+        preserveLayout: true,
+      },
+    ];
+    await host.accept(base, taller);
+    expect(host.tools.proposalStatus(next)).toEqual({ status: "pending", version: host.version() });
+    await host.accept(next);
+    expect(text(host.deck())).toBe("AI");
   });
 
   it("stops only the proposals built on an edit that the person undoes", async () => {

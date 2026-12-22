@@ -108,10 +108,11 @@ export function findSlide(deck: Deck, slideId: string): Slide | undefined {
  * What became of the proposal a continuation builds on, as the review's notice (B3) and the list's rebuild card say
  * it: 土台の提案「…」が改訂されたため.
  */
-export const BASE_CHANGE: Record<"revised" | "partially-accepted" | "needs-rebuild", string> = {
+export const BASE_CHANGE: Record<"revised" | "partially-accepted" | "needs-rebuild" | "accepted", string> = {
   revised: "が改訂された",
   "partially-accepted": "の一部だけを反映した",
   "needs-rebuild": "が作り直しになった",
+  accepted: "を反映した結果に合わなくなった",
 };
 
 /** What a review is titled: a chain by its steps (K3), any other proposal by its own title. */

@@ -39,8 +39,11 @@ export interface ReviewChoice {
 export type ReviewRebuildCause =
   | { kind: "humanEdit" }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  /** The proposal it continues was revised, accepted only in part, or no longer applies itself. */
-  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" };
+  /**
+   * The proposal it continues was revised, accepted only in part, or no longer applies itself, or what its accept wrote
+   * stops this one.
+   */
+  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" | "accepted" };
 
 /**
  * Why the proposal under review cannot be applied now. The review stays open and says so in the user's language (R9).

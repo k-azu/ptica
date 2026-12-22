@@ -50,8 +50,11 @@ export type ProposalRebuildCause =
   /** The person's own edit. `slides` are the slides it changed under the proposal, when the conflicts tell them. */
   | { kind: "humanEdit"; slides?: readonly string[] }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  /** The proposal it continues was revised, accepted only in part, or no longer applies itself. */
-  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" };
+  /**
+   * The proposal it continues was revised, accepted only in part, or no longer applies itself, or what its accept wrote
+   * stops this one.
+   */
+  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" | "accepted" };
 
 /** A proposal the user finished with, as the history shows it (L6). */
 export interface ProposalDecision {

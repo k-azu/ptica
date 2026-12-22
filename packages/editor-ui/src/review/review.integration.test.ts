@@ -622,7 +622,7 @@ it("words a rebuild that the base caused by what became of the base", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
   open(proposals, id);
-  const blocked = (change: "revised" | "partially-accepted" | "needs-rebuild"): ReviewInput => ({
+  const blocked = (change: "revised" | "partially-accepted" | "needs-rebuild" | "accepted"): ReviewInput => ({
     ...reviewInput(proposals.tools, id)!,
     choices: [],
     blocked: { reason: "needs-rebuild", cause: { kind: "base", id: "p0", title: "土台", change } },
@@ -633,6 +633,8 @@ it("words a rebuild that the base caused by what became of the base", () => {
   expect(banner()).toContain("土台の提案「土台」の一部だけを反映したため");
   ui.updateReview(blocked("needs-rebuild"));
   expect(banner()).toContain("土台の提案「土台」が作り直しになったため");
+  ui.updateReview(blocked("accepted"));
+  expect(banner()).toContain("土台の提案「土台」を反映した結果に合わなくなったため");
   ui.updateReview({ ...blocked("revised"), blocked: { reason: "base-withdrawn", base: "p0", title: "土台" } });
   expect(banner()).toBe("AI が土台の提案「土台」を取り下げたため、この提案も閉じました。反映はできません。");
 });

@@ -36,7 +36,7 @@ export interface ReviewChoice {
 export type ReviewRebuildCause =
   | { kind: "humanEdit" }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  /** The proposal it continues was revised, or accepted only in part, or no longer applies itself. */
+  /** What became of the proposal it continues, as BaseChange says. */
   | { kind: "base"; id: string; title?: string; change: BaseChange };
 
 /**

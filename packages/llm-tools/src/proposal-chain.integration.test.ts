@@ -109,6 +109,40 @@ it("keeps a continuation waiting, at every notification, when the user accepts i
   expect(seen).toEqual(["listener: pending", `closed ${base}: pending`]);
 });
 
+it("blames the person's edit, not the accepted base, when an edit during the accept's notification stops a continuation", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"));
+  const editor = new Editor(deck);
+  // A listener that came before the tools edits as it hears of the accept, so the tools first read the later version.
+  editor.subscribe((event) => {
+    if (event.version === 1) userNote(editor, "s2", "mine");
+  });
+  const tools = createDeckTools(editor);
+  const base = propose(editor, tools, "Base", { edits: [note("s1", "base")] });
+  const next = propose(editor, tools, "Continuation", { edits: [note("s2", "next")], after: base });
+  expect(tools.accept(base)).toEqual({ ok: true });
+  expect(tools.proposalStatus(next)).toMatchObject({ status: "needs-rebuild", cause: { humanEdit: true } });
+});
+
+it("names the base as accepted when what the host wrote with it stops its continuation", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s1"), createSlide("s2"));
+  const editor = new Editor(deck);
+  const host = createHostDeckTools(editor);
+  const base = propose(editor, host.tools, "Base", { edits: [note("s1", "base")] });
+  const next = propose(editor, host.tools, "Continuation", { edits: [note("s2", "next")], after: base });
+  const acceptance = host.beginAccept(base);
+  try {
+    expect(acceptance.commit(host.prepare(base, [{ type: "deleteSlide", slideId: "s2" }]))).toEqual({ ok: true });
+  } finally {
+    acceptance.release();
+  }
+  expect(host.tools.proposalStatus(next)).toMatchObject({ status: "needs-rebuild", cause: { base, change: "accepted" } });
+  const error = host.tools.proposalError(next).body.error;
+  expect(error).toContain(`the user accepted proposal ${base}, which it continues`);
+  expect(error).not.toContain("do not redo");
+});
+
 it("keeps the whole chain while a host accepts a continuation", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"));

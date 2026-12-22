@@ -1,6 +1,7 @@
 // The proposals of one Editor through their life: pending, being accepted, closed with the reason. It also keeps the
 // documents that a proposal can start from or that an accept made. The tools read and change proposals only through it.
 import {
+  applyOperation,
   type Conflict,
   type Deck,
   type Diagnostic,
@@ -49,7 +50,9 @@ export type BaseChange =
   /** The user accepted only part of it, and the continuation does not apply without the rest. */
   | "partially-accepted"
   /** It no longer applies itself. */
-  | "needs-rebuild";
+  | "needs-rebuild"
+  /** The user accepted it, and what that accept wrote, such as a measurement the host added, stops the continuation. */
+  | "accepted";
 
 /**
  * Why a pending proposal no longer applies: the user accepted another proposal that changed the same content, the user
@@ -237,7 +240,8 @@ type VariantSource = { readonly input: ProposalInput } | { readonly parts: Conti
 /** A pending proposal and what makes each of its variants on the current version. */
 interface Entry {
   readonly pending: PendingProposal;
-  readonly sources: readonly VariantSource[];
+  /** A continuation's sources move onto the document of its base's accept (see #carry). */
+  sources: readonly VariantSource[];
   /** For a continuation, what became of the proposal it continues once that one stopped being pending. */
   base?: "accepted" | "partially-accepted" | "revised";
 }
@@ -613,10 +617,11 @@ export class ProposalStore {
     let ended = false;
     const editor = this.#editor;
     const belongs = (proposal: Proposal) => proposal === source || this.#sources.get(proposal) === source;
-    /** Closes the proposal and its bases. Their continuations stand on their own from here (see #record). */
+    /** Closes the proposal and its bases. Its continuation stands on its own from here, on the document of the commit. */
     const close = (status: Extract<ClosedProposalStatus, { version: number }>, deck: Deck) => {
       this.#record(id, status, deck);
       for (const base of bases) this.#record(base, { status: "accepted", version: status.version }, deck);
+      this.#carry(id, source.preview!, deck);
     };
     const tell = (status: Extract<ClosedProposalStatus, { version: number }>) => {
       this.#options.onProposalClosed?.(id, status);
@@ -735,6 +740,25 @@ export class ProposalStore {
     this.#partials.set(key, { version: this.#editor.version, proposal });
     for (const stale of this.#partials.keys()) if (this.#partials.size > this.#limit) this.#partials.delete(stale);
     return proposal;
+  }
+
+  /**
+   * Moves the continuation of a proposal that the user accepted onto the document of the commit, where it stands on its
+   * own from now on. Its own operations, placed on the result the user accepted, go on that document as they are: what
+   * the host wrote besides, such as a measurement, derives from the accepted content and is measured again when the
+   * continuation is accepted, so it is not an edit that the continuation could conflict with. Operations that do not
+   * apply there keep their parts, and rebasing those says what stops them.
+   */
+  #carry(id: string, accepted: Deck, deck: Deck): void {
+    for (const entry of this.#entries.values()) {
+      if (entry.pending.after !== id) continue;
+      entry.sources = entry.sources.map((source) => {
+        if (!("parts" in source)) return source;
+        const placed = rebaseFrom(source.parts.start, source.parts.own, accepted);
+        if (!placed.ok || !appliesTo(deck, placed.operations)) return source;
+        return Object.freeze({ parts: { start: deck, own: placed.operations } });
+      });
+    }
   }
 
   /** The chain of pending proposals that an accept of this one applies with it, nearest first. */
@@ -870,13 +894,15 @@ export class ProposalStore {
   #cause(entry: Entry, since: number): RebuildCause {
     const { pending } = entry;
     const version = this.#editor.version;
-    const over = (accept: AcceptRecord) => pending.after === accept.id || this.#stoppedOver(entry, accept);
+    // A whole accept of the base carries the continuation onto its result (see #carry), so like any other accept it
+    // counts only when it changed what stops the proposal. What the user declined of the base always counts.
+    const over = (accept: AcceptRecord) => (pending.after === accept.id && accept.partial) || this.#stoppedOver(entry, accept);
     const record =
       this.#accepts.findLast((accept) => accept.version === version) ??
       this.#accepts.findLast((accept) => accept.version > since && accept.version <= version && over(accept)) ??
       this.#accepts.findLast((accept) => sameJson(accept.after, this.#editor.deck) && over(accept));
     if (!record) return { humanEdit: true };
-    if (pending.after === record.id && record.partial) return { base: record.id, change: "partially-accepted" };
+    if (pending.after === record.id) return { base: record.id, change: record.partial ? "partially-accepted" : "accepted" };
     return { acceptedProposal: record.id };
   }
 
@@ -981,6 +1007,8 @@ export class ProposalStore {
       return `${head} the user edited the same content. Keep the user's edit: read the deck with read_deck, withdraw this proposal, and create a new one on the current version if the request still needs it.`;
     if (cause.change === "revised")
       return `${head} proposal ${cause.base}, which it continues, was revised as ${this.latest(cause.base)}. Withdraw it, and build again on ${this.latest(cause.base)} with after if the request still needs it.`;
+    if (cause.change === "accepted")
+      return `${head} the user accepted proposal ${cause.base}, which it continues, but it does not apply to the document that accept left. Read the deck with read_deck, withdraw it, and propose what is still needed on the current version.`;
     if (cause.change === "partially-accepted")
       return `${head} the user accepted only part of proposal ${cause.base}, which it continues, and it does not apply without the rest. Read the deck with read_deck, withdraw it, and propose what still fits on the current version. Do not propose the declined parts again.`;
     return `${head} proposal ${cause.base}, which it continues, no longer applies. Wait for the user's decision on ${cause.base}, or withdraw both and create a new proposal on the current version.`;
@@ -990,6 +1018,17 @@ export class ProposalStore {
 /** Whether a proposal on the current version can be applied to the document it was made on. */
 function applies(proposal: Proposal): boolean {
   return !!proposal.preview && !proposal.errors.length && !proposal.conflicts.length;
+}
+
+/** Whether operations apply one after another to a document. */
+function appliesTo(deck: Deck, operations: readonly Operation[]): boolean {
+  try {
+    operations.reduce((current, op) => applyOperation(current, op).deck, deck);
+    return true;
+  } catch (error) {
+    if (error instanceof OperationError) return false;
+    throw error;
+  }
 }
 
 /** An accept that fails before the Editor changes, for the reason of a tool error. */
