@@ -156,6 +156,11 @@ export class CompareView {
     return this.#parts.filter(({ part }) => inView(part.key)).flatMap(({ slides }) => slides);
   }
 
+  /** Gives the keyboard to the comparison, whose keys act wherever the focus is in it. */
+  focus(): void {
+    this.#switch.focus({ preventScroll: true });
+  }
+
   /** Shows the card that holds a slide, as pressing it in the slide list does. */
   showSlide(slideId: string): void {
     const key = this.#partOf(slideId)?.part.key;
@@ -180,7 +185,7 @@ export class CompareView {
     this.#list.scrollTop = this.#listScroll = 0;
     this.#place();
     this.#options.changed();
-    this.#switch.focus({ preventScroll: true });
+    this.focus();
   }
 
   /** Shows the same change as the document has it now. The scroll position, the open rows and the one-slide view stay. */
@@ -290,7 +295,7 @@ export class CompareView {
     } else if (control) {
       this.#list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(control)}"]`)?.focus({ preventScroll: true });
     }
-    if (held && !this.#holds(this.#doc.activeElement)) this.#switch.focus({ preventScroll: true });
+    if (held && !this.#holds(this.#doc.activeElement)) this.focus();
     this.#options.moved();
   }
 

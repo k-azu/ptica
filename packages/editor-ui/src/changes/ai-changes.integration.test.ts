@@ -139,6 +139,12 @@ it("opens the comparison from the notice, which then goes", async () => {
   expect(toast()).toBeNull();
   await app.write([notes("s1", "一")], { title: "別の変更" });
   expect(app.ui.notice?.text).toBe("「別の変更」を反映しました");
+  // Taking that one back from its notice leaves the keyboard in the comparison.
+  toastButton("元に戻す").focus();
+  toastButton("元に戻す").click();
+  await app.settle();
+  expect([notesOf(0), root.dataset.comparing]).toEqual(["", id]);
+  expect(document.activeElement).toBe(root.querySelector(".pg-compare-switch"));
 });
 
 it("says in the editor's words that a change could not be taken back, until it can", async () => {

@@ -53,7 +53,8 @@ export class AssistantPanel {
     editButton.addEventListener("click", () => void this.editJson());
     manual.append(el("summary", "", "JSON で編集する（API を使わずに試す）"), this.#json, editButton);
 
-    playground.aside.append(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, manual);
+    // Above the changes of the AI, which the editor lists in the same tab.
+    playground.aside.prepend(el("h2", "", "AI に依頼"), this.#prompt, actions, this.#log, manual);
   }
 
   async ask(): Promise<void> {
