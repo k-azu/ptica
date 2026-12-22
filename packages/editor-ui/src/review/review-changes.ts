@@ -133,17 +133,19 @@ function slideTitle(slide: Slide | undefined): string {
   return shorten(elementText(title ?? elements.find((element) => elementText(element)) ?? elements[0] ?? ({} as SlideElement)) || "", 24);
 }
 
-/** The name of a unit, which names the same thing in the list, in the index and in the card. */
-export function unitLabel(before: Deck, after: Deck, unit: ReviewUnit): string {
+/**
+ * The name of a unit, which names the same thing in the list, in the index and in the card. A slide is named as the
+ * result has it, or with `current` as the document has it now, as a comparison names it, whose results differ (K2).
+ */
+export function unitLabel(before: Deck, after: Deck, unit: ReviewUnit, current = false): string {
   return unit.members
     .map((member) => {
       if (member === "order") return "スライドの順序";
       if (member === "deck") return "テーマ・レイアウト";
       const id = member.slice("slide:".length);
-      const inAfter = findSlide(after, id);
-      const slide = inAfter ?? findSlide(before, id);
-      const number = inAfter ? slideNumber(after, id) : slideNumber(before, id);
-      const title = slideTitle(slide);
+      const deck = (current && findSlide(before, id)) || !findSlide(after, id) ? before : after;
+      const number = slideNumber(deck, id);
+      const title = slideTitle(findSlide(deck, id));
       const name = number ? `スライド${number}` : "スライド";
       return title ? `${name}「${title}」` : name;
     })

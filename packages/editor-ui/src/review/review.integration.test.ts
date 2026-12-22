@@ -928,6 +928,17 @@ it("marks a revision that changes the order of the slides or the deck", () => {
   expect(marked.map((row) => row.textContent)).toContainEqual(expect.stringContaining("テーマ・レイアウト"));
 });
 
+it("titles a comparison's card with the slide's heading as it is now, whichever proposal is chosen", () => {
+  const { proposals } = setup();
+  const first = propose(proposals, { label: "短く", edits: [{ type: "setPlainText", elementId: "s1-text", text: "短い見出し" }] });
+  propose(proposals, { label: "数字で", edits: [{ type: "setPlainText", elementId: "s1-text", text: "1.2倍の見出し" }] });
+  open(proposals, first);
+  const title = () => document.querySelector(".pg-review-card-title")?.textContent;
+  expect(title()).toBe("スライド1「一枚目」");
+  [...document.querySelectorAll<HTMLButtonElement>(".pg-review-pick")].find((pick) => pick.textContent === "こちらにする")!.click();
+  expect(title()).toBe("スライド1「一枚目」");
+});
+
 it("lists every change of a slide, its own settings and an element's format next to its text included", () => {
   const { proposals } = setup();
   const id = propose(proposals, {

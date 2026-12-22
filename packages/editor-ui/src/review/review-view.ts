@@ -588,7 +588,7 @@ export class ReviewView {
       return {
         unit,
         key: unit.key,
-        label: unitLabel(before, choice.after, unit),
+        label: unitLabel(before, choice.after, unit, input.kind === "overlap"),
         rows,
         count: rows.length,
         slides: unitSlides(before, choice.after, unit),
