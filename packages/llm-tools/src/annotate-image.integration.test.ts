@@ -1,4 +1,4 @@
-// 画像の範囲を囲み、説明文へつなぐ編集が、一つの提案で作れ、画像の移動に囲みと線が追従することを確かめる。
+// One edit frames a part of an image and connects it to a note, and the frame and the line follow when the image moves.
 
 import { lineEndpoints } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points, type ShapeElement } from "@ptica/extension-office/model";

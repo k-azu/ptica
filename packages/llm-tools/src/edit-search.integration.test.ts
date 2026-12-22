@@ -60,7 +60,7 @@ it.each([
   expect(editDeck(match.example)).toMatchObject({ isError: false, value: { changeId: expect.any(String) } });
 });
 
-it("列追加・幅調整・値入力の例を一度の提案で実行し、元の幅と書式を保つ", () => {
+it("runs the example that adds a column, sets widths and fills values in one edit, and keeps the table's width and format", () => {
   const { call, editor, editDeck } = setup();
   const before = locateElement(editor.deck, "table")!.element;
   if (before.type !== "table") throw new Error("Table not found.");

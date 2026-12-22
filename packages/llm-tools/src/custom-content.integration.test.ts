@@ -1,4 +1,4 @@
-// LLMが独自要素を含むスライドを、1回の提案と1回の承認で作れることを確かめる。
+// An LLM makes a slide with custom elements in one edit.
 
 import { Editor, ExtensionRegistry, locateElement, type Operation } from "@ptica/extension-office/app-api";
 import { addStandardMaster, type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
@@ -62,8 +62,8 @@ describe("独自要素を含む配置", () => {
       const content = { type: "custom", id, extension: "test:input", width: 100, height: 50, ...(supplied ? { input: null } : {}) };
       const edit = type === "composeSlide" ? { type, id: `${id}-slide`, layout: content } : { type, slideId: "s", content };
       const before = editor.deck;
-      const proposal = tools.execute("edit_deck", { baseVersion: editor.version, title: "入力の保持", edits: [edit] });
-      expect(proposal.isError, proposal.content).toBe(false);
+      const result = tools.execute("edit_deck", { baseVersion: editor.version, title: "入力の保持", edits: [edit] });
+      expect(result.isError, result.content).toBe(false);
       expect((locateElement(editor.deck, id)!.element as CustomElement).data).toEqual(supplied ? null : {});
       const after = editor.deck;
       expect(editor.undo()?.ok).toBe(true);
@@ -86,7 +86,7 @@ describe("独自要素を含む配置", () => {
     expect(detail("test:note").schema.properties.content.required).toEqual(["type", "id", "extension", "width", "height"]);
   });
 
-  it("composeSlideで文字と独自要素を並べたスライドを1回の提案で作り、1回のUndoで戻す", () => {
+  it("makes a slide of text and custom elements with composeSlide in one edit, which one undo takes back", () => {
     const { editor, editDeck } = setup();
     const { result } = editDeck([
       {

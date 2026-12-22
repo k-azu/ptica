@@ -51,7 +51,7 @@ it("fitTextは収まらない枠だけを必要な高さまで広げ、縦揃え
   expect(inspectSlide(editor.deck, "s", (body, width) => measure(null, body, width)).issues).toEqual([]);
 });
 
-it("検査結果のresize-textにfitTextの編集を付け、そのまま提案できる", () => {
+it("gives a resize-text finding a fitText edit that edit_deck takes as it is", () => {
   const { editor, tools } = setup();
   const report = inspectSlide(editor.deck, "s", (body, width) => measure(null, body, width));
   const issues = withEditSuggestions(editor.deck, "s", report.issues);
