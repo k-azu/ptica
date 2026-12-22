@@ -61,11 +61,16 @@ const Accept = Type.Object({
 });
 /** The proposals the user sends back. A group of overlapping proposals goes back together. */
 const Reject = Type.Object({ ids: Type.Array(Type.String()), comment: Type.Optional(Type.String()) });
-/** How a decision ended, as the review screen reads it: a refusal the user can act on is not an error. */
+/**
+ * How a decision ended. A refusal the user can act on is not an error: the view says why in its own words, and the
+ * message is for developers.
+ */
 const DecisionResult = Type.Object({
   ok: Type.Boolean(),
   /** The accept named a proposal that a revision had already replaced (D10, notice B2). */
   revised: Type.Optional(Type.Boolean()),
+  /** The document changed after the user looked at the proposal (D10). */
+  changed: Type.Optional(Type.Boolean()),
   message: Type.Optional(Type.String()),
 });
 

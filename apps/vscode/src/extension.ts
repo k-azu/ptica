@@ -14,7 +14,7 @@ import {
   textMeasurement,
   toolError,
 } from "@ptica/host-tools";
-import { type AcceptSelection, createDeckTools, proposalListInput, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
+import { createDeckTools, proposalListInput, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
@@ -23,7 +23,15 @@ import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { documents, type OpenDocument } from "./open-documents.ts";
-import { acceptWithImages, type Decision, decisionOutcome, ProposalDecisions } from "./proposal-decisions.ts";
+import {
+  acceptProposal,
+  acceptWithImages,
+  type DecisionEffects,
+  decide,
+  imagesFor,
+  ProposalDecisions,
+  rejectProposal,
+} from "./proposal-decisions.ts";
 import {
   type HostArgs,
   type HostCall,
@@ -588,20 +596,6 @@ async function drawInView(
   }
   return { deck: response.deck, images: prepared, diagnostics: response.diagnostics };
 }
-function imagesFor(model: OpenDocument, deck: Deck): Record<string, Uint8Array> {
-  return Object.fromEntries(
-    deck.assets.map((asset) => {
-      const bytes = model.images[asset.id] ?? model.stagedImages[asset.id];
-      if (!bytes) throw toolError("image-unavailable", `Image data not found: ${asset.id}`, { assetId: asset.id });
-      return [asset.id, bytes];
-    }),
-  );
-}
-
-function pruneStagedImages(model: OpenDocument): void {
-  const used = new Set(model.session.tools.pending().flatMap((p) => p.proposal.preview?.assets.map((a) => a.id) ?? []));
-  for (const id of Object.keys(model.stagedImages)) if (!used.has(id)) releaseStagedImage(model, id);
-}
 /** ワークスペースの画像を読み、webviewで寸法を確かめて、承認まで文書の外に置く。 */
 async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersion: number): Promise<ImportedImage> {
   const folder = vscode.workspace.getWorkspaceFolder(model.document.uri);
@@ -916,66 +910,24 @@ const hostHandlers: {
     await exportFile(model, "pptx");
     return true;
   },
-  accept: (model, request) => decide(model, request.id, "accept", () => acceptProposal(model, request)),
+  accept: (model, request) => decide(model, request.id, "accept", () => acceptProposal(model, request, decisionEffects(model))),
   reject: async (model, { ids, comment }) => {
     // A group of overlapping proposals goes back together. The first refusal is the reason the review shows.
     let result: HostResult<"reject"> = { ok: true };
     for (const id of ids) {
-      result = await decide(model, id, "reject", () => rejectProposal(model, id, comment));
+      result = await decide(model, id, "reject", () => rejectProposal(model, id, comment, decisionEffects(model)));
       if (!result.ok) return result;
     }
     return result;
   },
 };
-/**
- * Applies or sends back a proposal for the user. Overlapping requests for one proposal, such as repeated clicks, share
- * one. A refusal the user can act on comes back as the result, so that the review says why and stays open.
- */
-async function decide(model: OpenDocument, id: string, method: Decision, run: () => Promise<void>): Promise<HostResult<"accept">> {
-  try {
-    await model.decisions.run(id, method, run);
-    return { ok: true };
-  } catch (error) {
-    // A revision that arrived before the click replaced this proposal, so the review shows the revision instead (D10).
-    const revised = model.session.tools.proposalStatus(id).status === "replaced";
-    return { ok: false, ...(revised ? { revised: true } : {}), message: error instanceof Error ? error.message : String(error) };
-  }
-}
-/**
- * 利用者が画面で反映する。すでに反映済みの提案は、誤りにせずそのまま終える（利用者の意図は満たされている）。
- * 使えない提案の理由は、AI向けの文言（read_deckで読み直す等）ではなく利用者向けの文言で返す。
- */
-async function acceptProposal(model: OpenDocument, { id, reviewedVersion, variant, units, comment }: HostArgs<"accept">): Promise<void> {
-  const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, "accept");
-  if (outcome === "done") return;
-  if (outcome !== "proceed") throw new Error(outcome.message);
-  if (reviewedVersion !== undefined && reviewedVersion !== model.session.editor.version)
-    throw new Error("The document changed. Review the updated proposal before applying it.");
-  const selection: AcceptSelection | undefined =
-    variant || units || comment
-      ? { ...(variant ? { variant } : {}), ...(units ? { units } : {}), ...(comment ? { comment } : {}) }
-      : undefined;
-  // Measurement adjusts layout only. The images are those of what the user chose, which a partial accept writes.
-  const chosen = await model.session.prepareProposal(id, undefined, selection);
-  if (!chosen.preview) throw model.session.proposalError(id);
-  try {
-    await acceptWithImages(model, imagesFor(model, chosen.preview), () => model.session.accept(id, model.measure, selection));
-  } catch (error) {
-    if (!(error instanceof ToolError && error.body.code === "resync-required")) throw error;
-    showVersion(model, model.document.data);
-    if (model.session.tools.proposalStatus(id).status !== "accepted") throw error;
-  }
-  pruneStagedImages(model);
-  broadcast(model);
-}
-/** 利用者が画面で差し戻す。コメントはAIが次の提案で読む。すでに差し戻した提案はそのまま終える。 */
-async function rejectProposal(model: OpenDocument, id: string, comment?: string): Promise<void> {
-  const outcome = decisionOutcome(model.session.tools.proposalStatus(id).status, "reject");
-  if (outcome === "done") return;
-  if (outcome !== "proceed") throw new Error(outcome.message);
-  model.session.tools.reject(id, comment === undefined ? {} : { comment });
-  pruneStagedImages(model);
-  broadcast(model);
+/** What a decision of the person changes outside the session: the document of VS Code and the views. */
+function decisionEffects(model: OpenDocument): DecisionEffects {
+  return {
+    reload: () => showVersion(model, model.document.data),
+    release: (id) => releaseStagedImage(model, id),
+    broadcast: () => broadcast(model),
+  };
 }
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
   if (model.panels.size) await requestView(model, "flush", undefined);
