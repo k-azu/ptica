@@ -52,7 +52,7 @@ function propose(proposals: ReturnType<typeof setup>["proposals"], version: numb
   return proposals.tools.pending()[0]!.id;
 }
 
-it("標準UIなしのCanvasでも提案の表示・反映ができる", () => {
+it("shows and applies a proposal on a canvas without the standard UI", () => {
   const { canvas, proposals } = setup();
   const id = propose(proposals, canvas.editor.version);
   expect(canvas.previewId).toBe(id);
@@ -64,7 +64,7 @@ it("標準UIなしのCanvasでも提案の表示・反映ができる", () => {
   expect(canvas.editor.deck.slides).toHaveLength(1);
 });
 
-it("差し戻すと文書を変えずに表示を戻す", () => {
+it("sends a proposal back without changing the document and shows the document again", () => {
   const { canvas, proposals } = setup();
   const before = canvas.editor.deck;
   const id = propose(proposals, canvas.editor.version);
@@ -81,7 +81,7 @@ it("別の経路で確定した提案の表示を残さない", () => {
   expect(canvas.previewId).toBeNull();
 });
 
-it("文書を入れ替えると新しいEditorのtoolになり、確認待ちの提案を取り下げる", () => {
+it("moves the tools to the new Editor when the document is replaced, and withdraws the pending proposals", () => {
   const { canvas, proposals } = setup();
   const previous = proposals.tools;
   propose(proposals, canvas.editor.version);
