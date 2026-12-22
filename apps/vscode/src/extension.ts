@@ -466,6 +466,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           kind: "patch",
           patch: { baseVersion, version: model.session.editor.version, operations, images: model.transfers.get(panel)!.take(model.images) },
         });
+      // As for an undo, the change can move a proposal between the sections of the list.
+      postPendingProposals(model);
     },
   };
 }
@@ -539,8 +541,6 @@ function createModel(document: SlideDocument): OpenDocument {
     async (deck, { mergeKey }, isCurrent) => {
       if (!isCurrent()) return false;
       document.edit(deck, model.images, mergeKey);
-      // An edit of the person can leave a pending proposal behind, which moves its card to 作り直しが必要 (L5).
-      postPendingProposals(model);
       return true;
     },
     {
@@ -844,6 +844,9 @@ const hostHandlers: {
       if (error instanceof ToolError && error.body.code === "resync-required") showVersion(model, model.document.data);
       throw error;
     }
+    // The edit can leave a pending proposal behind, which moves its card to 作り直しが必要 (L5). The list is built once
+    // the session has committed the edit, since the proposals are judged against the session's document.
+    postPendingProposals(model);
     return { version: model.session.editor.version };
   },
   undo: async () => {

@@ -230,11 +230,16 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   assert.match((await panel.textContent()) ?? "", /それぞれのスライドに話す内容を書きました。/);
   await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-list.png") });
 
-  // The editing shortcuts stop at the review, so Ctrl+Z does not reach VS Code's undo while it is open (U3).
+  // The editing shortcuts stop at the review, so Ctrl+Z does not reach VS Code's undo while it is open (U3). The
+  // comment keeps its own undo (D6).
   await comment.focus();
+  await frame.page().keyboard.type("draft");
+  await frame.page().keyboard.press("Control+z");
+  await until(async () => (await comment.inputValue()) !== "draft", "Ctrl+Z undoes the typing in the comment");
+  await accept.focus();
   await frame.page().keyboard.press("Control+z");
   await sleep(300);
-  assert.equal(doc.deck.slides.length, 2, "The review keeps the undo shortcut to itself");
+  assert.equal(doc.deck.slides.length, 2, "The review keeps the undo shortcut from VS Code");
   assert.equal(await pane.isVisible(), true);
 
   // The person keeps the first slide only, and tells the agent why.
@@ -292,7 +297,7 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   await frame.getByRole("tab", { name: /^AI/ }).click();
   await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-list.png") });
   const item = frame.locator(".pg-proposal-card").filter({ hasText: "あとで見るノート" });
-  // 一枚のスライドの小さな提案はカードに中身が出るので、確認画面は「詳しく確認」から開く（L7）。
+  // The card of a small proposal on one slide shows what it changes, so its review opens from 詳しく確認 (L7).
   await item.getByRole("button", { name: /^(詳しく確認|確認)$/ }).click();
   await pane.waitFor({ state: "visible" });
 
@@ -315,8 +320,8 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   assert.match((await cards.first().textContent()) ?? "", /書き直したノート/);
   await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-revision.png") });
 
-  // The person's own editing takes the slide away, so the proposal cannot be applied. The review says so and stays
-  // open until they close it (U6, R9, B3).
+  // A change from outside the view, such as VS Code's undo from its menu, takes the slide away, so the proposal cannot
+  // be applied. The review says so and stays open until the person closes it (U6, R9, B3).
   const without = doc.deck;
   without.slides = without.slides.filter((slide) => slide.id !== "slide-2");
   doc.replace(without);
@@ -330,25 +335,124 @@ export async function checkReview(root: vscode.Uri, browser: Browser): Promise<v
   doc.replace(start);
   await until(() => doc.deck.slides.length === 2, "The slide comes back");
 
-  // The list sends back what is left, so the document ends as it started.
+  // The person's own edit in the view leaves the proposal behind: its card moves to 作り直しが必要 with the reason, and
+  // 閉じる takes that card away and nothing else (L5). A revision does not rename the proposal.
   await frame.getByRole("tab", { name: /^AI/ }).click();
-  // 人の編集で使えなくなった提案は「作り直しが必要」に移り、理由を伝えたうえで閉じられる（L5）。スライドが
-  // 戻った後は、また確認待ちに並んで差し戻せる。改訂は名前を変えないので、一覧はまだ「あとで見るノート」と呼ぶ。
-  const left = frame.locator("[data-proposal]").filter({ hasText: "あとで見るノート" });
-  await left.getByRole("button", { name: /^(閉じる|差し戻す)$/ }).click();
-  await left.waitFor({ state: "detached" });
-  // 確認待ちの提案は、確認画面を閉じた後もカードから差し戻せる。
+  await frame.locator(".pg-proposal-card:not(.pg-proposal-stale)").filter({ hasText: "あとで見るノート" }).waitFor();
+  await frame.locator('.pg-thumb[data-slide-id="slide-2"]').click();
+  await frame.getByRole("tab", { name: "ノート", exact: true }).click();
+  await frame.getByLabel("発表者ノート本文").fill("人が書いたノート");
+  await until(() => doc.deck.slides[1]!.notes === "人が書いたノート", "The person's note reaches the document");
+  await frame.getByRole("tab", { name: /^AI/ }).click();
+  const stale = frame.locator(".pg-proposal-stale").filter({ hasText: "あとで見るノート" });
+  await stale.waitFor({ timeout: 5_000 });
+  assert.match(
+    (await stale.textContent()) ?? "",
+    /あなたがスライド2を編集したため、今の文書には反映できません。理由は AI に伝わっています。/,
+  );
+  await frame.locator(".pg-proposal-history-toggle").click();
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-rebuild.png") });
+  await stale.getByRole("button", { name: "閉じる", exact: true }).click();
+  await stale.waitFor({ state: "detached" });
+  // A waiting proposal can still be sent back from its card after the review closed, and the notice says so (T3).
   const row = frame.locator(".pg-proposal-card").filter({ hasText: "別の依頼のノート" });
   await row.getByRole("button", { name: "差し戻す", exact: true }).click();
-  // 決めたことはお知らせで伝える（T3）。
   await frame.locator(".pg-notice").filter({ hasText: "「別の依頼のノート」を差し戻しました。" }).waitFor();
+
+  // Two proposals of different requests change the same text, so the review compares them side by side (L4, K2).
+  // Applying the second one ends the comparison and opens the proposal that waited, with one notice (F4, L10, T2).
+  const short = await propose({
+    label: "短くする",
+    request: "短く",
+    edits: [{ type: "setPlainText", elementId: "slide-2-text", text: "まとめ" }],
+  });
+  await pane.waitFor({ state: "visible" });
+  await propose({
+    label: "強調する",
+    request: "強調",
+    edits: [{ type: "setPlainText", elementId: "slide-2-text", text: "本日のまとめ！" }],
+  });
+  await until(async () => (await frame.locator(".pg-review-choice").count()) === 2, "The review compares the two proposals");
+  const cover = await propose({ label: "表紙のノート", edits: [notes("slide-1", "表紙")] });
+  await until(async () => ((await panel.textContent()) ?? "").includes("ほかに 1 件の提案"), "The comparison counts what waits");
+  assert.equal(await reviewOf(frame), short);
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-comparison.png") });
+  await frame.locator(".pg-review-choice").nth(1).getByRole("radio").check();
+  await accept.click();
+  await until(() => text(doc, "slide-2-text") === "本日のまとめ！", "The proposal the person picked reaches the document");
+  await frame.locator(".pg-notice").filter({ hasText: "「強調する」を反映しました。「短くする」は作り直しが必要になりました。" }).waitFor();
+  await until(async () => (await reviewOf(frame)) === cover, "The review moves on to the proposal that waited");
+  assert.ok((await cards.count()) > 0, "The next review shows what its proposal changes");
+
+  // The agent's revision is on its way when the person presses 反映: the view gets the host's messages after the press,
+  // in their order. The accept names the version the person saw, so nothing is applied and the review says why (D10, B2).
+  // The view's own listener hears each message first, so the hold hides the data of the host's messages from it.
+  await frame.evaluate(() => {
+    const view = window as unknown as { held: unknown[]; release: () => void };
+    const original = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data")!;
+    const kinds = new Set(["proposal", "proposals", "state", "accepting", "patch", "file_state", "reply"]);
+    const taken = new WeakSet<Event>();
+    view.held = [];
+    Object.defineProperty(MessageEvent.prototype, "data", {
+      configurable: true,
+      get(this: MessageEvent) {
+        const data = original.get!.call(this) as { kind?: string } | null;
+        // The host's own requests, such as flush before each tool call, still get their replies.
+        if (!kinds.has(data?.kind ?? "")) return data;
+        if (!taken.has(this)) {
+          taken.add(this);
+          view.held.push(data);
+        }
+        return undefined;
+      },
+    });
+    view.release = () => {
+      Object.defineProperty(MessageEvent.prototype, "data", original);
+      for (const data of view.held.splice(0)) window.dispatchEvent(new MessageEvent("message", { data }));
+    };
+  });
+  await call("propose_edits", {
+    baseVersion: (await call("read_deck")).version,
+    proposalId: cover,
+    label: "表紙のノート",
+    edits: [notes("slide-1", "改訂した表紙")],
+  });
+  await frame.waitForFunction(() => (window as unknown as { held: { kind: string }[] }).held.some((m) => m.kind === "proposal"));
+  assert.equal(await reviewOf(frame), cover, "The view has not heard of the revision yet");
+  await accept.click();
+  await frame.waitForFunction(() =>
+    (window as unknown as { held: { kind: string; value?: { revised?: boolean } }[] }).held.some(
+      (m) => m.kind === "reply" && m.value?.revised === true,
+    ),
+  );
+  await frame.evaluate(() => (window as unknown as { release: () => void }).release());
+  await panel
+    .locator(".pg-review-banner")
+    .filter({ hasText: "反映しませんでした。押したときに AI の改訂が届いていたためです。" })
+    .waitFor();
+  assert.ok(!doc.deck.slides[0]!.notes, "Nothing is applied");
+  assert.notEqual(await reviewOf(frame), cover, "The review shows the revision in place of what the person saw");
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-stale.png") });
+  await panel.getByRole("button", { name: "差し戻す", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
+
+  // With nothing left to decide, the AI tab shows the proposals section alone, with what was decided (SpecPanel B).
+  await frame.getByRole("tab", { name: /^AI/ }).click();
+  await frame.locator(".pg-proposal-stale").filter({ hasText: "短くする" }).getByRole("button", { name: "閉じる", exact: true }).click();
+  await frame.locator(".pg-proposal-empty").filter({ hasText: "確認待ちの提案はありません。" }).waitFor();
+  await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-proposal-empty.png") });
   assert.deepEqual(
     doc.deck.slides.map((slide) => slide.notes ?? ""),
-    ["", ""],
-    "The document ends as it started",
+    ["", "人が書いたノート"],
+    "The document keeps the person's edit and none of the proposals they sent back",
   );
-  console.log("VS Code: the review applies the chosen parts, compares alternatives, waits, swaps a revision and blocks");
+  console.log(
+    "VS Code: the review applies the chosen parts, compares alternatives and proposals, waits, swaps a revision, blocks, refuses a replaced version and lists a proposal an edit left behind",
+  );
 }
+
+/** The proposal whose review the view shows, if any. */
+const reviewOf = (frame: Frame) => frame.locator("#app").getAttribute("data-review");
 
 /** The text of an element of the first slide that holds it. */
 function text(doc: ScenarioDocument, elementId: string): string | undefined {
