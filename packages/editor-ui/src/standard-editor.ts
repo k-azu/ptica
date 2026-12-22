@@ -176,6 +176,8 @@ export class StandardEditor {
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
   /** The edit group of the main menu, which a review takes out of use with the slide actions (U3). */
   private _editMenu!: HTMLElement;
+  /** The document menu's commands that change the document, which wait while the user reviews a proposal (U3). */
+  private readonly _documentEdits: HTMLButtonElement[] = [];
 
   dispose(): void {
     if (this._disposed) return;
@@ -833,10 +835,12 @@ export class StandardEditor {
       insert: (source, ids) => this.canvas.insertSlides(source, ids),
     });
     if (!options.designMode)
-      this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
-        if (this._review?.showing) return;
-        this._slideImport.open();
-      });
+      this._documentEdits.push(
+        this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
+          if (this._review?.showing) return;
+          this._slideImport.open();
+        }),
+      );
 
     if (!options.designMode) {
       const designOptions = {
@@ -883,11 +887,13 @@ export class StandardEditor {
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
-      this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
-        this.canvas.exitMode("text");
-        openMasterLibrary(root, designOptions);
-      });
+      this._documentEdits.push(
+        this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
+          if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
+          this.canvas.exitMode("text");
+          openMasterLibrary(root, designOptions);
+        }),
+      );
     }
     this._button(slideMenu, "スライドの設定", "レイアウト・背景・配色・ページ番号", () => this.showSlideSettings());
     this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
@@ -1264,6 +1270,7 @@ export class StandardEditor {
     const reviewing = this._review?.showing === true;
     this._shell.slideActions.inert = reviewing;
     this._editMenu.inert = reviewing;
+    for (const button of this._documentEdits) setDisabled(button, reviewing);
     setDisabled(this._buttons.undo, reviewing || !this.canvas.canExecute("undo"));
     setDisabled(this._buttons.redo, reviewing || !this.canvas.canExecute("redo"));
     setDisabled(this._buttons.delete, reviewing || !this.canvas.canExecute("delete"));
