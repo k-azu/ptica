@@ -15,6 +15,7 @@ export type Playground = StandardEditor & {
 
 export function createPlayground(root: HTMLElement, options: PlaygroundOptions): Playground {
   let tools: DeckTools;
+  let opened: { readonly version: number } | undefined;
   let unfollow = () => {};
   const listeners = new Set<(event: ChangeLogEvent) => void>();
   const tell = (event: ChangeLogEvent) => {
@@ -26,7 +27,10 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
     sdk: options.sdk ?? createEditorSdk(officeEditorExtension),
     // The tools work on the Editor that StandardEditor creates with the SDK's configuration for each document it opens.
     createEditor: (deck: Deck, editorOptions) => {
-      const created = options.createEditor?.(deck, editorOptions) ?? new Editor(deck, editorOptions);
+      // The versions go on from the last document, so that an edit written for that one is refused.
+      const settings = { ...editorOptions, initialVersion: opened ? opened.version + 1 : 0 };
+      const created = options.createEditor?.(deck, settings) ?? new Editor(deck, settings);
+      opened = created;
       tools = createDeckTools(created, { measureText: (view, body, width) => editor.canvas.measureText(view, body, width) });
       unfollow();
       unfollow = tools.changes.subscribe(tell);

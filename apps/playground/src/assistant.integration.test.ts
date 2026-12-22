@@ -177,6 +177,8 @@ describe("an edit of the AI", () => {
     expect(toolError(await late).code).toBe("base-unavailable");
     expect(pg.tools.changes.list()).toEqual([]);
     await vi.waitFor(() => expect(shown()).toEqual([]));
+    // The agent read this version of the document before, and the new one starts at another.
+    expect(toolError(await write("古い版", 0)).code).toBe("base-unavailable");
     await write("二つ目");
     await vi.waitFor(() => expect(shown()).toHaveLength(1));
     expect(titleText()).toBe("二つ目");

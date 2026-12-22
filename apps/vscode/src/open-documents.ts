@@ -48,9 +48,11 @@ function keepImages(model: OpenDocument, images: Readonly<Record<string, Uint8Ar
 /** The origin of an edit that a view sent. The view has it already, so the document does not send it back. */
 export const FROM_VIEW = "view";
 
-// The IDs of changes follow one sequence across every open document, so an agent that mixes up documents never names a
-// change of another document.
-let changeSequence = 0;
+/**
+ * A version for a session to start at. An agent can keep a version from before the document was closed or the window was
+ * reloaded, and a session starts at another one each time, so that an edit written for the earlier session is refused.
+ */
+const firstVersion = () => Math.floor(Math.random() * 1e9);
 
 /**
  * Opens a document in a session. Every write, of the person or of an agent, is one edit of VS Code's undo stack and
@@ -68,7 +70,7 @@ export function createModel(document: SlideDocument): OpenDocument {
       keepImages(model, images);
       return true;
     },
-    { changeId: () => `c${++changeSequence}`, reload: () => showVersion(model, document.data) },
+    { initialVersion: firstVersion(), reload: () => showVersion(model, document.data) },
   );
   model = {
     document,
