@@ -162,11 +162,13 @@ describe("an edit of the AI", () => {
     expect(pg.canvas.images.bytes("photo")).toEqual(bytes);
   });
 
-  it("is told to the app, also in a document that opens later, and never lands in the one before", async () => {
-    const heard: unknown[] = [];
-    pg.subscribeChanges((event) => heard.push(event));
-    const first = toolValue(await write("一つ目")).changeId;
-    expect(heard).toEqual([{ arrived: { id: first, slides: ["s1"] } }]);
+  it("shows in the AI tab, also in a document that opens later, and never lands in the one before", async () => {
+    const shown = () => [...pg.aside.querySelectorAll(".pg-change-title")].map((title) => title.textContent);
+    await write("一つ目");
+    await vi.waitFor(() => expect(shown()).toHaveLength(1));
+    // The card takes the change back through the tools of the document that is open.
+    [...pg.aside.querySelectorAll<HTMLButtonElement>(".pg-change-card button")].find((b) => b.textContent === "元に戻す")!.click();
+    await vi.waitFor(() => expect(pg.tools.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]));
     const saved = pg.save();
     const busy = vi.spyOn(pg, "personBusy", "get").mockReturnValue(true);
     const late = write("遅い");
@@ -174,9 +176,9 @@ describe("an edit of the AI", () => {
     busy.mockRestore();
     expect(toolError(await late).code).toBe("base-unavailable");
     expect(pg.tools.changes.list()).toEqual([]);
-    heard.length = 0;
-    const second = toolValue(await write("二つ目")).changeId;
-    expect(heard).toEqual([{ arrived: { id: second, slides: ["s1"] } }]);
+    await vi.waitFor(() => expect(shown()).toEqual([]));
+    await write("二つ目");
+    await vi.waitFor(() => expect(shown()).toHaveLength(1));
     expect(titleText()).toBe("二つ目");
   });
 

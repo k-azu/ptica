@@ -34,8 +34,11 @@ import {
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { resolvePosition, sameJson, slideMoveTargets, styleAt } from "@ptica/core/engine";
+import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
+import { AiChanges } from "./changes/ai-changes.ts";
+import type { EditorChangeSource } from "./changes/change-source.ts";
+import { CompareView } from "./changes/compare-view.ts";
 import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
@@ -45,11 +48,6 @@ import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
-import type { ProposalDecision, ProposalListHandlers, ProposalListInput, ProposalListOptions } from "./review/list-input.ts";
-import { ProposalList } from "./review/proposal-list.ts";
-import { type DecisionNoticeOptions, decisionNotice, waitingNotice } from "./review/proposal-notices.ts";
-import type { ReviewHandlers, ReviewInput, ReviewOptions } from "./review/review-input.ts";
-import { ReviewView } from "./review/review-view.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
@@ -178,16 +176,14 @@ export class StandardEditor {
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
   private _notices!: Notices;
-  /** The notice about the list that is or was last on screen, which a review that opens takes away. */
-  private _shownListNotice: EditorNotice | undefined;
-  private _proposals: ProposalList | undefined;
-  private _review: ReviewView | undefined;
-  private _reviewAssetUrl: ReviewOptions["resolveAssetUrl"];
+  /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
+  private _changes: AiChanges | undefined;
+  private _compare: CompareView | undefined;
   private _zoomSelect!: HTMLSelectElement;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
-  /** The edit group of the main menu, which a review takes out of use with the slide actions (U3). */
+  /** The edit group of the main menu, which a comparison takes out of use with the slide actions. */
   private _editMenu!: HTMLElement;
-  /** The document menu's commands that change the document, which wait while the user reviews a proposal (U3). */
+  /** The document menu's commands that change the document, which wait while a comparison shows. */
   private readonly _documentEdits: HTMLButtonElement[] = [];
 
   dispose(): void {
@@ -218,8 +214,8 @@ export class StandardEditor {
       }
       this._format?.releaseExtension();
       this._notices?.dispose();
-      this._proposals?.dispose();
-      this._review?.dispose();
+      this._changes?.dispose();
+      this._compare?.dispose();
     } finally {
       this.canvas.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
@@ -261,7 +257,6 @@ export class StandardEditor {
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
     if (this.canvas.state.busy)
       throw new OperationError("busy", "Cannot replace the document while text is being composed. Wait until busy is false.");
-    this._review?.close();
     const previous = this.canvas.editor;
     const next = this._createDocumentEditor(deck);
     this.canvas.setDocument(next, createImageStore(images), options);
@@ -269,6 +264,8 @@ export class StandardEditor {
       this._resetShapeMenu();
     this._showToolbarItems();
     if (!options.preserveView) this._title?.reset();
+    // Another document has changes of its own, which also closes a comparison of the one before.
+    void this._changes?.refresh();
   }
 
   private _showToolbarItems(): void {
@@ -308,10 +305,10 @@ export class StandardEditor {
    */
   private _onKeyDown = (event: KeyboardEvent): void => {
     if (!this._owns(event.target)) return;
-    // While a proposal is reviewed the editing shortcuts are suspended, so that the person's own edits cannot make the
-    // proposal they are looking at stop applying (U3). Only the review's own keys act.
-    if (this._review?.showing) {
-      if (this._review.handleKey(event)) {
+    // While a comparison takes the place of the canvas, only its own keys act: the editing shortcuts would change what
+    // the person cannot see.
+    if (this._compare?.showing) {
+      if (this._compare.handleKey(event)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -324,8 +321,8 @@ export class StandardEditor {
   };
 
   /**
-   * A file dragged over a part of the editor that does not take it, such as a panel, the slide list or the review,
-   * shows that it cannot be dropped there, and dropping it never opens it in the browser in place of the editor. The
+   * A file dragged over a part of the editor that does not take it, such as a panel or the slide list, shows
+   * that it cannot be dropped there, and dropping it never opens it in the browser in place of the editor. The
    * canvas takes a file itself, before the event reaches the editor.
    */
   private _onFileDragOver = (event: DragEvent): void => {
@@ -340,7 +337,7 @@ export class StandardEditor {
 
   /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
   private _slideClipboardEvent(event: ClipboardEvent): boolean {
-    if (this._review?.showing) return false;
+    if (this._compare?.showing) return false;
     const area = (node: Element | null) => node?.closest?.(".pg-thumb") ?? (node?.matches?.(".pg-slides") ? node : null);
     // VS Code sends execCommand events to the remaining DOM selection, so the focus comes first.
     const owner = area(this._doc.activeElement) ?? area(event.target as Element | null);
@@ -391,7 +388,7 @@ export class StandardEditor {
     menu.querySelector<HTMLInputElement>("input")?.focus();
   }
 
-  /** The dock covers the bottom of the canvas surface, and a notice sits just above it (U7). */
+  /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
   private _applyViewportInsets(): void {
     const dock = this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0);
     this.canvas.view.setInsets({ bottom: dock });
@@ -815,10 +812,11 @@ export class StandardEditor {
       options,
       root,
       shell,
-      review: () =>
-        this._review?.showing
-          ? { slides: this._review.slides, current: this._review.shownSlide, show: (id: string) => this._review?.showSlide(id) }
-          : undefined,
+      comparison: () => {
+        const compare = this._compare;
+        return compare?.showing ? { current: compare.shownSlide, show: (id: string) => compare.showSlide(id) } : undefined;
+      },
+      unseen: () => this._changes?.unseen,
       showSlideSettings: (section) => this.showSlideSettings(section),
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
@@ -870,7 +868,7 @@ export class StandardEditor {
     if (!options.designMode)
       this._documentEdits.push(
         this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
-          if (this._review?.showing) return;
+          if (this._compare?.showing) return;
           this._slideImport.open();
         }),
       );
@@ -911,18 +909,18 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
       this._documentEdits.push(
         this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-          if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
+          if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
           this.canvas.exitMode("text");
           openMasterLibrary(root, designOptions);
         }),
@@ -1060,7 +1058,7 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.state.busy || this._review?.showing) return;
+    if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
@@ -1070,76 +1068,45 @@ export class StandardEditor {
   }
 
   /**
-   * Show the proposals in the AI tab, below whatever the host put there: the ones waiting in the order they arrived,
-   * the ones the document left behind, and the history of what the user decided. The host gives them as plain data,
-   * as it gives a review, and the AI tab counts the waiting ones on its badge.
+   * Show what agents changed in the document: the list in the AI tab, below whatever the host put there, a dot at each
+   * slide that the person has not looked at since, a notice when a change arrives, and the comparison that takes a
+   * change back. The host keeps the changes, and gives those of the document that is open.
    */
-  showProposals(input: ProposalListInput, handlers: ProposalListHandlers, options: ProposalListOptions = {}): void {
-    this._proposals ??= new ProposalList(this._doc, () => this.canvas.editor.deck);
-    this._proposals.render(input, handlers, options);
-    // The host's own content comes first, so the list goes to the end of the tab each time it is drawn again.
-    this.aside.append(this._proposals.element);
-    this._shell.setTabCount("ai", this._proposals.waiting, "確認待ち");
+  followChanges(source: EditorChangeSource): void {
+    this._changes?.dispose();
+    this._changes?.element.remove();
+    this._compare?.dispose();
+    const compare = new CompareView({
+      root: this._root,
+      workspace: this._shell.workspace,
+      aside: this.aside,
+      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
+      renderOptions: () => this.canvas.view.renderOptions(),
+      takeBack: (id, keys) => void this._changes?.takeBack(id, keys),
+      changed: () => this._comparisonChanged(),
+      leave: () => this.canvas.focus(),
+      moved: () => this._slideShown(),
+    });
+    this._compare = compare;
+    this._changes = new AiChanges(this._doc, {
+      source,
+      notices: this._notices,
+      compare,
+      slides: () => this.canvas.editor.deck.slides,
+      shownSlide: () => (compare.showing ? compare.shownSlide : (this.canvas.state.slideId ?? undefined)),
+      marked: () => this._list.update(this.canvas.editor.deck, false),
+      leave: () => {
+        if (this._doc.activeElement === this._doc.body) this.canvas.focus();
+      },
+    });
+    this.aside.append(this._changes.element);
   }
 
   /**
    * Tell the person what happened, at the foot of the editing area. One notice shows at a time, and a new one takes
-   * the place of the one before it. A host uses this instead of a notification of its own application (L11).
+   * the place of the one before it. A host uses this instead of a notification of its own application.
    */
   notify(notice: EditorNotice): void {
-    this._notices.show(notice);
-  }
-
-  /**
-   * Tell the person how one action ended: what it applied, what it left needing a rebuild and how to undo it, what it
-   * sent back, or what the agent withdrew (T1–T3, T5). `decisions` holds every proposal the action closed, in the
-   * order the person saw them, so that accepting a chain says so once. A proposal that closed with the one it
-   * continued needs no notice of its own.
-   *
-   * A withdrawal is about the list, so it never covers a review. The review tells it itself when it shows the
-   * proposal, as the one under review (B3) or one of a comparison that stays open on the rest, and its count of
-   * waiting proposals follows (B4).
-   */
-  notifyDecision(decisions: readonly ProposalDecision[], options: DecisionNoticeOptions = {}): void {
-    const withdrawn = decisions.filter((decision) => decision.result === "withdrawn");
-    if (withdrawn.length) this._review?.withdrawn(withdrawn.map(({ id, said }) => (said === undefined ? { id } : { id, said })));
-    // 元に戻す takes back the accept only while the document is as the accept left it. After another change it would
-    // take back that change instead, so it does nothing and leaves the notice (T1, T2).
-    const deck = this.canvas.editor.deck;
-    const { undo } = options;
-    const guarded = undo ? { undo: () => (sameJson(deck, this.canvas.editor.deck) ? undo() : undefined) } : {};
-    const notice = decisionNotice(decisions, deck, { ...options, ...guarded });
-    if (!notice) return;
-    if (decisions.every((decision) => decision.result === "withdrawn" || decision.result === "base-withdrawn")) this._listNotice(notice);
-    else {
-      this._notices.show(notice);
-      this._undoNotice = notice.actions?.length ? { notice, deck } : undefined;
-    }
-  }
-
-  /** The notice whose 元に戻す undoes an accept, with the document as that accept left it (T1, T2). */
-  private _undoNotice: { notice: EditorNotice; deck: Deck } | undefined;
-
-  /** Takes 元に戻す off its notice once the document changed after the accept. */
-  private _followUndo(): void {
-    const shown = this._undoNotice;
-    if (!shown || (this._notices.showing(shown.notice) && sameJson(shown.deck, this.canvas.editor.deck))) return;
-    this._undoNotice = undefined;
-    this._notices.dropActions(shown.notice);
-  }
-
-  /** Tell the person that proposals still wait after they closed a review without deciding (T4). */
-  notifyWaiting(count: number, open: () => void): void {
-    if (count > 0) this._listNotice(waitingNotice(count, open));
-  }
-
-  /**
-   * Show a notice about the list (T4, T5) while no review covers it. A review that opens takes it away; what a
-   * decision applied stays, so that its 元に戻す can still be pressed over the next review.
-   */
-  private _listNotice(notice: EditorNotice): void {
-    if (this.reviewId !== undefined) return;
-    this._shownListNotice = notice;
     this._notices.show(notice);
   }
 
@@ -1153,69 +1120,25 @@ export class StandardEditor {
     return this._notices.shown;
   }
 
-  /**
-   * Review a proposal in place of the canvas. The host gives the proposal as plain data and the handlers that apply
-   * the decision, so that a host whose proposals live in another process posts the same data to its view.
-   *
-   * While the review is open the editor is locked: the canvas is hidden, the editing shortcuts, the clipboard and the
-   * history buttons are suspended, and the inspector stays on the AI tab, which holds the decision controls (U2, U3).
-   */
-  openReview(input: ReviewInput, handlers: ReviewHandlers, options: ReviewOptions = {}): void {
-    this._reviewAssetUrl = options.resolveAssetUrl;
-    const review = this._reviewView();
-    if (!this.canvas.state.busy) this.canvas.exitMode("text");
-    review.open(input, handlers);
-    if (!review.showing || !this._shownListNotice) return;
-    this._notices.dismiss(this._shownListNotice);
-    this._shownListNotice = undefined;
-  }
-
-  /** Show another state of the review that is open: a revision that swaps in place, or a proposal that is blocked. */
-  updateReview(input: ReviewInput): void {
-    if (this._review?.id === input.id || this._review?.showing) this._review.update(input);
-  }
-
-  /** Close the review and give the editor back. */
-  closeReview(): void {
-    this._review?.close();
-  }
-
-  /** The proposal under review, or undefined while the editor shows the canvas. */
-  get reviewId(): string | undefined {
-    return this._review?.showing ? this._review.id : undefined;
-  }
-
-  private _reviewView(): ReviewView {
-    this._review ??= new ReviewView({
-      root: this._root,
-      workspace: this._shell.workspace,
-      aside: this.aside,
-      before: () => this.canvas.editor.deck,
-      drawnBefore: () => this.canvas.editor.drawingDeck(),
-      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
-      renderOptions: () => ({
-        ...this.canvas.view.renderOptions(),
-        ...(this._reviewAssetUrl ? { resolveAssetUrl: this._reviewAssetUrl } : {}),
-      }),
-      changed: () => this._reviewChanged(),
-      leave: () => this.canvas.focus(),
-      moved: () => this._list?.update(this.canvas.shownDeck(), false),
-    });
-    return this._review;
-  }
-
-  private _reviewChanged(): void {
-    const reviewing = this._review?.showing === true;
-    // Nothing the person does may change the document under the proposal they are looking at, whichever menu or list
-    // they reach for (U3). The canvas refuses the edits itself, so every way to edit through it stops at once.
-    this.canvas.lockEditing(reviewing);
-    this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません", { open: this._review?.narrow !== true });
-    // The AI tab shows the decision panel alone while it holds it, so the host's own content does not push it down
-    // (U1). A narrow review carries its controls itself, and the tab keeps showing what the host put there.
-    this.aside.toggleAttribute("data-reviewing", reviewing && this._review?.narrow !== true);
-    if (reviewing) this._bubble.hidden = true;
-    this._list?.update(this.canvas.shownDeck(), false);
+  private _comparisonChanged(): void {
+    const comparing = this._compare?.showing === true;
+    if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
+    // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
+    // The canvas refuses the edits itself, so every way to edit through it stops at once.
+    this.canvas.lockEditing(comparing);
+    this._shell.lockTab(comparing ? "ai" : null, "AI の変更を確認している間は使えません", { open: this._compare?.narrow !== true });
+    // The AI tab shows only the details of the comparison while it holds them. A narrow comparison carries them itself,
+    // and the tab keeps showing what the host put there.
+    this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
+    if (comparing) this._bubble.hidden = true;
+    this._slideShown();
     this._updateCommands();
+  }
+
+  /** The person looks at another slide, on the canvas or in the comparison. */
+  private _slideShown(): void {
+    this._changes?.seen();
+    this._list?.update(this.canvas.editor.deck, false);
   }
 
   save(): Uint8Array {
@@ -1293,12 +1216,12 @@ export class StandardEditor {
   }
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
   private _canvasChanged(change: CanvasChange): void {
-    this._followUndo();
     switch (change.kind) {
       case "view": {
         this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
+        this._changes?.seen();
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._positionBubble();
@@ -1342,13 +1265,13 @@ export class StandardEditor {
 
   private _updateCommands(): void {
     if (!this._buttons) return;
-    const reviewing = this._review?.showing === true;
-    this._shell.slideActions.inert = reviewing;
-    this._editMenu.inert = reviewing;
-    for (const button of this._documentEdits) setDisabled(button, reviewing);
-    setDisabled(this._buttons.undo, reviewing || !this.canvas.canExecute("undo"));
-    setDisabled(this._buttons.redo, reviewing || !this.canvas.canExecute("redo"));
-    setDisabled(this._buttons.delete, reviewing || !this.canvas.canExecute("delete"));
+    const comparing = this._compare?.showing === true;
+    this._shell.slideActions.inert = comparing;
+    this._editMenu.inert = comparing;
+    for (const button of this._documentEdits) setDisabled(button, comparing);
+    setDisabled(this._buttons.undo, comparing || !this.canvas.canExecute("undo"));
+    setDisabled(this._buttons.redo, comparing || !this.canvas.canExecute("redo"));
+    setDisabled(this._buttons.delete, comparing || !this.canvas.canExecute("delete"));
   }
 }
 

@@ -40,6 +40,12 @@ export function decorateButton(button: HTMLButtonElement, name: IconName, label?
   if (label === undefined) button.classList.add("pg-icon-button");
 }
 
+/** The name of a slide in the list and in the markers, with what its look says. */
+export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
+  const said = [...(hidden ? ["非表示"] : []), ...(unseen ? ["AI が変更"] : [])];
+  return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
+}
+
 /** ホストや文書の操作を持たず、メニュー・パネル・フォーカスだけを管理する。 */
 export class EditorShell {
   readonly header: HTMLElement;
@@ -78,7 +84,7 @@ export class EditorShell {
   #peekHovered = false;
   #peekSuppressed = false;
   #draggingSlides = false;
-  /** The only tab the inspector may show, while a review holds it. */
+  /** The only tab the inspector may show, while a comparison holds it. */
   #lockedTab: string | undefined;
   /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
   #beforeLock: { tab: string; collapsed: boolean } | undefined;
@@ -284,7 +290,12 @@ export class EditorShell {
     this.#slidesToggle.setAttribute("aria-label", this.#slidesToggle.title);
     this.slideMarkers.setAttribute("aria-expanded", String(expanded));
   }
-  updateSlideMarkers(slides: readonly { id: string; hidden?: boolean }[], current: number, select: (index: number) => void): void {
+  updateSlideMarkers(
+    slides: readonly { id: string; hidden?: boolean }[],
+    current: number,
+    select: (index: number) => void,
+    unseen?: ReadonlySet<string>,
+  ): void {
     this.#selectSlide = select;
     const ids = new Set(slides.map((slide) => slide.id));
     let restoreFocus = false;
@@ -308,15 +319,17 @@ export class EditorShell {
         this.#markers.set(slide.id, marker);
       }
       const { button } = marker;
-      const state = `${index}|${index === current}|${!!slide.hidden}`;
+      const marked = unseen?.has(slide.id) === true;
+      const state = `${index}|${index === current}|${!!slide.hidden}|${marked}`;
       if (state !== marker.state) {
         marker.state = state;
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        button.setAttribute("aria-label", `スライド ${index + 1}${slide.hidden ? "（非表示）" : ""}`);
+        button.setAttribute("aria-label", slideName(index, slide.hidden, marked));
         button.title = button.getAttribute("aria-label")!;
         button.toggleAttribute("data-hidden", !!slide.hidden);
+        button.toggleAttribute("data-unseen", marked);
         changed = true;
       }
       if (this.slideMarkers.children[index] !== button) this.slideMarkers.insertBefore(button, this.slideMarkers.children[index] ?? null);
@@ -491,11 +504,10 @@ export class EditorShell {
     return "design";
   }
   /**
-   * Keeps the inspector on one tab, as a review does while the user decides on a proposal (U2, R13). The other tabs
+   * Keeps the inspector on one tab, as while the person compares a change of an agent with the document. The other tabs
    * say why they cannot be used. Pass null to release them, which shows the tab from before the lock and opens or
-   * closes the inspector as it was then. With open false the inspector closes instead, for a review narrow enough to
-   * carry its own controls, and a release with open false leaves it closed, so that it never covers the slide after
-   * the decision.
+   * closes the inspector as it was then. With open false the inspector closes instead, for a comparison narrow enough to
+   * carry its own controls, and a release with open false leaves it closed, so that it never covers the slide after it.
    */
   lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
     if (key !== null) this.#beforeLock ??= { tab: this.tab, collapsed: this.#root.dataset.inspectorCollapsed === "true" };
@@ -523,18 +535,6 @@ export class EditorShell {
       // The toggle's own tooltip names it, as decorateButton gave it.
       button.title = key !== null ? reason : (button.getAttribute("aria-label") ?? "");
     }
-  }
-  /** The count a tab carries, such as the proposals waiting in the AI tab (right panel, item 5). 0 takes it away. */
-  setTabCount(key: string, count: number, label: string): void {
-    const tab = this.#tabs.get(key);
-    if (!tab) return;
-    tab.button.querySelector(".pg-tab-count")?.remove();
-    if (count <= 0) return;
-    const badge = this.#doc.createElement("span");
-    badge.className = "pg-tab-count";
-    badge.textContent = String(count);
-    badge.setAttribute("aria-label", `${label} ${count} 件`);
-    tab.button.append(badge);
   }
   showTab(key: string): void {
     if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;

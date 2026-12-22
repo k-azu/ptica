@@ -63,14 +63,8 @@ export const hostMethods = {
   exportPptx: method(None, Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
-  /**
-   * A change with the operations that take each part back from the document at its version, and the images that only
-   * these bring in. Null when the document has no such change.
-   */
-  compareChange: method(
-    Type.Object({ id: Type.String() }),
-    Type.Union([Type.Object({ comparison: Opaque<ChangeComparison>(), images: Images }), Type.Null()]),
-  ),
+  /** A change with the operations that take each part back from the document at its version. Null when there is none. */
+  compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
   /**
    * Takes a change back, whole or only the parts with the given keys. The document arrives as any other change. False
    * when none of it was in the document any more.

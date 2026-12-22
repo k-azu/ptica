@@ -1,45 +1,23 @@
-// The changes of a proposal in words (R3), including those a slide does not show, such as notes, the order of the
-// slides and the theme. Everything here is the difference between the current document and the result, so a place that
-// several revisions rewrote appears once, as it would end up.
+// What a part of a change made different in words, including what a slide does not show, such as notes, the order of the
+// slides and the theme. Everything here is the difference between two documents: the one without the part and the
+// current one.
 
-import type { Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
+import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
 import { sameJson } from "@ptica/core/engine";
 import { THEME_COLOR_LABELS } from "../color-picker.ts";
 import { OPAQUE } from "../units.ts";
-import type { ReviewInput, ReviewUnit } from "./review-input.ts";
 
 /**
  * One line of the list: what changed, from what, to what. A line without `from` is an addition, a removal, or a change
  * that the line names without its values, such as 書式や位置. A line with `from` stands for one value.
  */
-export interface ReviewRow {
+export interface CompareRow {
   what: string;
   from?: string;
   to: string;
-  /** The step of a chain that made the change, counted from 1 (K3-9). */
-  step?: number;
-}
-
-/** A row with the number of values it stands for, which the rule for a small card counts (L8). */
-interface Change extends ReviewRow {
-  values: number;
-}
-
-/** The elements to outline: a solid outline for a changed one, a dashed one for an added one (R2). */
-interface ChangedElements {
-  changed: Set<string>;
-  added: Set<string>;
-  /** The elements the result no longer has. Nothing outlines them; a card reads them to see how large the change is. */
-  removed: Set<string>;
 }
 
 const NONE = "（なし）";
-
-/** A time of day as the review and the list write it, such as 10:42, on the clock of the person reading it. */
-export function clockTime(at: number): string {
-  const time = new Date(at);
-  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
-}
 
 function plainText(body: TextBody | null | undefined): string {
   if (!body) return "";
@@ -104,22 +82,6 @@ export function findSlide(deck: Deck, slideId: string): Slide | undefined {
   return deck.slides.find((slide) => slide.id === slideId);
 }
 
-/**
- * What became of the proposal a continuation builds on, as the review's notice (B3) and the list's rebuild card say
- * it: 土台の提案「…」が改訂されたため.
- */
-export const BASE_CHANGE: Record<"revised" | "partially-accepted" | "needs-rebuild" | "accepted", string> = {
-  revised: "が改訂された",
-  "partially-accepted": "の一部だけを反映した",
-  "needs-rebuild": "が作り直しになった",
-  accepted: "を反映した結果に合わなくなった",
-};
-
-/** What a review is titled: a chain by its steps (K3), any other proposal by its own title. */
-export function reviewTitle(input: Pick<ReviewInput, "kind" | "title" | "proposals">): string {
-  return input.kind === "chain" ? `続きの提案（${input.proposals.length}件）` : input.title;
-}
-
 /** The number of a slide, counted from 1, or 0 when the deck does not hold it. */
 export function slideNumber(deck: Deck, slideId: string): number {
   return deck.slides.findIndex((slide) => slide.id === slideId) + 1;
@@ -134,52 +96,45 @@ function slideTitle(slide: Slide | undefined): string {
 }
 
 /**
- * The name of a unit, which names the same thing in the list, in the index and in the card. The order of the slides
- * goes by that name alone, since its rows and its slides show which slides moved. A slide is named as the result has
- * it, or with `current` as the document has it now, as a comparison names it, whose results differ (K2).
+ * The name of a part on its card. The order of the slides goes by that name alone, since its rows and its slides show
+ * which slides moved. A slide has the name that the current document gives it, or else the one it had before.
  */
-export function unitLabel(before: Deck, after: Deck, unit: ReviewUnit, current = false): string {
-  const members = unit.members.includes("order") ? unit.members.filter((member) => !member.startsWith("slide:")) : unit.members;
+export function partLabel(before: Deck, after: Deck, part: Pick<ChangePart, "members">, gone: readonly Slide[] = []): string {
+  const members = part.members.includes("order") ? part.members.filter((member) => !member.startsWith("slide:")) : part.members;
   return members
     .map((member) => {
       if (member === "order") return "スライドの順序";
       if (member === "deck") return "テーマ・レイアウト";
       const id = member.slice("slide:".length);
-      const deck = (current && findSlide(before, id)) || !findSlide(after, id) ? before : after;
+      const deck = findSlide(after, id) ? after : before;
       const number = slideNumber(deck, id);
-      const title = slideTitle(findSlide(deck, id));
+      const title = slideTitle(findSlide(deck, id) ?? gone.find((slide) => slide.id === id));
       const name = number ? `スライド${number}` : "スライド";
       return title ? `${name}「${title}」` : name;
     })
     .join(" ・ ");
 }
 
-/** The slides of a unit, in the order of the result; a deleted slide follows in the order it had. */
-export function unitSlides(before: Deck, after: Deck, unit: ReviewUnit): string[] {
-  const ids = unit.members.filter((member) => member.startsWith("slide:")).map((member) => member.slice("slide:".length));
+/** The slides of a part, in the order of the current document; a deleted slide follows in the order it had. */
+export function partSlides(before: Deck, after: Deck, part: Pick<ChangePart, "members">): string[] {
+  const ids = part.members.filter((member) => member.startsWith("slide:")).map((member) => member.slice("slide:".length));
   const rank = (id: string) => slideNumber(after, id) || slideNumber(before, id) + after.slides.length || 0;
   return [...ids].sort((a, b) => rank(a) - rank(b));
 }
 
-/** The elements to outline in the result of a slide. An element that only moved in front of or behind others is changed. */
-export function changedElements(before: Deck, after: Deck, slideId: string): ChangedElements {
-  const result: ChangedElements = { changed: new Set(), added: new Set(), removed: new Set() };
+/** The elements to outline on a slide of the current document: the added ones and the changed ones, those restacked included. */
+export function changedElements(before: Deck, after: Deck, slideId: string): Set<string> {
   const source = findSlide(before, slideId),
     target = findSlide(after, slideId);
-  if (!target) return result;
+  const changed = new Set<string>();
+  if (!target) return changed;
   const old = new Map(source ? elementsOf(source).map((element) => [element.id, element]) : []);
-  for (const element of elementsOf(target)) {
-    const previous = old.get(element.id);
-    if (!previous) result.added.add(element.id);
-    else if (previous !== element && !sameJson(previous, element)) result.changed.add(element.id);
-    old.delete(element.id);
-  }
-  for (const id of old.keys()) result.removed.add(id);
-  if (source) for (const move of stackMoves(source, target)) result.changed.add(move.element.id);
-  return result;
+  for (const element of elementsOf(target)) if (!sameJson(old.get(element.id), element)) changed.add(element.id);
+  if (source) for (const move of stackMoves(source, target)) changed.add(move.element.id);
+  return changed;
 }
 
-/** An element that the result puts in front of or behind others, with its place among them before and after. */
+/** An element that a part put in front of or behind others, with its place among them before and after. */
 interface StackMove {
   element: SlideElement;
   from: number;
@@ -240,45 +195,22 @@ function stackPlace(index: number, count: number): string {
 }
 
 /**
- * The whole of a proposal that one card can show and apply on its own: one slide that stays, with at most three
- * values changed and nothing added or removed, each value shown with what it was and what it becomes (L7, L8). A row
- * that names a change without its values, such as 書式や位置, leaves the proposal to the review, so that the card never
- * applies more than it shows. Undefined when the proposal is larger than that.
+ * The values of an element that a line of its own describes: everything but its text and the elements that a group
+ * holds, which have lines of their own.
  */
-export function cardRows(before: Deck, after: Deck, unit: ReviewUnit): ReviewRow[] | undefined {
-  const member = unit.members.length === 1 ? unit.members[0]! : "";
-  if (!member.startsWith("slide:")) return undefined;
-  const slideId = member.slice("slide:".length);
-  if (!findSlide(before, slideId) || !findSlide(after, slideId)) return undefined;
-  const marks = changedElements(before, after, slideId);
-  if (marks.added.size || marks.removed.size) return undefined;
-  const changes = unitChanges(before, after, unit);
-  if (changes.some((change) => change.from === undefined)) return undefined;
-  const values = changes.reduce((sum, change) => sum + change.values, 0);
-  return values && values <= 3 ? changes.map(row) : undefined;
+function ownValues(element: SlideElement): object {
+  const {
+    children: _children,
+    text: _text,
+    textSlots: _slots,
+    ...own
+  } = element as SlideElement & { children?: unknown; text?: unknown; textSlots?: unknown };
+  if (element.type !== "table") return own;
+  return { ...own, cells: element.cells.map(({ text: _cellText, ...cell }) => cell) };
 }
 
-/**
- * The values of an element that a line of its own describes: everything but the elements a group holds, which have
- * lines of their own, and with `withoutText` everything but its text, which lines of their own describe too.
- */
-function ownValues(element: SlideElement, withoutText: boolean): object {
-  const { children: _children, ...own } = element as SlideElement & { children?: unknown };
-  if (!withoutText) return own;
-  const { text: _text, textSlots: _slots, ...rest } = own as typeof own & { text?: unknown; textSlots?: unknown };
-  if (element.type !== "table") return rest;
-  return { ...rest, cells: element.cells.map(({ text: _cellText, ...cell }) => cell) };
-}
-
-/** The number of top-level values that differ between two objects. */
-function differingValues(from: object, to: object): number {
-  const a = from as Record<string, unknown>,
-    b = to as Record<string, unknown>;
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !sameJson(a[key], b[key])).length;
-}
-
-function elementChanges(before: Deck, after: Deck, slideId: string): Change[] {
-  const changes: Change[] = [];
+function elementChanges(before: Deck, after: Deck, slideId: string): CompareRow[] {
+  const changes: CompareRow[] = [];
   const source = findSlide(before, slideId),
     target = findSlide(after, slideId);
   const old = new Map(source ? elementsOf(source).map((element) => [element.id, element]) : []);
@@ -286,31 +218,30 @@ function elementChanges(before: Deck, after: Deck, slideId: string): Change[] {
   for (const element of now.values()) {
     const previous = old.get(element.id);
     if (!previous) {
-      changes.push({ what: `${elementLabel(element)}の追加`, to: shorten(elementText(element)) || "—", values: 1 });
+      changes.push({ what: `${elementLabel(element)}の追加`, to: shorten(elementText(element)) || "—" });
       continue;
     }
     if (previous === element || sameJson(previous, element)) continue;
     const label = elementLabel(element);
     const from = elementText(previous),
       to = elementText(element);
-    if (from !== to) changes.push({ what: `${label}の文字`, from: shorten(from) || NONE, to: shorten(to) || NONE, values: 1 });
+    if (from !== to) changes.push({ what: `${label}の文字`, from: shorten(from) || NONE, to: shorten(to) || NONE });
     changes.push(...textFormatChanges(label, bodiesOf(previous), bodiesOf(element), from !== to));
-    changes.push(...ownChanges(label, ownValues(previous, true), ownValues(element, true)));
+    changes.push(...ownChanges(label, ownValues(previous), ownValues(element)));
   }
   for (const element of old.values())
-    if (!now.has(element.id)) changes.push({ what: `${elementLabel(element)}の削除`, to: shorten(elementText(element)) || "—", values: 1 });
+    if (!now.has(element.id)) changes.push({ what: `${elementLabel(element)}の削除`, to: shorten(elementText(element)) || "—" });
   if (source && target)
     for (const move of stackMoves(source, target))
       changes.push({
         what: `${elementLabel(move.element)}の重なり順`,
         from: stackPlace(move.from, move.of),
         to: stackPlace(move.to, move.of),
-        values: 1,
       });
   return changes;
 }
 
-/** A value that a line names, with how to write it. A value it cannot write is counted and named without its values. */
+/** A value that a line names, with how to write it. A value it cannot write is named without its values. */
 interface ValueName<T> {
   name: string;
   write?: (value: T) => string | undefined;
@@ -391,9 +322,9 @@ function valueChanges<T extends object>(
   names: Partial<Record<keyof T & string, ValueName<never>>>,
   from: readonly T[],
   to: readonly T[],
-): Change[] {
-  const changes: Change[] = [];
-  const unwritten = new Map<string, number>();
+): CompareRow[] {
+  const changes: CompareRow[] = [];
+  const unwritten = new Set<string>();
   for (const key of Object.keys(names) as (keyof T & string)[]) {
     // The values a side has, each once and in a fixed order, so that only a value that differs makes a line.
     const distinct = (values: readonly T[]) =>
@@ -416,20 +347,20 @@ function valueChanges<T extends object>(
     const before = was.length > 1 && now.length === 1 ? "混在" : wrote(was);
     const after = wrote(now);
     if (before !== undefined && after !== undefined && before !== after)
-      changes.push({ what: `${label}の${name}`, from: before, to: after, values: 1 });
-    else unwritten.set(name, (unwritten.get(name) ?? 0) + 1);
+      changes.push({ what: `${label}の${name}`, from: before, to: after });
+    else unwritten.add(name);
   }
-  for (const [name, values] of unwritten) changes.push({ what: `${label}の${name}`, to: "変更", values });
+  for (const name of unwritten) changes.push({ what: `${label}の${name}`, to: "変更" });
   return changes;
 }
 
 /**
- * What changed in the format of an element's text, one value at a time (L8): the text box, the paragraphs and the
+ * What changed in the format of an element's text, one value at a time: the text box, the paragraphs and the
  * characters. A difference none of those values tells, such as the format of an empty line's end, gets a line of its
  * own, so that every change has a line.
  */
-function textFormatChanges(label: string, from: readonly TextBody[], to: readonly TextBody[], textChanged: boolean): Change[] {
-  const residual: Change[] = textChanged || sameJson(from, to) ? [] : [{ what: `${label}の文字の書式`, to: "変更", values: 1 }];
+function textFormatChanges(label: string, from: readonly TextBody[], to: readonly TextBody[], textChanged: boolean): CompareRow[] {
+  const residual: CompareRow[] = textChanged || sameJson(from, to) ? [] : [{ what: `${label}の文字の書式`, to: "変更" }];
   // A text that one side does not have comes or goes with its format, which the line of the text tells.
   if (!from.length || !to.length) return residual;
   const paragraphs = (bodies: readonly TextBody[]) => bodies.flatMap((body) => body.paragraphs);
@@ -448,14 +379,13 @@ function textFormatChanges(label: string, from: readonly TextBody[], to: readonl
 }
 
 /** What changed in the element's own values, which are its place, size, fill, line and the like. */
-function ownChanges(label: string, from: object, to: object): Change[] {
+function ownChanges(label: string, from: object, to: object): CompareRow[] {
   const a = from as Record<string, unknown>,
     b = to as Record<string, unknown>;
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !sameJson(a[key], b[key]));
   const named = keys.filter((key) => key in ELEMENT_NAMES);
   const changes = valueChanges(label, Object.fromEntries(named.map((key) => [key, ELEMENT_NAMES[key]!])), [a], [b]);
-  const rest = keys.length - named.length;
-  if (rest) changes.push({ what: label, to: "書式や位置", values: rest });
+  if (keys.length > named.length) changes.push({ what: label, to: "書式や位置" });
   return changes;
 }
 
@@ -468,51 +398,48 @@ function layoutName(deck: Deck, id: string | undefined): string {
 const SLIDE_PARTS = new Set(["id", "elements", "notes", "background", "masterLayoutId", "hidden", "hideMasterGraphics"]);
 
 /** What changed on a slide itself, as opposed to its elements and its notes. */
-function slideChanges(before: Deck, after: Deck, source: Slide, target: Slide): Change[] {
-  const changes: Change[] = [];
-  if (!sameJson(source.background, target.background)) changes.push({ what: "背景", to: "変更", values: 1 });
+function slideChanges(before: Deck, after: Deck, source: Slide, target: Slide): CompareRow[] {
+  const changes: CompareRow[] = [];
+  if (!sameJson(source.background, target.background)) changes.push({ what: "背景", to: "変更" });
   if (source.masterLayoutId !== target.masterLayoutId)
     changes.push({
       what: "レイアウト",
       from: layoutName(before, source.masterLayoutId),
       to: layoutName(after, target.masterLayoutId),
-      values: 1,
     });
   const shown = (hidden: boolean | undefined) => (hidden ? "非表示" : "表示");
-  if (!!source.hidden !== !!target.hidden)
-    changes.push({ what: "スライドの表示", from: shown(source.hidden), to: shown(target.hidden), values: 1 });
+  if (!!source.hidden !== !!target.hidden) changes.push({ what: "スライドの表示", from: shown(source.hidden), to: shown(target.hidden) });
   if (!!source.hideMasterGraphics !== !!target.hideMasterGraphics)
-    changes.push({ what: "マスターの図形", from: shown(source.hideMasterGraphics), to: shown(target.hideMasterGraphics), values: 1 });
+    changes.push({ what: "マスターの図形", from: shown(source.hideMasterGraphics), to: shown(target.hideMasterGraphics) });
   const rest = (slide: Slide) => Object.fromEntries(Object.entries(slide).filter(([key]) => !SLIDE_PARTS.has(key)));
-  const values = differingValues(rest(source), rest(target));
-  if (values) changes.push({ what: "スライドの設定", to: "変更", values });
+  if (!sameJson(rest(source), rest(target))) changes.push({ what: "スライドの設定", to: "変更" });
   return changes;
 }
 
-/** The parts of a deck that the list names one by one. The slides have units of their own, and assets come with them. */
+/** The parts of a deck that the list names one by one. The slides have parts of their own, and assets come with them. */
 const DECK_PARTS = new Set(["slides", "assets", "theme", "masters", "masterLayouts", "slideSize", "sections"]);
 
-function deckChanges(before: Deck, after: Deck): Change[] {
-  const changes: Change[] = [];
-  if (!sameJson(before.theme, after.theme)) changes.push({ what: "テーマ", to: "配色や書体の変更", values: 1 });
+function deckChanges(before: Deck, after: Deck): CompareRow[] {
+  const changes: CompareRow[] = [];
+  if (!sameJson(before.theme, after.theme)) changes.push({ what: "テーマ", to: "配色や書体の変更" });
   if (!sameJson(before.masters ?? [], after.masters ?? []) || !sameJson(before.masterLayouts ?? [], after.masterLayouts ?? []))
-    changes.push({ what: "レイアウト", to: "原本の変更", values: 1 });
-  if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更", values: 1 });
-  if (!sameJson(before.sections ?? [], after.sections ?? [])) changes.push({ what: "セクション", to: "変更", values: 1 });
+    changes.push({ what: "レイアウト", to: "原本の変更" });
+  if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
+  if (!sameJson(before.sections ?? [], after.sections ?? [])) changes.push({ what: "セクション", to: "変更" });
   const rest = (deck: Deck) => Object.fromEntries(Object.entries(deck).filter(([key]) => !DECK_PARTS.has(key)));
-  const values = differingValues(rest(before), rest(after));
-  if (values || !changes.length) changes.push({ what: "文書の設定", to: "変更", values: Math.max(values, 1) });
+  if (!changes.length || !sameJson(rest(before), rest(after))) changes.push({ what: "文書の設定", to: "変更" });
   return changes;
 }
 
-function orderChange(before: Deck, after: Deck): Change {
+function orderChange(before: Deck, after: Deck): CompareRow {
   const order = (deck: Deck) => deck.slides.map((slide) => slideNumber(before, slide.id) || "新").join(" → ");
-  return { what: "スライドの順序", from: order(before), to: order(after), values: 1 };
+  return { what: "スライドの順序", from: order(before), to: order(after) };
 }
 
-function unitChanges(before: Deck, after: Deck, unit: ReviewUnit): Change[] {
-  const changes: Change[] = [];
-  for (const member of unit.members) {
+/** What a part changed, one line each. Every change that the part made has a line. */
+export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "members">): CompareRow[] {
+  const changes: CompareRow[] = [];
+  for (const member of part.members) {
     if (member === "deck") {
       changes.push(...deckChanges(before, after));
       continue;
@@ -524,75 +451,13 @@ function unitChanges(before: Deck, after: Deck, unit: ReviewUnit): Change[] {
     const id = member.slice("slide:".length);
     const source = findSlide(before, id),
       target = findSlide(after, id);
-    if (!source && target) changes.push({ what: "スライドの追加", to: `スライド${slideNumber(after, id)}`, values: 1 });
-    if (source && !target) changes.push({ what: "スライドの削除", to: `スライド${slideNumber(before, id)}`, values: 1 });
+    if (!source && target) changes.push({ what: "スライドの追加", to: `スライド${slideNumber(after, id)}` });
+    if (source && !target) changes.push({ what: "スライドの削除", to: `スライド${slideNumber(before, id)}` });
     if (source && target) changes.push(...slideChanges(before, after, source, target));
     changes.push(...elementChanges(before, after, id));
     const fromNotes = source?.notes ?? "",
       toNotes = target?.notes ?? "";
-    if (fromNotes !== toNotes) changes.push({ what: "ノート", from: shorten(fromNotes) || NONE, to: shorten(toNotes) || NONE, values: 1 });
+    if (fromNotes !== toNotes) changes.push({ what: "ノート", from: shorten(fromNotes) || NONE, to: shorten(toNotes) || NONE });
   }
   return changes;
-}
-
-function row({ values: _values, ...rest }: Change): ReviewRow {
-  return rest;
-}
-
-/** The changes of one unit, one line each. Every change that the unit makes has a line. */
-export function describeUnit(before: Deck, after: Deck, unit: ReviewUnit): ReviewRow[] {
-  return unitChanges(before, after, unit).map(row);
-}
-
-/**
- * The changes of one unit of a chain, step by step: what each proposal of the chain changed on top of the one before
- * it, numbered with its step (K3-9). `steps` holds the document after each step, oldest first.
- */
-export function describeSteps(before: Deck, steps: readonly Deck[], unit: ReviewUnit): ReviewRow[] {
-  return steps.flatMap((after, index) =>
-    describeUnit(index ? steps[index - 1]! : before, after, unit).map((change) => ({ ...change, step: index + 1 })),
-  );
-}
-
-/** What a unit is in a document, for telling whether a revision changed it (R12). */
-export function unitContent(deck: Deck, unit: ReviewUnit): unknown[] {
-  return unit.members.map((member) => {
-    if (member === "order") return deck.slides.map((slide) => slide.id);
-    if (member === "deck") return { ...deck, slides: undefined };
-    return findSlide(deck, member.slice("slide:".length)) ?? null;
-  });
-}
-
-/**
- * The parts of a slide that more than one of the results change, named as the list names them, such as 見出し or
- * ノート: what makes proposals overlap there (K2-6).
- */
-export function overlapNames(before: Deck, afters: readonly Deck[], slideId: string): string[] {
-  const source = findSlide(before, slideId);
-  if (!source) return [];
-  const old = new Map(elementsOf(source).map((element) => [element.id, element]));
-  const counts = new Map<string, number>();
-  for (const after of afters) {
-    const target = findSlide(after, slideId);
-    if (!target) continue;
-    const now = new Map(elementsOf(target).map((element) => [element.id, element]));
-    const marks = changedElements(before, after, slideId);
-    const parts = new Set<string>();
-    for (const id of [...marks.changed, ...marks.removed]) {
-      const element = old.get(id)!,
-        next = now.get(id);
-      // A group changes whenever an element in it does, and that element is the one that overlaps.
-      if (element.type === "group" && next && sameJson(ownValues(element, false), ownValues(next, false))) continue;
-      parts.add(`element:${id}`);
-    }
-    if ((source.notes ?? "") !== (target.notes ?? "")) parts.add("notes");
-    if (slideChanges(before, after, source, target).length) parts.add("slide");
-    for (const part of parts) counts.set(part, (counts.get(part) ?? 0) + 1);
-  }
-  const names = [...counts]
-    .filter(([, n]) => n > 1)
-    .map(([part]) =>
-      part === "notes" ? "ノート" : part === "slide" ? "スライドの設定" : elementLabel(old.get(part.slice("element:".length))!),
-    );
-  return [...new Set(names)];
 }

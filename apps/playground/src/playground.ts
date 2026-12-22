@@ -11,8 +11,6 @@ export type Playground = StandardEditor & {
   readonly tools: DeckTools;
   /** Calls a tool for an agent. A write waits until the person neither composes text nor drags. */
   callTool(name: string, input: unknown): Promise<ToolResult>;
-  /** Tells when an agent changes the document that is open, and when what is left of its changes may have moved. */
-  subscribeChanges(listener: (event: ChangeLogEvent) => void): () => void;
 };
 
 export function createPlayground(root: HTMLElement, options: PlaygroundOptions): Playground {
@@ -49,9 +47,17 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
       },
     });
   };
-  const subscribeChanges: Playground["subscribeChanges"] = (listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  };
-  return Object.defineProperty(Object.assign(editor, { callTool, subscribeChanges }), "tools", { get: () => tools }) as Playground;
+  editor.followChanges({
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    list: () => tools.changes.list(),
+    compare: (id) => {
+      const comparison = tools.changes.compare(id);
+      return comparison && { ...comparison, deck: editor.canvas.editor.deck };
+    },
+    takeBack: (id, keys) => tools.changes.revert(id, keys),
+  });
+  return Object.defineProperty(Object.assign(editor, { callTool }), "tools", { get: () => tools }) as Playground;
 }

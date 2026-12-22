@@ -1409,9 +1409,9 @@ export class FormatPanel {
               this.canvas.setStatus("文書が変更されました。画像を選び直してください", true);
               return;
             }
-            // The person may have started composing text or reviewing a proposal while they chose the file (U3).
+            // The person may have started composing text or comparing a change while they chose the file.
             if (!this.canvas.canExecute("edit")) {
-              this.canvas.setStatus("編集中の変換や提案の確認を終えてください", true);
+              this.canvas.setStatus("編集中の変換や AI の変更の確認を終えてください", true);
               return;
             }
             const { editor } = this.canvas;

@@ -65,6 +65,10 @@ export class MirroredDocument {
   get latest(): number {
     return this.#version;
   }
+  /** The host's document at {@link latest}, without the edits of the person that it does not have. */
+  get host(): Deck {
+    return this.#host;
+  }
   /** A change of the host is missing, so the view has to ask for the whole document. */
   get behind(): boolean {
     return this.#behind;

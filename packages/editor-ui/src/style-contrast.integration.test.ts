@@ -73,12 +73,19 @@ it("keeps error text at 4.5:1 in the light and the dark themes", () => {
   for (const background of DARK_BACKGROUNDS) expect(contrast(dark, hex(background)), background).toBeGreaterThanOrEqual(AA);
 });
 
-it("keeps white text on the accent at 4.5:1, the primary button and the AI tab's count included", () => {
+it("keeps the warning beside a button that takes a later edit back at 4.5:1 in the light and the dark themes", () => {
+  for (const surface of ["pg-bg", "pg-surface", "pg-field"])
+    expect(contrast(fallback("pg-warning"), fallback(surface)), surface).toBeGreaterThanOrEqual(AA);
+  const dark = darkValue("pg-warning", hex);
+  for (const background of DARK_BACKGROUNDS) expect(contrast(dark, hex(background)), background).toBeGreaterThanOrEqual(AA);
+});
+
+it("keeps white text on the accent at 4.5:1 on the primary button", () => {
   // Each rule block that sets white text over the accent, so a darker hover background cannot stand in for it.
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
     ([, , body]) => body!.includes("color: #fff;") && /background: [^;]*var\(--pg-accent\)/.test(body!),
   );
-  expect(rules.map(([, selector]) => selector!.trim())).toEqual([".ptica-editor .pg-primary", ".pg-tab-count"]);
+  expect(rules.map(([, selector]) => selector!.trim())).toEqual([".ptica-editor .pg-primary"]);
   for (const [, selector, body] of rules) {
     const match = /background: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\);/.exec(body!);
     const background = match ? mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100) : fallback("pg-accent");
@@ -103,16 +110,22 @@ const rule = (selector: string): Record<string, string> => {
   );
 };
 
-it("keeps the text and the links of the review's warnings at 4.5:1 in the light and the dark themes", () => {
-  // The warnings (B2, B3) keep their light ground in every theme, so a link there cannot take the dark themes' lighter
-  // accent text, which is made for a dark ground.
-  const warn = rule(".pg-review-warn");
-  const ground = hex(warn.background!);
-  const own = warn["--pg-accent-text"];
-  const links = {
-    light: own ? hex(own) : fallback("pg-accent-text"),
-    dark: own ? hex(own) : darkValue("pg-accent-text", () => fallback("pg-accent")),
-  };
-  expect(contrast(hex(warn.color!), ground), "text").toBeGreaterThanOrEqual(AA);
-  for (const [theme, link] of Object.entries(links)) expect(contrast(link, ground), `link, ${theme}`).toBeGreaterThanOrEqual(AA);
+it("reads every text of the changes and of their comparison in a color that is tested here", () => {
+  // The text of the lists, the cards, the marks and the bar takes the theme's text, muted, accent or warning color. The
+  // marks and the chosen side sit on --pg-field and --pg-selected, which the tests above cover.
+  const colors = [...css.matchAll(/([^{}]*\.pg-(?:change|changes|compare|pill|zoom|footer-end)[^{}]*)\{([^{}]*)\}/g)].flatMap(
+    ([, selector, body]) =>
+      [...body!.matchAll(/(?<![\w-])(color|opacity): ([^;]+);/g)].map(([, name, value]) => [
+        selector!.trim().split("\n").at(-1),
+        name,
+        value,
+      ]),
+  );
+  const tested = ["inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
+  expect(colors.length).toBeGreaterThan(8);
+  expect(colors.filter(([, name, value]) => (name === "color" ? !tested.includes(value!) : value !== "1"))).toEqual([]);
+  // A change that was taken back is dimmed with the muted color, so its words stay readable.
+  expect(rule(".pg-change-card[data-taken-back] .pg-change-title").color).toBe("var(--pg-muted)");
+  expect(rule(".pg-pill")).toMatchObject({ background: "var(--pg-field)", color: "var(--pg-muted)" });
+  expect(rule(".pg-pill-accent")).toMatchObject({ background: "var(--pg-selected)", color: "var(--pg-accent-text)" });
 });

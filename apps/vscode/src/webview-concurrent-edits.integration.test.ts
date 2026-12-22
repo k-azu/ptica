@@ -14,15 +14,9 @@ import {
   createTextRun,
   type Operation,
 } from "@ptica/extension-office/model";
-import type { DocumentSession } from "@ptica/host-tools";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import type { Uri, WebviewPanel } from "vscode";
-import { documentSdk } from "./extensions.ts";
-import { ImageTransfer } from "./image-transfer.ts";
-import { createModel, type OpenDocument, showVersion, snapshot } from "./open-documents.ts";
-import { type HostArgs, type Reply, type Request, replyError } from "./protocol.ts";
-import { encodeArchive, SlideDocument, type SlideEdit } from "./slide-document.ts";
-import { applyViewEdit } from "./view-edit.ts";
+import { connectView, ExtensionHost } from "../../../tests/fixtures/extension-host.ts";
+import { snapshot } from "./open-documents.ts";
 
 const box = (id: string, text: string, y = 0) =>
   createTextBox(id, createFrame(0, y, 3000000, 1000000), createTextBody([createParagraph([createTextRun(text)])]));
@@ -39,115 +33,7 @@ const moveTo = (elementId: string, x: number): Operation => ({
   props: { frame: createFrame(x, 0, 3000000, 1000000) },
 });
 
-class Host {
-  model!: OpenDocument;
-  readonly panel = { webview: { postMessage: (message: unknown) => this.post(message) } } as unknown as WebviewPanel;
-  /** The edits that VS Code was told of, and how many of them are done. */
-  edits: SlideEdit[] = [];
-  done = 0;
-  readonly requests: string[] = [];
-  readonly #replies = new Map<number, (reply: Reply) => void>();
-  #request = 0;
-
-  /** Opens a new document, which the view shows in place of the one before. */
-  async open(): Promise<void> {
-    const version = this.model?.session.editor.version ?? 0;
-    const path = { path: "/deck.ptica", toString: () => "/deck.ptica" } as Uri;
-    const bytes = encodeArchive({ deck: documentSdk().storeDocument(deck()), images: {} });
-    const document = await SlideDocument.open(path, {
-      read: async () => bytes,
-      exists: async () => true,
-      write: async () => {},
-      remove: async () => {},
-    });
-    this.model = createModel(document);
-    document.onEdit = (edit, merged) => {
-      if (!merged) this.edits.splice(this.done++, Infinity, edit);
-    };
-    document.onRestore = (data) => showVersion(this.model, data);
-    // The view compares versions, so a new document goes on from the version of the one before.
-    for (let i = this.session.editor.version; i <= version; i++) this.session.editor.transact({ operations: [notes(`v${i}`)] });
-    document.edit(this.session.editor.deck, {});
-    this.edits = [];
-    this.done = 0;
-    this.model.transfers.set(this.panel, new ImageTransfer());
-    this.model.panels.add(this.panel);
-  }
-  get session(): DocumentSession {
-    return this.model.session;
-  }
-  /** Posts in order: each message reaches the view in a task of its own, as a webview's messages do. */
-  post(message: unknown): void {
-    setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: message })));
-  }
-  /** A change that is not the person's, such as one of the file. The view hears of it later, by itself or with the document. */
-  async commit(operations: Operation[], { as = "patch" }: { as?: "patch" | "state" } = {}): Promise<void> {
-    if (as === "state") this.model.panels.clear();
-    await this.session.apply(operations, this.session.editor.version);
-    if (as === "patch") return;
-    this.model.panels.add(this.panel);
-    this.post({ kind: "state", state: snapshot(this.model, this.panel) });
-  }
-  /** An agent's write, which waits for the person as the extension lets it. */
-  async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
-    const settle = async () => void (await this.ask("flush"));
-    const outcome = await this.session.run("edit_deck", { baseVersion, title: "Agent", edits }, { settle });
-    if (!outcome.ok) throw outcome.error;
-    return (outcome.value as { changeId: string }).changeId;
-  }
-  /** A request of the extension host to the view, with the reply or the error of the view. */
-  ask(method: string): Promise<unknown> {
-    const id = ++this.#request;
-    const reply = new Promise<unknown>((resolve, reject) =>
-      this.#replies.set(id, (message) =>
-        message.error === undefined ? resolve(message.value) : reject(Object.assign(new Error(message.error), { code: message.code })),
-      ),
-    );
-    this.post({ kind: "request", id, method });
-    return reply;
-  }
-  async receive(message: Request | Reply): Promise<void> {
-    if (message.kind === "reply") {
-      this.#replies.get(message.id)?.(message);
-      return;
-    }
-    this.requests.push(message.method);
-    try {
-      this.post({ kind: "reply", id: message.id, value: await this.#handle(message) });
-    } catch (error) {
-      this.post({ kind: "reply", id: message.id, ...replyError(error) });
-    }
-  }
-  async #handle({ method, args }: Request): Promise<unknown> {
-    if (method === "state") return snapshot(this.model, this.panel, true);
-    if (method === "ready") return true;
-    if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">);
-    if (method === "undo") {
-      if (this.done) this.edits[--this.done]!.undo();
-      return true;
-    }
-    throw new Error(`The test host does not handle ${method}.`);
-  }
-  text(id: string): string | undefined {
-    return textOf(this.session.editor.deck, id);
-  }
-  frameX(id: string): number | undefined {
-    return elementOf(this.session.editor.deck, id)?.frame.x;
-  }
-}
-const notes = (text: string): Operation => ({ type: "setSlideProps", slideId: "s2", props: { notes: text } });
-type Stored = DocumentSession["editor"]["deck"];
-const elementOf = (deck: Stored, id: string) => deck.slides.flatMap((slide) => slide.elements).find((element) => element.id === id);
-function textOf(deck: Stored, id: string): string | undefined {
-  const element = elementOf(deck, id);
-  if (element?.type !== "shape") return undefined;
-  return element.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
-}
-
-const host = new Host();
-Object.assign(globalThis, {
-  acquireVsCodeApi: () => ({ postMessage: (message: Request) => setTimeout(() => void host.receive(message)) }),
-});
+const host = new ExtensionHost();
 
 /** Lets every message on its way arrive, every reply come back and a view that waits for the person look again. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
@@ -178,11 +64,10 @@ function compose(data: string): void {
 // Loading the view with the Office extension and drawing its canvas in happy-dom takes about a second alone, and several
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
-  // happy-dom has no font loading, which the view watches to draw again.
-  Object.defineProperty(document, "fonts", { value: Object.assign(new EventTarget(), { ready: Promise.resolve() }), configurable: true });
+  connectView(host);
   document.body.dataset.layout = "canvas";
   document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
-  await host.open();
+  await host.open(deck());
   await import("./webview.ts");
   await vi.waitFor(() => expect(shown("a")).toBe("Hello"), { timeout: 20_000 });
 }, 30_000);
@@ -190,7 +75,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   if (editable()) editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await settle();
-  await host.open();
+  await host.open(deck());
   host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);

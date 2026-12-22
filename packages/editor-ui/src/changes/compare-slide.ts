@@ -1,39 +1,25 @@
+// One slide of a comparison in the whole view. It zooms and pans, and switches between the slide as it was and as it is
+// now without moving.
 import { CanvasZoom } from "@ptica/canvas";
+import { clampZoom, MAX_ZOOM, ZoomControl, zoomForKey } from "../zoom-control.ts";
 
-export interface Size {
+interface Size {
   width: number;
   height: number;
 }
-export interface Rect extends Size {
+interface Rect extends Size {
   x: number;
   y: number;
 }
-/** The key of the side that shows the document as it is now. Every other side is a result the review offers. */
-export const BEFORE_SIDE = "before";
-export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 4;
-/** The zoom levels that the zoom buttons and keys step through. */
-const ZOOM_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+/** The slide without the change, or as the document has it now. */
+export type CompareSide = "before" | "now";
+export const SIDE_LABELS: Readonly<Record<CompareSide, string>> = { before: "変更前", now: "今" };
 /** Space in CSS pixels around a slide that fits the view, as on the editor canvas. */
 export const FIT_MARGIN = 24;
 /** Space in CSS pixels around the changed elements when the view zooms to them. */
 const CHANGE_MARGIN = 48;
-/** The class that marks a changed element in a drawn slide. */
-export const CHANGED_CLASS = "pg-review-changed";
-/** The class that marks an element the proposal adds, drawn with a dashed outline (R2). */
-export const ADDED_CLASS = "pg-review-added";
-/** Every element the proposal touched on a drawn slide: the view outlines these and zooms to them. */
-export const MARKED_SELECTOR = `.${CHANGED_CLASS}, .${ADDED_CLASS}`;
-
-export function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
-}
-
-/** The next zoom level above or below `zoom`, or `zoom` itself past the last level. */
-export function stepZoom(zoom: number, direction: 1 | -1): number {
-  const next = direction > 0 ? ZOOM_STEPS.find((step) => step > zoom * 1.001) : ZOOM_STEPS.findLast((step) => step < zoom / 1.001);
-  return next ?? zoom;
-}
+/** The class that marks an element that the change added or changed on a drawn slide. */
+export const CHANGED_CLASS = "pg-compare-changed";
 
 /** The zoom that shows `content` whole in `view` with `margin` on every side. Empty content takes the largest zoom. */
 export function fitZoom(view: Size, content: Size, margin: number): number {
@@ -62,66 +48,54 @@ export function unionRect(rects: Iterable<Rect>, bounds: Size): Rect | null {
 
 /**
  * Shows a slide drawn at its base size at `scale`. `frame` takes the scaled size, CSS scales the slide, and
- * `--pg-review-zoom` lets the outlines of changed elements keep their width on screen.
+ * `--pg-compare-zoom` lets the outlines of changed elements keep their width on screen.
  */
-export function scaleSlide(frame: HTMLElement, slide: HTMLElement | null, size: Size, scale: number): void {
+function scaleSlide(frame: HTMLElement, slide: HTMLElement | null, size: Size, scale: number): void {
   frame.style.width = `${size.width * scale}px`;
   frame.style.height = `${size.height * scale}px`;
-  frame.style.setProperty("--pg-review-zoom", String(scale));
+  frame.style.setProperty("--pg-compare-zoom", String(scale));
   if (!slide) return;
   // The renderer composites the slide in its own layer. Scaled up, that layer would be a stretched bitmap, so leave the
   // browser to draw text and shapes at the scale shown, as the editor canvas does.
   Object.assign(slide.style, { transform: `scale(${scale})`, transformOrigin: "0 0", willChange: scale > 1 ? "auto" : "transform" });
 }
 
-export interface ReviewFocusSlide {
+interface CompareSlideEntry {
   id: string;
-  /** The heading of the slide, such as "スライド 3（追加）". */
+  /** The heading of the slide, such as "スライド3（追加）". */
   caption: string;
 }
 
 /** One side of a slide drawn at its base size, or the text shown in place of a side without the slide. */
-export interface ReviewFocusView {
+export interface CompareSlideView {
   content: HTMLElement | string;
   size: Size;
 }
 
-/**
- * One version of a slide that the view switches between in place: the document as it is now (`BEFORE_SIDE`), and one
- * side per result the review offers, so that a proposal with alternatives shows each of them here too (item 16, K1).
- */
-export interface ReviewFocusSide {
-  key: string;
-  label: string;
-}
-
-/** What the focus view shows. The review keeps it while it draws the proposal again after a document update. */
-export interface ReviewFocusState {
+/** What the view shows. The comparison keeps it while it draws its slides again after a change of the document. */
+export interface CompareSlideState {
   slideId: string;
-  /** The key of the side shown. */
-  side: string;
+  side: CompareSide;
   /** "fit" follows the size of the view. */
   zoom: number | "fit";
   scrollLeft: number;
   scrollTop: number;
 }
 
-export interface ReviewFocusOptions {
-  /** The changed slides in their order. There is at least one. */
-  slides: readonly ReviewFocusSlide[];
-  /** The sides to switch between, in their order. Only the before side while the proposal conflicts with the document. */
-  sides: readonly ReviewFocusSide[];
-  render(slideId: string, side: string): ReviewFocusView;
+interface CompareSlideOptions {
+  /** The title of the change, which leads back to its cards. */
+  title: string;
+  /** The slides of the change in their order. There is at least one. */
+  slides: readonly CompareSlideEntry[];
+  render(slideId: string, side: CompareSide): CompareSlideView;
   /** Releases a slide element that `render` returned. */
   release(element: HTMLElement): void;
-  /** Returns to the list of changed slides. */
+  /** Returns to the cards. */
   close(): void;
-  /** Controls of the review that belong in the bar too, such as the switch that outlines the changes. */
-  extra?: readonly HTMLElement[];
   /** The view shows another slide, at first and after each move. */
-  shown?(slideId: string): void;
+  shown(slideId: string): void;
   /** The change rows of a slide, which the view shows open below it whichever side it shows. */
-  rows?(slideId: string): HTMLElement | undefined;
+  rows(slideId: string): HTMLElement | undefined;
 }
 
 interface Layer {
@@ -130,89 +104,71 @@ interface Layer {
   size: Size;
 }
 
-/**
- * Shows one changed slide of a proposal in the whole review. The view zooms and pans, and switches between the sides
- * of the slide without moving.
- */
-export class ReviewFocus {
+export class CompareSlide {
   readonly element: HTMLElement;
+  /** ‹ title › スライド3 1 / 2 ‹ › and 変更前 / 今, for the bar of the comparison. */
+  readonly controls: readonly HTMLElement[];
   readonly #doc: Document;
-  readonly #options: ReviewFocusOptions;
+  readonly #options: CompareSlideOptions;
   readonly #title: HTMLElement;
   readonly #position: HTMLElement;
   readonly #previous: HTMLButtonElement;
   readonly #next: HTMLButtonElement;
-  readonly #sideButtons = new Map<string, HTMLButtonElement>();
-  readonly #zoomOut: HTMLButtonElement;
-  readonly #zoomIn: HTMLButtonElement;
-  readonly #zoomSelect: HTMLSelectElement;
+  readonly #sideButtons = new Map<CompareSide, HTMLButtonElement>();
+  readonly #zoomControl: ZoomControl;
   readonly #toChanges: HTMLButtonElement;
+  readonly #footerPosition: HTMLElement;
   readonly #viewport: HTMLElement;
   readonly #page: HTMLElement;
   readonly #rows: HTMLElement;
   readonly #gesture: CanvasZoom;
   readonly #resize: ResizeObserver | undefined;
-  #layers = new Map<string, Layer>();
+  #layers = new Map<CompareSide, Layer>();
   #slideId: string;
-  #side: string;
-  /** The side to show again once it exists. A proposal in conflict for a moment has only its before side. */
-  #requested: string | undefined;
+  #side: CompareSide;
   #zoom = 1;
   #fit = true;
   #pan: { id: number; x: number; y: number; left: number; top: number } | undefined;
 
-  constructor(parent: HTMLElement, options: ReviewFocusOptions, initial: ReviewFocusState) {
+  constructor(parent: HTMLElement, options: CompareSlideOptions, initial: CompareSlideState) {
     const doc = parent.ownerDocument;
     this.#doc = doc;
     this.#options = options;
-    this.element = this.#el("div", "pg-review-focus");
-    const bar = this.#el("div", "pg-review-focus-bar");
-    const back = this.#button("一覧に戻る", "一覧に戻る (Esc)", () => options.close());
+    this.element = this.#el("div", "pg-compare-one");
+    const back = this.#button(`‹ ${options.title}`, "一覧に戻る (Esc)", () => options.close(), `「${options.title}」の一覧に戻る`);
+    back.classList.add("pg-compare-back");
+    const separator = this.#el("span", "pg-compare-muted");
+    separator.textContent = "›";
+    separator.setAttribute("aria-hidden", "true");
+    this.#title = this.#el("h3", "");
+    this.#position = this.#el("span", "pg-compare-position");
     this.#previous = this.#button("‹", "前のスライド (←)", () => this.move(-1), "前のスライド");
     this.#next = this.#button("›", "次のスライド (→)", () => this.move(1), "次のスライド");
-    this.#title = this.#el("h3", "");
-    this.#position = this.#el("span", "pg-review-focus-position");
-    const sides = this.#el("div", "pg-review-sides");
+    const sides = this.#el("div", "pg-compare-sides");
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
-    const hint = options.sides.length > 2 ? "変更前と各案を切り替え (Space)" : "変更前と変更後を切り替え (Space)";
-    for (const side of options.sides) {
-      const button = this.#button(side.label, hint, () => this.setSide(side.key));
-      this.#sideButtons.set(side.key, button);
+    for (const side of ["before", "now"] as const) {
+      const button = this.#button(SIDE_LABELS[side], "変更前と今を切り替え (Space)", () => this.setSide(side));
+      this.#sideButtons.set(side, button);
       sides.append(button);
     }
-    this.#zoomOut = this.#button("−", "縮小 (−)", () => this.zoomBy(-1), "縮小");
-    this.#zoomSelect = this.#el("select", "");
-    this.#zoomSelect.setAttribute("aria-label", "表示倍率");
-    this.#zoomSelect.title = "表示倍率（0: 画面に合わせる、1: 100%）";
-    const fit = this.#el("option", "");
-    fit.value = "fit";
-    fit.textContent = "画面に合わせる";
-    this.#zoomSelect.append(fit);
-    for (const step of ZOOM_STEPS) {
-      const option = this.#el("option", "");
-      option.value = String(step);
-      option.textContent = `${step * 100}%`;
-      this.#zoomSelect.append(option);
-    }
-    this.#zoomSelect.onchange = () => {
-      const value = this.#zoomSelect.value;
-      this.setZoom(value === "fit" ? "fit" : Number(value));
-    };
-    this.#zoomIn = this.#button("+", "拡大 (+)", () => this.zoomBy(1), "拡大");
-    this.#toChanges = this.#button("変更箇所へズーム", "変更した要素が収まるように拡大", () => this.zoomToChanges());
-    const zoom = this.#el("div", "pg-review-zoom");
-    zoom.append(this.#zoomOut, this.#zoomSelect, this.#zoomIn, this.#toChanges);
-    bar.append(back, this.#previous, this.#title, this.#position, this.#next, sides, ...(options.extra ?? []), zoom);
-    this.#viewport = this.#el("div", "pg-review-viewport");
+    this.controls = [back, separator, this.#title, this.#position, this.#previous, this.#next, sides];
+    this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");
-    const stage = this.#el("div", "pg-review-stage");
-    this.#page = this.#el("div", "pg-review-page");
+    const stage = this.#el("div", "pg-compare-stage");
+    this.#page = this.#el("div", "pg-compare-page");
     stage.append(this.#page);
     this.#viewport.append(stage);
-    this.#rows = this.#el("div", "pg-review-focus-rows");
-    this.element.append(bar, this.#viewport, this.#rows);
+    this.#rows = this.#el("div", "pg-compare-one-rows");
+    const footer = this.#el("div", "pg-compare-footer");
+    this.#footerPosition = this.#el("span", "pg-slide-position");
+    this.#toChanges = this.#button("変更箇所へ", "変更した要素が収まるように拡大", () => this.zoomToChanges());
+    this.#zoomControl = new ZoomControl(doc, (zoom) => this.setZoom(zoom));
+    const end = this.#el("div", "pg-footer-end");
+    end.append(this.#toChanges, this.#zoomControl.element);
+    footer.append(this.#footerPosition, end);
+    this.element.append(this.#viewport, this.#rows, footer);
     parent.append(this.element);
     this.#viewport.addEventListener("pointerdown", this.#down);
     this.#viewport.addEventListener("pointermove", this.#move);
@@ -237,8 +193,7 @@ export class ReviewFocus {
       : undefined;
     this.#resize?.observe(this.#viewport);
     this.#slideId = options.slides.some((slide) => slide.id === initial.slideId) ? initial.slideId : options.slides[0]!.id;
-    this.#side = this.#has(initial.side) ? initial.side : options.sides[0]!.key;
-    if (this.#side !== initial.side) this.#requested = initial.side;
+    this.#side = initial.side;
     this.#fit = initial.zoom === "fit";
     if (initial.zoom !== "fit") this.#zoom = clampZoom(initial.zoom);
     this.#show();
@@ -246,25 +201,21 @@ export class ReviewFocus {
     this.#viewport.scrollTop = initial.scrollTop;
   }
 
-  get state(): ReviewFocusState {
+  get state(): CompareSlideState {
     return {
       slideId: this.#slideId,
-      side: this.#requested ?? this.#side,
+      side: this.#side,
       zoom: this.#fit ? "fit" : this.#zoom,
       scrollLeft: this.#viewport.scrollLeft,
       scrollTop: this.#viewport.scrollTop,
     };
   }
 
-  get zoom(): number {
-    return this.#zoom;
-  }
-
   focus(): void {
     this.#viewport.focus({ preventScroll: true });
   }
 
-  /** Shows the previous or next changed slide with the same zoom and scroll position. */
+  /** Shows the previous or next slide of the change with the same zoom and scroll position. */
   move(offset: 1 | -1): void {
     const slide = this.#options.slides[this.#index() + offset];
     if (!slide) return;
@@ -272,23 +223,11 @@ export class ReviewFocus {
     this.#show();
   }
 
-  setSide(side: string): void {
-    if (side === this.#side || !this.#has(side)) return;
-    this.#requested = undefined;
+  setSide(side: CompareSide): void {
+    if (side === this.#side) return;
     this.#side = side;
     this.#update();
     this.#layout();
-  }
-
-  /** Shows the next side, back to the first one after the last: 変更前, then each result the review offers. */
-  toggleSide(): void {
-    const { sides } = this.#options;
-    const next = sides[(sides.findIndex((side) => side.key === this.#side) + 1) % sides.length];
-    if (next) this.setSide(next.key);
-  }
-
-  #has(side: string): boolean {
-    return this.#options.sides.some((candidate) => candidate.key === side);
   }
 
   setZoom(zoom: number | "fit"): void {
@@ -298,10 +237,6 @@ export class ReviewFocus {
     }
     this.#fit = true;
     this.#layout();
-  }
-
-  zoomBy(direction: 1 | -1): void {
-    this.#zoomAt(stepZoom(this.#zoom, direction), this.#center());
   }
 
   /** Zooms so that the changed elements of both sides fill the view, and centers them. */
@@ -317,7 +252,7 @@ export class ReviewFocus {
     this.#viewport.scrollTop += page.top + (bounds.y + bounds.height / 2) * this.#zoom - center.y;
   }
 
-  /** Handles a key of the focus view. Returns whether the key was used. */
+  /** Handles a key of the view. Returns whether the key was used. */
   keydown(event: KeyboardEvent): boolean {
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
     if (event.key === "Escape") {
@@ -326,31 +261,20 @@ export class ReviewFocus {
     }
     const target = event.target as Element | null;
     if (target?.closest?.("select, input, textarea")) return false;
-    switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowRight":
-        this.move(event.key === "ArrowLeft" ? -1 : 1);
-        return true;
-      case " ":
-        // Space presses a focused button.
-        if (target?.closest?.("button")) return false;
-        this.toggleSide();
-        return true;
-      case "+":
-      case "=":
-        this.zoomBy(1);
-        return true;
-      case "-":
-        this.zoomBy(-1);
-        return true;
-      case "0":
-        this.setZoom("fit");
-        return true;
-      case "1":
-        this.setZoom(1);
-        return true;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      this.move(event.key === "ArrowLeft" ? -1 : 1);
+      return true;
     }
-    return false;
+    if (event.key === " ") {
+      // Space presses a focused button.
+      if (target?.closest?.("button")) return false;
+      this.setSide(this.#side === "before" ? "now" : "before");
+      return true;
+    }
+    const zoom = zoomForKey(event, this.#zoom);
+    if (zoom === undefined) return false;
+    this.setZoom(zoom);
+    return true;
   }
 
   dispose(): void {
@@ -368,29 +292,29 @@ export class ReviewFocus {
 
   /** Draws both sides of the current slide. Only the current side is visible, so switching sides keeps the layout. */
   #show(): void {
-    this.#options.shown?.(this.#slideId);
+    this.#options.shown(this.#slideId);
     for (const layer of this.#layers.values()) if (layer.slide) this.#options.release(layer.slide);
     this.#layers = new Map();
-    for (const { key } of this.#options.sides) {
-      const view = this.#options.render(this.#slideId, key);
-      const element = this.#el("div", "pg-review-layer");
-      element.dataset.side = key;
+    for (const side of this.#sideButtons.keys()) {
+      const view = this.#options.render(this.#slideId, side);
+      const element = this.#el("div", "pg-compare-layer");
+      element.dataset.side = side;
       let slide: HTMLElement | null = null;
       if (typeof view.content === "string") {
-        element.classList.add("pg-review-empty");
+        element.classList.add("pg-compare-empty");
         element.textContent = view.content;
       } else {
         slide = view.content;
         element.append(slide);
       }
-      this.#layers.set(key, { element, slide, size: view.size });
+      this.#layers.set(side, { element, slide, size: view.size });
     }
     this.#page.replaceChildren(...[...this.#layers.values()].map((layer) => layer.element));
     // The rows go in before the slide is fitted, since they take their height from the view.
-    const rows = this.#options.rows?.(this.#slideId);
+    const rows = this.#options.rows(this.#slideId);
     this.#rows.replaceChildren(...(rows ? [rows] : []));
     this.#rows.hidden = !rows;
-    this.#toChanges.disabled = !this.#page.querySelector(MARKED_SELECTOR);
+    this.#toChanges.disabled = !this.#page.querySelector(`.${CHANGED_CLASS}`);
     this.#update();
     this.#layout();
   }
@@ -399,13 +323,14 @@ export class ReviewFocus {
     const index = this.#index(),
       slide = this.#options.slides[index]!;
     this.#title.textContent = slide.caption;
-    this.#position.textContent = `${index + 1} / ${this.#options.slides.length}`;
+    const position = `${index + 1} / ${this.#options.slides.length}`;
+    this.#position.textContent = position;
+    this.#footerPosition.textContent = `${slide.caption} · ${position}`;
     this.#previous.disabled = index <= 0;
     this.#next.disabled = index >= this.#options.slides.length - 1;
     for (const [side, button] of this.#sideButtons) button.setAttribute("aria-pressed", String(side === this.#side));
     for (const [side, layer] of this.#layers) layer.element.toggleAttribute("data-active", side === this.#side);
-    const label = this.#options.sides.find((side) => side.key === this.#side)?.label ?? "";
-    this.#viewport.setAttribute("aria-label", `${slide.caption}の${label}`);
+    this.#viewport.setAttribute("aria-label", `${slide.caption}の${SIDE_LABELS[this.#side]}`);
   }
 
   #layout(): void {
@@ -416,21 +341,7 @@ export class ReviewFocus {
     this.#page.style.width = `${size.width * this.#zoom}px`;
     this.#page.style.height = `${size.height * this.#zoom}px`;
     for (const layer of this.#layers.values()) scaleSlide(layer.element, layer.slide, layer.size, this.#zoom);
-    this.#zoomOut.disabled = stepZoom(this.#zoom, -1) === this.#zoom;
-    this.#zoomIn.disabled = stepZoom(this.#zoom, 1) === this.#zoom;
-    const select = this.#zoomSelect;
-    select.querySelector("[data-custom]")?.remove();
-    const step = ZOOM_STEPS.find((value) => Math.abs(value - this.#zoom) < 1e-6);
-    if (this.#fit) select.value = "fit";
-    else if (step !== undefined) select.value = String(step);
-    else {
-      const custom = this.#el("option", "");
-      custom.dataset.custom = "";
-      custom.value = String(this.#zoom);
-      custom.textContent = `${Math.round(this.#zoom * 100)}%`;
-      select.append(custom);
-      select.value = custom.value;
-    }
+    this.#zoomControl.show(this.#zoom, this.#fit);
   }
 
   /** Zooms keeping the slide point at `point`, in client coordinates, where it is. */
@@ -465,7 +376,7 @@ export class ReviewFocus {
     for (const layer of this.#layers.values()) {
       if (!layer.slide) continue;
       const origin = layer.slide.getBoundingClientRect();
-      for (const node of layer.slide.querySelectorAll(MARKED_SELECTOR)) {
+      for (const node of layer.slide.querySelectorAll(`.${CHANGED_CLASS}`)) {
         const rect = node.getBoundingClientRect();
         if (!rect.width && !rect.height) continue;
         rects.push({

@@ -1,16 +1,6 @@
 import { expect, it } from "vitest";
-import { clampZoom, FIT_MARGIN, fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom, unionRect } from "./review-focus.ts";
-
-it("steps through the zoom levels and stops at either end", () => {
-  expect(stepZoom(1, 1)).toBe(1.5);
-  expect(stepZoom(1, -1)).toBe(0.75);
-  // A zoom between levels moves to the nearest level in that direction.
-  expect(stepZoom(1.2, 1)).toBe(1.5);
-  expect(stepZoom(1.2, -1)).toBe(1);
-  expect(stepZoom(4, 1)).toBe(4);
-  expect(stepZoom(0.25, -1)).toBe(0.25);
-  expect(stepZoom(0.1, 1)).toBe(0.25);
-});
+import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "../zoom-control.ts";
+import { FIT_MARGIN, fitZoom, unionRect } from "./compare-slide.ts";
 
 it("fits content in the view within the zoom range", () => {
   const slide = { width: 960, height: 540 };

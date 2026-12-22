@@ -18,6 +18,7 @@ body {
   --pg-accent: #7861e9;
   --pg-accent-text: #5b45cf;
   --pg-danger: #c23d4c;
+  --pg-warning: #8a4b00;
   --pg-selected: color-mix(in srgb, var(--pg-accent) 12%, var(--pg-bg));
   color: var(--pg-text);
   background: var(--pg-bg);
@@ -28,7 +29,7 @@ body {
   --pg-slide-nav-inset: 0px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "footer footer footer" 28px / var(--pg-left) minmax(
+  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
       0,
       1fr
     ) var(--pg-right);
@@ -76,7 +77,7 @@ body {
   opacity: 0.35;
   cursor: default;
 }
-/* The commands a review holds still show, dimmed as a disabled button is (U3). */
+/* The commands that a comparison holds still show, dimmed as a disabled button is. */
 .ptica-editor .pg-slide-actions[inert],
 .ptica-editor .pg-menu-group[inert] > :not(.pg-menu-heading) {
   opacity: 0.35;
@@ -509,6 +510,7 @@ body {
   mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 .ptica-editor .pg-slide-marker {
+  position: relative;
   flex: 0 0 12px;
   width: 32px;
   height: 12px;
@@ -536,6 +538,28 @@ body {
 }
 .pg-slide-marker[data-hidden]::before {
   opacity: 0.45;
+}
+/* An agent changed the slide, and the person has not looked at it since. */
+.pg-slide-marker[data-unseen]::before {
+  background: var(--pg-accent);
+}
+.pg-slide-marker[data-unseen]::after,
+.pg-thumb[data-unseen]::before {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pg-accent);
+}
+.pg-slide-marker[data-unseen]::after {
+  left: 1px;
+  width: 5px;
+  height: 5px;
+}
+.pg-thumb[data-unseen]::before {
+  left: -12px;
+  top: 26px;
 }
 .ptica-editor .pg-slide-marker:focus-visible {
   outline-offset: -2px;
@@ -1124,110 +1148,28 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-status[data-error] {
   color: var(--pg-danger);
 }
-.pg-review-pane button[aria-pressed="true"] {
-  background: var(--pg-selected);
-  color: var(--pg-accent-text);
-}
-.pg-review-viewport:focus-visible {
-  outline: 2px solid var(--pg-accent);
-  outline-offset: 2px;
-}
-.pg-review-slide {
-  box-shadow: 0 8px 24px #0002;
-  overflow: hidden;
-}
-.pg-review-empty {
-  display: grid;
-  place-items: center;
-  border: 1px dashed var(--pg-border);
-  color: var(--pg-muted);
-  font-size: 12px;
-}
-/*
- * CSS scales the slides, and dividing by --pg-review-zoom keeps the ring 2px wide on screen at every scale. The ring is
- * a box-shadow because Chromium rounds an outline width up to 1px, which a slide scaled up 4 times would show as 4px.
- */
-.pg-review-changed {
-  box-shadow: 0 0 0 calc(2px / var(--pg-review-zoom, 1)) var(--pg-accent);
-}
-.pg-review-focus {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-}
-.pg-review-focus-bar {
+/* The right end of the footer: − 画面に合わせる +, after what else the footer offers. */
+.pg-footer-end {
   display: flex;
   align-items: center;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-}
-.pg-review-focus-bar h3 {
-  font-size: 12px;
-  margin: 0;
-}
-.pg-review-focus-position {
-  color: var(--pg-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.pg-review-sides {
-  display: inline-flex;
+  flex: none;
+  gap: 6px;
   margin-left: auto;
-  padding: 2px;
-  border: 1px solid var(--pg-border);
-  border-radius: 9px;
-  background: var(--pg-bg);
 }
-.pg-review-zoom {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.pg-review-viewport {
+.pg-zoom {
   display: flex;
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  overflow: auto;
-  border-radius: 12px;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
+  align-items: center;
 }
-.pg-review-viewport[data-fit] {
-  overflow: hidden;
+.ptica-editor .pg-footer-end :is(button, summary, select) {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: inherit;
+  background: transparent;
 }
-.pg-review-viewport.pg-panning {
-  cursor: grabbing;
-}
-/* The change rows of the slide the one-slide view shows. Long ones scroll within a third of the view. */
-.pg-review-focus-rows {
-  flex: none;
-  max-height: 33%;
-  overflow: auto;
-  padding: 8px 12px 0;
-  border-top: 1px solid var(--pg-border);
-}
-/* margin: auto centers a small slide and still lets a large one scroll to every edge. */
-.pg-review-stage {
-  flex: none;
-  margin: auto;
-  padding: 24px;
-}
-.pg-review-page {
-  position: relative;
-  box-shadow: 0 8px 24px #0002;
-}
-.pg-review-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  overflow: hidden;
-}
-.pg-review-layer:not([data-active]) {
-  visibility: hidden;
+.ptica-editor .pg-footer-end select {
+  max-width: 118px;
+  padding-inline: 4px;
 }
 @media (max-width: 1100px) {
   .pg-document-title {
@@ -2708,11 +2650,12 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
 }
 
-/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent and error text so they keep 4.5:1 on a dark background. */
+/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent, error and warning text so they keep 4.5:1 on a dark background. */
 body.vscode-dark .ptica-editor,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
   --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
+  --pg-warning: color-mix(in srgb, #f59e0b 70%, #fff);
   color-scheme: dark;
 }
 
@@ -2752,36 +2695,20 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   opacity: 0.35;
   cursor: default;
 }
-/*
- * The proposals of the AI tab, below the host's own parts such as the playground's request field: waiting,
- * needing a rebuild, then decided, in that order (the side panel's spec, A to D).
- */
-.pg-proposal-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 14px;
-  font-size: 12px;
-}
-.pg-proposal-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
-  font-size: 13px;
-  font-weight: 700;
-}
-.pg-proposal-muted {
-  color: var(--pg-muted);
-  font-weight: 400;
-  font-size: 11px;
-}
-.pg-proposal-empty {
+/* What agents changed, in the AI tab, below the host's own parts such as the playground's request field. */
+.pg-changes-empty {
   margin: 0;
   color: var(--pg-muted);
 }
-.pg-proposal-card,
-.pg-proposal-group {
+.pg-change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pg-change-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2790,166 +2717,450 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   border-radius: 8px;
   background: var(--pg-surface);
 }
-.pg-proposal-card[data-new] {
-  border-color: var(--pg-accent);
+.pg-change-card:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 2px;
 }
-.pg-proposal-stale {
-  background: var(--pg-bg);
-}
-/* The pale orange ground mixes into the theme's own, so the text it holds keeps its contrast in dark themes too. */
-.pg-proposal-group-warn {
-  background: color-mix(in srgb, #f59e0b 5%, var(--pg-surface));
-  border-color: color-mix(in srgb, #f59e0b 35%, var(--pg-border));
-}
-.pg-proposal-warn {
-  color: color-mix(in srgb, #b45309 50%, var(--pg-text));
-  font-size: 11px;
-}
-.pg-proposal-card-head {
+.pg-change-head {
   display: flex;
   align-items: baseline;
   gap: 6px;
 }
-.pg-proposal-title {
+.pg-change-title {
   flex: 1;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
-.pg-proposal-time {
-  flex: none;
+/* Dimmed with the muted color, which keeps the title readable, rather than with an opacity. */
+.pg-change-card[data-taken-back] .pg-change-title {
   color: var(--pg-muted);
-  font-size: 11px;
 }
-.pg-proposal-request {
+.pg-change-request {
   color: var(--pg-muted);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pg-proposal-chips {
+.pg-change-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.pg-proposal-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid var(--pg-border);
-  border-radius: 6px;
-  background: var(--pg-bg);
-  font-size: 11px;
-}
-.pg-proposal-row s {
-  color: var(--pg-muted);
-}
-.pg-proposal-actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
-.ptica-editor .pg-proposal-actions button {
+.ptica-editor .pg-change-actions button {
   min-height: 28px;
   padding: 3px 10px;
 }
-.ptica-editor .pg-proposal-primary {
+.ptica-editor .pg-change-actions button:first-child {
   border-color: var(--pg-border);
   background: var(--pg-bg);
 }
-.pg-proposal-group-title {
-  font-weight: 600;
+.pg-pill {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 20px;
+  background: var(--pg-field);
+  color: var(--pg-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
 }
-.pg-proposal-steps {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-}
-.pg-proposal-steps li {
-  display: grid;
-  grid-template-columns: 18px 1fr;
-  gap: 8px;
-  align-items: start;
-}
-.pg-proposal-step-number {
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
+.pg-pill-accent {
   background: var(--pg-selected);
   color: var(--pg-accent-text);
-  font-size: 10px;
-  font-weight: 700;
-  text-align: center;
-  line-height: 18px;
 }
-.pg-proposal-step-body {
+
+/*
+ * The comparison of a change with the document lies over the canvas and the footer, and its details sit in the AI tab.
+ * Only below 640px wide do they move into the comparison.
+ */
+.ptica-editor[data-comparing] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
+  visibility: hidden;
+}
+.ptica-editor[data-comparing] > .pg-workspace {
+  grid-row: workspace / footer;
+}
+.pg-compare-pane {
+  grid-area: 1 / 1;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pg-field);
+}
+.pg-compare-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-compare-bar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.ptica-editor .pg-compare-bar h3 {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+}
+.ptica-editor .pg-compare-bar button {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.ptica-editor .pg-compare-bar .pg-compare-back {
+  display: block;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.pg-compare-position {
+  flex: none;
+  color: var(--pg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.pg-compare-sides {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--pg-border);
+  border-radius: 9px;
+}
+.ptica-editor .pg-compare-sides button {
+  min-height: 24px;
+}
+.ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+  background: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+.ptica-editor .pg-compare-bar .pg-compare-switch {
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11px;
+}
+.pg-compare-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--pg-accent);
+}
+.pg-compare-knob {
+  position: absolute;
+  top: 2px;
+  left: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 1px 2px #0003;
+}
+.pg-compare-switch[aria-checked="false"] .pg-compare-track {
+  background: var(--pg-muted);
+}
+.pg-compare-switch[aria-checked="false"] .pg-compare-knob {
+  left: 2px;
+}
+.pg-compare-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+}
+.pg-compare-pane[data-mode="one"] > :is(.pg-compare-list, .pg-compare-bottom) {
+  display: none;
+}
+.pg-compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+}
+.pg-compare-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.pg-compare-card-title {
+  font-size: 13px;
+}
+.pg-compare-card-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+/* The count opens and folds the card's change rows, which start folded. */
+.ptica-editor .pg-compare-disclosure {
+  min-height: 0;
+  padding: 2px 6px;
+  gap: 4px;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.ptica-editor .pg-compare-take-back {
+  min-height: 26px;
+  padding: 2px 10px;
+  border-color: var(--pg-border);
+}
+.pg-compare-warning {
+  color: var(--pg-warning);
+  font-size: 11px;
+}
+.pg-compare-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  justify-items: center;
+}
+.pg-compare-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.ptica-editor .pg-compare-open {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.ptica-editor .pg-compare-open:hover:not(:disabled) {
+  background: none;
+}
+.ptica-editor .pg-compare-open:disabled {
+  opacity: 1;
+}
+.pg-compare-slide {
+  overflow: hidden;
+  background: var(--pg-bg);
+  box-shadow: 0 8px 24px #0002;
+}
+.pg-compare-open:hover .pg-compare-slide {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--pg-accent) 40%, transparent),
+    0 8px 24px #0002;
+}
+.pg-compare-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--pg-border);
+  color: var(--pg-muted);
+  font-size: 12px;
+}
+/*
+ * CSS scales the slides, and dividing by --pg-compare-zoom keeps the ring 2px wide on screen at every scale. The ring is
+ * a box-shadow because Chromium rounds an outline width up to 1px, which a slide scaled up 4 times would show as 4px.
+ */
+.pg-compare-changed {
+  box-shadow: 0 0 0 calc(2px / var(--pg-compare-zoom, 1)) var(--pg-accent);
+}
+.pg-compare-pane[data-outlines="hidden"] .pg-compare-changed {
+  box-shadow: none;
+}
+.pg-compare-rows {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  align-items: flex-start;
 }
-.pg-proposal-names {
+.pg-compare-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.pg-compare-what {
+  flex: none;
+  min-width: 96px;
+  color: var(--pg-muted);
+}
+.pg-compare-to {
+  font-weight: 600;
+}
+.pg-compare-muted {
+  color: var(--pg-muted);
+}
+/* The one-slide view fills the comparison below its bar. */
+.pg-compare-one {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pg-compare-viewport {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.pg-compare-viewport:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: -2px;
+}
+.pg-compare-viewport[data-fit] {
+  overflow: hidden;
+}
+.pg-compare-viewport.pg-panning {
+  cursor: grabbing;
+}
+/* margin: auto centers a small slide and still lets a large one scroll to every edge. */
+.pg-compare-stage {
+  flex: none;
+  margin: auto;
+  padding: 24px;
+}
+.pg-compare-page {
+  position: relative;
+  box-shadow: 0 8px 24px #0002;
+}
+.pg-compare-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+}
+.pg-compare-layer:not([data-active]) {
+  visibility: hidden;
+}
+/* The change rows of the slide on screen. Long ones scroll within a third of the view. */
+.pg-compare-one-rows {
+  flex: none;
+  max-height: 33%;
+  overflow: auto;
+  margin: 0 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--pg-border);
+}
+/* As the footer of the editor, which the comparison covers. */
+.pg-compare-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 28px;
+  padding: 0 16px;
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+  color: var(--pg-muted);
+}
+/* While a comparison holds the AI tab, its details are the only thing the tab shows. */
+.pg-aside[data-comparing] > :not(.pg-compare-details) {
+  display: none;
+}
+.pg-compare-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0;
+}
+.pg-compare-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pg-compare-name {
+  flex: 1;
   margin: 0;
-  padding-left: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pg-compare-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.pg-compare-label {
   font-size: 11px;
 }
-.ptica-editor .pg-proposal-link,
-.ptica-editor .pg-proposal-history-toggle {
+/* A long request or explanation shows three lines until 続きを読む opens it. */
+.pg-compare-clamp:not([data-expanded]) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.ptica-editor .pg-compare-link {
   min-height: 0;
   padding: 0;
   color: var(--pg-accent-text);
   font-size: 11px;
   font-weight: 600;
-  justify-content: flex-start;
 }
-.ptica-editor .pg-proposal-history-toggle {
-  margin-top: 6px;
-  color: var(--pg-muted);
-}
-.ptica-editor .pg-proposal-history-toggle[aria-expanded="true"] {
-  color: var(--pg-text);
-  font-weight: 700;
-}
-.pg-proposal-history {
-  display: flex;
-  flex-direction: column;
-}
-.pg-proposal-history-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--pg-border);
-}
-.pg-proposal-history-head {
-  display: flex;
-  align-items: center;
+.pg-compare-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
-.pg-pill-ok {
-  background: #e6f4ec;
-  color: #1d6b3f;
+.ptica-editor .pg-compare-actions button {
+  min-height: 32px;
 }
-.pg-tab-count {
-  min-width: 16px;
-  height: 16px;
-  margin-left: 6px;
-  padding: 0 4px;
-  border-radius: 8px;
-  /* As for .pg-primary: the accent itself gives white text 4.48:1. */
-  background: color-mix(in srgb, var(--pg-accent) 95%, #000);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
+.pg-compare-actions > .pg-compare-warning {
+  grid-column: 1 / -1;
+}
+/* What the change is for, above the cards of a narrow comparison. It is empty, and gone, in a wide one. */
+.pg-compare-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+}
+.pg-compare-head:empty {
+  display: none;
+}
+.pg-compare-bottom {
+  display: none;
+}
+.pg-compare-pane[data-narrow] .pg-compare-bottom {
+  display: block;
+  flex: none;
+  padding: 0 16px;
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-compare-pane[data-narrow] .pg-compare-details {
+  padding: 10px 0;
+}
+.pg-compare-pane[data-narrow] .pg-compare-list {
+  padding: 12px;
 }
 
-/* A notice: one at a time, centered below the editing area, 16px above the toolbar (the notices' spec, U7). */
+/* A notice: one at a time, centered below the editing area, 16px above the toolbar. */
 .pg-notices {
   grid-area: 1 / 1;
   align-self: end;
@@ -3024,478 +3235,4 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   color: inherit;
   font: inherit;
   cursor: pointer;
-}
-
-/*
- * The review of a proposal lies over the canvas, and the parts to decide with sit in the AI tab (the review's spec,
- * option 2). Only below 640px wide do they move to a bar at the bottom of the review (R13).
- */
-.ptica-editor[data-review] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
-  visibility: hidden;
-}
-.pg-review-pane {
-  grid-area: 1 / 1;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--pg-field);
-}
-.pg-review-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--pg-border);
-  background: var(--pg-bg);
-  flex: none;
-}
-.pg-review-bar-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-.pg-review-bar-end {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-/* While one slide is shown, that view's own bar holds the same switch, so the top bar leaves it out. */
-.pg-review-pane[data-mode="focus"] .pg-review-bar-end {
-  display: none;
-}
-.pg-review-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.pg-review-pane[data-mode="focus"] .pg-review-list {
-  display: none;
-}
-.pg-review-pane[data-mode="focus"] .pg-review-focus {
-  padding: 8px 16px 16px;
-}
-.pg-review-decide {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 0 2px;
-  background: var(--pg-bg);
-  box-shadow: 0 -10px 12px -10px rgb(0 0 0 / 30%);
-}
-.pg-review-bottom {
-  display: none;
-}
-.pg-review-pane[data-narrow] .pg-review-bottom {
-  display: block;
-  flex: none;
-  max-height: 45%;
-  overflow: auto;
-  border-top: 1px solid var(--pg-border);
-  background: var(--pg-bg);
-}
-/* Holds what the proposal says above the cards while the review is narrow (R13). It is empty, and gone, when wide. */
-.pg-review-head {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--pg-border);
-  border-radius: 12px;
-  background: var(--pg-bg);
-}
-.pg-review-head:empty {
-  display: none;
-}
-.pg-review-card {
-  background: var(--pg-bg);
-  border: 1px solid var(--pg-border);
-  border-radius: 12px;
-  padding: 14px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.pg-review-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.pg-review-card-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-.pg-review-count {
-  margin-left: auto;
-  color: var(--pg-muted);
-  font-size: 11px;
-}
-/* The count opens and folds the card's change rows, which start folded. */
-.ptica-editor .pg-review-disclosure {
-  margin: 0 -6px 0 auto;
-  min-height: 0;
-  padding: 2px 6px;
-  gap: 4px;
-  color: var(--pg-muted);
-  font-size: 11px;
-}
-.pg-review-disclosure > .pg-review-count {
-  margin-left: 0;
-}
-.pg-review-columns {
-  display: grid;
-  grid-template-columns: repeat(var(--pg-review-columns, 2), minmax(0, 1fr));
-  gap: 16px;
-  justify-items: center;
-}
-.pg-review-figure {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-start;
-  color: var(--pg-muted);
-  font-size: 11px;
-}
-.pg-review-card[data-skipped] .pg-review-figure {
-  opacity: 0.45;
-}
-.pg-review-figure[data-chosen] {
-  outline: 2px solid var(--pg-accent);
-  outline-offset: 6px;
-  border-radius: 2px;
-}
-.ptica-editor .pg-review-open {
-  display: block;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  cursor: zoom-in;
-}
-.ptica-editor .pg-review-open:hover:not(:disabled) {
-  background: none;
-}
-.pg-review-pane .pg-review-slide {
-  background: var(--pg-bg);
-}
-.pg-review-open:hover .pg-review-slide {
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--pg-accent) 40%, transparent),
-    0 8px 24px #0002;
-}
-.pg-review-added {
-  box-shadow: 0 0 0 calc(2px / var(--pg-review-zoom, 1)) var(--pg-accent);
-  outline: calc(2px / var(--pg-review-zoom, 1)) dashed var(--pg-accent);
-  outline-offset: calc(2px / var(--pg-review-zoom, 1));
-}
-.pg-review-pane[data-outlines="hidden"] :is(.pg-review-changed, .pg-review-added) {
-  box-shadow: none;
-  outline: none;
-}
-/* The buttons under a result: choosing it, and sending back one of the proposals that overlap (K2-3, K2-8). */
-.pg-review-figure-actions {
-  display: flex;
-  gap: 6px;
-}
-.ptica-editor :is(.pg-review-pick, .pg-review-drop) {
-  min-height: 24px;
-  padding: 2px 10px;
-  font-size: 11px;
-  border-color: var(--pg-border);
-  background: var(--pg-bg);
-}
-.ptica-editor .pg-review-pick[aria-pressed="true"] {
-  background: var(--pg-selected);
-  color: var(--pg-accent-text);
-  font-weight: 600;
-}
-.pg-review-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-}
-.pg-review-row-change {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-}
-.pg-review-what {
-  color: var(--pg-muted);
-  min-width: 96px;
-}
-.pg-review-to {
-  font-weight: 600;
-}
-.pg-review-muted {
-  color: var(--pg-muted);
-}
-/* The switch that outlines the changes, with the shapes of the outlines beside it. */
-.ptica-editor .pg-review-switch {
-  gap: 6px;
-  min-height: 28px;
-  padding: 3px 6px;
-  font-size: 11px;
-  justify-content: flex-start;
-}
-.pg-review-track {
-  position: relative;
-  width: 26px;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--pg-accent);
-  flex-shrink: 0;
-}
-.pg-review-knob {
-  position: absolute;
-  top: 2px;
-  left: 14px;
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  background: #fff;
-  box-shadow: 0 1px 2px #0003;
-}
-.pg-review-switch[aria-checked="false"] .pg-review-track {
-  background: var(--pg-muted);
-}
-.pg-review-switch[aria-checked="false"] .pg-review-knob {
-  left: 2px;
-}
-.pg-review-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--pg-muted);
-  white-space: nowrap;
-}
-.pg-review-switch[aria-checked="false"] ~ .pg-review-legend {
-  opacity: 0.45;
-}
-.pg-review-sample {
-  display: inline-block;
-  width: 14px;
-  height: 9px;
-  border: 1.5px solid var(--pg-accent);
-  border-radius: 2px;
-  margin-left: 4px;
-}
-.pg-review-sample-added {
-  border-style: dashed;
-}
-.pg-pill {
-  display: inline-block;
-  padding: 0 7px;
-  border-radius: 20px;
-  background: var(--pg-field);
-  color: var(--pg-muted);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-}
-.pg-pill-accent {
-  background: var(--pg-selected);
-  color: var(--pg-accent-text);
-}
-.pg-pill-warn {
-  background: #fdf1e3;
-  color: #8a4b00;
-}
-.pg-thumb-number .pg-pill {
-  margin-left: 4px;
-}
-/* While the review holds the AI tab, the decision panel is the only thing the tab shows (review screen, item 3). */
-.pg-aside[data-reviewing] > :not(.pg-review-panel) {
-  display: none;
-}
-/* The decision controls, in the AI tab or at the bottom of a narrow review. */
-.pg-review-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 0;
-}
-.pg-review-pane[data-narrow] .pg-review-panel {
-  padding: 12px 16px;
-}
-.pg-review-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pg-review-name {
-  font-size: 13px;
-  margin: 0;
-}
-.pg-review-kicker,
-.pg-review-hint {
-  color: var(--pg-muted);
-  font-size: 11px;
-  margin: 0;
-}
-.pg-review-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.pg-review-label {
-  font-size: 11px;
-  font-weight: 600;
-}
-/* A long request or explanation shows three lines until 続きを読む opens it (review screen, item 6). */
-.pg-review-clamp:not([data-expanded]) {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.pg-review-field > .pg-review-link {
-  align-self: flex-start;
-}
-.pg-review-step {
-  flex: none;
-}
-.pg-review-notice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pg-selected);
-}
-/* The ground stays light in every theme, so a link on it keeps the light theme's accent text. */
-.pg-review-warn {
-  --pg-accent-text: #5b45cf;
-  background: #fdf1e3;
-  color: #6b3a00;
-}
-.pg-review-choices,
-.pg-review-units {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--pg-border);
-  padding-top: 12px;
-}
-.pg-review-units-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.pg-review-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 7px;
-}
-.pg-review-choice[data-current] {
-  background: var(--pg-selected);
-}
-.pg-review-step-label {
-  display: block;
-  font-weight: 600;
-}
-/* A short phrase that a narrow panel moves to the next line whole, such as 1 の上に作成. */
-.pg-keep {
-  white-space: nowrap;
-}
-.pg-review-steps {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* The 改訂で変わった mark goes under the unit's name, so a long name keeps the width of the row. */
-.pg-review-unit {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px 8px;
-  padding: 4px 8px;
-  border-radius: 7px;
-}
-.pg-review-unit > .pg-pill {
-  grid-area: 2 / 2;
-  justify-self: start;
-}
-.pg-review-unit[data-current] {
-  background: var(--pg-selected);
-}
-/* A unit that applies with the rest, such as a step of a chain, keeps a pale purple check (K3-9). */
-.ptica-editor :is(.pg-review-unit, .pg-review-card-head) input[type="checkbox"]:disabled:checked {
-  appearance: none;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  margin: 3px;
-  border-radius: 3px;
-  background:
-    color-mix(in srgb, var(--pg-accent) 40%, var(--pg-bg))
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    center / 11px no-repeat;
-}
-.ptica-editor .pg-review-unit-link {
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-  justify-content: flex-start;
-  text-align: left;
-}
-.ptica-editor .pg-review-link {
-  min-height: 0;
-  padding: 0;
-  color: var(--pg-accent-text);
-  font-size: 11px;
-  font-weight: 600;
-}
-.pg-review-comment {
-  display: block;
-  width: 100%;
-  min-height: 56px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--pg-field);
-  color: inherit;
-  font: inherit;
-  resize: none;
-}
-.ptica-editor .pg-review-accept {
-  width: 100%;
-}
-.pg-review-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-/* 閉じる takes the whole row when the agent withdrew the proposal and 差し戻す is gone (B3). */
-.pg-review-buttons > [hidden] + * {
-  grid-column: 1 / -1;
-}
-.pg-review-revisions-summary {
-  font-size: 11px;
-  color: var(--pg-accent-text);
-  cursor: pointer;
-}
-.pg-review-revision-list {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-size: 11px;
-  color: var(--pg-muted);
 }

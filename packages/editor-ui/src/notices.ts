@@ -1,5 +1,5 @@
-// The editor's own notices: a toast at the foot of the editing area, just above the dock (U7). Both reference apps
-// use it, VS Code included, so a result never arrives as a notification of the surrounding application (L11).
+// The editor's own notices: a toast at the foot of the editing area, just above the dock. Both reference apps use
+// it, VS Code included, so a result never arrives as a notification of the surrounding application.
 
 /** A button in a notice. Pressing it runs the action and takes the notice away. */
 export interface EditorNoticeAction {
@@ -8,16 +8,17 @@ export interface EditorNoticeAction {
 }
 
 export interface EditorNotice {
-  /** `error` draws the red notice, which stays until the person closes it (T6). The default is `info`. */
+  /** `error` draws the red notice, which stays until the person closes it. The default is `info`. */
   kind?: "info" | "error";
   text: string;
-  /** At most a couple: 元に戻す after an accept (T1, T2), 確認する after あとで確認 (T4). */
+  /** At most a couple, such as 確認する and 元に戻す for a change that an agent made. */
   actions?: readonly EditorNoticeAction[];
   /** How long it stays, in milliseconds; 0 keeps it until the person closes it. Default 8000, or 0 for an error. */
   duration?: number;
 }
 
 const DEFAULT_DURATION = 8000;
+const durationOf = ({ duration, kind }: EditorNotice) => duration ?? (kind === "error" ? 0 : DEFAULT_DURATION);
 
 /**
  * Shows one notice at a time: a new one takes the place of the one before it. The time it stays stops while the
@@ -93,7 +94,7 @@ export class Notices {
     close.onclick = () => this.clear();
     toast.append(close);
     this.element.replaceChildren(toast);
-    this.#left = notice.duration ?? (error ? 0 : DEFAULT_DURATION);
+    this.#left = durationOf(notice);
     // A notice that takes the place of one under the pointer is held as that one was. The focus went with the old one.
     this.#focused = this.element.contains(this.#doc.activeElement);
     this.#held = this.#pointer || this.#focused;
@@ -113,21 +114,14 @@ export class Notices {
     if (this.#current === notice) this.clear();
   }
 
-  /** Whether a notice is still the one on screen. */
-  showing(notice: EditorNotice): boolean {
-    return this.#current === notice;
-  }
-
-  /**
-   * Take the buttons of a notice away while its text stays, as when what they would do no longer applies. A button
-   * that had the focus gives it to 閉じる.
-   */
-  dropActions(notice: EditorNotice): void {
-    if (this.#current !== notice) return;
-    const actions = [...this.element.querySelectorAll<HTMLButtonElement>(".pg-notice-action")];
-    const focused = actions.some((button) => button === this.#doc.activeElement);
-    for (const button of actions) button.remove();
-    if (focused) this.element.querySelector<HTMLButtonElement>(".pg-notice-close")?.focus();
+  /** Gives a notice that is still on screen another text and its whole time again. Returns false when it is gone. */
+  update(notice: EditorNotice, text: string): boolean {
+    if (this.#current !== notice) return false;
+    const node = this.element.querySelector(".pg-notice-text")!;
+    if (node.textContent !== text) node.textContent = text;
+    this.#left = durationOf(notice);
+    if (!this.#held) this.#start();
+    return true;
   }
 
   dispose(): void {

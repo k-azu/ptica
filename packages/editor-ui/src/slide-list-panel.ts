@@ -21,7 +21,7 @@ import { ContextMenu, type MenuItem, type SlideCanvas } from "@ptica/canvas";
 import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
-import type { EditorShell } from "./editor-shell.ts";
+import { type EditorShell, slideName } from "./editor-shell.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 
 import type { StandardEditorOptions } from "./standard-editor.ts";
@@ -39,10 +39,12 @@ interface SlideListPanelHost {
   readonly root: HTMLElement;
   readonly shell: EditorShell;
   /**
-   * While a proposal is reviewed: the slides it changes, the one the review shows, which the list selects in place of
-   * the canvas's selection, and how to show one of them.
+   * While a change is compared with the document: the slide that the comparison shows, which the list selects in place of
+   * the canvas's selection, and how to show another one.
    */
-  review?(): { slides: ReadonlySet<string>; current: string | undefined; show(slideId: string): void } | undefined;
+  comparison?(): { current: string | undefined; show(slideId: string): void } | undefined;
+  /** The slides that an agent changed and the person has not looked at since, which get a dot. */
+  unseen?(): ReadonlySet<string> | undefined;
   showSlideSettings(section?: "page-numbering"): void;
   openSlideLayout(index: number): void;
   openLayoutChange(): void;
@@ -357,13 +359,15 @@ export class SlideListPanel {
     if (!this.element) return;
     // Read the state once: the loop below visits every slide.
     const shown = this.canvas.state;
-    // While a proposal is reviewed, the slide the review shows is the current one, without changing the canvas's.
-    const review = this._host.review?.();
-    const currentId = review ? review.current : deck.slides[shown.slideIndex]?.id;
+    // While a change is compared, the slide the comparison shows is the current one, without changing the canvas's.
+    const comparison = this._host.comparison?.();
+    const unseen = this._host.unseen?.();
+    const currentId = comparison ? comparison.current : deck.slides[shown.slideIndex]?.id;
     this._host.shell.updateSlideMarkers(
       deck.slides,
       deck.slides.findIndex((slide) => slide.id === currentId),
       (index) => this.canvas.selectSlide(index),
+      unseen,
     );
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
@@ -406,7 +410,7 @@ export class SlideListPanel {
         this._sectionHeaders.set(section.id, node);
       }
       const collapsed = this._collapsedSections.has(section.id);
-      node.draggable = this.canvas.previewId === null && !this._host.review?.();
+      node.draggable = this.canvas.previewId === null && !comparison;
       const toggle = node.querySelector<HTMLButtonElement>(".pg-section-toggle")!,
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
@@ -447,10 +451,10 @@ export class SlideListPanel {
         this._undrawn.add(s.id);
         this._watchVisibility(button);
         button.addEventListener("click", (event) => {
-          // While a proposal is reviewed, a slide shows its card in the review instead of taking the selection.
-          const review = this._host.review?.();
-          if (review) {
-            review.show(s.id);
+          // While a change is compared, a slide shows its card in the comparison instead of taking the selection.
+          const comparison = this._host.comparison?.();
+          if (comparison) {
+            comparison.show(s.id);
             return;
           }
           this.canvas.selectSlide(
@@ -462,10 +466,10 @@ export class SlideListPanel {
         this._thumbs.set(s.id, thumb);
         this._thumbQueue.add(s.id);
       }
-      const marked = review?.slides.has(s.id) === true,
-        draggable = this.canvas.previewId === null && !review,
+      const marked = unseen?.has(s.id) === true,
+        draggable = this.canvas.previewId === null && !comparison,
         current = s.id === currentId,
-        pressed = review ? current : this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
+        pressed = comparison ? current : this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
@@ -475,12 +479,8 @@ export class SlideListPanel {
       thumb.button.draggable = draggable;
       const number = thumb.button.firstChild as HTMLElement;
       number.textContent = String(i + 1);
-      if (marked) {
-        const pill = this._el("span", "pg-pill pg-pill-accent");
-        pill.textContent = "提案";
-        number.append(pill);
-      }
-      thumb.button.setAttribute("aria-label", `スライド ${i + 1}${s.hidden ? "（非表示）" : ""}`);
+      thumb.button.toggleAttribute("data-unseen", marked);
+      thumb.button.setAttribute("aria-label", slideName(i, s.hidden, marked));
       thumb.button.setAttribute("aria-current", String(current));
       thumb.button.toggleAttribute("data-hidden", !!s.hidden);
       thumb.button.setAttribute("aria-pressed", String(pressed));

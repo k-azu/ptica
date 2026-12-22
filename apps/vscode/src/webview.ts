@@ -1,6 +1,6 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
-import { StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import { type EditorChangeEvent, type EditorChangeSource, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
@@ -71,6 +71,29 @@ const sync: {
 const personBusy = () => (standardUi ?? ui)?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
+/** The changes that agents made, which the extension host keeps. */
+const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChangeEvent) => void> } = {
+  listeners: new Set(),
+  subscribe: (listener) => {
+    changes.listeners.add(listener);
+    return () => changes.listeners.delete(listener);
+  },
+  list: () => call("changes"),
+  compare: async (id) => {
+    for (;;) {
+      const comparison = await call("compareChange", { id });
+      if (!comparison || !sync.document) return undefined;
+      // The changes of the document arrive before the reply that was made after them. One that came since makes the reply old.
+      if (comparison.version === sync.document.latest) return { ...comparison, deck: sync.document.host };
+      if (sync.document.behind) install(await call("state"));
+    }
+  },
+  // What the person did before they took the change back reaches the host first, and stays a step of its own.
+  takeBack: (id, keys) => {
+    sync.document?.endRun();
+    return sync.chain.then(() => call("revertChange", keys ? { id, keys: [...keys] } : { id }));
+  },
+};
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
 const encodedImages = new WeakMap<Uint8Array, string>();
 const pngCache = new RenderCache<string>();
@@ -151,7 +174,7 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
 }
 /**
  * Shows an error at the foot of the view: only its text, until the close button or the next action that succeeds.
- * With the standard editor its red notice shows it (T6). The bare canvas has none, so the page's box shows it.
+ * With the standard editor its red notice shows it. The bare canvas has none, so the page's box shows it.
  */
 function showError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
@@ -283,6 +306,7 @@ function open(state: Snapshot): void {
     });
   else {
     standardUi = new StandardEditor(root, options);
+    standardUi.followChanges(changes);
     ui = standardUi.canvas;
   }
   if (!standardUi)
@@ -474,7 +498,9 @@ window.addEventListener("message", (event) => {
     return;
   }
   if (!message) return;
-  if (message.kind === "file_state") {
+  if (message.kind === "changes") {
+    for (const listener of [...changes.listeners]) listener(message);
+  } else if (message.kind === "file_state") {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
