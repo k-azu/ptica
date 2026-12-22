@@ -4,8 +4,9 @@
 // caller keeps where each write stands (Standing): a write stands from its commit, until it is taken back or undone.
 
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
+import { surfaceAssetIds } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, Slide, TextBody } from "./drawing-view.ts";
+import type { Deck, MasterLayout, Slide, SlideMaster, TextBody } from "./drawing-view.ts";
 import { elementReferences, walkElements } from "./element-traits.ts";
 import { pageNumberElement } from "./page-numbering.ts";
 import { joinUnits, type ProposalUnit, proposalUnits, type UnitMember } from "./proposal-units.ts";
@@ -58,6 +59,8 @@ interface Inverse {
   operations: Operation[];
   /** Undefined for the operation that keeps the sections in step with the slides, which goes with any slide it follows. */
   members: (readonly UnitMember[] | undefined)[];
+  /** What else in the deck each of them needs, which a later edit can have removed because nothing used it any more. */
+  needs: ReadonlySet<Need>[];
 }
 
 const inverses = new WeakMap<AiChangeStep, Inverse>();
@@ -93,9 +96,69 @@ function inverseOf(step: AiChangeStep): Inverse {
     const users = both.filter((member) => member !== "deck");
     return users.length ? users : both;
   });
-  const inverse = { operations, members };
+  let latest = step.after;
+  const needs = operations.map((op) => {
+    const before = latest;
+    latest = applyOperation(before, op).deck;
+    // What the step itself removed, its own operations bring back.
+    return new Set([...newNeeds(before, latest)].filter((need) => has(step.after, need)));
+  });
+  const inverse = { operations, members, needs };
   inverses.set(step, inverse);
   return inverse;
+}
+
+/** An image, a layout or a master that something in the document shows or uses. */
+type Need = `${"asset" | "layout" | "master"}:${string}`;
+
+const needsOf = memoizeOnSnapshot((surface: Slide | MasterLayout | SlideMaster): ReadonlySet<Need> => {
+  const needs = new Set(surfaceAssetIds(surface).map((id): Need => `asset:${id}`));
+  if ("masterLayoutId" in surface && surface.masterLayoutId) needs.add(`layout:${surface.masterLayoutId}`);
+  if ("masterId" in surface) needs.add(`master:${surface.masterId}`);
+  return needs;
+});
+const surfaces = (deck: Deck) => [...deck.slides, ...(deck.masterLayouts ?? []), ...(deck.masters ?? [])];
+
+/** What the slides, layouts and masters that changed need and did not need before. */
+function newNeeds(before: Deck, after: Deck): Set<Need> {
+  const known = new Map(surfaces(before).map((surface) => [surface.id, surface]));
+  const needs = new Set<Need>();
+  for (const surface of surfaces(after)) {
+    const old = known.get(surface.id);
+    if (old !== surface) for (const need of needsOf(surface)) if (!old || !needsOf(old).has(need)) needs.add(need);
+  }
+  return needs;
+}
+
+const idOf = (need: Need) => need.slice(need.indexOf(":") + 1);
+const listed = (deck: Deck, need: Need): readonly { id: string }[] =>
+  (need.startsWith("asset:") ? deck.assets : need.startsWith("layout:") ? deck.masterLayouts : deck.masters) ?? [];
+const has = (deck: Deck, need: Need) => listed(deck, need).some(({ id }) => id === idOf(need));
+
+/** The operations that bring what is missing back from the document that had it, each to its place. */
+function bringBack(missing: ReadonlySet<Need>, from: Deck, deck: Deck): Operation[] {
+  const all = new Set(missing);
+  // A layout needs its master, and both need the images that they show. A set also visits what is added on the way.
+  for (const need of all) {
+    const surface = need.startsWith("asset:") ? undefined : (listed(from, need).find(({ id }) => id === idOf(need)) as MasterLayout);
+    if (surface) for (const other of needsOf(surface)) if (!has(deck, other)) all.add(other);
+  }
+  const merged = <T extends { id: string }>(kind: "asset" | "layout" | "master", source: readonly T[] = [], current: readonly T[] = []) => {
+    const result = [...current];
+    for (const [i, item] of source.entries()) {
+      if (!all.has(`${kind}:${item.id}`)) continue;
+      const previous = source.slice(0, i).findLast(({ id }) => result.some((other) => other.id === id));
+      result.splice(result.findIndex(({ id }) => id === previous?.id) + 1, 0, item);
+    }
+    return result.length > current.length ? result : undefined;
+  };
+  const known = new Set(deck.assets.map(({ id }) => id));
+  const assets = (merged("asset", from.assets, deck.assets) ?? []).flatMap((asset, index): Operation[] =>
+    known.has(asset.id) ? [] : [{ type: "insertAsset", index, asset }],
+  );
+  const [masters, masterLayouts] = [merged("master", from.masters, deck.masters), merged("layout", from.masterLayouts, deck.masterLayouts)];
+  if (!masters && !masterLayouts) return assets;
+  return [...assets, { type: "setDeckProps", props: { ...(masters ? { masters } : {}), ...(masterLayouts ? { masterLayouts } : {}) } }];
 }
 
 /** Whether the operation gives a page number element another number and nothing else. */
@@ -164,6 +227,9 @@ function joinParts({ steps }: AiChange): Part[] {
 
 /** The operations that undo a step, and which of them to apply. */
 interface Undoing {
+  /** The document before the step with everything in it, also where `before` has only some slides. */
+  source: Deck;
+  needs: readonly ReadonlySet<Need>[];
   before: Deck;
   after: Deck;
   operations: readonly Operation[];
@@ -195,11 +261,28 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
     let edited = false;
     for (const [i, step] of [...steps.entries()].reverse()) {
       if (!step.operations.some((_, at) => step.picked(at))) continue;
-      const result = rebaseOver(step.after, step.operations, latest, step.picked, unplaced?.[i]);
+      const on = latest;
+      const missing = new Set(step.needs.flatMap((needs, at) => (step.picked(at) ? [...needs].filter((need) => !has(on, need)) : [])));
+      const undo = (needed: ReadonlySet<Need>) => {
+        const first = needed.size ? bringBack(needed, step.source, on) : [];
+        const withFirst = (to: Deck) => first.reduce((next, op) => applyOperation(next, op).deck, to);
+        // Where the step has only some slides, the rest of its document is that of the current one, without what is missing.
+        const start = [...needed].every((need) => has(step.after, need)) ? step.after : withFirst(step.after);
+        const base = withFirst(on);
+        const result = rebaseOver(start, step.operations, base, step.picked, unplaced?.[i]);
+        return { ...result, start, base, operations: [...first, ...result.operations] };
+      };
+      let result = undo(missing);
+      if (missing.size) {
+        // An operation whose own target is gone needs nothing any more.
+        const used = new Set(surfaces(result.deck).flatMap((surface) => [...needsOf(surface)]));
+        const needed = new Set([...missing].filter((need) => used.has(need)));
+        if (needed.size < missing.size) result = undo(needed);
+      }
       if (result.conflict && !edited) {
         const content = (at: number) => part[i]!.picked(at) && !step.follows(at);
-        const [start, base] = [step.after, latest].map(withoutNumbers);
-        const same = start === step.after && base === latest && step.operations.every((_, at) => step.picked(at) === content(at));
+        const [start, base] = [result.start, result.base].map(withoutNumbers);
+        const same = start === result.start && base === result.base && step.operations.every((_, at) => step.picked(at) === content(at));
         edited = same || rebaseOver(start!, step.operations, base!, content).conflict;
       }
       operations.push(...result.operations);
@@ -248,12 +331,14 @@ function membersOf(change: AiChange, keys: readonly string[] | undefined): Reado
 /** What undoes the writes of a change where they stand, for the parts that hold one of the members or for all of it. */
 function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMember>): Undoing[] {
   return change.steps.map((step, i) => {
-    const { operations, members } = inverseOf(step);
+    const { operations, members, needs } = inverseOf(step);
     const belongs = (of: readonly UnitMember[]) => of.some((member) => (!own || own.has(member)) && standing[i]?.has(member));
     const slides = operations.some((op, at) => movesSlides(op) && members[at] && belongs(members[at]));
     return {
       ...step,
+      source: step.before,
       operations,
+      needs,
       picked: (at) => (members[at] ? belongs(members[at]) : slides),
       follows: (at) => !members[at],
     };
@@ -263,8 +348,8 @@ function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMem
 /**
  * The operations that take a change back from the document where it stands, whole or only the parts with the given keys,
  * for one ordinary edit. They keep what others changed since, except where they changed the same content, which returns
- * to what it was before the change. What is gone from the document stays gone. None when nothing of the
- * change is left.
+ * to what it was before the change. What is gone from the document stays gone, but an image or a layout that nothing
+ * used any more comes back with the content that needs it. None when nothing of the change is left.
  */
 export function revertOperations(
   change: AiChange,
@@ -373,6 +458,8 @@ function takeSlidesBack(
     }
   const from = slides(deck);
   const focused = steps.map((step, i) => ({
+    source: step.source,
+    needs: step.needs.filter((_, at) => step.picked(at)),
     before: slides(step.before),
     after: slides(step.after),
     operations: own[i]!,

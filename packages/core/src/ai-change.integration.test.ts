@@ -260,6 +260,77 @@ describe("taking a change back", () => {
     expect(show(editor)).toBe("s1[mine|body 1]");
   });
 
+  describe("brings back what a later edit removed because nothing used it", () => {
+    const photo = { id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 } as const;
+    const picture = createImage("p", "photo", createFrame(0, 0, 100000, 100000));
+    const withPicture = () => {
+      const editor = open(2);
+      person(
+        editor,
+        { type: "insertAsset", index: 0, asset: photo },
+        { type: "insertAsset", index: 1, asset: { ...photo, id: "other", uri: "asset:other" } },
+        { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: picture },
+      );
+      return editor;
+    };
+    const cleanup: Operation = { type: "deleteAsset", assetId: "photo" };
+
+    it.each([
+      ["a deleted slide with its image", { type: "deleteSlide", slideId: "s1" }],
+      ["a deleted picture", { type: "deleteElement", elementId: "p" }],
+      ["a replaced picture", { type: "setElementProps", elementId: "p", props: { assetId: "other" } }],
+    ] satisfies [string, Operation][])("%s, whoever removed the image", (_, operation) => {
+      const editor = withPicture();
+      const start = editor.deck;
+      const taken = change(editor, [operation]);
+      person(editor, cleanup);
+      expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+      revert(editor, taken);
+      expect(editor.deck).toEqual(start);
+      expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+    });
+
+    it("the slide alone, when another write of the same change removed the image", () => {
+      const editor = withPicture();
+      const start = editor.deck;
+      const taken = change(editor, [{ type: "deleteSlide", slideId: "s1" }], [cleanup]);
+      revert(editor, taken, ["slide:s1"]);
+      expect(editor.deck).toEqual(start);
+      const whole = withPicture();
+      revert(whole, change(whole, [{ type: "deleteSlide", slideId: "s1" }], [cleanup]));
+      expect(whole.deck).toEqual(start);
+    });
+
+    it("a slide with its layout, master and the image of the layout", () => {
+      const editor = open(2);
+      person(editor, ...addStandardMaster(editor.deck, "master"), { type: "insertAsset", index: 0, asset: photo });
+      const layouts = editor.deck.masterLayouts!.map((layout, i) =>
+        i === 1
+          ? {
+              ...layout,
+              background: { kind: "image" as const, assetId: "photo", crop: { left: 0, top: 0, right: 0, bottom: 0 }, alpha: 100000 },
+            }
+          : layout,
+      );
+      person(editor, { type: "setDeckProps", props: { masterLayouts: layouts } });
+      person(editor, ...applyMasterLayout(editor.deck, "s1", layouts[1]!.id));
+      const start = editor.deck;
+      const taken = change(editor, [{ type: "deleteSlide", slideId: "s1" }]);
+      person(editor, ...deleteMasterLayout(editor.deck, layouts[1]!.id), cleanup);
+      expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+      revert(editor, taken);
+      expect(editor.deck).toEqual(start);
+    });
+
+    it("but not for a picture that is gone itself", () => {
+      const editor = withPicture();
+      const taken = change(editor, [{ type: "setElementProps", elementId: "p", props: { assetId: "other" } }]);
+      person(editor, { type: "deleteElement", elementId: "p" }, cleanup);
+      expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+      expect(revertOperations(taken, editor.deck)).toEqual([]);
+    });
+  });
+
   it("does nothing where the person removed what the change wrote", () => {
     const editor = open(2);
     const taken = change(editor, [set("t1", "AI"), set("t2", "AI")]);
@@ -681,11 +752,15 @@ describe("random histories of an agent and a person", () => {
 });
 
 /**
- * Whether a target differs only because of others: a line follows its shapes, sections hold the slides there are, and a
- * slide changes place when another one passes it.
+ * Whether a target differs only because of others: a line follows its shapes, sections hold the slides there are, a
+ * slide changes place when another one passes it, and a layout comes back with the slide that needs it.
  */
 function follows(target: string, before: Deck, after: Deck): boolean {
   if (target.startsWith("section:")) return true;
+  if (target === "deck:masterLayouts" || target === "deck:masters") {
+    const list = (deck: Deck) => (target === "deck:masters" ? deck.masters : deck.masterLayouts) ?? [];
+    return list(before).every((item) => list(after).some((other) => isDeepStrictEqual(other, item)));
+  }
   const [kind, id = ""] = target.split(":", 2);
   if (kind === "slide") {
     const own = (deck: Deck) => {
