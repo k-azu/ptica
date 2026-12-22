@@ -1,6 +1,6 @@
-// LLM に文書の編集を依頼する、tool use のループ。tool はブラウザの Editor に対して実行する。
-// LLM の変更は提案として作られ、ユーザーが反映するまで文書は変わらない。
-// API（Claude・OpenAI）ごとの違いは開発サーバー（src/server/）が吸収し、ここでは共通の形（Turn）だけを扱う。
+// The tool use loop that asks an LLM to edit the document. The tools run against the Editor in the browser.
+// The LLM's changes become proposals, and the document does not change until the user applies one.
+// The development server (src/server/) hides how the APIs (Claude, OpenAI) differ, so this handles one shape, Turn.
 import type { DeckTools } from "@ptica/llm-tools";
 import type { Turn, TurnRequest } from "./server/types.ts";
 

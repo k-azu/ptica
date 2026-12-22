@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// LLM の応答を偽物にして、tool use のループと、提案の確認・反映の流れを確かめる。
-// API ごとの変換（src/server/）は server/*.test.ts で確かめる。
+// Checks the tool use loop and how proposals are reviewed and applied, with scripted replies in place of the LLM.
+// server/*.test.ts checks the conversion for each API (src/server/).
 
 import { locateElement } from "@ptica/extension-office/app-api";
 import {
@@ -22,7 +22,7 @@ import type { Turn, TurnRequest } from "./server/types.ts";
 
 type Reply = Omit<Turn, "history">;
 
-/** 決められた応答を順に返し、受け取ったリクエストを記録する。履歴には受け取った入力と応答の印を積む。 */
+/** Returns the given replies in turn and records the requests. The history gains each input and a mark for the reply. */
 function scripted(...replies: ((request: TurnRequest) => Reply)[]): SendTurn & { requests: TurnRequest[] } {
   const requests: TurnRequest[] = [];
   const send: SendTurn = async (request) => {
@@ -52,7 +52,7 @@ const titleText = () =>
   ((locateElement(pg.canvas.editor.deck, "title")!.element as ShapeElement).text!.paragraphs[0]!.inlines[0] as { text: string }).text;
 
 const toolResults = (request: TurnRequest) => {
-  if (request.input.kind !== "toolResults") throw new Error("tool の結果ではありません");
+  if (request.input.kind !== "toolResults") throw new Error("The input is not a tool result.");
   return request.input.results;
 };
 
@@ -83,7 +83,7 @@ describe("runAssistant", () => {
       "propose_extension",
     ]);
     expect(toolResults(send.requests[1]!)[0]).toMatchObject({ id: "t1", isError: false });
-    // 会話の履歴は、開発サーバーが返したものをそのまま次に渡す。
+    // The history the development server returned goes to the next request as it is.
     expect(send.requests[2]!.history).toEqual(send.requests[1]!.history.concat([send.requests[1]!.input, "assistant"]));
     expect(history).toHaveLength(6);
     expect(titleText()).toBe("古い");
@@ -127,7 +127,7 @@ describe("proposal review", () => {
     const figures = [...document.querySelectorAll(".pg-review-figure")];
     expect(figures.map((figure) => figure.querySelector(".cx-run")?.textContent)).toEqual(["古い", "新しい"]);
     expect(document.querySelectorAll(".pg-review-changed")).toHaveLength(1);
-    // Esc は確認を「あとで確認」で閉じる。文書は変わらず、残っている提案の数を知らせる（T4）。
+    // Escape closes the review as あとで確認 does: the document stays and the notice counts what waits (T4).
     document.querySelector(".pg-review-pane")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(pg.reviewId).toBeUndefined();
     expect(titleText()).toBe("古い");
@@ -144,7 +144,7 @@ describe("proposal review", () => {
     expect(pg.reviewId).toBeUndefined();
     expect(pg.proposals.tools.proposalStatus("p1")).toMatchObject({ status: "accepted", comment: "ありがとう" });
     expect(pg.notice?.text).toBe("「変更」を反映しました。");
-    // 「元に戻す」は Ctrl+Z と同じ一歩を戻す（T1）。
+    // 元に戻す takes back the same step as Ctrl+Z (T1).
     press(document.querySelector(".pg-notice")!, "元に戻す");
     expect(titleText()).toBe("古い");
   });
@@ -152,7 +152,7 @@ describe("proposal review", () => {
   it("opens the next proposal once the user decides on the one they are reviewing", () => {
     new AssistantPanel(pg, scripted());
     propose();
-    // 別の箇所を変える、別の依頼の提案。重ならないので、この確認の後に開く。
+    // Another request's proposal changes something else. It does not overlap, so it opens after this review.
     pg.proposals.tools.execute("propose_edits", {
       baseVersion: 0,
       label: "もう一つ",
@@ -207,7 +207,7 @@ describe("proposal review", () => {
     document.querySelector(".pg-review-pane")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(cards().map((card) => card.hasAttribute("data-new"))).toEqual([false, true]);
     expect(cards()[1]?.textContent).toContain("新着");
-    // ノートを一行変えるだけの提案はカードに全文が出るので、確認は「詳しく確認」から開く（L7）。
+    // A proposal that changes one line of the notes shows in full on its card, so its review opens from 詳しく確認 (L7).
     press(cards()[1]!, "詳しく確認");
     expect(pg.reviewId).toBe("p2");
     expect(cards()[1]?.hasAttribute("data-new")).toBe(false);
@@ -290,6 +290,203 @@ describe("proposal review", () => {
     expect(stale.textContent).toContain("今の文書には反映できません");
     expect([...stale.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["閉じる"]);
     expect(pg.reviewId).toBeUndefined();
+  });
+});
+
+describe("decisions on a review", () => {
+  /** The proposal the agent sends, on the document as it is now. */
+  function send(label: string, edits: unknown[], extra: Record<string, unknown> = {}): string {
+    pg.proposals.tools.execute("read_deck", {});
+    const r = pg.proposals.tools.execute("propose_edits", { baseVersion: pg.canvas.editor.version, label, edits, ...extra });
+    expect(r.isError, r.content).toBe(false);
+    return pg.proposals.tools.pending().at(-1)!.id;
+  }
+  const title = (text: string) => ({ type: "setPlainText", elementId: "title", text });
+  const notes = (text: string) => ({ type: "setSpeakerNotes", slideId: "s1", text });
+  const press = (within: Element, label: string) =>
+    [...within.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label)!.click();
+  const panel = () => document.querySelector<HTMLElement>(".pg-review-panel, .ptica-editor")!;
+  const banners = () => [...document.querySelectorAll(".pg-review-banner")].map((banner) => banner.textContent);
+  const choose = (index: number) => {
+    const radio = document.querySelectorAll<HTMLInputElement>('.pg-review-choice input[type="radio"]')[index]!;
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change"));
+  };
+  /** Every review the panel opens, by the proposal it opens on. */
+  function opened(): (string | undefined)[] {
+    const ids: (string | undefined)[] = [];
+    const open = pg.openReview.bind(pg);
+    vi.spyOn(pg, "openReview").mockImplementation((input, handlers, options) => {
+      ids.push(input.id);
+      open(input, handlers, options);
+    });
+    return ids;
+  }
+  /** Two proposals of different requests on the title, and one more on the notes that waits behind them. */
+  function comparison() {
+    new AssistantPanel(pg, scripted());
+    const a = send("短くする", [title("A")], { request: "短く" });
+    const b = send("強調する", [title("B")], { request: "強調" });
+    const c = send("ノート", [notes("メモ")]);
+    pg.closeReview();
+    press(document.querySelector(".pg-proposal-group-warn")!, "並べて比べる");
+    expect(pg.reviewId).toBe(a);
+    return { a, b, c };
+  }
+
+  it("ends a comparison when the person applies its second proposal, and opens the one that waited", () => {
+    const { b, c } = comparison();
+    choose(1);
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(titleText()).toBe("B");
+    expect(pg.proposals.tools.proposalStatus(b).status).toBe("accepted");
+    expect(pg.reviewId).toBe(c);
+    expect(pg.notice?.text).toBe("「強調する」を反映しました。「短くする」は作り直しが必要になりました。");
+  });
+
+  it("keeps comparing what is left when the person sends one proposal back from its column", async () => {
+    const { a, b, c } = comparison();
+    document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value = "強調のほうがいい";
+    document.querySelector<HTMLButtonElement>('.pg-review-drop[aria-label="「短くする」だけを差し戻す"]')!.click();
+    expect(pg.proposals.tools.proposalStatus(a).status).toBe("rejected");
+    // The proposal that is left is reviewed on its own, with what the person wrote, and nothing says it was revised.
+    expect(pg.reviewId).toBe(b);
+    expect(document.querySelectorAll(".pg-review-drop")).toHaveLength(0);
+    expect(document.querySelector<HTMLTextAreaElement>(".pg-review-comment")!.value).toBe("強調のほうがいい");
+    expect(banners().join("")).not.toContain("改訂");
+    expect(pg.notice?.text).toBe("「短くする」を差し戻しました。");
+    const accept = document.querySelector<HTMLButtonElement>(".pg-review-accept")!;
+    // The review stays open for what is left, so it takes the controls back once the decision has ended.
+    await vi.waitFor(() => expect(accept.disabled).toBe(false));
+    accept.click();
+    expect(titleText()).toBe("B");
+    expect(pg.reviewId).toBe(c);
+  });
+
+  it("sends back a whole comparison at once, says so once and opens only the proposal that waited", () => {
+    const { a, b, c } = comparison();
+    const reviews = opened();
+    press(panel(), "両方差し戻す");
+    expect([a, b].map((id) => pg.proposals.tools.proposalStatus(id).status)).toEqual(["rejected", "rejected"]);
+    expect(reviews).toEqual([c]);
+    expect(pg.notice?.text).toBe("「短くする」、「強調する」を差し戻しました。");
+  });
+
+  it("says once what a chain applied and which other proposals it left needing a rebuild", () => {
+    new AssistantPanel(pg, scripted());
+    const base = send("土台", [notes("一")]);
+    send("続き", [title("続き")], { after: base });
+    send("別の依頼", [title("別")]);
+    pg.closeReview();
+    press(document.querySelector(".pg-proposal-group")!, "確認");
+    expect(document.querySelector(".pg-review-accept")?.textContent).toContain("2件");
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(titleText()).toBe("続き");
+    expect(pg.notice?.text).toBe("「土台」、「続き」を反映しました。「別の依頼」は作り直しが必要になりました。");
+    expect(pg.reviewId).toBeUndefined();
+  });
+
+  it("undoes an accept from its notice while the next review is open, and redraws that review on the result", () => {
+    new AssistantPanel(pg, scripted());
+    send("タイトル", [title("新しい")]);
+    const next = send("ノート", [notes("メモ")]);
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(pg.reviewId).toBe(next);
+    expect(titleText()).toBe("新しい");
+    press(document.querySelector(".pg-notice")!, "元に戻す");
+    expect(titleText()).toBe("古い");
+    // The review stays on the next proposal, rebased on the document the undo left.
+    expect(pg.reviewId).toBe(next);
+    expect(banners().join("")).not.toContain("反映できません");
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(pg.proposals.tools.proposalStatus(next).status).toBe("accepted");
+    expect(titleText()).toBe("古い");
+  });
+
+  it("says in the next review that it no longer applies when the undo took away what it built on", () => {
+    new AssistantPanel(pg, scripted());
+    send("スライドを足す", [{ type: "addSlide", id: "s2" }]);
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    const next = send("足したスライドのノート", [{ type: "setSpeakerNotes", slideId: "s2", text: "メモ" }]);
+    expect(pg.reviewId).toBe(next);
+    press(document.querySelector(".pg-notice")!, "元に戻す");
+    expect(pg.canvas.editor.deck.slides).toHaveLength(1);
+    expect(pg.reviewId).toBe(next);
+    expect(banners().join("")).toContain("今の文書には反映できません");
+    expect(document.querySelector<HTMLButtonElement>(".pg-review-accept")!.disabled).toBe(true);
+  });
+
+  it("counts again what waits when a waiting proposal is withdrawn, without a notice over the review", () => {
+    new AssistantPanel(pg, scripted());
+    send("タイトル", [title("新しい")]);
+    const waiting = send("ノート", [notes("メモ")]);
+    send("もう一つ", [{ type: "addSlide", id: "s2" }]);
+    expect(banners().join("")).toContain("ほかに 2 件");
+    pg.proposals.tools.execute("withdraw_proposal", { proposalId: waiting, reason: "依頼が変わったため" });
+    expect(banners().join("")).toContain("ほかに 1 件");
+    expect(pg.notice).toBeUndefined();
+  });
+
+  it("takes the count of waiting proposals away when a review opens over it, and opens what waits when pressed", () => {
+    new AssistantPanel(pg, scripted());
+    const first = send("タイトル", [title("新しい")]);
+    const second = send("ノート", [notes("メモ")]);
+    document.querySelector(".pg-review-pane")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pg.notice?.text).toBe("確認待ちの提案が 2 件あります。");
+    // The person's own edit leaves the first one behind before they press 確認する.
+    pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
+    expect(pg.proposals.tools.proposalStatus(first).status).toBe("needs-rebuild");
+    press(document.querySelector(".pg-notice")!, "確認する");
+    expect(pg.reviewId).toBe(second);
+    document.querySelector(".pg-review-pane")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pg.notice?.text).toBe("確認待ちの提案が 1 件あります。");
+    const third = send("スライド", [{ type: "addSlide", id: "s2" }]);
+    expect(pg.reviewId).toBe(third);
+    expect(pg.notice).toBeUndefined();
+  });
+
+  it("tells in the editor's words when a card cannot apply or send back a proposal", () => {
+    let list!: Parameters<Playground["showProposals"]>[1];
+    const show = pg.showProposals.bind(pg);
+    vi.spyOn(pg, "showProposals").mockImplementation((input, handlers, options) => {
+      list = handlers;
+      show(input, handlers, options);
+    });
+    new AssistantPanel(pg, scripted());
+    const id = send("タイトル", [title("新しい")]);
+    pg.closeReview();
+    pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
+    list.accept(id);
+    expect(pg.notice).toEqual({ kind: "error", text: "反映できませんでした。もう一度お試しください。" });
+    vi.spyOn(pg.proposals, "reject").mockImplementation(() => {
+      throw new Error("The user is applying proposal p1.");
+    });
+    list.reject([id]);
+    expect(pg.notice).toEqual({ kind: "error", text: "差し戻せませんでした。もう一度お試しください。" });
+  });
+
+  it("refuses an accept of a version the person did not see, in the editor's words", async () => {
+    let review!: Parameters<Playground["openReview"]>[1];
+    const open = pg.openReview.bind(pg);
+    vi.spyOn(pg, "openReview").mockImplementation((input, handlers, options) => {
+      review = handlers;
+      open(input, handlers, options);
+    });
+    new AssistantPanel(pg, scripted());
+    const first = send("タイトル", [title("新しい")]);
+    const version = pg.canvas.editor.version;
+    send("タイトル", [title("もっと新しい")], { proposalId: first });
+    // A revision that arrived before the press replaced what the person saw (D10, B2).
+    expect(await review.accept({ id: first, version })).toEqual({ ok: false, revised: true });
+    const latest = pg.reviewId!;
+    pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "メモ" } }] });
+    const stale = await review.accept({ id: latest, version });
+    expect(stale.ok).toBe(false);
+    expect(stale.message).toMatch(/^反映しませんでした。/);
+    pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
+    // A proposal the store refuses says so in the review's own words, never in the store's.
+    expect(await review.accept({ id: latest, version: pg.canvas.editor.version })).toEqual({ ok: false });
+    expect(pg.proposals.tools.proposalStatus(latest).status).toBe("needs-rebuild");
   });
 });
 

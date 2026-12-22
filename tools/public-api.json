@@ -380,6 +380,7 @@
     "createEditorSdk",
     "decisionNotice",
     "detailsBlock",
+    "failureNotice",
     "propertyIcon",
     "scaleSlide",
     "waitingNotice"

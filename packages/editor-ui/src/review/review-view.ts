@@ -226,7 +226,9 @@ export class ReviewView {
     const state = this.#state;
     if (!state) return;
     const previous = state.input;
-    const revision = previous.id !== input.id;
+    // A revision names the proposal it replaces. Another proposal of the same group, which is what is left of a
+    // comparison after one of it went back from its column (K2-8), keeps what the person did and is not revised.
+    const revision = previous.id !== input.id && input.revisions.some((entry) => entry.id === previous.id);
     if (input.blocked || !input.choices.length) {
       // The review keeps showing what the person saw, the proposals it names included, and says why it stopped.
       state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
@@ -235,8 +237,11 @@ export class ReviewView {
       return;
     }
     const scroll = this.#list.scrollTop;
+    // The choice follows the proposal and variant the person chose, which a smaller group shows at another place.
+    const chosen = previous.choices[state.choice];
+    const kept = input.choices.findIndex((choice) => choice.proposalId === chosen?.proposalId && choice.variant === chosen.variant);
     state.input = input;
-    state.choice = Math.min(state.choice, input.choices.length - 1);
+    state.choice = kept >= 0 ? kept : Math.min(state.choice, input.choices.length - 1);
     if (revision) state.revised = this.#revisedUnits(previous, input, state.choice);
     // B2 stays until the next accept, and a proposal that applies again no longer says it cannot (D10, B3).
     if (revision && state.notice?.kind !== "stale") state.notice = { kind: "revised" };

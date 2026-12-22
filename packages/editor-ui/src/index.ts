@@ -38,7 +38,7 @@ export type {
   ProposalScope,
 } from "./review/list-input.ts";
 // The words the editor uses about a decision, so that a host shows the same notice in its own flow.
-export { type DecisionNoticeOptions, decisionNotice, waitingNotice } from "./review/proposal-notices.ts";
+export { type DecisionNoticeOptions, decisionNotice, failureNotice, waitingNotice } from "./review/proposal-notices.ts";
 // The one-slide view of the review, which a host can also place in a review screen of its own.
 export {
   ADDED_CLASS,

@@ -54,6 +54,15 @@ export function decisionNotice(
   return { text: `AI が${withdrawn.names}を取り下げました${said ? `（${said}）` : ""}。`, duration: 5000 };
 }
 
+/**
+ * That a decision the person made from the list did not go through (T6). What went wrong is written for developers,
+ * so the person reads what failed in the editor's words.
+ */
+export function failureNotice(decision: "accept" | "reject"): EditorNotice {
+  const text = decision === "accept" ? "反映できませんでした。もう一度お試しください。" : "差し戻せませんでした。もう一度お試しください。";
+  return { kind: "error", text };
+}
+
 /** That proposals still wait after the person closed a review without deciding (T4). */
 export function waitingNotice(count: number, open: () => void): EditorNotice {
   return { text: `確認待ちの提案が ${count} 件あります。`, actions: [{ label: "確認する", run: open }] };
