@@ -82,7 +82,16 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       cause: error,
     });
   }
-  if (sameJson(start, current)) return { ok: true, operations: [...proposal] };
+  return rebaseFrom(start, proposal, current);
+}
+
+/**
+ * Rebases operations written for `start` onto `current`, whatever made the difference between them. Only the two
+ * documents count, as in rebase: a proposal that builds on another proposal's preview rebases this way onto the
+ * document that accepting the other one, in whole or in part, left.
+ */
+export function rebaseFrom(start: Deck, proposal: readonly Operation[], current: Deck): RebaseResult {
+  if (!proposal.length || sameJson(start, current)) return { ok: true, operations: [...proposal] };
   // The proposal is wrong by itself, whatever changed since, so this comes before any conflict.
   const steps: Deck[] = [start];
   for (const [i, op] of proposal.entries()) {
