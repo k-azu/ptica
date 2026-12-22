@@ -97,7 +97,13 @@ it("creates the requested document from its template, and only at a new path ins
   expect(trial.current()).toEqual(templateDeck("standard"));
   expect(await trial.call("create_document", { path: createdPath })).toMatchObject({ ok: false, error: { code: "document-exists" } });
   const image = (path: string) =>
-    trial.call("insert_image", { document: `file:///workspace/${createdPath}`, baseVersion: 0, slideId: "slide-1", path });
+    trial.call("insert_image", {
+      document: `file:///workspace/${createdPath}`,
+      baseVersion: 0,
+      slideId: "slide-1",
+      path,
+      title: "Team image",
+    });
   expect(await image("images/missing.png")).toMatchObject({ ok: false, error: { code: "invalid-image" } });
   expect(await image("../team.png")).toMatchObject({ ok: false, error: { code: "invalid-image" } });
 });

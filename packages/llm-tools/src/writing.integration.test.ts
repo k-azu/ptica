@@ -66,6 +66,8 @@ it("applies nothing when the person changed the same content, and names what cha
     conflicts: [{ target: "element:t2", operation: { elementId: "t2" } }],
   });
   expect(refused.error).toContain("keep what the user changed, and retry with baseVersion 1");
+  // The agent's own later write is as good a reason, so the error does not blame the user.
+  expect(refused.error).toContain("by the user or by an earlier edit of yours");
   expect(texts(editor.deck)).toEqual(["text 1", "person", "text 3"]);
   expect(tools.changes.list()).toEqual([]);
 });
@@ -217,6 +219,22 @@ describe("changes", () => {
     expect(editor.deck.assets).toEqual([]);
     tools.changes.revert(changeId);
     expect(editor.deck).toEqual(deck);
+  });
+
+  it("needs a title for the list, and leaves out a request or a summary that says nothing", () => {
+    const { tools } = setup();
+    for (const title of ["", " "])
+      expect(toolError(edit(tools, 0, [write("t1", "agent")], { title })), JSON.stringify(title)).toMatchObject({
+        code: "invalid-input",
+        diagnostics: expect.arrayContaining([expect.objectContaining({ path: ["title"] })]),
+      });
+    const { changeId, version } = toolValue(edit(tools, 0, [write("t1", "agent")], { request: "", summary: " " }));
+    const listed = () => toolValue(tools.execute("read_deck", {})).changes;
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1"] } }]);
+    // An empty text of a further write does not remove what an earlier one said.
+    const next = toolValue(edit(tools, version, [write("t1", "again")], { changeId, request: "Shorter" }));
+    toolValue(edit(tools, next.version, [write("t1", "more")], { changeId, request: "" }));
+    expect(listed()).toMatchObject([{ request: "Shorter" }]);
   });
 
   it("lists a write that a host commits after another edit came first", async () => {

@@ -164,7 +164,10 @@ export class ChangeLog {
    */
   expectWrite(proposal: Proposal, about: ChangeAbout, id = this.#nextId()): ExpectedWrite {
     const step = { before: this.#editor.deck, after: proposal.preview!, operations: proposal.operations! };
-    const write = { id, about, step };
+    const { title, request, summary } = about;
+    // An agent can send an empty text where it has nothing to say.
+    const said = { title, ...(request?.trim() ? { request } : {}), ...(summary?.trim() ? { summary } : {}) };
+    const write = { id, about: said, step };
     this.#expect({ version: proposal.version + 1, deck: step.after, by: write });
     return write;
   }

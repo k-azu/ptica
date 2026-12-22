@@ -123,7 +123,9 @@ it("誤りはllm-toolsの構造を保ち、ホストの誤りにもcodeを付け
   expect(await failure(call("get_edit_schema", { type: "addChart" }))).toMatchObject({
     alternatives: [expect.objectContaining({ type: "addContent" })],
   });
-  expect(await failure(call("insert_image", { baseVersion: read.version + 1, slideId: "s1", path: "images/photo.png" }))).toMatchObject({
+  expect(
+    await failure(call("insert_image", { baseVersion: read.version + 1, slideId: "s1", path: "images/photo.png", title: "Photo" })),
+  ).toMatchObject({
     code: "base-unavailable",
   });
 });
@@ -214,7 +216,9 @@ it("lets go of the images that a call read, whether it applied them or not", asy
     slideId: "s1",
     content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50 },
   };
-  expect(await failure(call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", changeId: "c404" }))).toMatchObject({
+  expect(
+    await failure(call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", title: "Photo", changeId: "c404" })),
+  ).toMatchObject({
     code: "change-unknown",
   });
   const edits = [image, { type: "deleteElement", elementId: "missing" }];
@@ -256,7 +260,9 @@ it("speaks of the image in an error of insert_image, which takes no edits", asyn
     title: "見出し",
     edits: [{ type: "addTextBox", slideId: "s1", id: "taken", rect: { x: 10, y: 10, width: 200, height: 40 }, text: "見出し" }],
   });
-  const body = await failure(call("insert_image", { baseVersion: 1, slideId: "s1", path: "images/photo.png", id: "taken" }));
+  const body = await failure(
+    call("insert_image", { baseVersion: 1, slideId: "s1", path: "images/photo.png", title: "Photo", id: "taken" }),
+  );
   expect(body.index).toBeUndefined();
   expect(body.error).toMatch(/^Cannot apply the image: /u);
 });
@@ -273,7 +279,7 @@ it("fits an image into the frame that insert_image receives, as its definition d
   const frame = { x: 0, y: 0, width: 300, height: 300 };
   const placed = async (args: Record<string, unknown>) => {
     const { session, call } = setup();
-    await call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", id: "pic", frame, ...args });
+    await call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", title: "Photo", id: "pic", frame, ...args });
     const image = session.editor.deck.slides[0]!.elements.find((el) => el.id === "pic");
     if (image?.type !== "image") throw new Error("Expected the placed image.");
     return { image, session, call };
@@ -324,13 +330,25 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
     ["render_slide", { document: DOCUMENT, version: -1 }],
     ["inspect_slide", { document: DOCUMENT, slideId: "s1" }],
     ["inspect_slide", { document: DOCUMENT, slideId: "s1", width: 640 }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", title: "Photo" }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: " ", title: "Photo" }],
     ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png" }],
-    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: " " }],
-    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", mode: "stretch" }],
-    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", frame: { x: 0, y: 0, width: 10 } }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", title: " " }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", title: "Photo", mode: "stretch" }],
     [
       "insert_image",
-      { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", crop: { x: -1, y: 0, width: 1, height: 1 } },
+      { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", title: "Photo", frame: { x: 0, y: 0, width: 10 } },
+    ],
+    [
+      "insert_image",
+      {
+        document: DOCUMENT,
+        baseVersion: 0,
+        slideId: "s1",
+        path: "images/photo.png",
+        title: "Photo",
+        crop: { x: -1, y: 0, width: 1, height: 1 },
+      },
     ],
   ];
   for (const [name, args] of cases) {

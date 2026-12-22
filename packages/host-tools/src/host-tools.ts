@@ -103,7 +103,7 @@ const HOST_TOOLS: HostTool[] = [
     description:
       "Insert a workspace PNG, JPEG, GIF, or SVG, as edit_deck does with edits. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image.",
     input: InsertImageInput,
-    message: "Supply baseVersion, slideId, path, and valid image insertion options.",
+    message: "Supply baseVersion, slideId, path, title, and valid image insertion options.",
     run: (workspace, input) => inDocument(workspace, input.document, (host) => insertImage(host, input)),
   }),
   hostTool("list_documents", {
@@ -293,7 +293,7 @@ async function editDeck(host: HostDocument, input: Record<string, unknown>): Pro
 
 /** insert_image, as an edit of edit_deck. The agent sent no edits, so an error speaks of the image rather than of an edit. */
 async function insertImage(host: HostDocument, input: InsertImage): Promise<unknown> {
-  const { document: _, slideId, path, id, mode = "contain", crop, frame, title = "Insert image", ...write } = input;
+  const { document: _, slideId, path, id, mode = "contain", crop, frame, ...write } = input;
   const { deck } = host.session.editor;
   if (!deck.slides.some((slide) => slide.id === slideId)) throw toolError("not-found", "Target slide not found.", { slideId });
   const elementId = id ?? `picture-${uniqueId()}`;
@@ -318,7 +318,7 @@ async function insertImage(host: HostDocument, input: InsertImage): Promise<unkn
           }
         : { type: "addImage", slideId, id: elementId, assetId: raster.id, rect, mode };
     try {
-      const result = await callDeckTool(host, "edit_deck", { ...write, title, edits: [edit] }, [image]);
+      const result = await callDeckTool(host, "edit_deck", { ...write, edits: [edit] }, [image]);
       return { ...(result as object), assetId: raster.id, elementId };
     } catch (error) {
       if (!(error instanceof ToolError) || error.body.index === undefined) throw error;

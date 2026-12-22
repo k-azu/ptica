@@ -6,7 +6,7 @@ import { checkInput } from "./tool-input.ts";
 const insertImageInput = (value: unknown) => checkInput(InsertImageInput, value, "Invalid image.");
 
 it("places an image in points or keeping its aspect ratio, and rejects invalid MCP arguments", () => {
-  const input = { document: "file:///workspace/deck.ptica", baseVersion: 0, slideId: "s", path: "image.png" };
+  const input = { document: "file:///workspace/deck.ptica", baseVersion: 0, slideId: "s", path: "image.png", title: "Photo" };
   expect(insertImageInput(input)).toEqual(input);
   const cropped = { ...input, crop: { x: 10, y: 20, width: 300, height: 100 } };
   expect(insertImageInput(cropped)).toEqual(cropped);
@@ -16,6 +16,8 @@ it("places an image in points or keeping its aspect ratio, and rejects invalid M
     { id: "bad id" },
     { mode: "stretch" },
     { title: 1 },
+    { title: "" },
+    { title: undefined },
     { unknown: true },
     { frame: { x: 0, y: 0, width: 0, height: 10 } },
     { frame: { x: 0, y: 0, width: 10, height: NaN } },

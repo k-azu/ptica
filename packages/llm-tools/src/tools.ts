@@ -1166,7 +1166,7 @@ function refusedWrite(proposal: Proposal): DeckToolError | undefined {
   if (conflicts.length)
     return fail(
       "edit-conflict",
-      `Nothing was applied: the content below changed after version ${input.baseVersion}. Read it again, keep what the user changed, and retry with baseVersion ${version}.`,
+      `Nothing was applied: the content below changed after version ${input.baseVersion}, by the user or by an earlier edit of yours. Read it again, keep what the user changed, and retry with baseVersion ${version}.`,
       {
         conflicts: conflicts.map(({ index, code, message, target }) => ({ code, message, target, operation: input.operations[index] })),
         version,

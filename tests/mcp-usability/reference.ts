@@ -43,7 +43,7 @@ export async function reference(
       }
       // A frame of another shape: the host fits the image inside it in proportion.
       const frame = variant === "fitted-frame" ? { frame: { x: 0, y: 0, width: 960, height: 540 } } : {};
-      const placed = await call("insert_image", { ...target, slideId, path: imagePath, id: "team", ...frame });
+      const placed = await call("insert_image", { ...target, slideId, path: imagePath, id: "team", title: "Team image", ...frame });
       const edit = {
         // An ellipse hides the corners of the image without cropping it.
         clipped: { type: "setElementProps", elementId: "team", props: { geometry: "ellipse" } },

@@ -599,7 +599,7 @@ export const ADVERTISED_EDITS: readonly string[] = [
 // against its own schema when it runs, which explains a wrong edit better than a check of the whole list.
 /** What an agent says about a write, and the change that the write belongs to. */
 const aboutChange = {
-  title: Type.String({ description: "What the change does, in a few words, for the user" }),
+  title: Type.String({ minLength: 1, pattern: "\\S", description: "What the change does, in a few words, for the user" }),
   request: Type.Optional(Type.String({ description: "The user's request in their own words" })),
   summary: Type.Optional(Type.String({ description: "What you did and why, for the user" })),
   changeId: Type.Optional({
@@ -627,7 +627,11 @@ export const RevertChangeInput = Type.Object(
   {
     changeId: Id,
     slideIds: Type.Optional(
-      Type.Array(Type.String(), { minItems: 1, uniqueItems: true, description: "Take back only what the change did to these slides." }),
+      Type.Array(Type.String(), {
+        minItems: 1,
+        uniqueItems: true,
+        description: "Take back only what the change did to these slides, and to the slides that it changed together with them.",
+      }),
     ),
   },
   { additionalProperties: false },
@@ -733,14 +737,14 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Table cellStyle contains formatting shared by all cells. " +
         "Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "changes lists what agents changed recently, newest first: applied is still in the deck, and takenBack is what the user took back or removed. Do not redo what was taken back unless the user asks.",
+        "changes lists what agents changed recently, newest first: applied is still in the deck, and takenBack was taken back or removed since, even if a later edit wrote the same content again. Do not redo what was taken back unless the user asks.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
       name: "edit_deck",
       description:
         "Edit the deck. The edits apply at once, all or none, and the user can undo them or take the change back later. " +
-        "What the user changed meanwhile stays. If they changed the same content after baseVersion, nothing is applied and conflicts names it: read it again, keep what they changed, and retry. " +
+        "What the user changed meanwhile stays. If the same content changed after baseVersion, by the user or by an earlier edit of yours, nothing is applied and conflicts names it: read it again, keep what the user changed, and retry. " +
         "Use setPlainText to replace an entire text body or replaceAllText for targeted words and numbers, optionally scoped by slideId, elementId, or cellId. Use moveBy, align, and distribute for positioning. " +
         "Use insertTableRow or insertTableColumn to add cells and their values together. insertTableColumn preserves the table width by default (preserveWidth:true). Use addTable, mergeTableCells, and changeTableAxis to create tables, merge cells, and remove rows or columns. " +
         "To rename only the duplicate, pass the original title element ID and new text in duplicateSlide.title. " +
@@ -761,7 +765,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     {
       name: "revert_change",
       description:
-        "Take back a change that you made, when the user asks for it: all of it, or only slideIds. Other edits stay, except those of the same content, which editedSince names. The user can undo it.",
+        "Take back a change that you made, when the user asks for it: all of it, or only slideIds. Slides that were changed together, such as those that share a new layout, are taken back together. Other edits stay, except those of the same content, which editedSince names. The user can undo it.",
       input_schema: jsonSchemaOf(RevertChangeInput),
     },
     {

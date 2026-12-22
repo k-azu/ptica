@@ -8,7 +8,7 @@ const imageFields = {
   slideId: Type.String({ minLength: 1 }),
   path: Type.String({ minLength: 1, pattern: "\\S" }),
   id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" })),
-  title: Type.Optional(Type.String({ description: "As in edit_deck. The default is Insert image." })),
+  title: Type.String({ minLength: 1, pattern: "\\S", description: "What the change does, in a few words, for the user" }),
   request: Type.Optional(Type.String()),
   summary: Type.Optional(Type.String()),
   changeId: Type.Optional(Type.String({ description: "The change that this adds to, as in edit_deck" })),

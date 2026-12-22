@@ -12,9 +12,10 @@ export const DECK_TOOL_ERRORS = {
   "not-found": "A slide, element, cell, image or design does not exist. Use IDs from read_deck.",
   "unknown-tool": "The host has no tool by this name. Call one of the listed tools.",
   "unknown-edit": "No edit, extension or command has this name. Call get_edit_schema with no arguments to list the edits.",
-  "base-unavailable": "The version is no longer kept. Read the deck again and use its version.",
+  "base-unavailable":
+    "The version is no longer kept, or is from before the document was opened again. Read the deck again and use its version.",
   "edit-conflict":
-    "The same content changed after the version you read, so nothing was applied. Read it again, keep what the user changed, and retry.",
+    "The same content changed after the version you read, by the user or by an earlier edit of yours, so nothing was applied. Read it again, keep what the user changed, and retry.",
   "invalid-document": "The edits would make an invalid document. Correct them as the diagnostics show.",
   "asset-not-imported":
     "Edits cannot register an image directly. Place a registered image by assetId, or import one by path where the host supports it.",

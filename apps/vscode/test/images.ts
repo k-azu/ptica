@@ -43,6 +43,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     baseVersion: initial.version,
     slideId: "slide-1",
     path: "mcp-source.png",
+    title: "Picture",
     id: "mcp-picture",
     frame: { x: 50, y: 50, width: 200, height: 100 },
     mode: "cover",
