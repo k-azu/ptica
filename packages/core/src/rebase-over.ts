@@ -8,6 +8,7 @@ import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
 import { mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
+import { selectOperations } from "./proposal-units.ts";
 import { rebaseFrom } from "./rebase.ts";
 import { mergeSections } from "./sections.ts";
 import { semanticChecks } from "./semantics.ts";
@@ -33,16 +34,30 @@ interface RebasedOver {
  * as deleting an image that other content uses by now. What already has the wanted state is left as it is, so that
  * putting the same edit over its own result changes nothing.
  *
+ * `picked` selects some of the operations by index. They keep the places among siblings that all of them together give.
+ * `unplaced` names slides and elements whose place another edit settles: this one neither moves them nor places others
+ * by them.
+ *
  * Throws an OperationError when the operations do not apply to `start`.
  */
-export function rebaseOver(start: Deck, operations: readonly Operation[], current: Deck): RebasedOver {
-  if (start === current) {
+export function rebaseOver(
+  start: Deck,
+  operations: readonly Operation[],
+  current: Deck,
+  picked: (index: number) => boolean = () => true,
+  unplaced: ReadonlySet<string> = new Set(),
+): RebasedOver {
+  const all = operations.every((_, i) => picked(i));
+  if (all && start === current) {
     const deck = operations.reduce((next, op) => applyOperation(next, op).deck, current);
     return { operations: [...operations], deck, dropped: [], conflict: false };
   }
-  const rebased = rebaseFrom(start, operations, current);
-  const taken = rebased.ok && complete(current, rebased.operations);
-  if (taken) return { ...taken, dropped: [], conflict: false };
+  const selected = all ? { ok: true as const, operations } : selectOperations(start, operations, picked);
+  if (selected.ok) {
+    const rebased = rebaseFrom(start, selected.operations, current);
+    const taken = rebased.ok && complete(current, rebased.operations);
+    if (taken) return { ...taken, dropped: [], conflict: false };
+  }
   const placed: Step[] = [];
   const dropped: number[] = [];
   let intended = start;
@@ -50,9 +65,9 @@ export function rebaseOver(start: Deck, operations: readonly Operation[], curren
   for (const [index, op] of operations.entries()) {
     const next = applyOperation(intended, op).deck;
     // A redundant operation must not write over what the other side made of its target.
-    if (!sameJson(intended, next))
+    if (picked(index) && !sameJson(intended, next))
       try {
-        const adapted = adapt(op, intended, next, latest);
+        const adapted = adapt(op, intended, next, latest, unplaced);
         const result = adapted.reduce((deck, each) => applyOperation(deck, each).deck, latest);
         // What already has the wanted state takes no operation, which the rules of the editor would follow.
         if (sameJson(result, latest)) placed.push({ index, operations: [] });
@@ -66,12 +81,14 @@ export function rebaseOver(start: Deck, operations: readonly Operation[], curren
       }
     intended = next;
   }
-  const sections = operations.some((op) => op.type === "setDeckProps" && "sections" in op.props);
+  const sections = operations.some((op, i) => picked(i) && op.type === "setDeckProps" && "sections" in op.props);
   const kept = allowed(current, placed, (deck) =>
     sections ? mergeSections([{ before: start, after: intended }], current, deck) : undefined,
   );
   for (const { index } of placed) if (!kept.steps.some((step) => step.index === index)) dropped.push(index);
-  return { ...kept.taken, dropped: dropped.sort((a, b) => a - b), conflict: true };
+  // The picked operations can fail to stand apart from the others on a document that nobody else changed.
+  const conflict = selected.ok || !rebaseFrom(start, operations, current).ok;
+  return { ...kept.taken, dropped: dropped.sort((a, b) => a - b), conflict };
 }
 
 type Step = { index: number; operations: Operation[] };
@@ -140,17 +157,17 @@ function errors(deck: Deck): number {
 }
 
 /** The operation as the latest document takes it: none when there is nothing left to do, and an error when it cannot. */
-function adapt(op: Operation, intended: Deck, next: Deck, latest: Deck): Operation[] {
+function adapt(op: Operation, intended: Deck, next: Deck, latest: Deck, unplaced: ReadonlySet<string>): Operation[] {
   switch (op.type) {
     case "insertSlide":
       if (latest.slides.some((slide) => slide.id === op.slide.id)) return [];
-      return placeNear(op, next, latest);
+      return placeNear(op, next, latest, unplaced);
     case "insertElement":
-      return locateElement(latest, op.element.id) ? [] : placeNear(op, next, latest);
+      return locateElement(latest, op.element.id) ? [] : placeNear(op, next, latest, unplaced);
     case "moveSlide":
-      return placeNear(op, next, latest);
+      return unplaced.has(op.slideId) ? [] : placeNear(op, next, latest, unplaced);
     case "moveElement":
-      return placeNear(op, next, latest);
+      return unplaced.has(op.elementId) ? [] : placeNear(op, next, latest, unplaced);
     case "insertAsset":
       return latest.assets.some((asset) => asset.id === op.asset.id) ? [] : [op];
     case "deleteSlide":
@@ -196,7 +213,12 @@ function adaptText(
  * Keeps the place among the siblings that both documents have, as late as they allow, so that what the other side put in
  * the same gap comes first. What is already between them stays where it is.
  */
-function placeNear(op: OperationOf<"insertSlide" | "moveSlide" | "insertElement" | "moveElement">, next: Deck, latest: Deck): Operation[] {
+function placeNear(
+  op: OperationOf<"insertSlide" | "moveSlide" | "insertElement" | "moveElement">,
+  next: Deck,
+  latest: Deck,
+  unplaced: ReadonlySet<string>,
+): Operation[] {
   const siblings = (deck: Deck): string[] => {
     if (op.type === "insertSlide" || op.type === "moveSlide") return deck.slides.map((slide) => slide.id);
     if (op.parentId !== null) {
@@ -216,7 +238,7 @@ function placeNear(op: OperationOf<"insertSlide" | "moveSlide" | "insertElement"
   const now = siblings(latest);
   const at = now.indexOf(id);
   const others = now.filter((sibling) => sibling !== id);
-  const wanted = siblings(next).filter((sibling) => sibling === id || others.includes(sibling));
+  const wanted = siblings(next).filter((sibling) => sibling === id || (!unplaced.has(sibling) && others.includes(sibling)));
   const place = wanted.indexOf(id);
   const [before, after] = [wanted.slice(0, place), wanted.slice(place + 1)].map((list) => list.map((sibling) => others.indexOf(sibling)));
   const first = Math.max(-1, ...before!) + 1;

@@ -1,0 +1,604 @@
+// Taking one change of an agent back from a document that was edited since. The named cases say what a person sees; the
+// randomized histories check what holds whatever the agent and the person did.
+import { isDeepStrictEqual } from "node:util";
+import {
+  type AiChange,
+  type AiChangeStep,
+  addConnector,
+  addSection,
+  addSlide,
+  addStandardMaster,
+  applyMasterLayout,
+  changedTargets,
+  changeParts,
+  changeTableAxis,
+  createEmptyDeck,
+  createFrame,
+  createGroup,
+  createImage,
+  createMasterLayout,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextRun,
+  type Deck,
+  deleteMasterLayout,
+  deleteSection,
+  Editor,
+  getTextBody,
+  insertText,
+  locateElement,
+  moveBy,
+  moveSection,
+  type Operation,
+  OperationError,
+  renameSection,
+  replaceTextRange,
+  revertOperations,
+  type SlideElement,
+  setPageNumbering,
+  setPlainText,
+  textLength,
+  validateDeck,
+} from "@ptica/core/engine";
+import { describe, expect, it } from "vitest";
+
+const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
+const box = (id: string, value: string, y = 0) => createShape(id, "rect", createFrame(0, y, 900000, 300000), { text: text(value) });
+const set = (elementId: string, value: string): Operation => ({ type: "setElementProps", elementId, props: { text: text(value) } });
+const moveTo = (elementId: string, x: number): Operation => ({
+  type: "setElementProps",
+  elementId,
+  props: { frame: createFrame(x, 0, 900000, 300000) },
+});
+
+/** Slides s1, s2 and so on, each with a title t and a body b. */
+function open(slides = 3): Editor {
+  const deck = createEmptyDeck();
+  for (let i = 1; i <= slides; i++) deck.slides.push(createSlide(`s${i}`, [box(`t${i}`, `title ${i}`), box(`b${i}`, `body ${i}`, 400000)]));
+  return new Editor(deck);
+}
+
+/** A write of the agent, as a host commits it and records it. */
+function write(editor: Editor, operations: Operation[]): AiChangeStep | undefined {
+  const before = editor.deck;
+  const proposal = editor.propose({ baseVersion: editor.version, operations, origin: "llm" });
+  if (!proposal.operations || !editor.accept(proposal).ok) return undefined;
+  return { before, after: editor.deck, operations: proposal.operations };
+}
+function change(editor: Editor, ...writes: Operation[][]): AiChange {
+  return { id: "c1", title: "Change", steps: writes.map((operations) => write(editor, operations)!) };
+}
+function person(editor: Editor, ...operations: Operation[]): void {
+  expect(editor.transact({ operations })).toMatchObject({ ok: true });
+}
+function revert(editor: Editor, taken: AiChange, keys?: string[]): void {
+  person(editor, ...revertOperations(taken, editor.deck, keys));
+}
+const plain = (deck: Deck, id: string, cellId?: string) =>
+  getTextBody(deck, id, cellId)
+    .paragraphs.map((p) => p.inlines.map((inline) => (inline.type === "text" ? inline.text : "\n")).join(""))
+    .join("\n");
+/** The slides with the text of their elements, and how far each moved to the right. */
+const show = (editor: Editor) =>
+  editor.deck.slides
+    .map(({ id, elements }) => {
+      const parts = elements.map(
+        (el) => `${el.type === "shape" && el.text ? plain(editor.deck, el.id) : el.id}${el.frame.x ? `@${el.frame.x}` : ""}`,
+      );
+      return `${id}[${parts.join("|")}]`;
+    })
+    .join(" ");
+/** The state of each part: in the document, in the document with later edits, or taken back. */
+const states = (editor: Editor, taken: AiChange) =>
+  Object.fromEntries(
+    changeParts(taken, editor.deck).map((part) => [part.key, part.applied ? (part.editedSince ? "edited" : "applied") : "taken back"]),
+  );
+
+describe("taking a change back", () => {
+  it("keeps what the person edited elsewhere on the slide", () => {
+    const editor = open(1);
+    const taken = change(editor, [set("t1", "AI")]);
+    person(editor, set("b1", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|mine]");
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+  });
+
+  it("returns text that the person also edited to what it was before the change, and says so before", () => {
+    const editor = open(1);
+    const taken = change(editor, [set("t1", "AI")]);
+    person(editor, set("t1", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "edited" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|body 1]");
+  });
+
+  it("never mixes two texts when the change was typed into a text that the person edited later", () => {
+    const editor = open(1);
+    const taken = change(editor, insertText(editor.deck, { elementId: "t1" }, 0, "The agent wrote a long "));
+    person(editor, ...replaceTextRange(editor.deck, { elementId: "t1" }, 0, 23, "My "));
+    expect(plain(editor.deck, "t1")).toBe("My title 1");
+    revert(editor, taken);
+    expect(plain(editor.deck, "t1")).toBe("title 1");
+  });
+
+  it("keeps a later move of the shape whose text the change wrote", () => {
+    const editor = open(1);
+    const taken = change(editor, [set("t1", "AI")]);
+    person(editor, moveTo("t1", 5));
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1@5|body 1]");
+  });
+
+  it("follows a shape that the person moved to another slide", () => {
+    const editor = open(2);
+    const taken = change(editor, [set("t1", "AI")]);
+    person(editor, { type: "moveElement", elementId: "t1", slideId: "s2", parentId: null, index: 0 });
+    expect(states(editor, taken)["slide:s1"]).not.toBe("taken back");
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[body 1] s2[title 1|title 2|body 2]");
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+  });
+
+  it("takes one slide back and leaves the others", () => {
+    const editor = open();
+    const taken = change(editor, [set("t1", "AI"), set("t2", "AI"), set("t3", "AI")]);
+    person(editor, set("t1", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "edited", "slide:s2": "applied", "slide:s3": "applied" });
+    revert(editor, taken, ["slide:s2"]);
+    expect(show(editor)).toBe("s1[mine|body 1] s2[title 2|body 2] s3[AI|body 3]");
+    expect(states(editor, taken)).toEqual({ "slide:s1": "edited", "slide:s2": "taken back", "slide:s3": "applied" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|body 1] s2[title 2|body 2] s3[title 3|body 3]");
+  });
+
+  it("removes a slide that the change added, also one edited since", () => {
+    const editor = open();
+    const taken = change(editor, [{ type: "insertSlide", index: 1, slide: createSlide("n", [box("nt", "new")]) }]);
+    person(editor, { type: "insertSlide", index: 0, slide: createSlide("h") }, set("nt", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:n": "edited" });
+    revert(editor, taken);
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["h", "s1", "s2", "s3"]);
+  });
+
+  it("brings a deleted slide back to its place, and a moved one", () => {
+    const editor = open(4);
+    const deleted = change(editor, [{ type: "deleteSlide", slideId: "s2" }]);
+    const moved = change(editor, [{ type: "moveSlide", slideId: "s4", index: 0 }]);
+    person(editor, { type: "insertSlide", index: 0, slide: createSlide("h") }, set("t4", "mine"));
+    revert(editor, deleted);
+    revert(editor, moved);
+    expect(show(editor)).toBe("h[] s1[title 1|body 1] s2[title 2|body 2] s3[title 3|body 3] s4[mine|body 4]");
+  });
+
+  it("returns a theme, and keeps the edits of the slides", () => {
+    const editor = open(1);
+    const { accent1 } = editor.deck.theme.colors;
+    const theme = { ...editor.deck.theme, colors: { ...editor.deck.theme.colors, accent1: "123456" } };
+    const taken = change(editor, [{ type: "setDeckProps", props: { theme } }]);
+    person(editor, set("t1", "mine"));
+    expect(states(editor, taken)).toEqual({ deck: "applied" });
+    revert(editor, taken);
+    expect(editor.deck.theme.colors.accent1).toBe(accent1);
+    expect(show(editor)).toBe("s1[mine|body 1]");
+  });
+
+  it("takes several writes of one change back, with an edit of the person between them", () => {
+    const editor = open(2);
+    const first = write(editor, [set("t1", "AI 1")])!;
+    person(editor, set("b1", "mine"));
+    const second = write(editor, [set("t1", "AI 2"), set("t2", "AI 2")])!;
+    const taken: AiChange = { id: "c1", title: "Change", steps: [first, second] };
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied", "slide:s2": "applied" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|mine] s2[title 2|body 2]");
+  });
+
+  it("takes an older change back under a newer one, and only where they do not meet without a warning", () => {
+    const editor = open(2);
+    const older = change(editor, [set("t1", "A"), set("t2", "A")]);
+    const newer = change(editor, [set("t1", "B")]);
+    expect(states(editor, older)).toEqual({ "slide:s1": "edited", "slide:s2": "applied" });
+    revert(editor, older, ["slide:s2"]);
+    revert(editor, newer);
+    expect(show(editor)).toBe("s1[A|body 1] s2[title 2|body 2]");
+    expect(states(editor, older)).toEqual({ "slide:s1": "applied", "slide:s2": "taken back" });
+  });
+
+  it("follows the undo and redo of the document, whoever made the change go", () => {
+    const editor = open(1);
+    const taken = change(editor, [set("t1", "AI")]);
+    editor.undo();
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+    expect(revertOperations(taken, editor.deck)).toEqual([]);
+    editor.redo();
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+    revert(editor, taken);
+    editor.undo();
+    expect(show(editor)).toBe("s1[AI|body 1]");
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+  });
+
+  it("does nothing where the person removed what the change wrote", () => {
+    const editor = open(2);
+    const taken = change(editor, [set("t1", "AI"), set("t2", "AI")]);
+    person(editor, { type: "deleteSlide", slideId: "s1" });
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back", "slide:s2": "applied" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s2[title 2|body 2]");
+  });
+
+  it("removes a shape that the person connected a line to, and keeps the line", () => {
+    const editor = open(1);
+    const added = createShape("n", "rect", createFrame(3000000, 0, 900000, 300000));
+    const taken = change(editor, [{ type: "insertElement", slideId: "s1", parentId: null, index: 2, element: added }]);
+    person(editor, ...addConnector(editor.deck, "line", "t1", "n"));
+    revert(editor, taken);
+    const line = locateElement(editor.deck, "line")!.element;
+    expect(line.type === "shape" && line.connections).toMatchObject({ start: { elementId: "t1" } });
+    expect(line.type === "shape" && line.connections?.end).toBeUndefined();
+    expect(locateElement(editor.deck, "n")).toBeUndefined();
+  });
+
+  it("keeps an image that the person used elsewhere, and removes the one the change placed", () => {
+    const editor = open(2);
+    const frame = createFrame(0, 0, 100000, 100000);
+    const asset = { id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 } as const;
+    const taken = change(editor, [
+      { type: "insertAsset", index: 0, asset },
+      { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: createImage("p1", "image", frame) },
+    ]);
+    person(editor, { type: "insertElement", slideId: "s2", parentId: null, index: 2, element: createImage("p2", "image", frame) });
+    revert(editor, taken);
+    expect([locateElement(editor.deck, "p1"), editor.deck.assets.length]).toEqual([undefined, 1]);
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+  });
+
+  it("removes a group whose last shape goes with the change", () => {
+    const editor = open(1);
+    const child = (id: string) => createShape(id, "rect", createFrame(0, 0, 100000, 100000));
+    person(editor, { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: createGroup("g", [child("old")]) });
+    const taken = change(editor, [{ type: "insertElement", slideId: "s1", parentId: "g", index: 1, element: child("new") }]);
+    person(editor, { type: "deleteElement", elementId: "old" });
+    revert(editor, taken);
+    expect(locateElement(editor.deck, "g")).toBeUndefined();
+  });
+
+  it("counts what the editor writes again for a new slide, its section and the page numbers, to that slide", () => {
+    const editor = open(2);
+    person(editor, ...addStandardMaster(editor.deck, "master"));
+    person(editor, ...setPageNumbering(editor.deck, { enabled: true, start: 1 }));
+    person(editor, ...addSlide(editor.deck, "last", 2));
+    person(editor, ...addSection(editor.deck, "one", "One", "s1"));
+    const taken = change(editor, [...addSlide(editor.deck, "n", 1), set("t1", "AI")]);
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied", "slide:n": "applied" });
+    revert(editor, taken, ["slide:n"]);
+    expect(editor.deck.sections!.map((section) => section.slideIds)).toEqual([["s1", "s2", "last"]]);
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied", "slide:n": "taken back" });
+  });
+
+  it("does not take a second write that adds slides to the sections for an edit of the person", () => {
+    const editor = open(2);
+    person(editor, ...addSection(editor.deck, "one", "One", "s1"));
+    const first = write(editor, addSlide(editor.deck, "n1", 1))!;
+    const second = write(editor, addSlide(editor.deck, "n2", 2))!;
+    const taken: AiChange = { id: "c1", title: "Change", steps: [first, second] };
+    person(editor, set("t1", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:n1": "applied", "slide:n2": "applied" });
+    person(editor, { type: "setSlideProps", slideId: "n1", props: { notes: "mine" } });
+    expect(states(editor, taken)).toEqual({ "slide:n1": "edited", "slide:n2": "applied" });
+  });
+
+  it("takes a section of the change back, and keeps the one that the person made since", () => {
+    const editor = open(4);
+    const taken = change(editor, addSection(editor.deck, "ai", "By the agent", "s2"));
+    person(editor, ...addSection(editor.deck, "me", "Mine", "s4"));
+    revert(editor, taken);
+    expect(editor.deck.sections!.map((section) => [section.name, section.slideIds])).toEqual([["Mine", ["s1", "s2", "s3", "s4"]]]);
+  });
+
+  it("brings an element back that refers to one on another slide", () => {
+    const editor = open(2);
+    const custom: SlideElement = {
+      type: "custom",
+      id: "custom",
+      name: "",
+      role: "none",
+      description: "",
+      extension: "test:chart",
+      dataVersion: 1,
+      frame: createFrame(0, 900000, 100000, 100000),
+      data: {},
+      references: { assets: {}, elements: { source: "t2" } },
+    };
+    person(editor, { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: custom });
+    const taken = change(editor, [{ type: "deleteElement", elementId: "custom" }]);
+    person(editor, set("t1", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+    revert(editor, taken);
+    expect(locateElement(editor.deck, "custom")?.element).toEqual(custom);
+  });
+
+  it("removes the row that the change added to a table", () => {
+    const editor = open(1);
+    person(editor, {
+      type: "insertElement",
+      slideId: "s1",
+      parentId: null,
+      index: 2,
+      element: createTable("tbl", createFrame(0, 0, 900000, 900000), 2, 2),
+    });
+    const taken = change(editor, changeTableAxis(editor.deck, "tbl", "row", 0, "insert"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
+    revert(editor, taken);
+    const table = locateElement(editor.deck, "tbl")!.element;
+    expect(table.type === "table" && [table.rows.length, table.columns.length]).toEqual([2, 2]);
+  });
+});
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+/** Four slides with a master, sections, a group, a line between two shapes, an image and a table. */
+function sampleDeck(): Deck {
+  const editor = open(4);
+  const child = (id: string) => createShape(id, "rect", createFrame(0, 800000, 100000, 100000), { text: text(id) });
+  person(
+    editor,
+    {
+      type: "insertAsset",
+      index: 0,
+      asset: { id: "asset", kind: "image", uri: "asset:asset", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 },
+    },
+    { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: createGroup("g", [child("g1"), child("g2")]) },
+    {
+      type: "insertElement",
+      slideId: "s2",
+      parentId: null,
+      index: 2,
+      element: createImage("img", "asset", createFrame(0, 900000, 100000, 100000)),
+    },
+    {
+      type: "insertElement",
+      slideId: "s3",
+      parentId: null,
+      index: 2,
+      element: createTable("tbl", createFrame(0, 900000, 900000, 900000), 2, 2),
+    },
+  );
+  person(editor, ...addStandardMaster(editor.deck, "master"));
+  person(editor, ...addConnector(editor.deck, "line", "t1", "b1"));
+  person(editor, ...addSection(editor.deck, "sec1", "One", "s1"));
+  person(editor, ...addSection(editor.deck, "sec2", "Two", "s3"));
+  return editor.deck;
+}
+
+/** One valid edit of the document as it is, by the agent or by the person: `who` starts the IDs and the texts it makes. */
+function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
+  const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(rand() * list.length)];
+  const id = () => `${who}${Math.floor(rand() * 1e9)}`;
+  const elements: SlideElement[] = [];
+  const visit = (list: readonly SlideElement[]) => {
+    for (const element of list) {
+      elements.push(element);
+      if (element.type === "group") visit(element.children);
+    }
+  };
+  for (const slide of deck.slides) visit(slide.elements);
+  const slide = pick(deck.slides);
+  const element = pick(elements);
+  const texts = elements.filter((el) => el.type === "shape" && el.text);
+  const tables = elements.filter((el) => el.type === "table");
+  const shapes = elements.filter((el) => el.type === "shape" && el.geometry !== "line");
+  const layouts = deck.masterLayouts ?? [];
+  const section = pick(deck.sections ?? []);
+  const target = pick(texts);
+  const table = pick(tables);
+  switch (Math.floor(rand() * 22)) {
+    case 0:
+      return addSlide(deck, id(), Math.floor(rand() * (deck.slides.length + 1)));
+    case 1:
+      return slide && deck.slides.length > 2 ? [{ type: "deleteSlide", slideId: slide.id }] : [];
+    case 2:
+    case 3:
+      return slide ? [{ type: "moveSlide", slideId: slide.id, index: Math.floor(rand() * deck.slides.length) }] : [];
+    case 4:
+      return element ? [{ type: "deleteElement", elementId: element.id }] : [];
+    case 5: {
+      const group = pick(elements.filter((el) => el.type === "group"));
+      const parentId = rand() < 0.3 && group ? group.id : null;
+      const slideId = parentId ? deck.slides[locateElement(deck, parentId)!.slideIndex]!.id : slide!.id;
+      return [{ type: "insertElement", slideId, parentId, index: Math.floor(rand() * 3), element: box(id(), who) }];
+    }
+    case 6:
+      return element && slide ? [{ type: "moveElement", elementId: element.id, slideId: slide.id, parentId: null, index: 0 }] : [];
+    case 7:
+    case 8: {
+      if (!target) return [];
+      const length = textLength(getTextBody(deck, target.id));
+      const from = Math.floor(rand() * (length + 1));
+      return replaceTextRange(
+        deck,
+        { elementId: target.id },
+        from,
+        Math.min(length, from + Math.floor(rand() * 4)),
+        `${who}${Math.floor(rand() * 99)}`,
+      );
+    }
+    case 9:
+      return target ? setPlainText(deck, { elementId: target.id }, id()) : [];
+    case 10:
+      return element ? moveBy(deck, [element.id], Math.floor(rand() * 100000), 0) : [];
+    case 11:
+      return table?.type === "table"
+        ? changeTableAxis(deck, table.id, rand() < 0.5 ? "row" : "column", 0, rand() < 0.5 ? "insert" : "delete")
+        : [];
+    case 12: {
+      const cell = table?.type === "table" ? pick(table.cells) : undefined;
+      return cell ? insertText(deck, { elementId: table!.id, cellId: cell.id }, 0, who) : [];
+    }
+    case 13: {
+      const [from, to] = [pick(shapes), pick(shapes)];
+      return from && to && from !== to ? addConnector(deck, id(), from.id, to.id) : [];
+    }
+    case 14:
+      return slide ? addSection(deck, id(), who, slide.id) : [];
+    case 15:
+      return section ? (rand() < 0.5 ? renameSection(deck, section.id, id()) : moveSection(deck, section.id, 0)) : [];
+    case 16:
+      return section && deck.sections!.length > 1 && section.slideIds.length < deck.slides.length ? deleteSection(deck, section.id) : [];
+    case 17: {
+      const layout = pick(layouts);
+      return layout && slide ? applyMasterLayout(deck, slide.id, layout.id) : [];
+    }
+    case 18: {
+      if (rand() < 0.5 && deck.masters?.length) return createMasterLayout(deck, deck.masters[0]!.id, id(), who);
+      const unused = layouts.filter((l) => l.id !== deck.defaultMasterLayoutId && !deck.slides.some((s) => s.masterLayoutId === l.id));
+      return unused.length ? deleteMasterLayout(deck, pick(unused)!.id) : [];
+    }
+    case 19:
+      return setPageNumbering(deck, { enabled: rand() < 0.7, start: Math.floor(rand() * 5) });
+    case 20:
+      return slide ? [{ type: "setSlideProps", slideId: slide.id, props: { notes: id() } }] : [];
+    default: {
+      const assetId = id();
+      return [
+        {
+          type: "insertAsset",
+          index: 0,
+          asset: { id: assetId, kind: "image", uri: `asset:${assetId}`, mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 },
+        },
+        {
+          type: "insertElement",
+          slideId: slide!.id,
+          parentId: null,
+          index: 0,
+          element: createImage(id(), assetId, createFrame(0, 0, 100000, 100000)),
+        },
+      ];
+    }
+  }
+}
+
+/** Edits that the document allows. A command that does not apply here, such as one on a cell that is gone, is skipped. */
+function edit(editor: Editor, rand: () => number, who: string, commit: (operations: Operation[]) => void): void {
+  let operations: Operation[];
+  try {
+    operations = randomEdit(editor.deck, rand, who);
+  } catch (error) {
+    if (!(error instanceof OperationError)) throw error;
+    return;
+  }
+  if (operations.length) commit(operations);
+}
+
+describe("random histories of an agent and a person", () => {
+  const sample = sampleDeck();
+  // Seed 36 has two writes that move one slide, and seed 490 two writes that edit the sections, which few histories have.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 36, 490])("stay valid, undo and keep the person's own edits (seed %i)", (seed) => {
+    const rand = rng(seed);
+    const seen = { clean: 0, edited: 0 };
+    for (let trial = 0; trial < 40; trial++) {
+      const editor = new Editor(sample);
+      const steps: AiChangeStep[] = [];
+      const own = new Set<string>();
+      for (let round = 0, rounds = 1 + Math.floor(rand() * 4); round < rounds; round++) {
+        if (round === 0 || rand() < 0.4)
+          edit(editor, rand, "ai", (operations) => {
+            const step = write(editor, operations);
+            if (step && step.before !== step.after) steps.push(step);
+          });
+        const before = editor.deck;
+        edit(editor, rand, "me", (operations) => void editor.transact({ operations }));
+        for (const target of changedTargets(before, editor.deck)) own.add(target);
+      }
+      if (!steps.length) continue;
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      const current = editor.deck;
+      const parts = changeParts(taken, current);
+      const context = `seed ${seed}, trial ${trial}`;
+
+      // A part alone, and then the rest.
+      const one = parts[Math.floor(rand() * parts.length)]!;
+      for (const keys of [[one.key], undefined]) {
+        const at = editor.deck;
+        const state = new Map(changeParts(taken, at).map((part) => [part.key, part]));
+        const operations = revertOperations(taken, at, keys);
+        const result = editor.transact({ operations });
+        expect(result, context).toMatchObject({ ok: true });
+        expect(
+          validateDeck(editor.deck).filter((d) => d.severity === "error"),
+          context,
+        ).toEqual([]);
+        if (keys) expect(operations.length > 0, context).toBe(state.get(one.key)!.applied);
+        if (editor.deck === at) continue;
+        const reverted = editor.deck;
+        expect(editor.undo(), context).toMatchObject({ ok: true });
+        expect(editor.deck, context).toEqual(at);
+        expect(editor.redo(), context).toMatchObject({ ok: true });
+        expect(editor.deck, context).toEqual(reverted);
+      }
+      // Nothing is left to take back, and asking again changes nothing.
+      expect(
+        changeParts(taken, editor.deck).filter((part) => part.applied),
+        context,
+      ).toEqual([]);
+
+      const edited = parts.some((part) => part.editedSince);
+      seen[edited ? "edited" : "clean"]++;
+      if (edited) continue;
+      const agent = new Set(steps.flatMap((step) => [...changedTargets(step.before, step.after)]));
+      const lost = [...changedTargets(current, editor.deck)].filter(
+        (target) => own.has(target) && !agent.has(target) && !follows(target, current, editor.deck),
+      );
+      expect(lost, context).toEqual([]);
+    }
+    expect(Math.min(seen.clean, seen.edited), "both kinds of history occur").toBeGreaterThan(0);
+  });
+
+  it("restore the document exactly when nobody edited it since", () => {
+    const rand = rng(1);
+    for (let trial = 0; trial < 100; trial++) {
+      const editor = new Editor(sample);
+      const steps: AiChangeStep[] = [];
+      for (let i = 0; i < 3; i++)
+        edit(editor, rand, "ai", (operations) => {
+          const step = write(editor, operations);
+          if (step) steps.push(step);
+        });
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      expect(
+        changeParts(taken, editor.deck).filter((part) => part.editedSince),
+        `trial ${trial}`,
+      ).toEqual([]);
+      revert(editor, taken);
+      expect(editor.deck, `trial ${trial}`).toEqual(sample);
+    }
+  });
+});
+
+/**
+ * Whether a target differs only because of others: a line follows its shapes, sections hold the slides there are, and a
+ * slide changes place when another one passes it.
+ */
+function follows(target: string, before: Deck, after: Deck): boolean {
+  if (target.startsWith("section:")) return true;
+  const [kind, id = ""] = target.split(":", 2);
+  if (kind === "slide") {
+    const own = (deck: Deck) => {
+      const slide = deck.slides.find((candidate) => candidate.id === id);
+      return slide && { ...slide, elements: [] };
+    };
+    return isDeepStrictEqual(own(before), own(after));
+  }
+  const element = kind === "element" ? locateElement(before, id)?.element : undefined;
+  return element?.type === "shape" && (!!element.connections || !!element.pageNumber);
+}

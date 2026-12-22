@@ -106,6 +106,24 @@ export function proposalUnits(before: Deck, operations: readonly Operation[]): P
   return listed.sort((a, b) => unitRank(a.members, positions) - unitRank(b.members, positions));
 }
 
+/**
+ * Joins the units of several lists of operations that share a member, such as those of the steps of one change. The
+ * documents are the ones before the first list and after the last. The keys and the order are those of proposalUnits.
+ */
+export function joinUnits(before: Deck, after: Deck, units: readonly (readonly UnitMember[])[]): Pick<ProposalUnit, "key" | "members">[] {
+  const merge = new Merge();
+  for (const members of units) for (const member of members) merge.union(members[0]!, member);
+  const joined = new Map<UnitMember, UnitMember[]>();
+  for (const member of merge.members()) joined.set(merge.find(member), [...(joined.get(merge.find(member)) ?? []), member]);
+  const positions = slidePositions(before, after);
+  return [...joined.values()]
+    .map((list) => {
+      const members = list.sort((a, b) => memberRank(a, positions) - memberRank(b, positions));
+      return { key: members.join("+"), members };
+    })
+    .sort((a, b) => unitRank(a.members, positions) - unitRank(b.members, positions));
+}
+
 /** The settings of the deck that decide whether a kind of slot shows, with the test for such a slot. */
 const SLOT_SETTINGS: readonly (readonly [setting: string, follows: (element: SlideElement) => boolean])[] = [
   ["pageNumbering", (element) => element.type === "shape" && !!element.pageNumber],
@@ -130,13 +148,22 @@ export function selectUnitOperations(
   const chosen = new Set(keys);
   const picked = new Set<number>();
   for (const unit of units) if (chosen.has(unit.key)) for (const i of unit.operations) picked.add(i);
+  return selectOperations(before, operations, (i) => picked.has(i));
+}
+
+/** The operations that `picked` selects by index, placed as {@link selectUnitOperations} places those of units. */
+export function selectOperations(
+  before: Deck,
+  operations: readonly Operation[],
+  picked: (index: number) => boolean,
+): { ok: true; operations: Operation[] } | { ok: false; message: string } {
   const selected: Operation[] = [];
   let whole = before;
   let part = before;
   try {
     for (const [i, op] of operations.entries()) {
       whole = applyOperation(whole, op).deck;
-      if (!picked.has(i)) continue;
+      if (!picked(i)) continue;
       const placed = place(op, whole, part);
       if ("conflict" in placed)
         return { ok: false, message: `Operation ${i} cannot keep its place among ${placed.conflict} without the other parts.` };
