@@ -90,6 +90,32 @@ it("compares again when the document changed while the reply was on its way", as
   button(".pg-compare-details", "閉じる").click();
 });
 
+it("says that the comparison failed when the replies never match the document", async () => {
+  await host.write([text("a", "By the agent")]);
+  await settle();
+  const compare = host.session.changes.compare.bind(host.session.changes);
+  const spy = vi.spyOn(host.session.changes, "compare").mockImplementation((id) => {
+    const comparison = compare(id);
+    return comparison && { ...comparison, version: comparison.version - 1 };
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    button(".pg-change-card", "確認する").click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".pg-notice-text")!.textContent).toBe("変更を表示できませんでした。もう一度お試しください。"),
+    );
+  } finally {
+    // The next replies match again, also for the test after a failure here.
+    spy.mockRestore();
+    log.mockRestore();
+  }
+  button(".pg-change-card", "確認する").click();
+  await settle();
+  expect(figures()[1]).toBe("今By the agent");
+  expect(document.querySelector(".pg-notice-text")?.textContent).not.toBe("変更を表示できませんでした。もう一度お試しください。");
+  button(".pg-compare-details", "閉じる").click();
+});
+
 it("draws an image that only the document without the change uses", async () => {
   const asset = { id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 } as const;
   host.model.images.photo = new Uint8Array([137, 80, 78, 71]);
