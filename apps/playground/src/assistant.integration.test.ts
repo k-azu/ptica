@@ -247,7 +247,7 @@ describe("proposal review", () => {
           return call("own", "propose_edits", {
             baseVersion: 0,
             label: "依頼",
-            edits: [{ type: "setSpeakerNotes", slideId: "s1", text: "依頼のメモ" }],
+            edits: [{ type: "addSlide", id: "s2" }],
           });
         },
         () => ({ texts: [], toolCalls: [], stop: "end" }),
@@ -255,7 +255,7 @@ describe("proposal review", () => {
     );
     document.querySelector<HTMLTextAreaElement>(".pg-prompt")!.value = "依頼";
     await panel.ask();
-    // 最初の提案の確認が続き、あとから届いた2件は一覧で待つ。
+    // The review of the first proposal stays open, and the two that arrived later wait in the list.
     expect(pg.reviewId).toBe("p1");
     expect(document.querySelector(".pg-review-banner")?.textContent).toContain("ほかに 2 件");
   });

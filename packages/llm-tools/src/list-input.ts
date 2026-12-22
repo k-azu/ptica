@@ -3,6 +3,7 @@
 // another process computes it there and posts it to the view, and a UI draws it without depending on these tools.
 
 import type { Deck, ProposalUnit } from "@ptica/core/app-api";
+import { proposalGroups } from "./proposal-groups.ts";
 import type { PendingProposal } from "./proposal-store.ts";
 import { type ReviewRebuildCause, rebuildCause } from "./review-input.ts";
 import type { DeckTools } from "./tools.ts";
@@ -140,7 +141,8 @@ function entryOf(tools: DeckTools, pending: PendingProposal): ProposalEntry {
 }
 
 function cardResult(tools: DeckTools, pending: PendingProposal): ProposalCardResult | undefined {
-  if (pending.variants.length > 1 || pending.after !== undefined) return undefined;
+  // Accepting from the card would stop another proposal the user has not seen beside it.
+  if (pending.variants.length > 1 || pending.after !== undefined || tools.proposalOverlaps(pending.id).length) return undefined;
   try {
     const units = tools.proposalUnits(pending.id);
     const unit = units[0];
@@ -158,50 +160,17 @@ function cardResult(tools: DeckTools, pending: PendingProposal): ProposalCardRes
  */
 export function proposalListInput(tools: DeckTools): ProposalListInput {
   const pending = tools.pending();
-  const status = new Map(pending.map((p) => [p.id, tools.proposalStatus(p.id)]));
-  const waiting = pending.filter((p) => status.get(p.id)?.status === "pending");
-  const byId = new Map(waiting.map((p) => [p.id, p]));
-  const items: ProposalListItem[] = [];
-  const grouped = new Set<string>();
-  // A chain starts from its last step, the one no other waiting proposal continues.
-  for (const last of waiting) {
-    if (grouped.has(last.id) || waiting.some((other) => other.after === last.id)) continue;
-    const chain = [last];
-    for (let base = last.after; base !== undefined; ) {
-      const previous = byId.get(base);
-      if (!previous || chain.some((step) => step.id === previous.id)) break;
-      chain.unshift(previous);
-      base = previous.after;
-    }
-    if (chain.length < 2) continue;
-    for (const step of chain) grouped.add(step.id);
-    const steps = chain.map((step) => entryOf(tools, step));
-    items.push({ kind: "chain", at: steps[0]!.at, steps });
-  }
-  for (const first of waiting) {
-    if (grouped.has(first.id) || first.variants.length > 1 || first.after !== undefined) continue;
-    const others = tools
-      .proposalOverlaps(first.id)
-      .map((id) => byId.get(id))
-      .filter(
-        (other): other is PendingProposal =>
-          other !== undefined && !grouped.has(other.id) && other.variants.length === 1 && other.after === undefined,
-      );
-    if (!others.length) continue;
-    for (const member of [first, ...others]) grouped.add(member.id);
-    const members = [first, ...others].map((member) => entryOf(tools, member));
-    items.push({ kind: "overlap", at: Math.min(...members.map((member) => member.at)), members });
-  }
-  for (const alone of waiting) {
-    if (grouped.has(alone.id)) continue;
-    const proposal = entryOf(tools, alone);
-    const result = cardResult(tools, alone);
-    items.push({ kind: "single", at: proposal.at, proposal, ...(result ? { result } : {}) });
-  }
-  items.sort((a, b) => a.at - b.at);
+  const items: ProposalListItem[] = proposalGroups(tools).map((group) => {
+    const entries = group.proposals.map((proposal) => entryOf(tools, proposal));
+    const at = Math.min(...entries.map((entry) => entry.at));
+    if (group.kind === "chain") return { kind: "chain", at, steps: entries };
+    if (group.kind === "overlap") return { kind: "overlap", at, members: entries };
+    const result = cardResult(tools, group.proposals[0]);
+    return { kind: "single", at, proposal: entries[0]!, ...(result ? { result } : {}) };
+  });
   const rebuild: ProposalRebuild[] = [];
   for (const proposal of pending) {
-    const state = status.get(proposal.id);
+    const state = tools.proposalStatus(proposal.id);
     if (state?.status !== "needs-rebuild") continue;
     rebuild.push({ id: proposal.id, title: proposal.label, cause: rebuildCause(tools, state.cause) });
   }

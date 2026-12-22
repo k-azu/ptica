@@ -2,7 +2,8 @@
 // another process computes it there and posts it to the view, and a UI draws it without depending on these tools.
 
 import type { Changes, Deck, ProposalUnit } from "@ptica/core/app-api";
-import type { PendingProposal, RebuildCause } from "./proposal-store.ts";
+import { proposalGroups } from "./proposal-groups.ts";
+import type { BaseChange, PendingProposal, RebuildCause } from "./proposal-store.ts";
 import type { DeckTools } from "./tools.ts";
 
 /** When the proposal arrived and what happened, as the user reads it. */
@@ -35,7 +36,8 @@ export interface ReviewChoice {
 export type ReviewRebuildCause =
   | { kind: "humanEdit" }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  | { kind: "base"; id: string; title?: string };
+  /** The proposal it continues was revised, or accepted only in part, or no longer applies itself. */
+  | { kind: "base"; id: string; title?: string; change: BaseChange };
 
 /**
  * Why the proposal under review cannot be applied now. The review stays open and says so in its own words (R9). The
@@ -45,6 +47,8 @@ export type ReviewBlock =
   | { reason: "needs-rebuild"; cause: ReviewRebuildCause }
   /** The agent took the proposal back. `said` is the reason it gave, in its own words. */
   | { reason: "withdrawn"; said?: string }
+  /** The agent took back the proposal this one continued, so this one closed with it. The user decided nothing. */
+  | { reason: "base-withdrawn"; base: string; title?: string }
   /** The proposal was already decided. */
   | { reason: "closed" };
 
@@ -69,7 +73,10 @@ export interface ReviewInput {
   partial: boolean;
   /** Empty while the proposal is blocked: the review keeps what it shows and says why. */
   choices: readonly ReviewChoice[];
-  /** Pending proposals of other requests that wait for this review to end (L10). */
+  /**
+   * The items of the list that wait for this review to end (L10): a chain or a group of overlapping proposals counts
+   * once, and a proposal that no longer applies waits for nobody.
+   */
   waiting: number;
   blocked?: ReviewBlock;
 }
@@ -83,10 +90,20 @@ function titleOf(tools: DeckTools, id: string): string | undefined {
 /** The cause of a rebuild with the title of the proposal it names, so that the review can say which one it was. */
 export function rebuildCause(tools: DeckTools, cause: RebuildCause): ReviewRebuildCause {
   if ("humanEdit" in cause) return { kind: "humanEdit" };
-  const kind = "acceptedProposal" in cause ? "acceptedProposal" : "base";
   const id = "acceptedProposal" in cause ? cause.acceptedProposal : cause.base;
   const title = titleOf(tools, id);
-  return { kind, id, ...(title === undefined ? {} : { title }) };
+  const titled = title === undefined ? {} : { title };
+  return "acceptedProposal" in cause ? { kind: "acceptedProposal", id, ...titled } : { kind: "base", id, ...titled, change: cause.change };
+}
+
+/** The items of the list that hold a proposal this review does not decide on. */
+function waitingAfter(tools: DeckTools, decided: readonly string[]): number {
+  return proposalGroups(tools).filter((group) => group.proposals.some((p) => !decided.includes(p.id))).length;
+}
+
+function baseWithdrawn(tools: DeckTools, base: string): ReviewBlock {
+  const title = titleOf(tools, base);
+  return { reason: "base-withdrawn", base, ...(title === undefined ? {} : { title }) };
 }
 
 /** The proposals a continuation applies, oldest first, ending with `pending`. */
@@ -139,7 +156,9 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
         ? { reason: "needs-rebuild", cause: rebuildCause(tools, status.cause) }
         : status.status === "withdrawn"
           ? { reason: "withdrawn", ...(status.reason === undefined ? {} : { said: status.reason }) }
-          : { reason: "closed" };
+          : status.status === "base-withdrawn"
+            ? baseWithdrawn(tools, status.base)
+            : { reason: "closed" };
   if (!pending || blocked) {
     const outcome = tools.proposalOutcomes().find((o) => o.id === id);
     const title = pending?.label ?? outcome?.label;
@@ -156,16 +175,19 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
       proposals: [{ id, label: title }],
       partial: false,
       choices: [],
-      waiting: tools.pending().filter((p) => p.id !== id).length,
+      waiting: waitingAfter(tools, [id]),
       ...(blocked ? { blocked } : {}),
     };
   }
   const version = status.status === "pending" ? status.version : 0;
   const chain = chainOf(tools, pending);
-  const overlaps = chain.length > 1 || pending.variants.length > 1 ? [] : tools.proposalOverlaps(id);
-  const group = overlaps
-    .map((other) => tools.pending().find((p) => p.id === other))
-    .filter((p): p is PendingProposal => p !== undefined && p.variants.length === 1 && p.after === undefined);
+  // The proposals this one is compared with: its group in the list, however many steps apart they overlap.
+  const group =
+    chain.length > 1 || pending.variants.length > 1
+      ? []
+      : (proposalGroups(tools)
+          .find((g) => g.kind === "overlap" && g.proposals.some((p) => p.id === id))
+          ?.proposals.filter((p) => p.id !== id) ?? []);
   const kind: ReviewKind = chain.length > 1 ? "chain" : pending.variants.length > 1 ? "variants" : group.length ? "overlap" : "single";
   const choices =
     kind === "overlap"
@@ -187,6 +209,9 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
     proposals,
     partial: kind === "single" || kind === "variants",
     choices,
-    waiting: tools.pending().filter((p) => !proposals.some((inReview) => inReview.id === p.id)).length,
+    waiting: waitingAfter(
+      tools,
+      proposals.map((p) => p.id),
+    ),
   };
 }

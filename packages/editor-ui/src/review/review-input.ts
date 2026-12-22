@@ -49,6 +49,8 @@ export type ReviewBlock =
   | { reason: "needs-rebuild"; cause: ReviewRebuildCause }
   /** The agent took the proposal back. `said` is the reason it gave, in its own words. */
   | { reason: "withdrawn"; said?: string }
+  /** The agent took back the proposal this one continued, so this one closed with it. The user decided nothing. */
+  | { reason: "base-withdrawn"; base: string; title?: string }
   /** The proposal was already decided. */
   | { reason: "closed" };
 

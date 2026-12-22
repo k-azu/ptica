@@ -88,6 +88,31 @@ it("puts proposals of different requests that change the same content in one ite
   expect(list.items.every((entry) => entry.kind !== "single")).toBe(true);
 });
 
+it("puts proposals that overlap through another one in one item", () => {
+  const { editor, tools } = setup();
+  const first = propose(editor, tools, "First slide", { edits: [note("s1", "a")] });
+  const both = propose(editor, tools, "Both slides", { edits: [note("s1", "b"), note("s2", "b")] });
+  const second = propose(editor, tools, "Second slide", { edits: [note("s2", "c")] });
+  const list = proposalListInput(tools);
+  expect(list.items).toHaveLength(1);
+  const item = list.items[0]!;
+  expect(item.kind === "overlap" && item.members.map((member) => member.id)).toEqual([first, both, second]);
+});
+
+it("shows no result on the card of a proposal that overlaps alternatives or a continuation", () => {
+  const { editor, tools } = setup();
+  const small = propose(editor, tools, "Write one note", { edits: [note("s1", "first")] });
+  propose(editor, tools, "Two ways", {
+    variants: [
+      { label: "Short", edits: [note("s1", "s")] },
+      { label: "Long", edits: [note("s1", "long")] },
+    ],
+  });
+  const card = proposalListInput(tools).items.find((item) => item.kind === "single" && item.proposal.id === small);
+  expect(card).toMatchObject({ kind: "single" });
+  expect(card && "result" in card).toBe(false);
+});
+
 it("carries the result of a proposal that changes one slide, so that a card can show it whole", () => {
   const { editor, tools } = setup();
   const small = propose(editor, tools, "Write one note", { edits: [note("s1", "first")] });

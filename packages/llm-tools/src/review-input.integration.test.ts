@@ -150,8 +150,44 @@ it("names the proposal a continuation builds on when that base is no longer unde
   editor.transact({ origin: "user", operations: [{ type: "deleteSlide", slideId: "s1" }] });
   expect(reviewInput(tools, next)!.blocked).toEqual({
     reason: "needs-rebuild",
-    cause: { kind: "base", id: base, title: "Add the notes" },
+    cause: { kind: "base", id: base, title: "Add the notes", change: "needs-rebuild" },
   });
+});
+
+it("says that a continuation closed because the agent withdrew its base, not because the user decided", () => {
+  const { editor, tools } = setup();
+  const base = propose(editor, tools, "Add the notes", { edits: [note("s1", "first")] });
+  const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
+  toolValue(tools.execute("withdraw_proposal", { proposalId: base }));
+  expect(reviewInput(tools, next)!.blocked).toEqual({ reason: "base-withdrawn", base, title: "Add the notes" });
+});
+
+it("compares every proposal that overlaps another one of its group, however many steps apart", () => {
+  const { editor, tools } = setup();
+  const first = propose(editor, tools, "First slide", { edits: [note("s1", "a")] });
+  const both = propose(editor, tools, "Both slides", { edits: [note("s1", "b"), note("s2", "b")] });
+  const second = propose(editor, tools, "Second slide", { edits: [note("s2", "c")] });
+  for (const id of [first, second]) {
+    const input = reviewInput(tools, id)!;
+    expect(input.kind).toBe("overlap");
+    expect(input.proposals.map((p) => p.id).sort()).toEqual([first, both, second].sort());
+    expect(input.waiting).toBe(0);
+  }
+});
+
+it("counts each item that will wait after the review once, and never a proposal that no longer applies", () => {
+  const { editor, tools } = setup();
+  const broken = propose(editor, tools, "Broken", { edits: [note("s1", "n")] });
+  editor.transact({ origin: "user", operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "mine" } }] });
+  const id = propose(editor, tools, "Under review", { edits: [note("s1", "r")] });
+  const base = propose(editor, tools, "Chain", { edits: [note("s2", "x")] });
+  propose(editor, tools, "Chain, next", { after: base, edits: [note("s2", "y")] });
+  propose(editor, tools, "One way", { edits: [note("s3", "p")] });
+  propose(editor, tools, "Another way", { edits: [note("s3", "q")] });
+  expect(tools.proposalStatus(broken).status).toBe("needs-rebuild");
+  // The chain and the two that overlap wait as one item each.
+  expect(reviewInput(tools, id)!.waiting).toBe(2);
+  expect(reviewInput(tools, broken)!.waiting).toBe(3);
 });
 
 it("says that the agent withdrew the proposal, in the agent's own words", () => {

@@ -611,6 +611,11 @@ export class ReviewView {
     const block = input.blocked;
     if (block?.reason === "withdrawn")
       return { tone: "warn", text: `AI がこの提案を取り下げました${block.said ? `（${block.said}）` : ""}。反映はできません。` };
+    if (block?.reason === "base-withdrawn")
+      return {
+        tone: "warn",
+        text: `AI が土台の提案${block.title ? `「${block.title}」` : ""}を取り下げたため、この提案も閉じました。反映はできません。`,
+      };
     if (block?.reason === "closed") return { tone: "warn", text: "この提案はすでに決まっています。反映はできません。" };
     const cause = block?.reason === "needs-rebuild" ? block.cause : { kind: "humanEdit" as const };
     const why =
