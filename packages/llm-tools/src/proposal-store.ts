@@ -13,6 +13,7 @@ import {
   type ProposalUnit,
   proposalUnits,
   selectUnitOperations,
+  type TransactionResult,
 } from "@ptica/core/app-api";
 import { changedTargets, emptyChanges, rebaseFrom, sameJson } from "@ptica/core/engine";
 import { type DeckToolError, type DeckToolErrorCode, fail } from "./tool-error.ts";
@@ -122,8 +123,13 @@ export interface ProposalAcceptance {
    * proposal accepted with the version and the document of this commit, even if a listener changes the document again.
    */
   commit(proposal: Proposal): AcceptResult;
-  /** After a failed commit, close the proposal only if the reloaded document matches the written preview. */
-  reconcile(proposal: Proposal): void;
+  /**
+   * After a failed commit, take in the document that the host reloaded, which `operations` make from the Editor's
+   * document. When it matches the written preview, that change is the accept: the proposal closes in it, as in commit,
+   * before the Editor's listeners hear of it. Otherwise the change is only the host's, and the proposal is pending again
+   * once the accept ends.
+   */
+  reconcile(proposal: Proposal, operations: Operation[]): TransactionResult;
   /** End the accept. Without a commit that succeeded, the proposal is pending again. Calling it again does nothing. */
   release(): void;
 }
@@ -616,24 +622,47 @@ export class ProposalStore {
     const source = acceptance.proposal;
     let ended = false;
     const editor = this.#editor;
+    const before = editor.deck;
     const belongs = (proposal: Proposal) => proposal === source || this.#sources.get(proposal) === source;
-    /** Closes the proposal and its bases. Its continuation stands on its own from here, on the document of the commit. */
-    const close = (status: Extract<ClosedProposalStatus, { version: number }>, deck: Deck) => {
+    /**
+     * Records the accept as the Editor commits it, before its listeners hear of the change, and they see it at the
+     * version of this commit, even when one of them changes the document again. The proposal and its bases close, and
+     * its continuation stands on its own from here, on the document of the commit.
+     */
+    const close = (version: number, deck: Deck) => {
+      const status = acceptance.outcome(version);
       this.#record(id, status, deck);
-      for (const base of bases) this.#record(base, { status: "accepted", version: status.version }, deck);
+      for (const base of bases) this.#record(base, { status: "accepted", version }, deck);
       this.#carry(id, source.preview!, deck);
+      this.#accepts.push({ id, version, partial: status.status === "partially-accepted", before, after: deck });
+      if (this.#accepts.length > this.#limit) this.#accepts.shift();
+      return status;
     };
     const tell = (status: Extract<ClosedProposalStatus, { version: number }>) => {
       this.#options.onProposalClosed?.(id, status);
       for (const base of bases) this.#options.onProposalClosed?.(base, { status: "accepted", version: status.version });
     };
     return {
-      reconcile: (proposal) => {
-        if (ended || !belongs(proposal) || !proposal.preview || !sameJson(editor.deck, proposal.preview)) return;
-        if (!this.#entries.has(id)) return;
-        const status = acceptance.outcome(editor.version);
-        close(status, editor.deck);
-        tell(status);
+      reconcile: (proposal, operations) => {
+        const written = (deck: Deck) =>
+          !ended && belongs(proposal) && !!proposal.preview && sameJson(deck, proposal.preview) && this.#entries.has(id);
+        // As in commit, a proposal that already did not apply keeps its own cause.
+        this.#sync();
+        let status: ReturnType<Acceptance["outcome"]> | undefined;
+        let result: TransactionResult;
+        if (!operations.length) {
+          // The Editor already has the host's document, which needs no change of its own.
+          if (written(editor.deck)) status = close(editor.version, editor.deck);
+          result = { ok: true, version: editor.version, changes: emptyChanges(), diagnostics: [] };
+        } else {
+          // The Editor's accept is the one way to run code between a commit and its listeners.
+          const reload = editor.propose({ baseVersion: editor.version, operations, origin: "external" });
+          result = editor.acceptWithCommit(reload, ({ version, deck }) => {
+            if (written(deck)) status = close(version, deck);
+          });
+        }
+        if (status) tell(status);
+        return result;
       },
       commit: (proposal) => {
         if (ended) throw new OperationError("accept-ended", `The accept of proposal ${id} has ended.`);
@@ -642,15 +671,9 @@ export class ProposalStore {
         if (editor.version !== source.version) return refused("stale-proposal", "The document changed during acceptance.");
         // A proposal that already did not apply keeps its own cause rather than taking this accept's.
         this.#sync();
-        const before = editor.deck;
         let status: ReturnType<Acceptance["outcome"]> | undefined;
         const result = editor.acceptWithCommit(proposal, ({ version, deck }) => {
-          status = acceptance.outcome(version);
-          // Everything this decision closes and frees is recorded before the Editor's listeners hear of the change, and
-          // they see it at the version of this commit, even when one of them changes the document again.
-          close(status, deck);
-          this.#accepts.push({ id, version, partial: status.status === "partially-accepted", before, after: deck });
-          if (this.#accepts.length > this.#limit) this.#accepts.shift();
+          status = close(version, deck);
         });
         if (!result.ok) return { ok: false, errors: result.errors };
         if (status) tell(status);

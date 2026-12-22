@@ -16,6 +16,9 @@ import { createHostDeckTools } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
 
+/** A write whose commit failed: the error that refuses changes until the host reloads, and the accept that it wrote. */
+type Recovery = { error: ToolError; proposal: Proposal; acceptance?: ProposalAcceptance };
+
 /**
  * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
  * document is the original: the session writes each accepted change through the host and takes in each change made
@@ -35,7 +38,7 @@ export class DocumentSession {
   readonly #checked = new WeakMap<Deck, Deck>();
   readonly #host: HostDeckTools;
   #locked = false;
-  #recovery: { error: ToolError; proposal: Proposal; acceptance?: ProposalAcceptance } | undefined;
+  #recovery: Recovery | undefined;
   readonly #prepared = new WeakMap<
     Proposal,
     { version: number; prepare: (proposal: Proposal) => Promise<Operation[]>; selection?: AcceptSelection; result: Promise<Proposal> }
@@ -84,19 +87,19 @@ export class DocumentSession {
    * comparing them takes no time.
    */
   ingest(deck: Deck): readonly Operation[] {
-    const operations = this.restore(deck);
     const recovery = this.#recovery;
+    const operations = this.restore(deck, recovery);
     if (recovery) {
       this.#recovery = undefined;
-      try {
-        recovery.acceptance?.reconcile(recovery.proposal);
-      } finally {
-        recovery.acceptance?.release();
-      }
+      recovery.acceptance?.release();
     }
     return operations;
   }
-  private restore(input: Deck): readonly Operation[] {
+  /**
+   * After a failed accept, the change that brings in the host's document goes through the acceptance, which records
+   * the accept in the same commit when the host's document is the written preview.
+   */
+  private restore(input: Deck, recovery?: Recovery): readonly Operation[] {
     const checked = this.#checked.get(input);
     let deck = checked ?? this.sdk.storeDocument(input, { validate: false });
     if (!checked) {
@@ -104,14 +107,21 @@ export class DocumentSession {
       if (errors.length) throw new OperationError("invalid-document", errors.map((d) => d.message).join(" / "));
     }
     deck = this.editor.extensions.prepare(deck);
-    if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) return [];
+    const acceptance = recovery?.acceptance;
+    if (sameJson(deck, this.editor.deck) || (this.#writing && sameJson(deck, this.#writing))) {
+      acceptance?.reconcile(recovery!.proposal, []);
+      return [];
+    }
     let operations: readonly Operation[] = [];
     const off = this.editor.subscribe((event) => {
       operations = event.operations;
     });
     let result: ReturnType<Editor["transact"]>;
     try {
-      result = this.editor.transact({ operations: replaceContents(this.editor.deck, deck), origin: "external" });
+      const change = replaceContents(this.editor.deck, deck);
+      result = acceptance
+        ? acceptance.reconcile(recovery!.proposal, change)
+        : this.editor.transact({ operations: change, origin: "external" });
     } finally {
       off();
     }

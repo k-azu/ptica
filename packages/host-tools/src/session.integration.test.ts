@@ -727,6 +727,43 @@ describe("accepting through the host", () => {
     expect(write).toHaveBeenCalledTimes(1);
   });
 
+  it("records the accept that the host's reload brings in before anyone hears of the change, and names it as the cause", async () => {
+    const writes: ReturnType<typeof notesDeck>[] = [];
+    const elsewhere = [{ type: "setSlideProps" as const, slideId: "B", props: { notes: "elsewhere" } }];
+    // Another change reaches the Editor while the host writes, so the commit fails and the host must reload.
+    const session: DocumentSession = new DocumentSession(sdk, notesDeck(), async (deck) => {
+      writes.push(deck);
+      if (writes.length === 1) session.editor.transact({ origin: "user", operations: elsewhere });
+      return true;
+    });
+    const id = proposeNotes(session);
+    const propose = (label: string, notes: string, after?: string) =>
+      toolValue(
+        session.tools.execute("propose_edits", {
+          baseVersion: session.editor.version,
+          label,
+          edits: [{ type: "setSlideProps", slideId: "A", props: { notes } }],
+          ...(after ? { after } : {}),
+        }),
+      ).proposalId as string;
+    const other = propose("Other", "other");
+    const next = propose("Next", "agent, then more", id);
+    const states = () => [id, other, next].map((p) => session.tools.proposalStatus(p));
+    const heard: unknown[] = [];
+    session.editor.subscribe(() => heard.push(states()));
+    await expect(session.accept(id)).rejects.toMatchObject({ body: { code: "resync-required" } });
+    heard.length = 0;
+    session.ingest(writes[0]!);
+    const version = session.editor.version;
+    const expected = [
+      { status: "accepted", version },
+      { status: "needs-rebuild", version, cause: { acceptedProposal: id }, conflicts: [expect.objectContaining({ target: "slide:A" })] },
+      { status: "pending", version },
+    ];
+    expect(heard).toEqual([expected]);
+    expect(states()).toEqual(expected);
+  });
+
   it("refuses a direct accept while the host writes, and a failed write changes neither document", async () => {
     for (const direct of [false, true]) {
       const host = notesDeck();
