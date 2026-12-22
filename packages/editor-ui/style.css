@@ -3177,7 +3177,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
     display: none;
   }
   .ptica-editor .pg-compare-bar .pg-compare-back {
-    max-width: 11em;
+    max-width: 8.5em;
   }
   .pg-compare-footer .pg-slide-position {
     flex-shrink: 1;

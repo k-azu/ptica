@@ -358,6 +358,18 @@ it("folds each card's rows under its count until the person opens them, and keep
   expect(rowsOf(root)).toEqual([]);
 });
 
+it("fits the slides to their cards again when opening the rows brings in the scroll bar of the list", async () => {
+  setup();
+  let width = 1016;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+  await look([notes("s1", "一つ目")]);
+  const slide = () => root.querySelector<HTMLElement>(".pg-compare-slide")!.style.width;
+  const before = Number.parseFloat(slide());
+  width -= 16;
+  cardOf("slide:s1").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click();
+  expect(Number.parseFloat(slide())).toBe(before - 8);
+});
+
 it("shows one slide from the breadcrumb bar with its rows, and Esc goes back to the cards and then to the editor", async () => {
   setup();
   await look([notes("s1", "一つ目"), notes("s2", "二つ目")], { title: "ノートを書く" });

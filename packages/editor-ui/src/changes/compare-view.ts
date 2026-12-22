@@ -434,6 +434,8 @@ export class CompareView {
       const open = !this.#openRows.delete(key);
       if (open) this.#openRows.add(key);
       show(open);
+      // The rows can bring in or take away the scroll bar of the list, which changes the width of the cards.
+      this.#layout();
     };
     return button;
   }

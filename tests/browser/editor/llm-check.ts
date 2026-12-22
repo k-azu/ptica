@@ -448,7 +448,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.equal(await slideWidth(), fitted);
   await page.keyboard.press("Escape");
   // Too narrow for the right panel: the buttons move below the cards.
-  await page.setViewportSize({ width: 420, height: 700 });
+  await page.setViewportSize({ width: 336, height: 737 });
   await page.locator(".pg-compare-bottom .pg-compare-details").waitFor();
   await inside(".pg-compare-bottom");
   // The one-slide view keeps the zoom, the way back and the buttons of the change within reach too.
