@@ -280,6 +280,8 @@ export class ReviewPanel {
     this.#hint.hidden = !(input.partial && picked === 0 && !blocked);
     setText(this.#reject, input.kind !== "overlap" ? "差し戻す" : input.proposals.length > 2 ? "すべて差し戻す" : "両方差し戻す");
     this.#reject.disabled = state.busy;
+    // The agent already took back what the review shows, so there is nothing to send back, only to close (B3).
+    this.#reject.hidden = input.blocked?.reason === "withdrawn" || input.blocked?.reason === "base-withdrawn";
     setText(this.#later, input.blocked ? "閉じる" : "あとで確認");
     this.#later.disabled = state.busy;
   }

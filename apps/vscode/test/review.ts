@@ -466,8 +466,9 @@ async function releaseAfterRevisedReply(frame: Frame): Promise<void> {
 /**
  * Check the decisions that end or move on a review as the playground makes them: a chain sent back from its card says
  * so once (T3), a revision of the side of a comparison the person chose, on its way while they pressed 反映, takes its
- * place and applies next (B2, R12), and the base of a chain applied alone, with text that the view measures as the
- * accept writes it, leaves its continuation waiting and opens it next (L10).
+ * place and applies next (B2, R12), the base of a chain applied alone, with text that the view measures as the accept
+ * writes it, leaves its continuation waiting and opens it next (L10), and a review the agent withdrew offers only 閉じる
+ * (B3).
  */
 export async function checkReviewDecisions(root: vscode.Uri, browser: Browser): Promise<void> {
   const created = (await bridgeRequest(root.fsPath, "/call", {
@@ -585,8 +586,20 @@ export async function checkReviewDecisions(root: vscode.Uri, browser: Browser): 
   await until(() => text(doc, "fitted") === `${longer}四行目を足しました。`, "The continuation applies on the measured base");
   await pane.waitFor({ state: "hidden" });
   assert.equal(await status(extend), "accepted");
+
+  // The agent withdraws the proposal under review. The review says so and offers only 閉じる, since nothing is left to
+  // send back (B3).
+  const withdrawn = await propose({ label: "ノートの案", edits: [notes("slide-1", "案")] });
+  await pane.waitFor({ state: "visible" });
+  await call("withdraw_proposal", { proposalId: withdrawn, reason: "依頼が変わったため" });
+  await panel.locator(".pg-review-banner").filter({ hasText: "AI がこの提案を取り下げました（依頼が変わったため）。" }).waitFor();
+  assert.equal(await accept.isDisabled(), true);
+  assert.equal(await panel.getByRole("button", { name: "差し戻す", exact: true }).isVisible(), false);
+  await page.screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-review-withdrawn.png") });
+  await panel.getByRole("button", { name: "閉じる", exact: true }).click();
+  await pane.waitFor({ state: "hidden" });
   console.log(
-    "VS Code: a chain sent back from its card says so once, a revision on its way to a comparison applies next, and a measured base applied alone leaves its continuation",
+    "VS Code: a chain sent back from its card says so once, a revision on its way to a comparison applies next, a measured base applied alone leaves its continuation, and a withdrawn review offers only 閉じる",
   );
 }
 

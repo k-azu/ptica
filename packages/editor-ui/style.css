@@ -3462,6 +3462,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
+/* 閉じる takes the whole row when the agent withdrew the proposal and 差し戻す is gone (B3). */
+.pg-review-buttons > [hidden] + * {
+  grid-column: 1 / -1;
+}
 .pg-review-revisions-summary {
   font-size: 11px;
   color: var(--pg-accent-text);

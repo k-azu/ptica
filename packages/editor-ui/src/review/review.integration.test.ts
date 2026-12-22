@@ -650,6 +650,24 @@ it("says why at once when the host opens a proposal that is already blocked", ()
   expect(button("閉じる")).toBeTruthy();
 });
 
+it("offers only 閉じる once the agent withdrew the proposal, since nothing is left to send back (B3)", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  open(proposals, id);
+  const reject = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".pg-review-panel button")].find((b) => b.textContent === "差し戻す")!;
+  expect(reject().hidden).toBe(false);
+  const input = reviewInput(proposals.tools, id)!;
+  ui.updateReview({ ...input, choices: [], blocked: { reason: "withdrawn", said: "やめた" } });
+  expect(reject().hidden).toBe(true);
+  expect(button("閉じる")).toBeTruthy();
+  ui.updateReview({ ...input, choices: [], blocked: { reason: "base-withdrawn", base: "p0", title: "土台" } });
+  expect(reject().hidden).toBe(true);
+  // A proposal that the person's edit stopped can still go back, which tells the agent why.
+  ui.updateReview({ ...input, choices: [], blocked: { reason: "needs-rebuild", cause: { kind: "humanEdit" } } });
+  expect(reject().hidden).toBe(false);
+});
+
 it("words a rebuild that the base caused by what became of the base", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
