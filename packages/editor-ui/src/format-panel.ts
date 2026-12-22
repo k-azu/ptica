@@ -288,6 +288,8 @@ export class FormatPanel {
   #notes: { slideId: string; field: HTMLTextAreaElement } | undefined;
   /** The field whose value the person is typing and has not applied, and whether the panel owes a redraw since. */
   #typing: { field: HTMLElement; redraw: boolean } | undefined;
+  /** The panel owes a redraw that a drag or the open color picker held back. */
+  #redrawAfterDrag = false;
   private _propertyContext = "";
   private _alignToSlide = false;
   /** The details that the user left open. They stay open when another element is selected. */
@@ -558,7 +560,7 @@ export class FormatPanel {
   /**
    * Why the panel must not redraw now, if it must not:
    * - typing: text is being edited. The panel redraws 150 ms after the last change, with immediate.
-   * - drag: a control of the panel is being dragged. The change that ends the drag redraws it.
+   * - drag: a control of the panel is being dragged, or the color picker is open. Their end redraws it.
    * - notes: the notes are being written. The redraw is dropped, so that it does not break the input.
    * - field-change: a field changed. The frame that the change reserved redraws the panel.
    * - focus: an immediate redraw while the focus is in the panel or the bubble. The redraw is dropped.
@@ -573,12 +575,19 @@ export class FormatPanel {
     return undefined;
   }
 
+  /** The person let go of a control of the panel, or the color picker closed. */
+  propertyEditEnded(): void {
+    if (this.#redrawAfterDrag) this.renderPanels();
+  }
+
   renderPanels(immediate = false): void {
     if (!this.element) return;
     clearTimeout(this._propertyTimer);
     const blocked = this.#blocked(immediate);
+    if (blocked === "drag") this.#redrawAfterDrag = true;
     if (blocked === "typing") this._propertyTimer = setTimeout(() => this.renderPanels(true), 150);
     if (blocked) return;
+    this.#redrawAfterDrag = false;
     // Read the details that the user opened or closed from the details themselves. A browser sends their toggle event
     // only after the next frame, and a redraw can come first.
     for (const [details, key] of detailsKeys(this.element))

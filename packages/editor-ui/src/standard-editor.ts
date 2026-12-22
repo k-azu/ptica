@@ -117,7 +117,7 @@ type FileState =
 export class StandardEditor {
   private _disposed = false;
   private _propertySettled = () => {
-    if (!this._disposed) this._format?.renderPanels();
+    if (!this._disposed) this._format?.propertyEditEnded();
   };
   private _format!: FormatPanel;
   private _list!: SlideListPanel;
@@ -852,6 +852,7 @@ export class StandardEditor {
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
+      subject: () => JSON.stringify([this.canvas.state.slideId, this.canvas.state.selection]),
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -1295,8 +1296,7 @@ export class StandardEditor {
     this._followUndo();
     switch (change.kind) {
       case "view": {
-        // A continuous change from the color picker is drawn while the picker stays open.
-        if (!propertyEditing(this._root)) this._colorPicker?.close();
+        this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._list?.update(deck, !change.orderOnly);

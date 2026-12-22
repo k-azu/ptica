@@ -105,6 +105,66 @@ it("shows a change that waited for a value the person then left as it was", asyn
   expect(Number(field<HTMLInputElement>("位置X(cm)").value)).toBeCloseTo(500000 / 360000, 1);
 });
 
+const handles = () => [...root.querySelectorAll<HTMLElement>(".pg-gradient-stop")];
+/** Gives the box a gradient of black to white, and the bar of the panel a width of 100 pixels. */
+function gradient(): void {
+  const stop = (position: number, value: string) => ({ position, color: { kind: "rgb" as const, value } });
+  change.edit({
+    type: "setElementProps",
+    elementId: "a",
+    props: { fill: { kind: "gradient", angle: 0, scaled: false, stops: [stop(0, "000000"), stop(100000, "FFFFFF")] } },
+  });
+  ui.canvas.select(["a"]);
+  root.querySelector(".pg-gradient-track")!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
+}
+const fill = () => {
+  const element = ui.canvas.editor.deck.slides[0]!.elements[0]!;
+  return element.type === "shape" ? element.fill : undefined;
+};
+
+it.each([
+  ["before the first move", "edit"],
+  ["before the first move", "document"],
+  ["during the moves", "edit"],
+  ["during the moves", "document"],
+] as const)("keeps the drag of a gradient stop through a change %s, as a new %s", async (when, as) => {
+  gradient();
+  const handle = handles()[0]!;
+  handle.setPointerCapture = () => {};
+  const pointer = (type: string, clientX: number) =>
+    handle.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX }));
+  pointer("pointerdown", 0);
+  if (when === "before the first move") change[as](moveOther);
+  pointer("pointermove", 20);
+  await frame();
+  if (when === "during the moves") change[as](moveOther);
+  pointer("pointermove", 40);
+  pointer("pointerup", 40);
+  await frame();
+  expect(fill()).toMatchObject({ stops: [{ position: 40000 }, { position: 100000 }] });
+  const other = ui.canvas.editor.deck.slides[0]!.elements[1]!;
+  expect(other.frame.x).toBe(500000);
+});
+
+it.each(["edit", "document"] as const)("keeps the color picker open through a change as a new %s", async (as) => {
+  gradient();
+  field("分岐点の色").click();
+  change[as](moveOther);
+  const picker = root.querySelector(".pg-color-picker");
+  expect(picker).not.toBeNull();
+  picker!.querySelector<HTMLElement>('[aria-label^="テーマ色 アクセント 1"]')!.click();
+  await frame();
+  expect(fill()).toMatchObject({ stops: [{ color: { kind: "theme", value: "accent1" } }, { position: 100000 }] });
+});
+
+it("closes the color picker when others delete the element it colors", () => {
+  gradient();
+  field("分岐点の色").click();
+  change.edit({ type: "deleteElement", elementId: "a" });
+  expect(root.querySelector(".pg-color-picker")).toBeNull();
+  expect(field("分岐点の色")).toBeNull();
+});
+
 it("tells that the person is busy while they compose text in a field or drag a slide", () => {
   const busy = () => ui.personBusy;
   expect(busy()).toBe(false);

@@ -269,7 +269,7 @@ it("says once that an edit lost its shape, and keeps the edits of others", async
   await settle();
   expect(host.text("a")).toBeUndefined();
   expect(shape("a")).toBeNull();
-  expect(errors()).toBe("編集していたものがほかの変更で削除されたため、その編集は反映されませんでした。");
+  expect(errors()).toBe("ほかの変更と重なったため、反映できなかった編集があります。");
   const version = host.session.editor.version;
   edit("b");
   type("!");

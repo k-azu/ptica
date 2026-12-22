@@ -70,7 +70,7 @@ const sync: {
   receivePatch: ((operations: readonly Operation[]) => void) | undefined;
   /** Images arrived that the canvas does not have. */
   newImages: boolean;
-  /** The person was told that an edit lost its target, and has made no other edit since. */
+  /** The person was told that an edit was left out, and has made no other edit since. */
   lost: boolean;
 } = { document: undefined, chain: Promise.resolve(), snapshot: undefined, receivePatch: undefined, newImages: false, lost: false };
 /**
@@ -290,11 +290,11 @@ function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void 
   ui!.setDocument(documentEditor(deck as StoredDeck), receivedImages, { preserveView: true });
   mirror.opened(ui!.editor.deck);
 }
-/** An edit whose target another change deleted is left out. The person hears of it once. */
+/** An edit that no longer fits the document after another change, such as one of a deleted shape, is left out. The person hears of it once. */
 function tellLost(mirror: MirroredDocument): void {
   if (!mirror.takeLost()) return;
   sync.lost = true;
-  showError("編集していたものがほかの変更で削除されたため、その編集は反映されませんでした。");
+  showError("ほかの変更と重なったため、反映できなかった編集があります。");
 }
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
