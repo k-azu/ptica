@@ -1073,7 +1073,7 @@ export class StandardEditor {
       notices: this._notices,
       compare,
       slides: () => this.canvas.editor.deck.slides,
-      shownSlide: () => (compare.showing ? compare.shownSlide : (this.canvas.state.slideId ?? undefined)),
+      shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
       marked: () => this._list.update(this.canvas.shownDeck(), false),
       leave: () => {
         if (this._doc.activeElement === this._doc.body) this.canvas.focus();

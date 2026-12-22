@@ -112,7 +112,7 @@ const rule = (selector: string): Record<string, string> => {
 
 it("reads every text of the changes and of their comparison in a color that is tested here", () => {
   // The text of the lists, the cards, the marks and the bar takes the theme's text, muted, accent or warning color. The
-  // marks and the chosen side sit on --pg-field and --pg-selected, which the tests above cover.
+  // accent mark and the chosen side sit on --pg-selected, which the tests above cover.
   const colors = [...css.matchAll(/([^{}]*\.pg-(?:change|changes|compare|pill|zoom|footer-end)[^{}]*)\{([^{}]*)\}/g)].flatMap(
     ([, selector, body]) =>
       [...body!.matchAll(/(?<![\w-])(color|opacity): ([^;]+);/g)].map(([, name, value]) => [
@@ -121,11 +121,27 @@ it("reads every text of the changes and of their comparison in a color that is t
         value,
       ]),
   );
-  const tested = ["inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
+  const dimmedTitle = rule(".pg-change-card[data-taken-back] .pg-change-title").color!;
+  const dimmed = /^color-mix\(in srgb, var\(--pg-text\) (\d+)%, var\(--pg-bg\)\)$/.exec(dimmedTitle)?.[1];
+  const tested = [dimmedTitle, "inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
   expect(colors.length).toBeGreaterThan(8);
   expect(colors.filter(([, name, value]) => (name === "color" ? !tested.includes(value!) : value !== "1"))).toEqual([]);
-  // A change that was taken back is dimmed with the muted color, so its words stay readable.
-  expect(rule(".pg-change-card[data-taken-back] .pg-change-title").color).toBe("var(--pg-muted)");
-  expect(rule(".pg-pill")).toMatchObject({ background: "var(--pg-field)", color: "var(--pg-muted)" });
+  // A change that was taken back is dimmed, and its title stays readable, also with the text of Light Modern, Dark+ and
+  // Dark Modern.
+  for (const [text, bg, surface] of [
+    [fallback("pg-text"), fallback("pg-bg"), fallback("pg-surface")],
+    ...[
+      ["#3b3b3b", "#ffffff", "#f8f8f8"],
+      ["#cccccc", "#1e1e1e", "#252526"],
+      ["#cccccc", "#1f1f1f", "#181818"],
+    ].map((colors) => colors.map(hex)),
+  ] as [Rgb, Rgb, Rgb][])
+    expect(contrast(mix(text, bg, Number(dimmed) / 100), surface)).toBeGreaterThanOrEqual(AA);
+  // The mark has a ground of its own on the cards, which are as light as the fields in some themes.
+  const pill = rule(".pg-pill");
+  expect(pill.color).toBe("var(--pg-muted)");
+  const share = Number(/^color-mix\(in srgb, var\(--pg-muted\) (\d+)%, transparent\)$/.exec(pill.background!)![1]) / 100;
+  for (const surface of ["pg-bg", "pg-surface"])
+    expect(contrast(fallback("pg-muted"), mix(fallback("pg-muted"), fallback(surface), share)), surface).toBeGreaterThanOrEqual(AA);
   expect(rule(".pg-pill-accent")).toMatchObject({ background: "var(--pg-selected)", color: "var(--pg-accent-text)" });
 });

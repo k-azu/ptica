@@ -144,6 +144,8 @@ export class CompareSlide {
     this.#position = this.#el("span", "pg-compare-position");
     this.#previous = this.#button("‹", "前のスライド (←)", () => this.move(-1), "前のスライド");
     this.#next = this.#button("›", "次のスライド (→)", () => this.move(1), "次のスライド");
+    const moves = this.#el("div", "pg-compare-moves");
+    moves.append(this.#position, this.#previous, this.#next);
     const sides = this.#el("div", "pg-compare-sides");
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
@@ -152,7 +154,7 @@ export class CompareSlide {
       this.#sideButtons.set(side, button);
       sides.append(button);
     }
-    this.controls = [back, separator, this.#title, this.#position, this.#previous, this.#next, sides];
+    this.controls = [back, separator, this.#title, moves, sides];
     this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");

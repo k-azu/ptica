@@ -12,8 +12,8 @@ interface AiChangesOptions {
   compare: CompareView;
   /** The slides of the document. */
   slides: () => readonly { id: string }[];
-  /** The slide that the person looks at, on the canvas or in the comparison. */
-  shownSlide: () => string | undefined;
+  /** The slides that the person looks at: the one on the canvas, or those of the comparison that are on screen. */
+  shownSlides: () => readonly string[];
   /** The dots changed, which the slide list shows. */
   marked: () => void;
   /** An action in a notice took the change back, and the focus went with the notice. */
@@ -59,9 +59,12 @@ export class AiChanges {
     return new Set(this.#unseen.keys());
   }
 
-  /** The slide on screen has been looked at, so it needs no dot. */
+  /** The slides on screen have been looked at, so they need no dot. */
   seen(): void {
-    if (this.#unseen.delete(this.#options.shownSlide() ?? "")) this.#options.marked();
+    if (!this.#unseen.size) return;
+    const before = this.#unseen.size;
+    for (const slide of this.#options.shownSlides()) this.#unseen.delete(slide);
+    if (this.#unseen.size < before) this.#options.marked();
   }
 
   dispose(): void {
@@ -105,11 +108,11 @@ export class AiChanges {
 
   /** Marks the slides that agents wrote to, and takes the marks of what was taken back away. */
   #mark(changes: readonly EditorChange[], arrived: readonly { id: string; slides: readonly string[] }[]): void {
-    const shown = this.#options.shownSlide();
+    const shown = new Set(this.#options.shownSlides());
     const present = new Set(this.#options.slides().map(({ id }) => id));
     const marked = this.#unseen.size > 0;
     for (const { id, slides } of arrived)
-      for (const slide of slides) if (slide !== shown) this.#unseen.set(slide, new Set(this.#unseen.get(slide)).add(id));
+      for (const slide of slides) if (!shown.has(slide)) this.#unseen.set(slide, new Set(this.#unseen.get(slide)).add(id));
     const applied = new Map(
       changes.map(({ id, parts }) => [id, new Set<string>(parts.flatMap((part) => (part.applied ? part.members : [])))]),
     );

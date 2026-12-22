@@ -430,6 +430,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.equal(await page.locator(".pg-thumb[data-unseen]").count(), 1, "The slide on screen gets no dot");
   await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
   await page.locator(".pg-compare-card").nth(1).waitFor();
+  assert.equal(await page.locator(".pg-thumb[data-unseen]").count(), 0, "Every card on screen shows its slide");
   const pane = await inside(".pg-compare-pane");
   assert.equal(Math.round(pane.y + pane.height), 800, "The comparison covers the footer");
   const outline = page.locator(".pg-compare-changed").first();
@@ -450,6 +451,19 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   await page.setViewportSize({ width: 420, height: 700 });
   await page.locator(".pg-compare-bottom .pg-compare-details").waitFor();
   await inside(".pg-compare-bottom");
+  // The one-slide view keeps the zoom, the way back and the buttons of the change within reach too.
+  await page.locator(".pg-compare-open").nth(1).click();
+  const [slide, zoomBar, buttons] = [
+    await inside(".pg-compare-viewport"),
+    await inside(".pg-compare-footer .pg-zoom"),
+    await inside(".pg-compare-bottom"),
+  ];
+  assert.ok(
+    slide.y + slide.height <= zoomBar.y && zoomBar.y + zoomBar.height <= buttons.y,
+    "The slide, the footer and the buttons follow one another",
+  );
+  assert.ok((await inside(".pg-compare-bar")).height <= 80, "The bar takes two lines");
+  await page.locator(".pg-compare-back").click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.locator(".pg-compare-card").first().getByRole("button", { name: "このスライドを元に戻す" }).click();
   await page.locator(".pg-compare-card").first().getByText("元に戻した", { exact: true }).waitFor();
@@ -459,4 +473,8 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   const left = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck).includes("by-agent"));
   assert.equal(left, false);
   await inside(".pg-footer .pg-zoom");
+  // The right panel lies over the slide, from the header down to the footer.
+  await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  const [header, panel, bottom] = [await inside(".pg-header"), await inside(".pg-inspector"), await inside(".pg-footer")];
+  assert.deepEqual([panel.y, panel.y + panel.height].map(Math.round), [header.y + header.height, bottom.y].map(Math.round));
 });

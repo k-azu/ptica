@@ -49,18 +49,18 @@ it("shows one notice at a time, the newest one", () => {
   expect(ui.notice?.text).toBe("次");
 });
 
-it("runs the action it offers and closes, and closes when the person says so", () => {
-  vi.useFakeTimers();
+it("runs the action it offers and closes, and offers to close only where it stays", () => {
   setup();
   const undo = vi.fn();
-  ui.notify({ text: "反映しました。", actions: [{ label: "元に戻す", run: undo }] });
-  expect(buttons()).toEqual(["元に戻す", "閉じる"]);
+  ui.notify({ text: "反映しました", actions: [{ label: "元に戻す", run: undo }] });
+  expect(buttons()).toEqual(["元に戻す"]);
   press("元に戻す");
   expect(undo).toHaveBeenCalledOnce();
-  expect(toast()).toBeNull();
-  ui.notify({ text: "差し戻しました。" });
+  expect(ui.notice).toBeUndefined();
+  ui.notify({ text: "そのまま残るお知らせ", duration: 0 });
+  expect(buttons()).toEqual(["閉じる"]);
   press("閉じる");
-  expect(toast()).toBeNull();
+  expect(ui.notice).toBeUndefined();
 });
 
 it("keeps the red notice until the person closes it and tells a screen reader at once", () => {

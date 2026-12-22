@@ -13,7 +13,7 @@ export interface EditorNotice {
   text: string;
   /** At most a couple, such as 確認する and 元に戻す for a change that an agent made. */
   actions?: readonly EditorNoticeAction[];
-  /** How long it stays, in milliseconds; 0 keeps it until the person closes it. Default 8000, or 0 for an error. */
+  /** How long it stays, in milliseconds; 0 keeps it, with a button that closes it. Default 8000, or 0 for an error. */
   duration?: number;
 }
 
@@ -89,12 +89,14 @@ export class Notices {
       };
       toast.append(button);
     }
-    const close = this.#button("閉じる");
-    close.classList.add("pg-notice-close");
-    close.onclick = () => this.clear();
-    toast.append(close);
-    this.element.replaceChildren(toast);
     this.#left = durationOf(notice);
+    if (!this.#left) {
+      const close = this.#button("閉じる");
+      close.classList.add("pg-notice-close");
+      close.onclick = () => this.clear();
+      toast.append(close);
+    }
+    this.element.replaceChildren(toast);
     // A notice that takes the place of one under the pointer is held as that one was. The focus went with the old one.
     this.#focused = this.element.contains(this.#doc.activeElement);
     this.#held = this.#pointer || this.#focused;

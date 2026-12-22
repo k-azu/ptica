@@ -41,7 +41,7 @@ interface CompareViewOptions {
   changed: () => void;
   /** The comparison closed with the keyboard in it, which goes back to the editor so that its keys keep working. */
   leave: () => void;
-  /** The comparison shows another slide, which the slide list selects. */
+  /** The comparison shows other slides, or the cards scrolled. */
   moved: () => void;
 }
 
@@ -70,6 +70,8 @@ export class CompareView {
   readonly #barPill: HTMLElement;
   readonly #barTitle: HTMLElement;
   readonly #switch: HTMLButtonElement;
+  /** Holds the cards, and the one-slide view in their place. */
+  readonly #main: HTMLElement;
   readonly #list: HTMLElement;
   readonly #bottom: HTMLElement;
   readonly #details: CompareDetails;
@@ -109,7 +111,9 @@ export class CompareView {
     this.#list = this.#el("div", "pg-compare-list");
     this.#list.addEventListener("scroll", () => this.#followScroll(), { passive: true });
     this.#bottom = this.#el("div", "pg-compare-bottom");
-    this.#pane.append(this.#bar, this.#list, this.#bottom);
+    this.#main = this.#el("div", "pg-compare-main");
+    this.#main.append(this.#list);
+    this.#pane.append(this.#bar, this.#main, this.#bottom);
     options.workspace.append(this.#pane);
     this.#details = new CompareDetails(this.#doc, { takeBack: () => this.#takeBack(), close: () => this.close() });
     const Observer = this.#doc.defaultView?.ResizeObserver;
@@ -139,6 +143,17 @@ export class CompareView {
   /** The slide the person is looking at: the one in the one-slide view, or the first of the card in view. */
   get shownSlide(): string | undefined {
     return this.#oneSlide ?? this.#parts.find(({ part }) => part.key === this.#current)?.slides[0];
+  }
+
+  /** The slides on screen: the one in the one-slide view, or those of every card in view. */
+  get visibleSlides(): string[] {
+    if (this.#oneSlide !== undefined) return [this.#oneSlide];
+    const { top, bottom } = this.#list.getBoundingClientRect();
+    const inView = (key: string) => {
+      const rect = this.#cards.get(key)?.getBoundingClientRect();
+      return key === this.#current || (rect !== undefined && rect.bottom > top + 24 && rect.top < bottom - 24);
+    };
+    return this.#parts.filter(({ part }) => inView(part.key)).flatMap(({ slides }) => slides);
   }
 
   /** Shows the card that holds a slide, as pressing it in the slide list does. */
@@ -234,11 +249,13 @@ export class CompareView {
     if (!this.#comparison || this.#one) return;
     const { top, bottom } = this.#list.getBoundingClientRect();
     const asked = this.#asked === undefined ? undefined : this.#cards.get(this.#asked)?.getBoundingClientRect();
-    if (asked && asked.bottom > top + 24 && asked.top < bottom) return;
+    if (asked && asked.bottom > top + 24 && asked.top < bottom) {
+      this.#options.moved();
+      return;
+    }
     this.#asked = undefined;
     const current = [...this.#cards].find(([, card]) => card.getBoundingClientRect().bottom > top + 24)?.[0];
-    if (current === undefined || current === this.#current) return;
-    this.#current = current;
+    if (current !== undefined) this.#current = current;
     this.#options.moved();
   }
 
@@ -435,7 +452,7 @@ export class CompareView {
     this.#dropOne();
     this.#pane.dataset.mode = "one";
     this.#one = new CompareSlide(
-      this.#pane,
+      this.#main,
       {
         title,
         slides: this.#parts.flatMap(({ before, slides }) => slides.map((id) => ({ id, caption: slideCaption(before, deck, id) }))),
@@ -496,31 +513,25 @@ export class CompareView {
     if (!first) this.#options.changed();
   }
 
-  /**
-   * Each column takes its share of its row's width, and the pair stays within the height of the list. The row is
-   * measured, since the list and the card around it have their own padding and border.
-   */
-  #layout(): void {
+  /** Each column takes its share of its row's width, and the pair stays within the height of the list. */
+  #layout(again = true): void {
     const width = this.#list.clientWidth || this.#pane.clientWidth;
     const height = this.#list.clientHeight;
     if (!width) return;
-    const rows = new Map<Element, number>();
-    for (const frame of this.#frames) {
-      const row = frame.frame.closest(".pg-compare-columns");
-      let room = row ? rows.get(row) : undefined;
-      if (row && room === undefined) {
-        const gap = Number.parseFloat(this.#doc.defaultView?.getComputedStyle(row).columnGap ?? "") || 0;
-        room = row.clientWidth ? row.clientWidth - gap : undefined;
-        if (room !== undefined) rows.set(row, room);
-      }
-      const column = (room ?? width - 64) / 2;
-      const capped = height ? Math.min(column, ((height - 180) * frame.size.width) / frame.size.height) : column;
-      const scale = Math.max(120, capped) / frame.size.width;
-      frame.frame.style.width = `${frame.size.width * scale}px`;
-      frame.frame.style.height = `${frame.size.height * scale}px`;
-      frame.frame.style.setProperty("--pg-compare-zoom", String(scale));
-      if (frame.slide) Object.assign(frame.slide.style, { transform: `scale(${scale})`, transformOrigin: "0 0", willChange: "transform" });
+    // Every row is as wide as the others. It is measured before any slide changes its size, which can bring in or take
+    // away the scroll bar of the list.
+    const row = this.#frames[0]?.frame.closest(".pg-compare-columns");
+    const gap = row ? Number.parseFloat(this.#doc.defaultView?.getComputedStyle(row).columnGap ?? "") || 0 : 0;
+    const column = (row?.clientWidth ? row.clientWidth - gap : width - 64) / 2;
+    for (const { frame, slide, size } of this.#frames) {
+      const capped = height ? Math.min(column, ((height - 180) * size.width) / size.height) : column;
+      const scale = Math.max(120, capped) / size.width;
+      frame.style.width = `${size.width * scale}px`;
+      frame.style.height = `${size.height * scale}px`;
+      frame.style.setProperty("--pg-compare-zoom", String(scale));
+      if (slide) Object.assign(slide.style, { transform: `scale(${scale})`, transformOrigin: "0 0", willChange: "transform" });
     }
+    if (again && this.#list.clientWidth && this.#list.clientWidth !== width) this.#layout(false);
   }
 
   #releaseSlides(): void {

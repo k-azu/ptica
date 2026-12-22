@@ -1159,7 +1159,8 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-slide-panel {
     position: absolute;
-    top: 54px;
+    /* Placed in its own grid area, which reaches from the header down past the footer. */
+    top: 0;
     bottom: 28px;
     left: 0;
     width: 196px;
@@ -1179,7 +1180,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-inspector {
     position: absolute;
-    top: 54px;
+    top: 0;
     bottom: 28px;
     right: 0;
     width: min(280px, 85vw);
@@ -2726,9 +2727,9 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   flex: 1;
   overflow-wrap: anywhere;
 }
-/* Dimmed with the muted color, which keeps the title readable, rather than with an opacity. */
+/* Dimmed by as much as keeps the title readable. The muted color is no paler than the text in some themes. */
 .pg-change-card[data-taken-back] .pg-change-title {
-  color: var(--pg-muted);
+  color: color-mix(in srgb, var(--pg-text) 75%, var(--pg-bg));
 }
 .pg-change-request {
   color: var(--pg-muted);
@@ -2753,7 +2754,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   flex: none;
   padding: 0 7px;
   border-radius: 20px;
-  background: var(--pg-field);
+  background: color-mix(in srgb, var(--pg-muted) 10%, transparent);
   color: var(--pg-muted);
   font-size: 10px;
   font-weight: 500;
@@ -2776,6 +2777,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   grid-row: workspace / footer;
 }
 .pg-compare-pane {
+  container: comparison / inline-size;
   grid-area: 1 / 1;
   z-index: 30;
   display: flex;
@@ -2788,7 +2790,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .pg-compare-bar {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
   min-height: 48px;
@@ -2797,6 +2798,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   background: var(--pg-bg);
 }
 .pg-compare-bar-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2815,15 +2817,19 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .ptica-editor .pg-compare-bar .pg-compare-back {
   display: block;
   flex: 0 1 auto;
-  max-width: 100%;
   min-width: 60px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
 }
-.pg-compare-position {
+.pg-compare-moves {
+  display: flex;
   flex: none;
+  align-items: center;
+}
+.pg-compare-position {
+  margin-right: 4px;
   color: var(--pg-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -2871,6 +2877,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .pg-compare-switch[aria-checked="false"] .pg-compare-knob {
   left: 2px;
 }
+/* The cards, or the one slide in their place. */
+.pg-compare-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
 .pg-compare-list {
   display: flex;
   flex: 1;
@@ -2880,7 +2893,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   overflow: auto;
   padding: 20px 24px;
 }
-.pg-compare-pane[data-mode="one"] > :is(.pg-compare-list, .pg-compare-bottom) {
+.pg-compare-pane[data-mode="one"] .pg-compare-list {
   display: none;
 }
 .pg-compare-card {
@@ -3155,6 +3168,24 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .pg-compare-pane[data-narrow] .pg-compare-list {
   padding: 12px;
 }
+/* The bar of the one-slide view does not fit in one line here. */
+@container comparison (max-width: 600px) {
+  .pg-compare-pane[data-mode="one"] .pg-compare-bar {
+    flex-wrap: wrap;
+  }
+  .pg-compare-pane[data-mode="one"] .pg-compare-bar .pg-pill {
+    display: none;
+  }
+  .ptica-editor .pg-compare-bar .pg-compare-back {
+    max-width: 11em;
+  }
+  .pg-compare-footer .pg-slide-position {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 
 /* A notice: one at a time, centered below the editing area, 16px above the toolbar. */
 .pg-notices {
@@ -3196,14 +3227,14 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .ptica-editor .pg-notice button:hover {
   background: rgb(255 255 255 / 15%);
 }
-.ptica-editor .pg-notice-action {
+.ptica-editor .pg-notice .pg-notice-action {
   font-weight: 700;
   color: #d9d2ff;
 }
-.pg-notice-error .pg-notice-action {
+.ptica-editor .pg-notice-error .pg-notice-action {
   color: #fff;
 }
-.ptica-editor .pg-notice-close {
+.ptica-editor .pg-notice .pg-notice-close {
   border: 1px solid rgb(255 255 255 / 35%);
 }
 
