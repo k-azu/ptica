@@ -77,6 +77,11 @@ export interface Proposal {
   version: number;
   /** 載せ直した操作。競合やエラーがあれば null。 */
   operations: Operation[] | null;
+  /**
+   * How many of the operations come from the input, rebased. The editor's rules and hooks derived the rest from them,
+   * and derive them again from any part of the input that is accepted on its own. 0 when there are no operations.
+   */
+  inputCount: number;
   /** 適用後のドキュメント（差分の表示用）。 */
   preview: Deck | null;
   changes: Changes;
@@ -539,6 +544,7 @@ export class Editor {
       input,
       version: this.#version,
       operations: null,
+      inputCount: 0,
       preview: null,
       changes: emptyChanges(),
       conflicts: [],
@@ -568,6 +574,7 @@ export class Editor {
     const proposal = freezeSnapshot({
       ...base,
       operations: applied.committed.map((c) => c.op),
+      inputCount: rebased.operations.length,
       preview: applied.deck,
       changes: applied.changes,
     });
