@@ -80,6 +80,8 @@ export class EditorShell {
   #draggingSlides = false;
   /** The only tab the inspector may show, while a review holds it. */
   #lockedTab: string | undefined;
+  /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
+  #beforeLock: { tab: string; collapsed: boolean } | undefined;
   readonly #designOnly: boolean;
   /** Matches where style.css lays a pinned list over the slide and the menus. */
   readonly #narrow: MediaQueryList | undefined;
@@ -219,7 +221,11 @@ export class EditorShell {
           } else {
             if (first && entry.contentRect.width > 0) {
               first = false;
-              if (entry.contentRect.width < 640) root.dataset.inspectorCollapsed = "true";
+              if (entry.contentRect.width < 640) {
+                root.dataset.inspectorCollapsed = "true";
+                // A lock taken before the first layout gives back the panel as a narrow editor starts, closed.
+                if (this.#beforeLock) this.#beforeLock.collapsed = true;
+              }
               this.syncToggles();
             }
             this.#scrollCurrentMarker();
@@ -486,14 +492,23 @@ export class EditorShell {
   }
   /**
    * Keeps the inspector on one tab, as a review does while the user decides on a proposal (U2, R13). The other tabs
-   * say why they cannot be used. Pass null to release them. With open false the inspector closes instead, for a
-   * review narrow enough to carry its own controls.
+   * say why they cannot be used. Pass null to release them, which shows the tab from before the lock and opens or
+   * closes the inspector as it was then. With open false the inspector closes instead, for a review narrow enough to
+   * carry its own controls.
    */
   lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
+    if (key !== null) this.#beforeLock ??= { tab: this.tab, collapsed: this.#root.dataset.inspectorCollapsed === "true" };
     this.#lockedTab = key ?? undefined;
     if (key !== null && open) this.showTab(key);
     if (key !== null && !open) {
       this.#root.dataset.inspectorCollapsed = "true";
+      this.syncToggles();
+    }
+    const before = key === null ? this.#beforeLock : undefined;
+    if (before) {
+      this.#beforeLock = undefined;
+      this.#selectTab(before.tab);
+      this.#root.dataset.inspectorCollapsed = String(before.collapsed);
       this.syncToggles();
     }
     for (const [name, { button }] of this.#tabs) {
@@ -504,8 +519,8 @@ export class EditorShell {
     }
     for (const button of this.header.querySelectorAll<HTMLButtonElement>('[data-panel-toggle="inspectorCollapsed"]')) {
       button.disabled = key !== null;
-      if (key !== null) button.title = reason;
-      else button.removeAttribute("title");
+      // The toggle's own tooltip names it, as decorateButton gave it.
+      button.title = key !== null ? reason : (button.getAttribute("aria-label") ?? "");
     }
   }
   /** The count a tab carries, such as the proposals waiting in the AI tab (right panel, item 5). 0 takes it away. */
@@ -524,6 +539,10 @@ export class EditorShell {
     if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
     this.#root.dataset.inspectorCollapsed = "false";
     this.syncToggles();
+    this.#selectTab(key);
+  }
+  /** Shows a tab's panel without opening or closing the inspector. */
+  #selectTab(key: string): void {
     for (const [name, { button, panel }] of this.#tabs) {
       const active = name === key;
       button.setAttribute("aria-selected", String(active));

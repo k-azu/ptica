@@ -137,6 +137,31 @@ it("keeps the slide list and the menus from changing the document while the user
   expect(ui.canvas.editor.deck.slides).toHaveLength(3);
 });
 
+it("gives the inspector back as it was before the review, closed or open, wide or narrow", () => {
+  const { root, proposals } = setup();
+  const toggle = root.querySelector<HTMLButtonElement>('[data-panel-toggle="inspectorCollapsed"]')!;
+  const tooltip = toggle.title;
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const rect = { width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) };
+  const size = vi.spyOn(root, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
+  // Wide, with the panel closed: the review opens it for its controls and closes it again.
+  toggle.click();
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  open(proposals, id);
+  expect(root.dataset.inspectorCollapsed).toBe("false");
+  expect(toggle.title).not.toBe(tooltip);
+  ui.closeReview();
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  expect(toggle.title).toBe(tooltip);
+  // Narrow, where the panel would cover the slide: closing the review leaves it closed.
+  size.mockReturnValue({ ...rect, width: 480, right: 480 } as DOMRect);
+  open(proposals, id);
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  ui.closeReview();
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  expect(tab("デザイン").getAttribute("aria-selected")).toBe("true");
+});
+
 it("applies only the units the user kept, with their comment", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "両方", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });

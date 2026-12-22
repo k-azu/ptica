@@ -171,8 +171,6 @@ export class StandardEditor {
   private _notices!: Notices;
   private _proposals: ProposalList | undefined;
   private _review: ReviewView | undefined;
-  /** The tab the inspector showed before the review took it (U2). */
-  private _tabBeforeReview = "design";
   private _reviewAssetUrl: ReviewOptions["resolveAssetUrl"];
   private _zoomSelect!: HTMLSelectElement;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
@@ -1086,7 +1084,6 @@ export class StandardEditor {
   openReview(input: ReviewInput, handlers: ReviewHandlers, options: ReviewOptions = {}): void {
     this._reviewAssetUrl = options.resolveAssetUrl;
     const review = this._reviewView();
-    if (!review.showing) this._tabBeforeReview = this._shell.tab;
     if (!this.canvas.state.busy) this.canvas.exitMode("text");
     review.open(input, handlers);
   }
@@ -1132,7 +1129,6 @@ export class StandardEditor {
     // The AI tab shows the decision panel alone while it holds it, so the host's own content does not push it down
     // (U1). A narrow review carries its controls itself, and the tab keeps showing what the host put there.
     this.aside.toggleAttribute("data-reviewing", reviewing && this._review?.narrow !== true);
-    if (!reviewing) this._shell.showTab(this._tabBeforeReview);
     if (reviewing) this._bubble.hidden = true;
     this._list?.update(this.canvas.shownDeck(), false);
     this._updateCommands();
