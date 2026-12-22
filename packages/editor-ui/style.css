@@ -18,6 +18,7 @@ body {
   --pg-border: var(--vscode-panel-border, #e8e9ef);
   --pg-accent: #7861e9;
   --pg-accent-text: #5b45cf;
+  --pg-danger: #c23d4c;
   --pg-selected: color-mix(in srgb, var(--pg-accent) 12%, var(--pg-bg));
   color: var(--pg-text);
   background: var(--pg-bg);
@@ -337,7 +338,8 @@ body {
 }
 .ptica-editor .pg-primary,
 .pg-review .pg-primary {
-  background: var(--pg-accent);
+  /* The accent itself gives white text 4.48:1; a touch darker reaches 4.5:1. */
+  background: color-mix(in srgb, var(--pg-accent) 95%, #000);
   color: #fff;
   padding-inline: 16px;
   font-weight: 600;
@@ -1090,7 +1092,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-entry.error,
 .pg-entry.tool.error {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-entry pre {
   margin: 6px 0 0;
@@ -1116,7 +1118,7 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-text);
 }
 .pg-proposal-conflict {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-manual summary {
   font-size: 11px;
@@ -1172,7 +1174,7 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 10px;
 }
 .pg-status[data-error] {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-review {
   min-height: 100vh;
@@ -2865,10 +2867,11 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
 }
 
-/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent text so it keeps 4.5:1 on a dark background. */
+/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent and error text so they keep 4.5:1 on a dark background. */
 body.vscode-dark :is(.ptica-editor, .pg-review),
 body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
   --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
+  --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
   color-scheme: dark;
 }
 

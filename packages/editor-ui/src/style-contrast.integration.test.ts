@@ -48,17 +48,40 @@ it("keeps accent text at 4.5:1 on the light background and on a selected item", 
   }
 });
 
+// The dark themes mix a color with white: --name: color-mix(in srgb, <color> N%, #fff).
+const darkValue = (name: string, base: (color: string) => Rgb) => {
+  const match = new RegExp(`--${name}: color-mix\\(in srgb, ([^ ]+) (\\d+)%, (#[0-9a-f]{3,6})\\)`).exec(css);
+  if (!match) throw new Error(`style.css has no dark value for --${name}`);
+  return mix(base(match[1]!), hex(match[3]!), Number(match[2]) / 100);
+};
+// Editor and side bar backgrounds of Dark+, Dark Modern and High Contrast.
+const DARK_BACKGROUNDS = ["#1e1e1e", "#252526", "#1f1f1f", "#181818", "#000000"];
+
 it("keeps accent text at 4.5:1 in VS Code's dark themes", () => {
-  const match = /--pg-accent-text: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\)/.exec(css);
-  if (!match) throw new Error("style.css has no dark value for --pg-accent-text");
-  const text = mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100);
-  // Editor and side bar backgrounds of Dark+, Dark Modern and High Contrast.
-  for (const background of ["#1e1e1e", "#252526", "#1f1f1f", "#181818", "#000000"]) {
+  const text = darkValue("pg-accent-text", () => fallback("pg-accent"));
+  for (const background of DARK_BACKGROUNDS) {
     expect(contrast(text, hex(background)), background).toBeGreaterThanOrEqual(AA);
     expect(contrast(text, selected(hex(background))), `selected on ${background}`).toBeGreaterThanOrEqual(AA);
   }
 });
 
-it("colors text with the accent text color, not the accent", () => {
+it("keeps error text at 4.5:1 in the light and the dark themes", () => {
+  for (const surface of ["pg-bg", "pg-surface", "pg-field"]) {
+    expect(contrast(fallback("pg-danger"), fallback(surface)), surface).toBeGreaterThanOrEqual(AA);
+  }
+  const dark = darkValue("pg-danger", hex);
+  for (const background of DARK_BACKGROUNDS) expect(contrast(dark, hex(background)), background).toBeGreaterThanOrEqual(AA);
+});
+
+it("keeps the primary button's white text at 4.5:1", () => {
+  // Within the rule's own block, so the darker hover background cannot stand in for it.
+  const match = /\.pg-primary \{[^}]*?background: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\);/.exec(css);
+  if (!match) throw new Error("style.css has no background for .pg-primary");
+  const background = mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100);
+  expect(contrast(hex("#fff"), background)).toBeGreaterThanOrEqual(AA);
+});
+
+it("colors text with the text variables, not the accent or a fixed red", () => {
   expect(css.match(/(?<![\w-])color: var\(--pg-accent\)/g) ?? []).toEqual([]);
+  expect(css.match(/(?<![\w-])color: #d74455/g) ?? []).toEqual([]);
 });
