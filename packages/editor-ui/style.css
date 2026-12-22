@@ -3382,6 +3382,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   display: block;
   font-weight: 600;
 }
+/* A short phrase that a narrow panel moves to the next line whole, such as 1 の上に作成. */
+.pg-keep {
+  white-space: nowrap;
+}
 .pg-review-steps {
   margin: 0;
   padding-left: 18px;

@@ -145,9 +145,9 @@ export class ProposalList {
       item.append(this.#text("span", "pg-proposal-step-number", String(index + 1)));
       const body = this.#el("div", "pg-proposal-step-body");
       body.append(this.#text("span", "pg-proposal-step-title", step.title));
-      const base = index > 0 ? `${index} の上に作成` : this.#builtOn(step);
-      const said = [...(step.request ? [`「${step.request}」`] : []), ...(base ? [base] : [])].join(" · ");
-      if (said) body.append(this.#text("span", "pg-proposal-muted", said));
+      const base = this.#builtOn(step);
+      const said = [...(step.request ? [`「${step.request}」`] : []), ...(index === 0 && base ? [base] : [])].join(" · ");
+      if (said || index > 0) body.append(stepSaid(this.#text("span", "pg-proposal-muted", said), index));
       if (index < steps.length - 1) {
         const only = this.#button(`${index + 1} だけを確認`, () => this.#handlers?.review(step.id));
         only.classList.add("pg-proposal-link");
@@ -364,4 +364,18 @@ export function unitNames(keys: readonly string[], deck: Deck, applied: boolean)
   const numbers = [...slides].sort((a, b) => a - b);
   const missing = absent.size ? [`${applied ? "スライドの削除" : "スライドの追加"}${absent.size > 1 ? `（${absent.size}枚）` : ""}`] : [];
   return [...(numbers.length ? [`スライド${numbers.join("、")}`] : []), ...missing, ...new Set(rest)].join("、");
+}
+
+/**
+ * Ends a step's line with the step it builds on, kept on one line so that a narrow panel does not break 1 の上に作成
+ * inside the phrase (K3).
+ */
+export function stepSaid(line: HTMLElement, index: number): HTMLElement {
+  if (index === 0) return line;
+  if (line.textContent) line.append(" · ");
+  const base = line.ownerDocument.createElement("span");
+  base.className = "pg-keep";
+  base.textContent = `${index} の上に作成`;
+  line.append(base);
+  return line;
 }

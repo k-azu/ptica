@@ -5,6 +5,7 @@
 // changes what they say and where they sit. A control the person is using keeps the focus, and with it the review's
 // keys keep working.
 
+import { stepSaid } from "./proposal-list.ts";
 import { clockTime, reviewTitle } from "./review-changes.ts";
 import type { ReviewInput } from "./review-input.ts";
 
@@ -291,8 +292,8 @@ export class ReviewPanel {
       ...input.proposals.map((proposal, index) => {
         const item = this.#doc.createElement("li");
         item.append(this.#text("span", "pg-review-step-label", proposal.label));
-        const said = [...(proposal.request ? [`「${proposal.request}」`] : []), ...(index ? [`${index} の上に作成`] : [])].join(" · ");
-        if (said) item.append(this.#text("span", "pg-review-muted", said));
+        if (proposal.request || index)
+          item.append(stepSaid(this.#text("span", "pg-review-muted", proposal.request ? `「${proposal.request}」` : ""), index));
         return item;
       }),
     );
