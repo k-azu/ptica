@@ -364,7 +364,7 @@
     "export type ReviewBlock = { reason: \"needs-rebuild\"; cause: ReviewRebuildCause }| { reason: \"withdrawn\"; said?: string }| { reason: \"base-withdrawn\"; base: string; title?: string }| { reason: \"closed\" }",
     "export interface ReviewChoice { proposalId: string; variant: number; label: string; request?: string; after: Deck; changes: Changes; units: readonly ReviewUnit[] }",
     "export declare class ReviewFocus",
-    "export interface ReviewFocusOptions { slides: readonly ReviewFocusSlide[]; sides: readonly ReviewFocusSide[]; render(slideId: string, side: string): ReviewFocusView; release(element: HTMLElement): void; close(): void; extra?: readonly HTMLElement[]; shown?(slideId: string): void }",
+    "export interface ReviewFocusOptions { slides: readonly ReviewFocusSlide[]; sides: readonly ReviewFocusSide[]; render(slideId: string, side: string): ReviewFocusView; release(element: HTMLElement): void; close(): void; extra?: readonly HTMLElement[]; shown?(slideId: string): void; rows?(slideId: string): HTMLElement | undefined }",
     "export interface ReviewFocusSide { key: string; label: string }",
     "export interface ReviewFocusSlide { id: string; caption: string }",
     "export interface ReviewFocusState { slideId: string; side: string; zoom: number | \"fit\"; scrollLeft: number; scrollTop: number }",

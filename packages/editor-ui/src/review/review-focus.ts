@@ -120,6 +120,8 @@ export interface ReviewFocusOptions {
   extra?: readonly HTMLElement[];
   /** The view shows another slide, at first and after each move. */
   shown?(slideId: string): void;
+  /** The change rows of a slide, which the view shows open below it whichever side it shows. */
+  rows?(slideId: string): HTMLElement | undefined;
 }
 
 interface Layer {
@@ -147,6 +149,7 @@ export class ReviewFocus {
   readonly #toChanges: HTMLButtonElement;
   readonly #viewport: HTMLElement;
   readonly #page: HTMLElement;
+  readonly #rows: HTMLElement;
   readonly #gesture: CanvasZoom;
   readonly #resize: ResizeObserver | undefined;
   #layers = new Map<string, Layer>();
@@ -208,7 +211,8 @@ export class ReviewFocus {
     this.#page = this.#el("div", "pg-review-page");
     stage.append(this.#page);
     this.#viewport.append(stage);
-    this.element.append(bar, this.#viewport);
+    this.#rows = this.#el("div", "pg-review-focus-rows");
+    this.element.append(bar, this.#viewport, this.#rows);
     parent.append(this.element);
     this.#viewport.addEventListener("pointerdown", this.#down);
     this.#viewport.addEventListener("pointermove", this.#move);
@@ -382,6 +386,10 @@ export class ReviewFocus {
       this.#layers.set(key, { element, slide, size: view.size });
     }
     this.#page.replaceChildren(...[...this.#layers.values()].map((layer) => layer.element));
+    // The rows go in before the slide is fitted, since they take their height from the view.
+    const rows = this.#options.rows?.(this.#slideId);
+    this.#rows.replaceChildren(...(rows ? [rows] : []));
+    this.#rows.hidden = !rows;
     this.#toChanges.disabled = !this.#page.querySelector(MARKED_SELECTOR);
     this.#update();
     this.#layout();

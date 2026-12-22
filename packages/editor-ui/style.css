@@ -1202,6 +1202,14 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-review-viewport.pg-panning {
   cursor: grabbing;
 }
+/* The change rows of the slide the one-slide view shows. Long ones scroll within a third of the view. */
+.pg-review-focus-rows {
+  flex: none;
+  max-height: 33%;
+  overflow: auto;
+  padding: 8px 12px 0;
+  border-top: 1px solid var(--pg-border);
+}
 /* margin: auto centers a small slide and still lets a large one scroll to every edge. */
 .pg-review-stage {
   flex: none;
@@ -3130,6 +3138,18 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   margin-left: auto;
   color: var(--pg-muted);
   font-size: 11px;
+}
+/* The count opens and folds the card's change rows, which start folded. */
+.ptica-editor .pg-review-disclosure {
+  margin: 0 -6px 0 auto;
+  min-height: 0;
+  padding: 2px 6px;
+  gap: 4px;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.pg-review-disclosure > .pg-review-count {
+  margin-left: 0;
 }
 .pg-review-columns {
   display: grid;

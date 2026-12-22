@@ -98,6 +98,11 @@ interface ReviewState {
   sentBack: Set<string>;
   /** The proposals of this review the agent withdrew, with the reason it gave, as the host told them (B3, T5). */
   withdrawn: Map<string, string | undefined>;
+  /**
+   * The units whose change rows the person opened on their card. The rows start folded under the card's count, and a
+   * revision keeps open those of the units that stay.
+   */
+  open: Set<string>;
 }
 
 /** One unit as the center and the panel show it. */
@@ -226,6 +231,7 @@ export class ReviewView {
       busy: false,
       sentBack: new Set(),
       withdrawn: new Map(),
+      open: new Set(),
     };
     // What the person wrote and read for the previous proposal stays with it.
     this.#panel.reset();
@@ -693,11 +699,12 @@ export class ReviewView {
       head.append(this.#el("span", "pg-review-card-skip"));
       // Proposals that overlap name what more than one of them changes, where one proposal counts its changes (K2-6).
       const overlaps = state.input.kind === "overlap" ? [...new Set(unit.slides.flatMap((id) => overlapNames(before, afters, id)))] : [];
-      const count = overlaps.length ? `重なる要素: ${overlaps.join("、")}` : `変更 ${unit.count}件`;
-      head.append(this.#text("span", "pg-review-count", count));
+      const count = this.#text("span", "pg-review-count", overlaps.length ? `重なる要素: ${overlaps.join("、")}` : `変更 ${unit.count}件`);
+      const rows = unit.rows.length ? this.#rows(unit.rows) : undefined;
+      head.append(rows ? this.#disclosure(unit.key, count, rows) : count);
       card.append(head);
       for (const slideId of unit.slides) card.append(this.#columns(unit, slideId));
-      if (unit.rows.length) card.append(this.#rows(unit.rows));
+      if (rows) card.append(rows);
       cards.push(card);
       this.#cards.set(unit.key, card);
     }
@@ -800,6 +807,32 @@ export class ReviewView {
           for (const node of view.element.querySelectorAll(`[data-element-id="${CSS.escape(id)}"]`)) node.classList.add(className);
     }
     return view.element;
+  }
+
+  /** The card's count as the button that opens and folds its change rows, which start folded. */
+  #disclosure(key: string, count: HTMLElement, rows: HTMLElement): HTMLButtonElement {
+    const state = this.#state!;
+    const button = this.#el("button", "pg-review-disclosure");
+    button.type = "button";
+    button.dataset.focus = `rows:${key}`;
+    rows.id = `pg-review-rows-${crypto.randomUUID()}`;
+    button.setAttribute("aria-controls", rows.id);
+    const chevron = this.#el("span", "pg-review-chevron");
+    chevron.setAttribute("aria-hidden", "true");
+    button.append(chevron, count);
+    const show = (open: boolean) => {
+      button.setAttribute("aria-expanded", String(open));
+      chevron.textContent = open ? "▾" : "▸";
+      rows.hidden = !open;
+    };
+    show(state.open.has(key));
+    button.onclick = () => {
+      const open = !state.open.has(key);
+      if (open) state.open.add(key);
+      else state.open.delete(key);
+      show(open);
+    };
+    return button;
   }
 
   #rows(rows: readonly ReviewRow[]): HTMLElement {
@@ -946,6 +979,10 @@ export class ReviewView {
         close: () => this.#closeFocus(),
         extra: [this.#switch()],
         shown: (slideId) => this.#shown(slideId),
+        rows: (slideId) => {
+          const rows = this.#units.find((unit) => unit.slides.includes(slideId))?.rows;
+          return rows?.length ? this.#rows(rows) : undefined;
+        },
       },
       state,
     );

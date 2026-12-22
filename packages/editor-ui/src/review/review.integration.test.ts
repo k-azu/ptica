@@ -499,6 +499,92 @@ it("brings the decision controls back to the AI tab when the editor widens under
   }
 });
 
+/** The disclosure of each card's change rows, by the unit of the card: its words, whether it is open, and its rows. */
+function disclosures() {
+  return [...document.querySelectorAll<HTMLElement>(".pg-review-card")].map((card) => {
+    const toggle = card.querySelector<HTMLButtonElement>(".pg-review-card-head button[aria-expanded]");
+    const rows = card.querySelector<HTMLElement>(".pg-review-rows");
+    return {
+      unit: card.dataset.unit,
+      label: toggle?.textContent,
+      open: toggle?.getAttribute("aria-expanded"),
+      rows: rows && !rows.hidden ? [...rows.querySelectorAll(".pg-review-row-change")].map((row) => row.textContent) : [],
+    };
+  });
+}
+const disclosure = (unit: string) =>
+  document.querySelector<HTMLButtonElement>(`.pg-review-card[data-unit="${unit}"] .pg-review-card-head button[aria-expanded]`)!;
+
+it("folds each card's change rows under its count until the person opens them, and keeps them so through a revision", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  open(proposals, id);
+  expect(disclosures()).toEqual([
+    { unit: "slide:s1", label: "▸変更 1件", open: "false", rows: [] },
+    { unit: "slide:s2", label: "▸変更 1件", open: "false", rows: [] },
+  ]);
+  const toggle = disclosure("slide:s1");
+  expect(toggle.getAttribute("aria-controls")).toBe(document.querySelector('.pg-review-card[data-unit="slide:s1"] .pg-review-rows')!.id);
+  toggle.click();
+  expect(disclosures()).toEqual([
+    { unit: "slide:s1", label: "▾変更 1件", open: "true", rows: ["ノート（なし）→一つ目"] },
+    { unit: "slide:s2", label: "▸変更 1件", open: "false", rows: [] },
+  ]);
+  // A revision swaps in place: the card that stays keeps its rows open, and the one it adds starts closed.
+  const revision = propose(proposals, { label: "直す", proposalId: id, edits: [notes("s1", "書き直した"), notes("s2", "二つ目")] });
+  ui.updateReview(reviewInput(proposals.tools, revision)!);
+  expect(disclosures().map(({ unit, open, rows }) => ({ unit, open, rows }))).toEqual([
+    { unit: "slide:s1", open: "true", rows: ["ノート（なし）→書き直した"] },
+    { unit: "slide:s2", open: "false", rows: [] },
+  ]);
+  disclosure("slide:s1").click();
+  expect(disclosures().map(({ open }) => open)).toEqual(["false", "false"]);
+  // The next review starts with every card closed.
+  disclosure("slide:s2").click();
+  open(proposals, propose(proposals, { label: "別", edits: [notes("s2", "別")] }));
+  expect(disclosures().map(({ open }) => open)).toEqual(["false"]);
+});
+
+it("folds the rows of a comparison under what the proposals both change", () => {
+  const { proposals } = setup();
+  const first = propose(proposals, { label: "短く", edits: [notes("s1", "短い")] });
+  propose(proposals, { label: "数字で", edits: [notes("s1", "1.2倍")] });
+  open(proposals, first);
+  expect(disclosures()).toEqual([{ unit: "slide:s1", label: "▸重なる要素: ノート", open: "false", rows: [] }]);
+  disclosure("slide:s1").click();
+  expect(disclosures()[0]).toMatchObject({ open: "true", rows: ["ノート（なし）→短い"] });
+});
+
+it("folds the rows of a chain, numbered by step, under its count", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "一枚目", edits: [notes("s1", "一つ目")] });
+  const next = propose(proposals, { label: "続き", after: base, edits: [notes("s1", "一つ目と続き")] });
+  open(proposals, next);
+  expect(disclosures()).toEqual([{ unit: "slide:s1", label: "▸変更 2件", open: "false", rows: [] }]);
+  disclosure("slide:s1").click();
+  expect(disclosures()[0]!.rows).toEqual(["1ノート（なし）→一つ目", "2ノート一つ目→一つ目と続き"]);
+});
+
+it("shows the change rows of the slide the one-slide view shows, open, as it moves and switches sides", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  open(proposals, id);
+  const band = () =>
+    [...document.querySelectorAll(".pg-review-focus .pg-review-focus-rows:not([hidden]) .pg-review-row-change")].map(
+      (row) => row.textContent,
+    );
+  document.querySelectorAll<HTMLButtonElement>(".pg-review-open")[1]!.click();
+  expect(band()).toEqual(["ノート（なし）→一つ目"]);
+  press("ArrowRight");
+  expect(band()).toEqual(["ノート（なし）→二つ目"]);
+  press(" ");
+  expect(document.querySelector('.pg-review-sides button[aria-pressed="true"]')?.textContent).toBe("変更前");
+  expect(band()).toEqual(["ノート（なし）→二つ目"]);
+  // The cards keep their own state: they stay closed behind the view.
+  press("Escape");
+  expect(disclosures().map(({ open }) => open)).toEqual(["false", "false"]);
+});
+
 it("says when the proposal arrived", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
