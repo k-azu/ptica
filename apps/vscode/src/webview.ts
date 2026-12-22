@@ -151,6 +151,15 @@ root.addEventListener("keydown", (event) => {
     // Stop the key from going on to VS Code, so that Chromium's paste without formatting reaches the editing area.
     event.stopPropagation();
   }
+  const field = target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
+  if (field && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !event.isComposing && key.toLowerCase() === "a") {
+    // VS Code answers the key with a selection of its own, which arrives after the first characters typed next and takes
+    // them with it. So the view selects the text itself, and the key does not go on to VS Code.
+    event.preventDefault();
+    event.stopPropagation();
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select();
+    else document.execCommand("selectAll");
+  }
 });
 const post = (message: ToHost) => vscode.postMessage(message);
 function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends undefined ? [] : [HostArgs<M>]): Promise<HostResult<M>> {

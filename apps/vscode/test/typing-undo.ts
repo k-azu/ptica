@@ -92,6 +92,25 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   await keyboard.press("Escape");
   await until(() => tab()?.isDirty === false, "VS Code shows the version after redo to the save as saved");
   assert.equal(doc.isDirty, false);
+
+  // VS Code ran its own command for the select-all key a moment later, which selected the first typed characters too, so
+  // that the next one replaced them. The rounds vary what the timing gives.
+  const notes = frame.getByLabel("発表者ノート本文");
+  if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
+    await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+  await frame.getByRole("tab", { name: "ノート", exact: true }).click();
+  for (let round = 0; round < 5; round++) {
+    await edit();
+    await keyboard.press("Control+a");
+    await keyboard.type(`Round ${round}`, { delay: round * 4 });
+    await waitForText(`Round ${round}`, "typing right after the select-all key replaces the text and keeps every character");
+    await keyboard.press("Escape");
+    await notes.click();
+    await keyboard.press("Control+a");
+    await keyboard.type(`Notes ${round}`, { delay: round * 4 });
+    await untilEqual(() => doc.deck.slides[0]!.notes, `Notes ${round}`, "a field of the editor keeps every character too");
+  }
   await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  console.log("VS Code: typing right after the select-all key keeps every character");
   console.log("VS Code: one undo removes typing sent in several calls, and a save ends the step");
 }
