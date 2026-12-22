@@ -473,9 +473,11 @@
   "@ptica/llm-tools": [
     "export declare const AddDesignContent: TypeBox schema d3841f87c59f",
     "export type ChangeAbout = Pick<AiChange, \"title\" | \"request\" | \"summary\">",
+    "export interface ChangeComparison extends ChangeAbout { id: string; version: number; parts: ComparedPart[] }",
     "export interface ChangeEntry extends ChangeAbout { id: string; parts: ChangePart[] }",
     "export declare class ChangeLog",
-    "export interface ChangeLogEvent { arrived?: string }",
+    "export interface ChangeLogEvent { arrived?: { id: string; slides: string[] } }",
+    "export interface ComparedPart extends ChangePart { operations: readonly Operation[]; gone: Slide[] }",
     "export declare const Content: TypeBox schema f2bac0da206e export type Content = Static<typeof Content>",
     "export declare function createDeckTools(editor: Editor, options?: DeckToolsOptions): DeckTools",
     "export declare const DECK_TOOL_ERRORS: { \"invalid-input\": string; \"not-found\": string; \"unknown-tool\": string; \"unknown-edit\": string; \"base-unavailable\": string; \"edit-conflict\": string; \"invalid-document\": string; \"asset-not-imported\": string; \"extension-command-failed\": string; \"no-changes\": string; \"change-unknown\": string; \"editor-busy\": string; \"measurement-required\": string; \"layout-required\": string; \"invalid-layout\": string; \"invalid-edit\": string; \"invalid-target\": string; \"invalid-table\": string; \"invalid-range\": string; \"invalid-size\": string; \"invalid-region\": string; \"invalid-crop\": string; \"text-line-overlap\": string; \"duplicate-id\": string; \"placeholder-missing\": string }",
@@ -1825,7 +1827,7 @@
     "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string; origin?: string }): Promise<void>",
     "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { changeId?: ()=> string; reload?: ()=> void | Promise<void> })",
     "ingest(input: Deck): readonly Operation[]",
-    "readonly changes: Pick<ChangeLog, \"list\" | \"get\" | \"takeBack\" | \"subscribe\">",
+    "readonly changes: Pick<ChangeLog, \"list\" | \"get\" | \"compare\" | \"subscribe\">",
     "readonly editor: Editor",
     "readonly sdk: SlideSdk",
     "readonly write: (deck: Deck, change: { mergeKey?: string }, isCurrent: ()=> boolean)=> Promise<boolean>",
@@ -1853,6 +1855,7 @@
     "readonly body: ToolErrorBody"
   ],
   "@ptica/llm-tools#ChangeLog": [
+    "compare(id: string): ChangeComparison | undefined",
     "constructor(editor: Editor, options?: { changeId?: ()=> string })",
     "get(id: string): AiChange | undefined",
     "list(): ChangeEntry[]",

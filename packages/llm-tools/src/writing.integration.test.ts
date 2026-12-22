@@ -1,5 +1,6 @@
 // An agent's writes: they go into the document at once, merge with what the person changed meanwhile, and stay in the
 // change log, from which the person and the agent take them back.
+import { applyOperation } from "@ptica/core/app-api";
 import {
   createDeck,
   createFrame,
@@ -15,7 +16,7 @@ import {
 } from "@ptica/extension-office/model";
 import { describe, expect, it, vi } from "vitest";
 import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
-import { createDeckTools, type DeckToolsHost } from "./index.ts";
+import { type ChangeLogEvent, createDeckTools, type DeckToolsHost } from "./index.ts";
 
 const plainTextBody = (text: string) => createTextBody([createParagraph([createTextRun(text)])]);
 /** Slides s1, s2 and s3, each with a text box of the same number. */
@@ -210,14 +211,14 @@ describe("changes", () => {
 
   it("tells its followers of a change that arrives and of every later change of the document", () => {
     const { editor, tools } = setup();
-    const events: { arrived?: string; applied: boolean[] }[] = [];
+    const events: (ChangeLogEvent & { applied: boolean[] })[] = [];
     editor.transact({ operations: [typed("t3", "person")] });
     const stop = tools.changes.subscribe((event) =>
       events.push({ ...event, applied: tools.changes.list().flatMap(({ parts }) => parts.map((part) => part.applied)) }),
     );
     const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
     editor.undo();
-    expect(events).toEqual([{ arrived: changeId, applied: [true] }, { applied: [false] }]);
+    expect(events).toEqual([{ arrived: { id: changeId, slides: ["s1"] }, applied: [true] }, { applied: [false] }]);
     stop();
     editor.redo();
     expect(events).toHaveLength(2);
@@ -311,5 +312,45 @@ describe("with a host", () => {
     const placed = await tools.executeAsync("edit_deck", { baseVersion: 0, title: "Photo", edits: [place] }, { assets: [asset] });
     expect(placed.isError, placed.content).toBe(false);
     expect(editor.deck.assets).toEqual([asset]);
+  });
+
+  it("names the slides that each write changed, not those of the writes before it", () => {
+    const { tools } = setup();
+    const arrived: ChangeLogEvent["arrived"][] = [];
+    tools.changes.subscribe((event) => arrived.push(event.arrived));
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
+    toolValue(edit(tools, 1, [write("t3", "agent"), { type: "moveSlide", slideId: "s2", index: 0 }], { changeId }));
+    expect(arrived.filter(Boolean)).toEqual([
+      { id: changeId, slides: ["s1"] },
+      { id: changeId, slides: ["s3"] },
+    ]);
+  });
+
+  it("compares the document with what taking back each part would leave, without changing it", () => {
+    const { editor, tools } = setup();
+    const added = { type: "insertSlide", index: 3, slide: createSlide("new") };
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent"), added]));
+    editor.transact({ operations: [typed("t1", "agent and person")] });
+    tools.changes.revert(changeId, ["slide:s2"]);
+    tools.changes.revert(changeId, ["slide:new"]);
+    const { deck } = editor;
+    const comparison = tools.changes.compare(changeId)!;
+    expect(editor.deck).toBe(deck);
+    expect(comparison).toMatchObject({
+      id: changeId,
+      title: "Rewrite",
+      version: editor.version,
+      parts: [
+        { key: "slide:s1", applied: true, editedSince: true, gone: [] },
+        { key: "slide:s2", applied: false, operations: [], gone: [] },
+        { key: "slide:new", applied: false, operations: [], gone: [{ id: "new" }] },
+      ],
+    });
+    // The operations lead to the document that the revert makes.
+    const [{ operations }] = comparison.parts as [{ operations: Operation[] }, ...unknown[]];
+    const without = operations.reduce((next, op) => applyOperation(next, op).deck, deck);
+    expect(tools.changes.revert(changeId, ["slide:s1"])).toBe(true);
+    expect(without).toEqual(editor.deck);
+    expect(tools.changes.compare("c99")).toBeUndefined();
   });
 });

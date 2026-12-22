@@ -16,10 +16,10 @@ export class DocumentSession {
   readonly sdk: SlideSdk;
   readonly editor: Editor;
   /**
-   * What agents changed, for the views to follow. `revert` takes a change back. `takeBack` only gives the document
-   * that this would make, for a view that shows it before.
+   * What agents changed, for the views to follow. `revert` takes a change back. `compare` only tells what that would do,
+   * for a view that shows it before.
    */
-  readonly changes: Pick<ChangeLog, "list" | "get" | "takeBack" | "subscribe">;
+  readonly changes: Pick<ChangeLog, "list" | "get" | "compare" | "subscribe">;
   #writing: Deck | null = null;
   /**
    * Decks that the Editor checked, with the Editor's own version of each: the deck the session was created with and
@@ -29,6 +29,7 @@ export class DocumentSession {
    */
   readonly #checked = new WeakMap<Deck, Deck>();
   readonly #tools: DeckTools;
+  readonly #changes: ChangeLog;
   readonly #reload: (() => void | Promise<void>) | undefined;
   /** The writes, each of which waits for the one before it. */
   #queue: Promise<unknown> = Promise.resolve();
@@ -58,7 +59,7 @@ export class DocumentSession {
     this.editor = sdk.createEditor(sdk.storeDocument(deck, { validate: false }), { historyLimit: 0 });
     this.#checked.set(deck, this.editor.deck);
     this.#tools = createDeckTools(this.editor, options.changeId ? { changeId: options.changeId } : {});
-    this.changes = this.#tools.changes;
+    this.changes = this.#changes = this.#tools.changes;
     this.#reload = options.reload;
   }
   /**
@@ -122,7 +123,7 @@ export class DocumentSession {
   revert(id: string, keys?: readonly string[]): Promise<boolean> {
     return this.#exclusive(async () => {
       for (;;) {
-        const proposal = this.changes.takeBack(id, keys);
+        const proposal = this.#changes.takeBack(id, keys);
         if (!proposal) return false;
         // Only a change that came from outside meanwhile makes this start over.
         if (await this.#commit(proposal, {})) return true;

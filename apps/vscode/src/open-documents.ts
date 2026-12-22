@@ -6,7 +6,7 @@ import type * as vscode from "vscode";
 import type { DocumentAutoSave } from "./auto-save.ts";
 import { documentSdk } from "./extensions.ts";
 import type { ImageTransfer } from "./image-transfer.ts";
-import type { Snapshot, ToView } from "./protocol.ts";
+import type { HostResult, Snapshot, ToView } from "./protocol.ts";
 import type { DocumentData, SlideDocument } from "./slide-document.ts";
 
 /** A slide document open in the slide editor, with its session and views. */
@@ -30,7 +30,7 @@ export interface OpenDocument {
 export const documents = new Map<string, OpenDocument>();
 
 /** The bytes of the images of a version, from the document or staged for the write that makes the version. */
-export function imagesFor(model: Pick<OpenDocument, "images" | "stagedImages">, deck: Deck): Record<string, Uint8Array> {
+export function imagesFor(model: Pick<OpenDocument, "images" | "stagedImages">, deck: Pick<Deck, "assets">): Record<string, Uint8Array> {
   return Object.fromEntries(
     deck.assets.map((asset) => {
       const bytes = model.images[asset.id] ?? model.stagedImages[asset.id];
@@ -91,6 +91,14 @@ export function createModel(document: SlideDocument): OpenDocument {
     for (const panel of model.panels) void post(panel, { kind: "changes", ...(arrived ? { arrived } : {}) });
   });
   return model;
+}
+
+/** A change beside the document, for a view to draw with the images that taking a part back would bring in. */
+export function compareChange(model: OpenDocument, id: string, panel: vscode.WebviewPanel): HostResult<"compareChange"> {
+  const comparison = model.session.changes.compare(id);
+  if (!comparison) return null;
+  const assets = comparison.parts.flatMap(({ operations }) => operations.flatMap((op) => (op.type === "insertAsset" ? [op.asset] : [])));
+  return { comparison, images: model.transfers.get(panel)!.take(imagesFor(model, { assets })) };
 }
 
 /** Show a version that undo, redo or a read of the file restored. A version that the session rejects is not shown. */

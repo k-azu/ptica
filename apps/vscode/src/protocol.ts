@@ -6,7 +6,7 @@ import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { type HostDocument, type TextMeasurement, ToolError } from "@ptica/host-tools";
-import type { ChangeEntry, LayoutCommand } from "@ptica/llm-tools";
+import type { ChangeComparison, ChangeEntry, LayoutCommand } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 
@@ -61,8 +61,16 @@ export const hostMethods = {
   importPptx: method(None, Done),
   open: method(None, Done),
   exportPptx: method(None, Done),
-  /** What agents changed, the change written last first, with what the document at `version` says about each part. */
-  changes: method(None, Type.Object({ version: Type.Number(), changes: Type.Array(Opaque<ChangeEntry>()) })),
+  /** What agents changed, the change written last first, with what the document says about each part. */
+  changes: method(None, Type.Array(Opaque<ChangeEntry>())),
+  /**
+   * A change with the operations that take each part back from the document at its version, and the images that only
+   * these bring in. Null when the document has no such change.
+   */
+  compareChange: method(
+    Type.Object({ id: Type.String() }),
+    Type.Union([Type.Object({ comparison: Opaque<ChangeComparison>(), images: Images }), Type.Null()]),
+  ),
   /**
    * Takes a change back, whole or only the parts with the given keys. The document arrives as any other change. False
    * when none of it was in the document any more.
@@ -109,10 +117,13 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
   /**
-   * An agent made the change `arrived`, or the document changed in a way that can move what is left of the changes. The
-   * view asks for `changes` when it shows them, since the document changes with every key that the person types.
+   * An agent wrote to `slides` for the change `arrived`, or the document changed in a way that can move what is left of
+   * the changes. The view asks for `changes`, once for the messages that come while it waits for the answer.
    */
-  Type.Object({ kind: Type.Literal("changes"), arrived: Type.Optional(Type.String()) }),
+  Type.Object({
+    kind: Type.Literal("changes"),
+    arrived: Type.Optional(Type.Object({ id: Type.String(), slides: Type.Array(Type.String()) })),
+  }),
 ]);
 export type HostEvent = Static<typeof HostEvent>;
 const events = new Map<unknown, TSchema>(HostEvent.anyOf.map((schema) => [schema.properties.kind.const, schema]));

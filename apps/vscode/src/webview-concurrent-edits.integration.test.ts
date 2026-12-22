@@ -372,7 +372,7 @@ it("takes a change back after the person edited beside it, and tells the view wh
   await settle();
   window.removeEventListener("message", listen);
   expect([shown("a"), shown("b")]).toEqual(["Hello1", "Other"]);
-  expect(heard).toEqual([{ kind: "changes", arrived: id }, { kind: "changes" }, { kind: "changes" }]);
+  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"] } }, { kind: "changes" }, { kind: "changes" }]);
 });
 
 it("keeps an image whose slide was deleted, for the version that brings the slide back", async () => {

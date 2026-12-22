@@ -8,8 +8,12 @@ import {
   changeParts,
   type Deck,
   type Editor,
+  type Operation,
   type Proposal,
   revertOperations,
+  type Slide,
+  sameJson,
+  type UnitMember,
 } from "@ptica/core/app-api";
 import { fail } from "./tool-error.ts";
 
@@ -22,9 +26,28 @@ export interface ChangeEntry extends ChangeAbout {
   parts: ChangePart[];
 }
 
+/** A part of a change with the edit that takes it back, to compare the document with what it would be without the part. */
+export interface ComparedPart extends ChangePart {
+  /** What {@link ChangeLog.revert} would commit for this part. Empty when the part is not in the document. */
+  operations: readonly Operation[];
+  /** The slides of a part that is no longer in the document which the document does not have, as the agent left or found them. */
+  gone: Slide[];
+}
+
+/** A change beside one version of the document. It is plain data, which a host can send to a view. */
+export interface ChangeComparison extends ChangeAbout {
+  id: string;
+  /** The version of the document that the operations of each part apply to. */
+  version: number;
+  parts: ComparedPart[];
+}
+
 export interface ChangeLogEvent {
-  /** The change that an agent just made or added to. Undefined when the document changed in another way. */
-  arrived?: string;
+  /**
+   * The change that an agent just made or added to, with the slides whose content that write changed. Undefined when the
+   * document changed in another way.
+   */
+  arrived?: { id: string; slides: string[] };
 }
 
 interface Entry {
@@ -68,6 +91,24 @@ export class ChangeLog {
     return this.#entry(id).parts;
   }
 
+  /** A change with what taking back each of its parts would do. Undefined for an ID that the log does not have. */
+  compare(id: string): ChangeComparison | undefined {
+    const entry = this.#entries.get(id);
+    if (!entry) return undefined;
+    const { steps, ...about } = entry.change;
+    const { deck, version } = this.#editor;
+    const present = new Set(deck.slides.map((slide) => slide.id));
+    // Each slide of the change by its ID, as its last write left it, or as the change found it before deleting it.
+    const slides = new Map(steps.flatMap(({ before, after }) => [...before.slides, ...after.slides]).map((slide) => [slide.id, slide]));
+    const parts = entry.parts.map((part): ComparedPart => {
+      const proposal = this.takeBack(id, [part.key]);
+      if (proposal && !proposal.operations) throw notTakenBack(proposal);
+      const ids = part.applied ? [] : part.members.flatMap((member) => slideIdOf(member) ?? []);
+      return { ...part, operations: proposal?.operations ?? [], gone: ids.filter((id) => !present.has(id)).map((id) => slides.get(id)!) };
+    });
+    return { ...about, version, parts };
+  }
+
   /**
    * The edit that takes a change back, whole or only the parts with the given keys, for a host that writes the document
    * itself. Undefined when none of it is in the document. Throws change-unknown for an ID that the log does not have.
@@ -86,7 +127,7 @@ export class ChangeLog {
     const proposal = this.takeBack(id, keys);
     if (!proposal) return false;
     const result = this.#editor.accept(proposal);
-    if (!result.ok) throw fail("invalid-document", "The change could not be taken back.", { diagnostics: result.errors });
+    if (!result.ok) throw notTakenBack(result);
     return true;
   }
 
@@ -102,7 +143,7 @@ export class ChangeLog {
     this.#entries.delete(change.id);
     const parts = changeParts(change, this.#deck, earlier && { deck: this.#deck, parts: earlier.parts });
     this.#entries.set(change.id, { change, parts });
-    this.#emit({ arrived: change.id });
+    this.#emit({ arrived: { id: change.id, slides: writtenSlides(change, step) } });
     return change.id;
   }
 
@@ -133,5 +174,16 @@ export class ChangeLog {
   }
 }
 
+const slideIdOf = (member: UnitMember) => (member.startsWith("slide:") ? member.slice("slide:".length) : undefined);
+/** The slides whose content a write of a change changed. A write that moves a slide counts the slides around it to its part. */
+function writtenSlides(change: AiChange, step: AiChangeStep): string[] {
+  const ids = changeParts({ ...change, steps: [step] }, step.after).flatMap(({ members }) =>
+    members.flatMap((member) => slideIdOf(member) ?? []),
+  );
+  const [before, after] = [step.before, step.after].map((deck) => new Map(deck.slides.map((slide) => [slide.id, slide])));
+  return ids.filter((id) => !sameJson(before!.get(id), after!.get(id)));
+}
+const notTakenBack = ({ errors }: Pick<Proposal, "errors">) =>
+  fail("invalid-document", "The change could not be taken back.", { diagnostics: errors });
 export const unknownChange = (id: string) =>
   fail("change-unknown", `This document has no change ${id}. read_deck lists the recent changes with their IDs.`);

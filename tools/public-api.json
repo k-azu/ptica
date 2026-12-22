@@ -472,9 +472,11 @@
   "@ptica/llm-tools": [
     "AddDesignContent",
     "ChangeAbout",
+    "ChangeComparison",
     "ChangeEntry",
     "ChangeLog",
     "ChangeLogEvent",
+    "ComparedPart",
     "Content",
     "DECK_TOOL_ERRORS",
     "DeckOutline",
@@ -2194,7 +2196,7 @@
     "version"
   ],
   "@ptica/host-tools#ToolError": ["body"],
-  "@ptica/llm-tools#ChangeLog": ["get", "list", "parts", "record", "revert", "subscribe", "takeBack"],
+  "@ptica/llm-tools#ChangeLog": ["compare", "get", "list", "parts", "record", "revert", "subscribe", "takeBack"],
   "@ptica/llm-tools#DeckToolError": ["body"],
   "@ptica/ooxml#DeckValidationError": ["diagnostics"],
   "@ptica/ooxml#PptxImportError": ["part"],

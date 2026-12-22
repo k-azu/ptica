@@ -20,7 +20,17 @@ import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
-import { createModel, documents, imagesFor, type OpenDocument, post, postFileState, showVersion, snapshot } from "./open-documents.ts";
+import {
+  compareChange,
+  createModel,
+  documents,
+  imagesFor,
+  type OpenDocument,
+  post,
+  postFileState,
+  showVersion,
+  snapshot,
+} from "./open-documents.ts";
 import {
   type HostArgs,
   type HostCall,
@@ -684,7 +694,8 @@ const hostHandlers: {
     await exportFile(model, "pptx");
     return true;
   },
-  changes: async ({ session }) => ({ version: session.editor.version, changes: session.changes.list() }),
+  changes: async ({ session }) => session.changes.list(),
+  compareChange: async (model, { id }, panel) => compareChange(model, id, panel ?? viewPanel(model)),
   revertChange: (model, { id, keys }) => model.session.revert(id, keys),
 };
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {

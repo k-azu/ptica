@@ -166,7 +166,7 @@ describe("an edit of the AI", () => {
     const heard: unknown[] = [];
     pg.subscribeChanges((event) => heard.push(event));
     const first = toolValue(await write("一つ目")).changeId;
-    expect(heard).toEqual([{ arrived: first }]);
+    expect(heard).toEqual([{ arrived: { id: first, slides: ["s1"] } }]);
     const saved = pg.save();
     const busy = vi.spyOn(pg, "personBusy", "get").mockReturnValue(true);
     const late = write("遅い");
@@ -176,7 +176,7 @@ describe("an edit of the AI", () => {
     expect(pg.tools.changes.list()).toEqual([]);
     heard.length = 0;
     const second = toolValue(await write("二つ目")).changeId;
-    expect(heard).toEqual([{ arrived: second }]);
+    expect(heard).toEqual([{ arrived: { id: second, slides: ["s1"] } }]);
     expect(titleText()).toBe("二つ目");
   });
 
