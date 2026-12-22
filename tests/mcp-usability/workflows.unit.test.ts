@@ -14,7 +14,7 @@ import {
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { phrases } from "./language.ts";
-import { type Call, protocolIssues, reviewProposal, summarize, wilsonInterval } from "./results.ts";
+import { type Call, proposedEdits, protocolIssues, reviewProposal, summarize, wilsonInterval } from "./results.ts";
 import { fixture, grade } from "./tasks.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
 
@@ -149,6 +149,18 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
   });
   expect(results[1]).toMatchObject({ evaluated: 0, infrastructureErrors: 1, passRate: null, passRateInterval: null, medianCalls: null });
 });
+it("counts the edits of every alternative and of a revision that sends only alternatives", () => {
+  const line = { type: "setPlainText", elementId: "note", text: "x" };
+  expect(proposedEdits("propose_edits", { edits: [line, line] })).toEqual({ edits: [line, line], revision: false });
+  const variants = [
+    { label: "a", edits: [line] },
+    { label: "b", edits: [line, line] },
+  ];
+  expect(proposedEdits("propose_edits", { proposalId: "p1", variants })).toEqual({ edits: [line, line, line], revision: true });
+  expect(proposedEdits("propose_edits", { edits: [line], variants })?.edits).toHaveLength(4);
+  expect(proposedEdits("read_deck", { edits: [line] })).toBeUndefined();
+});
+
 it("bounds the pass rate with the 95% Wilson interval, which is wide for a few trials", () => {
   const close = (interval: [number, number] | null) => interval?.map((bound) => bound.toFixed(4));
   expect(close(wilsonInterval(8, 10))).toEqual(["0.4902", "0.9433"]);

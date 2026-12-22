@@ -73,6 +73,15 @@ export function reviewProposal(pending: readonly string[], answer: string, earli
   return pending.length === 1 ? pending[0] : undefined;
 }
 
+/** The edits that a propose_edits call sends, shared ones first and then each alternative's own, and whether it revises. */
+export function proposedEdits(name: string, args: unknown): { edits: unknown[]; revision: boolean } | undefined {
+  if (name !== "propose_edits" || !args || typeof args !== "object") return undefined;
+  const list = (value: unknown) =>
+    value && typeof value === "object" && "edits" in value && Array.isArray(value.edits) ? value.edits : [];
+  const variants = "variants" in args && Array.isArray(args.variants) ? args.variants : [];
+  return { edits: [...list(args), ...variants.flatMap(list)], revision: "proposalId" in args && typeof args.proposalId === "string" };
+}
+
 export type Call = {
   editItems?: number;
   editTypes?: string[];
@@ -82,7 +91,7 @@ export type Call = {
   error?: string;
   proposal?: string;
   issues?: string[];
-  event?: "human-conflict" | "approved" | "decided" | "rendered-approval" | "wrong-document";
+  event?: "human-conflict" | "approved" | "rendered-approval" | "wrong-document";
 };
 // Some user requests specify a sequence as well as a final document.
 export function protocolIssues(task: Task, calls: Call[], recommended: string | undefined) {

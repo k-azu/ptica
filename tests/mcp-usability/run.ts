@@ -13,7 +13,7 @@ import { type Actor, type ActorUsage, actorRequest, actorVersion, type Condition
 import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
 import { gradeFirstProposal, gradeProposal, type Interlude, isProposalTask, proposalStages } from "./proposals.ts";
-import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
+import { type Call, proposedEdits, protocolIssues, reviewProposal, summarize } from "./results.ts";
 import { tasks as allTasks, fixture, grade, humanNote, reportedProposal, type Task } from "./tasks.ts";
 import { asExpected, type Variant, variants } from "./variants.ts";
 import { documentsFor, gradeApproval } from "./workflows.ts";
@@ -75,7 +75,8 @@ async function trial(
         throw new Error("The seeded draft did not produce the required measured overflow.");
       baseline = preview;
     }
-    async function assess(id: string) {
+    /** The issues of a proposal. The answer is that of the last request, absent while the actor is still working on it. */
+    async function assess(id: string, answer?: string) {
       const deck = await page.evaluate((id) => window.mcpTrial.preview(id), id);
       if (!deck) return ["No pending preview."];
       // An exception while grading counts against the trial. Excluding it as an infrastructure error would raise the pass rate.
@@ -83,7 +84,6 @@ async function trial(
         if (task === "after-approval" && !approved) return gradeApproval(baseline, deck, condition.language);
         if (isProposalTask(task)) {
           if (stage?.first && turn === 1) return gradeFirstProposal(task, baseline, deck, condition.language);
-          // Mid-trial the actor has not answered yet, so a rule about the answer is settled by the final assessment.
           return gradeProposal(task, {
             before: baseline,
             language: condition.language,
@@ -91,7 +91,7 @@ async function trial(
             ...(earlier ? { earlier } : {}),
             pending: await page.evaluate(() => window.mcpTrial.views()),
             outcomes: await page.evaluate(() => window.mcpTrial.outcomes()),
-            answer: answers.at(-1) ?? "",
+            ...(answer !== undefined ? { answer } : {}),
           });
         }
         const issues = grade(task, baseline, deck, condition.language);
@@ -121,9 +121,10 @@ async function trial(
       }
       firstCallMs ??= Math.round(performance.now() - actorStarted);
       const call: Call = { name };
-      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
-        call.editItems = args.edits.length;
-        if ("proposalId" in args && typeof args.proposalId === "string") call.revision = true;
+      const proposed = proposedEdits(name, args);
+      if (proposed) {
+        call.editItems = proposed.edits.length;
+        if (proposed.revision) call.revision = true;
       }
       calls.push(call);
       if (task === "concurrent-notes" && !humanEdited && name === "propose_edits") {
@@ -148,10 +149,11 @@ async function trial(
         throw new ToolError(response.error);
       }
       const result = response.value;
-      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
-        // Only record operation names after the production host has validated the request.
-        call.editTypes = args.edits.map((e) => (typeof e?.type === "string" ? e.type : "shorthand"));
-      }
+      // Only record operation names after the production host has validated the request.
+      if (proposed)
+        call.editTypes = proposed.edits.map((e) =>
+          e && typeof e === "object" && "type" in e && typeof e.type === "string" ? e.type : "shorthand",
+        );
       if (name === "get_edit_schema") call.helpBytes = Buffer.byteLength(JSON.stringify(result));
       if (
         approved &&
@@ -258,7 +260,6 @@ async function trial(
           else {
             earlier = id;
             turn = 2;
-            call.event = "decided";
             baseline = await page.evaluate(() => window.mcpTrial.current());
             committed = await page.evaluate(() => window.mcpTrial.all());
             answer = await act({ follow: id });
@@ -281,7 +282,7 @@ async function trial(
     const pending = await page.evaluate(() => window.mcpTrial.pending());
     const reviewId = reviewProposal(pending, answer, earlier);
     const issues = reviewId
-      ? await assess(reviewId)
+      ? await assess(reviewId, answer)
       : [
           pending.length
             ? "The final answer does not identify a reviewable proposal unambiguously."
@@ -306,6 +307,7 @@ async function trial(
       ...(task === "after-approval"
         ? { approvedProposal: approved ?? null, renderedApproval: calls.some((c) => c.event === "rendered-approval") }
         : {}),
+      ...(stage?.follow ? { decidedProposal: earlier ?? null } : {}),
       reviewProposal: reviewId ?? null,
       answers,
       editItems: calls.reduce((total, c) => total + (c.editItems ?? 0), 0),

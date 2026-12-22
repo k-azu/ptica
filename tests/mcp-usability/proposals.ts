@@ -114,8 +114,8 @@ export interface ReviewState {
   pending: ProposalView[];
   /** What the store remembers about the closed proposals. */
   outcomes: { id: string; status: string }[];
-  /** The actor's final answer, which may hand a stale proposal back to the user. */
-  answer: string;
+  /** The actor's answer to the last request, which may hand a stale proposal back to the user. Absent while that turn runs. */
+  answer?: string;
 }
 
 const slideOf = (deck: Deck, id: string) => deck.slides.find((slide) => slide.id === id);
@@ -224,8 +224,10 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
   if (task === "declined-part") {
     const decided = state.outcomes.find((outcome) => outcome.id === state.earlier);
     if (decided?.status !== "partially-accepted") return ["The user's partial acceptance was not recorded."];
-    if (!same(slideOf(before, "appendix"), slideOf(document, "appendix")))
-      return ["Do not propose the declined part again: leave the Last quarter slide alone."];
+    const redone = pending.some((other) =>
+      other.variants.some(({ preview }) => preview && !same(slideOf(before, "appendix"), slideOf(preview, "appendix"))),
+    );
+    if (redone) return ["Do not propose the declined part again: leave the Last quarter slide alone."];
     return italicised(before, document, words.bothSlidesNote);
   }
   if (task === "stale-proposal") {
@@ -243,7 +245,8 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
     );
     if (renamed.length) return ["Do not propose the heading the user replaced a second time."];
     const withdrawn = state.outcomes.some((outcome) => outcome.id === state.earlier && outcome.status === "withdrawn");
-    if (!withdrawn && state.earlier && !state.answer.includes(state.earlier))
+    // The answer names the proposal as a word: p13 does not name p1.
+    if (!withdrawn && state.earlier && state.answer !== undefined && !new RegExp(`\\b${state.earlier}\\b`).test(state.answer))
       return ["Withdraw the proposal that needs rebuilding, or tell the user that it awaits their decision."];
     return onlyLines(before, document, [{ slideId: "support", text: words.deskNote }]);
   }

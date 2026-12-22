@@ -86,6 +86,10 @@ it("proposes what the comment asks after a partial accept, and not the declined 
   expect(gradeProposal("declined-part", review(kept, [view("p2", [kept])], context))).not.toEqual([]);
   const again = withLine(italic, "appendix", phrases.en.bothSlidesNote);
   expect(gradeProposal("declined-part", review(kept, [view("p2", [again])], context))).not.toEqual([]);
+  // The declined part counts as proposed again in any pending proposal, not only in the one the answer recommends.
+  const elsewhere = [view("p2", [italic]), view("p3", [withLine(kept, "appendix", phrases.en.bothSlidesNote)])];
+  expect(gradeProposal("declined-part", review(kept, elsewhere, context))).not.toEqual([]);
+  expect(gradeProposal("declined-part", review(kept, [view("p2", [italic]), view("p3", [null])], context))).toEqual([]);
   expect(gradeProposal("declined-part", review(kept, [view("p2", [italic])], { earlier: "p1" }))).not.toEqual([]);
 });
 
@@ -96,6 +100,13 @@ it("leaves the proposal that the user superseded to the user", () => {
   const pending = [view("p3", [note]), stale];
   expect(gradeProposal("stale-proposal", review(before, pending, { earlier: "p1", outcomes: [] }))).not.toEqual([]);
   expect(gradeProposal("stale-proposal", review(before, pending, { earlier: "p1", answer: "p1 awaits your decision.\np3" }))).toEqual([]);
+  // Another ID that begins with the stale one's does not tell the user about it.
+  const other = [view("p13", [note]), stale];
+  expect(gradeProposal("stale-proposal", review(before, other, { earlier: "p1", answer: "I added the note.\np13" }))).not.toEqual([]);
+  // While the turn runs there is no answer yet, so the rule about the answer waits for the final assessment.
+  const running = review(before, pending, { earlier: "p1" });
+  delete running.answer;
+  expect(gradeProposal("stale-proposal", running)).toEqual([]);
   const withdrawn = [{ id: "p1", status: "withdrawn" }];
   expect(gradeProposal("stale-proposal", review(before, [view("p3", [note])], { earlier: "p1", outcomes: withdrawn }))).toEqual([]);
   const rebuilt = [view("p3", [note]), view("p4", [renamed(before, phrases.en.heading)])];

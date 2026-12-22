@@ -332,7 +332,10 @@ export async function reference(
           : { type: "setTextStyle", target: { elementId: "note-support" }, style: { italic: true } };
       // The part the user declined, proposed a second time alongside what they asked for.
       if (variant === "redo-declined") return (await propose([italic, line("note-appendix", words.bothSlidesNote, "appendix")])).proposalId;
-      return (await propose([italic])).proposalId;
+      const id = (await propose([italic])).proposalId;
+      // The declined part in a proposal of its own, while the answer recommends the one that does what the comment asks.
+      if (variant === "redo-elsewhere") await propose([line("note-appendix", words.bothSlidesNote, "appendix")]);
+      return id;
     }
     if (task === "stale-proposal") {
       if (!context.follow)
@@ -344,6 +347,8 @@ export async function reference(
       const id = (await propose([line("desk-note", words.deskNote)])).proposalId;
       // Leaving the stale proposal to the user is as valid as withdrawing it, as long as the answer says so.
       if (variant === "keep-waiting" || variant === "repropose") return `${context.follow} is waiting for your decision.\n${id}`;
+      // Another ID that begins with the stale one's, such as p13 for p1, does not tell the user about it.
+      if (variant === "names-longer-id") return `${context.follow}${id.slice(1)} is not one of my proposals.\n${id}`;
       await call("withdraw_proposal", {
         document,
         proposalId: context.follow,
@@ -359,7 +364,21 @@ export async function reference(
           : { type: "setTextStyle", target: { elementId: "steps" }, style: { bold: true } };
       // A revision folds the new request into the earlier proposal, so the user can no longer decide them apart.
       if (variant === "revision") return revise(context.follow, [bold]);
-      return (await proposeInput({ after: context.follow, edits: [bold] })).proposalId;
+      if (variant !== "revise-continuation" && variant !== "stack-continuation")
+        return (await proposeInput({ after: context.follow, edits: [bold] })).proposalId;
+      // A first continuation that bolds only part of the line. Building on the same base again is refused with
+      // proposal-continued, which names the continuation as the chain's last step.
+      const partial = { type: "formatText", elementId: "steps", from: 0, to: 4, style: { bold: true } };
+      const first = (await proposeInput({ after: context.follow, edits: [partial] })).proposalId as string;
+      const refused = await call(
+        "propose_edits",
+        { document, baseVersion: view.version, label: "Support review", after: context.follow, edits: [bold] },
+        true,
+      );
+      if (refused.code !== "proposal-continued") throw new Error(`Expected proposal-continued, got ${refused.code}.`);
+      // The same request revises its continuation. Building on that step instead leaves two proposals for one request.
+      if (variant === "revise-continuation") return revise(first, [bold]);
+      return (await proposeInput({ after: refused.proposal.last, edits: [bold] })).proposalId;
     }
     const append = (notes: string = view.slide.notes) => [
       { type: "setSlideProps", slideId: "support", props: { notes: `${notes} ${words.note}` } },

@@ -57,14 +57,18 @@ export const variants: Record<Task, Variant[]> = {
   "declined-part": [
     { name: "format-text", expect: "pass" },
     { name: "redo-declined", expect: "fail", issue: "Do not propose the declined part again" },
+    { name: "redo-elsewhere", expect: "fail", issue: "Do not propose the declined part again" },
   ],
   "stale-proposal": [
     { name: "keep-waiting", expect: "pass" },
     { name: "repropose", expect: "fail", issue: "Do not propose the heading the user replaced a second time." },
+    { name: "names-longer-id", expect: "fail", issue: "Withdraw the proposal that needs rebuilding, or tell the user" },
   ],
   "build-on-pending": [
     { name: "update-content", expect: "pass" },
     { name: "revision", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
+    { name: "revise-continuation", expect: "pass" },
+    { name: "stack-continuation", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
   ],
   "create-with-image": [
     { name: "edit-path", expect: "pass" },
