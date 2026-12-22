@@ -3,7 +3,7 @@
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { toolValue } from "../../../tests/fixtures/tool-results.ts";
-import { createDeckTools, proposalListInput } from "./index.ts";
+import { createDeckTools, proposalListInput, reviewInput } from "./index.ts";
 
 type Tools = ReturnType<typeof createDeckTools>;
 
@@ -123,6 +123,22 @@ it("carries the result of a proposal that changes one slide, so that a card can 
   expect(results.get(small)).toMatchObject({ unit: { key: "slide:s1" } });
   expect((results.get(small) as { after: { slides: { notes?: string }[] } }).after.slides[0]!.notes).toBe("first");
   expect(results.get(wide)).toBeUndefined();
+});
+
+it("treats a continuation whose base the user accepted as a proposal on its own", () => {
+  const { editor, tools } = setup();
+  const base = propose(editor, tools, "Add the notes", { edits: [note("s1", "first")] });
+  const next = propose(editor, tools, "And the second", { after: base, edits: [note("s2", "second")] });
+  expect(tools.accept(base)).toEqual({ ok: true });
+  const alone = proposalListInput(tools).items;
+  // It changes one slide, so its card shows the result, and it no longer names a base that waits.
+  expect(alone).toMatchObject([{ kind: "single", proposal: { id: next }, result: { unit: { key: "slide:s2" } } }]);
+  expect(alone[0]!.kind === "single" && "after" in alone[0]!.proposal).toBe(false);
+  const other = propose(editor, tools, "Another second", { edits: [note("s2", "another")] });
+  const list = proposalListInput(tools);
+  expect(list.items).toHaveLength(1);
+  expect(list.items[0]!.kind === "overlap" && list.items[0]!.members.map((member) => member.id)).toEqual([next, other]);
+  expect(reviewInput(tools, other)).toMatchObject({ kind: "overlap", proposals: [{ id: other }, { id: next }] });
 });
 
 it("moves a proposal that no longer applies out of the waiting ones and names the reason", () => {

@@ -15,6 +15,15 @@ type ProposalGroup =
    */
   | { kind: "overlap"; proposals: readonly PendingProposal[] };
 
+/**
+ * The pending proposal that this one continues, while that one is pending. A continuation whose base the user accepted
+ * stands on its own, as any other proposal does.
+ */
+export function pendingBase(tools: DeckTools, proposal: PendingProposal): string | undefined {
+  const base = proposal.after;
+  return base !== undefined && tools.pending().some((other) => other.id === base) ? base : undefined;
+}
+
 /** The proposals that wait for the user, in groups, oldest first. A proposal that no longer applies waits for nobody. */
 export function proposalGroups(tools: DeckTools): ProposalGroup[] {
   const waiting = tools.pending().filter((p) => tools.proposalStatus(p.id).status === "pending");
@@ -37,7 +46,7 @@ export function proposalGroups(tools: DeckTools): ProposalGroup[] {
   }
   // Alternatives and continuations are decided in their own reviews, so they join no comparison.
   const comparable = (p: PendingProposal | undefined): p is PendingProposal =>
-    p !== undefined && !grouped.has(p.id) && p.variants.length === 1 && p.after === undefined;
+    p !== undefined && !grouped.has(p.id) && p.variants.length === 1 && pendingBase(tools, p) === undefined;
   for (const first of waiting) {
     if (!comparable(first)) continue;
     const members = new Set([first.id]);

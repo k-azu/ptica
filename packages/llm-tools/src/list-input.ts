@@ -3,7 +3,7 @@
 // another process computes it there and posts it to the view, and a UI draws it without depending on these tools.
 
 import { type Deck, locateElement, type ProposalUnit } from "@ptica/core/app-api";
-import { proposalGroups } from "./proposal-groups.ts";
+import { pendingBase, proposalGroups } from "./proposal-groups.ts";
 import type { PendingProposal } from "./proposal-store.ts";
 import { type ReviewRebuildCause, rebuildCause } from "./review-input.ts";
 import type { DeckTools } from "./tools.ts";
@@ -140,6 +140,7 @@ function scopesOf(tools: DeckTools, id: string): ProposalScope[] {
 }
 
 function entryOf(tools: DeckTools, pending: PendingProposal): ProposalEntry {
+  const after = pendingBase(tools, pending);
   return {
     id: pending.id,
     title: pending.label,
@@ -147,14 +148,15 @@ function entryOf(tools: DeckTools, pending: PendingProposal): ProposalEntry {
     at: pending.revisions[0]?.at ?? 0,
     revisions: Math.max(0, pending.revisions.length - 1),
     ...(pending.variants.length > 1 ? { variants: pending.variants.length } : {}),
-    ...(pending.after === undefined ? {} : { after: pending.after }),
+    ...(after === undefined ? {} : { after }),
     scopes: scopesOf(tools, pending.id),
   };
 }
 
 function cardResult(tools: DeckTools, pending: PendingProposal): ProposalCardResult | undefined {
   // Accepting from the card would stop another proposal the user has not seen beside it.
-  if (pending.variants.length > 1 || pending.after !== undefined || tools.proposalOverlaps(pending.id).length) return undefined;
+  if (pending.variants.length > 1 || pendingBase(tools, pending) !== undefined || tools.proposalOverlaps(pending.id).length)
+    return undefined;
   try {
     const units = tools.proposalUnits(pending.id);
     const unit = units[0];
