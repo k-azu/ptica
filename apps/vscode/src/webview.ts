@@ -349,7 +349,10 @@ function showReview(id: string, input: ReviewInput): void {
   if (!standardUi) return;
   review.id = id;
   review.gone = [];
+  // A review that stopped keeps the proposals it showed, with a revision that arrived blocked in place of the one it
+  // revises.
   if (!input.blocked) review.reviewed = input.proposals.map((proposal) => proposal.id);
+  else review.reviewed = review.reviewed.map((shown) => (input.revisions.some((revision) => revision.id === shown) ? id : shown));
   // What the review shows does not wait behind it, such as the revision of the other side of a comparison.
   for (const proposal of [id, ...review.reviewed]) inbox.unseen.delete(proposal);
   if (standardUi.reviewId !== undefined) standardUi.updateReview(input);

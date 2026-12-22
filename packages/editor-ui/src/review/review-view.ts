@@ -252,12 +252,20 @@ export class ReviewView {
     if (input.blocked || !input.choices.length) {
       // The review keeps showing what the person saw, the proposals it names included, and says why it stopped. A
       // proposal the agent withdrew no longer carries what it said or when it arrived, so the same proposal keeps all of
-      // it (B3); a revision that arrives blocked brings its own words.
-      state.input =
-        input.id === previous.id
-          ? { ...previous, version: input.version, waiting: input.waiting, ...(input.blocked ? { blocked: input.blocked } : {}) }
-          : { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
+      // it (B3).
+      if (input.id === previous.id)
+        state.input = { ...previous, version: input.version, waiting: input.waiting, ...(input.blocked ? { blocked: input.blocked } : {}) };
+      else {
+        // A revision that arrives blocked brings its own words and takes the place of the proposal it revises, so that
+        // 差し戻す sends back the revision.
+        const revised = new Map(
+          [...replacedProposals(previous, input)].map(([id, old]) => [old.id, input.proposals.find((proposal) => proposal.id === id)!]),
+        );
+        const proposals = previous.proposals.map((proposal) => revised.get(proposal.id) ?? proposal);
+        state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals };
+      }
       state.notice = { kind: "blocked", block: input.blocked };
+      this.#options.root.dataset.review = input.id;
       this.#renderPanel();
       return;
     }

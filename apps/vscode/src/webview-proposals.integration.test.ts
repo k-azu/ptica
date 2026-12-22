@@ -484,6 +484,31 @@ it("closes a review that stopped applying once the person sends its proposal bac
   expect(notice()).toContain("「題を変える」を差し戻しました。");
 }, 30_000);
 
+it("swaps in a revision that arrives unable to apply, and sends back the revision on screen", async () => {
+  const id = host.propose({ label: "題を変える", edits: [title("J1")] });
+  await settle();
+  expect(reviewId()).toBe(id);
+  const result = host.tools.execute("propose_edits", {
+    baseVersion: host.model.session.editor.version,
+    proposalId: id,
+    label: "題を短く",
+    edits: [title("J")],
+  });
+  const revision = JSON.parse(result.content).proposalId as string;
+  // The person's edit reaches the host before the view hears of the revision.
+  await host.edit([{ type: "setElementProps", elementId: "title", props: { name: "人が書き直した名前" } }]);
+  host.postReview(revision, id);
+  host.postProposals();
+  await settle();
+  expect(host.tools.proposalStatus(revision).status).toBe("needs-rebuild");
+  expect(reviewId()).toBe(revision);
+  expect(banners()).toContain("今の文書には反映できません");
+  button(panel(), "差し戻す").click();
+  await settle();
+  expect(host.tools.proposalStatus(revision).status).toBe("rejected");
+  expect(reviewId()).toBeUndefined();
+}, 30_000);
+
 it("tells the agent's revision of the other proposal of a comparison and keeps the person's choice on it", async () => {
   const first = host.propose({ label: "言い切る", request: "言い切り", edits: [title("H1")] });
   const second = host.propose({ label: "問いかける", request: "問い", edits: [title("H2")] });
