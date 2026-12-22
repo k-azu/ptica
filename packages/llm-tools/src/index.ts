@@ -5,6 +5,7 @@ export {
   ChangeLog,
   type ChangeLogEvent,
   type ComparedPart,
+  type ExpectedWrite,
 } from "./change-log.ts";
 export { Rect, type ToolDefinition, toolDefinitions } from "./definitions.ts";
 export { AddDesignContent, expandDesignCommand, RemoveDesignElement, UpdateDesignContent } from "./design-content.ts";

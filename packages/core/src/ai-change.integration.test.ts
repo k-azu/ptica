@@ -9,7 +9,8 @@ import {
   addSlide,
   addStandardMaster,
   applyMasterLayout,
-  changeParts,
+  type ChangeState,
+  changeState,
   changeTableAxis,
   createEmptyDeck,
   createFrame,
@@ -39,8 +40,10 @@ import {
   type SlideElement,
   setPageNumbering,
   setPlainText,
+  standingWithout,
   textLength,
   validateDeck,
+  writtenMembers,
 } from "@ptica/core/engine";
 import { describe, expect, it } from "vitest";
 import { changed, index } from "./rebase/targets.ts";
@@ -94,7 +97,10 @@ const show = (editor: Editor) =>
 /** The state of each part: in the document, in the document with later edits, or taken back. */
 const states = (editor: Editor, taken: AiChange) =>
   Object.fromEntries(
-    changeParts(taken, editor.deck).map((part) => [part.key, part.applied ? (part.editedSince ? "edited" : "applied") : "taken back"]),
+    changeState(taken, editor.deck).parts.map((part) => [
+      part.key,
+      part.applied ? (part.editedSince ? "edited" : "applied") : "taken back",
+    ]),
   );
 
 describe("taking a change back", () => {
@@ -223,20 +229,35 @@ describe("taking a change back", () => {
     expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
   });
 
-  it("keeps a part as it was when the content is neither the change's nor what it replaced", () => {
+  it("tells a change that was edited from one that was taken back and edited then", () => {
     const editor = open(1);
     const taken = change(editor, [set("t1", "AI")]);
-    const applied = { deck: editor.deck, parts: changeParts(taken, editor.deck) };
+    const applied = { deck: editor.deck, state: changeState(taken, editor.deck) };
     revert(editor, taken);
-    const takenBack = { deck: editor.deck, parts: changeParts(taken, editor.deck, applied) };
+    const standing = standingWithout(taken, applied.state.standing);
+    const takenBack = { deck: editor.deck, state: changeState(taken, editor.deck, standing) };
     person(editor, set("t1", "mine"));
-    expect(changeParts(taken, editor.deck, takenBack)).toMatchObject([{ applied: false, editedSince: false }]);
-    // The same text can also be an edit of what the change made. Taking that back takes the edit along.
-    expect(changeParts(taken, editor.deck, applied)).toMatchObject([{ applied: true, editedSince: true }]);
-    expect(changeParts(taken, editor.deck)).toMatchObject([{ applied: true, editedSince: true }]);
-    // The document itself tells again once the content is the change's.
+    expect(changeState(taken, editor.deck, standing, takenBack).parts).toMatchObject([{ applied: false, editedSince: false }]);
+    expect(revertOperations(taken, editor.deck, undefined, standing)).toEqual([]);
+    expect(changeState(taken, editor.deck, applied.state.standing, applied).parts).toMatchObject([{ applied: true, editedSince: true }]);
+    // Once an edit gives the document exactly what the change made, the change can be taken back again.
     person(editor, set("t1", "AI"));
-    expect(changeParts(taken, editor.deck, takenBack)).toMatchObject([{ applied: true, editedSince: false }]);
+    const again = changeState(taken, editor.deck, standing, takenBack);
+    expect(again.parts).toMatchObject([{ applied: true, editedSince: false }]);
+    expect(revertOperations(taken, editor.deck, undefined, again.standing)).not.toEqual([]);
+  });
+
+  it("takes back only the writes that stand", () => {
+    const editor = open(1);
+    const first = write(editor, [set("t1", "AI 1")])!;
+    editor.undo();
+    person(editor, set("t1", "mine"));
+    const second = write(editor, [set("t1", "mine, by AI")])!;
+    const taken: AiChange = { id: "c1", title: "Change", steps: [first, second] };
+    const standing = [new Set<never>(), writtenMembers(second)];
+    expect(changeState(taken, editor.deck, standing).parts).toMatchObject([{ applied: true, editedSince: false }]);
+    person(editor, ...revertOperations(taken, editor.deck, undefined, standing));
+    expect(show(editor)).toBe("s1[mine|body 1]");
   });
 
   it("does nothing where the person removed what the change wrote", () => {
@@ -307,6 +328,24 @@ describe("taking a change back", () => {
     expect(states(editor, taken)).toEqual({ "slide:n1": "applied", "slide:n2": "applied" });
     person(editor, { type: "setSlideProps", slideId: "n1", props: { notes: "mine" } });
     expect(states(editor, taken)).toEqual({ "slide:n1": "edited", "slide:n2": "applied" });
+  });
+
+  it("does not take new page numbers for an edit of the person", () => {
+    const editor = open(2);
+    person(editor, ...addStandardMaster(editor.deck, "master"));
+    person(editor, ...setPageNumbering(editor.deck, { enabled: true, start: 1 }));
+    const taken = change(editor, addSlide(editor.deck, "n", 1));
+    person(editor, ...addSlide(editor.deck, "mine", 0));
+    expect(states(editor, taken)).toEqual({ "slide:n": "applied" });
+  });
+
+  it("does not take a write of another part of the change for an edit of the person", () => {
+    const editor = open(4);
+    person(editor, ...addSection(editor.deck, "one", "One", "s1"));
+    person(editor, ...addSection(editor.deck, "two", "Two", "s3"));
+    const taken = change(editor, [{ type: "deleteSlide", slideId: "s2" }], [{ type: "moveSlide", slideId: "s3", index: 0 }]);
+    person(editor, set("t4", "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s2": "applied", "slide:s3+slide:s1+order": "applied" });
   });
 
   it("takes a section of the change back, and keeps the one that the person made since", () => {
@@ -542,22 +581,26 @@ describe("random histories of an agent and a person", () => {
       if (!steps.length) continue;
       const taken: AiChange = { id: "c1", title: "Change", steps };
       const current = editor.deck;
-      const parts = changeParts(taken, current);
+      let state = changeState(taken, current);
+      const { parts } = state;
       const context = `seed ${seed}, trial ${trial}`;
 
       // A part alone, and then the rest.
       const one = parts[Math.floor(rand() * parts.length)]!;
       for (const keys of [[one.key], undefined]) {
         const at = editor.deck;
-        const state = new Map(changeParts(taken, at).map((part) => [part.key, part]));
-        const operations = revertOperations(taken, at, keys);
+        const applied = state.parts.find((part) => part.key === one.key)!.applied;
+        const operations = revertOperations(taken, at, keys, state.standing);
         const result = editor.transact({ operations });
         expect(result, context).toMatchObject({ ok: true });
         expect(
           validateDeck(editor.deck).filter((d) => d.severity === "error"),
           context,
         ).toEqual([]);
-        if (keys) expect(operations.length > 0, context).toBe(state.get(one.key)!.applied);
+        if (keys) expect(operations.length > 0, context).toBe(applied);
+        // A layout that a slide of the change uses cannot go before that slide does.
+        if (!keys || applied) state = changeState(taken, editor.deck, standingWithout(taken, state.standing, keys));
+        if (keys) expect(state.parts.find((part) => part.key === one.key)?.applied, context).toBe(false);
         if (editor.deck === at) continue;
         const reverted = editor.deck;
         expect(editor.undo(), context).toMatchObject({ ok: true });
@@ -565,11 +608,15 @@ describe("random histories of an agent and a person", () => {
         expect(editor.redo(), context).toMatchObject({ ok: true });
         expect(editor.deck, context).toEqual(reverted);
       }
-      // Nothing is left to take back, and asking again changes nothing.
+      // Nothing is left to take back, also after the next edit of the person.
+      const reverted = { deck: editor.deck, state };
+      person(editor, { type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "later" } });
+      const later = changeState(taken, editor.deck, state.standing, reverted);
       expect(
-        changeParts(taken, editor.deck).filter((part) => part.applied),
+        [...state.parts, ...later.parts].filter((part) => part.applied),
         context,
       ).toEqual([]);
+      editor.undo();
 
       const edited = parts.some((part) => part.editedSince);
       seen[edited ? "edited" : "clean"]++;
@@ -595,7 +642,7 @@ describe("random histories of an agent and a person", () => {
         });
       if (!steps.length) continue;
       const taken: AiChange = { id: "c1", title: "Change", steps };
-      let before = { deck: editor.deck, parts: changeParts(taken, editor.deck) };
+      let before: { deck: Deck; state: ChangeState } = { deck: editor.deck, state: changeState(taken, editor.deck) };
       for (let i = 0; i < 6; i++) {
         const last = before;
         const edits = [
@@ -605,9 +652,9 @@ describe("random histories of an agent and a person", () => {
         ];
         (edits[Math.floor(rand() * 4)] ?? edits[0]!)();
         // A copy shares no slide with the document, so every part is worked out again.
-        const all = changeParts(taken, editor.deck, { ...last, deck: structuredClone(last.deck) });
-        before = { deck: editor.deck, parts: changeParts(taken, editor.deck, last) };
-        expect(before.parts, `seed ${seed}, trial ${trial}, edit ${i}`).toEqual(all);
+        const all = changeState(taken, editor.deck, last.state.standing, { ...last, deck: structuredClone(last.deck) });
+        before = { deck: editor.deck, state: changeState(taken, editor.deck, last.state.standing, last) };
+        expect(before.state, `seed ${seed}, trial ${trial}, edit ${i}`).toEqual(all);
       }
     }
   });
@@ -624,7 +671,7 @@ describe("random histories of an agent and a person", () => {
         });
       const taken: AiChange = { id: "c1", title: "Change", steps };
       expect(
-        changeParts(taken, editor.deck).filter((part) => part.editedSince),
+        changeState(taken, editor.deck).parts.filter((part) => part.editedSince),
         `trial ${trial}`,
       ).toEqual([]);
       revert(editor, taken);

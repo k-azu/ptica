@@ -167,6 +167,29 @@ describe("undo / redo", () => {
     expect(editor.canUndo).toBe(false);
   });
 
+  it("tells subscribers which version an undo, a redo or a host brings back", () => {
+    const editor = new Editor(sampleDeck(), { initialVersion: 10 });
+    const seen: (number | undefined)[] = [];
+    editor.subscribe((event) => seen.push(event.restores));
+    const insert = (at: number, mergeKey?: string) =>
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, at, "a"), ...(mergeKey ? { mergeKey } : {}) });
+    insert(0);
+    insert(1, "typing");
+    insert(2, "typing");
+    expect([editor.version, ...seen]).toEqual([13, undefined, undefined, undefined]);
+    seen.length = 0;
+    editor.undo();
+    editor.undo();
+    editor.redo();
+    editor.redo();
+    editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 0, "a"), restores: 12 });
+    expect(seen).toEqual([11, 10, 11, 13, 12]);
+    // A version from before the first one is too old, as one that the log no longer has.
+    expect(editor.propose({ baseVersion: 0, operations: insertText(editor.deck, { elementId: "title" }, 0, "a") }).errors).toMatchObject([
+      { code: "base-too-old" },
+    ]);
+  });
+
   it("reports the mergeKey of a transaction to subscribers, with or without history", () => {
     // A host that mirrors the document, such as the VS Code view, keeps no history and merges the steps of its own.
     for (const historyLimit of [100, 0]) {

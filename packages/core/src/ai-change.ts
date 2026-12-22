@@ -1,11 +1,13 @@
 // What an agent changed for one request, and taking it back. A change goes into the document as ordinary edits, and
-// taking it back is an ordinary edit too, so whether the change is in the document is read from the document: the undo
-// and redo of any history keep it right.
+// taking it back is an ordinary edit too. The document tells what is left of a change, except where others changed the
+// same content: there it does not tell a change that was edited from one that was taken back and edited then. So the
+// caller keeps where each write stands (Standing): a write stands from its commit, until it is taken back or undone.
 
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Slide, TextBody } from "./drawing-view.ts";
 import { elementReferences, walkElements } from "./element-traits.ts";
+import { pageNumberElement } from "./page-numbering.ts";
 import { joinUnits, type ProposalUnit, proposalUnits, type UnitMember } from "./proposal-units.ts";
 import { rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
@@ -32,13 +34,23 @@ export interface ChangePart {
   /** The members joined with "+". It does not depend on the current document. */
   key: string;
   members: UnitMember[];
-  /**
-   * The part is in the document: taking it back would change something. Where others changed the same content since,
-   * the document alone does not tell, and changeParts keeps what the part was before.
-   */
+  /** The part is in the document: taking it back would change something. */
   applied: boolean;
   /** Content of the part was edited after the change, so taking it back may take that edit too. False unless applied. */
   editedSince: boolean;
+}
+
+/**
+ * For each write of a change, the slides, the order and the deck where it stands: from its commit on, until it is taken
+ * back or undone there. Taking a part back undoes only the writes that stand.
+ */
+export type Standing = readonly ReadonlySet<UnitMember>[];
+
+/** What is left of a change in a document. */
+export interface ChangeState {
+  standing: Standing;
+  /** In the order of the deck. */
+  parts: ChangePart[];
 }
 
 /** The operations that undo a step, and the members of the units that each of them belongs to. */
@@ -91,12 +103,26 @@ function renumbers(op: Operation, deck: Deck): boolean {
   if (op.type !== "setElementProps" || !op.props.text || Object.keys(op.props).length !== 1) return false;
   const element = locateElement(deck, op.elementId)?.element;
   if (element?.type !== "shape" || !element.pageNumber || !element.text) return false;
-  const unnumbered = (body: TextBody) => ({
-    ...body,
-    paragraphs: body.paragraphs.map((p) => ({ ...p, inlines: p.inlines.map((inline) => ({ ...inline, text: "" })) })),
-  });
-  return sameJson(unnumbered(element.text), unnumbered(op.props.text));
+  return sameJson(withoutText(element.text), withoutText(op.props.text));
 }
+
+const withoutText = (body: TextBody): TextBody => ({
+  ...body,
+  paragraphs: body.paragraphs.map((p) => ({
+    ...p,
+    inlines: p.inlines.map((inline) => (inline.type === "text" ? { ...inline, text: "" } : inline)),
+  })),
+});
+
+const withoutNumber = memoizeOnSnapshot((slide: Slide): Slide => {
+  const slot = pageNumberElement(slide);
+  const { text } = slot ?? {};
+  return text ? { ...slide, elements: slide.elements.map((el) => (el === slot ? { ...slot, text: withoutText(text) } : el)) } : slide;
+});
+
+/** The document as the comparison of two people's edits needs it: the page numbers follow the order of the slides. */
+const withoutNumbers = (deck: Deck): Deck =>
+  deck.slides.some((slide) => withoutNumber(slide) !== slide) ? { ...deck, slides: deck.slides.map(withoutNumber) } : deck;
 
 const setsSections = (op: Operation) => op.type === "setDeckProps" && "sections" in op.props;
 const movesSlides = (op: Operation) => op.type === "insertSlide" || op.type === "deleteSlide" || op.type === "moveSlide";
@@ -150,12 +176,18 @@ interface TakenBack {
   deck: Deck;
   /** The operations did not fit the document as they were. */
   conflict: boolean;
-  /** Others changed the same content. The sections alone do not count, which every write that adds a slide changes. */
+  /**
+   * Others changed the same content. The sections alone and the page numbers do not count, which the editor writes again
+   * for every slide that comes, goes or moves.
+   */
   edited: boolean;
 }
 
-/** Takes the steps back from the document, the newest first. */
-function takeBack(steps: readonly Undoing[], deck: Deck): TakenBack {
+/**
+ * Takes the steps back from the document, the newest first. `part` picks the operations of the same steps that `edited`
+ * speaks of, all of them unless given.
+ */
+function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[] = steps): TakenBack {
   const run = (unplaced?: ReadonlySet<string>[]): TakenBack => {
     const operations: Operation[] = [];
     let latest = deck;
@@ -165,9 +197,10 @@ function takeBack(steps: readonly Undoing[], deck: Deck): TakenBack {
       if (!step.operations.some((_, at) => step.picked(at))) continue;
       const result = rebaseOver(step.after, step.operations, latest, step.picked, unplaced?.[i]);
       if (result.conflict && !edited) {
-        const content = (at: number) => step.picked(at) && !step.follows(at);
-        const all = step.operations.every((_, at) => step.picked(at) === content(at));
-        edited = all || rebaseOver(step.after, step.operations, latest, content).conflict;
+        const content = (at: number) => part[i]!.picked(at) && !step.follows(at);
+        const [start, base] = [step.after, latest].map(withoutNumbers);
+        const same = start === step.after && base === latest && step.operations.every((_, at) => step.picked(at) === content(at));
+        edited = same || rebaseOver(start!, step.operations, base!, content).conflict;
       }
       operations.push(...result.operations);
       latest = result.deck;
@@ -193,52 +226,96 @@ function takeBack(steps: readonly Undoing[], deck: Deck): TakenBack {
   return { ...forced, operations: [...forced.operations, op], deck: applyOperation(forced.deck, op).deck };
 }
 
-/** What undoes the parts of a change that hold one of the members, or all of it. */
-function undoing(change: AiChange, own?: ReadonlySet<UnitMember>): Undoing[] {
-  return change.steps.map((step) => {
+/** Where the writes of a change stand when none of it was taken back. */
+const everyWrite = (change: AiChange): Standing => change.steps.map(writtenMembers);
+
+/** The slides, the order and the deck that a write changed, which is where it stands once it is committed. */
+export function writtenMembers(step: AiChangeStep): ReadonlySet<UnitMember> {
+  return new Set(inverseOf(step).members.flatMap((members) => members ?? []));
+}
+
+/** Where a change stands after its parts with the given keys, or all of it, were taken back. */
+export function standingWithout(change: AiChange, standing: Standing, keys?: readonly string[]): Standing {
+  const gone = membersOf(change, keys);
+  return standing.map((members) => new Set([...members].filter((member) => gone && !gone.has(member))));
+}
+
+/** The members of the parts with the given keys, or undefined for the whole change. */
+function membersOf(change: AiChange, keys: readonly string[] | undefined): ReadonlySet<UnitMember> | undefined {
+  return keys && new Set(partsOf(change).flatMap((part) => (keys.includes(part.key) ? part.members : [])));
+}
+
+/** What undoes the writes of a change where they stand, for the parts that hold one of the members or for all of it. */
+function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMember>): Undoing[] {
+  return change.steps.map((step, i) => {
     const { operations, members } = inverseOf(step);
-    const belongs = (of: readonly UnitMember[]) => !own || of.some((member) => own.has(member));
+    const belongs = (of: readonly UnitMember[]) => of.some((member) => (!own || own.has(member)) && standing[i]?.has(member));
     const slides = operations.some((op, at) => movesSlides(op) && members[at] && belongs(members[at]));
-    return { ...step, operations, picked: (at) => (members[at] ? belongs(members[at]) : slides), follows: (at) => !members[at] };
+    return {
+      ...step,
+      operations,
+      picked: (at) => (members[at] ? belongs(members[at]) : slides),
+      follows: (at) => !members[at],
+    };
   });
 }
 
 /**
- * The operations that take a change back from the document, whole or only the parts with the given keys, for one ordinary
- * edit. They keep what others changed since, except where they changed the same content, which returns to what it was
- * before the change. What is gone from the document stays gone. None when nothing of the change is left.
+ * The operations that take a change back from the document where it stands, whole or only the parts with the given keys,
+ * for one ordinary edit. They keep what others changed since, except where they changed the same content, which returns
+ * to what it was before the change. What is gone from the document stays gone. None when nothing of the
+ * change is left.
  */
-export function revertOperations(change: AiChange, deck: Deck, keys?: readonly string[]): Operation[] {
-  const chosen = keys && new Set<UnitMember>(partsOf(change).flatMap((part) => (keys.includes(part.key) ? part.members : [])));
-  const result = takeBack(undoing(change, chosen), deck);
+export function revertOperations(
+  change: AiChange,
+  deck: Deck,
+  keys?: readonly string[],
+  standing: Standing = everyWrite(change),
+): Operation[] {
+  const result = takeBack(undoing(change, standing, membersOf(change, keys)), deck);
   return sameJson(result.deck, deck) ? [] : result.operations;
 }
 
-/** The parts of a change as they were before the last edit of the document, with that document. */
-export interface EarlierParts {
-  deck: Deck;
-  parts: readonly ChangePart[];
-}
-
 /**
- * The parts of a change, in the order of the deck, with what the current document says about each. Content that is
- * neither what the change made nor what it replaced can be a later edit of the change, or an edit of what was there
- * without it. Such a part stays as it was `before`, and without that it counts as applied. A caller that follows every
- * edit passes the last result, which also leaves only the parts to work out whose slides changed.
+ * What is left of a change in a document, given where it stands. `before` is the state before the last edit, when that edit
+ * was neither of this change nor an undo or redo. Then only the parts are worked out whose slides changed, and a part
+ * that does not stand counts again once the document has exactly what the change made, such as when a newer change over
+ * it is taken back.
  */
-export function changeParts(change: AiChange, deck: Deck, before?: EarlierParts): ChangePart[] {
-  const next = [...change.steps.slice(1).map((step) => step.before), deck];
-  const untouched = change.steps.every((step, i) => sameJson(step.after, next[i]));
-  return partsOf(change).map(({ key, members }) => {
-    const known = before?.parts.find((part) => part.key === key);
-    const steps = undoing(change, new Set(members));
-    const own = contentOf(steps, members);
-    if (known && own && !untouched && sameSlides(own, members, before!.deck, deck)) return known;
-    const { deck: without, edited, from } = (own && takeSlidesBack(steps, own, deck, members)) ?? { ...takeBack(steps, deck), from: deck };
-    const later = edited && !untouched;
-    const applied = !sameJson(without, from) && (later ? (known?.applied ?? true) : true);
-    return { key, members, applied, editedSince: applied && later };
+export function changeState(
+  change: AiChange,
+  deck: Deck,
+  standing: Standing = everyWrite(change),
+  before?: { deck: Deck; state: ChangeState },
+): ChangeState {
+  let stands = standing;
+  const parts = partsOf(change).map(({ key, members }): ChangePart => {
+    const own = new Set(members);
+    const still = standing.some((written) => members.some((member) => written.has(member)));
+    const known = before?.state.parts.find((part) => part.key === key);
+    const gone = { key, members, applied: false, editedSince: false };
+    if (!still && !before) return gone;
+    const steps = undoing(change, still ? standing : everyWrite(change), own);
+    const content = contentOf(steps, members);
+    if (known && content && sameSlides(content, members, before!.deck, deck)) return known;
+    const {
+      deck: without,
+      edited,
+      from,
+    } = (content && takeSlidesBack(steps, content, deck, members)) ?? {
+      ...takeBack(steps, deck),
+      from: deck,
+    };
+    if (sameJson(without, from) || (!still && edited)) return gone;
+    if (!still)
+      stands = change.steps.map(
+        (step, i) => new Set([...(stands[i] ?? []), ...[...writtenMembers(step)].filter((member) => own.has(member))]),
+      );
+    // Another part of the change can have written over this one, which does not make it an edit of others.
+    const editedSince = edited && (!!content || !still || takeBack(undoing(change, standing), deck, steps).edited);
+    return { key, members, applied: true, editedSince };
   });
+  return { standing: stands, parts };
 }
 
 /** The operations of each step for a part that changes only the content of its slides. Undefined for any other part. */

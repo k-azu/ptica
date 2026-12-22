@@ -1,19 +1,25 @@
 // What agents changed in one open document, for the person to look at and take back. A change goes into the document at
-// once, so the log only remembers it: whether it is still in the document is read from the document. The log lives in
-// memory with the document and is never saved.
+// once, so the log only remembers it. The log knows the writes and the take-backs, which tell where a change stands, and
+// an undo or a redo brings back where the changes stood in that version. After any other edit the document tells what is
+// left. The log lives in memory with the document and is never saved.
 import {
   type AiChange,
   type AiChangeStep,
+  type ChangeEvent,
   type ChangePart,
-  changeParts,
+  type ChangeState,
+  changeState,
   type Deck,
   type Editor,
   type Operation,
   type Proposal,
   revertOperations,
   type Slide,
+  type Standing,
   sameJson,
+  standingWithout,
   type UnitMember,
+  writtenMembers,
 } from "@ptica/core/app-api";
 import { fail } from "./tool-error.ts";
 
@@ -52,7 +58,20 @@ export interface ChangeLogEvent {
 
 interface Entry {
   readonly change: AiChange;
-  readonly parts: ChangePart[];
+  readonly state: ChangeState;
+}
+
+/** A write of a change that is about to be committed. */
+export interface ExpectedWrite {
+  readonly id: string;
+  readonly about: ChangeAbout;
+  readonly step: AiChangeStep;
+}
+/** A commit that the log knows of before it happens, with the version that it makes and the document of that version. */
+interface Expected {
+  readonly version: number;
+  readonly deck: Deck;
+  readonly by: ExpectedWrite | { readonly id: string; readonly takesBack: readonly string[] | undefined };
 }
 
 /**
@@ -64,21 +83,24 @@ export class ChangeLog {
   readonly #nextId: () => string;
   /** In the order of their last write, oldest first. */
   readonly #entries = new Map<string, Entry>();
-  /** The document that the parts were worked out for. */
+  /** The document that the entries were worked out for. */
   #deck: Deck;
+  /** The commits that can come next. */
+  #expected: Expected[] = [];
+  /** Where the changes stood, from each version on where that changed. Before the first, no change was made. */
+  readonly #history: { version: number; standing: ReadonlyMap<string, Standing> }[] = [];
   readonly #listeners = new Set<(event: ChangeLogEvent) => void>();
 
   constructor(editor: Editor, options: { changeId?: () => string } = {}) {
-    let last = 0;
     this.#editor = editor;
-    this.#nextId = options.changeId ?? (() => `c${++last}`);
+    this.#nextId = options.changeId ?? randomId;
     this.#deck = editor.deck;
-    editor.subscribe(() => this.#follow());
+    editor.subscribe((event) => this.#follow(event));
   }
 
   /** The changes, the one written last first. */
   list(): ChangeEntry[] {
-    return [...this.#entries.values()].reverse().map(({ change: { steps: _, ...about }, parts }) => ({ ...about, parts }));
+    return [...this.#entries.values()].reverse().map(({ change: { steps: _, ...about }, state }) => ({ ...about, parts: state.parts }));
   }
 
   /** A change with the documents before and after each of its writes. */
@@ -88,7 +110,7 @@ export class ChangeLog {
 
   /** What the current document says about each part of a change. Throws change-unknown for an ID that the log does not have. */
   parts(id: string): ChangePart[] {
-    return this.#entry(id).parts;
+    return this.#entry(id).state.parts;
   }
 
   /** A change with what taking back each of its parts would do. Undefined for an ID that the log does not have. */
@@ -100,8 +122,8 @@ export class ChangeLog {
     const present = new Set(deck.slides.map((slide) => slide.id));
     // Each slide of the change by its ID, as its last write left it, or as the change found it before deleting it.
     const slides = new Map(steps.flatMap(({ before, after }) => [...before.slides, ...after.slides]).map((slide) => [slide.id, slide]));
-    const parts = entry.parts.map((part): ComparedPart => {
-      const proposal = this.takeBack(id, [part.key]);
+    const parts = entry.state.parts.map((part): ComparedPart => {
+      const proposal = this.#takeBack(entry, [part.key], "user");
       if (proposal && !proposal.operations) throw notTakenBack(proposal);
       const ids = part.applied ? [] : part.members.flatMap((member) => slideIdOf(member) ?? []);
       return { ...part, operations: proposal?.operations ?? [], gone: ids.filter((id) => !present.has(id)).map((id) => slides.get(id)!) };
@@ -111,14 +133,19 @@ export class ChangeLog {
 
   /**
    * The edit that takes a change back, whole or only the parts with the given keys, for a host that writes the document
-   * itself. Undefined when none of it is in the document. Throws change-unknown for an ID that the log does not have.
+   * itself and commits the proposal as it is. Undefined when none of it is in the document. Throws change-unknown for an
+   * ID that the log does not have.
    */
   takeBack(id: string, keys?: readonly string[], origin = "user"): Proposal | undefined {
-    const { change, parts } = this.#entry(id);
-    const applied = parts.filter((part) => part.applied && (!keys || keys.includes(part.key))).map((part) => part.key);
-    if (!applied.length) return undefined;
+    const proposal = this.#takeBack(this.#entry(id), keys, origin);
+    if (proposal?.preview) this.#expect({ version: proposal.version + 1, deck: proposal.preview, by: { id, takesBack: keys } });
+    return proposal;
+  }
+
+  #takeBack({ change, state: { parts, standing } }: Entry, keys: readonly string[] | undefined, origin: string): Proposal | undefined {
+    if (!parts.some((part) => part.applied && (!keys || keys.includes(part.key)))) return undefined;
     const { deck, version } = this.#editor;
-    const operations = revertOperations(change, deck, applied.length === parts.length ? undefined : applied);
+    const operations = revertOperations(change, deck, keys, standing);
     return this.#editor.propose({ baseVersion: version, operations, origin, label: change.title });
   }
 
@@ -131,20 +158,41 @@ export class ChangeLog {
     return true;
   }
 
-  /** Adds a write that the Editor committed, to the change with this ID or as a new one. Returns the ID of the change. */
-  record(step: AiChangeStep, about: ChangeAbout, id?: string): string {
-    const earlier = id === undefined ? undefined : this.#entries.get(id);
-    const change: AiChange = {
-      ...earlier?.change,
-      ...about,
-      id: earlier?.change.id ?? this.#nextId(),
-      steps: [...(earlier?.change.steps ?? []), step],
-    };
-    this.#entries.delete(change.id);
-    const parts = changeParts(change, this.#deck, earlier && { deck: this.#deck, parts: earlier.parts });
-    this.#entries.set(change.id, { change, parts });
-    this.#emit({ arrived: { id: change.id, slides: writtenSlides(change, step) } });
-    return change.id;
+  /**
+   * Tells the log of a write just before its commit, so that the log takes the next version for the write. It adds to
+   * the change with this ID or makes a new one. Call {@link written} once the document has it.
+   */
+  expectWrite(proposal: Proposal, about: ChangeAbout, id = this.#nextId()): ExpectedWrite {
+    const step = { before: this.#editor.deck, after: proposal.preview!, operations: proposal.operations! };
+    const write = { id, about, step };
+    this.#expect({ version: proposal.version + 1, deck: step.after, by: write });
+    return write;
+  }
+
+  /** Tells the views of a write that the document has. */
+  written(write: ExpectedWrite): void {
+    const { id, step } = write;
+    // A host can commit a write in another way than expected, such as when it reads its own document again.
+    if (!this.#entries.get(id)?.change.steps.includes(step)) {
+      this.#add(write);
+      this.#remember(this.#editor.version);
+    }
+    this.#emit({ arrived: { id, slides: writtenSlides(step) } });
+  }
+
+  #add({ id, about, step }: ExpectedWrite): void {
+    const earlier = this.#entries.get(id);
+    const steps = earlier?.change.steps ?? [];
+    const change: AiChange = { ...earlier?.change, ...about, id, steps: [...steps, step] };
+    const standing = [...steps.map((_, i) => earlier!.state.standing[i] ?? new Set<UnitMember>()), writtenMembers(step)];
+    // The change goes to the end of the list, as the one written last.
+    this.#entries.delete(id);
+    this.#entries.set(id, { change, state: changeState(change, this.#deck, standing) });
+  }
+
+  #expect(commit: Expected): void {
+    const next = this.#editor.version + 1;
+    this.#expected = [...this.#expected.filter(({ version }) => version === next), commit];
   }
 
   /** Tells when a change arrives, and when the document changes, which can move what is left of any change. */
@@ -153,14 +201,43 @@ export class ChangeLog {
     return () => this.#listeners.delete(listener);
   }
 
-  /** The parts follow every edit, since what they were before it can decide what they are after it. */
-  #follow(): void {
+  #follow({ version, restores }: ChangeEvent): void {
     const before = this.#deck;
-    this.#deck = this.#editor.deck;
-    if (!this.#entries.size) return;
-    for (const [id, { change, parts }] of this.#entries)
-      this.#entries.set(id, { change, parts: changeParts(change, this.#deck, { deck: before, parts }) });
-    this.#emit({});
+    const deck = this.#editor.deck;
+    this.#deck = deck;
+    const own =
+      restores === undefined
+        ? this.#expected.findLast((commit) => commit.version === version && sameJson(commit.deck, deck))?.by
+        : undefined;
+    this.#expected = [];
+    const restored = restores === undefined ? undefined : this.#standingAt(restores);
+    for (const [id, { change, state }] of this.#entries) {
+      const followed = () => {
+        if (restores !== undefined) return changeState(change, deck, restored?.get(id) ?? []);
+        if (own?.id !== id) return changeState(change, deck, state.standing, { deck: before, state });
+        // A write is added below, on what stood before it.
+        return "step" in own ? state : changeState(change, deck, standingWithout(change, state.standing, own.takesBack));
+      };
+      this.#entries.set(id, { change, state: followed() });
+    }
+    const write = own && "step" in own ? own : undefined;
+    if (write) this.#add(write);
+    this.#remember(version);
+    // The views hear of a write as an arrival, once the tools know that it is committed.
+    if (this.#entries.size && !write) this.#emit({});
+  }
+
+  #standingAt(version: number): ReadonlyMap<string, Standing> | undefined {
+    return this.#history.findLast((at) => at.version <= version)?.standing;
+  }
+
+  /** Keeps a new entry only where the changes stand elsewhere than before, which typing rarely moves. */
+  #remember(version: number): void {
+    const standing = new Map([...this.#entries].map(([id, { state }]) => [id, state.standing]));
+    const last = this.#history.at(-1);
+    if (last ? standing.size === last.standing.size && [...standing].every(([id, at]) => last.standing.get(id) === at) : !standing.size)
+      return;
+    this.#history.push({ version, standing });
   }
 
   #emit(event: ChangeLogEvent): void {
@@ -174,12 +251,13 @@ export class ChangeLog {
   }
 }
 
+/** An ID that no change of this or of another document had. */
+const randomId = () => `c${Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join("")}`;
+
 const slideIdOf = (member: UnitMember) => (member.startsWith("slide:") ? member.slice("slide:".length) : undefined);
-/** The slides whose content a write of a change changed. A write that moves a slide counts the slides around it to its part. */
-function writtenSlides(change: AiChange, step: AiChangeStep): string[] {
-  const ids = changeParts({ ...change, steps: [step] }, step.after).flatMap(({ members }) =>
-    members.flatMap((member) => slideIdOf(member) ?? []),
-  );
+/** The slides whose content a write changed. A write that moves a slide counts the slides around it to its part. */
+function writtenSlides(step: AiChangeStep): string[] {
+  const ids = [...writtenMembers(step)].flatMap((member) => slideIdOf(member) ?? []);
   const [before, after] = [step.before, step.after].map((deck) => new Map(deck.slides.map((slide) => [slide.id, slide])));
   return ids.filter((id) => !sameJson(before!.get(id), after!.get(id)));
 }

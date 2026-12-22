@@ -34,6 +34,11 @@ export interface TransactionInput {
    * 例: 同じ図形への連続した文字入力に "typing:<要素ID>" を指定する。
    */
   mergeKey?: string;
+  /**
+   * The version whose document this edit brings back. A host that keeps the undo history itself passes it, and the
+   * ChangeEvent tells it to the listeners as it does for the Editor's own undo and redo.
+   */
+  restores?: number;
 }
 
 export type TransactionResult =
@@ -53,6 +58,8 @@ export interface ChangeEvent {
    * Editor's own history does.
    */
   mergeKey?: string;
+  /** The version whose document an undo, a redo or a {@link TransactionInput.restores} brought back. */
+  restores?: number;
 }
 
 export interface ProposalInput {
@@ -88,6 +95,9 @@ interface HistoryEntry {
   mergeKey?: string;
   /** この履歴を最後に更新した版。 */
   version: number;
+  /** The versions whose documents undo and redo return to. */
+  before: number;
+  after: number;
 }
 
 interface LogEntry {
@@ -185,6 +195,11 @@ export interface EditorOptions {
   historyLimit?: number;
   /** 提案の載せ直しのために保持する版の数。これより古い版をもとにした提案は受け付けない。 */
   logLimit?: number;
+  /**
+   * The version that the document starts at, 0 unless given. A host whose agents outlive an Editor passes one that the
+   * versions of the earlier Editor do not reach, so that a proposal for one of those is refused as too old.
+   */
+  initialVersion?: number;
 }
 
 export interface EditorCreateOptions extends EditorOptions {
@@ -212,7 +227,7 @@ export class Editor {
   readonly #drawingDiagnostics = new WeakMap<Deck, DrawingDiagnostics>();
   readonly #hookGuard = new HookGuard();
   #deck: Deck;
-  #version = 0;
+  #version: number;
   #undo: HistoryEntry[] = [];
   #redo: HistoryEntry[] = [];
   #log: LogEntry[] = [];
@@ -227,6 +242,7 @@ export class Editor {
 
   constructor(deck: Deck, options: EditorOptions = {}) {
     this.drawing = options.drawing;
+    this.#version = options.initialVersion ?? 0;
     this.extensions = options.extensions ?? new ExtensionRegistry();
     // Editor.create で検証済みの文書は、拡張データの移行で変わらなければ検証し直さない。
     let prepared = Editor.#prepared.delete(deck);
@@ -417,13 +433,18 @@ export class Editor {
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
     if (sameJson(applied.deck, this.#deck))
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
-    const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
+    const result = this.#commit(applied, "transact", input.origin ?? "user", {
+      ...(input.mergeKey ? { mergeKey: input.mergeKey } : {}),
+      ...(input.restores !== undefined ? { restores: input.restores } : {}),
+    });
     if (!result.ok) return result;
     const entry: HistoryEntry = {
       forward: result.forward,
       inverse: result.inverse,
       origin: input.origin ?? "user",
       version: this.#version,
+      before: this.#version - 1,
+      after: this.#version,
       ...(input.label !== undefined ? { label: input.label } : {}),
       ...(input.mergeKey !== undefined ? { mergeKey: input.mergeKey } : {}),
     };
@@ -431,7 +452,7 @@ export class Editor {
     if (input.mergeKey && last?.mergeKey === input.mergeKey && last.version === this.#version - 1) {
       last.forward = [...last.forward, ...entry.forward];
       last.inverse = [...entry.inverse, ...last.inverse];
-      last.version = this.#version;
+      last.version = last.after = this.#version;
     } else {
       this.#undo.push(entry);
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
@@ -446,7 +467,7 @@ export class Editor {
     const entry = this.#undo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
-    const result = applied.ok ? this.#commit(applied, "undo", entry.origin) : applied;
+    const result = applied.ok ? this.#commit(applied, "undo", entry.origin, { restores: entry.before }) : applied;
     if (!result.ok) {
       this.#undo.push(entry);
       return result;
@@ -461,7 +482,7 @@ export class Editor {
     const entry = this.#redo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.forward, "replay");
-    const result = applied.ok ? this.#commit(applied, "redo", entry.origin) : applied;
+    const result = applied.ok ? this.#commit(applied, "redo", entry.origin, { restores: entry.after }) : applied;
     if (!result.ok) {
       this.#redo.push(entry);
       return result;
@@ -731,7 +752,7 @@ export class Editor {
     applied: Applied,
     kind: ChangeEvent["kind"],
     origin: string,
-    mergeKey?: string,
+    about: Pick<ChangeEvent, "mergeKey" | "restores">,
   ):
     | { ok: true; forward: Operation[]; inverse: Operation[]; event: ChangeEvent; public: TransactionResult }
     | { ok: false; errors: Diagnostic[] } {
@@ -754,7 +775,7 @@ export class Editor {
       origin,
       changes: applied.changes,
       operations: applied.committed.map((c) => c.op),
-      ...(mergeKey ? { mergeKey } : {}),
+      ...about,
     });
     return {
       ok: true,

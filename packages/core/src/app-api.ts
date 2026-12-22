@@ -4,7 +4,17 @@
 // The types of individual operations are in @ptica/core/operations. Helpers for interaction, layout, rendering,
 // importing and rebasing proposals stay in @ptica/core/engine, which only the packages released with the core use.
 
-export { type AiChange, type AiChangeStep, type ChangePart, changeParts, type EarlierParts, revertOperations } from "./ai-change.ts";
+export {
+  type AiChange,
+  type AiChangeStep,
+  type ChangePart,
+  type ChangeState,
+  changeState,
+  revertOperations,
+  type Standing,
+  standingWithout,
+  writtenMembers,
+} from "./ai-change.ts";
 export {
   type ApplyResult,
   applyOperation,

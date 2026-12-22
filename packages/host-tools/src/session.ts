@@ -28,6 +28,11 @@ export class DocumentSession {
    * is its own copy, which shares the unchanged slides with later versions. The host does not change these decks.
    */
   readonly #checked = new WeakMap<Deck, Deck>();
+  /**
+   * The version of the Editor that has each deck: those of #checked, those that came in and the Editor's own. It tells
+   * the Editor which version the host's undo brings back.
+   */
+  readonly #versions = new WeakMap<Deck, number>();
   readonly #tools: DeckTools;
   readonly #changes: ChangeLog;
   readonly #reload: (() => void | Promise<void>) | undefined;
@@ -44,20 +49,27 @@ export class DocumentSession {
   readonly write: (deck: Deck, change: { mergeKey?: string }, isCurrent: () => boolean) => Promise<boolean>;
   /**
    * `sdk` gives the extensions of the document, and `deck` may be in either of its forms. A host with several documents
-   * passes `changeId` to give changes IDs that are unique across the documents. `reload` passes the host's document to
-   * ingest again. The session calls it when the Editor could not commit what the host wrote.
+   * passes `changeId` to give changes IDs of its own, which must be unique across the documents. `initialVersion` is the
+   * version that the document starts at, 0 unless given. A host whose agents can keep a version longer than the session
+   * lives passes one that an earlier session of the document did not reach, so that an edit written for that session is
+   * refused. `reload` passes the host's document to ingest again. The session calls it when the Editor could not commit
+   * what the host wrote.
    */
   constructor(
     sdk: SlideSdk,
     deck: Deck,
     write: DocumentSession["write"],
-    options: { changeId?: () => string; reload?: () => void | Promise<void> } = {},
+    options: { changeId?: () => string; initialVersion?: number; reload?: () => void | Promise<void> } = {},
   ) {
     this.write = write;
     this.sdk = sdk;
     // The Editor checks the document and its drawing view, so storing does not check them again.
-    this.editor = sdk.createEditor(sdk.storeDocument(deck, { validate: false }), { historyLimit: 0 });
+    this.editor = sdk.createEditor(sdk.storeDocument(deck, { validate: false }), {
+      historyLimit: 0,
+      ...(options.initialVersion !== undefined ? { initialVersion: options.initialVersion } : {}),
+    });
     this.#checked.set(deck, this.editor.deck);
+    this.#remember(deck);
     this.#tools = createDeckTools(this.editor, options.changeId ? { changeId: options.changeId } : {});
     this.changes = this.#changes = this.#tools.changes;
     this.#reload = options.reload;
@@ -71,6 +83,7 @@ export class DocumentSession {
    */
   ingest(input: Deck): readonly Operation[] {
     const checked = this.#checked.get(input);
+    const restores = this.#versions.get(input);
     let deck = checked ?? this.sdk.storeDocument(input, { validate: false });
     if (!checked) {
       const errors = validateDeck(deck).filter((d) => d.severity === "error");
@@ -80,6 +93,7 @@ export class DocumentSession {
     if (this.#writing && sameJson(deck, this.#writing)) return [];
     if (sameJson(deck, this.editor.deck)) {
       this.#recovery = undefined;
+      this.#remember(input);
       return [];
     }
     let operations: readonly Operation[] = [];
@@ -88,12 +102,17 @@ export class DocumentSession {
     });
     let result: ReturnType<Editor["transact"]>;
     try {
-      result = this.editor.transact({ operations: replaceContents(this.editor.deck, deck), origin: "external" });
+      result = this.editor.transact({
+        operations: replaceContents(this.editor.deck, deck),
+        origin: "external",
+        ...(restores !== undefined ? { restores } : {}),
+      });
     } finally {
       off();
     }
     if (!result.ok) throw new OperationError(result.errors[0]!.code, result.errors.map((d) => d.message).join(" / "));
     this.#recovery = undefined;
+    this.#remember(input);
     return operations;
   }
   /**
@@ -138,6 +157,9 @@ export class DocumentSession {
     this.#queue = result.catch(() => {});
     return result;
   }
+  #remember(input: Deck): void {
+    for (const deck of [input, this.editor.deck]) if (!this.#versions.has(deck)) this.#versions.set(deck, this.editor.version);
+  }
   /** Writes a change through the host and commits it. Returns false when the document changed before the host wrote it. */
   async #commit(proposal: Proposal, change: { mergeKey?: string }): Promise<boolean> {
     const isCurrent = () => this.editor.version === proposal.version;
@@ -157,7 +179,8 @@ export class DocumentSession {
       else
         try {
           const result = this.editor.accept(proposal);
-          if (!result.ok) reason = result.errors.map((d) => d.message).join(" / ");
+          if (result.ok) this.#remember(proposal.preview);
+          else reason = result.errors.map((d) => d.message).join(" / ");
         } catch (cause) {
           reason = cause instanceof Error ? cause.message : String(cause);
         }

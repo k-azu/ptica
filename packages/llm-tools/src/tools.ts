@@ -77,7 +77,7 @@ import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeCha
 import { OPERATIONS } from "@ptica/core/operations";
 import { checkValue, type ModelValidation } from "@ptica/core/validation";
 import type { Static, TSchema } from "typebox";
-import { ChangeLog, unknownChange } from "./change-log.ts";
+import { ChangeLog, type ExpectedWrite, unknownChange } from "./change-log.ts";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import {
   ADVERTISED_EDITS,
@@ -123,8 +123,8 @@ export interface DeckToolsOptions {
   /** SVGの内容（content type: svg）を受け付けるホストが、原本と代替画像を登録する。省略時はSVGを作れない。 */
   prepareSvg?: SvgPreparer;
   /**
-   * The ID of a new change. A host with several documents passes one that is unique across them, so that an agent that
-   * mixes up documents never names a change of another one. The default counts c1, c2 and so on within these tools.
+   * The ID of a new change. An agent can keep an ID longer than these tools live, or mix up documents, so an ID must
+   * never come again. The default is random.
    */
   changeId?: () => string;
 }
@@ -309,7 +309,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   function* commit(
     host: DeckToolsHost,
     propose: () => Proposal | undefined,
-    { measured }: { measured: boolean },
+    { measured, expect }: { measured: boolean; expect?: (proposal: Proposal) => void },
   ): Steps<{ version: number; step: AiChangeStep; proposal: Proposal } | { unchanged: true } | DeckToolError> {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const placed = propose();
@@ -334,6 +334,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       const before = editor.deck;
       const after = proposal.preview!;
       if (sameJson(after, before)) return { unchanged: true };
+      expect?.(proposal);
       if (host.commit) {
         if (!(yield* wait(() => host.commit!(proposal)))) continue;
       } else {
@@ -413,8 +414,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         throw error;
       }
     }
+    let write: ExpectedWrite | undefined;
     const written = yield* commit(host, () => editor.propose({ baseVersion, operations, origin: "llm", label: about.title }), {
       measured: true,
+      expect: (proposal) => {
+        write = changes.expectWrite(proposal, about, write?.id ?? changeId);
+      },
     });
     if (written instanceof DeckToolError) return written;
     if ("unchanged" in written)
@@ -424,7 +429,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         note: "The deck already has this content, so nothing changed.",
       };
     const { version, step, proposal } = written;
-    const id = changes.record(step, about, changeId);
+    changes.written(write!);
     // Report only the fonts that these edits brought in. read_deck gives the issues that the deck already had.
     const known = new Set(
       fontIssues(step.before).map(
@@ -443,7 +448,7 @@ ${issue.font}`),
       .map((slide) => ({ slideId: slide.id, masterLayoutId: slide.masterLayoutId ?? null }));
     return {
       version,
-      changeId: id,
+      changeId: write!.id,
       ...(addedSlides.length ? { addedSlides } : {}),
       changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
       ...(added.length ? { fontIssues: added } : {}),
