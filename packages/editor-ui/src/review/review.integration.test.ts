@@ -128,11 +128,14 @@ it("keeps the slide list and the menus from changing the document while the user
   expect(root.querySelector(".pg-context-menu:not([hidden])")).toBeNull();
   expect(ui.canvas.editor.deck).toBe(before);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(true);
+  // The document menu's commands that change the document say they wait.
+  expect(["別の資料からスライドを追加", "マスター編集"].map((label) => menuButton(label).disabled)).toEqual([true, true]);
   // The notice that follows an accept still undoes it while the next review is open, through the same step as Ctrl+Z.
   ui.canvas.undo();
   expect(ui.canvas.editor.deck.slides[1]!.notes).toBe("");
   ui.closeReview();
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
+  expect(menuButton("マスター編集").disabled).toBe(false);
   menuButton("スライドを追加").click();
   expect(ui.canvas.editor.deck.slides).toHaveLength(3);
 });
@@ -750,4 +753,23 @@ it("folds a long request and explanation to three lines until the person reads o
   more()[0]!.click();
   expect(document.querySelector(".pg-review-clamp")!.hasAttribute("data-expanded")).toBe(true);
   expect(more()).toHaveLength(1);
+});
+
+it("keeps the card the person asked for current when the list cannot scroll it to the top", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
+  open(proposals, id);
+  const list = document.querySelector<HTMLElement>(".pg-review-list")!;
+  const [one, two] = [...document.querySelectorAll<HTMLElement>(".pg-review-card")];
+  // Both cards fit in the list, so showing the second one scrolls it only a little and the first stays on top.
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 800 } as DOMRect);
+  vi.spyOn(one!, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 400 } as DOMRect);
+  vi.spyOn(two!, "getBoundingClientRect").mockReturnValue({ top: 400, bottom: 790 } as DOMRect);
+  document.querySelectorAll<HTMLButtonElement>(".pg-review-unit-link")[1]!.click();
+  list.dispatchEvent(new Event("scroll"));
+  expect(currentRow()).toContain("スライド2");
+  // Once the person scrolls it out of view, the list follows the scroll again.
+  vi.spyOn(two!, "getBoundingClientRect").mockReturnValue({ top: 900, bottom: 1290 } as DOMRect);
+  list.dispatchEvent(new Event("scroll"));
+  expect(currentRow()).toContain("スライド1");
 });

@@ -123,6 +123,8 @@ export class ReviewView {
   #listScroll = 0;
   /** The unit whose card the user is looking at (R11). */
   #current: string | undefined;
+  /** The card the person asked for, which stays current while it is in view even where the list cannot bring it to the top. */
+  #asked: string | undefined;
   /** The outlines stay as the user left them while the document is open. */
   #outlines = true;
   #narrow = false;
@@ -215,6 +217,7 @@ export class ReviewView {
     this.#options.root.dataset.review = input.id;
     this.#resize?.observe(this.#options.root);
     this.#listScroll = 0;
+    this.#asked = undefined;
     this.#build();
     this.#list.scrollTop = 0;
     this.#place();
@@ -262,7 +265,7 @@ export class ReviewView {
     this.#releaseSlides();
     this.#cards.clear();
     this.#units = [];
-    this.#current = undefined;
+    this.#current = this.#asked = undefined;
     this.#frames = [];
     this.#list.replaceChildren();
     this.#panel.element.remove();
@@ -336,14 +339,17 @@ export class ReviewView {
     this.#closeFocus();
     const card = this.#cards.get(key);
     card?.scrollIntoView?.({ block: "start" });
-    if (this.#state) this.#current = key;
+    if (this.#state) this.#current = this.#asked = key;
     this.#renderPanel();
     this.#options.moved();
   }
 
   #followScroll(): void {
     if (!this.#state || this.#focus) return;
-    const top = this.#list.getBoundingClientRect().top;
+    const { top, bottom } = this.#list.getBoundingClientRect();
+    const asked = this.#asked === undefined ? undefined : this.#cards.get(this.#asked)?.getBoundingClientRect();
+    if (asked && asked.bottom > top + 24 && asked.top < bottom) return;
+    this.#asked = undefined;
     let current: string | undefined;
     for (const [key, card] of this.#cards) {
       const rect = card.getBoundingClientRect();
