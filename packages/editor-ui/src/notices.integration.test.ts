@@ -97,3 +97,17 @@ it("stops the clock while the pointer is over the notice and while the focus is 
   vi.advanceTimersByTime(8001);
   expect(toast()).toBeNull();
 });
+
+it("keeps holding the clock for a notice that takes the place of one under the pointer", () => {
+  vi.useFakeTimers();
+  setup();
+  const notices = document.querySelector<HTMLElement>(".pg-notices")!;
+  ui.notify({ text: "「A」を反映しました。", actions: [{ label: "元に戻す", run: () => {} }] });
+  notices.dispatchEvent(new Event("pointerenter"));
+  ui.notify({ text: "「B」を反映しました。", actions: [{ label: "元に戻す", run: () => {} }] });
+  vi.advanceTimersByTime(60_000);
+  expect(ui.notice?.text).toBe("「B」を反映しました。");
+  notices.dispatchEvent(new Event("pointerleave"));
+  vi.advanceTimersByTime(8001);
+  expect(toast()).toBeNull();
+});

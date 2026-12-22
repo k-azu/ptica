@@ -30,17 +30,31 @@ export class Notices {
   /** How much of the notice's time is left, in milliseconds, or 0 while it stays until the person closes it. */
   #left = 0;
   #since = 0;
+  /** The pointer is over the notice, or the keyboard focus is inside it. Either one holds its clock. */
+  #pointer = false;
+  #focused = false;
   #held = false;
 
   constructor(doc: Document) {
     this.#doc = doc;
     this.element = doc.createElement("div");
     this.element.className = "pg-notices";
-    this.element.addEventListener("pointerenter", () => this.#hold(true));
-    this.element.addEventListener("pointerleave", () => this.#hold(false));
-    this.element.addEventListener("focusin", () => this.#hold(true));
+    this.element.addEventListener("pointerenter", () => {
+      this.#pointer = true;
+      this.#hold();
+    });
+    this.element.addEventListener("pointerleave", () => {
+      this.#pointer = false;
+      this.#hold();
+    });
+    this.element.addEventListener("focusin", () => {
+      this.#focused = true;
+      this.#hold();
+    });
     this.element.addEventListener("focusout", (event) => {
-      if (!this.element.contains(event.relatedTarget as Node | null)) this.#hold(false);
+      if (this.element.contains(event.relatedTarget as Node | null)) return;
+      this.#focused = false;
+      this.#hold();
     });
   }
 
@@ -78,8 +92,11 @@ export class Notices {
     toast.append(close);
     this.element.replaceChildren(toast);
     this.#left = notice.duration ?? (error ? 0 : DEFAULT_DURATION);
-    this.#held = false;
-    this.#start();
+    // A notice that takes the place of one under the pointer is held as that one was. The focus went with the old one.
+    this.#focused = this.element.contains(this.#doc.activeElement);
+    this.#held = this.#pointer || this.#focused;
+    if (this.#held) this.#stop();
+    else this.#start();
   }
 
   clear(): void {
@@ -100,7 +117,8 @@ export class Notices {
     return button;
   }
 
-  #hold(held: boolean): void {
+  #hold(): void {
+    const held = this.#pointer || this.#focused;
     if (held === this.#held) return;
     this.#held = held;
     if (held) {
