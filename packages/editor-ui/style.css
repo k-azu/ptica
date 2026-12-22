@@ -13,9 +13,11 @@ body {
   --pg-surface: var(--vscode-sideBar-background, #fafafb);
   --pg-field: var(--vscode-input-background, #f2f3f6);
   --pg-text: var(--vscode-foreground, #262834);
-  --pg-muted: var(--vscode-descriptionForeground, #777985);
+  --pg-muted: var(--vscode-descriptionForeground, #666874);
   --pg-border: var(--vscode-panel-border, #e8e9ef);
   --pg-accent: #7861e9;
+  --pg-accent-text: #5b45cf;
+  --pg-danger: #c23d4c;
   --pg-selected: color-mix(in srgb, var(--pg-accent) 12%, var(--pg-bg));
   color: var(--pg-text);
   background: var(--pg-bg);
@@ -333,7 +335,8 @@ body {
   white-space: nowrap;
 }
 .ptica-editor .pg-primary {
-  background: var(--pg-accent);
+  /* The accent itself gives white text 4.48:1; a touch darker reaches 4.5:1. */
+  background: color-mix(in srgb, var(--pg-accent) 95%, #000);
   color: #fff;
   padding-inline: 16px;
   font-weight: 600;
@@ -457,7 +460,7 @@ body {
   text-decoration: line-through;
 }
 .pg-thumb[aria-current="true"] .pg-thumb-number {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-weight: 700;
 }
 .pg-workspace {
@@ -539,7 +542,7 @@ body {
 }
 .ptica-editor .pg-slide-pin[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-stage {
   grid-area: 1 / 1;
@@ -682,7 +685,7 @@ body {
 }
 .pg-tab[aria-selected="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-tab-panel {
   padding: 16px;
@@ -1082,7 +1085,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-entry.error,
 .pg-entry.tool.error {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-entry pre {
   margin: 6px 0 0;
@@ -1119,11 +1122,11 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 10px;
 }
 .pg-status[data-error] {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-review-pane button[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-review-viewport:focus-visible {
   outline: 2px solid var(--pg-accent);
@@ -1437,7 +1440,7 @@ input[data-color-alpha]::-moz-color-swatch {
   cursor: grab;
 }
 .pg-section-title[aria-pressed="true"] {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-weight: 700;
 }
 .pg-section-name {
@@ -1658,7 +1661,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-menu[open] > summary {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-master-actions {
   padding: 6px 0;
@@ -1712,7 +1715,7 @@ input[data-color-alpha]::-moz-color-swatch {
   font-weight: 500;
 }
 .pg-fields[data-interacting="true"] .pg-extension-mode {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
 .pg-extension-error {
@@ -1799,7 +1802,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor .pg-toggle:has(input:checked) {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   box-shadow: inset 0 0 0 1px var(--pg-accent);
 }
 .ptica-editor .pg-toggle:has(input:focus-visible) {
@@ -2052,7 +2055,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor .pg-color-none[aria-pressed="true"] {
   border-color: var(--pg-accent);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 
 /* 節の中の詳細設定（折りたたみ） */
@@ -2385,7 +2388,7 @@ input[data-color-alpha]::-moz-color-swatch {
   justify-self: start;
   min-height: 20px;
   padding: 0 2px;
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 11px;
 }
 .pg-field-status {
@@ -2684,7 +2687,7 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-toolbar button[aria-pressed="true"],
 .pg-bubble button[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-menu-panel > button[aria-pressed="true"]::after {
   /* 状態は aria-pressed が伝えるので、印は読み上げの名前に含めない。 */
@@ -2697,9 +2700,11 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
 }
 
-/* VSCodeの暗い配色では、チェックボックス・選択欄の一覧・スクロールバーなどOS標準の部品も暗くする。 */
+/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent and error text so they keep 4.5:1 on a dark background. */
 body.vscode-dark .ptica-editor,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
+  --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
+  --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
   color-scheme: dark;
 }
 
@@ -2867,7 +2872,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   height: 18px;
   border-radius: 9px;
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 10px;
   font-weight: 700;
   text-align: center;
@@ -2888,7 +2893,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .ptica-editor .pg-proposal-history-toggle {
   min-height: 0;
   padding: 0;
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 11px;
   font-weight: 600;
   justify-content: flex-start;
@@ -3191,7 +3196,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 }
 .ptica-editor .pg-review-pick[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-weight: 600;
 }
 .pg-review-rows {
@@ -3282,7 +3287,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 }
 .pg-pill-accent {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-pill-warn {
   background: #fdf1e3;
@@ -3432,7 +3437,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .ptica-editor .pg-review-link {
   min-height: 0;
   padding: 0;
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 11px;
   font-weight: 600;
 }
@@ -3458,7 +3463,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 }
 .pg-review-revisions-summary {
   font-size: 11px;
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   cursor: pointer;
 }
 .pg-review-revision-list {
