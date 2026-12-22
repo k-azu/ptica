@@ -1,6 +1,7 @@
 import { createDocumentEditor, getFontChoices, SlideCanvas } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import {
+  failureNotice,
   type ProposalListHandlers,
   type ReviewHandlers,
   type ReviewInput,
@@ -9,7 +10,7 @@ import {
   type StandardEditorOptions,
 } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
-import { nextProposal, type ProposalListInput, proposalArrival } from "@ptica/llm-tools";
+import { nextProposal, type ProposalListInput, type ProposalListItem, proposalArrival } from "@ptica/llm-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { mountCanvasToolbar } from "./canvas-toolbar.ts";
@@ -42,7 +43,7 @@ const vscode = acquireVsCodeApi();
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
-/** StandardEditor を通らない Canvas と文書の差し替えも、SDK の構成で Editor を作る。 */
+/** Makes the Editor with the SDK's configuration, also for the bare canvas and for documents that do not go through StandardEditor. */
 function documentEditor(deck: StoredDeck): Editor {
   return createDocumentEditor(deck, {
     document,
@@ -87,44 +88,45 @@ const accepting = () => lock.localAccept ?? lock.hostAccept;
 const SLIDE_WIDTH = 960;
 /**
  * What the view reviews. The review screen belongs to the editor UI, which both reference apps share; the proposals
- * live in the extension host, which sends each one as the plain data of `reviewInput`.
+ * live in the extension host, which sends each one as the plain data of `reviewInput`. Only the standard layout has
+ * the review screen.
  */
 const review: {
-  /** The proposal in review, or the one that waits for the document to catch up before the review shows it. */
+  /**
+   * The proposal the open review shows, or the one it waits for: what is left of a comparison after a decision, or a
+   * proposal whose review came for a newer version than the view shows.
+   */
   id: string | undefined;
-  /** Whether the review says that the proposal cannot be applied. Such a review stays until the person closes it. */
-  blocked: boolean;
-} = { id: undefined, blocked: false };
+  /** The proposals the open review decides on, such as every proposal of a comparison. A review that stopped keeps them. */
+  reviewed: readonly string[];
+} = { id: undefined, reviewed: [] };
 /** The proposal the editor shows the review of, if any. */
 const reviewing = (): string | undefined => standardUi?.reviewId;
 /** The proposals as the AI tab lists them, and what this view knows about them on top of what the host sends. */
 const inbox: {
   /** The list the extension built with `proposalListInput`, which the AI tab draws. */
   list: ProposalListInput;
-  /**
-   * Proposals that this view asked to review: one chosen in the list, or the one in review again on a newer version.
-   * The extension sends those and the agent's new proposals in the same message.
-   */
-  requested: Set<string>;
   /** Proposals that arrived while the person was working and that they have not reviewed yet. */
   unseen: Set<string>;
-  /** Proposals that this view asked to discard, until the host replies. */
-  rejecting: Set<string>;
   /** The decisions the view has already told the person about, so that a notice shows once (T1–T3, T5). */
   told: Set<string>;
-} = { list: { items: [], rebuild: [], history: [] }, requested: new Set(), unseen: new Set(), rejecting: new Set(), told: new Set() };
-/** Every proposal the list holds, waiting or not, which the view marks as seen and asks about. */
+} = { list: { items: [], rebuild: [], history: [] }, unseen: new Set(), told: new Set() };
+/**
+ * The decision in progress, by this view or by the extension host, with the proposals it has closed so far. They are
+ * told together once it ends, and the review moves on then (T1–T3, L10).
+ */
+let decision: { closed: string[] } | undefined;
+/** The proposals of one item of the list: a proposal, the steps of a chain, or the proposals that overlap. */
+function itemIds(item: ProposalListItem): string[] {
+  return item.kind === "chain"
+    ? item.steps.map((step) => step.id)
+    : item.kind === "overlap"
+      ? item.members.map((m) => m.id)
+      : [item.proposal.id];
+}
+/** Every proposal the list holds, waiting or not, which the view marks as seen. */
 function listed(list: ProposalListInput): string[] {
-  return [
-    ...list.items.flatMap((item) =>
-      item.kind === "chain"
-        ? item.steps.map((step) => step.id)
-        : item.kind === "overlap"
-          ? item.members.map((m) => m.id)
-          : [item.proposal.id],
-    ),
-    ...list.rebuild.map((entry) => entry.id),
-  ];
+  return [...list.items.flatMap(itemIds), ...list.rebuild.map((entry) => entry.id)];
 }
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
 const encodedImages = new WeakMap<Uint8Array, string>();
@@ -181,20 +183,22 @@ root.addEventListener("keydown", (event) => {
     state.mode.kind === "text" &&
     target.closest('[contenteditable="true"]')
   ) {
-    // VS Codeへのキー転送を止め、Chromiumの「書式なしで貼り付け」を編集領域に届ける。
+    // Stop the key from going on to VS Code, so that Chromium's paste without formatting reaches the editing area.
     event.stopPropagation();
   }
 });
 /**
- * While a proposal is being applied, and while one is reviewed, the editing keys of VS Code must not reach it: the
- * review suspends editing so that the proposal the person is looking at keeps applying (U3), and an undo during an
- * accept would race with it. Other undos still reach the extension, and the review then says it cannot be applied.
+ * While a proposal is being applied, and while one is reviewed, the history keys must not reach VS Code, which takes
+ * the keys that reach the window: the review suspends editing so that the proposal the person is looking at keeps
+ * applying (U3), and an undo during an accept would race with it. The review's own text fields, such as the comment,
+ * keep their own undo. Other undos still reach the extension, and the review then says it cannot be applied.
  */
 document.addEventListener("keydown", (event) => {
-  const editing = (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key);
-  if (!(accepting() ? event.key === "Escape" || editing : reviewing() !== undefined && editing)) return;
-  event.preventDefault();
+  const history = (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key);
+  if (!(accepting() ? event.key === "Escape" || history : reviewing() !== undefined && history)) return;
   event.stopPropagation();
+  if (!accepting() && event.target instanceof Element && event.target.matches("textarea, input")) return;
+  event.preventDefault();
 });
 const post = (message: ToHost) => vscode.postMessage(message);
 function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends undefined ? [] : [HostArgs<M>]): Promise<HostResult<M>> {
@@ -216,8 +220,8 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
   });
 }
 /**
- * 誤りを画面の下に出す。文言だけを示し、閉じるボタンか次の操作の成功で消す。編集画面があるときは、
- * その赤いお知らせに任せる（T6）。キャンバスだけの配置には編集画面がないので、ページの箱を使う。
+ * Shows an error at the foot of the view: only its text, until the close button or the next action that succeeds.
+ * With the standard editor its red notice shows it (T6). The bare canvas has none, so the page's box shows it.
  */
 function showError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
@@ -265,7 +269,8 @@ function install(state: Snapshot): void {
     queuedTimer ??= setInterval(installQueued, 30);
     return;
   }
-  receiveProposals(state.proposals, { quiet: true });
+  // A view that opens again lists the decisions of its first document without telling them.
+  const fresh = receiveProposals(state.proposals, { quiet: !ui });
   sync.generation++;
   sync.version = state.version;
   if (ui) {
@@ -333,39 +338,36 @@ function install(state: Snapshot): void {
   updateAcceptance();
   standardUi?.setFileState({ title: state.title, dirty: state.dirty });
   renderProposalList();
-  // 確認中の提案は最新の文書の上で出し直す。反映・差し戻し済みなら確認画面を閉じるが、
-  // すでに理由を示している確認画面は、利用者が閉じるまで残す（U6、B3）。
-  if (review.id && listed(inbox.list).includes(review.id)) requestReview(review.id);
-  else if (review.id && !review.blocked) closeReview();
+  // The review is drawn again on the new document, or opens now that the view has caught up. A decision moves it on
+  // itself once it ends.
+  if (decision) decision.closed.push(...fresh);
+  else if (fresh.length) ended(fresh);
+  else if (review.id !== undefined) requestReview(review.id);
   clearError();
 }
 /**
- * Shows a proposal in the editor's review screen. A revision of the proposal under review swaps in place, keeping the
- * comment, the checks and the scroll position (R12); any other proposal starts a new review.
+ * Shows a proposal in the editor's review screen. Into a review that is open it swaps in place, keeping the comment,
+ * the checks and the scroll position: a revision (R12), what is left of a comparison (K2-8), or why it stopped (B3).
  */
 function showReview(id: string, input: ReviewInput): void {
-  // The review screen belongs to the standard editor. The canvas layout is a bare canvas for a host that builds the
-  // rest of its UI itself, so a proposal waits there until the host decides, such as with the ptica.acceptProposal
-  // command.
   if (!standardUi) return;
   review.id = id;
-  review.blocked = input.blocked !== undefined;
+  if (!input.blocked) review.reviewed = input.proposals.map((proposal) => proposal.id);
   inbox.unseen.delete(id);
-  const open = standardUi.reviewId;
-  if (open !== undefined && (open === id || input.revisions.some((revision) => revision.id === open))) standardUi.updateReview(input);
+  if (standardUi.reviewId !== undefined) standardUi.updateReview(input);
   else standardUi.openReview(input, reviewHandlers, { resolveAssetUrl: assetUrl });
   renderProposalList();
 }
 function closeReview(): void {
   review.id = undefined;
-  review.blocked = false;
+  review.reviewed = [];
   standardUi?.closeReview();
   renderProposalList();
 }
 /** The decisions of the review. A refusal that the person can act on stays in the review instead of the error box. */
 const reviewHandlers: ReviewHandlers = {
-  accept: async (request) => {
-    const result = await decide({
+  accept: (request) =>
+    decide({
       method: "accept",
       args: {
         id: request.id,
@@ -374,36 +376,27 @@ const reviewHandlers: ReviewHandlers = {
         ...(request.units ? { units: request.units } : {}),
         ...(request.comment ? { comment: request.comment } : {}),
       },
-    });
-    if (result.ok) reviewDecided([request.id]);
-    return result;
-  },
-  reject: async (request) => {
-    const result = await decide({
-      method: "reject",
-      args: { ids: [...request.ids], ...(request.comment ? { comment: request.comment } : {}) },
-    });
-    if (result.ok) reviewDecided(request.ids);
-    return result;
-  },
-  // 「あとで確認」と「一覧を見る」は確認画面を閉じるだけ。残りの数を知らせ、一覧から開き直せるようにする（T4、B4）。
+    }),
+  reject: (request) =>
+    decide({ method: "reject", args: { ids: [...request.ids], ...(request.comment ? { comment: request.comment } : {}) } }),
+  // あとで確認 and 一覧を見る only close the review. The notice says how many wait, and 確認する opens the first one that
+  // waits when it is pressed (T4, B4).
   later: () => {
     closeReview();
-    const waiting = inbox.list.items.length;
-    if (!waiting || !standardUi) return;
-    standardUi.notifyWaiting(waiting, () => {
+    standardUi?.notifyWaiting(inbox.list.items.length, () => {
       const next = nextProposal(inbox.list);
       if (next) requestReview(next);
     });
   },
 };
 function requestReview(id: string): void {
-  inbox.requested.add(id);
   inbox.unseen.delete(id);
-  void call("showProposal", { id }).catch((error) => {
-    inbox.requested.delete(id);
-    showError(error);
-  });
+  void call("showProposal", { id }).catch(showError);
+}
+/** Draws the open review again on the current document: a revision, why it stopped, or how many proposals wait. */
+function refreshReview(): void {
+  const open = reviewing();
+  if (open !== undefined) requestReview(review.id ?? open);
 }
 function updateAcceptance(): void {
   const id = accepting();
@@ -412,68 +405,101 @@ function updateAcceptance(): void {
 /** A decision of the user on its way to the extension host, with the arguments of its request. */
 type DecisionCall = { method: "accept"; args: HostArgs<"accept"> } | { method: "reject"; args: HostArgs<"reject"> };
 /**
- * Sends a decision to the extension host, which applies it, and marks the proposals while it runs so that the list and
- * the review show it. A decision that ends the review closes it and opens the next proposal that waits (L10).
+ * Sends a decision to the extension host, which applies it, and holds the editor while an accept runs. What the
+ * decision closed is told together once it ends, and the review moves on then (L10). A refusal comes back in the
+ * editor's words; the host's own words are for developers, so they stay in the console.
  */
 async function decide(request: DecisionCall): Promise<ReviewResult> {
-  const ids = request.method === "accept" ? [request.args.id] : request.args.ids;
-  if (accepting() || ids.some((id) => inbox.rejecting.has(id)))
-    return { ok: false, message: "ほかの提案を処理しています。終わってからもう一度お試しください。" };
+  if (accepting() || decision) return { ok: false, message: "ほかの提案を処理しています。終わってからもう一度お試しください。" };
+  const current: { closed: string[] } = { closed: [] };
+  decision = current;
   if (request.method === "accept") lock.localAccept = request.args.id;
-  else for (const id of ids) inbox.rejecting.add(id);
   updateAcceptance();
-  renderProposalList();
   try {
     await sync.chain;
     const result = request.method === "accept" ? await call("accept", request.args) : await call("reject", request.args);
-    if (result.ok) clearError();
-    return result;
+    if (result.ok) {
+      clearError();
+      return { ok: true };
+    }
+    console.warn("The proposal was not decided:", result.message);
+    return { ok: false, ...(result.revised ? { revised: true } : result.changed ? { changed: true } : {}) };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    console.warn("The decision failed:", error);
+    return { ok: false };
   } finally {
     if (request.method === "accept") lock.localAccept = null;
-    else for (const id of ids) inbox.rejecting.delete(id);
     updateAcceptance();
-    renderProposalList();
+    if (decision === current) endDecision();
   }
 }
-/** Closes the review once its proposals are decided, and opens the next proposal that waits for a decision (L10). */
-function reviewDecided(ids: readonly string[]): void {
-  closeReview();
-  const next = nextProposal(inbox.list, ids);
-  if (next) requestReview(next);
+/** Ends the decision in progress: tells what it closed and moves the review on. */
+function endDecision(): void {
+  const closed = decision?.closed ?? [];
+  decision = undefined;
+  renderProposalList();
+  if (closed.length) ended(closed);
 }
-/** The list's own buttons: open a review, apply a small proposal from its card, or send proposals back at once. */
+/** The list's own buttons: open a review, apply a small proposal from its card, or send proposals back at once (U5). */
 const listHandlers: ProposalListHandlers = {
   review: (id) => requestReview(id),
   accept: (id) => {
     void decide({ method: "accept", args: { id } }).then((result) => {
-      if (!result.ok) showError(new Error(result.message));
+      if (!result.ok) standardUi?.notify(failureNotice("accept"));
     });
   },
   reject: (ids) => {
     void decide({ method: "reject", args: { ids: [...ids] } }).then((result) => {
-      if (!result.ok) showError(new Error(result.message));
+      if (!result.ok) standardUi?.notify(failureNotice("reject"));
     });
   },
 };
 /**
- * Takes the proposals the extension sent, tells the person about a decision it has not reported yet, and draws the
- * list. `quiet` records the decisions of a snapshot without reporting them, such as when a view opens again.
+ * Takes the proposals the extension sent and returns the decisions in it that the person has not been told about.
+ * `quiet` records them without returning them, such as for the first document of a view that opens again.
  */
-function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: boolean } = {}): void {
+function receiveProposals(list: ProposalListInput, { quiet = false }: { quiet?: boolean } = {}): string[] {
   inbox.list = list;
   // The list the host sends says which proposals are left; a decided one is no longer new. A proposal that has just
   // arrived is marked before its list does, so only this message takes the marks away.
   const ids = listed(list);
   for (const id of inbox.unseen) if (!ids.includes(id)) inbox.unseen.delete(id);
-  const fresh = list.history.filter((decision) => !inbox.told.has(decision.id));
-  for (const decision of list.history) inbox.told.add(decision.id);
-  // The newest decision is the one that just happened; an older one in the same message was already applied.
-  const latest = fresh[0];
-  if (!quiet && latest && standardUi) standardUi.notifyDecision([latest], { rebuild: list.rebuild, undo: () => ui?.undo() });
+  const fresh = list.history.filter((entry) => !inbox.told.has(entry.id)).map((entry) => entry.id);
+  for (const entry of list.history) inbox.told.add(entry.id);
+  return quiet ? [] : fresh;
 }
-/** AIタブに提案の一覧を出し、確認画面を閉じた後も反映・差し戻しができるようにする。 */
+/**
+ * Proposals closed together, by a decision of the person or because the agent withdrew one. The editor tells it in
+ * one notice. A decision on the review's own proposals ends it and opens the next one that waits, or keeps reviewing
+ * what is left of a comparison (L10, K2-8). Anything else only redraws the review: why it stopped when the agent
+ * withdrew its proposal (B3), or how many proposals wait (B4).
+ */
+function ended(closed: readonly string[]): void {
+  if (!standardUi) return;
+  const list = inbox.list;
+  const open = reviewing();
+  const reviewed = open === undefined ? [] : review.reviewed;
+  // In the order the person saw them, such as the steps of a chain, oldest first.
+  const seen = (id: string) => (reviewed.includes(id) ? reviewed.indexOf(id) : reviewed.length);
+  const decisions = closed.flatMap((id) => list.history.filter((entry) => entry.id === id)).sort((a, b) => seen(a.id) - seen(b.id));
+  standardUi.notifyDecision(decisions, { rebuild: list.rebuild, undo: () => ui?.undo() });
+  if (open === undefined) return;
+  const withdrawn = decisions.some((entry) => entry.id === open && (entry.result === "withdrawn" || entry.result === "base-withdrawn"));
+  if (!closed.some((id) => reviewed.includes(id)) || withdrawn) {
+    refreshReview();
+    return;
+  }
+  const next = nextProposal(list, closed, reviewed);
+  const item = list.items.find((candidate) => next !== undefined && itemIds(candidate).includes(next));
+  if (next !== undefined && item && itemIds(item).some((id) => reviewed.includes(id))) {
+    review.id = next;
+    requestReview(next);
+    return;
+  }
+  closeReview();
+  if (next !== undefined) requestReview(next);
+}
+/** Draws the proposals in the AI tab, so that they can be applied and sent back after the review closes too. */
 function renderProposalList(): void {
   if (!standardUi) return;
   standardUi.showProposals(inbox.list, listHandlers, { unseen: [...inbox.unseen] });
@@ -671,10 +697,13 @@ window.addEventListener("message", (event) => {
   if (message.kind === "accepting") {
     lock.hostAccept = message.id;
     updateAcceptance();
+    // An accept that the extension started, such as with the ptica.acceptProposal command, is told once it ends too.
+    if (message.id !== null) decision ??= { closed: [] };
+    else if (lock.localAccept === null && decision) endDecision();
   } else if (message.kind === "file_state") {
     standardUi?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
-    // タブを選んだときにフォーカスする操作欄がなければ、キャンバスをキーボードの入口にする。
+    // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
     if (!reviewing() && !root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
@@ -692,44 +721,52 @@ window.addEventListener("message", (event) => {
         (value) => post({ kind: "reply", id, value }),
         (error) => post({ kind: "reply", id, ...replyError(error) }),
       );
-  } else if (message.kind === "proposal" && ui) {
+  } else if (message.kind === "proposal") {
+    // The images stay for an accept that the host starts later, which does not send them again.
     receiveImages(message.images);
+    // The review screen belongs to the standard editor. The canvas layout is a bare canvas for a host that builds the
+    // rest of its UI itself, so a proposal waits there until the host decides, such as with the ptica.acceptProposal
+    // command.
+    if (!standardUi || !ui) return;
+    const input = message.review;
+    // A proposal that was decided ends its review where the decision is told, so a review of it that comes late
+    // shows nothing.
+    if (input?.blocked?.reason === "closed") return;
     // A revision takes the place of the proposal it revises, in the review and in the list.
     const revises = message.replaces;
     if (revises !== undefined) inbox.unseen.delete(revises);
-    inbox.requested.delete(message.id);
-    if (revises !== undefined) inbox.requested.delete(revises);
     const open = reviewing();
+    // The proposal under review on a newer version, a revision of it, or what the review waits for (K2-8).
+    const awaited = review.id !== undefined && (review.id === message.id || review.id === revises);
     const action = proposalArrival({
       reviewing: open,
-      revises: open !== undefined && (open === message.id || open === revises || review.id === message.id),
-      accepting: accepting() !== null,
+      revises: open !== undefined && (open === message.id || open === revises || awaited),
+      accepting: accepting() !== null || decision !== undefined,
       canShow: ui.canShowProposal({ trigger: "explicit" }),
     });
     if (action === "queue") {
-      if (open === undefined && review.id !== undefined && (review.id === message.id || review.id === revises)) review.id = undefined;
+      if (open === undefined && awaited) review.id = undefined;
       inbox.unseen.add(message.id);
       renderProposalList();
       // An open review says how many proposals wait for it, so it hears about the one that just arrived (B4, L10).
-      if (open !== undefined && open !== message.id && accepting() === null) requestReview(open);
+      if (open !== undefined && !decision) refreshReview();
       return;
     }
     if (message.version !== sync.version) {
-      // 画面の文書が追いつくまで待つ。install後に載せ直した提案を取り直す。
+      // Wait for the view's document to catch up. The view asks for the proposal again once it has (see install).
       review.id = message.id;
       return;
     }
-    if (message.review) showReview(message.id, message.review);
+    if (input) showReview(message.id, input);
     else renderProposalList();
   } else if (message.kind === "proposals") {
-    receiveProposals(message.proposals);
+    const fresh = receiveProposals(message.proposals);
     renderProposalList();
-    // The open review follows every change of the proposals: a revision of another one, a withdrawal, or how many
-    // wait for it (L10). A decision of this view closes the review itself, so it does not ask again here.
-    const open = reviewing();
-    if (accepting() || inbox.rejecting.size) return;
-    if (open !== undefined) requestReview(open);
-    else if (review.id !== undefined && !listed(inbox.list).includes(review.id)) review.id = undefined;
+    // The open review follows every change of the proposals: a decision on them, a withdrawal, or how many wait for it
+    // (L10). A decision in progress moves the review on itself once it ends.
+    if (decision) decision.closed.push(...fresh);
+    else if (fresh.length) ended(fresh);
+    else refreshReview();
   }
 });
 void call("state")
