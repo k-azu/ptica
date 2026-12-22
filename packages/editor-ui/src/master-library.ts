@@ -42,6 +42,20 @@ function failureText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * What a dialog made of a list of the document, on what others made of the list while it was open. Where both changed an
+ * item, the dialog's one stays.
+ */
+function onto<T extends { id: string }>(opened: readonly T[] = [], edited: readonly T[] = [], current: readonly T[] = []): T[] {
+  const [was, is] = [opened, current].map((list) => new Map(list.map((item) => [item.id, item])));
+  const kept = edited.flatMap((item) => {
+    if (!sameJson(was!.get(item.id), item)) return [item];
+    const now = is!.get(item.id);
+    return now ? [now] : [];
+  });
+  return [...kept, ...current.filter((item) => !was!.has(item.id) && !kept.some((other) => other.id === item.id))];
+}
+
 /** 編集用の1ページ。親の共通図形は通常スライドと同じ描画経路で選択不可にする。 */
 function sourceDeck(deck: Deck, source: Source): Deck {
   const master = "masterId" in source ? deck.masters?.find((m) => m.id === source.masterId) : source;
@@ -510,10 +524,6 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   finish.append(
     button("変更を保存して終了", () => {
       flush();
-      if (options.current().deck !== initial.deck || options.current().version !== initial.version) {
-        status.textContent = "編集中に文書が更新されました。変更を破棄して開き直してください。";
-        return;
-      }
       // 書式見本を準備しただけの原本は保存しない。変更した親の配下だけ参照関係を確定する。
       const touched = new Set<string>();
       for (const master of draft.deck.masters ?? [])
@@ -536,21 +546,21 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       const masterLayouts = draft.deck.masterLayouts?.map((l) =>
         touched.has(l.masterId) ? l : (initial.deck.masterLayouts?.find((old) => old.id === l.id) ?? l),
       );
-      const assets = draft.deck.assets.filter((a) => !initial.deck.assets.some((old) => old.id === a.id));
+      const now = options.current().deck;
+      const assets = draft.deck.assets.filter((a) => ![...initial.deck.assets, ...now.assets].some((old) => old.id === a.id));
       const operations: Operation[] = assets.map((asset) => ({ type: "insertAsset", index: Number.MAX_SAFE_INTEGER, asset }));
+      const props = {
+        masters: onto(initial.deck.masters, masters, now.masters),
+        masterLayouts: onto(initial.deck.masterLayouts, masterLayouts, now.masterLayouts),
+        defaultMasterLayoutId:
+          (draft.deck.defaultMasterLayoutId === initial.deck.defaultMasterLayoutId ? now : draft.deck).defaultMasterLayoutId ?? null,
+      };
       if (
-        !sameJson(masters, initial.deck.masters) ||
-        !sameJson(masterLayouts, initial.deck.masterLayouts) ||
-        draft.deck.defaultMasterLayoutId !== initial.deck.defaultMasterLayoutId
+        !sameJson(props.masters, now.masters ?? []) ||
+        !sameJson(props.masterLayouts, now.masterLayouts ?? []) ||
+        props.defaultMasterLayoutId !== (now.defaultMasterLayoutId ?? null)
       )
-        operations.push({
-          type: "setDeckProps",
-          props: {
-            masters: masters ?? null,
-            masterLayouts: masterLayouts ?? null,
-            defaultMasterLayoutId: draft.deck.defaultMasterLayoutId ?? null,
-          },
-        });
+        operations.push({ type: "setDeckProps", props });
       if (
         !operations.length ||
         options.apply(operations, Object.fromEntries(assets.filter((a) => images[a.id]).map((a) => [a.id, images[a.id]!])))
@@ -596,14 +606,18 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     : `選択した${ids.length}枚のレイアウトを変更します。入力済みの本文は保持します。`;
   /** Applies or inserts the layout, or returns why it cannot. */
   const choose = (layoutId: string): string | undefined => {
-    if (options.current().deck !== current.deck || options.current().version !== current.version)
+    const { deck } = options.current();
+    if (!deck.masterLayouts?.some((layout) => layout.id === layoutId) || ids.some((id) => !deck.slides.some((slide) => slide.id === id)))
       return "文書が更新されました。レイアウトの一覧を開き直してください。";
     if (inserting) {
-      if (!options.insert?.(layoutId, insertionIndex)) return "スライドを追加できませんでした";
+      // After the same slide, wherever it is by now.
+      const previous = current.deck.slides[insertionIndex - 1]?.id;
+      const index = previous === undefined ? 0 : deck.slides.findIndex((slide) => slide.id === previous) + 1 || insertionIndex;
+      if (!options.insert?.(layoutId, index)) return "スライドを追加できませんでした";
       dialog.close();
       return;
     }
-    const draft = createSdkEditor(options.sdk, current.deck),
+    const draft = createSdkEditor(options.sdk, deck),
       operations: Operation[] = [];
     for (const id of ids) {
       const next = applyMasterLayout(draft.deck, id, layoutId),

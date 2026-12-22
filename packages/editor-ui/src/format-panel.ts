@@ -30,6 +30,7 @@ import {
   isConnectionTarget,
   mixedTextKeys,
   resetMasterLayout,
+  sameJson,
   selectionFormat,
   setSelectionFill,
   setSelectionFillEdit,
@@ -1388,8 +1389,14 @@ export class FormatPanel {
       this.canvas.editor.drawingDeck().assets,
       () => {
         const targets = this.canvas.text.targets();
-        const editor = this.canvas.editor,
-          version = editor.version;
+        /** The texts that the bullet is for, which the paragraphs are counted in. */
+        const texts = () => {
+          const { deck } = this.canvas.editor;
+          return targets.map(({ elementId, cellId, textSlot }) =>
+            locateElement(deck, elementId) ? getTextBody(deck, elementId, cellId, textSlot) : null,
+          );
+        };
+        const chosen = texts();
         const input = this._doc.createElement("input");
         input.type = "file";
         input.accept = "image/png,image/jpeg,image/gif";
@@ -1398,7 +1405,7 @@ export class FormatPanel {
           if (!file) return;
           void (async () => {
             const image = await readImageFile(file, this._doc);
-            if (editor !== this.canvas.editor || editor.version !== version) {
+            if (!sameJson(chosen, texts())) {
               this.canvas.setStatus("文書が変更されました。画像を選び直してください", true);
               return;
             }
@@ -1407,6 +1414,7 @@ export class FormatPanel {
               this.canvas.setStatus("編集中の変換や提案の確認を終えてください", true);
               return;
             }
+            const { editor } = this.canvas;
             const id = `image-${crypto.randomUUID()}`;
             const operations: Operation[] = [
               {

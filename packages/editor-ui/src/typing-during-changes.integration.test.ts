@@ -13,7 +13,7 @@ import {
   createTextRun,
   type Operation,
 } from "@ptica/extension-office/model";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -163,6 +163,27 @@ it("closes the color picker when others delete the element it colors", () => {
   change.edit({ type: "deleteElement", elementId: "a" });
   expect(root.querySelector(".pg-color-picker")).toBeNull();
   expect(field("分岐点の色")).toBeNull();
+});
+
+it.each([
+  ["another shape", moveOther, "image"],
+  ["the text of the bullet", { type: "replaceText", elementId: "a", from: 0, to: 4, paragraphs: [createParagraph([])] }, "none"],
+] as const)("applies an image bullet chosen while others changed %s only where the paragraphs are the same", async (_, operation, kind) => {
+  ui.canvas.select(["a"]);
+  let chooser!: HTMLInputElement;
+  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) {
+    chooser = this;
+  });
+  vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  for (const side of ["naturalWidth", "naturalHeight"] as const) vi.spyOn(HTMLImageElement.prototype, side, "get").mockReturnValue(4);
+  [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
+  change.edit(operation as Operation);
+  Object.defineProperty(chooser, "files", { value: [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png")] });
+  chooser.onchange!(new Event("change"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const element = ui.canvas.editor.deck.slides[0]!.elements[0]!;
+  expect(element.type === "shape" && element.text!.paragraphs[0]!.bullet.kind).toBe(kind);
+  vi.restoreAllMocks();
 });
 
 it("tells that the person is busy while they compose text in a field or drag a slide", () => {

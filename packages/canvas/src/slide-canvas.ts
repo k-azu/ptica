@@ -1124,14 +1124,14 @@ export class SlideCanvas {
     const editor = this.editor;
     const element = locateElement(editor.deck, id)?.element;
     if (element?.type !== "custom") return false;
-    const version = editor.version;
     const connection = this._connection;
-    // The capture finishes later. Write it only into the document it was taken from, at the same version.
+    // The capture finishes later. Write it only into the document it was taken from, over the state it was taken of.
     const current = () => this._connection === connection && this.editor === editor;
     try {
       const data = await this._stage.captureCustomData(id);
       if (!current()) return false;
-      if (editor.version !== version || !this.canExecute("edit")) {
+      const now = locateElement(editor.deck, id)?.element;
+      if (now?.type !== "custom" || !sameJson(now.data, element.data) || !this.canExecute("edit")) {
         this._setStatus(refusalText("document-changed"), true);
         return false;
       }

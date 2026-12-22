@@ -406,19 +406,30 @@ it("名前変更は必要時だけ表示し、Escapeで複数原本の編集を�
   dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
   expect(dialog.open).toBe(true);
 });
-it("外部更新後の保存を拒否し、使用中レイアウトの削除を拒否する", () => {
+it("refuses to delete a layout in use, and saves the masters on what others changed while the dialog was open", () => {
   const root = setup(),
     dialog = open(root);
   choose(dialog, "レイアウト: タイトル");
   originalAction(dialog, "選択した原本を削除");
   expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("using this layout");
   color(dialog, "#123456");
-  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "外部更新" } }] });
-  const before = ui.canvas.editor.deck;
+  const { masters, masterLayouts } = ui.canvas.editor.deck;
+  const rename = <T extends { id: string }>(items: T[] = []) => items.map((item) => ({ ...item, name: "By others" }));
+  const added = { ...masterLayouts![0]!, id: "added", name: "Added", elements: [] };
+  ui.canvas.editor.transact({
+    operations: [
+      { type: "setSlideProps", slideId: "s", props: { notes: "By others" } },
+      { type: "setDeckProps", props: { masters: rename(masters), masterLayouts: [...rename(masterLayouts), added] } },
+    ],
+  });
   button(dialog, "変更を保存して終了").click();
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("文書が更新");
-  expect(ui.canvas.editor.deck).toBe(before);
-  expect(dialog.open).toBe(true);
+  expect(dialog.open).toBe(false);
+  const { deck } = ui.canvas.editor;
+  expect(deck.slides[0]!.notes).toBe("By others");
+  // The person changed this master, so their version stays. What only others changed is as they left it.
+  expect(deck.masters!.find((item) => item.id === "m")).toMatchObject({ name: "標準", theme: { colors: { accent1: "123456" } } });
+  expect(deck.masterLayouts!.find((item) => item.id === "l")).toMatchObject({ name: "By others" });
+  expect(deck.masterLayouts!.find((item) => item.id === "added")).toMatchObject({ name: "Added" });
 });
 
 it("複数スライドへのレイアウト適用をまとめてUndoする", () => {
@@ -541,14 +552,25 @@ it("親マスターの階層指定で選んだ階層だけを書式変更し、�
   expect(ui.canvas.editor.deck).toEqual(beforeRemoval);
 });
 
-it("shows that the document changed when a layout is chosen from a list opened before the change", () => {
+it("applies a layout chosen from a list opened before others changed the document, unless the slide or the layout is gone", () => {
   const root = setup();
-  openLayouts(root);
-  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
-  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "外部更新" } }] });
+  const picker = () => {
+    openLayouts(root);
+    return root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
+  };
+  const first = picker();
+  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "By others" } }] });
+  choose(first, "適用: 標準 / タイトル");
+  expect(ui.canvas.editor.deck.slides[0]).toMatchObject({ notes: "By others", masterLayoutId: "l" });
+  const second = picker();
+  ui.canvas.editor.transact({
+    operations: [
+      { type: "insertSlide", index: 1, slide: createSlide("other") },
+      { type: "deleteSlide", slideId: "s" },
+    ],
+  });
   const before = ui.canvas.editor.deck;
-  choose(picker, "適用: 標準 / タイトル");
-  expect(picker.querySelector('[role="status"]')!.textContent).toBe("文書が更新されました。レイアウトの一覧を開き直してください。");
-  expect(picker.open).toBe(true);
+  choose(second, "適用: 標準 / タイトル");
+  expect(second.querySelector('[role="status"]')!.textContent).toBe("文書が更新されました。レイアウトの一覧を開き直してください。");
   expect(ui.canvas.editor.deck).toBe(before);
 });
