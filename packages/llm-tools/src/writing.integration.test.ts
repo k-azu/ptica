@@ -219,6 +219,20 @@ describe("changes", () => {
     expect(editor.deck).toEqual(deck);
   });
 
+  it("lists a write that a host commits after another edit came first", async () => {
+    const { editor, tools } = setup();
+    const commit = async (proposal: Parameters<typeof editor.accept>[0]) => {
+      editor.transact({ operations: [typed("t2", "person")] });
+      return editor.accept(proposal).ok;
+    };
+    const { changeId } = toolValue(
+      await tools.executeAsync("edit_deck", { baseVersion: 0, title: "Late", edits: [write("t1", "agent")] }, { commit }),
+    );
+    expect(tools.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: true, editedSince: false }] }]);
+    expect(tools.changes.revert(changeId)).toBe(true);
+    expect(texts(editor.deck)).toEqual(["text 1", "person", "text 3"]);
+  });
+
   it("tells its followers of a change that arrives and of every later change of the document", () => {
     const { editor, tools } = setup();
     const events: (ChangeLogEvent & { applied: boolean[] })[] = [];
